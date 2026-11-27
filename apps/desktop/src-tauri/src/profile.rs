@@ -146,25 +146,38 @@ fn install(
     }
 }
 
+pub(crate) enum SignIn {
+    WithUsername { username: String, invite: String },
+    SavedMembership,
+}
+
 fn profile_credentials(
     path: &Path,
     server: &ServerId,
-    username: String,
-    invite: String,
+    sign_in: SignIn,
     vault: &impl Vault,
 ) -> Result<Credentials, ApiError> {
     let record = record(path)?
         .ok_or_else(|| ApiError::new("profile_missing", "Create a local profile first."))?;
+    let member = record
+        .memberships
+        .iter()
+        .find(|m| m.server_id().ok().as_ref() == Some(server));
+    let (username, invite) = match sign_in {
+        SignIn::WithUsername { username, invite } => (username, invite),
+        SignIn::SavedMembership => {
+            let member = member.ok_or_else(|| ApiError::new(
+                "membership_missing", "This server membership is no longer saved on this computer. Use Sign-in options to reconnect."
+            ))?;
+            (member.username.clone(), String::new())
+        }
+    };
     let roots = vault.read(&record.key_id)?;
     let (membership, device) = roots.split_first_chunk::<32>().ok_or_else(locked)?;
     let device = device.try_into().map_err(|_| locked())?;
     let mut scoped = ProfileCredentials::new(membership, device, server, username, invite)
         .map_err(crate::commands::api_error)?;
-    if let Some(member) = record
-        .memberships
-        .iter()
-        .find(|m| m.server_id().ok().as_ref() == Some(server))
-    {
+    if let Some(member) = member {
         let user = member.user_id.parse().map_err(storage_error)?;
         scoped = if let Some(grants) = record.recovery_grants.get(server.as_str()) {
             scoped.recovering(user, grants.to_wire())
@@ -273,15 +286,14 @@ pub async fn create_local_profile(
         .map_err(storage_error)?
 }
 
-pub async fn credentials(
+pub(crate) async fn credentials(
     path: PathBuf,
     server: ServerId,
-    username: String,
-    invite: String,
+    sign_in: SignIn,
 ) -> Result<Credentials, ApiError> {
     vault::available()?;
     tokio::task::spawn_blocking(move || {
-        profile_credentials(&path, &server, username, invite, &vault::System)
+        profile_credentials(&path, &server, sign_in, &vault::System)
     })
     .await
     .map_err(storage_error)?
@@ -311,6 +323,18 @@ mod tests {
     }
 
     #[test]
+    fn reconnect_requires_a_recorded_membership_before_opening_profile_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.json");
+        let vault = MemoryVault::default();
+        create(&path, "Alice", &vault).unwrap();
+        let other = ServerId::new("new.example", 443).unwrap();
+        let locked_vault = MemoryVault::default();
+        let result = profile_credentials(&path, &other, SignIn::SavedMembership, &locked_vault);
+        assert_eq!(result.err().unwrap().code, "membership_missing");
+    }
+
+    #[test]
     fn creating_and_reopening_a_profile_preserves_its_secrets() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("profile.json");
@@ -334,8 +358,10 @@ mod tests {
             profile_credentials(
                 &path,
                 &ServerId::new("example.org", 443).unwrap(),
-                "alice".into(),
-                String::new(),
+                SignIn::WithUsername {
+                    username: "alice".into(),
+                    invite: String::new(),
+                },
                 &vault,
             )
         };

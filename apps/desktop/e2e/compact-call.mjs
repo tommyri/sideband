@@ -140,6 +140,95 @@ async function startReply(t) {
   return { page, dock, input, target, send, leave, audio: button('Audio settings', dock) }
 }
 
+test('first join identifies the profile and Back preserves both ports at 760 × 600', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  await page.addInitScript(connectRoom, {
+    roomName,
+    firstJoin: true,
+    startInVoice: false,
+    profileName: 'Tommy',
+    registrationMode: 'invite',
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const dialog = page.getByRole('dialog')
+  const address = dialog.getByLabel('Server address')
+  const https = dialog.getByLabel('HTTPS port', { exact: false })
+  await address.fill('fridaygames.example:5781')
+  await dialog.getByText('Advanced connection options').click()
+  await https.fill('8443')
+  const find = dialog.getByRole('button', { name: 'Find server' })
+  await find.click()
+  const join = dialog.getByRole('button', { name: 'Join with profile' })
+  const back = dialog.getByRole('button', { name: 'Back', exact: true })
+  await assertReachable(join)
+  await assertReachable(back)
+  assert.equal(await dialog.locator('.profile-picture').textContent(), 'T')
+  assert.ok(await dialog.getByText('Tommy', { exact: true }).isVisible())
+  assert.equal(await dialog.getByLabel('Username', { exact: true }).inputValue(), 'tommy')
+  await back.focus()
+  await page.keyboard.press('Enter')
+  assert.equal(await address.inputValue(), 'fridaygames.example:5781')
+  assert.equal(await https.inputValue(), '8443')
+  await find.click()
+  const password = dialog.getByRole('button', { name: 'Sign in with username and password' })
+  await assertReachable(password)
+  await password.click()
+  assert.ok(await dialog.getByLabel('Password', { exact: true }).isVisible())
+  await dialog.getByRole('button', { name: 'Use a local profile' }).click()
+  await dialog.getByLabel('Invite code').fill('FRIDAY')
+  await join.focus()
+  await page.keyboard.press('Enter')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(await page.evaluate(() => window.signInRequest), {
+    host: 'fridaygames.example',
+    port: 5781,
+    httpsPort: 8443,
+    username: 'tommy',
+    password: '',
+    mode: 'profile',
+    inviteCode: 'FRIDAY',
+  })
+})
+
+test('saved server options open password sign-in directly and return focus at 760 × 600', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  await page.addInitScript(connectRoom, { roomName, savedProfile: true, profileName: 'Jules' })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const options = page.getByRole('button', { name: 'Sign-in options' })
+  await options.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog')
+  const username = dialog.getByLabel('Username', { exact: true })
+  const signIn = dialog.getByRole('button', { name: 'Sign in', exact: true })
+  await username.waitFor()
+  assert.ok(await username.evaluate((el) => el === document.activeElement))
+  assert.equal(await dialog.getByRole('button', { name: 'Back', exact: true }).count(), 0)
+  await assertReachable(signIn)
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.ok(await options.evaluate((el) => el === document.activeElement))
+  assert.equal(await page.evaluate(() => window.signInRequest), undefined)
+  await options.click()
+  await dialog.getByRole('button', { name: 'Create an account' }).click()
+  await assertReachable(dialog.getByRole('button', { name: 'Create account and join' }))
+  await dialog.getByRole('button', { name: 'Sign in with username and password' }).click()
+  await username.fill('different-member')
+  await dialog.getByLabel('Password', { exact: true }).fill('test-password')
+  await signIn.click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(await page.evaluate(() => window.signInRequest), {
+    host: 'nightshift.example',
+    port: 443,
+    httpsPort: 443,
+    username: 'different-member',
+    password: 'test-password',
+    mode: 'login',
+    inviteCode: '',
+  })
+})
+
 test('settings rows leave room for selection and shortcut actions align at both window sizes', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
@@ -650,9 +739,7 @@ test('restore from first launch offline, then sign in with the restored membersh
   await page.getByRole('heading', { name: 'Profile restored' }).waitFor()
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   assert.equal(await page.evaluate(() => window.profileCalls.includes('probe_server')), false)
-  await page.getByRole('button', { name: 'Reconnect / log in' }).click()
-  await page.getByRole('button', { name: 'Find server' }).click()
-  const signIn = page.getByRole('button', { name: 'Sign in with profile' })
+  const signIn = page.getByRole('button', { name: 'Connect as jules' })
   await assertReachable(signIn)
   assert.equal(await page.getByLabel('Password', { exact: true }).count(), 0)
   assert.equal(await page.getByLabel('Invite code', { exact: true }).count(), 0)
@@ -662,8 +749,8 @@ test('restore from first launch offline, then sign in with the restored membersh
     host: 'games.example',
     port: 443,
     httpsPort: 8443,
-    mode: 'profile',
-    username: 'jules',
+    mode: 'linkedProfile',
+    username: '',
     password: '',
     inviteCode: '',
   })

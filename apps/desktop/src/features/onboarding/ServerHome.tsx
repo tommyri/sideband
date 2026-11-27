@@ -5,6 +5,7 @@ import { getSnapshot, removeServer, reorderServers } from '../../lib/api'
 import { useAppStore } from '../../store/app-store'
 import { friendlyError } from './validation'
 import { ServerNotices } from './ServerNotices'
+import { SavedServerConnection } from './SavedServerConnection'
 
 export function ServerHome() {
   const servers = useAppStore((s) => s.servers)
@@ -12,6 +13,7 @@ export function ServerHome() {
   const setConnectOpen = useAppStore((s) => s.setConnectOpen)
   const hydrate = useAppStore((s) => s.hydrate)
   const server = servers.find((s) => s.id === selectedServerId)
+  const offline = server?.status.kind === 'disconnected' || server?.status.kind === 'failed'
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
@@ -46,14 +48,15 @@ export function ServerHome() {
   }
   return (
     <main className="server-home">
-      <button
-        className="button secondary"
-        onClick={(e) => showSettings(e.currentTarget, 'general')}
-      >
-        Personal settings
-      </button>
-      <p className="eyebrow">Sideband · Testing app</p>
-      <h1>{server?.label ?? 'A place for your people'}</h1>
+      <header className="server-home-heading">
+        <h1>{server?.label ?? 'A place for your people'}</h1>
+        <button
+          className="button secondary"
+          onClick={(e) => showSettings(e.currentTarget, 'general')}
+        >
+          Personal settings
+        </button>
+      </header>
       {!server ? (
         <>
           <p>Add the server address and invite shared by your friends.</p>
@@ -70,7 +73,11 @@ export function ServerHome() {
       ) : (
         <>
           <p>
-            {server.host}:{server.port} · <strong>{server.status.kind}</strong>
+            {server.host}:{server.port}
+          </p>
+          <p className="server-connection-status">
+            <span className={`status-dot ${server.status.kind}`} aria-hidden="true" />
+            {server.status.kind}
           </p>
           {server.status.kind === 'reconnecting' && (
             <p className="connection-banner" role="status">
@@ -79,22 +86,12 @@ export function ServerHome() {
           )}
           {server.status.kind === 'failed' && (
             <p className="form-error" role="alert">
-              Connection ended: {server.status.message.replace(/\.$/, '')}. Reconnect to check the
-              certificate and sign in again.
+              Connection ended: {server.status.message.replace(/\.$/, '')}.
             </p>
           )}
           <ServerNotices server={server.id} />
-          {!['connected', 'restoring', 'reconnecting'].includes(server.status.kind) && (
-            <button
-              className="button primary"
-              onClick={(event) => {
-                event.currentTarget.focus()
-                setConnectOpen(true, server)
-              }}
-            >
-              Reconnect / log in
-            </button>
-          )}
+          {offline && <SavedServerConnection key={server.id} server={server} />}
+          {server.status.kind === 'connecting' && <p role="status">Connecting to the server…</p>}
           <section className="setup-checklist" aria-labelledby="setup-title">
             <h2 id="setup-title">Before your first voice chat</h2>
             <ol>

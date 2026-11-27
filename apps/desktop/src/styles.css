@@ -85,6 +85,7 @@ textarea:focus-visible {
 .invites-dialog,
 .recovery-banner,
 .join-server,
+.server-home,
 .settings-window,
 .quick-profile,
 .profile-settings,
@@ -115,6 +116,7 @@ textarea:focus-visible {
     .invites-dialog,
     .recovery-banner,
     .join-server,
+    .server-home,
     .settings-window,
     .quick-profile,
     .profile-settings,
@@ -1100,8 +1102,54 @@ textarea:focus-visible {
   max-width: 100%;
 }
 .server-home h1 {
-  font-size: 32px;
-  margin-top: 12px;
+  font-size: 36px;
+  font-weight: 650;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.server-home-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap-reverse;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 640px;
+  margin-bottom: 8px;
+}
+.server-connection-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  text-transform: capitalize;
+}
+.server-connection-status .status-dot {
+  position: static;
+  border: 0;
+  width: 8px;
+  height: 8px;
+}
+.saved-server-connection {
+  max-width: 640px;
+  border-top: 1px solid var(--border);
+  padding-top: 24px;
+  margin-block: 24px 32px;
+}
+.saved-server-connection h2 {
+  margin-bottom: 8px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.saved-server-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block: 20px 12px;
+}
+.saved-server-connection [role='alert'] {
+  color: var(--text);
 }
 .server-home p {
   max-width: 640px;

@@ -83,7 +83,9 @@ impl ProfileCredentials {
         binding: &[u8; 32],
     ) -> Result<v1::hello::Auth, Error> {
         let recovery = self.recovery.take().zip(self.expected_user);
-        let known = self.expected_user.is_some();
+        // Login-only communities can authenticate an existing profile even if
+        // this installation has no local membership record or server username.
+        let sign_in_only = self.expected_user.is_some() || self.username.is_empty();
         let mut proof = self.sign(server, binding)?;
         if let Some((grant, user)) = recovery {
             return Ok(v1::hello::Auth::RecoverProfile(v1::RecoverProfile {
@@ -92,7 +94,7 @@ impl ProfileCredentials {
                 grant: Some(grant),
             }));
         }
-        if known {
+        if sign_in_only {
             proof.register = None;
         }
         Ok(v1::hello::Auth::Profile(proof))
@@ -172,6 +174,18 @@ mod tests {
         assert_eq!(a.membership_key, other_device.membership_key);
         assert_ne!(a.device_key, other_device.device_key);
         assert_ne!(a.membership_key, proof("room.example", 443, 1).device_key);
+    }
+
+    #[test]
+    fn profile_login_without_a_server_username_omits_registration() {
+        let server = ServerId::new("room.example", 443).unwrap();
+        let keys =
+            ProfileCredentials::new(&[1; 32], &[2; 32], &server, String::new(), String::new())
+                .unwrap();
+        let v1::hello::Auth::Profile(proof) = keys.hello(&server, &[3; 32]).unwrap() else {
+            panic!("expected profile sign-in");
+        };
+        assert!(proof.register.is_none());
     }
 
     #[test]

@@ -242,15 +242,17 @@ pub async fn connect(
     }
     let credentials = match input.mode.as_str() {
         "saved" => Credentials::Saved,
-        "profile" => {
+        "profile" | "linkedProfile" => {
             crate::profile::catalog::seed_trust(&state.profile_path, &*state.pins, &key)?;
-            crate::profile::credentials(
-                state.profile_path.clone(),
-                key,
-                input.username,
-                input.invite_code,
-            )
-            .await?
+            let sign_in = if input.mode == "linkedProfile" {
+                crate::profile::SignIn::SavedMembership
+            } else {
+                crate::profile::SignIn::WithUsername {
+                    username: input.username,
+                    invite: input.invite_code,
+                }
+            };
+            crate::profile::credentials(state.profile_path.clone(), key, sign_in).await?
         }
         "register" => Credentials::Register(ss_client_core::v1::Register {
             invite_code: input.invite_code,
@@ -271,7 +273,7 @@ pub async fn connect(
     )
     .await
     .map_err(api_error)?;
-    if input.mode == "profile"
+    if matches!(input.mode.as_str(), "profile" | "linkedProfile")
         && let Err(error) = crate::profile::catalog::remember_client(&state, &client).await
     {
         client.close().await;

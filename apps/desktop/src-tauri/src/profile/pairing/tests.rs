@@ -129,9 +129,16 @@ mod desktop {
             let state = self.state();
             let id = addr.id().unwrap();
             catalog::seed_trust(&state.profile_path, &*state.pins, &id).unwrap();
-            let creds = profile::credentials(state.profile_path.clone(), id, "sam".into(), invite)
-                .await
-                .unwrap();
+            let creds = profile::credentials(
+                state.profile_path.clone(),
+                id,
+                profile::SignIn::WithUsername {
+                    username: "sam".into(),
+                    invite,
+                },
+            )
+            .await
+            .unwrap();
             Client::connect_with_storage(
                 addr.clone(),
                 creds,

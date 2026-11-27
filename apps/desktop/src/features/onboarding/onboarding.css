@@ -262,6 +262,48 @@
   opacity: 0.6;
   cursor: default;
 }
+.join-server[data-auth] .join-content {
+  padding-block: 16px 46px;
+}
+.join-server[data-auth] h2 {
+  font-size: 24px;
+  line-height: 32px;
+  letter-spacing: normal;
+}
+.join-server[data-auth] .server-preview-label {
+  line-height: 20px;
+}
+.join-server[data-auth] .server-preview-label strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.join-server[data-auth] .join-intro {
+  margin: 6px 0 13px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.join-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.join-profile strong {
+  display: block;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.join-server[data-auth] .join-actions {
+  margin-top: 14px;
+}
+.join-profile-option {
+  display: block;
+  margin-top: 6px;
+}
+.join-checking {
+  color: var(--secondary);
+  font-size: 13px;
+}
 @media (max-height: 660px) {
   .join-content:has(.join-certificate),
   .join-content:has(.join-fingerprint) {

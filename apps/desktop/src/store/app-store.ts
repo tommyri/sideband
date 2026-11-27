@@ -10,6 +10,7 @@ interface AppStore {
   debugOpen: boolean
   connectOpen: boolean
   connectServer: ServerSummary | null
+  reconnectAfterTrust: boolean
   theme: Theme
   hydrate: (servers: ServerSummary[]) => void
   selectServer: (id: string) => void
@@ -17,10 +18,11 @@ interface AppStore {
     result: ConnectResult,
     address: { host: string; port: number; httpsPort: number },
   ) => void
+  applyReconnectResult: (result: ConnectResult) => void
   receiveEvent: (event: AppEvent) => void
   toggleDebug: () => void
   clearEvents: () => void
-  setConnectOpen: (open: boolean, server?: ServerSummary) => void
+  setConnectOpen: (open: boolean, server?: ServerSummary, reconnectAfterTrust?: boolean) => void
   toggleTheme: () => void
 }
 
@@ -31,6 +33,7 @@ export const useAppStore = create<AppStore>((set) => ({
   debugOpen: false,
   connectOpen: false,
   connectServer: null,
+  reconnectAfterTrust: false,
   theme: 'dark',
   hydrate: (servers) =>
     set((state) => ({
@@ -52,11 +55,15 @@ export const useAppStore = create<AppStore>((set) => ({
       return {
         selectedServerId: result.serverId,
         servers: state.servers.some((s) => s.id === result.serverId)
-          ? state.servers.map((s) => (s.id === result.serverId ? updated : s))
+          ? state.servers.map((s) => (s.id === result.serverId ? { ...s, ...updated } : s))
           : [...state.servers, updated],
         connectOpen: false,
       }
     }),
+  applyReconnectResult: ({ serverId, label, status }) =>
+    set((state) => ({
+      servers: state.servers.map((s) => (s.id === serverId ? { ...s, label, status } : s)),
+    })),
   receiveEvent: (incoming) =>
     set((state) => {
       const connectionStatus =
@@ -72,6 +79,7 @@ export const useAppStore = create<AppStore>((set) => ({
     }),
   toggleDebug: () => set((state) => ({ debugOpen: !state.debugOpen })),
   clearEvents: () => set({ events: [] }),
-  setConnectOpen: (connectOpen, server) => set({ connectOpen, connectServer: server ?? null }),
+  setConnectOpen: (connectOpen, server, reconnectAfterTrust = false) =>
+    set({ connectOpen, connectServer: server ?? null, reconnectAfterTrust }),
   toggleTheme: () => set((state) => ({ theme: state.theme === 'dark' ? 'light' : 'dark' })),
 }))

@@ -94,10 +94,23 @@ Use a test profile whose name differs from its server username. Repeat P1–P3 a
 | P3 · Invalid file and removal | With a saved photo, choose a damaged PNG or an image larger than 8 MB. Then choose **Remove photo**, save and restart. | The invalid file shows an error and the previous photo stays visible. After removal, the rail, card and editor show the current name’s initial, including after restart. |
 | P4 · Carry the profile to another computer | On the Mac, save a name and photo. Create a new recovery backup and pair a fresh Windows installation. Separately restore the new backup in a spare OS account. If you have a backup created before photos were supported, restore it on another fresh installation. | Both the paired and restored profiles show the saved name and photo alongside the original server memberships. The older backup opens with its original name and an initial. Record which direction and backup versions you tested. |
 
+## Mac and Windows · join a server and sign back in
+
+Use a disposable community and a profile whose name differs from its server username. On both platforms, try the flow at 760 × 600 with a mouse and again using Tab, Shift+Tab, Enter and Escape. [Issue #59](https://github.com/tommyri/sideband/issues/59)
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| J1 · First join | Use **Add server** with one local profile. Try open registration with a profile photo, then an invite-only community with a profile that has no photo. | The screen identifies the profile by name and photo or initial. You can confirm the username for this server. Only the invite-only community asks for an invite. Joining opens its channels under the expected username. |
+| J2 · Review trust | On a disposable server with a new or changed certificate, cancel fingerprint review once. Retry and compare the fingerprint with the host before accepting. Try a changed certificate on **Connect as** and on **Sign-in options**. | Cancelling leaves you signed out. A changed certificate shows both fingerprints. After approval, **Connect as** resumes the same membership. **Sign-in options** opens the password form and waits for you to submit. |
+| J3 · Return as the same member | Disconnect, select the saved community, and choose **Connect as** followed by your server username. | One action opens your channels. Check your role and an earlier message to confirm the original membership. |
+| J4 · Declined sign-in | On the disposable server, have an administrator temporarily ban the test member. Try **Connect as**, then check the member list from the administrator’s session and lift the ban. | Sideband reports the failed sign-in and offers sign-in options. The member count stays the same. After the ban is lifted the original membership can reconnect with its history and roles. |
+| J5 · Use a community password | On a saved profile-capable server, select **Sign-in options**. Use an existing password account. Repeat on a password-only community with registration open and one with registration closed. Open **Link existing accounts** from Profile settings after signing in. | The username and password fields open directly, with the server identified and the username field focused. Sign-in opens the existing account. Registration is available only where allowed. Eligible accounts can still be selected for linking. |
+| J6 · Go back or dismiss | While adding a server, enter an address and a custom HTTPS port. Go forward, then back. Separately, open sign-in options on a saved server and dismiss with Escape or the close button. | Back preserves both address and port. Dismissing returns to the same selected server and restores keyboard focus. At 760 × 600 you can reach every required field and the primary action. |
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.
 
-| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P4 (Mac / Windows) | Failures or follow-up |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P4 (Mac / Windows) | Join J1–J6 (Mac / Windows) | Failures or follow-up |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |

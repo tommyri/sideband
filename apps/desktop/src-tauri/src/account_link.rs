@@ -60,8 +60,10 @@ async fn keys(state: &AppState, client: &Client) -> Result<Box<ProfileCredential
     let credentials = profile::credentials(
         state.profile_path.clone(),
         client.address().id().map_err(api_error)?,
-        String::new(),
-        String::new(),
+        profile::SignIn::WithUsername {
+            username: String::new(),
+            invite: String::new(),
+        },
     )
     .await?;
     match credentials {

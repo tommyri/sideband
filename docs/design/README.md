@@ -21,7 +21,7 @@ The first two pages show the designs discussed in #54 and #58. Both decisions ar
 | Windows shortcuts | The Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) |
 | Device pairing | The first Mac and Windows pairing screen. Additional steps, retries and phone concepts are on **Pairing steps**. |
 | Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. [Compact call preview](compact-call-preview.png) |
-| Join a server | Server discovery, registration, login, certificate trust and first conversation. [First server preview](onboarding-preview.png) |
+| Join a server | Expand **First join with a profile · #59** for profile, invitation and password states. **Saved server sign-in · #59** contains the password dialog opened from a saved community. [First join](profile-join-preview.png) · [Saved-server password sign-in](saved-server-sign-in-preview.png) |
 | Profiles and accounts | Create a profile and link existing server memberships. |
 | Sync and recovery | Choose sync servers, handle an outage, save a backup and recover a lost device. [Relay outage preview](profile-relay-outage-preview.png) |
 | Settings details | Wide layouts, alternate states, the saved-shortcuts footer, the Alpha channel variant and the profile card. |
@@ -58,6 +58,8 @@ The **Settings behavior and acceptance** link in the Settings directory opens th
 For first-time setup, open **Join a server** and present **New user · join a server**. Select each field to fill it with sample data, create a server account, then send a first message in **#general**. **View room** opens a voice preview, and **Check audio first** offers an optional microphone check. The prototype simulates accounts, messages and audio.
 
 The flow picker also includes a large-window walkthrough, self-signed certificate verification, an unreachable server, open registration, login-only servers and rejected-invite recovery. The **New member entry and recovery** board on **Interaction plan** describes validation, focus and server-specific behavior.
+
+For #59, present **Profile · join an open server** or **Profile · join with an invitation** on **Join a server**. Follow **Find server** to see the profile name and photo or initial. **Back** returns to the entered address. To try the returning-member path, start **Windows · open a linked server** on **Chat and voice**. **Connect as alex** opens chat in one action. **Sign-in options** opens the community’s password form, and its close button returns to the same server.
 
 The desktop profile name and photo belong to the portable Sideband profile. New backups
 and device transfers include them. After editing, **Sync servers → Save current profile**
@@ -110,6 +112,8 @@ figcraft-cli info "$workspace"
 figcraft-cli export "$workspace" --node 'Foundations' -o docs/design/foundations.png
 figcraft-cli export "$workspace" --node 'Reply during a call · 760 × 600' -o docs/design/compact-call-preview.png
 figcraft-cli export "$workspace" --node 'Join your first server' -o docs/design/onboarding-preview.png
+figcraft-cli export "$workspace" --node 'First join · invitation and profile initial' -o docs/design/profile-join-preview.png
+figcraft-cli export "$workspace" --node 'Saved server · password sign-in' -o docs/design/saved-server-sign-in-preview.png
 figcraft-cli export "$workspace" --node 'Invitation ready to share' -o docs/design/invitation-preview.png
 figcraft-cli export "$workspace" --node 'Chat restored · voice reconnecting' -o docs/design/call-recovery-preview.png
 figcraft-cli export "$workspace" --node 'Link a computer · compare the phrase' -o docs/design/profile-link-preview.png

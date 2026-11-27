@@ -27,10 +27,11 @@ To report a problem with evidence, see
    with your host through a conversation you already trust. Confirm that it
    matches and choose **Trust this server** to continue. The join screen shows
    the server name and hostname with its public logo or initials.
-4. On a server that offers profile sign-in, choose **Create a local profile**
-   or **Join with profile**. If you already have a username and password on
-   this server, choose **Use a server account** and log in to keep your
-   messages and roles. On older servers, create an account or log in. Usernames
+4. On a server that offers profile sign-in, check the profile name and photo
+   or initial, confirm your username for this community, and choose **Join with profile**.
+   If this is your first profile, choose **Create a local profile**. If you
+   already use a password here, choose **Sign in with username and password**
+   to keep your existing messages and roles. On older servers, create an account or sign in. Usernames
    are 3–32 lowercase letters, digits, underscores or dots. Passwords are
    8–128 UTF-8 bytes. Invite-only servers also ask for the code from your host.
    Servers with closed registration offer login. A rejected attempt keeps your
@@ -38,9 +39,12 @@ To report a problem with evidence, see
    before setting up your microphone.
 
 The app remembers your session on this computer, never your password.
-Next time, select the server and choose **Reconnect / log in**, then
-**Reconnect with saved session**. While the app is open it reconnects by
-itself after a network drop.
+Next time, select the saved server. **Connect as** followed by your username
+signs in with your linked profile. **Connect to server** uses a saved session.
+Both use the saved voice and HTTPS ports. **Sign-in options** opens the password
+form for that community. Closing it returns to the selected server. While adding
+a server, **Back** lets you correct the address or HTTPS port you entered.
+While open, the app reconnects after a network drop.
 
 ### Use a local profile on Mac or Windows
 
@@ -52,8 +56,8 @@ password for each one.
 
 When you choose **Join with profile**, check the username others will see on
 this server. You can pick a different username for each community. Enter your
-host’s invite code if the server asks for one. On your next visit, use your
-saved session or choose **Use a local profile** to sign in again. Your roles
+host’s invite code if the server asks for one. On your next visit, choose
+**Connect as** followed by your server username to sign in again. Your roles
 and messages belong to your membership on that server.
 
 Click your avatar at the bottom of the server rail, then choose **Profile settings** to edit your name or photo. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
