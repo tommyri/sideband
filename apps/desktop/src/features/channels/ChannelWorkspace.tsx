@@ -264,13 +264,14 @@ export function ChannelWorkspace({ server }: { server: string }) {
     parent && view.channels.find((channel) => channel.id === parent.id && channel.kind === 1)
   const roster = groups.map((group) => (
     <section key={`${group.position}:${group.name}`}>
-      <h3 style={{ color: group.color ?? undefined }}>
+      <h3 style={{ color: chatChannel ? undefined : (group.color ?? undefined) }}>
         {group.name} — {group.users.length}
       </h3>
       {group.users.map((member) => (
         <MemberRow
           key={member.id}
           server={server}
+          inChatRoster={!!chatChannel}
           member={member}
           participant={participantsByUser.get(member.id)}
           onMenu={setMenu}

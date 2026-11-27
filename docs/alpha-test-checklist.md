@@ -119,10 +119,21 @@ Run C1–C5 when the alpha includes [issue #62](https://github.com/tommyri/sideb
 | C4 · Handle an error and repeat submission | Leave the name blank and try Create. Then open creation for a disposable category and have another manager remove that empty category before you submit. In a valid category, submit a new name with a quick double-click or two presses of Enter. | An invalid or rejected create explains what happened and retains the entered name and type. No channel appears under the wrong parent. Repeated submission creates one channel. |
 | C5 · Check permissions and administration | Inspect the list as the ordinary member. As the manager, reopen the existing **Manage channels** screen and find the new channels. | The ordinary member has no channel-creation action. The manager can still edit, move and remove channels through the existing administration tools. |
 
+## Mac and Windows · chat Members panel
+
+Run R1–R4 when the alpha includes [issue #61](https://github.com/tommyri/sideband/issues/61). Use a text channel on a one-member test server and one on a server with enough members to scroll. Repeat at 760 × 600 and 1440 × 900. On macOS, set **System Settings → Appearance → Show scroll bars → Always** for the clipping check.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| R1 · One member | Open **Members**, hover the only row, then focus it with Tab. | The whole row fits. Hover and keyboard focus leave the list height stable, with no scrollbar or clipped card. |
+| R2 · Names and presence | Compare a member whose display name matches their username with one who has a different display name. Include a long name and an offline member. Repeat in light and dark themes. | Members are grouped by role. A matching name appears once. A distinct handle is legible, presence is next to the avatar, and initials remain visible when the row is highlighted. |
+| R3 · End of a long roster | Scroll to the last person. Open their member-actions dialog. Check the full handle, role, presence and any current activity, then choose **Close member actions**. | The roster heading and close control stay reachable. The last person’s details and actions fit or can be scrolled into view. Returning keeps the same member focused and the roster at the same scroll position. |
+| R4 · Keyboard return | From **Members**, open the panel with Enter. Tab to a person and open member actions with Enter. Repeat using Space. Press Escape to return to the row, then Escape again. | Focus returns first to that row, then to **Members** in the conversation header. The selected conversation and any unsent draft are preserved. |
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.
 
-| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P4 (Mac / Windows) | Join J1–J6 (Mac / Windows) | Channels C1–C5 (Mac / Windows) | Failures or follow-up |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P4 (Mac / Windows) | Join J1–J6 (Mac / Windows) | Channels C1–C5 (Mac / Windows) | Members R1–R4 (Mac / Windows) | Failures or follow-up |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |

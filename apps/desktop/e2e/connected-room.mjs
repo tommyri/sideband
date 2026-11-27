@@ -7,6 +7,7 @@ export function connectRoom(options) {
     registrationMode = 'open',
     extraServers = 0,
     categoryName,
+    members = [],
     startInVoice = true,
     savedProfile = false,
     canCreateInvites = true,
@@ -147,7 +148,7 @@ export function connectRoom(options) {
             channels,
             directMessages: [],
             moreDirectMessages: false,
-            members: [],
+            members,
             participants: inVoice
               ? [
                   {

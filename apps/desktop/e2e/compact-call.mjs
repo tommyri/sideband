@@ -1034,3 +1034,116 @@ for (const [width, height] of [
     assert.equal(await button('Preview voice room Studio').getAttribute('aria-current'), 'page')
   })
 }
+
+test('chat Members fits a single row and returns to the same person in a scrolled roster', async (t) => {
+  const own = {
+    id: 'jules',
+    username: 'riska',
+    displayName: 'riska',
+    roleName: 'Admin',
+    rolePosition: 2,
+    roleColor: null,
+    presence: 'online',
+    activity: 'Soundcheck',
+    volume: 100,
+    localMuted: false,
+    canMute: false,
+    canMove: false,
+    canBan: false,
+    canKick: false,
+    bot: false,
+  }
+  const others = Array.from({ length: 24 }, (_, i) => ({
+    ...own,
+    id: `id-${i}`,
+    username: `listener${i}`,
+    displayName:
+      i === 23
+        ? 'Alex Morgan with a long display name for the last person in the roster'
+        : `Listener${i}`,
+    roleName: 'Members',
+    rolePosition: 0,
+    roleColor: '#eeeeee',
+    presence: 'offline',
+  }))
+  for (const [width, height] of [
+    [760, 600],
+    [1440, 900],
+  ]) {
+    for (const many of [false, true]) {
+      const page = await browser.newPage({ viewport: { width, height } })
+      t.after(() => page.close())
+      page.setDefaultTimeout(5000)
+      await page.addInitScript(connectRoom, {
+        roomName,
+        startInVoice: false,
+        members: many ? [own, ...others] : [own],
+      })
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+      const opener = page.getByRole('button', { name: 'Members', exact: true })
+      const composer = page.getByRole('textbox', { name: 'Message', exact: true })
+      await composer.fill('Unsent rehearsal note')
+      await opener.press('Enter')
+      const panel = page.getByRole('dialog', { name: 'Members', exact: true })
+      const list = panel.locator('.chat-members-list')
+      const row = list.getByRole('button').last()
+      const current = many ? others.at(-1) : own
+      await panel.getByRole('heading', { name: 'Admin — 1' }).waitFor()
+      assert.equal(await panel.getByText('@riska', { exact: true }).count(), 0)
+      if (many) {
+        await panel.getByRole('heading', { name: 'Members — 24' }).waitFor()
+        await row.getByText('@listener23').waitFor()
+        assert.equal(await panel.getByText('@listener0', { exact: true }).count(), 0)
+        await list.evaluate((el) => {
+          el.scrollTop = el.scrollHeight
+        })
+      }
+      const position = () => list.evaluate((el) => el.scrollTop)
+      const top = await position()
+      assert.equal(top > 0, many)
+      for (const theme of ['dark', 'light']) {
+        await page.locator('.app-shell').evaluate((el, value) => {
+          el.dataset.theme = value
+        }, theme)
+        await row.hover()
+        await row.focus()
+        const metrics = await list.evaluate((el) => [
+          el.scrollHeight,
+          el.clientHeight,
+          el.scrollWidth,
+          el.clientWidth,
+        ])
+        assert.equal(metrics[0] > metrics[1], many, 'Only long rosters should scroll')
+        assert.equal(metrics[2], metrics[3], 'The full row should fit horizontally')
+        const dot = row.getByRole('img', { name: current.presence })
+        assert.equal(
+          await dot.evaluate((el) => el.parentElement.classList.contains('live-avatar')),
+          true,
+        )
+        assert.equal(
+          await row.evaluate(
+            (el) =>
+              getComputedStyle(el.querySelector('.live-avatar')).backgroundColor !==
+              getComputedStyle(el).backgroundColor,
+          ),
+          true,
+        )
+      }
+      await assertReachable(panel.getByRole('button', { name: 'Close members' }))
+      await row.press(many ? 'Space' : 'Enter')
+      const actions = page.getByRole('dialog', { name: current.displayName, exact: true })
+      await actions.getByText('@' + current.username, { exact: true }).waitFor()
+      await actions.getByText('Soundcheck', { exact: true }).waitFor()
+      await assertReachable(actions.getByRole('button', { name: 'Copy user ID' }))
+      if (many) await actions.getByRole('button', { name: 'Close member actions' }).click()
+      else await page.keyboard.press('Escape')
+      await actions.waitFor({ state: 'detached' })
+      assert.equal(await row.evaluate((el) => el === document.activeElement), true)
+      assert.equal(await position(), top)
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'detached' })
+      assert.equal(await opener.evaluate((el) => el === document.activeElement), true)
+      assert.equal(await composer.inputValue(), 'Unsent rehearsal note')
+    }
+  }
+})

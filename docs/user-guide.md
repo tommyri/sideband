@@ -306,7 +306,7 @@ three dots beside **Reply**) to copy its text, link, or ID. **Edit** and
 **Delete** appear there when available.
 
 Choose **Members** in the conversation header to see the server roster or
-the participants in a direct message. Press Escape or choose **Close members**
+the participants in a direct message. In a text channel, members are grouped by role. Click a person or focus their row and press Enter to see their handle, status and member actions. Closing those actions returns you to the same row. Press Escape or choose **Close members**
 to return to the Members button. Your draft and reply stay in place. In a
 compact window, **Channels** opens the channel list and server rail.
 

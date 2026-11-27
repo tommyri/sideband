@@ -1,6 +1,6 @@
 import { openDm } from '../dm/api'
 import { errorText } from '../chat/api'
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { MemberView } from '../../lib/generated/MemberView'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { memberAction, voiceControl } from '../voice/api'
@@ -33,13 +33,21 @@ export function MemberMenu({
   const own = member.id === view.ownUserId
   const inVoice = view.participants.some((p) => p.userId === member.id)
   const serverMuted = view.participants.some((p) => p.userId === member.id && p.serverMuted)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null
+    const roster = previous?.closest<HTMLDialogElement>('.chat-members-sheet')
     const dialog = modal.current
     dialog?.showModal()
     return () => {
       dialog?.close()
-      previous?.focus()
+      // A live role change can remount the row under a different heading.
+      let target = previous
+      if (!target?.isConnected && roster?.open) {
+        target =
+          (previous?.id && document.getElementById(previous.id)) ||
+          roster.querySelector<HTMLButtonElement>('header button')
+      }
+      if (target?.isConnected) target.focus({ preventScroll: true })
     }
   }, [])
   function act(
@@ -79,8 +87,8 @@ export function MemberMenu({
         controls[next]?.focus()
       }}
       onCancel={(e) => {
-        if (dmBusy) e.preventDefault()
-        else close()
+        e.preventDefault()
+        if (!dmBusy) close()
       }}
       aria-labelledby="member-menu-title"
     >
@@ -98,6 +106,7 @@ export function MemberMenu({
         <p>
           {member.roleName} · {member.presence}
         </p>
+        {member.activity && <p>{member.activity}</p>}
         <button
           className="button secondary"
           onClick={() => {

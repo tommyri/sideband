@@ -8,17 +8,29 @@ export const MemberRow = memo(function MemberRow({
   server,
   member,
   participant,
+  inChatRoster = false,
   onMenu,
 }: {
   server: string
   member: MemberView
   participant?: ParticipantView
+  inChatRoster?: boolean
   onMenu: (id: string) => void
 }) {
   const speaking = useVoiceStore((s) => s.speaking[server]?.includes(member.id) ?? false)
   const tooltip = useId()
   const talking =
     speaking && !participant?.muted && !participant?.deafened && !participant?.serverMuted
+  const name = member.displayName || member.username
+  const showHandle = !inChatRoster || name.toLowerCase() !== member.username.toLowerCase()
+  const presence = (
+    <span
+      className={`member-presence ${member.presence.replaceAll(' ', '-')}`}
+      role="img"
+      aria-label={member.presence}
+      title={member.presence}
+    />
+  )
   return (
     <div
       className="live-member"
@@ -33,7 +45,9 @@ export const MemberRow = memo(function MemberRow({
     >
       <button
         className="live-member-button"
-        aria-describedby={tooltip}
+        id={inChatRoster ? `chat-member-${member.id}` : undefined}
+        aria-haspopup="dialog"
+        aria-describedby={inChatRoster ? undefined : tooltip}
         onClick={(event) => {
           event.currentTarget.focus()
           onMenu(member.id)
@@ -48,18 +62,21 @@ export const MemberRow = memo(function MemberRow({
           className={`live-avatar ${talking ? 'speaking' : ''}`}
           aria-label={talking ? 'Speaking' : undefined}
         >
-          {(member.displayName || member.username).slice(0, 2).toUpperCase()}
+          <span aria-hidden="true">
+            {inChatRoster ? Array.from(name)[0]?.toUpperCase() : name.slice(0, 2).toUpperCase()}
+          </span>
+          {inChatRoster && presence}
         </span>
         <span className="member-names">
           <strong>
-            {member.displayName || member.username}
+            {name}
             {member.bot && (
               <span className="member-bot-tag" title="Bot account">
                 BOT
               </span>
             )}
           </strong>
-          <small>@{member.username}</small>
+          {showHandle && <small>@{member.username}</small>}
         </span>
         <span className="member-flags">
           {participant?.muted && (
@@ -83,25 +100,24 @@ export const MemberRow = memo(function MemberRow({
             </span>
           )}
         </span>
-        <span
-          className={`member-presence ${member.presence.replaceAll(' ', '-')}`}
-          aria-label={member.presence}
-        />
+        {!inChatRoster && presence}
       </button>
       {participant && (
         <WatchStream server={server} user={member.id} channel={participant.channelId} />
       )}
-      <span className="member-hover-card" role="tooltip" id={tooltip}>
-        <strong>{member.displayName || member.username}</strong> @{member.username}
-        <br />
-        {member.roleName} · {member.presence}
-        {member.activity && (
-          <>
-            <br />
-            {member.activity}
-          </>
-        )}
-      </span>
+      {!inChatRoster && (
+        <span className="member-hover-card" role="tooltip" id={tooltip}>
+          <strong>{member.displayName || member.username}</strong> @{member.username}
+          <br />
+          {member.roleName} · {member.presence}
+          {member.activity && (
+            <>
+              <br />
+              {member.activity}
+            </>
+          )}
+        </span>
+      )}
     </div>
   )
 })

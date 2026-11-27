@@ -234,6 +234,31 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('button', { name: 'New direct message' })).toBeVisible()
   })
 
+  it('returns to the same roster member after a live role change remounts their row', async () => {
+    const view = fixture()
+    view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general' })
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: {}, selected: {} })
+    render(<ChannelWorkspace server="server" />)
+    await screen.findByRole('heading', { name: 'general' })
+    fireEvent.click(screen.getByRole('button', { name: 'Members' }))
+    const roster = within(screen.getByRole('dialog', { name: 'Members' }))
+    const row = roster.getByRole('button', { name: /@real_account/ })
+    fireEvent.click(row)
+    const actions = screen.getByRole('dialog', { name: member.displayName })
+    vi.mocked(getServerView).mockResolvedValue({
+      ...view,
+      members: view.members.map((item) =>
+        item.id === member.id ? { ...item, roleName: 'Moderator', rolePosition: 1 } : item,
+      ),
+    })
+    await act(async () => refreshVoice('server'))
+    expect(row).not.toBeInTheDocument()
+    fireEvent.click(within(actions).getByRole('button', { name: 'Close member actions' }))
+    expect(roster.getByRole('heading', { name: 'Moderator — 1' })).toBeInTheDocument()
+    expect(roster.getByRole('button', { name: /@real_account/ })).toHaveFocus()
+  })
+
   it('opens the chat roster on demand, returns focus, and shows only participants in a DM', async () => {
     const view = fixture()
     view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general' })
