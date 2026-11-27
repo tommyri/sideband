@@ -102,6 +102,7 @@ fn voice(sample: &Sample) -> Option<VoiceSettings> {
 
 fn channel(sample: &Sample) -> Channel {
     Channel {
+        can_manage_room: true,
         effective_permissions: Some(ss_core::Permissions::EVERYONE.bits()),
         id: sample.blob.clone(),
         kind: code(sample.pick, 6),
@@ -283,7 +284,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 39;
+    let which = selector % 41;
     if which == 0 {
         return None;
     }
@@ -461,6 +462,11 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
         38 => client_envelope::Msg::MoveRole(ss_proto::v1::MoveRole {
             role_id: sample.blob.clone(),
             before_role_id: opt_blob(sample),
+        }),
+        39 => client_envelope::Msg::SetChannelAdmin(ss_proto::v1::SetChannelAdmin {
+            channel_id: sample.blob.clone(),
+            user_id: sample.blob2.clone(),
+            appointed: sample.flag,
         }),
         _ => client_envelope::Msg::SetPreferredQuality(SetPreferredQuality {
             track_id: sample.pick,
@@ -738,7 +744,7 @@ fn every_variant_round_trips() {
         .expect("runtime");
     for flag in [false, true] {
         let sample = fixed_sample(flag);
-        for selector in 0..39 {
+        for selector in 0..41 {
             let message = client_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));

@@ -18,6 +18,7 @@ import { useStreamPolling } from '../stream/store'
 import { SearchPanel } from '../search/SearchPanel'
 import { DmList } from '../dm/DmList'
 import { DmDialog, type DmMode } from '../dm/DmDialog'
+import { RoomSettings } from './RoomSettings'
 import { CreateChannelDialog } from './CreateChannelDialog'
 import { ChatMembers } from './ChatMembers'
 import { DmHeader } from '../dm/DmHeader'
@@ -82,6 +83,11 @@ export function ChannelWorkspace({ server }: { server: string }) {
     user: string
     opener: HTMLButtonElement
     category?: Pick<ChannelView, 'id' | 'name'>
+  } | null>(null)
+  const [roomSettings, setRoomSettings] = useState<{
+    user: string
+    room: Pick<ChannelView, 'id' | 'name'>
+    opener: HTMLButtonElement
   } | null>(null)
   const createdDestination = useRef<string | null>(null)
   const [menu, setMenu] = useState<string | null>(null)
@@ -259,6 +265,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const voiceRoom = current?.kind === 3 ? current : undefined
   const rooms = view.channels.filter((c) => c.kind === 3)
   const voiceOnly = rooms.length > 0 && !view.channels.some((c) => c.kind === 2)
+  const canCreate = view.canManageChannels || view.canCreateChannels
+  const managedRoom = view.channels.find((room) => room.id === roomSettings?.room.id)
   const parent = creation?.category
   const liveParent =
     parent && view.channels.find((channel) => channel.id === parent.id && channel.kind === 1)
@@ -285,6 +293,34 @@ export function ChannelWorkspace({ server }: { server: string }) {
       data-members-open={showRoomMembers || undefined}
       data-channels-open={showChannels || undefined}
     >
+      {roomSettings && roomSettings.user === view.ownUserId && (
+        <RoomSettings
+          key={roomSettings.room.id}
+          server={server}
+          channel={roomSettings.room.id}
+          name={managedRoom?.name ?? roomSettings.room.name}
+          label={label ?? 'This server'}
+          manager={view.canManageChannels}
+          members={view.members}
+          unavailable={
+            !connected
+              ? 'Reconnect to manage channels.'
+              : !managedRoom?.canManageRoom
+                ? 'You no longer manage this room.'
+                : ''
+          }
+          close={() => {
+            const { opener, room } = roomSettings
+            setRoomSettings(null)
+            requestAnimationFrame(() => {
+              const row = document.getElementById(`room-row-${room.id}`)
+              const target =
+                opener.isConnected && !opener.disabled ? opener : (row ?? navigationButton.current)
+              target?.focus()
+            })
+          }}
+        />
+      )}
       {creation && creation.user === view.ownUserId && (
         <CreateChannelDialog
           server={server}
@@ -293,7 +329,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           unavailable={
             !connected
               ? 'Reconnect to this server to create a channel.'
-              : !view.canManageChannels
+              : !canCreate
                 ? 'You no longer have permission to create channels.'
                 : parent && !liveParent
                   ? 'This category is no longer available.'
@@ -382,7 +418,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
             }}
             create={() => setDmDialog('create')}
           />
-          {view.canManageChannels && (
+          {canCreate && (
             <button
               className="button secondary channel-list-create"
               disabled={!connected}
@@ -444,7 +480,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     >
                       {collapsed.has(channel.id) ? '▸' : '▾'} {channel.name}
                     </button>
-                    {view.canManageChannels && (
+                    {canCreate && (
                       <button
                         className="channel-category-create"
                         aria-label={`Create channel in ${channel.name}`}
@@ -458,37 +494,58 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     )}
                   </div>
                 ) : (
-                  <button
-                    className={`live-channel ${current?.id === channel.id ? 'selected' : ''}`}
-                    aria-label={`${channel.kind === 3 ? 'Preview voice room' : 'Open text channel'} ${channel.name}`}
-                    aria-current={current?.id === channel.id ? 'page' : undefined}
-                    aria-describedby={channel.kind === 3 ? `occupancy-${channel.id}` : undefined}
-                    onClick={() => openChannel(channel)}
-                  >
-                    {channel.kind === 3 ? (
-                      <Volume2 size={17} className="room-speaker" />
-                    ) : (
-                      <Hash size={17} />
-                    )}{' '}
-                    {channel.name}
-                    {channel.unread && (
-                      <span className="unread-marker" aria-label="Unread messages">
-                        ●
-                      </span>
+                  <div className="room-channel-row">
+                    <button
+                      id={`room-row-${channel.id}`}
+                      className={`live-channel ${current?.id === channel.id ? 'selected' : ''}`}
+                      aria-label={`${channel.kind === 3 ? 'Preview voice room' : 'Open text channel'} ${channel.name}`}
+                      aria-current={current?.id === channel.id ? 'page' : undefined}
+                      aria-describedby={channel.kind === 3 ? `occupancy-${channel.id}` : undefined}
+                      onClick={() => openChannel(channel)}
+                    >
+                      {channel.kind === 3 ? (
+                        <Volume2 size={17} className="room-speaker" />
+                      ) : (
+                        <Hash size={17} />
+                      )}{' '}
+                      {channel.name}
+                      {channel.unread && (
+                        <span className="unread-marker" aria-label="Unread messages">
+                          ●
+                        </span>
+                      )}
+                      {channel.mentions > 0 && (
+                        <span className="unread-count" aria-label={`${channel.mentions} mentions`}>
+                          {channel.mentions}
+                        </span>
+                      )}
+                      {channel.kind === 3 && (
+                        <small id={`occupancy-${channel.id}`}>
+                          {participants.length}
+                          {channel.userLimit != null ? `/${channel.userLimit}` : ''}{' '}
+                          <span className="sr-only">in voice</span>
+                        </small>
+                      )}
+                    </button>
+                    {channel.canManageRoom && (
+                      <button
+                        className="channel-category-create"
+                        aria-label={`Room settings for ${channel.name}`}
+                        title={`Room settings for ${channel.name}`}
+                        aria-haspopup="dialog"
+                        disabled={!connected}
+                        onClick={(event) =>
+                          setRoomSettings({
+                            user: view.ownUserId,
+                            room: channel,
+                            opener: event.currentTarget,
+                          })
+                        }
+                      >
+                        <SlidersHorizontal size={18} aria-hidden="true" />
+                      </button>
                     )}
-                    {channel.mentions > 0 && (
-                      <span className="unread-count" aria-label={`${channel.mentions} mentions`}>
-                        {channel.mentions}
-                      </span>
-                    )}
-                    {channel.kind === 3 && (
-                      <small id={`occupancy-${channel.id}`}>
-                        {participants.length}
-                        {channel.userLimit != null ? `/${channel.userLimit}` : ''}{' '}
-                        <span className="sr-only">in voice</span>
-                      </small>
-                    )}
-                  </button>
+                  </div>
                 )}
                 {participants.map((participant) => {
                   const member = members.get(participant.userId)

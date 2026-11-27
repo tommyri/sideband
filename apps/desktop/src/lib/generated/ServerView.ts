@@ -10,4 +10,4 @@ export type ServerView = { canModerateMembers: boolean, canManageServer: boolean
  * The server has older conversations than `direct_messages`
  * (`Snapshot.direct_messages_next`); `load_dms` loads the next page.
  */
-moreDirectMessages: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, };
+moreDirectMessages: boolean, canCreateChannels?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, };

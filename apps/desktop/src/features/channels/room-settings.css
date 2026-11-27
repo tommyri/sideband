@@ -1,0 +1,201 @@
+.room-channel-row {
+  display: flex;
+  align-items: center;
+}
+.room-channel-row .live-channel {
+  flex: 1;
+  min-width: 0;
+}
+.room-settings {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.room-settings::backdrop {
+  background: rgb(4 7 10 / 60%);
+}
+.room-settings header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px 19px;
+  border-bottom: 1px solid var(--border);
+}
+.room-settings h2,
+.room-settings h3 {
+  font-weight: 600;
+}
+.room-settings h2 {
+  font-size: 19px;
+  line-height: 26px;
+}
+.room-settings header p,
+.room-settings small {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.room-settings header p {
+  margin-top: 2px;
+}
+.room-settings .room-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 8px;
+  color: var(--secondary);
+}
+.room-settings nav {
+  display: flex;
+  gap: 8px;
+  padding: 12px 19px 0;
+}
+.room-settings .button {
+  min-height: 36px;
+  padding: 6px 14px;
+}
+.room-settings .button.secondary {
+  background: var(--panel);
+}
+.room-settings nav .button {
+  width: 120px;
+  max-width: 33%;
+}
+.room-settings nav .button[aria-pressed='true'] {
+  background: var(--panel-hover);
+  border-color: var(--mint);
+}
+.room-settings .room-fields {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+  padding: 20px 19px 4px;
+}
+.room-settings .room-fields label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.room-settings input,
+.room-settings textarea,
+.room-settings select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--voice-canvas);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+.room-settings textarea {
+  min-height: 60px;
+  resize: vertical;
+}
+.room-settings .room-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.room-settings footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 19px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.room-settings .room-delete {
+  margin-right: auto;
+}
+.room-settings .room-rules {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 16px;
+}
+.room-settings .room-rules label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.room-settings .room-rules select {
+  width: 140px;
+}
+.room-settings .room-admin-list {
+  padding-bottom: 24px;
+}
+.room-settings .room-admin-list h3 {
+  font-size: 14px;
+}
+.room-settings .room-admin-list ul {
+  display: grid;
+  gap: 8px;
+}
+.room-settings .room-appoint,
+.room-settings .room-admin-list li {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.room-appoint label,
+.room-admin-list li span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.room-settings .room-admin-list li {
+  align-items: center;
+}
+.room-settings .room-message {
+  padding: 14px 19px;
+  color: var(--secondary);
+}
+.room-settings [role='alert'] {
+  color: var(--alert);
+}
+.room-settings form {
+  display: flex;
+  flex-direction: column;
+}
+.room-settings form footer {
+  margin-top: auto;
+}
+.room-settings .room-text-fields {
+  min-height: 272px;
+}
+.room-settings[data-section='Access'] form {
+  min-height: 386px;
+}
+.room-settings[data-section='Room admins'] {
+  min-height: min(382px, calc(100dvh - 32px));
+}
+.room-settings[data-section='Delete'] form {
+  min-height: 188px;
+}
+.room-settings[data-section='Unavailable'] {
+  min-height: 168px;
+}
+.room-settings .room-voice-fields footer .primary,
+.room-settings .room-text-fields footer .primary {
+  min-width: 131px;
+}

@@ -49,6 +49,8 @@ pub const PERMISSION_CREATE_INVITES: u64 = Permissions::CREATE_INVITES.bits();
 pub const PERMISSION_VIEW_AUDIT_LOG: u64 = Permissions::VIEW_AUDIT_LOG.bits();
 /// `CHANGE_NICKNAME`.
 pub const PERMISSION_CHANGE_NICKNAME: u64 = Permissions::CHANGE_NICKNAME.bits();
+/// `CREATE_CHANNELS`.
+pub const PERMISSION_CREATE_CHANNELS: u64 = Permissions::CREATE_CHANNELS.bits();
 
 /// Every permission bit defined in `docs/plan/03-data-model.md`.
 pub const KNOWN_PERMISSION_BITS: u64 = Permissions::all().bits();
@@ -256,13 +258,13 @@ mod tests {
     #[test]
     fn permission_bits_match_the_data_model() {
         assert_eq!(ADMIN_PERMISSIONS, 1);
-        assert_eq!(KNOWN_PERMISSION_BITS, (1_u64 << 19) - 1);
+        assert_eq!(KNOWN_PERMISSION_BITS, (1_u64 << 20) - 1);
         assert!(validate_permissions(0).is_ok());
         assert!(validate_permissions(EVERYONE_PERMISSIONS).is_ok());
         assert!(validate_permissions(KNOWN_PERMISSION_BITS).is_ok());
         assert_eq!(
-            validate_permissions(1 << 19),
-            Err(PermissionError::UnknownBits { bits: 1 << 19 })
+            validate_permissions(1 << 20),
+            Err(PermissionError::UnknownBits { bits: 1 << 20 })
         );
         assert!(validate_permissions(EVERYONE_PERMISSIONS | (1 << 30)).is_err());
     }
@@ -283,7 +285,7 @@ mod tests {
             channel_id: Bytes::new(),
             role_id: Bytes::new(),
             allow: ADMIN_PERMISSIONS,
-            deny: 1 << 19,
+            deny: 1 << 20,
         };
         assert!(override_msg.validate_permission_bits().is_err());
     }

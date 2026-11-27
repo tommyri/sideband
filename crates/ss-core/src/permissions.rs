@@ -46,6 +46,8 @@ bitflags::bitflags! {
         const VIEW_AUDIT_LOG = 1_u64 << 17;
         /// Change the member's own nickname.
         const CHANGE_NICKNAME = 1_u64 << 18;
+        /// Create text and voice rooms and administer the rooms you create.
+        const CREATE_CHANNELS = 1_u64 << 19;
     }
 }
 
@@ -369,14 +371,15 @@ mod tests {
             (Permissions::CREATE_INVITES, 16),
             (Permissions::VIEW_AUDIT_LOG, 17),
             (Permissions::CHANGE_NICKNAME, 18),
+            (Permissions::CREATE_CHANNELS, 19),
         ];
         for (flag, bit) in flags {
             assert_eq!(flag.bits(), 1_u64 << bit);
         }
-        let defined = (1_u64 << 19) - 1;
+        let defined = (1_u64 << 20) - 1;
         assert_eq!(Permissions::all().bits(), defined);
         assert_eq!(Permissions::from_bits(defined), Some(Permissions::all()));
-        assert_eq!(Permissions::from_bits(1_u64 << 19), None);
+        assert_eq!(Permissions::from_bits(1_u64 << 20), None);
     }
 
     #[test]

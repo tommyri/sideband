@@ -34,6 +34,7 @@ package socialspeak.v1;
 // 16 CREATE_INVITES
 // 17 VIEW_AUDIT_LOG
 // 18 CHANGE_NICKNAME
+// 19 CREATE_CHANNELS
 
 // A 16-byte ULID.
 message Id {

@@ -75,6 +75,7 @@ message ClientEnvelope {
     ResetBotToken reset_bot_token = 47;
     RevokeBotToken revoke_bot_token = 48;
     ListBots list_bots = 49;
+    SetChannelAdmin set_channel_admin = 50;
   }
 }
 

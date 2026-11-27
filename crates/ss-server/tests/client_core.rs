@@ -69,6 +69,9 @@ impl World {
         .unwrap()
     }
     async fn guest(&self, owner: &Client) -> Client {
+        self.named_guest(owner, "guest").await
+    }
+    async fn named_guest(&self, owner: &Client, name: &str) -> Client {
         let invite = owner
             .create_invite(v1::CreateInvite {
                 max_uses: Some(1),
@@ -80,7 +83,7 @@ impl World {
             self.address.clone(),
             Credentials::Register(v1::Register {
                 invite_code: invite.code,
-                username: "guest".into(),
+                username: name.into(),
                 password: "test-password".into(),
             }),
             self.pins.clone(),
@@ -3226,3 +3229,182 @@ async fn search_https_scopes_permissions_and_private_messages() {
 
 #[path = "client_core/profile_sync.rs"]
 mod profile_sync;
+
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one connected multi-member delegation lifecycle"
+)]
+async fn room_delegation_survives_sign_in_and_revokes_live() {
+    let mut world = World::new().await;
+    let (port, https_task) = https(&world, false).await;
+    world.address.https_port = port;
+    let owner = world.owner().await;
+    let creator = world.guest(&owner).await;
+    let delegate = world.named_guest(&owner, "delegate").await;
+    let ordinary = world.named_guest(&owner, "ordinary").await;
+    let mut creator_events = creator.subscribe();
+    let mut delegate_events = delegate.subscribe();
+    let old = named(&owner.state().read(), "general", v1::ChannelKind::Text);
+    let create = |name: &str, kind: v1::ChannelKind| v1::CreateChannel {
+        name: name.into(),
+        kind: kind.into(),
+        ..Default::default()
+    };
+    let edit = |room: Id| v1::UpdateChannel {
+        channel_id: wire(room),
+        topic: Some("Soundcheck".into()),
+        ..Default::default()
+    };
+    let grant = |room, user, appointed| v1::SetChannelAdmin {
+        channel_id: wire(room),
+        user_id: wire(user),
+        appointed,
+    };
+    let delete = |room| v1::DeleteChannel {
+        channel_id: wire(room),
+    };
+    let access_rule = |room, deny: Permissions| v1::SetChannelOverride {
+        channel_id: wire(room),
+        role_id: wire(db::EVERYONE_ROLE_ID),
+        allow: 0,
+        deny: deny.bits(),
+    };
+    let role = owner
+        .create_role(v1::CreateRole {
+            name: "Creators".into(),
+            permissions: Permissions::CREATE_CHANNELS.bits(),
+            position: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    owner
+        .set_user_roles(v1::SetUserRoles {
+            user_id: wire(own_id(&creator)),
+            role_ids: vec![role.id],
+        })
+        .await
+        .unwrap();
+    assert!(
+        ordinary
+            .create_channel(create("Ordinary", v1::ChannelKind::Text))
+            .await
+            .is_err()
+    );
+    assert!(
+        creator
+            .create_channel(create("Category", v1::ChannelKind::Category))
+            .await
+            .is_err()
+    );
+    let room = creator
+        .create_channel(create("Green Room", v1::ChannelKind::Voice))
+        .await
+        .unwrap();
+    until(&creator, &mut creator_events, |s| {
+        s.channels.get(&room).is_some_and(|c| c.can_manage_room)
+    })
+    .await;
+    assert_eq!(
+        owner.room_admins(room).await.unwrap(),
+        [own_id(&creator).to_string()]
+    );
+    creator.update_channel(edit(room)).await.unwrap();
+    assert!(creator.update_channel(edit(old)).await.is_err());
+    assert!(
+        creator
+            .update_channel(v1::UpdateChannel {
+                position: Some(2),
+                ..edit(room)
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        creator
+            .update_channel(v1::UpdateChannel {
+                kind: Some(v1::ChannelKind::Category.into()),
+                ..edit(room)
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        creator
+            .move_channel(v1::MoveChannel {
+                channel_id: wire(room),
+                ..Default::default()
+            })
+            .await
+            .is_err()
+    );
+    assert!(
+        creator
+            .set_channel_admin(grant(room, own_id(&delegate), true))
+            .await
+            .is_err()
+    );
+    assert!(creator.room_admins(room).await.is_err());
+    assert!(ordinary.channel_overrides(room).await.is_err());
+    creator
+        .set_channel_override(access_rule(room, Permissions::STREAM))
+        .await
+        .unwrap();
+    assert_eq!(
+        creator.channel_overrides(room).await.unwrap()[0].deny,
+        Permissions::STREAM.bits().to_string()
+    );
+    assert!(
+        creator
+            .set_channel_override(access_rule(room, Permissions::BAN_MEMBERS))
+            .await
+            .is_err()
+    );
+    assert!(ordinary.delete_channel(delete(room)).await.is_err());
+
+    // Appoint on an existing room and compare both rooms on the same live client.
+    owner
+        .set_channel_admin(grant(old, own_id(&delegate), true))
+        .await
+        .unwrap();
+    until(&delegate, &mut delegate_events, |s| {
+        s.channels.get(&old).is_some_and(|c| c.can_manage_room)
+    })
+    .await;
+    delegate.update_channel(edit(old)).await.unwrap();
+    assert!(delegate.delete_channel(delete(room)).await.is_err());
+    owner
+        .set_channel_admin(grant(old, own_id(&delegate), false))
+        .await
+        .unwrap();
+    assert!(delegate.update_channel(edit(old)).await.is_err());
+    until(&delegate, &mut delegate_events, |s| {
+        s.channels.get(&old).is_some_and(|c| !c.can_manage_room)
+    })
+    .await;
+    assert!(delegate.channel_overrides(old).await.is_err());
+
+    // Recover the creator's room with the creator offline.
+    creator.close().await;
+    owner
+        .set_channel_admin(grant(room, own_id(&delegate), true))
+        .await
+        .unwrap();
+    delegate.close().await;
+    let returning = Client::connect(
+        world.address.clone(),
+        Credentials::Login(v1::Login {
+            username: "delegate".into(),
+            password: "test-password".into(),
+        }),
+        world.pins.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(returning.state().read().channels[&room].can_manage_room);
+    assert!(!returning.state().read().channels[&old].can_manage_room);
+    returning.delete_channel(delete(room)).await.unwrap();
+    owner.update_channel(edit(old)).await.unwrap();
+    https_task.abort();
+}

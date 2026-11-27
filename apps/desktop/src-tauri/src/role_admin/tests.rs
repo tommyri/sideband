@@ -352,7 +352,7 @@ fn snapshot_matches_server_hierarchy_and_administrator_bypass() {
             },
         );
     }
-    let projected = snapshot(&state).unwrap();
+    let projected = snapshot(&state, None).unwrap();
     assert!(projected.manage_roles);
     assert!(!projected.manage_channels);
     assert!(!projected.administrator);
@@ -389,10 +389,10 @@ fn snapshot_matches_server_hierarchy_and_administrator_bypass() {
             .editable
     );
     state.members.get_mut(&own).unwrap().roles = vec![admin.as_bytes().to_vec().into()];
-    let projected = snapshot(&state).unwrap();
+    let projected = snapshot(&state, None).unwrap();
     assert!(projected.administrator && projected.manage_channels);
     assert!(projected.roles.iter().all(|r| r.editable));
     assert!(projected.members.iter().all(|m| m.editable));
     state.connection = ConnectionState::Disconnected;
-    assert!(snapshot(&state).is_err());
+    assert!(snapshot(&state, None).is_err());
 }

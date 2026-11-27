@@ -1,6 +1,7 @@
 //! `CreateChannel`, `UpdateChannel`, `DeleteChannel`, and `MoveChannel`.
 //!
-//! All four require `MANAGE_CHANNELS` and `VIEW_CHANNEL` on every channel they
+//! Server-wide managers administer the tree. Creators and appointed admins can
+//! change settings or delete their own room. Commands require visibility of each channel they
 //! touch: the target, a new parent category, and, for a delete, every
 //! descendant. A channel the actor cannot see is not found, so a manager can
 //! neither edit nor probe it. Sibling positions are dense and start at 0 for
@@ -63,6 +64,9 @@ impl Channels {
             v1::client_envelope::Msg::MoveChannel(command) => {
                 Some(self.relocate(actor, command).await)
             }
+            v1::client_envelope::Msg::SetChannelAdmin(command) => {
+                Some(self.set_admin(actor, command).await)
+            }
             _ => None,
         }
     }
@@ -73,7 +77,6 @@ impl Channels {
         actor: Id,
         command: &v1::CreateChannel,
     ) -> Result<CommandReply, Error> {
-        self.require(actor)?;
         let kind = guild_kind(command.kind)?;
         let name = channel_name(&command.name)?;
         let parent = optional_id(command.parent_id.as_deref())?;
@@ -82,13 +85,22 @@ impl Channels {
         }
         let topic = stored_topic(command.topic.as_deref())?;
         let voice = voice_columns(kind, command.voice.as_ref())?;
-        if let Some(parent) = parent {
-            self.ensure_visible(actor, parent)?;
-        }
+
         let id = Id::generate();
         let channel = {
             let mut guard = self.perms.pool().write().await;
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
+            let manager = self.require(actor).is_ok();
+            if !manager
+                && (kind == ChannelKind::Category
+                    || !self.perms.holds(actor, None, Permissions::CREATE_CHANNELS)
+                    || self.perms.is_bot(actor))
+            {
+                return Err(Error::Forbidden("missing permission"));
+            }
+            if let Some(parent) = parent {
+                self.ensure_visible(actor, parent)?;
+            }
             require_category(&mut tx, parent).await?;
             let guild = guild_channels(&mut tx).await?;
             if guild.len() >= limits::MAX_CHANNELS {
@@ -113,7 +125,12 @@ impl Channels {
                 },
             )
             .await?;
-            insert_at(&mut tx, parent, id, command.position).await?;
+            if kind != ChannelKind::Category && !self.perms.is_bot(actor) {
+                channels::set_admin(&mut tx, id, actor, true).await?;
+            }
+            // Delegated creators append; reordering siblings is a manager action.
+            let position = if manager { command.position } else { i32::MAX };
+            insert_at(&mut tx, parent, id, position).await?;
             let channel = reload_channel(&mut tx, id).await?;
             audit(
                 &mut tx,
@@ -141,7 +158,6 @@ impl Channels {
         actor: Id,
         command: &v1::UpdateChannel,
     ) -> Result<CommandReply, Error> {
-        self.require(actor)?;
         let id = required_id(&command.channel_id)?;
         if let Some(name) = &command.name {
             channel_name(name)?;
@@ -152,6 +168,14 @@ impl Channels {
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
             let current = live_channel(&mut tx, id).await?;
             self.ensure_visible(actor, id)?;
+            if self.require(actor).is_err()
+                && (!self.perms.can_manage_room(actor, id)
+                    || command.kind.is_some()
+                    || command.position.is_some()
+                    || command.parent_id.is_some())
+            {
+                return Err(Error::Forbidden("missing permission"));
+            }
             let kind = match command.kind {
                 Some(value) => guild_kind(value)?,
                 None => current.kind,
@@ -223,15 +247,21 @@ impl Channels {
         actor: Id,
         command: &v1::DeleteChannel,
     ) -> Result<CommandReply, Error> {
-        self.require(actor)?;
         let id = required_id(&command.channel_id)?;
         let events = {
             let mut guard = self.perms.pool().write().await;
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
             let current = live_channel(&mut tx, id).await?;
             self.ensure_visible(actor, id)?;
+            let manager = self.require(actor).is_ok();
+            if !manager && !self.perms.can_manage_room(actor, id) {
+                return Err(Error::Forbidden("missing permission"));
+            }
             let all = channels::list(&mut tx).await?;
             let doomed = subtree(&all, id);
+            if !manager && doomed.len() != 1 {
+                return Err(Error::Forbidden("cannot delete other rooms"));
+            }
             if doomed.iter().any(|doomed_id| !self.sees(actor, *doomed_id)) {
                 return Err(Error::Forbidden("cannot delete a channel you cannot see"));
             }
@@ -273,12 +303,12 @@ impl Channels {
         actor: Id,
         command: &v1::MoveChannel,
     ) -> Result<CommandReply, Error> {
-        self.require(actor)?;
         let id = required_id(&command.channel_id)?;
         let parent = optional_id(command.parent_id.as_deref())?;
         let channel = {
             let mut guard = self.perms.pool().write().await;
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
+            self.require(actor)?;
             let current = live_channel(&mut tx, id).await?;
             self.ensure_visible(actor, id)?;
             self.ensure_new_parent_visible(actor, current.parent_id, parent)?;
@@ -302,6 +332,48 @@ impl Channels {
         };
         tracing::info!(%actor, channel_id = %channel.id, "channel moved");
         reply_channel(ack::Result::Empty(v1::Empty::default()), &channel, false)
+    }
+
+    /// Only a server-wide manager can appoint or remove a room administrator.
+    pub async fn set_admin(
+        &self,
+        actor: Id,
+        command: &v1::SetChannelAdmin,
+    ) -> Result<CommandReply, Error> {
+        let id = required_id(&command.channel_id)?;
+        let user = required_id(&command.user_id)?;
+        let mut guard = self.perms.pool().write().await;
+        self.require(actor)?;
+        self.ensure_visible(actor, id)?;
+        let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        let room = live_channel(&mut tx, id).await?;
+        if !matches!(room.kind, ChannelKind::Text | ChannelKind::Voice) {
+            return Err(Error::Invalid("choose a text or voice room"));
+        }
+        if command.appointed
+            && !db::users::get(&mut tx, user)
+                .await?
+                .is_some_and(|u| u.kind == ss_core::UserKind::User && u.disabled_at.is_none())
+        {
+            return Err(Error::Invalid("choose an active member"));
+        }
+        channels::set_admin(&mut tx, id, user, command.appointed).await?;
+        let action = if command.appointed {
+            "channel.admin.appoint"
+        } else {
+            "channel.admin.remove"
+        };
+        audit(
+            &mut tx,
+            actor,
+            action,
+            id,
+            &format!(r#"{{"user":"{user}"}}"#),
+        )
+        .await?;
+        tx.commit().await.map_err(db::Error::from)?;
+        self.perms.reload().await?;
+        reply_channel(ack::Result::Empty(v1::Empty::default()), &room, false)
     }
 
     fn require(&self, actor: Id) -> Result<(), Error> {

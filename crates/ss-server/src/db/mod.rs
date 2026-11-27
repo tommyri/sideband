@@ -354,6 +354,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn upgrading_adds_room_appointments_without_changing_existing_authority() {
+        use super::{NewRole, roles, testing};
+        use sqlx::{Connection, SqliteConnection};
+        use ss_core::Permissions;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upgrade.db");
+        let mut old = SqliteConnection::connect_with(&super::options(&path, true))
+            .await
+            .unwrap();
+        super::migrator().run_to(11, &mut old).await.unwrap();
+        let manager = testing::user(&mut old, 1).await.id;
+        let member = testing::user(&mut old, 2).await.id;
+        let room = testing::text_channel(&mut old, 3, member).await.id;
+        let role = roles::insert(
+            &mut old,
+            NewRole {
+                id: testing::id(4),
+                name: "Channel managers".into(),
+                color: None,
+                permissions: Permissions::MANAGE_CHANNELS,
+                position: 1,
+            },
+        )
+        .await
+        .unwrap();
+        roles::assign(&mut old, manager, role.id).await.unwrap();
+        old.close().await.unwrap();
+
+        let pool = Arc::new(Pool::open(&path).await.unwrap());
+        let perms = crate::perms::PermissionService::open(pool).await.unwrap();
+        assert!(perms.can_manage_room(manager, room));
+        assert!(!perms.can_manage_room(member, room));
+        assert!(!perms.holds(member, None, Permissions::CREATE_CHANNELS));
+        assert_eq!(perms.room_admins(room), Vec::<ss_core::Id>::new());
+    }
+
+    #[tokio::test]
     async fn check_rejects_a_missing_file_and_a_changed_checksum() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("missing.db");

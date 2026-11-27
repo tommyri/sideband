@@ -83,6 +83,7 @@ struct RoleView {
 }
 
 struct ChannelView {
+    admins: HashSet<Id>,
     kind: ChannelKind,
     members: HashSet<Id>,
     overrides: HashMap<Id, PermissionOverride>,
@@ -213,6 +214,7 @@ impl PermissionService {
     pub fn set_direct(&self, channel: Id, kind: ChannelKind, members: &[Id]) {
         let view = Arc::new(ChannelView {
             kind,
+            admins: HashSet::new(),
             members: members.iter().copied().collect(),
             overrides: HashMap::new(),
         });
@@ -225,6 +227,37 @@ impl PermissionService {
         let mut next = Snapshot::clone(&self.cache.load());
         next.channels.insert(channel, view);
         self.cache.store(Arc::new(next));
+    }
+
+    /// Personal administration is independent of permission overrides and never applies to DMs.
+    #[must_use]
+    pub fn can_manage_room(&self, user: Id, channel: Id) -> bool {
+        let snapshot = self.cache.load();
+        let Some(room) = snapshot.channels.get(&channel) else {
+            return false;
+        };
+        matches!(room.kind, ChannelKind::Text | ChannelKind::Voice)
+            && (room.admins.contains(&user) && !snapshot.bots.contains_key(&user)
+                || snapshot
+                    .server_permissions(user)
+                    .contains(Permissions::MANAGE_CHANNELS))
+            && snapshot
+                .channel_permissions(user, channel)
+                .is_ok_and(|p| p.contains(Permissions::VIEW_CHANNEL))
+    }
+
+    /// Explicit appointments for the server-wide manager's room settings.
+    #[must_use]
+    pub fn room_admins(&self, channel: Id) -> Vec<Id> {
+        let snapshot = self.cache.load();
+        let mut admins: Vec<_> = snapshot
+            .channels
+            .get(&channel)
+            .into_iter()
+            .flat_map(|room| room.admins.iter().copied())
+            .collect();
+        admins.sort_unstable();
+        admins
     }
 
     /// Members of a live DM, ordered by id. `None` for a guild channel or a
@@ -453,6 +486,7 @@ async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
             channel.id,
             ChannelView {
                 kind: channel.kind,
+                admins: HashSet::new(),
                 members: HashSet::new(),
                 overrides: HashMap::new(),
             },
@@ -461,6 +495,11 @@ async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
     for (channel_id, user_id) in channels::memberships(&mut conn).await? {
         if let Some(view) = channel_views.get_mut(&channel_id) {
             view.members.insert(user_id);
+        }
+    }
+    for (channel, user) in channels::administrator_grants(&mut conn).await? {
+        if let Some(view) = channel_views.get_mut(&channel) {
+            view.admins.insert(user);
         }
     }
     for row in channels::list_overrides(&mut conn).await? {

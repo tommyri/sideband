@@ -178,6 +178,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `CreateChannel` | `kind`, `name`, `parent_id`, `position`, `topic`, `VoiceSettings` | |
 | `UpdateChannel` | `channel_id`, optional fields | Any group-DM member may change the name |
 | `DeleteChannel` | `channel_id` | |
+| `SetChannelAdmin` | `channel_id`, `user_id`, `appointed` | Server-wide channel managers grant or revoke administration of one visible text or voice room. |
 | `MoveChannel` | `channel_id`, `parent_id`, `position` | |
 | `CreateInvite` | `max_uses`, `expires_at` | |
 | `RevokeInvite` | `invite_id` | |
@@ -251,6 +252,8 @@ session's visible channel view: `ChannelCreated` grants visibility,
 `ChannelUpdated` refreshes metadata/permissions, and `ChannelDeleted` also
 means visibility was revoked. Clients discard that channel's cached content.
 Shared command acknowledgements may omit personalized permission bits.
+
+Servers supporting `room-administration` include the recipient’s `Channel.can_manage_room` (bool, tag 13) in their channel view. It defaults to false on older servers. Changing a room appointment refreshes the affected sessions. Delegates can update room settings, delete that room and change its text or voice access bits for eligible roles. Moving rooms, editing categories and appointing other admins require server-wide channel management. Server-wide managers can list explicit appointments with authenticated `GET /api/v1/channels/{channel_id}/admins`. Room admins can read their room’s `/overrides`.
 `TrackAdded` and `VoiceStateUpdated` reach only sessions that may view the
 named channel; `TrackRemoved` carries only the opaque track id. A
 `VoiceStateUpdated` without a channel (a leave) reaches only sessions that were

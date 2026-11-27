@@ -342,9 +342,13 @@ disconnect, ban) is also in that member's menu.
 
 ### Create a channel from the list
 
-With **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select **Create channel** for a top-level channel, or the **+** beside a category to create one inside it. Enter a name, choose **Text** or **Voice**, then select **Create**.
+With **Create channels** or **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select **Create channel** for a top-level channel, or the **+** beside a category to create one inside it. Enter a name, choose **Text** or **Voice**, then select **Create**.
 
-A text channel opens in chat. A voice channel opens its room preview. Select **Join voice** when you want to enter the call. These channels stay on the server and are available to members with access. Use **Manage channels** to organize categories, move channels or edit their settings.
+A text channel opens in chat. A voice channel opens its room preview. Select **Join voice** when you want to enter the call. These channels stay on the server and are available to members with access. Ordinary members start without either permission. A server admin can enable **Create channels** for a role under **Roles and permissions**.
+
+Select the sliders beside a room you manage to open **Room settings**. You can rename it, change its topic and adjust voice settings. In **Access**, select a role and choose **Inherit**, **Allow** or **Deny** for that room. To delete the room, select **Delete room…** and type its name.
+
+Creating a room makes you one of its admins. Server-wide channel managers can open **Room admins** to appoint or remove a member, even when the creator is offline. They also manage categories and move rooms. After upgrading an existing server, managers can appoint admins to existing rooms. Existing roles keep their permissions.
 
 ### How roles work
 

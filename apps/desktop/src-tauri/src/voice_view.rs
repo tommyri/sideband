@@ -20,6 +20,9 @@ pub struct ChannelView {
     pub kind: i32,
     pub profile: String,
     pub user_limit: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_manage_room: Option<bool>,
     pub can_join: bool,
     pub can_speak: bool,
     pub unread: bool,
@@ -93,6 +96,9 @@ pub struct ServerView {
     /// The server has older conversations than `direct_messages`
     /// (`Snapshot.direct_messages_next`); `load_dms` loads the next page.
     pub more_direct_messages: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_create_channels: Option<bool>,
     pub members: Vec<MemberView>,
     pub participants: Vec<ParticipantView>,
     pub active_voice: Option<ActiveVoiceView>,
@@ -132,6 +138,15 @@ fn percent(gain: f32) -> u16 {
     (gain.clamp(0.0, 2.0) * 100.0).round() as u16
 }
 
+pub(crate) fn supports_room_admin(state: &State) -> bool {
+    state.server.as_ref().is_some_and(|server| {
+        server
+            .features
+            .iter()
+            .any(|feature| feature == "room-administration")
+    })
+}
+
 fn channel_view(
     state: &State,
     channel: &ss_client_core::v1::Channel,
@@ -154,6 +169,7 @@ fn channel_view(
         }
         .into(),
         user_limit: channel.voice.as_ref().and_then(|v| v.user_limit),
+        can_manage_room: channel.can_manage_room.then_some(true),
         can_join: perms.contains(Permissions::CONNECT | Permissions::VIEW_CHANNEL),
         can_speak: perms.contains(Permissions::SPEAK),
         unread: unread::is_unread(state, key),
@@ -249,6 +265,8 @@ pub fn snapshot(
             || allowed(Permissions::BAN_MEMBERS),
         can_manage_server: allowed(Permissions::MANAGE_SERVER),
         can_manage_roles: allowed(Permissions::MANAGE_ROLES),
+        can_create_channels: (supports_room_admin(state) && allowed(Permissions::CREATE_CHANNELS))
+            .then_some(true),
         can_manage_channels: authority.can_manage_channels(),
         can_manage_webhooks: allowed(Permissions::MANAGE_SERVER),
         can_view_audit_log: allowed(Permissions::VIEW_AUDIT_LOG),

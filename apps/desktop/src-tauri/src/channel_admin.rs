@@ -73,6 +73,11 @@ pub enum ChannelAdminAction {
         parent_id: Option<String>,
         position: i32,
     },
+    SetAdmin {
+        channel: String,
+        user: String,
+        appointed: bool,
+    },
     Delete {
         channel: String,
     },
@@ -141,6 +146,67 @@ fn authorize(client: &Client) -> Result<(), ApiError> {
     }
     Ok(())
 }
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct RoomSettingsSnapshot {
+    channel: AdminChannel,
+    profiles: Vec<ChannelProfile>,
+    // Editable role IDs and names, default role first.
+    roles: Vec<(String, String)>,
+}
+
+#[tauri::command]
+pub async fn room_settings_snapshot(
+    state: State<'_, AppState>,
+    server_id: String,
+    channel: String,
+) -> Result<RoomSettingsSnapshot, ApiError> {
+    let client = state
+        .client(&parse_server_id(&server_id)?)
+        .ok_or_else(|| invalid("Server is disconnected"))?;
+    let store = client.state();
+    let snapshot = store.read();
+    let room = snapshot
+        .channels
+        .get(&parse(&channel)?)
+        .filter(|room| room.can_manage_room && snapshot.connection == ConnectionState::Connected)
+        .ok_or_else(|| invalid("You no longer manage this room."))?;
+    let authority = Authority::own(&snapshot).ok_or_else(|| invalid("Missing account"))?;
+    let mut roles: Vec<_> = snapshot
+        .roles
+        .values()
+        .filter(|role| {
+            authority.can_edit_role(role) || (role.is_default && !authority.can_manage_channels())
+        })
+        .collect();
+    roles.sort_by_key(|role| (!role.is_default, role.position));
+    Ok(RoomSettingsSnapshot {
+        channel: project(room)?,
+        profiles: profiles(),
+        roles: roles
+            .into_iter()
+            .map(|role| Ok((display(&role.id)?, role.name.clone())))
+            .collect::<Result<_, ApiError>>()?,
+    })
+}
+
+#[tauri::command]
+pub async fn room_admins(
+    state: State<'_, AppState>,
+    server_id: String,
+    channel: String,
+) -> Result<Vec<String>, ApiError> {
+    let client = state
+        .client(&parse_server_id(&server_id)?)
+        .ok_or_else(|| invalid("Server is disconnected"))?;
+    authorize(&client)?;
+    client
+        .room_admins(parse(&channel)?)
+        .await
+        .map_err(api_error)
+}
+
 #[tauri::command]
 pub async fn channel_admin_snapshot(
     state: State<'_, AppState>,
@@ -225,7 +291,11 @@ async fn perform(
     let client = state
         .client(&server)
         .ok_or_else(|| invalid("Server is disconnected"))?;
-    authorize(&client)?;
+    match &action {
+        ChannelAdminAction::Edit { channel, .. } | ChannelAdminAction::Delete { channel }
+            if guild(&client, channel)?.can_manage_room => {}
+        _ => authorize(&client)?,
+    }
     match action {
         ChannelAdminAction::Create {
             channel_kind,
@@ -282,6 +352,20 @@ async fn perform(
                     channel_id: current.id,
                     parent_id: parent_id.as_deref().map(wire).transpose()?,
                     position,
+                })
+                .await
+                .map_err(api_error)?;
+        }
+        ChannelAdminAction::SetAdmin {
+            channel,
+            user,
+            appointed,
+        } => {
+            client
+                .set_channel_admin(v1::SetChannelAdmin {
+                    channel_id: wire(&channel)?,
+                    user_id: wire(&user)?,
+                    appointed,
                 })
                 .await
                 .map_err(api_error)?;

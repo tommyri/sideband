@@ -1147,3 +1147,95 @@ test('chat Members fits a single row and returns to the same person in a scrolle
     }
   }
 })
+
+for (const [width, height] of [
+  [760, 600],
+  [1440, 900],
+]) {
+  test(`room settings, access and confirmed deletion at ${width} × ${height}`, async (t) => {
+    const page = await browser.newPage({ viewport: { width, height } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName: 'Green Room',
+      managedRooms: ['voice'],
+      permissions: { canCreateChannels: true },
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    if (width === 760) await button('Channels').click()
+    const opener = button('Room settings for Green Room')
+    await assertReachable(button('Create channel'))
+    assert.equal(await button('Room settings for general').count(), 0)
+    await opener.click()
+    const dialog = page.getByRole('dialog', { name: 'Room settings', exact: true })
+    await dialog.getByText('Green Room · Night Shift').waitFor()
+    await assertReachable(button('Save changes'))
+    assert.equal(await button('Room admins').count(), 0)
+    await button('Access').click()
+    await dialog.getByRole('combobox', { name: 'Speak', exact: true }).selectOption('deny')
+    await button('Save access').click()
+    await opener.click()
+    await button('Access').click()
+    assert.equal(
+      await dialog.getByRole('combobox', { name: 'Speak', exact: true }).inputValue(),
+      'deny',
+    )
+    await button('Settings').click()
+    await dialog.getByLabel('Topic').fill('Field recording')
+    await button('Save changes').click()
+    await opener.click()
+    assert.equal(await dialog.getByLabel('Topic').inputValue(), 'Field recording')
+    await button('Delete room…').click()
+    const confirmation = dialog.getByLabel('Type the room name to confirm deletion.')
+    await confirmation.fill('Wrong room')
+    assert.equal(await button('Delete room').isDisabled(), true)
+    await button('Cancel').click()
+    await dialog.getByLabel('Name', { exact: true }).waitFor()
+    await button('Delete room…').click()
+    await confirmation.fill('Green Room')
+    await button('Delete room').click()
+    await dialog.waitFor({ state: 'hidden' })
+    await opener.waitFor({ state: 'detached' })
+    assert.equal(await page.evaluate(() => window.compactCall.leaves), 0)
+  })
+}
+
+test('a manager appoints and removes a room admin and a revoked editor returns to its room', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    managedRooms: ['voice', 'general'],
+    permissions: { canManageChannels: true },
+    members: [
+      {
+        id: 'mina',
+        username: 'mina',
+        displayName: 'Mina',
+        roleName: 'Member',
+        rolePosition: 0,
+        presence: 'online',
+        volume: 100,
+      },
+    ],
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const opener = button('Room settings for general')
+  await opener.click()
+  const dialog = page.getByRole('dialog', { name: 'Room settings', exact: true })
+  await button('Room admins').click()
+  await dialog.getByRole('combobox', { name: 'Member', exact: true }).selectOption('mina')
+  await button('Appoint').click()
+  await button('Remove Mina (@mina)').click()
+  await dialog.getByText('No appointed room admins.').waitFor()
+  await button('Settings').click()
+  await dialog.getByLabel('Name', { exact: true }).fill('pending edit')
+  await page.evaluate(() => window.revokeRoom('general'))
+  await dialog.getByText('You no longer manage this room.').waitFor()
+  assert.equal(await button('Save changes').count(), 0)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.activeElement?.id === 'room-row-general')
+})

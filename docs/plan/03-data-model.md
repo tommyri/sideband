@@ -114,6 +114,9 @@ a cap keeps its rows; only additions are refused (`docs/security.md` §7).
 | 16 | `CREATE_INVITES` | |
 | 17 | `VIEW_AUDIT_LOG` | |
 | 18 | `CHANGE_NICKNAME` | Change own display name |
+| 19 | `CREATE_CHANNELS` | Create permanent text and voice rooms |
+
+`channel_admins(channel_id, user_id)` records explicit room administrators. Creating a text or voice room and assigning its human creator share a transaction. Managers can revoke that grant independently of the historical `created_by` field. Upgrading leaves existing rooms and role grants intact.
 
 Default `@everyone` role: `VIEW_CHANNEL | SEND_MESSAGES | ATTACH_FILES |
 CONNECT | SPEAK | STREAM | CREATE_INVITES | CHANGE_NICKNAME`. Default `Admin`

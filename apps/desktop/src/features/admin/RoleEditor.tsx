@@ -75,7 +75,8 @@ export function RoleEditor({
             <legend>{group}</legend>
             {permissions.map(
               ([label, section, hint], bit) =>
-                section === group && (
+                section === group &&
+                (bit !== 19 || data.supportsRoomAdmin) && (
                   <label className="permission-choice" key={label}>
                     <input
                       type="checkbox"

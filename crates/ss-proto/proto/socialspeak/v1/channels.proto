@@ -64,6 +64,15 @@ message Channel {
   // Permissions resolved by the server for the receiving user, including
   // channel overrides. Absent on older servers and non-personalized records.
   optional uint64 effective_permissions = 12;
+  // Personal authority for this visible text or voice room.
+  bool can_manage_room = 13;
+}
+
+// Grant or revoke administration of one room. Requires server-wide Manage channels.
+message SetChannelAdmin {
+  bytes channel_id = 1;
+  bytes user_id = 2;
+  bool appointed = 3;
 }
 
 // Create a channel. The server assigns the id and emits `ChannelCreated`.

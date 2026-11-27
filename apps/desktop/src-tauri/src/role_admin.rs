@@ -43,6 +43,9 @@ pub struct RoleSnapshot {
     administrator: bool,
     manage_roles: bool,
     manage_channels: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    supports_room_admin: Option<bool>,
     supports_v2: bool,
     create_position: Option<i32>,
 }
@@ -120,7 +123,7 @@ fn fields(value: &RoleFields) -> Result<(String, Option<u32>, u64), ApiError> {
     }
     Ok((name, value.color, mask(&value.permissions)?))
 }
-fn snapshot(state: &ss_client_core::State) -> Result<RoleSnapshot, ApiError> {
+fn snapshot(state: &ss_client_core::State, room: Option<Id>) -> Result<RoleSnapshot, ApiError> {
     if state.connection != ConnectionState::Connected {
         return Err(invalid("Server is disconnected"));
     }
@@ -131,7 +134,10 @@ fn snapshot(state: &ss_client_core::State) -> Result<RoleSnapshot, ApiError> {
     let administrator = authority.is_administrator();
     let manage_roles = authority.allows(Permissions::MANAGE_ROLES);
     let manage_channels = authority.can_manage_channels();
-    if !manage_roles && !manage_channels {
+    let delegated = room
+        .and_then(|id| state.channels.get(&id))
+        .is_some_and(|channel| channel.can_manage_room);
+    if !manage_roles && !manage_channels && !delegated {
         return Err(invalid(
             "Manage roles or manage channels permission is required",
         ));
@@ -180,6 +186,7 @@ fn snapshot(state: &ss_client_core::State) -> Result<RoleSnapshot, ApiError> {
         administrator,
         manage_roles,
         manage_channels,
+        supports_room_admin: crate::voice_view::supports_room_admin(state).then_some(true),
         supports_v2: state
             .server
             .as_ref()
@@ -196,7 +203,7 @@ pub async fn role_admin_snapshot(
     let client = state
         .client(&server)
         .ok_or_else(|| invalid("Server is disconnected"))?;
-    snapshot(&client.state().read())
+    snapshot(&client.state().read(), None)
 }
 #[tauri::command]
 pub async fn role_overrides(
@@ -226,7 +233,12 @@ async fn perform(state: &AppState, server: &str, action: RoleAction) -> Result<(
     let client = state
         .client(&server)
         .ok_or_else(|| invalid("Server is disconnected"))?;
-    let policy = snapshot(&client.state().read())?;
+    // Room delegates may write access rules without opening server role administration.
+    let room = match &action {
+        RoleAction::Override { channel, .. } => Some(parse(channel)?),
+        _ => None,
+    };
+    let policy = snapshot(&client.state().read(), room)?;
     match action {
         RoleAction::Create { fields: input } => {
             let (name, color, permissions) = fields(&input)?;

@@ -1,8 +1,8 @@
 //! `CreateRole`, `UpdateRole`, `DeleteRole`, `SetUserRoles`, and `SetChannelOverride`.
 //!
 //! Role commands require `MANAGE_ROLES`. Channel overrides require
-//! `MANAGE_CHANNELS` and `VIEW_CHANNEL` on the channel. A non-admin can only
-//! touch a role positioned strictly below their highest role. Nobody can grant
+//! channel management or a room appointment, plus channel visibility. Named
+//! roles must rank below the actor unless the actor is an administrator. Nobody can grant
 //! a bit they do not hold: a role create, a role edit, or a role assignment may
 //! only add bits the actor holds on the server, and an override may only add
 //! `allow` bits the actor holds in that channel. Only an administrator holds
@@ -430,8 +430,8 @@ impl Roles {
 
     /// Sets one role's allow and deny masks in one channel.
     ///
-    /// This requires `MANAGE_CHANNELS`, the bit the data model assigns to
-    /// overrides, not `MANAGE_ROLES`, plus `VIEW_CHANNEL` on the channel. A
+    /// Server managers can edit eligible roles. Delegates can change room access
+    /// for the default role and roles within their hierarchy. A
     /// channel the actor cannot see, or a direct conversation, is not found.
     /// `allow` bits that were not already allowed must be held by the actor
     /// in this channel.
@@ -440,7 +440,6 @@ impl Roles {
         actor: Id,
         command: &v1::SetChannelOverride,
     ) -> Result<CommandReply, Error> {
-        self.require(actor, Permissions::MANAGE_CHANNELS)?;
         let channel_id = required_id(&command.channel_id)?;
         let role_id = required_id(&command.role_id)?;
         let allow = bits(command.allow)?;
@@ -460,19 +459,41 @@ impl Roles {
             {
                 return Err(Error::NotFound("channel not found"));
             }
+            let scoped = !self.perms.holds(actor, None, Permissions::MANAGE_CHANNELS);
+            if scoped && !self.perms.can_manage_room(actor, channel_id) {
+                return Err(Error::Forbidden("missing permission"));
+            }
             let role = roles::get(&mut tx, role_id)
                 .await?
                 .ok_or(Error::NotFound("role not found"))?;
-            self.ensure_can_edit(actor, &role)?;
-            let current = channels::overrides(&mut tx, channel_id)
+            if !scoped || role_id != EVERYONE_ROLE_ID {
+                self.ensure_can_edit(actor, &role)?;
+            }
+            let (old_allow, old_deny) = channels::overrides(&mut tx, channel_id)
                 .await?
                 .into_iter()
                 .find(|row| row.role_id == role_id)
-                .map_or(Permissions::empty(), |row| row.allow);
-            if !self
-                .perms
-                .holds(actor, Some(channel_id), allow.difference(current))
-            {
+                .map_or((Permissions::empty(), Permissions::empty()), |row| {
+                    (row.allow, row.deny)
+                });
+            let mut granting = allow.difference(old_allow);
+            if scoped {
+                let editable = if channel.kind == ss_core::ChannelKind::Voice {
+                    Permissions::VIEW_CHANNEL
+                        | Permissions::CONNECT
+                        | Permissions::SPEAK
+                        | Permissions::STREAM
+                } else {
+                    Permissions::VIEW_CHANNEL
+                        | Permissions::SEND_MESSAGES
+                        | Permissions::ATTACH_FILES
+                };
+                if !editable.contains((allow ^ old_allow) | (deny ^ old_deny)) {
+                    return Err(Error::Forbidden("only room access can be changed"));
+                }
+                granting |= old_deny.difference(deny);
+            }
+            if !self.perms.holds(actor, Some(channel_id), granting) {
                 return Err(Error::Forbidden(
                     "cannot allow a permission you do not hold in this channel",
                 ));

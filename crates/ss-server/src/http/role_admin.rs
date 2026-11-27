@@ -14,6 +14,7 @@ use std::sync::Arc;
 pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
     Router::new()
         .route("/api/v1/channels/{channel_id}/overrides", get(read))
+        .route("/api/v1/channels/{channel_id}/admins", get(admins))
         .with_state(AuditState { auth, perms })
 }
 async fn read(
@@ -25,10 +26,11 @@ async fn read(
     let channel = channel
         .parse::<Id>()
         .map_err(|_| HttpError::BadRequest("invalid channel"))?;
-    state
-        .perms
-        .check(user, None, Permissions::MANAGE_CHANNELS)
-        .map_err(|_| HttpError::Forbidden)?;
+    if !state.perms.holds(user, None, Permissions::MANAGE_CHANNELS)
+        && !state.perms.can_manage_room(user, channel)
+    {
+        return Err(HttpError::Forbidden);
+    }
     state
         .perms
         .check(user, Some(channel), Permissions::VIEW_CHANNEL)
@@ -55,4 +57,30 @@ async fn read(
         .await
         .map_err(|_| HttpError::Internal)?;
     Ok(Json(rows.into_iter().map(|r| json!({"roleId":r.role_id.to_string(),"allow":r.allow.bits().to_string(),"deny":r.deny.bits().to_string()})).collect()))
+}
+
+async fn admins(
+    State(state): State<AuditState>,
+    Path(channel): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<String>>, HttpError> {
+    let user = caller(&state, &headers).await?;
+    let channel: Id = channel
+        .parse()
+        .map_err(|_| HttpError::BadRequest("invalid channel"))?;
+    state
+        .perms
+        .check(user, None, Permissions::MANAGE_CHANNELS)
+        .map_err(|_| HttpError::Forbidden)?;
+    if !state.perms.can_manage_room(user, channel) {
+        return Err(HttpError::Forbidden);
+    }
+    Ok(Json(
+        state
+            .perms
+            .room_admins(channel)
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
+    ))
 }

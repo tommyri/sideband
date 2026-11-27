@@ -79,6 +79,7 @@ enum Command {
 const CHANNEL_ADMIN: &[&str] = &["MANAGE_CHANNELS", "VIEW_CHANNEL"];
 
 /// Guild channel commands: the bit, plus view on every channel touched.
+const ROOM_COMMAND: Policy = perms_and(CHANNEL_ADMIN, &["ensure_visible(", "can_manage_room("]);
 const CHANNEL_COMMAND: Policy = perms_and(CHANNEL_ADMIN, &["ensure_visible("]);
 
 /// Every `ClientEnvelope` variant, by message name.
@@ -208,12 +209,18 @@ const COMMANDS: &[(&str, Command)] = &[
     ),
     (
         "CreateChannel",
-        Command::Handled(&[("handlers/channels.rs", CHANNEL_COMMAND)]),
+        Command::Handled(&[(
+            "handlers/channels.rs",
+            perms_and(
+                &["MANAGE_CHANNELS", "CREATE_CHANNELS", "VIEW_CHANNEL"],
+                &["ensure_visible(", "set_admin("],
+            ),
+        )]),
     ),
     (
         "UpdateChannel",
         Command::Handled(&[
-            ("handlers/channels.rs", CHANNEL_COMMAND),
+            ("handlers/channels.rs", ROOM_COMMAND),
             (
                 "handlers/dm.rs",
                 scoped(&["membership("], "any member may rename their group DM"),
@@ -222,6 +229,10 @@ const COMMANDS: &[(&str, Command)] = &[
     ),
     (
         "DeleteChannel",
+        Command::Handled(&[("handlers/channels.rs", ROOM_COMMAND)]),
+    ),
+    (
+        "SetChannelAdmin",
         Command::Handled(&[("handlers/channels.rs", CHANNEL_COMMAND)]),
     ),
     (
@@ -333,7 +344,12 @@ const COMMANDS: &[(&str, Command)] = &[
             "handlers/roles.rs",
             perms_and(
                 &["MANAGE_CHANNELS", "VIEW_CHANNEL"],
-                &["ensure_can_edit(", "allow.difference(current)"],
+                &[
+                    "ensure_can_edit(",
+                    "can_manage_room(",
+                    "allow.difference(old_allow)",
+                    "old_deny.difference(deny)",
+                ],
             ),
         )]),
     ),
@@ -633,6 +649,12 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
             &["MANAGE_SERVER", "CREATE_INVITES"],
             &["caller(", "(!manager).then_some(user)"],
         ),
+    ),
+    (
+        "http/role_admin.rs",
+        "get",
+        "/api/v1/channels/{channel_id}/admins",
+        perms_and(&["MANAGE_CHANNELS"], &["caller(", "can_manage_room("]),
     ),
     (
         "http/role_admin.rs",

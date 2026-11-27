@@ -7,6 +7,7 @@ export function connectRoom(options) {
     registrationMode = 'open',
     extraServers = 0,
     categoryName,
+    managedRooms = [],
     members = [],
     startInVoice = true,
     savedProfile = false,
@@ -52,6 +53,15 @@ export function connectRoom(options) {
     { ...channel, id: 'general', name: 'general', kind: 2 },
     { ...channel, id: 'voice', name: roomName, kind: 3 },
   ]
+  for (const room of channels) room.canManageRoom = managedRooms.includes(room.id)
+  const roomGrants = new Map()
+  const roomRules = new Map()
+  const changed = () =>
+    emit('ss://event', { serverId: server.id, event: { kind: 'channelsChanged' } })
+  window.revokeRoom = (id) => {
+    channels.find((room) => room.id === id).canManageRoom = false
+    changed()
+  }
   if (categoryName) {
     for (const row of channels) row.parentId = 'category'
     channels.unshift({ ...channel, id: 'category', name: categoryName, kind: 1 })
@@ -176,10 +186,45 @@ export function connectRoom(options) {
           }
         case 'create_channel': {
           const { name, parentId, kind } = args.input
-          if (!permissions.canManageChannels) throw new Error('Permission denied.')
+          if (!permissions.canManageChannels && !permissions.canCreateChannels)
+            throw new Error('Permission denied.')
           const id = `created-${channels.length}`
-          channels.push({ ...channel, id, name, parentId, kind })
+          channels.push({ ...channel, id, name, parentId, kind, canManageRoom: true })
           return id
+        }
+        case 'room_settings_snapshot': {
+          const room = channels.find((room) => room.id === args.channel)
+          if (!room?.canManageRoom) throw new Error('You no longer manage this room.')
+          return {
+            channel: { ...room, topic: room.topic ?? '', profile: 1, bitrate: null },
+            roles: [['all', '@everyone']],
+            profiles: [
+              { id: 1, name: 'Voice', minBitrate: 16000, maxBitrate: 96000, defaultBitrate: 32000 },
+            ],
+          }
+        }
+        case 'role_overrides':
+          return roomRules.get(args.channel) ?? []
+        case 'role_admin_action':
+          roomRules.set(args.action.channel, [
+            { roleId: args.action.role, allow: args.action.allow, deny: args.action.deny },
+          ])
+          return
+        case 'room_admins':
+          return roomGrants.get(args.channel) ?? []
+        case 'channel_admin_action': {
+          const { channel: id, kind, user, appointed, fields } = args.action
+          const index = channels.findIndex((room) => room.id === id)
+          if (!channels[index]?.canManageRoom) throw new Error('Permission denied.')
+          if (kind === 'setAdmin') {
+            const next = new Set(roomGrants.get(id))
+            if (appointed) next.add(user)
+            else next.delete(user)
+            roomGrants.set(id, [...next])
+          } else if (kind === 'delete') channels.splice(index, 1)
+          else Object.assign(channels[index], fields)
+          changed()
+          return
         }
         case 'role_admin_snapshot':
           return {

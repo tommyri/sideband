@@ -13,15 +13,11 @@ pub struct ChannelOverride {
     pub deny: String,
 }
 impl Client {
-    /// Requires MANAGE_CHANNELS and visibility of this guild channel.
-    pub async fn channel_overrides(
-        &self,
-        channel: ss_core::Id,
-    ) -> Result<Vec<ChannelOverride>, Error> {
+    async fn room_resource(&self, channel: ss_core::Id, resource: &str) -> Result<Vec<u8>, Error> {
         let session = self.http_session()?;
         let url = session
             .base
-            .join(&format!("api/v1/channels/{channel}/overrides"))
+            .join(&format!("api/v1/channels/{channel}/{resource}"))
             .map_err(|_| Error::Protocol("invalid origin"))?;
         let response = session
             .http
@@ -30,7 +26,22 @@ impl Client {
             .timeout(std::time::Duration::from_secs(10))
             .send()
             .await?;
-        let body = read_bounded(response, 1024 * 1024).await?;
+        read_bounded(response, 1024 * 1024).await
+    }
+
+    /// Explicit appointments, visible to server-wide channel managers.
+    pub async fn room_admins(&self, channel: ss_core::Id) -> Result<Vec<String>, Error> {
+        Ok(serde_json::from_slice(
+            &self.room_resource(channel, "admins").await?,
+        )?)
+    }
+
+    /// Role access rules for a channel the caller manages.
+    pub async fn channel_overrides(
+        &self,
+        channel: ss_core::Id,
+    ) -> Result<Vec<ChannelOverride>, Error> {
+        let body = self.room_resource(channel, "overrides").await?;
         let rows: Vec<ChannelOverride> = serde_json::from_slice(&body)?;
         for row in &rows {
             let _ = row

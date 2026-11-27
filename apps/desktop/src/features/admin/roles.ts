@@ -32,6 +32,7 @@ export const permissions = [
   ['Create invites', 'Server', 'Create server invitations.'],
   ['View audit log', 'Server', 'Read administrative activity.'],
   ['Change nickname', 'Server', 'Edit your own profile.'],
+  ['Create channels', 'Server', 'Create text and voice rooms and manage the rooms you create.'],
 ] as const
 export const channelBits = [4, 9, 10, 11, 12, 13, 14, 15] as const
 export const has = (mask: string, bit: number) => (BigInt(mask) & (1n << BigInt(bit))) !== 0n

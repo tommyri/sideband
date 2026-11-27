@@ -772,6 +772,7 @@ fn welcome_envelope(
                     "auth".into(),
                     "roles".into(),
                     "role-management-v2".into(),
+                    "room-administration".into(),
                     "moderation".into(),
                     "channels".into(),
                     "presence".into(),

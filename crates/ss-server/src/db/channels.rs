@@ -337,6 +337,36 @@ pub async fn groups_joined(conn: &mut SqliteConnection, user: Id) -> Result<i64,
     .await)
 }
 
+/// Explicit grants on live rooms, including creators of newly created rooms.
+pub async fn administrator_grants(conn: &mut SqliteConnection) -> Result<Vec<(Id, Id)>, Error> {
+    db(sqlx::query_as(
+        "SELECT a.channel_id, a.user_id FROM channel_admins a
+        JOIN channels c ON c.id = a.channel_id WHERE c.deleted_at IS NULL",
+    )
+    .fetch_all(conn)
+    .await)
+}
+
+/// Appoint or revoke an administrator. Repeated requests are idempotent.
+pub async fn set_admin(
+    conn: &mut SqliteConnection,
+    channel: Id,
+    user: Id,
+    appointed: bool,
+) -> Result<(), Error> {
+    let query = if appointed {
+        "INSERT INTO channel_admins(channel_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM channel_admins WHERE channel_id = ? AND user_id = ?"
+    };
+    db(sqlx::query(query)
+        .bind(channel)
+        .bind(user)
+        .execute(conn)
+        .await)?;
+    Ok(())
+}
+
 /// Every channel membership.
 pub async fn memberships(conn: &mut SqliteConnection) -> Result<Vec<(Id, Id)>, Error> {
     let rows = db(sqlx::query_as::<_, MemberRow>(
