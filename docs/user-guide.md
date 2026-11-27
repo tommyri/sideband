@@ -56,7 +56,9 @@ host’s invite code if the server asks for one. On your next visit, use your
 saved session or choose **Use a local profile** to sign in again. Your roles
 and messages belong to your membership on that server.
 
-Open **Personal settings → Profile and devices** to manage your profile.
+Click your avatar at the bottom of the server rail, then choose **Profile settings** to edit your name or photo. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
+
+Open **Personal settings → Profile and devices** to manage your devices, accounts and backups.
 
 - **Link existing accounts** shows the accounts on this computer. Check the
   server address, signed-in username and role before you confirm. You can

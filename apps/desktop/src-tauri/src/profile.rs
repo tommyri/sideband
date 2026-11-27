@@ -23,6 +23,11 @@ mod vault;
 #[derive(Serialize, Deserialize)]
 struct Record {
     name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    photo: Option<String>,
+    // Local comparison point for an explicit sync after editing this device's profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_appearance: Option<String>,
     key_id: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     memberships: Vec<catalog::Membership>,
@@ -86,8 +91,11 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
     getrandom::fill(roots.as_mut()).map_err(storage_error)?;
     match install(
         path,
-        name.to_owned(),
-        Vec::new(),
+        catalog::PortableProfile {
+            name: name.to_owned(),
+            photo: None,
+            memberships: Vec::new(),
+        },
         backup::Grants::new(),
         &roots,
         vault,
@@ -103,8 +111,7 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
 // or partially publish its restored memberships, pins or credential-store item.
 fn install(
     path: &Path,
-    name: String,
-    memberships: Vec<catalog::Membership>,
+    portable: catalog::PortableProfile,
     recovery_grants: backup::Grants,
     roots: &[u8; 64],
     vault: &impl Vault,
@@ -117,9 +124,11 @@ fn install(
     let mut id = [0; 16];
     getrandom::fill(&mut id).map_err(storage_error)?;
     let profile = Record {
-        name,
+        name: portable.name,
+        photo: portable.photo,
+        previous_appearance: None,
         key_id: URL_SAFE_NO_PAD.encode(id),
-        memberships,
+        memberships: portable.memberships,
         recovery_grants,
     };
     serde_json::to_writer(file.as_file_mut(), &profile).map_err(storage_error)?;
@@ -183,6 +192,72 @@ pub async fn get_local_profile(state: State<'_, AppState>) -> Result<Option<Stri
     tokio::task::spawn_blocking(move || record(&path).map(|r| r.map(|p| p.name)))
         .await
         .map_err(storage_error)?
+}
+
+fn appearance_id(name: &str, photo: Option<&str>) -> String {
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    hash.update(name.as_bytes());
+    hash.update(&[0]);
+    hash.update(photo.unwrap_or_default().as_bytes());
+    URL_SAFE_NO_PAD.encode(hash.finish().as_ref())
+}
+
+#[derive(serde::Serialize)]
+pub struct ProfileDetails {
+    name: String,
+    photo: Option<String>,
+}
+
+#[tauri::command]
+pub async fn get_profile_details(
+    state: State<'_, AppState>,
+) -> Result<Option<ProfileDetails>, ApiError> {
+    let path = state.profile_path.clone();
+    tokio::task::spawn_blocking(move || {
+        Ok(record(&path)?.map(|p| ProfileDetails {
+            name: p.name,
+            photo: p.photo,
+        }))
+    })
+    .await
+    .map_err(storage_error)?
+}
+
+#[tauri::command]
+pub async fn edit_local_profile(
+    state: State<'_, AppState>,
+    name: String,
+    photo: Option<String>,
+) -> Result<ProfileDetails, ApiError> {
+    let _operation = state.operations.lock().await;
+    let path = state.profile_path.clone();
+    tokio::task::spawn_blocking(move || {
+        let name = name.trim().to_owned();
+        if !catalog::valid_name(&name, 64) {
+            return Err(ApiError::new(
+                "invalid_name",
+                "Enter a profile name between 1 and 64 characters.",
+            ));
+        }
+        if !catalog::valid_photo(photo.as_deref()) {
+            return Err(ApiError::new(
+                "invalid_photo",
+                "Choose a new profile photo and try again.",
+            ));
+        }
+        let mut current = record(&path)?.ok_or_else(catalog::missing)?;
+        if current.previous_appearance.is_none() && (current.name != name || current.photo != photo)
+        {
+            current.previous_appearance =
+                Some(appearance_id(&current.name, current.photo.as_deref()));
+        }
+        current.name.clone_from(&name);
+        current.photo.clone_from(&photo);
+        catalog::persist(&path, &current)?;
+        Ok(ProfileDetails { name, photo })
+    })
+    .await
+    .map_err(storage_error)?
 }
 
 #[tauri::command]

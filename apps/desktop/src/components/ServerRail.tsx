@@ -1,6 +1,7 @@
 import { TestingPanel } from '../features/testing/TestingPanel'
 import { UpdateControl } from '../features/updates/UpdateControl'
 import { isTauri } from '../lib/tauri'
+import { QuickProfile } from '../features/profile/QuickProfile'
 import { openSettings } from '../features/settings/navigation'
 import { Bell, Bug, Plus } from 'lucide-react'
 import { useAppStore } from '../store/app-store'
@@ -82,17 +83,7 @@ export function ServerRail() {
           </button>
         )}
       </div>
-      {own && (
-        <div
-          className="rail-avatar"
-          role="img"
-          aria-label={`Signed in as ${own.displayName || own.username}, ${own.presence}`}
-          title={`${own.displayName || own.username} · ${own.presence}`}
-        >
-          {initials(own.displayName || own.username)}
-          {own.presence === 'online' && <span className="presence-dot" />}
-        </div>
-      )}
+      <QuickProfile presence={own?.presence} />
     </nav>
   )
 }

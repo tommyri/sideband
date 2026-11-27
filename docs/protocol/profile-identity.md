@@ -9,7 +9,7 @@ username when they first join a server.
 
 The desktop creates two independent 32-byte random secrets and stores them
 in macOS Keychain or Windows Credential Manager. The app's local profile
-file contains the display name, a random credential-store lookup ID, confirmed
+file contains the profile name, an optional locally resized photo, a random credential-store lookup ID, confirmed
 memberships, their trust settings and any pending public recovery grants.
 The roots stay native. The backup screen displays the recovery words so the
 person can save them separately.

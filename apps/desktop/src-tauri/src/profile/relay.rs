@@ -169,10 +169,26 @@ fn verified_copy(key: &RelayKey, ciphertext: &mut [u8]) -> Result<PortableProfil
     Ok(profile)
 }
 
+fn can_refresh(
+    saved: &PortableProfile,
+    local: &PortableProfile,
+    previous_appearance: Option<&str>,
+) -> bool {
+    let same_appearance = saved.name == local.name && saved.photo == local.photo;
+    let previous_matches = previous_appearance
+        .is_some_and(|id| id == super::appearance_id(&saved.name, saved.photo.as_deref()));
+    (same_appearance || previous_matches)
+        && saved
+            .memberships
+            .iter()
+            .all(|member| local.memberships.contains(member))
+}
+
 async fn prepare_copy(
     client: &Client,
     key: &RelayKey,
     profile: &PortableProfile,
+    previous_appearance: Option<&str>,
 ) -> Result<(), ApiError> {
     let current = client.relay_copy(key).await.map_err(api_error)?;
     if let Some(mut current) = current {
@@ -182,12 +198,7 @@ async fn prepare_copy(
         }
         // An interrupted choice can be retried even if more memberships were
         // joined locally. Preserve a divergent or newer remote copy for reconciliation.
-        if saved.name != profile.name
-            || !saved
-                .memberships
-                .iter()
-                .all(|m| profile.memberships.contains(m))
-        {
+        if !can_refresh(&saved, profile, previous_appearance) {
             return Err(ApiError::new(
                 "copy_conflict",
                 "This server already holds a different profile update. Its copy has been kept.",
@@ -219,7 +230,7 @@ pub async fn choose_sync_server(
     let id = parse_server_id(&server_id)?;
     let path = state.profile_path.clone();
     let server = id.clone();
-    let (profile, key, key_id) = tokio::task::spawn_blocking(move || {
+    let (profile, key, key_id, previous_appearance) = tokio::task::spawn_blocking(move || {
         let record = record(&path)?.ok_or_else(catalog::missing)?;
         if chosen(&path, &record.key_id)?.is_some_and(|c| c.id != server.as_str()) {
             return Err(ApiError::new(
@@ -231,6 +242,7 @@ pub async fn choose_sync_server(
             catalog::snapshot(&path)?,
             RelayKey::new(&*membership_root(&path)?, server).map_err(api_error)?,
             record.key_id,
+            record.previous_appearance,
         ))
     })
     .await
@@ -240,13 +252,13 @@ pub async fn choose_sync_server(
     let server = candidate(member, client.clone(), state.pins.clone(), &key)
         .await?
         .ok_or_else(unavailable)?;
-    prepare_copy(&client, &key, &profile).await?;
+    prepare_copy(&client, &key, &profile, previous_appearance.as_deref()).await?;
     // Persist success after the relay acknowledges. Reopening and retrying
     // after an interrupted response authenticates the existing copy first.
     let _write = state.operations.lock().await;
     let path = state.profile_path.clone();
     tokio::task::spawn_blocking(move || {
-        let current = record(&path)?.ok_or_else(catalog::missing)?;
+        let mut current = record(&path)?.ok_or_else(catalog::missing)?;
         if current.key_id != key_id
             || !current
                 .memberships
@@ -261,7 +273,15 @@ pub async fn choose_sync_server(
                 "Another sync server was chosen.",
             ));
         }
-        save_choice(&path, &Choice { key_id, server })
+        save_choice(&path, &Choice { key_id, server })?;
+        if current.previous_appearance.is_some() {
+            // A concurrent edit remains a successor to the just-saved snapshot.
+            current.previous_appearance = (current.name != profile.name
+                || current.photo != profile.photo)
+                .then(|| super::appearance_id(&profile.name, profile.photo.as_deref()));
+            catalog::persist(&path, &current)?;
+        }
+        Ok(())
     })
     .await
     .map_err(storage_error)?
@@ -298,6 +318,27 @@ pub async fn check_sync_copy(state: State<'_, AppState>) -> Result<(), ApiError>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explicit_save_accepts_local_edits_but_preserves_another_devices_changes() {
+        let last_synced = PortableProfile {
+            name: "Jules".into(),
+            photo: None,
+            memberships: Vec::new(),
+        };
+        let baseline = super::super::appearance_id(&last_synced.name, None);
+        let local = PortableProfile {
+            name: "Jules Fields".into(),
+            ..last_synced.clone()
+        };
+        assert!(can_refresh(&last_synced, &local, Some(&baseline)));
+        assert!(can_refresh(&local, &local, None));
+        let other = PortableProfile {
+            name: "Other edit".into(),
+            ..last_synced
+        };
+        assert!(!can_refresh(&other, &local, Some(&baseline)));
+    }
+
     #[test]
     fn acknowledged_choice_reopens_only_with_the_same_local_profile() {
         let dir = tempfile::tempdir().unwrap();

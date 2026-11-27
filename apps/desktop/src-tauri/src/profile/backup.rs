@@ -114,6 +114,7 @@ fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Bod
     let body = Body {
         profile: PortableProfile {
             name: record.name,
+            photo: record.photo,
             memberships: record.memberships,
         },
         grants,
@@ -162,14 +163,7 @@ fn install_portable(
     let mut roots = Zeroizing::new([0u8; 64]);
     roots[..32].copy_from_slice(root);
     getrandom::fill(&mut roots[32..]).map_err(storage_error)?;
-    install(
-        path,
-        body.profile.name,
-        body.profile.memberships,
-        body.grants,
-        &roots,
-        vault,
-    )
+    install(path, body.profile, body.grants, &roots, vault)
 }
 
 fn save_new(path: &Path, bytes: &[u8]) -> Result<(), ApiError> {

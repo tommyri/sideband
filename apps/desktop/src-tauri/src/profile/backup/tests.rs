@@ -23,6 +23,7 @@ fn sample() -> Body {
         .recovery_grant(member.user_id.parse().unwrap());
     Body {
         profile: PortableProfile {
+            photo: None,
             name: "Sam".into(),
             memberships: vec![member],
         },
@@ -77,6 +78,83 @@ fn v1_backup_interchanges_across_platforms_and_restores_offline() {
         body.grants.values().next().unwrap().source
     );
     assert_ne!(next_words, words);
+}
+
+#[tokio::test]
+async fn edited_appearance_survives_reopening_backup_and_transfer_without_renaming_memberships() {
+    use crate::profile::{edit_local_profile, get_profile_details};
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use tauri::{Manager, test::mock_app};
+
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("profile.json");
+    let vault = MemoryVault::default();
+    restore(
+        &source,
+        include_bytes!("fixtures/v1.sideband-backup"),
+        WORDS,
+        &vault,
+    )
+    .unwrap();
+    let open = || {
+        let app = mock_app();
+        app.manage(AppState::open(dir.path()).unwrap());
+        app
+    };
+    let app = open();
+    let old = get_profile_details(app.state()).await.unwrap().unwrap();
+    assert_eq!(old.name, "Sam");
+    assert!(old.photo.is_none());
+
+    let mut expected = sample().profile;
+    let mut jpeg = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(32, 32)
+        .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+        .unwrap();
+    expected.name = "New profile name".into();
+    expected.photo = Some(format!(
+        "data:image/jpeg;base64,{}",
+        STANDARD.encode(jpeg.into_inner())
+    ));
+    edit_local_profile(app.state(), expected.name.clone(), expected.photo.clone())
+        .await
+        .unwrap();
+    drop(app);
+    let reopened = open();
+    let loaded = get_profile_details(reopened.state())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (loaded.name, loaded.photo),
+        (expected.name.clone(), expected.photo.clone())
+    );
+
+    for invalid in [
+        "https://example.com/photo.jpg",
+        "data:image/jpeg;base64,bm90IGFuIGltYWdl",
+    ] {
+        let result = edit_local_profile(
+            reopened.state(),
+            "Unsaved name".into(),
+            Some(invalid.into()),
+        )
+        .await;
+        assert_eq!(result.err().unwrap().code, "invalid_photo");
+    }
+    let recovered = dir.path().join("recovered/profile.json");
+    let (file, words) = export(&source, &vault).unwrap();
+    restore(&recovered, &file, &words, &vault).unwrap();
+    assert_eq!(catalog::snapshot(&recovered).unwrap(), expected);
+    let paired = dir.path().join("paired/profile.json");
+    install_transfer(&paired, &transfer(&source, &vault).unwrap(), &vault).unwrap();
+    assert_eq!(catalog::snapshot(&paired).unwrap(), expected);
+
+    edit_local_profile(reopened.state(), expected.name.clone(), None)
+        .await
+        .unwrap();
+    expected.photo = None;
+    assert_eq!(catalog::snapshot(&source).unwrap(), expected);
 }
 
 #[test]

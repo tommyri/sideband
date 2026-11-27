@@ -81,10 +81,23 @@ Use installers that include the channel picker. In **Settings → Updates and bu
 
 Mark U4 **Not run** for any platform or installer type without a newer signed payload. Record which cases you exercised for U5.
 
+## Mac and Windows · portable profile name and photo
+
+[Issue #56](https://github.com/tommyri/sideband/issues/56)
+
+Use a test profile whose name differs from its server username. Repeat P1–P3 at 760 × 600 and your regular window size. For P4, use freshly paired or restored test installations.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| P1 · Open the card | Open the bottom-left avatar by click, Enter and Space. In compact chat, open **Channels** to reach the rail. Try Escape, clicking outside and choosing **Profile settings**. | The card shows the portable name, **Your Sideband profile** and one settings action. A profile without a photo shows its first initial. Dismissing the card or closing its settings returns focus to the avatar. |
+| P2 · Save and replace | Change the profile name, choose a local JPG, PNG or WebP and select **Save profile**. Close Settings and inspect the rail and card. Replace the photo and save again. Quit fully and reopen. | The editor confirms **Profile saved.** The rail, card and editor show the latest saved photo after restart. Your existing messages, server username and role still belong to the same server membership. |
+| P3 · Invalid file and removal | With a saved photo, choose a damaged PNG or an image larger than 8 MB. Then choose **Remove photo**, save and restart. | The invalid file shows an error and the previous photo stays visible. After removal, the rail, card and editor show the current name’s initial, including after restart. |
+| P4 · Carry the profile to another computer | On the Mac, save a name and photo. Create a new recovery backup and pair a fresh Windows installation. Separately restore the new backup in a spare OS account. If you have a backup created before photos were supported, restore it on another fresh installation. | Both the paired and restored profiles show the saved name and photo alongside the original server memberships. The older backup opens with its original name and an initial. Record which direction and backup versions you tested. |
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.
 
-| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Failures or follow-up |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P4 (Mac / Windows) | Failures or follow-up |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |

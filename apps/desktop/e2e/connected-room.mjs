@@ -2,10 +2,14 @@
 export function connectRoom(options) {
   const {
     roomName,
+    profileName = null,
     extraServers = 0,
     canCreateInvites = true,
     permissions = {},
   } = typeof options === 'string' ? { roomName: options } : options
+  let profile =
+    JSON.parse(localStorage.getItem('test-profile')) ??
+    (profileName ? { name: profileName, photo: null } : null)
   let inVoice = true
   let callbackId = 0
   let ready = true
@@ -87,6 +91,14 @@ export function connectRoom(options) {
     },
     invoke: async (command, args) => {
       switch (command) {
+        case 'get_local_profile':
+          return profile?.name ?? null
+        case 'get_profile_details':
+          return profile
+        case 'edit_local_profile':
+          profile = { name: args.name, photo: args.photo }
+          localStorage.setItem('test-profile', JSON.stringify(profile))
+          return profile
         case 'plugin:event|listen':
           listeners.set(args.handler, args.event)
           return args.handler

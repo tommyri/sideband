@@ -787,3 +787,98 @@ test('create and copy an invitation from the compact server menu', async (t) => 
   assert.equal(await input.inputValue(), draft)
   assert.ok(await target.isVisible())
 })
+
+test('edit, replace and remove the portable profile photo from the rail card', async (t) => {
+  for (const width of [760, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: width === 760 ? 600 : 900 } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName, profileName: 'Alex Morgan' })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const rail = page.getByRole('navigation', { name: 'Servers' })
+    const avatar = rail.getByRole('button', { name: /^Open profile for / })
+    const card = page.locator('dialog.quick-profile')
+    const edit = card.getByRole('button', { name: 'Profile settings', exact: true })
+    const editor = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const close = editor.getByRole('button', { name: 'Close settings', exact: true })
+    const picker = editor.getByLabel('Profile photo file')
+    const save = editor.getByRole('button', { name: 'Save profile', exact: true })
+    const saved = editor.getByText('Profile saved.', { exact: true })
+    async function showRail() {
+      if (width === 760) await page.getByRole('button', { name: 'Channels', exact: true }).click()
+      await assertReachable(avatar)
+    }
+    async function pickColor(color) {
+      const png = await page.evaluate((fill) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 96
+        canvas.height = 48
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = fill
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        return canvas.toDataURL().split(',')[1]
+      }, color)
+      await picker.setInputFiles({
+        name: 'photo.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(png, 'base64'),
+      })
+    }
+    await showRail()
+    await avatar.press('Space')
+    await card.getByRole('heading', { name: 'Alex Morgan' }).waitFor()
+    await card.getByText('Your Sideband profile', { exact: true }).waitFor()
+    assert.deepEqual(await card.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [292, 152])
+    assert.equal(await card.locator('.profile-picture').textContent(), 'A')
+    assert.equal(await card.getByRole('button').count(), 1)
+    assert.ok(await edit.evaluate((el) => el === document.activeElement))
+    await page.keyboard.press('Escape')
+    assert.ok(await avatar.evaluate((el) => el === document.activeElement))
+    await avatar.click()
+    await edit.press('Enter')
+    const name = editor.getByRole('textbox', { name: 'Profile name' })
+    await name.fill('Alex Fields')
+    await pickColor('#87c2aa')
+    await save.click()
+    await saved.waitFor()
+    await close.click()
+    assert.ok(await avatar.evaluate((el) => el === document.activeElement))
+    const first = await avatar.locator('img').getAttribute('src')
+    assert.match(first, /^data:image\/jpeg;base64,/)
+    await avatar.click()
+    assert.equal(await card.locator('img').getAttribute('src'), first)
+    await edit.click()
+    await picker.setInputFiles({
+      name: 'broken.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('broken image'),
+    })
+    await editor.getByRole('alert').filter({ hasText: 'Could not open this photo.' }).waitFor()
+    assert.equal(await editor.locator('.profile-picture img').getAttribute('src'), first)
+    await pickColor('#ddaa88')
+    await save.click()
+    await saved.waitFor()
+    await close.click()
+    const second = await avatar.locator('img').getAttribute('src')
+    assert.notEqual(second, first)
+    await page.reload()
+    await showRail()
+    await avatar.press('Enter')
+    await card.getByRole('heading', { name: 'Alex Fields' }).waitFor()
+    assert.equal(await card.locator('img').getAttribute('src'), second)
+    await edit.click()
+    await editor.getByRole('button', { name: 'Remove photo' }).click()
+    await save.click()
+    await saved.waitFor()
+    await close.click()
+    await page.reload()
+    await showRail()
+    await avatar.click()
+    await card.getByRole('heading', { name: 'Alex Fields' }).waitFor()
+    assert.equal(await card.locator('img').count(), 0)
+    assert.equal(await avatar.locator('.profile-picture').textContent(), 'A')
+    await page.mouse.click(2, 2)
+    await card.waitFor({ state: 'hidden' })
+    assert.ok(await avatar.evaluate((el) => el === document.activeElement))
+  }
+})

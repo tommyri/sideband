@@ -8,6 +8,8 @@ import { AccountLinking } from './AccountLinking'
 import { SyncServers } from './SyncServers'
 import { ProfileBackup } from './ProfileBackup'
 import { DevicePairing } from './pairing/DevicePairing'
+import { ProfileEditor } from './ProfileEditor'
+import { refreshProfileDetails } from './details'
 import { openSettings } from '../settings/navigation'
 import './profile-settings.css'
 
@@ -17,6 +19,7 @@ async function refreshMemberships() {
 }
 
 function profileInstalled() {
+  void refreshProfileDetails().catch(() => {})
   // Switching settings pages can dismiss the success screen before Continue.
   void refreshMemberships().catch(() => {})
 }
@@ -27,12 +30,12 @@ const destinations = [
   {
     section: 'pair',
     title: 'Link a device',
-    hint: 'Use your profile and server memberships on another computer.',
+    hint: 'Use your profile on another computer.',
   },
   {
     section: 'accounts',
     title: 'Link existing accounts',
-    hint: 'Keep the messages and roles you already have on each server.',
+    hint: 'Keep your memberships, messages and roles.',
   },
   {
     section: 'sync',
@@ -42,7 +45,7 @@ const destinations = [
   {
     section: 'backup',
     title: 'Manage backup',
-    hint: 'Save a file and recovery words in case you lose this computer.',
+    hint: 'Save a backup file and recovery words.',
   },
 ] as const
 
@@ -115,6 +118,7 @@ export function ProfileSettings({
   }
   async function restored(profileName: string, dismiss = false) {
     setName(profileName)
+    void refreshProfileDetails().catch(() => {})
     try {
       await refreshMemberships()
     } catch (e) {
@@ -228,9 +232,13 @@ export function ProfileSettings({
         )}
         {section === 'home' && name && (
           <>
-            <p className="profile-owner">
-              Your profile <strong>{name}</strong>
-            </p>
+            {embedded ? (
+              <ProfileEditor name={name} onSaved={setName} />
+            ) : (
+              <p className="profile-owner">
+                Your profile <strong>{name}</strong>
+              </p>
+            )}
             <nav aria-label="Profile settings">
               {destinations
                 .filter((item) => !embedded || item.section !== 'sync')

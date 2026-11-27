@@ -25,6 +25,8 @@ pub(crate) struct Membership {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PortableProfile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
     pub name: String,
     pub memberships: Vec<Membership>,
 }
@@ -40,10 +42,30 @@ fn invalid() -> ApiError {
     )
 }
 
-fn valid_name(value: &str, limit: usize) -> bool {
+pub(super) fn valid_name(value: &str, limit: usize) -> bool {
     !value.trim().is_empty()
         && value.chars().count() <= limit
         && !value.chars().any(char::is_control)
+}
+
+pub(super) fn valid_photo(photo: Option<&str>) -> bool {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let Some(photo) = photo else {
+        return true;
+    };
+    let Some(encoded) = photo.strip_prefix("data:image/jpeg;base64,") else {
+        return false;
+    };
+    if encoded.len() > 64 * 1024 {
+        return false;
+    }
+    let Ok(bytes) = STANDARD.decode(encoded) else {
+        return false;
+    };
+    let reader =
+        image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Jpeg);
+    matches!(reader.into_dimensions(), Ok((w, h)) if w == h && (1..=128).contains(&w))
+        && image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).is_ok()
 }
 
 impl Membership {
@@ -66,7 +88,10 @@ impl Membership {
 
 impl PortableProfile {
     pub(crate) fn validate(&self) -> Result<(), ApiError> {
-        if !valid_name(&self.name, 64) || self.memberships.len() > 4096 {
+        if !valid_name(&self.name, 64)
+            || !valid_photo(self.photo.as_deref())
+            || self.memberships.len() > 4096
+        {
             return Err(invalid());
         }
         let mut seen = BTreeSet::new();
@@ -83,6 +108,7 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
     let current = record(path)?.ok_or_else(missing)?;
     let result = PortableProfile {
         name: current.name,
+        photo: current.photo,
         memberships: current.memberships,
     };
     result.validate()?;
@@ -138,7 +164,7 @@ pub(crate) fn seed_trust(path: &Path, pins: &dyn PinStore, id: &ServerId) -> Res
     Ok(())
 }
 
-fn persist(path: &Path, current: &Record) -> Result<(), ApiError> {
+pub(super) fn persist(path: &Path, current: &Record) -> Result<(), ApiError> {
     let dir = path.parent().ok_or_else(|| storage_error("no directory"))?;
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(storage_error)?;
     serde_json::to_writer(file.as_file_mut(), current).map_err(storage_error)?;
@@ -292,6 +318,7 @@ mod tests {
             ..m.clone()
         };
         let mut p = PortableProfile {
+            photo: None,
             name: "Sam".into(),
             memberships: vec![m, alias],
         };

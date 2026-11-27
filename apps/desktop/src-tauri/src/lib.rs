@@ -94,6 +94,8 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         profile::pairing::pair_update,
         profile::create_local_profile,
         profile::get_local_profile,
+        profile::get_profile_details,
+        profile::edit_local_profile,
         account_link::review_profile_account,
         account_link::link_profile_account,
         profile::relay::sync_server_list,
