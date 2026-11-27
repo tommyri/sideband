@@ -1,5 +1,12 @@
 # Design notes
 
+## Implementing a design
+
+1. Find the approved frame and flow in the repository’s FigCraft workspace. Check **Design system** for the components and tokens and **Interaction plan** for behavior such as keyboard focus and navigation.
+2. If the design leaves a user-facing decision open, or you see an opportunity to improve it, tell the maintainer which screen or state is affected, what you propose and why. Wait for explicit confirmation before changing that part of the design or app.
+3. For an approved change, revise the affected frames and interactions in the editable FigCraft file first. If a shared component changes, update its definition and check its instances. [Updating the design](#updating-the-design)
+4. Implement the approved design, including its copy, actions, layout and states. Compare the running app with the relevant frames at the designed window sizes and exercise the affected interactions. If this reveals another design decision, bring it back to the maintainer.
+
 ## Desktop prototypes
 
 Start with the [desktop design system](../../DESIGN.md) for tokens, component states and layout behavior. Open the [editable Sideband workspace](Sideband%20workspace.figcraft) in FigCraft to inspect a component or try a flow. From a browser on GitHub, download the raw file and open it locally.

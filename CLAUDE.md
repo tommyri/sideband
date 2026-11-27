@@ -1,5 +1,7 @@
 # Agent instructions
 
+For UI and UX work, follow the repository’s [FigCraft implementation rule](AGENTS.md#ui-and-ux-changes).
+
 ## Worktrees
 
 Task work runs in `.worktrees/T-xxx` on a `task/T-xxx-…` branch. Each
