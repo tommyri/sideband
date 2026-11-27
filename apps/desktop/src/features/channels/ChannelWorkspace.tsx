@@ -6,6 +6,7 @@ import {
   Hash,
   MessageCircle,
   PanelLeft,
+  Plus,
   Search,
   SlidersHorizontal,
   Users,
@@ -17,6 +18,7 @@ import { useStreamPolling } from '../stream/store'
 import { SearchPanel } from '../search/SearchPanel'
 import { DmList } from '../dm/DmList'
 import { DmDialog, type DmMode } from '../dm/DmDialog'
+import { CreateChannelDialog } from './CreateChannelDialog'
 import { ChatMembers } from './ChatMembers'
 import { DmHeader } from '../dm/DmHeader'
 import { dmName } from '../dm/model'
@@ -76,6 +78,12 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const label = summary?.label
   const recoveringVoice = useVoiceStore((s) => s.recovery?.serverId === server)
   const [collapsed, setCollapsed] = useState(new Set<string>())
+  const [creation, setCreation] = useState<{
+    user: string
+    opener: HTMLButtonElement
+    category?: Pick<ChannelView, 'id' | 'name'>
+  } | null>(null)
+  const createdDestination = useRef<string | null>(null)
   const [menu, setMenu] = useState<string | null>(null)
   const [adminTool, setAdminTool] = useState<AdminTool | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -106,7 +114,19 @@ export function ChannelWorkspace({ server }: { server: string }) {
     focusDestination.current = false
     returnToRoom.current = null
   }, [showChannels, selected])
+  useLayoutEffect(() => {
+    if (current && createdDestination.current === current.id) {
+      destinationHeading.current?.focus({ preventScroll: true })
+      createdDestination.current = null
+    }
+  }, [current])
+  function startCreation(button: HTMLButtonElement, category?: ChannelView) {
+    if (!user) return
+    button.focus()
+    setCreation({ user, opener: button, category })
+  }
   function openChannel(channel: ChannelView, fromLobby = false) {
+    createdDestination.current = null
     focusDestination.current = fromLobby || !!window.matchMedia?.('(max-width: 900px)').matches
     setShowChannels(false)
     select(server, channel.id)
@@ -239,6 +259,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const voiceRoom = current?.kind === 3 ? current : undefined
   const rooms = view.channels.filter((c) => c.kind === 3)
   const voiceOnly = rooms.length > 0 && !view.channels.some((c) => c.kind === 2)
+  const parent = creation?.category
+  const liveParent =
+    parent && view.channels.find((channel) => channel.id === parent.id && channel.kind === 1)
   const roster = groups.map((group) => (
     <section key={`${group.position}:${group.name}`}>
       <h3 style={{ color: group.color ?? undefined }}>
@@ -261,6 +284,42 @@ export function ChannelWorkspace({ server }: { server: string }) {
       data-members-open={showRoomMembers || undefined}
       data-channels-open={showChannels || undefined}
     >
+      {creation && creation.user === view.ownUserId && (
+        <CreateChannelDialog
+          server={server}
+          parentId={parent?.id ?? null}
+          location={liveParent?.name ?? parent?.name ?? label ?? 'this server'}
+          unavailable={
+            !connected
+              ? 'Reconnect to this server to create a channel.'
+              : !view.canManageChannels
+                ? 'You no longer have permission to create channels.'
+                : parent && !liveParent
+                  ? 'This category is no longer available.'
+                  : ''
+          }
+          close={() => {
+            setCreation(null)
+            const { opener } = creation
+            const target =
+              opener.isConnected && !opener.disabled ? opener : navigationButton.current
+            target?.focus()
+          }}
+          complete={(id) => {
+            setCreation(null)
+            if (parent)
+              setCollapsed((old) => {
+                const expanded = new Set(old)
+                expanded.delete(parent.id)
+                return expanded
+              })
+            createdDestination.current = id
+            setShowChannels(false)
+            select(server, id)
+            void refreshVoice(server)
+          }}
+        />
+      )}
       {searchOpen && connected && (
         <SearchPanel
           key={`${server}:${view.ownUserId}`}
@@ -322,6 +381,16 @@ export function ChannelWorkspace({ server }: { server: string }) {
             }}
             create={() => setDmDialog('create')}
           />
+          {view.canManageChannels && (
+            <button
+              className="button secondary channel-list-create"
+              disabled={!connected}
+              aria-haspopup="dialog"
+              onClick={(event) => startCreation(event.currentTarget)}
+            >
+              <Plus size={16} aria-hidden="true" /> Create channel
+            </button>
+          )}
           {visibleChannels(view.channels, collapsed).map(({ channel, depth }) => {
             const participants = participantsByRoom.get(channel.id) ?? []
             return (
@@ -359,20 +428,34 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 }}
               >
                 {channel.kind === 1 ? (
-                  <button
-                    className="live-category"
-                    aria-expanded={!collapsed.has(channel.id)}
-                    onClick={() =>
-                      setCollapsed((old) => {
-                        const next = new Set(old)
-                        if (next.has(channel.id)) next.delete(channel.id)
-                        else next.add(channel.id)
-                        return next
-                      })
-                    }
-                  >
-                    {collapsed.has(channel.id) ? '▸' : '▾'} {channel.name}
-                  </button>
+                  <div className="channel-category-row">
+                    <button
+                      className="live-category"
+                      aria-expanded={!collapsed.has(channel.id)}
+                      onClick={() =>
+                        setCollapsed((old) => {
+                          const next = new Set(old)
+                          if (next.has(channel.id)) next.delete(channel.id)
+                          else next.add(channel.id)
+                          return next
+                        })
+                      }
+                    >
+                      {collapsed.has(channel.id) ? '▸' : '▾'} {channel.name}
+                    </button>
+                    {view.canManageChannels && (
+                      <button
+                        className="channel-category-create"
+                        aria-label={`Create channel in ${channel.name}`}
+                        title={`Create channel in ${channel.name}`}
+                        aria-haspopup="dialog"
+                        disabled={!connected}
+                        onClick={(event) => startCreation(event.currentTarget, channel)}
+                      >
+                        <Plus size={16} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <button
                     className={`live-channel ${current?.id === channel.id ? 'selected' : ''}`}

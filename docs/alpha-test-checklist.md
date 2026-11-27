@@ -107,10 +107,22 @@ Use a disposable community and a profile whose name differs from its server user
 | J5 · Use a community password | On a saved profile-capable server, select **Sign-in options**. Use an existing password account. Repeat on a password-only community with registration open and one with registration closed. Open **Link existing accounts** from Profile settings after signing in. | The username and password fields open directly, with the server identified and the username field focused. Sign-in opens the existing account. Registration is available only where allowed. Eligible accounts can still be selected for linking. |
 | J6 · Go back or dismiss | While adding a server, enter an address and a custom HTTPS port. Go forward, then back. Separately, open sign-in options on a saved server and dismiss with Escape or the close button. | Back preserves both address and port. Dismissing returns to the same selected server and restores keyboard focus. At 760 × 600 you can reach every required field and the primary action. |
 
+## Mac and Windows · create channels from the channel list
+
+Run C1–C5 when the alpha includes [issue #62](https://github.com/tommyri/sideband/issues/62). Use a disposable category, one account with **Manage channels**, and one ordinary member on a second computer. Try the list at 760 × 600 and 1440 × 900, using both the mouse and keyboard.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| C1 · Find and cancel | As the manager, open the channel list and select **Create channel**. Check the server name above the form, then press Escape. Separately, activate the add button beside **Direct messages**. | Channel creation asks for a name and a choice of Text or Voice. Cancelling creates nothing and restores focus to the opener. The DM button still starts a private conversation. |
+| C2 · Open a text channel | Create a top-level text channel. Send a message. From the other computer, open that channel and reply. Disconnect and reconnect. | The new conversation opens immediately and appears at the top level on both computers. Eligible members can read and reply. The channel and its history survive reconnecting. |
+| C3 · Create in a category | Collapse the disposable category, select its **+**, check the category name in the form and create a voice channel. Check the list and the voice state on both computers before choosing **Join voice**. | The category expands and the room appears beneath it. Its preview opens. Creating the room leaves your microphone and any existing call alone. Joining starts only when you choose **Join voice**. |
+| C4 · Handle an error and repeat submission | Leave the name blank and try Create. Then open creation for a disposable category and have another manager remove that empty category before you submit. In a valid category, submit a new name with a quick double-click or two presses of Enter. | An invalid or rejected create explains what happened and retains the entered name and type. No channel appears under the wrong parent. Repeated submission creates one channel. |
+| C5 · Check permissions and administration | Inspect the list as the ordinary member. As the manager, reopen the existing **Manage channels** screen and find the new channels. | The ordinary member has no channel-creation action. The manager can still edit, move and remove channels through the existing administration tools. |
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.
 
-| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P4 (Mac / Windows) | Join J1–J6 (Mac / Windows) | Failures or follow-up |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P4 (Mac / Windows) | Join J1–J6 (Mac / Windows) | Channels C1–C5 (Mac / Windows) | Failures or follow-up |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |

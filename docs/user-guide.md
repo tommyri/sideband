@@ -340,6 +340,12 @@ Open **Settings → Server administration** or select the server name above the 
 Moderation of a person in voice (server mute, move to another channel,
 disconnect, ban) is also in that member's menu.
 
+### Create a channel from the list
+
+With **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select **Create channel** for a top-level channel, or the **+** beside a category to create one inside it. Enter a name, choose **Text** or **Voice**, then select **Create**.
+
+A text channel opens in chat. A voice channel opens its room preview. Select **Join voice** when you want to enter the call. These channels stay on the server and are available to members with access. Use **Manage channels** to organize categories, move channels or edit their settings.
+
 ### How roles work
 
 - Every member has the **@everyone** role. By default it can view channels,

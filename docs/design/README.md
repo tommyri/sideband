@@ -20,7 +20,7 @@ The first two pages show the designs discussed in #54 and #58. Both decisions ar
 | Settings | The editable Profile and devices screen at 760 × 600. |
 | Windows shortcuts | The Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) |
 | Device pairing | The first Mac and Windows pairing screen. Additional steps, retries and phone concepts are on **Pairing steps**. |
-| Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. [Compact call preview](compact-call-preview.png) |
+| Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · [Compact call](compact-call-preview.png) |
 | Join a server | Expand **First join with a profile · #59** for profile, invitation and password states. **Saved server sign-in · #59** contains the password dialog opened from a saved community. [First join](profile-join-preview.png) · [Saved-server password sign-in](saved-server-sign-in-preview.png) |
 | Profiles and accounts | Create a profile and link existing server memberships. |
 | Sync and recovery | Choose sync servers, handle an outage, save a backup and recover a lost device. [Relay outage preview](profile-relay-outage-preview.png) |
@@ -41,6 +41,8 @@ On **Chat and voice**, choose **Present** and select a starting flow.
 | Dropped call · automatic return | Keep replying as chat reconnects and voice resumes in push-to-talk mode. |
 | Dropped call · rejoin voice | Wait for chat, choose **Rejoin voice**, and finish the reply. |
 | Windows · open a linked server | Start with a disconnected membership on a paired computer. **Connect as alex** opens the room, and **Sign-in options** leads to manual login. **Windows · connect a saved server** shows the saved-session variant. [Saved server preview](windows-saved-server-preview.png) |
+
+For channel creation, choose **Chat and voice → Create channels · #62** in Layers. In Present, start **Create a channel · compact** or **Create a channel · desktop**. Select **Create channel** to create at the top level, or the plus beside **Social** to create inside it. Click Name to enter a sample value, choose Text or Voice, then Create. Submitting an empty name shows the inline error. The **Create channels · permissions and behavior** board on **Interaction plan** covers permission changes, failed requests, keyboard focus and voice previews.
 
 For a clickable Settings walkthrough, use **Walkthrough index → Present → Settings directory**. The profile card, profile settings and first-time sync flows also start on **Settings details**. The Windows keyboard walkthrough starts on **Walkthrough index**.
 
@@ -109,6 +111,7 @@ The sidebar preview is a window capture from the FigCraft editor. From the repos
 ```sh
 workspace="docs/design/Sideband workspace.figcraft"
 figcraft-cli info "$workspace"
+figcraft-cli export "$workspace" --node 'In Social · voice · filled · compact' -o docs/design/create-channel-preview.png
 figcraft-cli export "$workspace" --node 'Foundations' -o docs/design/foundations.png
 figcraft-cli export "$workspace" --node 'Reply during a call · 760 × 600' -o docs/design/compact-call-preview.png
 figcraft-cli export "$workspace" --node 'Join your first server' -o docs/design/onboarding-preview.png

@@ -6,6 +6,7 @@ export function connectRoom(options) {
     firstJoin = false,
     registrationMode = 'open',
     extraServers = 0,
+    categoryName,
     startInVoice = true,
     savedProfile = false,
     canCreateInvites = true,
@@ -50,6 +51,10 @@ export function connectRoom(options) {
     { ...channel, id: 'general', name: 'general', kind: 2 },
     { ...channel, id: 'voice', name: roomName, kind: 3 },
   ]
+  if (categoryName) {
+    for (const row of channels) row.parentId = 'category'
+    channels.unshift({ ...channel, id: 'category', name: categoryName, kind: 1 })
+  }
   const message = {
     id: '01',
     content: 'Who can bring a recorder?',
@@ -168,6 +173,13 @@ export function connectRoom(options) {
               ? { serverId: server.id, channelId: 'voice', muted, deafened: false, ready }
               : null,
           }
+        case 'create_channel': {
+          const { name, parentId, kind } = args.input
+          if (!permissions.canManageChannels) throw new Error('Permission denied.')
+          const id = `created-${channels.length}`
+          channels.push({ ...channel, id, name, parentId, kind })
+          return id
+        }
         case 'role_admin_snapshot':
           return {
             roles: [],

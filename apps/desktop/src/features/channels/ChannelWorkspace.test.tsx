@@ -9,7 +9,7 @@ import { defaults, useAudioStore } from '../settings/audio/store'
 import { refreshVoice, useVoiceStore } from '../voice/store'
 import { useAppStore } from '../../store/app-store'
 import { getServerView, joinVoice, leaveVoice, memberAction, voiceControl } from '../voice/api'
-import { disconnect, loadDmPage } from '../../lib/api'
+import { createChannel, disconnect, loadDmPage } from '../../lib/api'
 import { lastConversation, rememberConversation } from './destination'
 import type { ServerView } from '../../lib/generated/ServerView'
 
@@ -35,6 +35,7 @@ vi.mock('../../lib/api', () => ({
     ],
   })),
   disconnect: vi.fn(),
+  createChannel: vi.fn(),
   loadDmPage: vi.fn(),
 }))
 const member = {
@@ -152,6 +153,87 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('live channels and voice', () => {
+  it('retains the form after rejection and selects the acknowledged room when its event arrives', async () => {
+    const view = { ...fixture(), canManageChannels: true }
+    vi.mocked(getServerView).mockResolvedValue(view)
+    render(<ChannelWorkspace server="server" />)
+    const add = await screen.findByRole('button', { name: 'Create channel in Social' })
+    fireEvent.click(screen.getByRole('button', { name: /▾ Social/ }))
+    fireEvent.click(add)
+    const form = screen.getByRole('dialog', { name: 'Create channel' })
+    const name = within(form).getByLabelText('Name')
+    const submit = within(form).getByRole('button', { name: 'Create' })
+    expect(name).toHaveFocus()
+    fireEvent.click(submit)
+    expect(within(form).getByRole('alert')).toHaveTextContent('Enter a name')
+    expect(createChannel).not.toHaveBeenCalled()
+    // Give the new room the same name as the existing call.
+    fireEvent.change(name, { target: { value: ' Studio ' } })
+    fireEvent.click(within(form).getByRole('radio', { name: 'Voice' }))
+    vi.mocked(createChannel).mockRejectedValueOnce({ message: 'The server is full.' })
+    fireEvent.click(submit)
+    await within(form).findByText('The server is full.')
+    expect(name).toHaveValue(' Studio ')
+    expect(within(form).getByRole('radio', { name: 'Voice' })).toBeChecked()
+    let acknowledge!: (id: string) => void
+    const request = new Promise<string>((resolve) => {
+      acknowledge = resolve
+    })
+    vi.mocked(createChannel).mockReturnValueOnce(request)
+    fireEvent.click(submit)
+    fireEvent.submit(submit.closest('form')!)
+    expect(createChannel).toHaveBeenCalledTimes(2)
+    expect(createChannel).toHaveBeenLastCalledWith({
+      serverId: 'server',
+      parentId: 'category',
+      name: 'Studio',
+      kind: 3,
+      topic: null,
+      position: 2147483647,
+    })
+    await act(async () => acknowledge('new-room'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    vi.mocked(getServerView).mockResolvedValue({
+      ...view,
+      channels: [...view.channels, { ...channel, id: 'new-room' }],
+    })
+    await act(async () => refreshVoice('server'))
+    expect(useVoiceStore.getState().selected.server).toBe('new-room')
+    expect(screen.getByRole('heading', { name: 'Studio', level: 1 })).toHaveFocus()
+    expect(screen.getByRole('button', { name: /▾ Social/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    expect(useVoiceStore.getState().active).toEqual(active)
+    expect(joinVoice).not.toHaveBeenCalled()
+  })
+
+  it('preserves the draft and blocks stale category or permission submissions', async () => {
+    const view = { ...fixture(), canManageChannels: true }
+    vi.mocked(getServerView).mockResolvedValue(view)
+    render(<ChannelWorkspace server="server" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Create channel in Social' }))
+    const form = screen.getByRole('dialog', { name: 'Create channel' })
+    const name = within(form).getByLabelText('Name')
+    fireEvent.change(name, { target: { value: 'set-notes' } })
+    vi.mocked(getServerView).mockResolvedValue({ ...view, channels: [] })
+    await act(async () => refreshVoice('server'))
+    expect(within(form).getByRole('alert')).toHaveTextContent(
+      'This category is no longer available.',
+    )
+    vi.mocked(getServerView).mockResolvedValue(fixture())
+    await act(async () => refreshVoice('server'))
+    expect(within(form).getByRole('alert')).toHaveTextContent('permission')
+    expect(name).toHaveValue('set-notes')
+    const submit = within(form).getByRole('button', { name: 'Create' })
+    expect(submit).toBeDisabled()
+    fireEvent.submit(submit.closest('form')!)
+    expect(createChannel).not.toHaveBeenCalled()
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('button', { name: /Create channel/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'New direct message' })).toBeVisible()
+  })
+
   it('opens the chat roster on demand, returns focus, and shows only participants in a DM', async () => {
     const view = fixture()
     view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general' })

@@ -969,3 +969,68 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     assert.ok(await avatar.evaluate((el) => el === document.activeElement))
   }
 })
+
+for (const [width, height] of [
+  [760, 600],
+  [1440, 900],
+]) {
+  test(`create a channel from the list and a collapsed category at ${width} × ${height}`, async (t) => {
+    const page = await browser.newPage({ viewport: { width, height } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName: 'Green Room',
+      categoryName: 'Social',
+      permissions: { canManageChannels: true },
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const list = async () => {
+      if (width === 760) await button('Channels').click()
+    }
+    await list()
+    const root = button('Create channel')
+    const category = button('Create channel in Social')
+    await assertReachable(root)
+    await assertReachable(category)
+    await root.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Create channel' })
+    const field = dialog.getByLabel('Name', { exact: true })
+    await dialog.getByText('In Night Shift').waitFor()
+    assert.equal(await field.evaluate((el) => el === document.activeElement), true)
+    await page.keyboard.press('Escape')
+    assert.equal(await root.evaluate((el) => el === document.activeElement), true)
+    await button('New direct message').click()
+    await page.getByRole('dialog', { name: 'New conversation' }).waitFor()
+    await page.keyboard.press('Escape')
+    await root.click()
+    await field.fill('set-notes')
+    await assertReachable(dialog.getByRole('button', { name: 'Create', exact: true }))
+    await field.press('Enter')
+    const text = page.getByRole('heading', { name: 'set-notes', exact: true })
+    await text.waitFor()
+    assert.equal(await text.evaluate((el) => el === document.activeElement), true)
+    await list()
+    const toggle = page.getByRole('button', { name: /▾ Social/i })
+    await toggle.click()
+    assert.equal(await button('Open text channel set-notes').isVisible(), true)
+    await category.click()
+    await dialog.getByText('In Social').waitFor()
+    await field.fill('Studio')
+    await dialog.getByRole('radio', { name: 'Text', exact: true }).press('ArrowRight')
+    assert.equal(await dialog.getByRole('radio', { name: 'Voice' }).isChecked(), true)
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+    const voice = page.getByRole('heading', { name: 'Studio', exact: true })
+    await voice.waitFor()
+    assert.equal(await voice.evaluate((el) => el === document.activeElement), true)
+    const dock = page.getByRole('region', { name: 'Voice controls' })
+    await dock.getByText('Green Room', { exact: true }).waitFor()
+    assert.deepEqual(
+      await page.evaluate(() => [window.rejoinRequest ?? null, window.compactCall.leaves]),
+      [null, 0],
+    )
+    await list()
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+    assert.equal(await button('Preview voice room Studio').getAttribute('aria-current'), 'page')
+  })
+}
