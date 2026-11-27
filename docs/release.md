@@ -204,6 +204,14 @@ GitHub's `latest` selector, which excludes prereleases. A Windows-only publicati
 does not advance Mac/Linux versions. Windows feeds distinguish MSI and NSIS.
 Older-version publication never moves a platform feed backwards.
 
+In **Settings → Updates and build**, testers can choose **Stable** (`desktop-updates`)
+or **Alpha** (`desktop-alpha-updates`). The selection is saved on this computer.
+Each build initially follows the channel it shipped with. Switching checks the selected
+feed using the same platform, installer type and signing key. A newer installed version
+stays installed until its selected feed publishes a newer one. **Copy build info**
+includes the version, original build channel, full revision, target, build origin and
+profile, and the selected update channel.
+
 Updater payload names include the source commit and content hash. Keep those
 assets: installed clients may have cached a previous feed. Regular human-facing
 installer names remain replaceable. Feeds upload last, after all referenced
@@ -244,6 +252,8 @@ On the VPS, put the exact tag in the existing Compose environment, for example
 `SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:0.1.4-alpha.1`. Use your usual
 Compose files and port overrides with `docker compose pull socialspeak` and
 `docker compose up -d socialspeak`. The service reuses its existing data volume.
+
+After installing the matching builds, run the [desktop alpha test checklist](alpha-test-checklist.md) and record the results for that release.
 
 ## Release the server
 

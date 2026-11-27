@@ -1,0 +1,290 @@
+.settings-window {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 28%);
+}
+.settings-window {
+  margin: auto;
+  padding: 0;
+  width: min(852px, calc(100vw - 40px));
+  height: min(556px, calc(100dvh - 32px));
+  overflow: hidden;
+}
+.settings-window[open] {
+  display: flex;
+  flex-direction: column;
+}
+.settings-window::backdrop {
+  background: rgb(6 10 15 / 58%);
+}
+.settings-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.settings-titlebar {
+  flex: none;
+  justify-content: space-between;
+  min-height: 54px;
+  padding: 8px 10px 8px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-titlebar h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 28px;
+}
+.settings-close {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--secondary);
+  cursor: pointer;
+}
+.settings-layout {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 218px minmax(0, 1fr);
+}
+@media (min-width: 892px) {
+  .settings-layout {
+    grid-template-columns: 230px minmax(0, 1fr);
+  }
+}
+.settings-navigation {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 14px 8px;
+  border-right: 1px solid var(--border);
+  overflow: auto;
+}
+.settings-navigation button,
+.admin-destinations button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 16px;
+  text-align: start;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--secondary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.settings-navigation button svg {
+  flex: none;
+}
+.settings-navigation button {
+  position: relative;
+  min-height: 36px;
+  padding-inline-end: 8px;
+}
+.settings-navigation button[aria-current='page'],
+.settings-navigation button:hover,
+.admin-destinations button:hover,
+.settings-close:hover {
+  background: var(--panel-hover, var(--panel-raised));
+  color: var(--text);
+}
+.settings-navigation button[aria-current='page'] svg {
+  color: var(--mint);
+}
+.settings-picker {
+  display: none;
+}
+.settings-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 24px 16px;
+}
+.settings-content > h2 {
+  margin: 0 0 16px;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 650;
+}
+.settings-window .settings-content :is(.profile-settings, .personal-audio, .audio-settings) {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.settings-content
+  :is(.profile-settings-content, .personal-audio-body, .audio-body, .notification-body) {
+  overflow: visible;
+  padding: 0;
+}
+.settings-content .profile-settings > header {
+  padding: 0 0 10px;
+  border: 0;
+}
+.settings-content .personal-audio > footer,
+.settings-content .audio-settings footer {
+  position: static;
+  padding: 16px 0 0;
+  margin-top: 16px;
+  background: transparent;
+  border-top: 1px solid var(--border);
+}
+.settings-content .profile-settings-content,
+.settings-page {
+  min-width: 0;
+}
+.settings-page :is(p, dt) {
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 20px;
+}
+.settings-page p {
+  margin: 8px 0 16px;
+}
+.settings-page h3 {
+  margin: 16px 0 8px;
+  font-size: 17px;
+  font-weight: 650;
+}
+.settings-page h3:first-child {
+  margin-top: 0;
+}
+.settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-picker select {
+  min-height: 36px;
+  padding: 6px 10px;
+  font: inherit;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.admin-settings {
+  padding-top: 6px;
+}
+.admin-settings h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+}
+.admin-settings > p {
+  margin: 8px 0 30px;
+  font-size: 13px;
+}
+.admin-destinations {
+  display: grid;
+  gap: 10px;
+}
+.admin-destinations button {
+  min-height: 58px;
+  justify-content: space-between;
+  background: var(--panel);
+}
+.admin-destinations button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.admin-destinations button span {
+  display: grid;
+  gap: 2px;
+}
+.admin-destinations strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.admin-destinations small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.admin-destinations svg {
+  flex: none;
+}
+@media (max-width: 650px) {
+  .settings-layout {
+    display: flex;
+    flex-direction: column;
+  }
+  .settings-navigation {
+    display: none;
+  }
+  .settings-picker {
+    display: grid;
+    gap: 4px;
+    padding: 8px 16px;
+    font-size: 13px;
+  }
+  .settings-content {
+    padding: 12px 16px 20px;
+  }
+}
+
+.settings-content {
+  background: var(--voice-canvas);
+}
+.settings-navigation {
+  background: var(--panel);
+}
+.settings-navigation button[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(50% - 8px);
+  width: 3px;
+  height: 16px;
+  background: var(--mint);
+}
+.settings-navigation .settings-admin-link {
+  margin-top: 20px;
+}
+.settings-admin-link::after {
+  content: '';
+  position: absolute;
+  inset: -21px 0 auto;
+  border-top: 1px solid var(--border);
+}
+.settings-content .profile-settings nav[aria-label='Profile settings'] {
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.settings-content .profile-settings nav[aria-label='Profile settings'] button {
+  background: var(--panel);
+  border: none;
+  border-radius: 8px;
+}
+.settings-content .profile-settings nav[aria-label='Profile settings'] button:hover {
+  background: var(--panel-hover, var(--panel-raised));
+}
+
+.settings-window :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

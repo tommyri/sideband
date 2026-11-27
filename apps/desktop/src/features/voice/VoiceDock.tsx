@@ -9,8 +9,8 @@ import {
 } from 'lucide-react'
 import { StreamControls } from '../stream/StreamControls'
 import { useShortcuts } from '../settings/shortcuts/store'
-import { useEffect, useState } from 'react'
-import { AudioSettings } from '../settings/audio/AudioSettings'
+import { useEffect } from 'react'
+import { openSettings } from '../settings/navigation'
 import { environment, useAudioStore } from '../settings/audio/store'
 import { isTauri } from '../../lib/tauri'
 import { useAppStore } from '../../store/app-store'
@@ -43,7 +43,6 @@ export function VoiceDock() {
   const call = recovery ?? active
   const view = useVoiceStore((s) => (call ? s.views[call.serverId] : undefined))
   const servers = useAppStore((s) => s.servers)
-  const [settings, setSettings] = useState(false)
   const server = servers.find((s) => s.id === call?.serverId)
   const channel = view?.channels.find((c) => c.id === call?.channelId)
   const own = view?.members.find((m) => m.id === view.ownUserId)
@@ -158,7 +157,7 @@ export function VoiceDock() {
   function gate(open: boolean) {
     ptt(open && canTalk)
   }
-  if (!call && !error && !notice && !settings) return null
+  if (!call && !error && !notice) return null
   return (
     <div className="voice-dock-container">
       {(error || notice) && (
@@ -331,7 +330,7 @@ export function VoiceDock() {
               title="Personal audio settings"
               onClick={(event) => {
                 event.currentTarget.focus()
-                setSettings(true)
+                openSettings('audio')
               }}
             >
               <SlidersHorizontal size={16} /> Audio
@@ -351,7 +350,6 @@ export function VoiceDock() {
           )}
         </section>
       )}
-      {settings && <AudioSettings close={() => setSettings(false)} />}
     </div>
   )
 }

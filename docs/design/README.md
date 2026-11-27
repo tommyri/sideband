@@ -9,17 +9,28 @@
 
 ## Desktop prototypes
 
-Start with the [desktop design system](../../DESIGN.md) for tokens, component states and layout behavior. Open the [editable Sideband workspace](Sideband%20workspace.figcraft) in FigCraft to inspect a component or try a flow. From a browser on GitHub, download the raw file and open it locally.
+Open the [editable Sideband workspace](Sideband%20workspace.figcraft) in FigCraft. In **File → Pages** on the left, click the area you want to edit. For a page with several states, expand its section under **Layers**, select a frame and press **Shift+2** to zoom to it. From GitHub, download the raw file and open it locally. [See the editor and its sidebar](start-here-preview.png)
 
-| FigCraft page | What it contains |
+The first two pages show the designs discussed in #54 and #58. Both decisions are recorded in the drawings and their resolved FigCraft threads. Each page labels the chosen design on the left.
+
+| Editor page | Where to look |
 |---|---|
-| Design system | **Foundations** for variables and text styles, **Component library** for workspace controls, and **Onboarding forms** for fields and actions. [Foundations preview](foundations.png) |
-| Workspace prototypes | Desktop conversation, compact replies, voice rooms, settings and menus. [Compact call preview](compact-call-preview.png) |
-| New user onboarding | Server discovery, account creation, login, certificate trust, recovery and the first message. [First server preview](onboarding-preview.png) |
-| Profile and devices | Pair devices, choose sync servers, try an outage, link existing accounts, and recover a lost device. [Relay outage preview](profile-relay-outage-preview.png) |
-| Interaction plan | Expected transitions, keyboard and microphone states, and acceptance checks for workspace and onboarding changes. |
+| Review #54 · Admin tools | Chosen **A · Individual tools** gives **Members** and **Roles and permissions** separate rows. The grouped alternative stays on the right for comparison. |
+| Review #58 · Build info | **Stable** is selected while the installed build is **Alpha**. The drawing on the right shows the full report available for manual copying when clipboard access fails. [Clipboard fallback preview](settings-build-fallback-preview.png) |
+| Settings | The editable Profile and devices screen at 760 × 600. |
+| Windows shortcuts | The Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) |
+| Device pairing | The first Mac and Windows pairing screen. Additional steps, retries and phone concepts are on **Pairing steps**. |
+| Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. [Compact call preview](compact-call-preview.png) |
+| Join a server | Server discovery, registration, login, certificate trust and first conversation. [First server preview](onboarding-preview.png) |
+| Profiles and accounts | Create a profile and link existing server memberships. |
+| Sync and recovery | Choose sync servers, handle an outage, save a backup and recover a lost device. [Relay outage preview](profile-relay-outage-preview.png) |
+| Settings details | Wide layouts, alternate states, the saved-shortcuts footer, the Alpha channel variant and the profile card. |
+| Pairing steps | Code entry, phrase comparison, consent, retry states and phone pairing, grouped in Layers. |
+| Design system | Foundations, component library, onboarding forms and settings controls. [Design system reference](../../DESIGN.md) |
+| Interaction plan | Expected transitions, keyboard behavior and acceptance checks. |
+| Walkthrough index | Starting points for clickable presentations, including the Settings directory. |
 
-On **Workspace prototypes**, choose **Present** and select a starting flow.
+On **Chat and voice**, choose **Present** and select a starting flow.
 
 | Flow | What to try |
 |---|---|
@@ -29,16 +40,34 @@ On **Workspace prototypes**, choose **Present** and select a starting flow.
 | Host · invite a friend | Create a one-use invite and copy the complete invitation. |
 | Dropped call · automatic return | Keep replying as chat reconnects and voice resumes in push-to-talk mode. |
 | Dropped call · rejoin voice | Wait for chat, choose **Rejoin voice**, and finish the reply. |
+| Windows · open a linked server | Start with a disconnected membership on a paired computer. **Connect as alex** opens the room, and **Sign-in options** leads to manual login. **Windows · connect a saved server** shows the saved-session variant. [Saved server preview](windows-saved-server-preview.png) |
+
+For a clickable Settings walkthrough, use **Walkthrough index → Present → Settings directory**. The profile card, profile settings and first-time sync flows also start on **Settings details**. The Windows keyboard walkthrough starts on **Walkthrough index**.
+
+| Flow | What to try |
+|---|---|
+| Open your profile card | Open **Profile settings** from the sidebar card, select a name or choose a sample photo, and save. |
+| Settings · profile and devices | Browse the settings sections at 760 × 600 and try the links to device pairing, existing accounts and backup. [Profile settings preview](settings-profile-preview.png) |
+| Settings · first-time sync | Open Sync servers before creating a profile. Follow **Create a profile**. The separate **Settings · no sync servers** frame shows the recovery and retry actions for an existing profile. |
+| Settings · Windows keyboard and updates | Compare Cancel and Save shortcuts, then choose Stable or Alpha under Updates and build. Choose **Copy build info** to see the confirmation. The **Build information · clipboard unavailable** flow on the #58 page shows manual copying. [Windows shortcuts preview](settings-shortcuts-preview.png) |
 
 The workspace boards cover the [compact call dock](https://github.com/tommyri/sideband/issues/35), [intentional voice entry](https://github.com/tommyri/sideband/issues/36), [server landing](https://github.com/tommyri/sideband/issues/37), [chat layout](https://github.com/tommyri/sideband/issues/38) and [personal audio settings](https://github.com/tommyri/sideband/issues/39).
 
-For first-time setup, open **New user onboarding** and present **New user · join a server**. Select each field to fill it with sample data, create a server account, then send a first message in **#general**. **View room** opens a voice preview, and **Check audio first** offers an optional microphone check. The prototype simulates accounts, messages and audio.
+The **Settings behavior and acceptance** link in the Settings directory opens the **Settings, profile and desktop updates** board on **Interaction plan**. It records compact navigation, focus return, protected-key access and the expected Windows connection path.
+
+For first-time setup, open **Join a server** and present **New user · join a server**. Select each field to fill it with sample data, create a server account, then send a first message in **#general**. **View room** opens a voice preview, and **Check audio first** offers an optional microphone check. The prototype simulates accounts, messages and audio.
 
 The flow picker also includes a large-window walkthrough, self-signed certificate verification, an unreachable server, open registration, login-only servers and rejected-invite recovery. The **New member entry and recovery** board on **Interaction plan** describes validation, focus and server-specific behavior.
 
+The desktop profile name and photo belong to the portable Sideband profile. New backups
+and device transfers include them. After editing, **Sync servers → Save current profile**
+refreshes the encrypted relay copy. Opening the page uses saved membership information
+and public server capabilities. Sideband unlocks the profile key when saving or verifying
+a copy. Server usernames and public identities remain specific to each community.
+
 ### Profile and devices concept
 
-Open **Profile and devices → Present**. Use the flow menu at the top left to choose **My usual sync server is down**. Each paired desktop view shows two 760 × 600 app windows. Click the controls in the window labeled for the device you are using. Pairing links, credentials, account proofs, sync updates and outages are simulated. Clicking an empty field fills it with example data.
+For the relay outage walkthrough, open **Sync and recovery → Present**. The account-linking flow starts on **Profiles and accounts**, desktop pairing on **Device pairing**, and phone pairing on **Pairing steps**. Use the flow menu at the top left to choose **My usual sync server is down**. Each paired desktop view shows two 760 × 600 app windows. Click the controls in the window labeled for the device you are using. Pairing links, credentials, account proofs, sync updates and outages are simulated. Clicking an empty field fills it with example data.
 
 | Starting flow | What to try |
 |---|---|
@@ -61,7 +90,7 @@ The **Profile portability and device access** and **Sync servers and existing me
 
 ### Usability scenarios
 
-The desktop app implements both flows. The reference designs are on **Workspace prototypes**. The **Invitations and interrupted calls** board on **Interaction plan** records the expected behavior and prompts for an observer.
+The desktop app implements both flows. The reference designs are on **Chat and voice**. The **Invitations and interrupted calls** board on **Interaction plan** records the expected behavior and prompts for an observer.
 
 **Invite a friend and see if they can send you a message.** Start the host at **Desktop · from chat to voice** to test whether they find **Invites** in the server menu. For a shorter session, start at **Host · invite a friend**. Try the default expiry and **Never**. **Copy invitation** simulates clipboard success. **Host · clipboard unavailable** shows the manual fallback. After the host chooses Copy, give the guest the displayed invitation and start them at **New user · join a server**. Its sample fields accept the same address and code. Watch whether the guest reaches their first message without asking the host for missing information. [Invitation preview](invitation-preview.png)
 
@@ -73,7 +102,7 @@ For the implemented compact layout, the desktop browser test exercises Send, Lea
 
 Edit shared variables, text styles and main components on **Design system**, then review their instances in the affected flows. Record changed values or usage in [DESIGN.md](../../DESIGN.md) and interaction changes on **Interaction plan**. Update the corresponding preview when its frame changes so reviewers can see the result in Git.
 
-From the repository root, these commands inspect the saved file and reproduce the previews with FigCraft CLI 0.18.1.
+The sidebar preview is a window capture from the FigCraft editor. From the repository root, these commands inspect the saved file and reproduce the frame previews with FigCraft CLI 0.18.1.
 
 ```sh
 workspace="docs/design/Sideband workspace.figcraft"
@@ -90,6 +119,10 @@ figcraft-cli export "$workspace" --node 'MacBook · profile backup' -o docs/desi
 figcraft-cli export "$workspace" --node 'Phone concept · scan or enter code' -o docs/design/profile-phone-preview.png
 figcraft-cli export "$workspace" --node 'Relay outage · one copy delivered' -o docs/design/profile-relay-outage-preview.png
 figcraft-cli export "$workspace" --node 'Existing accounts · confirm membership' -o docs/design/profile-account-link-preview.png
+figcraft-cli export "$workspace" --node 'Settings · profile and devices' -o docs/design/settings-profile-preview.png
+figcraft-cli export "$workspace" --node 'Settings · Windows global shortcuts' -o docs/design/settings-shortcuts-preview.png
+figcraft-cli export "$workspace" --node 'Clipboard unavailable · Stable' -o docs/design/settings-build-fallback-preview.png
+figcraft-cli export "$workspace" --node 'Windows · connect a linked membership' -o docs/design/windows-saved-server-preview.png
 ```
 
 ### Connect FigCraft to Codex over MCP
@@ -109,7 +142,7 @@ Use this request in a new Codex chat for the checkout.
 
 > Use the sideband-design MCP server to open `docs/design/Sideband workspace.figcraft` by absolute path with `open_file`. Call `inspect_document` with `{"depth":0,"fields":["name","type"]}` and report the document name and pages.
 
-The result should be **Sideband — workspace design**, with **Workspace prototypes**, **Design system**, **Interaction plan**, **New user onboarding**, and **Profile and devices**. A new headless session starts with an untitled file, so open the repository file at the start of each session. After editing, call `save_file` on the opened workspace and regenerate the affected preview with the CLI commands above.
+The result should be **Sideband — workspace design**, with **Review #54 · Admin tools** and **Review #58 · Build info** at the top of Pages. A new headless session starts with an untitled file, so open the repository file at the start of each session. Before saving, select the editor page reviewers should see when they open the file. Regenerate any affected frame previews with the CLI commands above.
 
 ## Technical design notes
 

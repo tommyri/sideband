@@ -43,6 +43,8 @@ rounded:
   panel: "12px"
 components:
   desktop-action: { height: "36px", rounded: "{rounded.control}", typography: "{typography.control}" }
+  settings-row: { inset: "{spacing.space-4}", rounded: "{rounded.control}", typography: "{typography.control}" }
+  action-group: { gap: "{spacing.space-2}", typography: "{typography.control}" }
   input-tool: { size: "40px", rounded: "{rounded.control}" }
   send: { height: "40px", backgroundColor: "{colors.coral}", textColor: "{colors.on-coral}", rounded: "{rounded.control}" }
   send-empty: { height: "40px", backgroundColor: "{colors.raised}", textColor: "{colors.muted}", rounded: "{rounded.control}" }
@@ -54,7 +56,7 @@ components:
 
 ## Overview
 
-This is the design baseline for upcoming desktop work. The editable source is the **Design system** page in FigCraft. Its **Foundations**, **Component library**, and **Onboarding forms** boards define the values and states used in the prototypes. The YAML above mirrors the `Sideband` variable collection and the seven text styles. The other variable collections drive the prototype scenarios. [Open the FigCraft workspace](docs/design/Sideband%20workspace.figcraft) · [Prototype walkthroughs and export instructions](docs/design/README.md)
+The editable source is the **Design system** page in FigCraft. Its **Foundations**, **Component library**, **Onboarding forms** and **Settings controls** boards define the values and states used in the prototypes. The YAML above mirrors the `Sideband` variable collection and the seven text styles. The other variable collections drive the prototype scenarios. [Open the FigCraft workspace](docs/design/Sideband%20workspace.figcraft) · [Prototype walkthroughs and export instructions](docs/design/README.md)
 
 ![FigCraft foundations showing semantic color, typography, spacing and control sizes](docs/design/foundations.png)
 
@@ -95,7 +97,11 @@ Use the control radius on buttons, fields and selected rows. Use the panel radiu
 | Channel and voice rows | A hash identifies text. A speaker and count identify a voice room. Selecting a room previews its people and saved microphone mode. Only **Join voice** starts the call. |
 | Composer and message actions | Start with one line, keep Attach and Send available, and disclose formatting on demand. **Reply** is directly accessible on hover or keyboard focus. **More** holds secondary actions. Enter sends, Shift+Enter inserts a line, and a failed send retains the draft. |
 | Call dock | Keep the active room, Mute, Deafen, Audio and Leave voice available across channel changes. Update labels to **Unmute** and **Undeafen** as appropriate. Muted guidance takes precedence over the saved talking mode. |
-| Personal settings and server menu | Settings and the dock's Audio shortcut lead to the same personal audio surface. Put input, output, talking mode and mic check first. Show server administration according to permission. **Disconnect from server** lives in the server menu. |
+| Settings and server menu | Settings opens a single workspace for Profile and devices, Sync servers, Audio, Global shortcuts, Notifications, Updates and build, and permitted server administration. The dock’s Audio shortcut targets Audio directly. Name the active server on the administration page. **Disconnect from server** lives in the server menu. |
+| Profile card | The sidebar avatar opens a small card with the profile identity and **Profile settings**. That action opens the name and photo editor. Keep device linking, account linking and backup within reach there. |
+| Settings navigation and actions | Keep the section list visible at 760 × 600. For narrower windows, provide a labeled section picker. Give highlighted action rows 16 px of horizontal padding and keep the chevron in the hit area. Align paired buttons by baseline and height, with an 8 px gap and the same Control type. Desktop actions are at least 36 px high. |
+| Sync and updates | Opening Sync servers shows what is available. A new user can create a profile, and someone with no eligible server can retry or manage a recovery backup. Reserve access to protected keys for explicit operations. In Updates and build, **Stable** and **Alpha** control the next update check. Show the installed build’s version, platform, channel, revision and origin. Confirm a successful copy. If copying fails, show the complete report in one selectable field. |
+| Saved server on a new device | Show the server name, address, connection status and a primary Connect action before channel navigation. Where profile membership is available, include its account name in the action. Keep manual sign-in available. |
 | Onboarding fields | Use persistent labels and the empty, filled, focused and invalid field states. Explain a validation error beside its field and focus the first invalid input on submit. Show the invite field only when the server requires one. Chat is available before microphone setup. |
 | Menus and sheets | Keep keyboard order aligned with reading order. Escape dismisses the surface and returns focus to its opener. Opening members or audio settings preserves the current channel and draft. |
 

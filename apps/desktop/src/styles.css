@@ -48,6 +48,9 @@ textarea:focus-visible {
 
 .app-shell {
   --sidebar-row-gap: 4px;
+  --action-height: 36px;
+  --action-padding: 12px;
+  --row-inset: 16px;
   --bg: #0d1116;
   --rail: #10161d;
   --panel: #151b22;
@@ -82,6 +85,9 @@ textarea:focus-visible {
 .invites-dialog,
 .recovery-banner,
 .join-server,
+.settings-window,
+.profile-settings,
+.audio-settings,
 .personal-audio,
 .has-chat,
 .has-voice-room,
@@ -108,6 +114,9 @@ textarea:focus-visible {
     .invites-dialog,
     .recovery-banner,
     .join-server,
+    .settings-window,
+    .profile-settings,
+    .audio-settings,
     .personal-audio,
     .has-chat,
     .chat-composer,
@@ -1930,24 +1939,30 @@ textarea:focus-visible {
 
 .dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   margin-top: 4px;
   gap: 8px;
   justify-content: flex-end;
 }
 
 .button {
-  height: 36px;
-  padding: 0 15px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--action-height);
+  padding: 6px var(--action-padding);
   border: 1px solid transparent;
-  border-radius: 2px;
-  font-size: 11px;
-  font-weight: 750;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .button.secondary {
-  color: var(--muted);
-  background: transparent;
+  color: var(--secondary, var(--text));
+  background: var(--panel-raised);
   border-color: var(--border);
 }
 
@@ -2020,9 +2035,9 @@ textarea:focus-visible {
   width: min(760px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
   padding: 0;
-  color: var(--text-primary, #e9edf3);
-  background: #18212a;
-  border: 1px solid #39434e;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
 }
 .audio-settings::backdrop {
   background: #05080bc9;
@@ -2033,7 +2048,7 @@ textarea:focus-visible {
   justify-content: space-between;
   align-items: center;
   padding: 20px 28px;
-  border-bottom: 1px solid #39434e;
+  border-bottom: 1px solid var(--border);
 }
 .audio-settings h2,
 .audio-settings .eyebrow {
@@ -2044,7 +2059,7 @@ textarea:focus-visible {
   overflow-y: auto;
 }
 .audio-settings fieldset {
-  border: 1px solid #39434e;
+  border: 1px solid var(--border);
   margin: 18px 0;
   padding: 16px;
   display: grid;
@@ -2066,9 +2081,10 @@ textarea:focus-visible {
 .audio-settings select {
   width: 100%;
   color: inherit;
-  background: #10161e;
-  padding: 10px;
-  border: 1px solid #59636e;
+  background: var(--voice-canvas);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 .audio-settings input[type='range'],
 .audio-meter meter {
@@ -2076,16 +2092,20 @@ textarea:focus-visible {
 }
 .audio-settings p {
   font-size: 13px;
-  color: #b5bec8;
+  color: var(--secondary);
   line-height: 1.5;
   margin: 4px 0;
 }
-.audio-settings button {
+.audio-settings button:where(:not(.button, .icon-button)) {
   color: inherit;
-  background: #26313d;
-  border: 1px solid #59636e;
-  border-radius: 4px;
-  padding: 9px 12px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-height: var(--action-height);
+  padding: 6px var(--action-padding);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
   cursor: pointer;
 }
 .audio-settings button:disabled,
@@ -2110,10 +2130,10 @@ textarea:focus-visible {
   position: sticky;
   bottom: -20px;
   padding: 16px 0;
-  background: #18212a;
+  background: var(--panel);
 }
 .audio-control output {
-  color: #bcc7d2;
+  color: var(--secondary);
 }
 .audio-settings {
   margin: auto;
@@ -2280,7 +2300,7 @@ textarea:focus-visible {
   gap: 16px;
 }
 .notification-body p {
-  color: var(--text-muted);
+  color: var(--secondary);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -2294,13 +2314,13 @@ textarea:focus-visible {
 }
 .notification-channel small {
   display: block;
-  color: var(--text-muted);
+  color: var(--muted);
   font-size: 11px;
   margin-top: 4px;
 }
 .notification-channel select {
   padding: 8px;
-  background: var(--bg-input);
+  background: var(--voice-canvas);
   color: inherit;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -2315,7 +2335,7 @@ textarea:focus-visible {
   justify-content: flex-end;
   gap: 10px;
   padding: 16px 24px;
-  border-top: 1px solid #39434e;
+  border-top: 1px solid var(--border);
 }
 .notification-settings .notification-body {
   min-height: 0;

@@ -8,7 +8,18 @@ import { AccountLinking } from './AccountLinking'
 import { SyncServers } from './SyncServers'
 import { ProfileBackup } from './ProfileBackup'
 import { DevicePairing } from './pairing/DevicePairing'
+import { openSettings } from '../settings/navigation'
 import './profile-settings.css'
+
+async function refreshMemberships() {
+  const snapshot = await getSnapshot()
+  useAppStore.getState().hydrate(snapshot.servers)
+}
+
+function profileInstalled() {
+  // Switching settings pages can dismiss the success screen before Continue.
+  void refreshMemberships().catch(() => {})
+}
 
 type Section = 'home' | 'accounts' | 'sync' | 'backup' | 'restore' | 'pair' | 'join'
 
@@ -37,11 +48,15 @@ const destinations = [
 
 export function ProfileSettings({
   initialSection = 'home',
+  embedded = false,
+  onInstalling,
   invitation,
   close,
   onRestored,
 }: {
-  initialSection?: 'home' | 'restore' | 'join'
+  embedded?: boolean
+  onInstalling?: (busy: boolean) => void
+  initialSection?: 'home' | 'restore' | 'join' | 'backup'
   invitation?: string
   close: () => void
   onRestored?: (name: string) => void
@@ -53,6 +68,7 @@ export function ProfileSettings({
   const [installing, setInstalling] = useState(false)
   const [error, setError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const lastSection = useRef<Section>(initialSection)
   useEffect(() => {
@@ -71,18 +87,18 @@ export function ProfileSettings({
     return () => {
       active = false
       modal?.close()
-      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus()
+      if (modal && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus()
     }
   }, [])
   useEffect(() => {
     if (lastSection.current === section) return
     if (section === 'home') {
-      const trigger = dialog.current?.querySelector<HTMLButtonElement>(
+      const trigger = content.current?.querySelector<HTMLButtonElement>(
         `[data-destination="${lastSection.current}"]`,
       )
       const target = trigger ?? heading.current
       target?.focus()
-    } else heading.current?.focus()
+    } else (heading.current ?? content.current)?.focus()
     lastSection.current = section
   }, [section])
   async function create(event: FormEvent) {
@@ -100,8 +116,7 @@ export function ProfileSettings({
   async function restored(profileName: string, dismiss = false) {
     setName(profileName)
     try {
-      const snapshot = await getSnapshot()
-      useAppStore.getState().hydrate(snapshot.servers)
+      await refreshMemberships()
     } catch (e) {
       setError(friendlyError(e))
       return
@@ -127,47 +142,47 @@ export function ProfileSettings({
     if (back) setSection('home')
     else close()
   }
-  return (
-    <dialog
-      className="profile-settings"
-      ref={dialog}
-      aria-labelledby="profile-settings-title"
-      onCancel={(e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        void dismiss()
-      }}
-    >
-      <header>
-        {section !== 'home' && initialSection === 'home' && (
-          <button
-            type="button"
-            className="profile-back"
-            aria-label="Back to profile and devices"
-            disabled={installing}
-            onClick={() => void dismiss(true)}
-          >
-            <ArrowLeft size={18} />
-          </button>
-        )}
-        <h2 ref={heading} id="profile-settings-title" tabIndex={-1}>
-          Profile and devices
-        </h2>
-        <button
-          type="button"
-          className="profile-close"
-          disabled={installing}
-          aria-label="Close profile settings"
-          onClick={() => void dismiss()}
-        >
-          <X size={19} />
-        </button>
-      </header>
-      <div className="profile-settings-content">
+  const goToSync = () => (embedded ? openSettings('sync') : setSection('sync'))
+  const body = (
+    <>
+      {(!embedded || section !== 'home') && (
+        <header>
+          {section !== 'home' && (embedded || initialSection === 'home') && (
+            <button
+              type="button"
+              className="profile-back"
+              aria-label="Back to profile and devices"
+              disabled={installing}
+              onClick={() => void dismiss(true)}
+            >
+              <ArrowLeft size={18} />
+              {embedded && 'Profile and devices'}
+            </button>
+          )}
+          {!embedded && (
+            <h2 ref={heading} id="profile-settings-title" tabIndex={-1}>
+              Profile and devices
+            </h2>
+          )}
+          {!embedded && (
+            <button
+              type="button"
+              className="profile-close"
+              disabled={installing}
+              aria-label="Close profile settings"
+              onClick={() => void dismiss()}
+            >
+              <X size={19} />
+            </button>
+          )}
+        </header>
+      )}
+      <div className="profile-settings-content" ref={content} tabIndex={-1}>
         {error && <p role="alert">{error}</p>}
         {section === 'restore' && (
           <ProfileBackup
             initialMode="restore"
+            onInstalled={embedded ? profileInstalled : undefined}
             onCancel={initialSection === 'restore' ? close : () => setSection('home')}
             onDone={(value) => void restored(value)}
           />
@@ -217,20 +232,22 @@ export function ProfileSettings({
               Your profile <strong>{name}</strong>
             </p>
             <nav aria-label="Profile settings">
-              {destinations.map((item) => (
-                <button
-                  key={item.section}
-                  data-destination={item.section}
-                  type="button"
-                  onClick={() => setSection(item.section)}
-                >
-                  <span>
-                    <strong>{item.title}</strong>
-                    <small>{item.hint}</small>
-                  </span>
-                  <ChevronRight size={18} />
-                </button>
-              ))}
+              {destinations
+                .filter((item) => !embedded || item.section !== 'sync')
+                .map((item) => (
+                  <button
+                    key={item.section}
+                    data-destination={item.section}
+                    type="button"
+                    onClick={() => setSection(item.section)}
+                  >
+                    <span>
+                      <strong>{item.title}</strong>
+                      <small>{item.hint}</small>
+                    </span>
+                    <ChevronRight size={18} />
+                  </button>
+                ))}
             </nav>
           </>
         )}
@@ -245,9 +262,13 @@ export function ProfileSettings({
         {(section === 'pair' || (section === 'join' && name === null)) && (
           <DevicePairing
             source={section === 'pair'}
+            onInstalled={embedded ? profileInstalled : undefined}
             invitation={invitation}
-            onInstalling={setInstalling}
-            onChooseRelay={() => setSection('sync')}
+            onInstalling={(busy) => {
+              setInstalling(busy)
+              onInstalling?.(busy)
+            }}
+            onChooseRelay={goToSync}
             onClose={close}
             onLinked={(value) => void restored(value)}
           />
@@ -256,6 +277,21 @@ export function ProfileSettings({
         {section === 'sync' && <SyncServers onManageBackup={() => setSection('backup')} />}
         {section === 'backup' && <ProfileBackup />}
       </div>
+    </>
+  )
+  if (embedded) return <section className="profile-settings">{body}</section>
+  return (
+    <dialog
+      className="profile-settings"
+      ref={dialog}
+      aria-labelledby="profile-settings-title"
+      onCancel={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        void dismiss()
+      }}
+    >
+      {body}
     </dialog>
   )
 }

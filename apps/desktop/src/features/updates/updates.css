@@ -1,6 +1,90 @@
 .update-dialog p {
   margin: 0.75rem 0;
 }
+.update-channels {
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+.update-channels legend,
+.settings-page.update-dialog h3 {
+  padding: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.settings-page .update-channels p {
+  margin: 3px 0 8px;
+  font-size: 13px;
+}
+.update-channels label {
+  display: grid;
+  grid-template-columns: 18px 72px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--panel);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.update-channels label + label {
+  margin-top: 8px;
+}
+.update-channels label:has(input:checked),
+.update-channels label:hover {
+  background: var(--panel-hover);
+}
+.update-channels input {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+.update-channels input:checked {
+  border-color: var(--mint);
+  background: radial-gradient(circle, var(--mint) 0 4px, transparent 4px);
+}
+@media (forced-colors: active) {
+  .update-channels input {
+    appearance: auto;
+  }
+}
+.update-channels small {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.update-dialog .build-details {
+  display: grid;
+  gap: 5px;
+  margin: 11px 0 19px;
+  user-select: text;
+}
+.build-details div {
+  display: grid;
+  grid-template-columns: minmax(80px, 152px) minmax(0, 1fr);
+  gap: 8px;
+}
+.build-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.update-dialog .settings-actions .button {
+  min-width: 132px;
+  padding-inline: 8px;
+  color: var(--text);
+}
 .update-dialog pre {
   font: inherit;
   padding: 1rem;
@@ -12,4 +96,44 @@
 .update-dialog > .button {
   margin-right: 0.5rem;
   margin-top: 0.75rem;
+}
+
+.settings-content:has(.update-dialog) > h2 {
+  margin-bottom: 11px;
+}
+.settings-page.update-dialog > h3 {
+  margin: 12px 0 0;
+}
+.update-dialog .build-details dt {
+  font-size: 13px;
+}
+.update-dialog .settings-actions .button:last-child {
+  min-width: 160px;
+}
+.update-dialog .build-copied {
+  margin: 6px 0 0;
+  color: var(--mint);
+  font-size: 13px;
+}
+.build-fallback {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.update-dialog .build-fallback p {
+  margin: 6px 0 10px;
+  font-size: 13px;
+}
+.build-fallback textarea {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  resize: none;
 }

@@ -1,12 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { Bell, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { notificationPreferences, saveNotificationPreferences, testNotification } from './api'
 import { useAppStore } from '../../store/app-store'
 import { useVoiceStore } from '../voice/store'
 import { defaults, notificationLevel, type Preferences, type Level } from './model'
 
 export function NotificationSettings({ close }: { close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const [draft, setDraft] = useState<Preferences>(defaults)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -16,8 +14,6 @@ export function NotificationSettings({ close }: { close: () => void }) {
   const label = useAppStore((s) => s.servers.find((v) => v.id === server)?.label)
   const view = useVoiceStore((s) => (server ? s.views[server] : undefined))
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    dialog.current?.showModal()
     let live = true
     void notificationPreferences()
       .then((p) => {
@@ -32,7 +28,6 @@ export function NotificationSettings({ close }: { close: () => void }) {
       })
     return () => {
       live = false
-      previous?.focus()
     }
   }, [])
   async function save() {
@@ -64,23 +59,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
     }
   }
   return (
-    <dialog
-      ref={dialog}
-      className="audio-settings notification-settings"
-      aria-labelledby="notification-title"
-      onCancel={close}
-    >
-      <header>
-        <div>
-          <span className="eyebrow">PREFERENCES</span>
-          <h2 id="notification-title">
-            <Bell size={20} /> Notifications
-          </h2>
-        </div>
-        <button className="icon-button" onClick={close} aria-label="Close notifications">
-          <X size={20} />
-        </button>
-      </header>
+    <section className="audio-settings notification-settings">
       <div className="notification-body">
         <p>
           Choose when Sideband gets your attention. Notification previews are private by default.
@@ -120,7 +99,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
             Show message text in desktop notifications
           </label>
           <button
-            className="secondary-button"
+            className="button secondary"
             onClick={() => void test()}
             disabled={!draft.desktop || draft.dnd}
           >
@@ -188,13 +167,13 @@ export function NotificationSettings({ close }: { close: () => void }) {
         <p role="status">{status}</p>
       </div>
       <footer>
-        <button className="secondary-button" onClick={close}>
+        <button className="button secondary" onClick={close}>
           Close
         </button>
-        <button className="primary-button" disabled={!loaded || busy} onClick={() => void save()}>
+        <button className="button primary" disabled={!loaded || busy} onClick={() => void save()}>
           {busy ? 'Saving…' : 'Save settings'}
         </button>
       </footer>
-    </dialog>
+    </section>
   )
 }

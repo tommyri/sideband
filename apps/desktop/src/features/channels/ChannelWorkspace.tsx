@@ -1,3 +1,5 @@
+import { AdminDialog } from '../settings/AdminTools'
+import { adminTools, type AdminTool } from '../settings/adminPermissions'
 import {
   ArrowLeft,
   ChevronDown,
@@ -12,14 +14,7 @@ import {
 import { ActionMenu } from '../../components/ActionMenu'
 import { disconnect } from '../../lib/api'
 import { useStreamPolling } from '../stream/store'
-import { MemberManager } from '../admin/MemberManager'
 import { SearchPanel } from '../search/SearchPanel'
-import { ServerSettings } from '../admin/ServerSettings'
-import { RoleManager } from '../admin/RoleManager'
-import { ChannelManager } from '../admin/ChannelManager'
-import { WebhookManager } from '../admin/WebhookManager'
-import { AuditLog } from '../admin/AuditLog'
-import { InviteManager } from '../admin/InviteManager'
 import { DmList } from '../dm/DmList'
 import { DmDialog, type DmMode } from '../dm/DmDialog'
 import { ChatMembers } from './ChatMembers'
@@ -38,7 +33,7 @@ import { refreshVoice, runVoice, useVoiceStore } from '../voice/store'
 import { memberAction } from '../voice/api'
 import { MemberRow } from './MemberRow'
 import { MemberMenu } from './MemberMenu'
-import { AudioSettings } from '../settings/audio/AudioSettings'
+import { openSettings } from '../settings/navigation'
 import { ServerHome } from '../onboarding/ServerHome'
 import { ServerNotices } from '../onboarding/ServerNotices'
 
@@ -82,7 +77,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const recoveringVoice = useVoiceStore((s) => s.recovery?.serverId === server)
   const [collapsed, setCollapsed] = useState(new Set<string>())
   const [menu, setMenu] = useState<string | null>(null)
-  const [audioSettings, setAudioSettings] = useState(false)
+  const [adminTool, setAdminTool] = useState<AdminTool | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [details, setDetails] = useState(false)
   const navigationButton = useRef<HTMLButtonElement>(null)
@@ -91,7 +86,6 @@ export function ChannelWorkspace({ server }: { server: string }) {
     if (previousDetails.current !== details) navigationButton.current?.focus()
     previousDetails.current = details
   }, [details])
-  const [membersOpen, setMembersOpen] = useState(false)
   const [showRoomMembers, setShowRoomMembers] = useState(false)
   const [showChannels, setShowChannels] = useState(false)
   const channelsButton = useRef<HTMLButtonElement>(null)
@@ -117,12 +111,6 @@ export function ChannelWorkspace({ server }: { server: string }) {
     setShowChannels(false)
     select(server, channel.id)
   }
-  const [serverSettingsOpen, setServerSettingsOpen] = useState(false)
-  const [rolesOpen, setRolesOpen] = useState(false)
-  const [channelsOpen, setChannelsOpen] = useState(false)
-  const [webhooksOpen, setWebhooksOpen] = useState(false)
-  const [auditOpen, setAuditOpen] = useState(false)
-  const [invitesOpen, setInvitesOpen] = useState(false)
   const [dmDialog, setDmDialog] = useState<DmMode | null>(null)
   const [dmWarning, setDmWarning] = useState('')
   useEffect(() => {
@@ -203,48 +191,11 @@ export function ChannelWorkspace({ server }: { server: string }) {
           label={`Server menu for ${label ?? 'server'}`}
           actions={[
             { label: 'Server details', onSelect: () => setDetails(true) },
-            {
-              label: 'Members & moderation',
-              hidden: !view?.canModerateMembers,
+            ...adminTools(view).map(({ tool, label }) => ({
+              label,
               disabled: !connected,
-              onSelect: () => setMembersOpen(true),
-            },
-            {
-              label: 'Server settings',
-              hidden: !view?.canManageServer,
-              disabled: !connected,
-              onSelect: () => setServerSettingsOpen(true),
-            },
-            {
-              label: 'Roles and permissions',
-              hidden: !(view?.canManageRoles || view?.canManageChannels),
-              disabled: !connected,
-              onSelect: () => setRolesOpen(true),
-            },
-            {
-              label: 'Manage channels',
-              hidden: !view?.canManageChannels,
-              disabled: !connected,
-              onSelect: () => setChannelsOpen(true),
-            },
-            {
-              label: 'Webhooks',
-              hidden: !view?.canManageWebhooks,
-              disabled: !connected,
-              onSelect: () => setWebhooksOpen(true),
-            },
-            {
-              label: 'Audit log',
-              hidden: !view?.canViewAuditLog,
-              disabled: !connected,
-              onSelect: () => setAuditOpen(true),
-            },
-            {
-              label: 'Invites',
-              hidden: !(view?.canCreateInvites || view?.canManageInvites),
-              disabled: !connected,
-              onSelect: () => setInvitesOpen(true),
-            },
+              onSelect: () => setAdminTool(tool),
+            })),
             {
               label: 'Disconnect from server',
               divider: true,
@@ -261,18 +212,16 @@ export function ChannelWorkspace({ server }: { server: string }) {
   )
   function openPersonalSettings(event: React.MouseEvent<HTMLButtonElement>) {
     event.currentTarget.focus()
-    setAudioSettings(true)
+    openSettings('profile')
   }
   const personalSettingsButton = (
     <button className="personal-settings-sidebar" onClick={openPersonalSettings}>
       <SlidersHorizontal size={16} /> Personal settings
     </button>
   )
-  const audioDialog = audioSettings && <AudioSettings close={() => setAudioSettings(false)} />
   if (!view)
     return (
       <section className="live-workspace">
-        {audioDialog}
         <aside className="live-channels" aria-label="Channel tree">
           {serverHeader}
           {personalSettingsButton}
@@ -338,66 +287,12 @@ export function ChannelWorkspace({ server }: { server: string }) {
           }}
         />
       )}
-      {invitesOpen && summary && (view.canCreateInvites || view.canManageInvites) && (
-        <InviteManager
-          key={`${server}:${view.ownUserId}`}
-          server={summary}
-          view={view}
-          connected={connected}
-          close={() => setInvitesOpen(false)}
-        />
-      )}
-      {membersOpen && view.canModerateMembers && (
-        <MemberManager
-          key={`${server}:${view.ownUserId}`}
-          server={server}
-          connected={connected}
-          permitted={view.canModerateMembers}
-          close={() => setMembersOpen(false)}
-        />
-      )}
-      {serverSettingsOpen && view.canManageServer && (
-        <ServerSettings
-          server={server}
-          connected={connected}
-          permitted={view.canManageServer}
-          close={() => setServerSettingsOpen(false)}
-        />
-      )}
-      {rolesOpen && (view.canManageRoles || view.canManageChannels) && (
-        <RoleManager
-          server={server}
-          view={view}
-          connected={connected}
-          close={() => setRolesOpen(false)}
-        />
-      )}
-      {channelsOpen && view.canManageChannels && (
-        <ChannelManager
-          server={server}
-          view={view}
-          connected={connected}
-          close={() => setChannelsOpen(false)}
-        />
-      )}
-      {webhooksOpen && view.canManageWebhooks && (
-        <WebhookManager
-          server={server}
-          view={view}
-          connected={connected}
-          close={() => setWebhooksOpen(false)}
-        />
-      )}
-      {auditOpen && view.canViewAuditLog && (
-        <AuditLog
-          key={`${server}:${view.ownUserId}`}
-          server={server}
-          view={view}
-          connected={connected}
-          close={() => setAuditOpen(false)}
-        />
-      )}
-      {audioDialog}
+      <AdminDialog
+        tool={adminTool}
+        summary={summary}
+        view={view}
+        close={() => setAdminTool(null)}
+      />
       <aside
         className="live-channels"
         aria-label="Channel tree"
@@ -639,7 +534,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
             members={members}
             participants={participantsByRoom.get(voiceRoom.id) ?? []}
             openMember={setMenu}
-            openAudio={() => setAudioSettings(true)}
+            openAudio={() => openSettings('audio')}
           />
         ) : chatChannel ? (
           <Chat

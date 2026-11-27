@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { AudioSettings, type AudioSettingsFocus } from '../settings/audio/AudioSettings'
+import type { AudioSettingsFocus } from '../settings/audio/AudioSettings'
+import { openSettings } from '../settings/navigation'
 import { getSnapshot, removeServer, reorderServers } from '../../lib/api'
 import { useAppStore } from '../../store/app-store'
 import { friendlyError } from './validation'
@@ -14,10 +15,10 @@ export function ServerHome() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
-  const [settings, setSettings] = useState<AudioSettingsFocus | 'general' | null>(null)
-  function openSettings(button: HTMLButtonElement, destination: NonNullable<typeof settings>) {
+  function showSettings(button: HTMLButtonElement, destination: AudioSettingsFocus | 'general') {
     button.focus()
-    setSettings(destination)
+    if (destination === 'general') openSettings('profile')
+    else openSettings('audio', { audioFocus: destination })
   }
 
   async function change(action: () => Promise<void>) {
@@ -45,15 +46,9 @@ export function ServerHome() {
   }
   return (
     <main className="server-home">
-      {settings && (
-        <AudioSettings
-          initialFocus={settings === 'general' ? undefined : settings}
-          close={() => setSettings(null)}
-        />
-      )}
       <button
         className="button secondary"
-        onClick={(e) => openSettings(e.currentTarget, 'general')}
+        onClick={(e) => showSettings(e.currentTarget, 'general')}
       >
         Personal settings
       </button>
@@ -109,12 +104,12 @@ export function ServerHome() {
                   : 'Connect to your server'}
               </li>
               <li>
-                <button onClick={(e) => openSettings(e.currentTarget, 'microphone')}>
+                <button onClick={(e) => showSettings(e.currentTarget, 'microphone')}>
                   Pick your microphone and output
                 </button>
               </li>
               <li>
-                <button onClick={(e) => openSettings(e.currentTarget, 'talkingMode')}>
+                <button onClick={(e) => showSettings(e.currentTarget, 'talkingMode')}>
                   Choose a push-to-talk key or voice activation
                 </button>
               </li>

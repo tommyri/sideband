@@ -13,9 +13,10 @@ type Props = {
   initialMode?: 'backup' | 'restore'
   onDone?: (name: string) => void
   onCancel?: () => void
+  onInstalled?: () => void
 }
 
-export function ProfileBackup({ initialMode = 'backup', onDone, onCancel }: Props) {
+export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInstalled }: Props) {
   const [step, setStep] = useState<'backup' | 'key' | 'saved' | 'restore' | 'restored'>(initialMode)
   const [exported, setExported] = useState<SavedBackup | null>(null)
   const [selected, setSelected] = useState<SelectedBackup | null>(null)
@@ -82,6 +83,7 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel }: Prop
     if (!selected || !words.trim()) return
     void run(async () => {
       const restoredName = await restoreBackup(selected.id, words)
+      onInstalled?.()
       if (!active.current) return
       setWords('')
       setSelected(null)

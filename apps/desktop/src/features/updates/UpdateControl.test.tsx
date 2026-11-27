@@ -2,6 +2,9 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CHECK_INTERVAL, UpdateControl } from './UpdateControl'
+import { useUpdates } from './store'
+import { SettingsWindow } from '../settings/SettingsWindow'
+import { closeSettings, openSettings } from '../settings/navigation'
 import { invokeBridge } from '../../lib/tauri'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 beforeEach(() => {
@@ -14,7 +17,10 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  closeSettings()
+  useUpdates.setState({ status: null, error: '', busy: null })
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 it('checks on startup and every six hours without installing automatically; cleans up timer', async () => {
@@ -37,9 +43,16 @@ it('checks on startup and every six hours without installing automatically; clea
 it('renders release notes as text and requires explicit install; failures allow retry', async () => {
   vi.mocked(invokeBridge).mockImplementation(async (command) => {
     if (command === 'install_update') throw new Error('Signature verification failed')
+    if (command === 'get_update_channel') return 'testing'
+    if (command === 'test_build_identity') return null
     return { enabled: true, version: '0.0.2', notes: '<script>untrusted()</script>' }
   })
-  render(<UpdateControl />)
+  render(
+    <>
+      <UpdateControl />
+      <SettingsWindow />
+    </>,
+  )
   fireEvent.click(await screen.findByRole('button', { name: 'Update available: 0.0.2' }))
   expect(screen.getByText('<script>untrusted()</script>')).toBeInTheDocument()
   expect(document.querySelector('script')).toBeNull()
@@ -51,20 +64,131 @@ it('renders release notes as text and requires explicit install; failures allow 
   expect(invokeBridge).toHaveBeenCalledWith('install_update')
 })
 it('explains manual updates when signing configuration or package support is absent', async () => {
-  vi.mocked(invokeBridge).mockResolvedValue({ enabled: false, version: null, notes: null })
-  render(<UpdateControl />)
+  vi.mocked(invokeBridge).mockImplementation(async (command) => {
+    if (command === 'get_update_channel') return 'testing'
+    if (command === 'test_build_identity') return null
+    return { enabled: false, version: null, notes: null }
+  })
+  render(
+    <>
+      <UpdateControl />
+      <SettingsWindow />
+    </>,
+  )
   fireEvent.click(screen.getByRole('button', { name: 'App updates' }))
   expect(await screen.findByText(/This build uses manual updates/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull()
 })
 it('reports offline failures and recovers on manual retry', async () => {
-  vi.mocked(invokeBridge)
-    .mockRejectedValueOnce(new Error('Offline'))
-    .mockResolvedValue({ enabled: true, version: null, notes: null })
-  render(<UpdateControl />)
+  let attempts = 0
+  vi.mocked(invokeBridge).mockImplementation(async (command) => {
+    if (command === 'get_update_channel') return 'testing'
+    if (command === 'test_build_identity') return null
+    if (++attempts === 1) throw new Error('Offline')
+    return { enabled: true, version: null, notes: null }
+  })
+  render(
+    <>
+      <UpdateControl />
+      <SettingsWindow />
+    </>,
+  )
   fireEvent.click(screen.getByRole('button', { name: 'App updates' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Offline')
   fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
   expect(await screen.findByText('You’re up to date.')).toBeInTheDocument()
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+it('switches signed feeds, drops the old offer and displays the original build identity', async () => {
+  let channel = 'testing'
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+    if (command === 'get_update_channel') return channel
+    if (command === 'set_update_channel') {
+      channel = String(args?.channel)
+      return
+    }
+    if (command === 'test_build_identity')
+      return {
+        version: '0.1.3',
+        channel: 'test',
+        commit: 'f1d52de',
+        target: 'x86_64-pc-windows-msvc',
+        dirty: false,
+        origin: 'github',
+        profile: 'release',
+      }
+    return { enabled: true, version: channel === 'alpha' ? '0.1.4-alpha.1' : null, notes: null }
+  })
+  render(
+    <>
+      <UpdateControl />
+      <SettingsWindow />
+    </>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'App updates' }))
+  expect(await screen.findByText('f1d52de')).toBeVisible()
+  await screen.findByText('You’re up to date.')
+  fireEvent.click(screen.getByRole('radio', { name: 'Alpha' }))
+  expect(await screen.findByText('Sideband 0.1.4-alpha.1 is available.')).toBeVisible()
+  expect(screen.getByText('Windows · x86_64')).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'Alpha' })).toBeChecked()
+  expect(screen.getByText('Testing', { selector: 'dd' })).toBeVisible()
+  expect(invokeBridge).toHaveBeenCalledWith('set_update_channel', { channel: 'alpha' })
+  fireEvent.click(screen.getByRole('radio', { name: 'Stable' }))
+  await screen.findByText('You’re up to date.')
+  expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull()
+  expect(invokeBridge).not.toHaveBeenCalledWith('install_update')
+})
+
+it.each([
+  ['aarch64-apple-darwin', 'macOS · aarch64'],
+  ['x86_64-pc-windows-msvc', 'Windows · x86_64'],
+])(
+  'copies only build information and keeps the full revision readable on %s',
+  async (target, platform) => {
+    const commit = 'eb4167e284555989335b8eef78c408e0e98aa9b3'
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }))
+    vi.mocked(invokeBridge).mockImplementation(async (command) => {
+      if (command === 'get_update_channel') return 'testing'
+      if (command === 'test_build_identity')
+        return {
+          version: '0.1.4-alpha.1',
+          channel: 'alpha',
+          target,
+          commit,
+          dirty: false,
+          origin: 'github-actions',
+          profile: 'release',
+          artifacts: [{ file: '/private/build/Sideband' }],
+        }
+    })
+    openSettings('updates')
+    render(<SettingsWindow />)
+    expect(await screen.findByText(platform)).toBeVisible()
+    expect(screen.getByText(commit.slice(0, 7))).toBeVisible()
+    expect(screen.getByText('GitHub Actions')).toBeVisible()
+    expect(screen.getByRole('radio', { name: 'Stable' })).toBeChecked()
+    const copy = screen.getByRole('button', { name: 'Copy build info' })
+    fireEvent.click(copy)
+    expect(await screen.findByText('Build info copied.')).toBeVisible()
+    const expectedReport = [
+      'Version: 0.1.4-alpha.1',
+      `Platform: ${target}`,
+      'Build channel: Alpha',
+      `Revision: ${commit}`,
+      'Origin: github-actions',
+      'Build profile: release',
+      'Update channel: Stable',
+    ].join('\n')
+    expect(writeText).toHaveBeenCalledWith(expectedReport)
+    writeText.mockRejectedValueOnce(new Error('Clipboard unavailable'))
+    fireEvent.click(copy)
+    const report = await screen.findByRole('textbox', { name: 'Full build report' })
+    expect(report).toHaveFocus()
+    expect(report).toHaveAttribute('readonly')
+    expect(report).toHaveValue(expectedReport)
+    expect(screen.getByText(commit.slice(0, 7))).toBeVisible()
+  },
+)

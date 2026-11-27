@@ -102,6 +102,129 @@ async function startReply(t) {
   return { page, dock, input, target, send, leave, audio: button('Audio settings', dock) }
 }
 
+test('navigate settings by keyboard and return to the same draft with the original permissions', async (t) => {
+  for (const [width, height, canCreateInvites] of [
+    [760, 600, true],
+    [1440, 900, false],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName, canCreateInvites })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const message = page.getByRole('textbox', { name: 'Message', exact: true })
+    await message.fill(draft)
+    const opener = page.getByRole('button', { name: 'Personal settings', exact: true })
+    await opener.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const nav = dialog.getByRole('navigation', { name: 'Settings sections' })
+    const current = nav.locator('[aria-current="page"]')
+    assert.equal(await current.textContent(), 'Profile and devices')
+    const admin = nav.getByRole('button', { name: 'Server administration' })
+    assert.equal(await admin.count(), canCreateInvites ? 1 : 0)
+    await nav.getByRole('button', { name: 'Notifications' }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await dialog.getByRole('heading', { name: 'Updates and build' }).waitFor()
+    assert.equal(await current.textContent(), 'Updates and build')
+    if (canCreateInvites) {
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await dialog.getByRole('heading', { name: 'Night Shift' }).waitFor()
+      assert.deepEqual(await dialog.locator('.admin-destinations strong').allTextContents(), [
+        'Invites',
+      ])
+    }
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await opener.evaluate((el) => document.activeElement === el))
+    assert.equal(await message.inputValue(), draft)
+    await assertReachable(page.getByRole('button', { name: 'Leave voice', exact: true }))
+  }
+})
+
+test('separate admin rows open the permitted tools for the selected server', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, {
+    roomName,
+    permissions: { canModerateMembers: true, canManageRoles: true, canViewAuditLog: true },
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.getByRole('button', { name: 'Personal settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const admin = settings.getByRole('button', { name: 'Server administration', exact: true })
+  assert.equal((await admin.boundingBox()).height, 36, 'The sidebar label fits on one line')
+  await admin.click()
+  const rows = settings.locator('.admin-destinations')
+  assert.deepEqual(await rows.locator('strong').allTextContents(), [
+    'Invites',
+    'Members',
+    'Roles and permissions',
+    'Audit log',
+  ])
+  for (const [name, title] of [
+    ['Invites', 'Invite a friend'],
+    ['Members', 'Members & moderation'],
+    ['Roles and permissions', 'Roles and permissions'],
+    ['Audit log', 'Audit log'],
+  ]) {
+    const row = rows.getByRole('button', { name, exact: true })
+    await assertReachable(row)
+    await row.press('Enter')
+    await page.getByRole('dialog', { name: title, exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await settings.getByRole('heading', { name: 'Night Shift' }).waitFor()
+    assert.ok(await row.evaluate((el) => el === document.activeElement))
+  }
+})
+
+test('first-launch sync settings lead directly to profile creation or device linking', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(() => {
+    let callback = 0
+    window.syncCommands = []
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => ++callback,
+      invoke: async (command, args) => {
+        if (command === 'plugin:event|listen') return args.handler
+        if (command === 'get_snapshot') return { servers: [] }
+        if (
+          [
+            'sync_server_list',
+            'choose_sync_server',
+            'check_sync_copy',
+            'pair_join',
+            'create_local_profile',
+          ].includes(command)
+        )
+          window.syncCommands.push(command)
+        return null
+      },
+    }
+  })
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'Personal settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const sync = settings.getByRole('button', { name: 'Sync servers', exact: true })
+  await sync.click()
+  const create = settings.getByRole('button', { name: 'Create a profile', exact: true })
+  await assertReachable(create)
+  await create.click()
+  await settings.getByRole('textbox', { name: 'Profile name' }).waitFor()
+  await sync.click()
+  const link = settings.getByRole('button', { name: 'Link this computer', exact: true })
+  await assertReachable(link)
+  await link.click()
+  await settings.getByRole('textbox', { name: 'Pairing link or sync server address' }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.syncCommands), [])
+})
+
 test('reach account linking, sync, and recovery backup in compact personal settings', async (t) => {
   const { page, dock, input } = await startReply(t)
   await page.evaluate(() => {
@@ -119,7 +242,7 @@ test('reach account linking, sync, and recovery backup in compact personal setti
   const entry = page.getByRole('button', { name: 'Profile and devices', exact: true })
   await assertReachable(entry)
   await entry.click()
-  const settings = page.getByRole('dialog', { name: 'Profile and devices', exact: true })
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   const account = settings.getByRole('button', { name: /^Link existing accounts/ })
   await assertReachable(account)
   await account.click()
@@ -131,8 +254,11 @@ test('reach account linking, sync, and recovery backup in compact personal setti
   await assertReachable(settings.getByRole('button', { name: 'Save backup file' }))
   await page.keyboard.press('Escape')
   await settings.waitFor({ state: 'hidden' })
-  assert.ok(await entry.evaluate((el) => document.activeElement === el))
-  await page.keyboard.press('Escape')
+  assert.ok(
+    await dock
+      .getByRole('button', { name: 'Audio settings' })
+      .evaluate((el) => document.activeElement === el),
+  )
   assert.equal(await input.inputValue(), draft)
 })
 
@@ -162,7 +288,7 @@ test('pairing invitation, matching phrase and approval fit the compact Mac windo
   })
   await dock.getByRole('button', { name: 'Audio settings', exact: true }).click()
   await page.getByRole('button', { name: 'Profile and devices', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Profile and devices', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
   await dialog.getByRole('button', { name: /^Link a device/ }).click()
   await dialog.getByRole('button', { name: 'Create one-time code' }).click()
   await assertReachable(dialog.getByRole('button', { name: 'Copy pairing link' }))
@@ -314,7 +440,7 @@ test('open dock Audio by keyboard, return to the reply, and send it in the call'
   for (let tabs = 0; tabs < 25 && !(await hasFocus()); tabs++) await page.keyboard.press('Tab')
   assert.ok(await hasFocus(), 'Tab from the composer should reach dock Audio')
   await page.keyboard.press('Enter')
-  const dialog = page.getByRole('dialog', { name: 'Audio', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
   await dialog.waitFor()
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })

@@ -1,8 +1,7 @@
 import { TestingPanel } from '../features/testing/TestingPanel'
 import { UpdateControl } from '../features/updates/UpdateControl'
 import { isTauri } from '../lib/tauri'
-import { useState } from 'react'
-import { NotificationSettings } from '../features/notifications/NotificationSettings'
+import { openSettings } from '../features/settings/navigation'
 import { Bell, Bug, Plus } from 'lucide-react'
 import { useAppStore } from '../store/app-store'
 import { useVoiceStore } from '../features/voice/store'
@@ -10,7 +9,6 @@ import { useVoiceStore } from '../features/voice/store'
 import { initials } from '../lib/initials'
 
 export function ServerRail() {
-  const [notifications, setNotifications] = useState(false)
   const servers = useAppStore((state) => state.servers)
   const selected = useAppStore((state) => state.selectedServerId)
   const select = useAppStore((state) => state.selectServer)
@@ -60,7 +58,10 @@ export function ServerRail() {
         <button
           className="server-button"
           aria-label="Notification settings"
-          onClick={() => setNotifications(true)}
+          onClick={(event) => {
+            event.currentTarget.focus()
+            openSettings('notifications')
+          }}
         >
           <Bell size={20} />
         </button>
@@ -81,7 +82,6 @@ export function ServerRail() {
           </button>
         )}
       </div>
-      {notifications && <NotificationSettings close={() => setNotifications(false)} />}
       {own && (
         <div
           className="rail-avatar"

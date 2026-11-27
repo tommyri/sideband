@@ -1,7 +1,11 @@
 // Playwright runs this function inside each fresh page, in place of the native bridge.
 export function connectRoom(options) {
-  const { roomName, extraServers = 0 } =
-    typeof options === 'string' ? { roomName: options } : options
+  const {
+    roomName,
+    extraServers = 0,
+    canCreateInvites = true,
+    permissions = {},
+  } = typeof options === 'string' ? { roomName: options } : options
   let inVoice = true
   let callbackId = 0
   let ready = true
@@ -123,12 +127,25 @@ export function connectRoom(options) {
             canManageRoles: false,
             canManageWebhooks: false,
             canViewAuditLog: false,
-            canCreateInvites: true,
+            canCreateInvites,
             canManageInvites: false,
+            ...permissions,
             activeVoice: inVoice
               ? { serverId: server.id, channelId: 'voice', muted, deafened: false, ready }
               : null,
           }
+        case 'role_admin_snapshot':
+          return {
+            roles: [],
+            members: [],
+            manageRoles: !!permissions.canManageRoles,
+            manageChannels: !!permissions.canManageChannels,
+            supportsV2: true,
+            createPosition: null,
+          }
+        case 'get_moderation_page':
+          return { members: [], bans: [], nextCursor: null, canBan: false }
+        case 'audit_page':
         case 'invite_page':
           return []
         case 'create_server_invite':

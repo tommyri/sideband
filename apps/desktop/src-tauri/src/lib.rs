@@ -78,6 +78,8 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         stream::stop_screen_share,
         viewer::open_stream_viewer,
         viewer::stream_viewers,
+        updates::get_update_channel,
+        updates::set_update_channel,
         updates::check_update,
         updates::install_update,
         notifications::notification_preferences,

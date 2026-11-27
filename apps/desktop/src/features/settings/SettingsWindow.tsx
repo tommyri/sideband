@@ -1,0 +1,257 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  Bell,
+  ChevronRight,
+  Download,
+  Keyboard,
+  Headphones,
+  Cloud,
+  Shield,
+  UserRound,
+  X,
+} from 'lucide-react'
+import { ProfileSettings } from '../profile/ProfileSettings'
+import { SyncServers } from '../profile/SyncServers'
+import { AudioSettings } from './audio/AudioSettings'
+import { ShortcutSettings } from './shortcuts/ShortcutSettings'
+import { NotificationSettings } from '../notifications/NotificationSettings'
+import { UpdatesPanel } from '../updates/UpdatesPanel'
+import { useUpdates } from '../updates/store'
+import { getLocalProfile } from '../onboarding/localProfile'
+import { friendlyError } from '../onboarding/validation'
+import { useAppStore } from '../../store/app-store'
+import { useVoiceStore } from '../voice/store'
+import {
+  closeSettings,
+  openSettings,
+  sections,
+  useSettings,
+  type SettingsSection,
+} from './navigation'
+import type { ServerSummary } from '../../lib/generated/ServerSummary'
+import type { ServerView } from '../../lib/generated/ServerView'
+import { AdminDialog } from './AdminTools'
+import { adminTools, type AdminTool } from './adminPermissions'
+import './settings.css'
+
+const icons = {
+  profile: UserRound,
+  sync: Cloud,
+  audio: Headphones,
+  shortcuts: Keyboard,
+  notifications: Bell,
+  updates: Download,
+  admin: Shield,
+}
+
+function SyncPage() {
+  const [profile, setProfile] = useState<string | null>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let live = true
+    void getLocalProfile().then(
+      (value) => {
+        if (live) setProfile(value)
+      },
+      (e) => {
+        if (live) setError(friendlyError(e))
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  return (
+    <div className="settings-page">
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : profile === undefined ? (
+        <p role="status">Opening sync settings…</p>
+      ) : profile === null ? (
+        <>
+          <h3>Start with a profile</h3>
+          <p>
+            Create a profile or link this computer to an existing one. Then you can choose a server
+            for your encrypted copy.
+          </p>
+          <div className="settings-actions">
+            <button className="button primary" onClick={() => openSettings('profile')}>
+              Create a profile
+            </button>
+            <button
+              className="button secondary"
+              onClick={() => openSettings('profile', { profileSection: 'join' })}
+            >
+              Link this computer
+            </button>
+          </div>
+        </>
+      ) : (
+        <SyncServers onManageBackup={() => openSettings('profile', { profileSection: 'backup' })} />
+      )}
+    </div>
+  )
+}
+
+export function SettingsWindow() {
+  const route = useSettings((state) => state.route)
+  if (!route) return null
+  return <WindowContents route={route} />
+}
+
+function WindowContents({
+  route,
+}: {
+  route: NonNullable<ReturnType<typeof useSettings.getState>['route']>
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [installing, setInstalling] = useState(false)
+  const installingUpdate = useUpdates((state) => state.busy === 'install')
+  const locked = installing || installingUpdate
+  const server = useAppStore((s) => s.servers.find((v) => v.id === s.selectedServerId))
+  const view = useVoiceStore((s) => (server ? s.views[server.id] : undefined))
+  const available = adminTools(view)
+  const allowed = (Object.keys(sections) as SettingsSection[]).filter(
+    (key) => key !== 'admin' || available.length > 0,
+  )
+  const section = route.section === 'admin' && !available.length ? 'profile' : route.section
+  useLayoutEffect(() => {
+    const trigger = document.activeElement
+    const element = dialog.current
+    element?.showModal()
+    heading.current?.focus()
+    return () => {
+      element?.close()
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true })
+      if (document.activeElement !== trigger)
+        Array.from(
+          document.querySelectorAll<HTMLElement>(
+            '.personal-settings-compact,.personal-settings-sidebar,.rail-avatar',
+          ),
+        )
+          .find((control) => control.getClientRects().length)
+          ?.focus()
+    }
+  }, [])
+  const close = () => {
+    if (!locked) closeSettings()
+  }
+  return (
+    <dialog
+      ref={dialog}
+      className="settings-window"
+      aria-labelledby="settings-window-title"
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return
+        event.preventDefault()
+        close()
+      }}
+    >
+      <header className="settings-titlebar">
+        <h1 id="settings-window-title">Settings</h1>
+        <button
+          className="settings-close"
+          disabled={locked}
+          aria-label="Close settings"
+          onClick={close}
+        >
+          <X size={20} />
+        </button>
+      </header>
+      <div className="settings-layout">
+        <nav className="settings-navigation" aria-label="Settings sections">
+          {allowed.map((key) => {
+            const Icon = icons[key]
+            return (
+              <button
+                key={key}
+                className={key === 'admin' ? 'settings-admin-link' : undefined}
+                disabled={locked}
+                aria-current={key === section ? 'page' : undefined}
+                onClick={() => openSettings(key)}
+              >
+                <Icon size={17} aria-hidden="true" />
+                {sections[key]}
+              </button>
+            )
+          })}
+        </nav>
+        <label className="settings-picker">
+          Settings section
+          <select
+            value={section}
+            disabled={locked}
+            onChange={(e) => openSettings(e.target.value as SettingsSection)}
+          >
+            {allowed.map((key) => (
+              <option key={key} value={key}>
+                {sections[key]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="settings-content" key={section}>
+          <h2 tabIndex={-1} ref={heading}>
+            {sections[section]}
+          </h2>
+          {section === 'profile' && (
+            <ProfileSettings
+              embedded
+              key={route.profileSection ?? 'home'}
+              initialSection={route.profileSection ?? 'home'}
+              onInstalling={setInstalling}
+              close={close}
+            />
+          )}
+          {section === 'sync' && <SyncPage />}
+          {section === 'audio' && <AudioSettings close={close} initialFocus={route.audioFocus} />}
+          {section === 'shortcuts' && <ShortcutSettings close={close} />}
+          {section === 'notifications' && <NotificationSettings close={close} />}
+          {section === 'updates' && <UpdatesPanel />}
+          {section === 'admin' && server && view && (
+            <ServerAdministration
+              key={`${server.id}:${view.ownUserId}`}
+              server={server}
+              view={view}
+            />
+          )}
+        </div>
+      </div>
+    </dialog>
+  )
+}
+
+function ServerAdministration({ server, view }: { server: ServerSummary; view: ServerView }) {
+  const [tool, setTool] = useState<AdminTool | null>(null)
+  const connected = server.status.kind === 'connected'
+  return (
+    <section className="settings-page admin-settings">
+      <h3>{server.label}</h3>
+      <p>
+        {connected
+          ? 'Manage this server with your current permissions.'
+          : 'Reconnect to manage this server.'}
+      </p>
+      <div className="admin-destinations">
+        {adminTools(view).map(({ tool, label, description }) => (
+          <button
+            key={tool}
+            disabled={!connected}
+            onClick={() => setTool(tool)}
+            aria-labelledby={`admin-${tool}-label`}
+            aria-describedby={`admin-${tool}-description`}
+          >
+            <span>
+              <strong id={`admin-${tool}-label`}>{label}</strong>
+              <small id={`admin-${tool}-description`}>{description}</small>
+            </span>
+            <ChevronRight size={17} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      <AdminDialog tool={tool} summary={server} view={view} close={() => setTool(null)} />
+    </section>
+  )
+}

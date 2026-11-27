@@ -5,6 +5,8 @@ import { defaults, environment, migratePreferences, save, useAudioStore } from '
 import { AudioSettings } from './AudioSettings'
 import { invokeBridge } from '../../../lib/tauri'
 import { useVoiceStore } from '../../voice/store'
+import { SettingsWindow } from '../SettingsWindow'
+import { closeSettings } from '../navigation'
 import { ServerHome } from '../../onboarding/ServerHome'
 import { useAppStore } from '../../../store/app-store'
 vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
@@ -42,6 +44,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  closeSettings()
   vi.clearAllMocks()
 })
 async function expand(label = 'More audio controls') {
@@ -73,7 +76,12 @@ describe('audio preferences', () => {
         finishLoading = resolve
       }),
     )
-    render(<ServerHome />)
+    render(
+      <>
+        <ServerHome />
+        <SettingsWindow />
+      </>,
+    )
     const opener = screen.getByRole('button', { name: link })
     fireEvent.click(opener)
     expect(screen.getByText('Loading audio devices…')).toBeInTheDocument()

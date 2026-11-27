@@ -1,10 +1,9 @@
-import { ChevronRight, Mic, Square, X } from 'lucide-react'
+import { ChevronRight, Mic, Square } from 'lucide-react'
 import { useAppStore } from '../../../store/app-store'
 import { useMicrophoneGuidance } from '../../voice/microphone'
 import './audio.css'
 import { openDiagnostics } from '../../diagnostics/model'
-import { ShortcutSettings } from '../shortcuts/ShortcutSettings'
-import { ProfileSettings } from '../../profile/ProfileSettings'
+import { openSettings } from '../navigation'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVoiceStore, refreshVoice } from '../../voice/store'
 import { memberAction } from '../../voice/api'
@@ -118,9 +117,6 @@ export function AudioSettings({
   close: () => void
   initialFocus?: AudioSettingsFocus
 }) {
-  const [shortcuts, setShortcuts] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
-  const dialog = useRef<HTMLDialogElement>(null)
   const microphone = useRef<HTMLSelectElement>(null)
   const talkingMode = useRef<HTMLSelectElement>(null)
   const processing = useRef<HTMLDetailsElement>(null)
@@ -148,9 +144,6 @@ export function AudioSettings({
     !!env &&
     (Object.keys(defaults) as (keyof AudioPreferences)[]).some((key) => saved[key] !== draft[key])
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    const sheet = dialog.current
-    sheet?.showModal()
     let live = true
     void environment()
       .then((e) => {
@@ -167,17 +160,6 @@ export function AudioSettings({
       if (localTest.current) {
         localTest.current = null
         void stopAudioTest().catch(() => {})
-      }
-      sheet?.close()
-      if (previous?.isConnected) previous.focus({ preventScroll: true })
-      // Resizing can move the personal settings entry while the sheet is open.
-      if (previous instanceof HTMLButtonElement && document.activeElement !== previous) {
-        const entries = document.querySelectorAll<HTMLButtonElement>(
-          '.personal-settings-sidebar, .personal-settings-compact',
-        )
-        Array.from(entries)
-          .find((entry) => entry.getClientRects().length)
-          ?.focus({ preventScroll: true })
       }
     }
   }, [])
@@ -268,56 +250,17 @@ export function AudioSettings({
     )
   }
   return (
-    <dialog
-      ref={dialog}
-      data-binding-capture={capturing}
+    <section
       className="personal-audio"
-      aria-labelledby="audio-title"
-      onCancel={(e) => {
-        e.preventDefault()
-        close()
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && capturing) {
-          e.preventDefault()
+      data-binding-capture={capturing}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && capturing) {
+          event.preventDefault()
+          event.stopPropagation()
           setCapturing(false)
-          return
         }
-        if (e.key !== 'Tab' || (e.target as HTMLElement).closest('dialog') !== e.currentTarget)
-          return
-        const nodes = Array.from(
-          e.currentTarget.querySelectorAll<HTMLElement>('button,input,select,summary'),
-        ).filter(
-          (n) =>
-            !n.matches(':disabled') &&
-            (n.tagName === 'SUMMARY' || !n.closest('details:not([open])')) &&
-            n.getClientRects().length > 0,
-        )
-        if (!nodes.length) return
-        e.preventDefault()
-        const i = nodes.indexOf(document.activeElement as HTMLElement)
-        nodes[(i + (e.shiftKey ? -1 : 1) + nodes.length) % nodes.length]?.focus()
       }}
     >
-      <header>
-        <div>
-          <span>Personal settings</span>
-          <h2 id="audio-title">Audio</h2>
-        </div>
-        <button
-          type="button"
-          className="button secondary audio-profile"
-          disabled={busy || testing !== null || capturing}
-          onClick={() => setProfileOpen(true)}
-        >
-          Profile and devices
-        </button>
-        <button className="audio-close" aria-label="Close audio settings" onClick={close}>
-          <X size={19} />
-        </button>
-      </header>
-      {shortcuts && <ShortcutSettings close={() => setShortcuts(false)} />}
-      {profileOpen && <ProfileSettings close={() => setProfileOpen(false)} />}
       <div className="personal-audio-body">
         {!env ? (
           !error && <p role="status">Loading audio devices…</p>
@@ -514,7 +457,7 @@ export function AudioSettings({
                 <button
                   onClick={(event) => {
                     event.currentTarget.focus()
-                    setShortcuts(true)
+                    openSettings('shortcuts')
                   }}
                 >
                   Global shortcuts
@@ -710,6 +653,6 @@ export function AudioSettings({
           </button>
         )}
       </footer>
-    </dialog>
+    </section>
   )
 }

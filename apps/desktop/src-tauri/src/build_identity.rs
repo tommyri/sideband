@@ -14,13 +14,21 @@ pub(crate) struct BuildIdentity {
     profile: String,
 }
 
-pub(crate) fn about() -> AboutMetadata<'static> {
+fn embedded() -> BuildIdentity {
     // Generated and validated by build.rs from our packaging script or dev defaults.
-    let build: BuildIdentity = serde_json::from_str(include_str!(concat!(
+    serde_json::from_str(include_str!(concat!(
         env!("OUT_DIR"),
         "/build-identity.json"
     )))
-    .expect("build.rs generated valid build identity");
+    .expect("build.rs generated valid build identity")
+}
+
+pub(crate) fn alpha() -> bool {
+    embedded().channel == "alpha"
+}
+
+pub(crate) fn about() -> AboutMetadata<'static> {
+    let build = embedded();
     let details = format!(
         "Channel: {}\nCommit: {}\nSource: {} ({})\nTarget: {}\nProfile: {}\nReport schema: {}\n\nTesting build with voice UI and guided evidence export. Cross-platform acceptance remains open.",
         build.channel,

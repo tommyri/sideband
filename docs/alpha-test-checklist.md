@@ -1,0 +1,62 @@
+# Desktop alpha test checklist
+
+Use this list after installing a matched Sideband alpha on the Mac, Windows PC and VPS. It tracks the hands-on checks for changes going into the next alpha. Add a check here as each subsequent fix becomes ready to test.
+
+## Before testing
+
+- Record the desktop alpha tag, commit, macOS and Windows versions, and VPS image tag in the run record below. The release includes a `build-info.json` for each desktop platform. Use the matching versioned Docker image with your existing data volume and port mappings. [Release instructions](release.md#publish-a-matched-alpha)
+- Use a test membership that can send a text message and join a voice room on the VPS. For sync and pairing, enable **Offer profile sync to members** on that test server. On the Mac, select it as your sync server and use **Link a device** to pair a fresh Windows installation if needed. Keep the Mac signed in, outside voice, and note the server username and role you expect on Windows. [Hosting sync](self-hosting.md#offer-encrypted-profile-sync-to-members) · [Pairing guide](user-guide.md#use-a-local-profile-on-mac-or-windows)
+- For a fresh-profile check, use a separate OS user or a spare test installation. Keep your everyday profile and its Keychain entries intact.
+
+## Windows · connect a saved server after pairing
+
+[Issue #52](https://github.com/tommyri/sideband/issues/52)
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| W1 · First connection | On a newly linked Windows installation, select the VPS that appeared after pairing with the Mac. Choose **Connect as** followed by your server username. | Windows opens the server’s channels using the saved address and ports. The username and role match the Mac. There is no registration form or request for a new invite. |
+| W2 · Chat and voice | At 760 × 600, open **Channels**, select a text channel and send a test message. Select a voice room and wait at the preview. Choose **Join voice**, then **Leave voice**. Repeat at your normal window size. | The Mac receives the message from the same member. Selecting a room shows its preview. The Mac sees the Windows user enter voice only after **Join voice**. Both window sizes let you return to chat. |
+| W3 · Return to the server | Disconnect Windows from the server, quit Sideband, reopen it and select the saved server. Reconnect. | The linked profile still offers **Connect as** and opens the same membership. |
+| W4 · Password-based account | On a saved test account that uses a password, choose **Connect to server**. If you have an expired test session, repeat with that session. | A valid session reconnects with the same account. An expired session offers sign-in options. Record which case you exercised. |
+| W5 · Certificate review | On a disposable test server with a changed certificate, try connecting with its previous fingerprint saved. Cancel at the review step. | Sideband asks you to review the new fingerprint before signing in. Cancelling leaves the saved server available to retry. |
+
+## macOS · browse sync servers without unlocking a key
+
+[Issue #53](https://github.com/tommyri/sideband/issues/53)
+
+Count **Sideband profile Keychain prompts** separately for browsing and for saving or verifying. Start counting after any profile creation or server sign-in has finished. Close and reopen **Settings → Sync servers** in each browsing case.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| M1 · No profile | In a fresh macOS user account, dismiss first-run onboarding and open Sync servers. Choose **Link this computer**, return to Sync servers, then choose **Create a profile**. | **0 prompts while browsing.** The first action opens the pairing link/code form. The second opens the profile name field. |
+| M2 · No available relay | Create a test profile but do not join a server. Open Sync servers, choose **Check again**, then open **Manage recovery backup**. | **0 prompts while browsing.** The empty state explains how to get a sync server. The backup screen opens. |
+| M3 · Eligible and offline | With the Mac connected to a sync-enabled VPS using its linked membership, open Sync servers twice. Check the listed server name and address. Disconnect the Mac from the server and revisit the page. | **0 prompts in either state.** The connected server is offered for sync. Once disconnected, it is unavailable. A previously chosen relay remains identifiable. |
+| M4 · Save, cancel and retry | Reconnect. Choose the relay and confirm the save, or use **Save current profile** if already chosen. Choose **Verify saved copy**. If macOS prompts, deny once, then retry and allow access. | Saving and verifying succeed with permission. A denied operation shows a recoverable error and does not claim success. Record the prompt count for each operation. A previously authorized Keychain may allow these actions without a prompt. |
+
+## Mac and Windows · unified settings
+
+[Issue #54](https://github.com/tommyri/sideband/issues/54)
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| S1 · Navigate and return | On each desktop, leave an unsent draft in chat. At 760 × 600 open **Personal settings**. Use Tab, Shift+Tab and Enter to visit Profile and devices, Sync servers, Audio, Global shortcuts, Notifications and Updates and build. Press Escape. Repeat at your regular window size. | The section list and current selection stay visible. The heading matches the selected section. Closing returns keyboard focus to the opener. Your channel and draft are still there. |
+| S2 · Audio entry points | From a disconnected saved server, follow the microphone and talking-mode setup links in turn. Then connect, join voice and open **Audio** from the dock. Close settings after each visit. | The setup links focus their respective controls. Dock Audio opens the Audio section. Closing returns to the control you used, and the active call continues. **Leave voice** is still in the dock and **Disconnect from server** is in the server menu. |
+| S3 · Profile and server access | From **Profile and devices**, open device linking, existing accounts and backup. Then use accounts with different permissions to inspect **Server administration** on the VPS. | All three profile flows are reachable. Administration identifies the selected server. Invites, Members, Roles and permissions, and Audit log each open their own tool when permitted. Compare a moderator with a role manager and check that each sees only their permitted rows. An account with no administrative or invite permissions has no administration entry. |
+
+## Mac and Windows · identify the installed build
+
+[Issue #58](https://github.com/tommyri/sideband/issues/58)
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| B1 · Compare the installer | For each machine, open **Settings → Updates and build**. Compare the displayed version, platform, build channel, revision and Origin with the matching platform’s release `build-info.json`. | The revision matches the start of the file’s commit. macOS and Windows each identify the installed OS and architecture. |
+| B2 · Copy a bug report | Choose **Copy build info** and paste into a plain-text editor. Switch between Stable and Alpha, copy again, then restore your original choice. | Sideband confirms the copy. The report includes the full commit, exact target, build origin and profile. Only the selected update channel changes. The report contains no server addresses, usernames, credentials or file paths. |
+| B3 · Clipboard unavailable | If your test environment blocks clipboard writes, choose **Copy build info** and try selecting the details manually. | Settings explains how to copy manually. One focused read-only field contains the same complete report as a successful copy. Copy it with ⌘C or Ctrl+C and compare it in a text editor. Record **Not run** if the clipboard works normally. |
+
+## Run record
+
+Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.
+
+| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Failures or follow-up |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | |

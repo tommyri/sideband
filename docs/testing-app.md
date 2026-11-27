@@ -1,5 +1,7 @@
 # Sideband testing builds
 
+For the next Mac, Windows and VPS run, use the [desktop alpha test checklist](https://github.com/tommyri/sideband/blob/main/docs/alpha-test-checklist.md). It includes the expected results and a place to record findings for each alpha.
+
 For downloadable versioned installers, use the manual
 [desktop release workflow](desktop-releases.md). It supports OS selection and
 replacement of an existing development version.

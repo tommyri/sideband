@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   cancelShortcutCapture,
   captureShortcut,
@@ -16,7 +16,6 @@ function message(e: unknown) {
   return e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e)
 }
 export function ShortcutSettings({ close }: { close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const current = useShortcuts((s) => s.snapshot)
   const [draft, setDraft] = useState<Preferences>(empty)
   const [labels, setLabels] = useState(['Not bound', 'Not bound', 'Not bound'])
@@ -25,8 +24,6 @@ export function ShortcutSettings({ close }: { close: () => void }) {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    dialog.current?.showModal()
     let live = true
     void refreshShortcuts()
       .then((s) => {
@@ -43,7 +40,6 @@ export function ShortcutSettings({ close }: { close: () => void }) {
       live = false
       clearInterval(timer)
       void cancelShortcutCapture().catch(() => {})
-      previous?.focus()
     }
   }, [])
   async function capture(index: number) {
@@ -79,36 +75,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
     }
   }
   return (
-    <dialog
-      ref={dialog}
-      className="audio-settings shortcut-settings"
-      aria-labelledby="shortcut-title"
-      onCancel={(e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        close()
-      }}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (e.key !== 'Tab') return
-        const nodes = Array.from(
-          e.currentTarget.querySelectorAll<HTMLElement>('button,input'),
-        ).filter((n) => !n.matches(':disabled') && n.getClientRects().length > 0)
-        if (!nodes.length) return
-        e.preventDefault()
-        const i = nodes.indexOf(document.activeElement as HTMLElement)
-        nodes[(i + (e.shiftKey ? -1 : 1) + nodes.length) % nodes.length]?.focus()
-      }}
-    >
-      <header>
-        <div>
-          <p className="eyebrow">WHILE YOU PLAY</p>
-          <h2 id="shortcut-title">Global shortcuts</h2>
-        </div>
-        <button aria-label="Close global shortcuts" onClick={close}>
-          ×
-        </button>
-      </header>
+    <section className="audio-settings shortcut-settings">
       <div className="audio-body">
         <p>
           Shortcuts work outside Sideband when your platform permits it. Nothing listens until you
@@ -276,7 +243,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
           {!current?.events.length && <p>No events yet.</p>}
         </fieldset>
         <footer>
-          <button disabled={busy} onClick={close}>
+          <button className="button secondary" disabled={busy} onClick={close}>
             Cancel
           </button>
           <button
@@ -288,6 +255,6 @@ export function ShortcutSettings({ close }: { close: () => void }) {
           </button>
         </footer>
       </div>
-    </dialog>
+    </section>
   )
 }

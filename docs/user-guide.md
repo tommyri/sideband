@@ -319,13 +319,12 @@ updates itself.
 
 ## For administrators
 
-Select the server name above the channel list to open its menu. Your roles
-determine which administrative actions appear.
+Open **Settings → Server administration** or select the server name above the channel list to open its menu. Your permissions on that server determine which tools appear.
 
 | Menu action | Needs | What you do there |
 |---|---|---|
 | **Invites** | Create invites; Manage server to see and revoke everyone's | Create invites with a use limit and expiry; revoke them |
-| **Members & moderation** | Kick members or Ban members | Search members, kick, ban for a time or permanently, unban |
+| **Members** | Kick members or Ban members | Search members, kick, ban for a time or permanently, unban |
 | **Roles and permissions** | Manage roles or Manage channels | Create, edit, reorder and delete roles; assign roles to members; set per-channel overrides |
 | **Manage channels** | Manage channels | Create, edit, move and delete channels and categories |
 | **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, and registration (invite only or closed) |

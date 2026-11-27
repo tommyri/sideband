@@ -15,6 +15,8 @@ import { ShortcutGuard } from './features/settings/shortcuts/ShortcutGuard'
 import { DiagnosticsPanel } from './features/diagnostics/DiagnosticsPanel'
 import { VoiceDock } from './features/voice/VoiceDock'
 
+import { SettingsWindow } from './features/settings/SettingsWindow'
+
 export default function App() {
   const hydrate = useAppStore((state) => state.hydrate)
   const theme = useAppStore((state) => state.theme)
@@ -67,6 +69,7 @@ export default function App() {
         {import.meta.env.DEV && <DebugPanel />}
       </div>
       <ConnectDialog />
+      <SettingsWindow />
       {isTauri() && (
         <>
           <ShortcutGuard />

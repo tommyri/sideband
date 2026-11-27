@@ -16,6 +16,7 @@ type Props = {
   source: boolean
   invitation?: string
   onInstalling?: (busy: boolean) => void
+  onInstalled?: () => void
   onLinked: (name: string) => void
   onChooseRelay: () => void
   onClose: () => void
@@ -38,6 +39,7 @@ export function DevicePairing({
   source,
   invitation = '',
   onInstalling,
+  onInstalled,
   onLinked,
   onChooseRelay,
   onClose,
@@ -135,6 +137,7 @@ export function DevicePairing({
     setError('')
     try {
       const next = await updatePairing(id, action)
+      if (next.kind === 'linked') onInstalled?.()
       if (!mounted.current || session.current !== id) return
       session.current = ''
       setView(next)

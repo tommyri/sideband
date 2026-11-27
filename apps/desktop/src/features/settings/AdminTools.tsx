@@ -1,0 +1,74 @@
+import { MemberManager } from '../admin/MemberManager'
+import { ServerSettings } from '../admin/ServerSettings'
+import { RoleManager } from '../admin/RoleManager'
+import { ChannelManager } from '../admin/ChannelManager'
+import { WebhookManager } from '../admin/WebhookManager'
+import { AuditLog } from '../admin/AuditLog'
+import { InviteManager } from '../admin/InviteManager'
+import type { ServerView } from '../../lib/generated/ServerView'
+import type { ServerSummary } from '../../lib/generated/ServerSummary'
+
+import { adminTools, type AdminTool } from './adminPermissions'
+export function AdminDialog({
+  tool,
+  summary,
+  view,
+  close,
+}: {
+  tool: AdminTool | null
+  summary?: ServerSummary
+  view: ServerView
+  close: () => void
+}) {
+  if (!summary || !tool || !adminTools(view).some((item) => item.tool === tool)) return null
+  const server = summary.id
+  const connected = summary.status.kind === 'connected'
+  return (
+    <>
+      {tool === 'invites' && (
+        <InviteManager
+          key={`${server}:${view.ownUserId}`}
+          server={summary}
+          view={view}
+          connected={connected}
+          close={close}
+        />
+      )}
+      {tool === 'members' && (
+        <MemberManager
+          key={`${server}:${view.ownUserId}`}
+          server={server}
+          connected={connected}
+          permitted={view.canModerateMembers}
+          close={close}
+        />
+      )}
+      {tool === 'server' && (
+        <ServerSettings
+          server={server}
+          connected={connected}
+          permitted={view.canManageServer}
+          close={close}
+        />
+      )}
+      {tool === 'roles' && (
+        <RoleManager server={server} view={view} connected={connected} close={close} />
+      )}
+      {tool === 'channels' && (
+        <ChannelManager server={server} view={view} connected={connected} close={close} />
+      )}
+      {tool === 'webhooks' && (
+        <WebhookManager server={server} view={view} connected={connected} close={close} />
+      )}
+      {tool === 'audit' && (
+        <AuditLog
+          key={`${server}:${view.ownUserId}`}
+          server={server}
+          view={view}
+          connected={connected}
+          close={close}
+        />
+      )}
+    </>
+  )
+}
