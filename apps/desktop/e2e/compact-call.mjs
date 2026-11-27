@@ -253,6 +253,75 @@ test('settings rows leave room for selection and shortcut actions align at both 
   }
 })
 
+test('choose a feed by keyboard while a check is in flight and keep the installed build identity', async (t) => {
+  const { page, input } = await startReply(t)
+  await page.evaluate(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const native = bridge.invoke
+    let channel = 'alpha'
+    window.updateInstalls = 0
+    bridge.invoke = async (command, args) => {
+      if (command === 'get_update_channel') return channel
+      if (command === 'test_build_identity')
+        return {
+          version: '0.1.4-alpha.1',
+          target: 'x86_64-pc-windows-msvc',
+          channel: 'alpha',
+          commit: 'eb4167e',
+          dirty: false,
+          origin: 'github-actions',
+          profile: 'release',
+        }
+      if (command === 'set_update_channel') {
+        channel = args.channel
+        return
+      }
+      if (command === 'check_update') {
+        if (channel === 'testing') return { enabled: true, version: null, notes: null }
+        await new Promise((resolve) => {
+          window.finishAlphaCheck = resolve
+        })
+        return { enabled: true, version: '0.1.4-alpha.2', notes: 'New alpha' }
+      }
+      if (command === 'install_update') {
+        window.updateInstalls++
+        return
+      }
+      return native(command, args)
+    }
+  })
+  const updates = page.getByRole('button', { name: 'App updates', exact: true })
+  // The compact call keeps the server rail inside the Channels drawer.
+  await page.getByRole('button', { name: 'Channels', exact: true }).click()
+  await updates.click()
+  const panel = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const alpha = panel.getByRole('radio', { name: 'Alpha', exact: true })
+  const stable = panel.getByRole('radio', { name: 'Stable', exact: true })
+  await panel.getByText('0.1.4-alpha.1', { exact: true }).waitFor()
+  assert.ok(await alpha.isChecked())
+  await panel.getByRole('button', { name: 'Check for updates' }).click()
+  await panel.getByText('Checking for updates…').waitFor()
+  await alpha.focus()
+  await page.keyboard.press('ArrowUp')
+  await panel.getByText('You’re up to date.').waitFor()
+  await page.evaluate(() => window.finishAlphaCheck())
+  assert.ok(await stable.isChecked())
+  assert.ok(await stable.evaluate((el) => el === document.activeElement))
+  assert.equal(await panel.getByRole('button', { name: 'Install and restart' }).count(), 0)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await stable.press('ArrowDown')
+  await panel.getByText('Checking for updates…').waitFor()
+  await page.evaluate(() => window.finishAlphaCheck())
+  const install = panel.getByRole('button', { name: 'Install and restart' })
+  await install.scrollIntoViewIfNeeded()
+  await assertReachable(install)
+  const build = panel.locator('dl')
+  assert.ok(await build.getByText('Alpha', { exact: true }).isVisible())
+  assert.equal(await page.evaluate(() => window.updateInstalls), 0)
+  await page.keyboard.press('Escape')
+  assert.equal(await input.inputValue(), draft)
+})
+
 test('navigate settings by keyboard and return to the same draft with the original permissions', async (t) => {
   for (const [width, height, canCreateInvites] of [
     [760, 600, true],

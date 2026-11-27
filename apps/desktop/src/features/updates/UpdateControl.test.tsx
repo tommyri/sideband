@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   closeSettings()
-  useUpdates.setState({ status: null, error: '', busy: null })
+  useUpdates.setState({ channel: null, status: null, error: '', busy: null })
   vi.clearAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -139,6 +139,72 @@ it('switches signed feeds, drops the old offer and displays the original build i
   await screen.findByText('You’re up to date.')
   expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull()
   expect(invokeBridge).not.toHaveBeenCalledWith('install_update')
+})
+
+it.each(['offer', 'error'])(
+  'ignores a late %s after switching away from a slow feed',
+  async (result) => {
+    let channel = 'alpha'
+    let finish!: () => void
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+      if (command === 'get_update_channel') return channel
+      if (command === 'set_update_channel') {
+        channel = String(args?.channel)
+        return
+      }
+      if (command !== 'check_update') return null
+      if (channel === 'alpha') {
+        await new Promise<void>((resolve) => {
+          finish = resolve
+        })
+        if (result === 'error') throw new Error('Old feed timed out')
+        return { enabled: true, version: '0.1.4-alpha.2', notes: 'Old offer' }
+      }
+      return { enabled: true, version: null, notes: null }
+    })
+    render(
+      <>
+        <UpdateControl />
+        <SettingsWindow />
+      </>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'App updates' }))
+    await screen.findByText('Checking for updates…')
+    const stable = screen.getByRole('radio', { name: 'Stable' })
+    await waitFor(() => expect(stable).toBeEnabled())
+    fireEvent.click(stable)
+    await screen.findByText('You’re up to date.')
+    await act(async () => {
+      finish()
+    })
+    expect(stable).toBeChecked()
+    expect(screen.getByText('You’re up to date.')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull()
+    expect(invokeBridge).not.toHaveBeenCalledWith('install_update')
+  },
+)
+
+it('keeps the saved selection when writing fails and lets the user retry', async () => {
+  let saves = 0
+  vi.mocked(invokeBridge).mockImplementation(async (command) => {
+    if (command === 'get_update_channel') return 'alpha'
+    if (command === 'set_update_channel' && ++saves === 1) throw new Error('Cannot save preference')
+    if (command === 'check_update') return { enabled: false, version: null, notes: null }
+    return null
+  })
+  openSettings('updates')
+  render(<SettingsWindow />)
+  const alpha = screen.getByRole('radio', { name: 'Alpha' })
+  const stable = screen.getByRole('radio', { name: 'Stable' })
+  await waitFor(() => expect(alpha).toBeChecked())
+  fireEvent.click(stable)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot save preference')
+  expect(alpha).toBeChecked()
+  fireEvent.click(stable)
+  await screen.findByText(/This build uses manual updates/)
+  expect(stable).toBeChecked()
+  expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull()
 })
 
 it.each([

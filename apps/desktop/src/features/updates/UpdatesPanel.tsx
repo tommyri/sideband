@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { getUpdateChannel, type Channel } from './api'
 import { buildIdentity, type BuildIdentity } from '../testing/api'
 import { errorText } from '../chat/api'
-import { changeChannel, checkForUpdate, installAvailable, useUpdates } from './store'
+import { changeChannel, checkForUpdate, installAvailable, loadChannel, useUpdates } from './store'
 import './updates.css'
 
 const channels = [
@@ -25,8 +24,7 @@ function platformName(target: string) {
 }
 
 export function UpdatesPanel() {
-  const { status, busy, error } = useUpdates()
-  const [channel, setChannel] = useState<Channel | null>(null)
+  const { channel, status, busy, error } = useUpdates()
   const [build, setBuild] = useState<BuildIdentity | null>(null)
   const [loadError, setLoadError] = useState('')
   const [copyResult, setCopyResult] = useState<{
@@ -39,9 +37,7 @@ export function UpdatesPanel() {
     const failed = (e: unknown) => {
       if (live) setLoadError(errorText(e))
     }
-    void getUpdateChannel().then((value) => {
-      if (live) setChannel(value)
-    }, failed)
+    void loadChannel().catch(failed)
     void buildIdentity().then((value) => {
       if (live) setBuild(value)
     }, failed)
@@ -90,7 +86,11 @@ export function UpdatesPanel() {
   }
   return (
     <section className="settings-page update-dialog">
-      <fieldset className="update-channels" disabled={!channel || !!busy}>
+      <fieldset
+        className="update-channels"
+        disabled={!channel || busy === 'install'}
+        aria-disabled={busy === 'switch' || undefined}
+      >
         <legend>Update channel</legend>
         <p>Choose which releases this device checks for.</p>
         {channels.map((option) => (
@@ -103,7 +103,6 @@ export function UpdatesPanel() {
               checked={channel === option.value}
               onChange={async () => {
                 if (await changeChannel(option.value)) {
-                  setChannel(option.value)
                   setCopyResult(null)
                 }
               }}
@@ -165,13 +164,13 @@ export function UpdatesPanel() {
         </section>
       )}
       {status?.enabled === false ? (
-        <p>
+        <p role="status">
           This build uses manual updates. Download and install a newer installer. On Linux,
           automatic updates require the AppImage package.
         </p>
       ) : (
         status && (
-          <p>
+          <p role="status">
             {status.version ? `Sideband ${status.version} is available.` : 'You’re up to date.'}
           </p>
         )

@@ -65,10 +65,26 @@ Count **Sideband profile Keychain prompts** separately for browsing and for savi
 
 The desktop browser suite checks light and dark at 760 × 600 and 1440 × 900. For A1–A3, record the theme you saw in the installed alpha and the Windows display scale with your result.
 
+## Mac and Windows · choose an update channel
+
+[Issue #57](https://github.com/tommyri/sideband/issues/57)
+
+Use installers that include the channel picker. In **Settings → Updates and build**, **Stable** follows the Testing feed. **Build channel** identifies the installed binary. Record the installed version, the version offered by each feed and the Windows installer type (EXE/NSIS or MSI). [Testing feed](https://github.com/tommyri/sideband/releases/tag/desktop-updates) · [Alpha feed](https://github.com/tommyri/sideband/releases/tag/desktop-alpha-updates)
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| U1 · Default and restart | On a fresh OS user account, open Updates and build. Select Stable on one computer and Alpha on the other. Quit both apps fully and reopen them. | The initial selection matches the packaged channel. Each computer remembers its own choice, including when both use the same linked profile. Build channel and installed version still describe the original installer. |
+| U2 · Switch during a check | On a slow connection, start a check. While it is checking, focus the selected channel and use the arrow keys to choose the other one. Try at 760 × 600. | The selection moves immediately after it is saved. Keyboard focus stays on the chosen radio. The result and any install button belong to the newly selected feed, even if the original check finishes later. |
+| U3 · Newer alpha, older Stable | On an alpha newer than the current Testing release, select Stable. Choose **Check for updates**. If Alpha has offered an update, also switch from that offer to Stable. | The app reports **You’re up to date.** The Alpha offer disappears from Settings and the sidebar. There is no install action or restart. |
+| U4 · Install an offered update | Once two suitable versions exist, use the older installation and choose a channel with a newer signed release. Read the offer, close Settings, then reopen it. Leave voice, stop audio tests and choose **Install and restart**. Run on Apple Silicon and on Windows using the same installer type as before. Test EXE and MSI in separate Windows installations when available. | Checking and opening Settings leave the running version intact. Only the explicit install restarts the app. The new version matches the offer, the selected channel survives, and another check reports up to date when the feed has no later release. |
+| U5 · Offline or manual | Go offline, check, reconnect and retry. If you also have a local build configured for manual updates, check each channel on it. | The failed check offers no install. Retrying online gives the result for the selected channel. A manual build explains that a newer installer must be downloaded and installed manually. |
+
+Mark U4 **Not run** for any platform or installer type without a newer signed payload. Record which cases you exercised for U5.
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.
 
-| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Failures or follow-up |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Failures or follow-up |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
