@@ -81,7 +81,7 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
             Sideband will save an encrypted copy of your profile here. Only your profile can open
             it.
           </p>
-          <div className="profile-sync-actions">
+          <div className="profile-confirm-actions">
             <button className="button primary" disabled={busy} onClick={() => void choose(confirm)}>
               {busy ? 'Saving…' : 'Use this server'}
             </button>

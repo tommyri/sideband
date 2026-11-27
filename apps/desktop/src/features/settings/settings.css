@@ -96,7 +96,7 @@
 }
 .settings-navigation button[aria-current='page'],
 .settings-navigation button:hover,
-.admin-destinations button:hover,
+.admin-destinations button:enabled:is(:hover, :focus-visible),
 .settings-close:hover {
   background: var(--panel-hover, var(--panel-raised));
   color: var(--text);
@@ -142,13 +142,41 @@
   padding: 0 0 10px;
   border: 0;
 }
-.settings-content .personal-audio > footer,
-.settings-content .audio-settings footer {
+.settings-content .personal-audio > footer {
   position: static;
   padding: 16px 0 0;
   margin-top: 16px;
   background: transparent;
   border-top: 1px solid var(--border);
+}
+.settings-content:has(> .settings-form) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding-bottom: 8px;
+}
+.settings-window .settings-content > .settings-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.settings-content .settings-form > :is(.audio-body, .notification-body) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: -4px -4px 0;
+  padding: 4px;
+}
+.settings-content .settings-form > footer {
+  position: static;
+  flex: none;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+  background: var(--voice-canvas);
+}
+.settings-form > footer > .button {
+  min-inline-size: 132px;
 }
 .settings-content .profile-settings-content,
 .settings-page {
@@ -214,6 +242,8 @@
 }
 .admin-destinations button span {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 2px;
 }
 .admin-destinations strong {
@@ -246,6 +276,9 @@
   }
 }
 
+.profile-editor .button {
+  min-inline-size: 132px;
+}
 .settings-content {
   background: var(--voice-canvas);
 }
@@ -280,7 +313,10 @@
   border: none;
   border-radius: 8px;
 }
-.settings-content .profile-settings nav[aria-label='Profile settings'] button:hover {
+.settings-content
+  .profile-settings
+  nav[aria-label='Profile settings']
+  button:is(:hover, :focus-visible) {
   background: var(--panel-hover, var(--panel-raised));
 }
 

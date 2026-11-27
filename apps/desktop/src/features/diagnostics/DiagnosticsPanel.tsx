@@ -355,10 +355,14 @@ function Panel({ close, server }: { close: () => void; server: string | undefine
       {bundle && (
         <>
           <pre aria-label="Diagnostics export preview">{JSON.stringify(bundle, null, 2)}</pre>
-          <button onClick={() => void copy()}>Copy diagnostics</button>
-          <button disabled={busy} onClick={() => void save()}>
-            Save log bundle
-          </button>
+          <div className="dialog-actions">
+            <button className="button secondary" onClick={() => void copy()}>
+              Copy diagnostics
+            </button>
+            <button className="button secondary" disabled={busy} onClick={() => void save()}>
+              Save log bundle
+            </button>
+          </div>
         </>
       )}
       {status && <p role="status">{status}</p>}

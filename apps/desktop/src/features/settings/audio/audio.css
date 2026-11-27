@@ -144,13 +144,14 @@
   justify-content: center;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
-  padding: 6px 12px;
+  min-height: var(--action-height);
+  padding: 6px var(--action-padding);
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-raised);
   color: var(--text);
   font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -174,7 +175,7 @@
   align-items: center;
   gap: 8px;
   min-height: 34px;
-  padding: 4px;
+  padding: 6px 12px;
   border-radius: 8px;
   color: var(--secondary);
   font-size: 14px;

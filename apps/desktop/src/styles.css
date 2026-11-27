@@ -1279,7 +1279,8 @@ textarea:focus-visible {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 10px;
+  padding: 8px 12px;
+  min-height: var(--action-height);
   text-align: left;
   color: var(--muted);
   border-radius: 4px;
@@ -1966,6 +1967,25 @@ textarea:focus-visible {
   border-color: var(--border);
 }
 
+.profile-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.profile-confirm-actions > .button {
+  inline-size: min(200px, 100%);
+  min-block-size: 42px;
+}
+.profile-confirm-actions > .button.secondary,
+.settings-form > footer > .button.secondary,
+.profile-editor .button.secondary {
+  color: var(--text);
+}
+.pairing-review-actions {
+  gap: 20px;
+  margin-top: 12px;
+}
+
 .button.primary {
   color: var(--on-coral);
   background: var(--coral);
@@ -2122,7 +2142,7 @@ textarea:focus-visible {
 .audio-settings footer {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   margin: 14px 0;
 }
 .audio-settings footer {
@@ -2262,6 +2282,10 @@ textarea:focus-visible {
   overflow: auto;
   font-size: 12px;
 }
+.diagnostics-panel .dialog-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
 .diagnostics-panel textarea {
   display: block;
   width: 100%;
@@ -2333,7 +2357,6 @@ textarea:focus-visible {
 .notification-settings > footer {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
   padding: 16px 24px;
   border-top: 1px solid var(--border);
 }

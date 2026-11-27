@@ -89,19 +89,38 @@
   gap: 12px;
   border: 0;
   border-top: 1px solid var(--border);
-  padding: 14px 4px;
+  min-height: 58px;
+  padding: 7px var(--row-inset);
   text-align: start;
   color: var(--text);
   background: transparent;
   cursor: pointer;
 }
-.profile-settings nav[aria-label='Profile settings'] button:hover {
+.profile-settings nav[aria-label='Profile settings'] button:is(:hover, :focus-visible) {
   background: var(--panel-hover);
+}
+.profile-settings nav[aria-label='Profile settings'] button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.profile-settings nav[aria-label='Profile settings'] button > span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.profile-settings nav[aria-label='Profile settings'] strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.profile-settings nav[aria-label='Profile settings'] button > svg {
+  flex: none;
+  color: var(--secondary);
 }
 .profile-settings nav[aria-label='Profile settings'] small {
   display: block;
   color: var(--secondary);
   font-size: 13px;
-  line-height: 1.45;
-  margin-top: 3px;
+  line-height: 20px;
 }

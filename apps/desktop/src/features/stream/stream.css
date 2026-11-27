@@ -26,6 +26,8 @@
 .stream-picker footer {
   margin-top: 24px;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .stream-picker button,
 .stream-picker select {

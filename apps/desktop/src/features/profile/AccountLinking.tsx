@@ -204,7 +204,7 @@ export function AccountLinking() {
           ))}
         </ul>
         <p>Your membership, roles and channel access stay with each account you link.</p>
-        <div className="account-link-actions">
+        <div className="profile-confirm-actions">
           <button
             className="button primary"
             disabled={busy || !selected.length}

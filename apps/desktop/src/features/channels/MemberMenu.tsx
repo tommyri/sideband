@@ -236,19 +236,21 @@ export function MemberMenu({
               Reason
               <input value={reason} maxLength={512} onChange={(e) => setReason(e.target.value)} />
             </label>
-            <button className="button secondary" onClick={() => setConfirm(null)}>
-              Cancel
-            </button>
-            <button
-              className="button primary danger"
-              disabled={busy}
-              onClick={() => {
-                act(confirm, { reason })
-                setConfirm(null)
-              }}
-            >
-              Confirm {confirm}
-            </button>
+            <div className="dialog-actions">
+              <button className="button secondary" onClick={() => setConfirm(null)}>
+                Cancel
+              </button>
+              <button
+                className="button primary danger"
+                disabled={busy}
+                onClick={() => {
+                  act(confirm, { reason })
+                  setConfirm(null)
+                }}
+              >
+                Confirm {confirm}
+              </button>
+            </div>
           </section>
         )}
       </div>

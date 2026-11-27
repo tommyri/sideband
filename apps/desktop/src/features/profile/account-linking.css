@@ -42,11 +42,6 @@
   color: var(--on-coral);
   font-weight: 700;
 }
-.account-link-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
 .account-link > button {
   justify-self: start;
 }

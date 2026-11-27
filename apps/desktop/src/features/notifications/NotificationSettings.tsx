@@ -59,7 +59,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
     }
   }
   return (
-    <section className="audio-settings notification-settings">
+    <section className="audio-settings notification-settings settings-form">
       <div className="notification-body">
         <p>
           Choose when Sideband gets your attention. Notification previews are private by default.

@@ -231,7 +231,7 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
               }}
             />
           </label>
-          <div className="backup-actions">
+          <div className="profile-confirm-actions">
             <button
               type="button"
               className="button primary"

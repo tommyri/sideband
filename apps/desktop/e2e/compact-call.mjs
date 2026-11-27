@@ -40,6 +40,44 @@ async function assertReachable(control) {
   assert.ok(result.inside && result.clickable, JSON.stringify(result))
 }
 
+async function assertActionPair(first, second, width, height, gap = 8) {
+  const metrics = (control) =>
+    control.evaluate((el) => {
+      const { width, height, top, left, right } = el.getBoundingClientRect()
+      const { fontFamily, fontSize, fontWeight, lineHeight, alignItems } = getComputedStyle(el)
+      return {
+        width,
+        height,
+        top,
+        left,
+        right,
+        fontFamily,
+        fontSize,
+        fontWeight,
+        lineHeight,
+        alignItems,
+      }
+    })
+  const a = await metrics(first)
+  const b = await metrics(second)
+  for (const action of [a, b]) {
+    assert.deepEqual(
+      [
+        action.width,
+        action.height,
+        action.fontSize,
+        action.lineHeight,
+        action.fontWeight,
+        action.alignItems,
+      ],
+      [width, height, '14px', '20px', '600', 'center'],
+    )
+  }
+  assert.equal(a.fontFamily, b.fontFamily)
+  assert.equal(a.top, b.top)
+  assert.equal(b.left - a.right, gap)
+}
+
 test('sidebar tools keep their spacing and position while servers scroll', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
@@ -101,6 +139,119 @@ async function startReply(t) {
   await assertReachable(leave)
   return { page, dock, input, target, send, leave, audio: button('Audio settings', dock) }
 }
+
+test('settings rows leave room for selection and shortcut actions align at both window sizes', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, roomName)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.evaluate(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const native = bridge.invoke
+    bridge.invoke = (command, args) => {
+      if (command === 'get_local_profile') return Promise.resolve('Jules')
+      if (command === 'get_profile_details') return Promise.resolve({ name: 'Jules', photo: null })
+      if (command === 'notification_preferences')
+        return Promise.resolve({
+          desktop: false,
+          previews: false,
+          dnd: false,
+          mutedServers: [],
+          channels: {},
+        })
+      if (command === 'input_snapshot')
+        return Promise.resolve({
+          preferences: { ptt: null, mute: null, deafen: null, portal: false, allowEvdev: false },
+          labels: ['Unassigned', 'Unassigned', 'Unassigned'],
+          limitations: [],
+          events: [],
+        })
+      return native(command, args)
+    }
+  })
+  await page.getByRole('button', { name: 'Audio settings', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const sections = dialog.getByRole('navigation', { name: 'Settings sections' })
+  for (const viewport of [
+    { width: 760, height: 600 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport)
+    for (const theme of ['dark', 'light']) {
+      await page.locator('.app-shell').evaluate((el, theme) => {
+        el.dataset.theme = theme
+      }, theme)
+      await sections.getByRole('button', { name: 'Profile and devices' }).click()
+      const row = dialog.getByRole('button', { name: /^Link a device/ })
+      await row.scrollIntoViewIfNeeded()
+      await assertReachable(row)
+      await page.mouse.move(0, 0)
+      const fill = () => row.evaluate((el) => getComputedStyle(el).backgroundColor)
+      const idle = await fill()
+      await row.hover()
+      const hovered = await fill()
+      assert.notEqual(hovered, idle)
+      await page.mouse.move(0, 0)
+      await row.focus()
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await fill(), hovered)
+      const geometry = await row.evaluate((el) => {
+        const { height, left, right } = el.getBoundingClientRect()
+        const label = el.firstElementChild.getBoundingClientRect()
+        const chevron = el.lastElementChild.getBoundingClientRect()
+        const css = getComputedStyle(el)
+        return [
+          height,
+          label.left - left,
+          right - chevron.right,
+          el.matches(':focus-visible'),
+          css.outlineWidth,
+          css.outlineStyle,
+          css.outlineColor,
+        ]
+      })
+      assert.deepEqual(geometry, [
+        58,
+        16,
+        16,
+        true,
+        '2px',
+        'solid',
+        theme === 'light' ? 'rgb(24, 93, 164)' : 'rgb(165, 207, 255)',
+      ])
+
+      for (const [section, first, second] of [
+        ['Global shortcuts', 'Cancel', 'Save shortcuts'],
+        ['Notifications', 'Close', 'Save settings'],
+      ]) {
+        await sections.getByRole('button', { name: section, exact: true }).click()
+        const footer = dialog.locator('footer')
+        const cancel = footer.getByRole('button', { name: first, exact: true })
+        const save = footer.getByRole('button', { name: second, exact: true })
+        await assertReachable(cancel)
+        await assertActionPair(cancel, save, 132, 36)
+        await assertReachable(save)
+        const body = dialog.locator('.settings-form > div')
+        const initial = await save.boundingBox()
+        await body.evaluate((el) => {
+          el.scrollTop = el.scrollHeight
+        })
+        assert.deepEqual(await save.boundingBox(), initial)
+        await assertReachable(save)
+        await cancel.focus()
+        await page.keyboard.press('Tab')
+        assert.ok(await save.evaluate((el) => el.matches(':focus-visible')))
+      }
+      assert.ok(
+        await dialog
+          .locator('.settings-content')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      )
+    }
+  }
+})
 
 test('navigate settings by keyboard and return to the same draft with the original permissions', async (t) => {
   for (const [width, height, canCreateInvites] of [
@@ -247,6 +398,15 @@ test('reach account linking, sync, and recovery backup in compact personal setti
   await assertReachable(account)
   await account.click()
   await settings.getByText('Ready to link').waitFor()
+  await settings.getByRole('button', { name: 'Review Night Shift' }).click()
+  const cancelLink = settings.getByRole('button', { name: 'Cancel', exact: true })
+  await assertActionPair(
+    settings.getByRole('button', { name: 'Link this account' }),
+    cancelLink,
+    200,
+    42,
+  )
+  await cancelLink.click()
   await settings.getByRole('button', { name: 'Back to profile and devices' }).click()
   assert.ok(await account.evaluate((el) => document.activeElement === el))
   await settings.getByRole('button', { name: /^Sync servers/ }).click()
@@ -299,6 +459,7 @@ test('pairing invitation, matching phrase and approval fit the compact Mac windo
   await dialog.getByText('maple · lantern · river').waitFor()
   const allow = dialog.getByRole('button', { name: 'Allow Gaming PC' })
   assert.ok(await allow.isDisabled())
+  await assertActionPair(allow, dialog.getByRole('button', { name: 'Deny request' }), 200, 42, 20)
   await assertReachable(dialog.getByRole('button', { name: 'Deny request' }))
   await dialog.getByRole('checkbox').check()
   await assertReachable(allow)
@@ -409,9 +570,14 @@ test('restore from first launch offline, then sign in with the restored membersh
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
   await page.getByRole('button', { name: 'Restore from backup' }).click()
+  const restore = page.getByRole('button', { name: 'Restore profile', exact: true })
+  const back = page.getByRole('button', { name: 'Back', exact: true })
+  assert.ok(await restore.isDisabled())
+  await assertActionPair(restore, back, 200, 42)
   await page.getByRole('button', { name: 'Choose backup file' }).click()
   await page.getByLabel('Recovery key').fill('synthetic test words')
-  await page.getByRole('button', { name: 'Restore profile', exact: true }).click()
+  await assertActionPair(restore, back, 200, 42)
+  await restore.click()
   await page.getByRole('heading', { name: 'Profile restored' }).waitFor()
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   assert.equal(await page.evaluate(() => window.profileCalls.includes('probe_server')), false)

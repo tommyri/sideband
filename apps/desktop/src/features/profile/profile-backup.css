@@ -37,6 +37,7 @@
 .backup-actions {
   align-items: center;
   flex-wrap: wrap;
+  gap: 8px;
 }
 .backup-filename {
   overflow-wrap: anywhere;

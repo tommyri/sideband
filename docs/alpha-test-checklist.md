@@ -53,10 +53,22 @@ Count **Sideband profile Keychain prompts** separately for browsing and for savi
 | B2 · Copy a bug report | Choose **Copy build info** and paste into a plain-text editor. Switch between Stable and Alpha, copy again, then restore your original choice. | Sideband confirms the copy. The report includes the full commit, exact target, build origin and profile. Only the selected update channel changes. The report contains no server addresses, usernames, credentials or file paths. |
 | B3 · Clipboard unavailable | If your test environment blocks clipboard writes, choose **Copy build info** and try selecting the details manually. | Settings explains how to copy manually. One focused read-only field contains the same complete report as a successful copy. Copy it with ⌘C or Ctrl+C and compare it in a text editor. Record **Not run** if the clipboard works normally. |
 
+## Mac and Windows · settings rows and dialog actions
+
+[Issue #55](https://github.com/tommyri/sideband/issues/55)
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| A1 · Highlight a row | At 760 × 600, open **Settings → Profile and devices**. Hover **Link a device**, move the pointer away, then use Tab and Shift+Tab to return to it. Press Enter. Repeat at your regular window size. | Both ends of the highlighted row have breathing room. The text and chevron stay inside it. Keyboard focus shows a visible ring and Enter opens device linking. |
+| A2 · Compare footers | In the installed Windows alpha, open **Settings → Global shortcuts** and scroll through the bindings while watching **Cancel** and **Save shortcuts**. Tab between them and activate Cancel. Repeat in **Notifications** with **Close** and **Save settings**, at both sizes. Also check the Mac build. | Each pair sits on the same baseline with equal-sized buttons, matching type and an 8 px gap. Focus is visible on both buttons. The footer stays in view while the settings scroll. Closing returns you to the app. |
+| A3 · Confirm or go back | In a fresh test installation, choose **Restore from backup** at first launch. Inspect **Restore profile** and **Back** before choosing a file. Use **Back** to leave. With a test membership, also open the confirmation for linking an existing account or choosing a sync server, then cancel. | Each confirmation has two equally sized controls. Disabling Restore keeps its label and its place. Back or Cancel returns to the previous screen. |
+
+The desktop browser suite checks light and dark at 760 × 600 and 1440 × 900. For A1–A3, record the theme you saw in the installed alpha and the Windows display scale with your result.
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.
 
-| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Failures or follow-up |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | |
+| Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Failures or follow-up |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | |

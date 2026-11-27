@@ -26,6 +26,9 @@
   padding-block: 8px;
   border-bottom: 1px solid var(--border);
 }
+.profile-sync-actions {
+  gap: 8px;
+}
 .profile-sync .server-preview {
   margin: 0;
 }

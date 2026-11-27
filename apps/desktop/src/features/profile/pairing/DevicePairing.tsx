@@ -304,7 +304,7 @@ export function DevicePairing({
                 />
                 The words match on both computers
               </label>
-              <div className="profile-actions">
+              <div className="profile-confirm-actions pairing-review-actions">
                 <button
                   className="button primary"
                   disabled={!matched || pending}

@@ -75,7 +75,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
     }
   }
   return (
-    <section className="audio-settings shortcut-settings">
+    <section className="audio-settings shortcut-settings settings-form">
       <div className="audio-body">
         <p>
           Shortcuts work outside Sideband when your platform permits it. Nothing listens until you
@@ -242,19 +242,19 @@ export function ShortcutSettings({ close }: { close: () => void }) {
           </ol>
           {!current?.events.length && <p>No events yet.</p>}
         </fieldset>
-        <footer>
-          <button className="button secondary" disabled={busy} onClick={close}>
-            Cancel
-          </button>
-          <button
-            className="button primary"
-            disabled={busy || !current || conflicts(draft)}
-            onClick={() => void apply()}
-          >
-            Save shortcuts
-          </button>
-        </footer>
       </div>
+      <footer>
+        <button className="button secondary" disabled={busy} onClick={close}>
+          Cancel
+        </button>
+        <button
+          className="button primary"
+          disabled={busy || !current || conflicts(draft)}
+          onClick={() => void apply()}
+        >
+          Save shortcuts
+        </button>
+      </footer>
     </section>
   )
 }
