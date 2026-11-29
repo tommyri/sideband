@@ -1108,7 +1108,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
               </span>
             )}
             {(!server || !!selected) &&
-              !picking &&
+              !(picking && alternative) &&
               !recovering &&
               (step === 'address' ? (
                 <details className="join-help">
