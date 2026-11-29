@@ -147,3 +147,9 @@
 .create-channel-dialog footer .primary {
   min-width: 92px;
 }
+
+.create-channel-access label {
+  padding-inline: 4px;
+  justify-content: center;
+  text-align: center;
+}

@@ -73,6 +73,11 @@ pub enum ChannelAdminAction {
         parent_id: Option<String>,
         position: i32,
     },
+    SetInvitation {
+        channel: String,
+        user: String,
+        invited: bool,
+    },
     SetAdmin {
         channel: String,
         user: String,
@@ -191,6 +196,36 @@ pub async fn room_settings_snapshot(
     })
 }
 
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct RoomAccess {
+    invited: Vec<String>,
+    administrators: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn room_access(
+    state: State<'_, AppState>,
+    server_id: String,
+    channel: String,
+) -> Result<RoomAccess, ApiError> {
+    let client = state
+        .client(&parse_server_id(&server_id)?)
+        .ok_or_else(|| invalid("Server is disconnected"))?;
+    let room = guild(&client, &channel)?;
+    if !room.invite_only || !room.can_manage_room {
+        return Err(invalid("You no longer manage this private room."));
+    }
+    let access = client
+        .room_access(parse(&channel)?)
+        .await
+        .map_err(api_error)?;
+    Ok(RoomAccess {
+        invited: access.invited,
+        administrators: access.administrators,
+    })
+}
+
 #[tauri::command]
 pub async fn room_admins(
     state: State<'_, AppState>,
@@ -292,7 +327,9 @@ async fn perform(
         .client(&server)
         .ok_or_else(|| invalid("Server is disconnected"))?;
     match &action {
-        ChannelAdminAction::Edit { channel, .. } | ChannelAdminAction::Delete { channel }
+        ChannelAdminAction::Edit { channel, .. }
+        | ChannelAdminAction::SetInvitation { channel, .. }
+        | ChannelAdminAction::Delete { channel }
             if guild(&client, channel)?.can_manage_room => {}
         _ => authorize(&client)?,
     }
@@ -302,24 +339,7 @@ async fn perform(
             parent_id,
             fields: input,
         } => {
-            if !(1..=3).contains(&channel_kind) {
-                return Err(invalid("Choose category, text or voice"));
-            }
-            if channel_kind == 1 && parent_id.is_some() {
-                return Err(invalid("Categories cannot be nested"));
-            }
-            let (name, topic, voice) = fields(input, channel_kind)?;
-            let _ = client
-                .create_channel(v1::CreateChannel {
-                    kind: channel_kind,
-                    name,
-                    topic: Some(topic),
-                    voice,
-                    parent_id: parent_id.as_deref().map(wire).transpose()?,
-                    position: i32::MAX,
-                })
-                .await
-                .map_err(api_error)?;
+            create_guild_channel(&client, channel_kind, parent_id.as_deref(), input).await?;
         }
         ChannelAdminAction::Edit {
             channel,
@@ -356,6 +376,20 @@ async fn perform(
                 .await
                 .map_err(api_error)?;
         }
+        ChannelAdminAction::SetInvitation {
+            channel,
+            user,
+            invited,
+        } => {
+            client
+                .set_room_invitation(v1::SetRoomInvitation {
+                    channel_id: wire(&channel)?,
+                    user_id: wire(&user)?,
+                    invited,
+                })
+                .await
+                .map_err(api_error)?;
+        }
         ChannelAdminAction::SetAdmin {
             channel,
             user,
@@ -380,6 +414,33 @@ async fn perform(
                 .map_err(api_error)?;
         }
     }
+    Ok(())
+}
+
+async fn create_guild_channel(
+    client: &Client,
+    channel_kind: i32,
+    parent: Option<&str>,
+    input: ChannelFields,
+) -> Result<(), ApiError> {
+    if !(1..=3).contains(&channel_kind) {
+        return Err(invalid("Choose category, text or voice"));
+    }
+    if channel_kind == 1 && parent.is_some() {
+        return Err(invalid("Categories cannot be nested"));
+    }
+    let (name, topic, voice) = fields(input, channel_kind)?;
+    let _ = client
+        .create_channel(v1::CreateChannel {
+            kind: channel_kind,
+            name,
+            topic: Some(topic),
+            voice,
+            parent_id: parent.map(wire).transpose()?,
+            position: i32::MAX,
+        })
+        .await
+        .map_err(api_error)?;
     Ok(())
 }
 

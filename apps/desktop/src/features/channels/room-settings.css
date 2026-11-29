@@ -199,3 +199,36 @@
 .room-settings .room-text-fields footer .primary {
   min-width: 131px;
 }
+
+.room-settings .room-invitations {
+  border-bottom: 1px solid var(--border);
+  margin-inline: 19px;
+  padding-inline: 0;
+}
+.room-settings .invite-heading {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+}
+.room-settings .invite-heading h3 {
+  font-size: 19px;
+  line-height: 26px;
+}
+.room-invitations p {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.room-settings .room-invitations .invite-heading {
+  padding-bottom: 10px;
+}
+.room-invitations .room-appoint .button {
+  min-width: 134px;
+}
+.room-invitations .button {
+  min-height: 40px;
+}
+.room-settings[data-section='Access'] .room-invitations + form {
+  min-height: 362px;
+}

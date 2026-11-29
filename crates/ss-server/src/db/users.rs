@@ -66,6 +66,20 @@ pub async fn get(conn: &mut SqliteConnection, id: Id) -> Result<Option<User>, Er
     row.map(UserRow::into_user).transpose()
 }
 
+/// Human accounts eligible to enter rooms, ordered for a stable access list.
+pub async fn active_member_ids(conn: &mut SqliteConnection) -> Result<Vec<Id>, Error> {
+    db(sqlx::query_scalar(
+        "SELECT u.id FROM users u WHERE u.kind = ? AND u.disabled_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM bans b WHERE b.user_id = u.id
+         AND b.lifted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?))
+         ORDER BY u.username, u.id",
+    )
+    .bind(UserKind::User.as_i64())
+    .bind(Timestamp::now().as_millis())
+    .fetch_all(conn)
+    .await)
+}
+
 /// Every user, including disabled accounts, ordered by username.
 pub async fn list(conn: &mut SqliteConnection) -> Result<Vec<User>, Error> {
     let rows = db(sqlx::query_as::<_, UserRow>(ALL_USERS)

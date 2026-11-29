@@ -20,7 +20,7 @@ The first two pages show the designs discussed in #54 and #58. Both decisions ar
 | Settings | The editable Profile and devices screen at 760 × 600. |
 | Windows shortcuts | The Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) |
 | Device pairing | The first Mac and Windows pairing screen. Additional steps, retries and phone concepts are on **Pairing steps**. |
-| Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. Expand **Chat Members panel · #61** for roster and member-actions states. [Members preview](chat-members-preview.png) · Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · Expand **Room settings and delegation · #63** for the channel-row action, access rules, appointments and deletion. [Room settings preview](room-settings-preview.png) · [Compact call](compact-call-preview.png) |
+| Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. Expand **Chat Members panel · #61** for roster and member-actions states. [Members preview](chat-members-preview.png) · Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · Expand **Room settings and delegation · #63** for the channel-row action, access rules, appointments and deletion. [Room settings preview](room-settings-preview.png) · Expand **Invite-only rooms · #64** for room creation, invitations, voice entry and removal. [Private room access](private-room-access.png) · [Compact call](compact-call-preview.png) |
 | Join a server | Expand **First join with a profile · #59** for profile, invitation and password states. **Saved server sign-in · #59** contains the password dialog opened from a saved community. [First join](profile-join-preview.png) · [Saved-server password sign-in](saved-server-sign-in-preview.png) |
 | Profiles and accounts | Create a profile and link existing server memberships. |
 | Sync and recovery | Choose sync servers, handle an outage, save a backup and recover a lost device. [Relay outage preview](profile-relay-outage-preview.png) |
@@ -43,6 +43,8 @@ On **Chat and voice**, choose **Present** and select a starting flow.
 | Windows · open a linked server | Start with a disconnected membership on a paired computer. **Connect as alex** opens the room, and **Sign-in options** leads to manual login. **Windows · connect a saved server** shows the saved-session variant. [Saved server preview](windows-saved-server-preview.png) |
 
 For the Members walkthrough, start **Browse members · compact** or **Browse members · desktop** on **Chat and voice**. Open **Members** and select a person. Close member actions to return to that row. The compact example has one member. The desktop example has a scrollable list with Alex Morgan at the end. The **Members · identity, scrolling and focus** board on **Interaction plan** records the keyboard behavior.
+
+On **Chat and voice**, expand **Invite-only rooms · #64** in Layers to see the creator and member screens side by side. The **Create and invite to a private room**, **Enter a private voice room**, and **Remove room access** flows show each perspective. The **Invite-only rooms · immediate access** board on **Interaction plan** describes what changes on the second computer.
 
 For delegated room administration, open **Chat and voice → Room settings and delegation · #63** in Layers. The **Manage a room · creator** and **Manage a room · manager** flows start at the channel list. Use the sliders beside a room to open its settings. The **Room settings · authority and recovery** board on **Interaction plan** describes role access, revocation and focus.
 
@@ -116,6 +118,7 @@ The sidebar preview is a window capture from the FigCraft editor. From the repos
 workspace="docs/design/Sideband workspace.figcraft"
 figcraft-cli info "$workspace"
 figcraft-cli export "$workspace" --node 'Room creator · Settings' -o docs/design/room-settings-preview.png
+figcraft-cli export "$workspace" --node 'Private room · member invited' -o docs/design/private-room-access.png
 figcraft-cli export "$workspace" --node 'Members · role groups and focused row' -o docs/design/chat-members-preview.png
 figcraft-cli export "$workspace" --node 'In Social · voice · filled · compact' -o docs/design/create-channel-preview.png
 figcraft-cli export "$workspace" --node 'Foundations' -o docs/design/foundations.png

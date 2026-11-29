@@ -8,6 +8,7 @@ export function connectRoom(options) {
     extraServers = 0,
     categoryName,
     managedRooms = [],
+    privateRooms = [],
     members = [],
     startInVoice = true,
     savedProfile = false,
@@ -54,10 +55,21 @@ export function connectRoom(options) {
     { ...channel, id: 'voice', name: roomName, kind: 3 },
   ]
   for (const room of channels) room.canManageRoom = managedRooms.includes(room.id)
+  for (const room of channels) room.inviteOnly = privateRooms.includes(room.id)
+  const roomInvites = new Map()
   const roomGrants = new Map()
   const roomRules = new Map()
   const changed = () =>
     emit('ss://event', { serverId: server.id, event: { kind: 'channelsChanged' } })
+  const hidden = new Set()
+  window.setRoomAccess = (id, granted) => {
+    if (granted) hidden.delete(id)
+    else {
+      hidden.add(id)
+      if (id === 'voice') inVoice = false
+    }
+    changed()
+  }
   window.revokeRoom = (id) => {
     channels.find((room) => room.id === id).canManageRoom = false
     changed()
@@ -155,7 +167,7 @@ export function connectRoom(options) {
         case 'get_server_view':
           return {
             ownUserId: 'jules',
-            channels,
+            channels: channels.filter((room) => !hidden.has(room.id)),
             directMessages: [],
             moreDirectMessages: false,
             members,
@@ -185,11 +197,11 @@ export function connectRoom(options) {
               : null,
           }
         case 'create_channel': {
-          const { name, parentId, kind } = args.input
+          const { name, parentId, kind, inviteOnly } = args.input
           if (!permissions.canManageChannels && !permissions.canCreateChannels)
             throw new Error('Permission denied.')
           const id = `created-${channels.length}`
-          channels.push({ ...channel, id, name, parentId, kind, canManageRoom: true })
+          channels.push({ ...channel, id, name, parentId, kind, inviteOnly, canManageRoom: true })
           return id
         }
         case 'room_settings_snapshot': {
@@ -210,13 +222,20 @@ export function connectRoom(options) {
             { roleId: args.action.role, allow: args.action.allow, deny: args.action.deny },
           ])
           return
+        case 'room_access':
+          return { invited: roomInvites.get(args.channel) ?? [], administrators: ['jules'] }
         case 'room_admins':
           return roomGrants.get(args.channel) ?? []
         case 'channel_admin_action': {
           const { channel: id, kind, user, appointed, fields } = args.action
           const index = channels.findIndex((room) => room.id === id)
           if (!channels[index]?.canManageRoom) throw new Error('Permission denied.')
-          if (kind === 'setAdmin') {
+          if (kind === 'setInvitation') {
+            const next = new Set(roomInvites.get(id))
+            if (args.action.invited) next.add(user)
+            else next.delete(user)
+            roomInvites.set(id, [...next])
+          } else if (kind === 'setAdmin') {
             const next = new Set(roomGrants.get(id))
             if (appointed) next.add(user)
             else next.delete(user)

@@ -76,6 +76,8 @@ message ClientEnvelope {
     RevokeBotToken revoke_bot_token = 48;
     ListBots list_bots = 49;
     SetChannelAdmin set_channel_admin = 50;
+    CreatePrivateChannel create_private_channel = 51;
+    SetRoomInvitation set_room_invitation = 52;
   }
 }
 

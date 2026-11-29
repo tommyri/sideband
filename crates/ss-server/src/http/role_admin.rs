@@ -15,6 +15,10 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
     Router::new()
         .route("/api/v1/channels/{channel_id}/overrides", get(read))
         .route("/api/v1/channels/{channel_id}/admins", get(admins))
+        .route(
+            "/api/v1/channels/{channel_id}/room-access",
+            get(room_access),
+        )
         .with_state(AuditState { auth, perms })
 }
 async fn read(
@@ -82,5 +86,35 @@ async fn admins(
             .iter()
             .map(ToString::to_string)
             .collect(),
+    ))
+}
+
+async fn room_access(
+    State(state): State<AuditState>,
+    Path(channel): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, HttpError> {
+    let user = caller(&state, &headers).await?;
+    let channel: Id = channel
+        .parse()
+        .map_err(|_| HttpError::BadRequest("invalid channel"))?;
+    let mut conn = state
+        .perms
+        .pool()
+        .read()
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    if !state.perms.can_manage_room(user, channel) || !state.perms.invite_only(channel) {
+        return Err(HttpError::Forbidden);
+    }
+    let people = db::users::active_member_ids(&mut conn)
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    let (invited, administrators) = state
+        .perms
+        .room_access(user, channel, &people)
+        .ok_or(HttpError::Forbidden)?;
+    Ok(Json(
+        json!({ "invited": invited.iter().map(ToString::to_string).collect::<Vec<_>>(), "administrators": administrators.iter().map(ToString::to_string).collect::<Vec<_>>() }),
     ))
 }

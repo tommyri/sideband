@@ -367,6 +367,48 @@ pub async fn set_admin(
     Ok(())
 }
 
+/// Mark the new room private in its creation transaction.
+pub async fn mark_private(conn: &mut SqliteConnection, channel: Id) -> Result<(), Error> {
+    db(
+        sqlx::query("INSERT INTO private_rooms(channel_id) VALUES (?)")
+            .bind(channel)
+            .execute(conn)
+            .await,
+    )?;
+    Ok(())
+}
+
+/// Includes private rooms with an empty invite list.
+pub async fn private_grants(conn: &mut SqliteConnection) -> Result<Vec<(Id, Option<Id>)>, Error> {
+    db(sqlx::query_as(
+        "SELECT p.channel_id, i.user_id FROM private_rooms p
+        JOIN channels c ON c.id = p.channel_id
+        LEFT JOIN room_invitations i ON i.channel_id = p.channel_id WHERE c.deleted_at IS NULL",
+    )
+    .fetch_all(conn)
+    .await)
+}
+
+/// Set only the individual admission grant, preserving administration and role grants.
+pub async fn set_invited(
+    conn: &mut SqliteConnection,
+    channel: Id,
+    user: Id,
+    invited: bool,
+) -> Result<(), Error> {
+    let query = if invited {
+        "INSERT INTO room_invitations(channel_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM room_invitations WHERE channel_id = ? AND user_id = ?"
+    };
+    db(sqlx::query(query)
+        .bind(channel)
+        .bind(user)
+        .execute(conn)
+        .await)?;
+    Ok(())
+}
+
 /// Every channel membership.
 pub async fn memberships(conn: &mut SqliteConnection) -> Result<Vec<(Id, Id)>, Error> {
     let rows = db(sqlx::query_as::<_, MemberRow>(

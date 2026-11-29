@@ -218,6 +218,31 @@ const COMMANDS: &[(&str, Command)] = &[
         )]),
     ),
     (
+        "CreatePrivateChannel",
+        Command::Handled(&[(
+            "handlers/channels.rs",
+            perms_and(
+                &["MANAGE_CHANNELS", "CREATE_CHANNELS", "VIEW_CHANNEL"],
+                &["ensure_visible(", "mark_private("],
+            ),
+        )]),
+    ),
+    (
+        "SetRoomInvitation",
+        Command::Handled(&[(
+            "handlers/channels.rs",
+            scoped(
+                &[
+                    "ensure_visible(",
+                    "can_manage_room(",
+                    "load_person(",
+                    "set_invited(",
+                ],
+                "room managers may admit existing members",
+            ),
+        )]),
+    ),
+    (
         "UpdateChannel",
         Command::Handled(&[
             ("handlers/channels.rs", ROOM_COMMAND),
@@ -648,6 +673,15 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         perms_and(
             &["MANAGE_SERVER", "CREATE_INVITES"],
             &["caller(", "(!manager).then_some(user)"],
+        ),
+    ),
+    (
+        "http/role_admin.rs",
+        "get",
+        "/api/v1/channels/{channel_id}/room-access",
+        scoped(
+            &["caller(", "can_manage_room(", "invite_only("],
+            "only the private room manager can read admissions",
         ),
     ),
     (

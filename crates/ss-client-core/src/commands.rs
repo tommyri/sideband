@@ -21,6 +21,7 @@ empty_commands! {
     update_channel: UpdateChannel, delete_channel: DeleteChannel, move_channel: MoveChannel,
     revoke_invite: RevokeInvite, kick_user: KickUser, ban_user: BanUser, unban_user: UnbanUser,
     move_user: MoveUser, server_mute_user: ServerMuteUser, delete_role: DeleteRole,
+    set_room_invitation: SetRoomInvitation,
     set_channel_admin: SetChannelAdmin, move_role: MoveRole, set_user_roles: SetUserRoles, set_channel_override: SetChannelOverride,
     subscribe_track: SubscribeTrack, unsubscribe_track: UnsubscribeTrack, stop_stream: StopStream,
     request_keyframe: RequestKeyframe, set_preferred_quality: SetPreferredQuality,
@@ -140,7 +141,17 @@ impl Client {
     }
     /// Create a guild channel and return its assigned ULID.
     pub async fn create_channel(&self, command: v1::CreateChannel) -> Result<Id, Error> {
-        match self.command(Msg::CreateChannel(command)).await?.result {
+        self.created_room(Msg::CreateChannel(command)).await
+    }
+    /// Create a private room atomically. An older server cannot downgrade this command to open creation.
+    pub async fn create_private_channel(&self, command: v1::CreateChannel) -> Result<Id, Error> {
+        self.created_room(Msg::CreatePrivateChannel(v1::CreatePrivateChannel {
+            room: Some(command),
+        }))
+        .await
+    }
+    async fn created_room(&self, message: Msg) -> Result<Id, Error> {
+        match self.command(message).await?.result {
             Some(ack::Result::ChannelId(bytes)) => id(&bytes),
             _ => Err(Error::Protocol("expected channel id")),
         }

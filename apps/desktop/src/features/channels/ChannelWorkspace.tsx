@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChevronDown,
   Hash,
+  LockKeyhole,
   MessageCircle,
   PanelLeft,
   Plus,
@@ -300,6 +301,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           channel={roomSettings.room.id}
           name={managedRoom?.name ?? roomSettings.room.name}
           label={label ?? 'This server'}
+          inviteOnly={managedRoom?.inviteOnly}
           manager={view.canManageChannels}
           members={view.members}
           unavailable={
@@ -323,6 +325,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
       )}
       {creation && creation.user === view.ownUserId && (
         <CreateChannelDialog
+          supportsPrivateRooms={view.supportsPrivateRooms}
           server={server}
           parentId={parent?.id ?? null}
           location={liveParent?.name ?? parent?.name ?? label ?? 'this server'}
@@ -498,7 +501,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     <button
                       id={`room-row-${channel.id}`}
                       className={`live-channel ${current?.id === channel.id ? 'selected' : ''}`}
-                      aria-label={`${channel.kind === 3 ? 'Preview voice room' : 'Open text channel'} ${channel.name}`}
+                      aria-label={`${channel.kind === 3 ? 'Preview voice room' : 'Open text channel'} ${channel.name}${channel.inviteOnly ? ' (invite only)' : ''}`}
                       aria-current={current?.id === channel.id ? 'page' : undefined}
                       aria-describedby={channel.kind === 3 ? `occupancy-${channel.id}` : undefined}
                       onClick={() => openChannel(channel)}
@@ -509,6 +512,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                         <Hash size={17} />
                       )}{' '}
                       {channel.name}
+                      {channel.inviteOnly && <LockKeyhole size={15} aria-hidden="true" />}
                       {channel.unread && (
                         <span className="unread-marker" aria-label="Unread messages">
                           ●

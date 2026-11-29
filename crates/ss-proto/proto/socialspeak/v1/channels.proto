@@ -66,6 +66,7 @@ message Channel {
   optional uint64 effective_permissions = 12;
   // Personal authority for this visible text or voice room.
   bool can_manage_room = 13;
+  bool invite_only = 14;
 }
 
 // Grant or revoke administration of one room. Requires server-wide Manage channels.
@@ -163,4 +164,12 @@ message ChannelUpdated {
 message ChannelDeleted {
   // The channel as it was, at least `id` set.
   Channel channel = 1;
+}
+
+// A distinct envelope variant prevents older servers from creating an open room.
+message CreatePrivateChannel { CreateChannel room = 1; }
+message SetRoomInvitation {
+  bytes channel_id = 1;
+  bytes user_id = 2;
+  bool invited = 3;
 }

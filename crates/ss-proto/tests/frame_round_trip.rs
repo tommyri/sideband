@@ -102,6 +102,7 @@ fn voice(sample: &Sample) -> Option<VoiceSettings> {
 
 fn channel(sample: &Sample) -> Channel {
     Channel {
+        invite_only: sample.flag,
         can_manage_room: true,
         effective_permissions: Some(ss_core::Permissions::EVERYONE.bits()),
         id: sample.blob.clone(),
@@ -284,7 +285,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 41;
+    let which = selector % 43;
     if which == 0 {
         return None;
     }
@@ -452,6 +453,12 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
             channel_id: sample.blob.clone(),
             user_ids: sample.blobs.clone(),
         }),
+        _ => client_msg_admin(which, sample),
+    }
+}
+
+fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
+    match which {
         36 => client_envelope::Msg::CreateWebhook(ss_proto::v1::CreateWebhook {
             channel_id: sample.blob.clone(),
             name: sample.text.clone(),
@@ -467,6 +474,17 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
             channel_id: sample.blob.clone(),
             user_id: sample.blob2.clone(),
             appointed: sample.flag,
+        }),
+        40 => client_envelope::Msg::CreatePrivateChannel(ss_proto::v1::CreatePrivateChannel {
+            room: Some(CreateChannel {
+                name: sample.text.clone(),
+                ..Default::default()
+            }),
+        }),
+        41 => client_envelope::Msg::SetRoomInvitation(ss_proto::v1::SetRoomInvitation {
+            channel_id: sample.blob.clone(),
+            user_id: sample.blob2.clone(),
+            invited: sample.flag,
         }),
         _ => client_envelope::Msg::SetPreferredQuality(SetPreferredQuality {
             track_id: sample.pick,
@@ -744,7 +762,7 @@ fn every_variant_round_trips() {
         .expect("runtime");
     for flag in [false, true] {
         let sample = fixed_sample(flag);
-        for selector in 0..41 {
+        for selector in 0..43 {
             let message = client_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));

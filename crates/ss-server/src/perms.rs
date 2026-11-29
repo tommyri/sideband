@@ -83,6 +83,7 @@ struct RoleView {
 }
 
 struct ChannelView {
+    invited: Option<HashSet<Id>>,
     admins: HashSet<Id>,
     kind: ChannelKind,
     members: HashSet<Id>,
@@ -214,6 +215,7 @@ impl PermissionService {
     pub fn set_direct(&self, channel: Id, kind: ChannelKind, members: &[Id]) {
         let view = Arc::new(ChannelView {
             kind,
+            invited: None,
             admins: HashSet::new(),
             members: members.iter().copied().collect(),
             overrides: HashMap::new(),
@@ -232,18 +234,43 @@ impl PermissionService {
     /// Personal administration is independent of permission overrides and never applies to DMs.
     #[must_use]
     pub fn can_manage_room(&self, user: Id, channel: Id) -> bool {
+        self.cache.load().can_manage_room(user, channel)
+    }
+
+    /// Private-room admission is independent of the existing role overrides.
+    #[must_use]
+    pub fn invite_only(&self, channel: Id) -> bool {
+        self.cache
+            .load()
+            .channels
+            .get(&channel)
+            .is_some_and(|room| room.invited.is_some())
+    }
+
+    /// Individual invitations and implicit administrative admissions for the room editor.
+    #[must_use]
+    pub fn room_access(
+        &self,
+        actor: Id,
+        channel: Id,
+        members: &[Id],
+    ) -> Option<(Vec<Id>, Vec<Id>)> {
         let snapshot = self.cache.load();
-        let Some(room) = snapshot.channels.get(&channel) else {
-            return false;
-        };
-        matches!(room.kind, ChannelKind::Text | ChannelKind::Voice)
-            && (room.admins.contains(&user) && !snapshot.bots.contains_key(&user)
-                || snapshot
-                    .server_permissions(user)
-                    .contains(Permissions::MANAGE_CHANNELS))
-            && snapshot
-                .channel_permissions(user, channel)
-                .is_ok_and(|p| p.contains(Permissions::VIEW_CHANNEL))
+        if !snapshot.can_manage_room(actor, channel) {
+            return None;
+        }
+        let room = snapshot.channels.get(&channel)?;
+        let invitations = room.invited.as_ref()?;
+        let mut invited = Vec::new();
+        let mut administrators = Vec::new();
+        for &member in members {
+            if room.admins.contains(&member) || snapshot.is_administrator(member) {
+                administrators.push(member);
+            } else if invitations.contains(&member) {
+                invited.push(member);
+            }
+        }
+        Some((invited, administrators))
     }
 
     /// Explicit appointments for the server-wide manager's room settings.
@@ -379,6 +406,20 @@ impl PermissionService {
 }
 
 impl Snapshot {
+    fn can_manage_room(&self, user: Id, channel: Id) -> bool {
+        let Some(room) = self.channels.get(&channel) else {
+            return false;
+        };
+        matches!(room.kind, ChannelKind::Text | ChannelKind::Voice)
+            && (room.admins.contains(&user) && !self.bots.contains_key(&user)
+                || self
+                    .server_permissions(user)
+                    .contains(Permissions::MANAGE_CHANNELS))
+            && self
+                .channel_permissions(user, channel)
+                .is_ok_and(|p| p.contains(Permissions::VIEW_CHANNEL))
+    }
+
     fn role_ids(&self, user: Id) -> Vec<Id> {
         let mut ids = self.grants.get(&user).cloned().unwrap_or_default();
         if !ids.contains(&EVERYONE_ROLE_ID) {
@@ -437,6 +478,15 @@ impl Snapshot {
 
     fn channel_permissions(&self, user: Id, channel: Id) -> Result<Permissions, AccessError> {
         let view = self.channels.get(&channel).ok_or(AccessError::NotFound)?;
+        if view
+            .invited
+            .as_ref()
+            .is_some_and(|invited| !invited.contains(&user))
+            && !view.admins.contains(&user)
+            && !self.is_administrator(user)
+        {
+            return Err(AccessError::NotFound);
+        }
         let ids = self.role_ids(user);
         let role_permissions = ids
             .iter()
@@ -464,7 +514,9 @@ const fn empty_override() -> PermissionOverride {
 }
 
 async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
-    let mut conn = pool.read().await?;
+    use sqlx::Connection;
+    let mut reader = pool.read().await?;
+    let mut conn = reader.begin().await?;
     let listed = roles::list(&mut conn).await?;
     let mut role_views = HashMap::with_capacity(listed.len());
     for role in listed {
@@ -486,11 +538,17 @@ async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
             channel.id,
             ChannelView {
                 kind: channel.kind,
+                invited: None,
                 admins: HashSet::new(),
                 members: HashSet::new(),
                 overrides: HashMap::new(),
             },
         );
+    }
+    for (channel, user) in channels::private_grants(&mut conn).await? {
+        if let Some(view) = channel_views.get_mut(&channel) {
+            view.invited.get_or_insert_with(HashSet::new).extend(user);
+        }
     }
     for (channel_id, user_id) in channels::memberships(&mut conn).await? {
         if let Some(view) = channel_views.get_mut(&channel_id) {
@@ -509,6 +567,7 @@ async fn load(pool: &db::Pool) -> Result<Snapshot, db::Error> {
         }
     }
     let bot_scopes = bots::scopes(&mut conn).await?.into_iter().collect();
+    conn.commit().await?;
     Ok(Snapshot {
         roles: Arc::new(role_views),
         grants: Arc::new(grants),

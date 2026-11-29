@@ -1,3 +1,4 @@
+import type { RoomAccess } from '../../lib/generated/RoomAccess'
 import { invokeBridge } from '../../lib/tauri'
 import type { ChannelAdminSnapshot } from '../../lib/generated/ChannelAdminSnapshot'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
@@ -6,6 +7,8 @@ import type { ChannelProfile } from '../../lib/generated/ChannelProfile'
 import type { RoomSettingsSnapshot } from '../../lib/generated/RoomSettingsSnapshot'
 export const roomSettingsSnapshot = (serverId: string, channel: string) =>
   invokeBridge<RoomSettingsSnapshot>('room_settings_snapshot', { serverId, channel })
+export const roomAccess = (serverId: string, channel: string) =>
+  invokeBridge<RoomAccess>('room_access', { serverId, channel })
 export const roomAdmins = (serverId: string, channel: string) =>
   invokeBridge<string[]>('room_admins', { serverId, channel })
 export const channelSnapshot = (serverId: string) =>

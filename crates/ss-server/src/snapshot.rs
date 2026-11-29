@@ -80,6 +80,7 @@ pub async fn build_live(
             continue;
         }
         let mut wire = wire_channel(&channel, &[], None)?;
+        wire.invite_only = perms.invite_only(channel.id);
         wire.can_manage_room = perms.can_manage_room(user, channel.id);
         wire.effective_permissions = perms
             .channel_permissions(user, channel.id)
@@ -331,6 +332,7 @@ pub(crate) fn wire_channel(
         member_ids: member_ids.iter().copied().map(id_to_bytes).collect(),
         last_message_id: last_message_id.map(id_to_bytes),
         effective_permissions: None,
+        invite_only: false,
         can_manage_room: false,
     })
 }
@@ -523,6 +525,7 @@ pub(crate) async fn channel_view(
         }
         let mut wire = wire_channel(&channel, &[], None)?;
         wire.effective_permissions = Some(permissions.bits());
+        wire.invite_only = perms.invite_only(channel.id);
         wire.can_manage_room = perms.can_manage_room(user, channel.id);
         view.insert(channel.id, wire);
     }

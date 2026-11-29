@@ -129,6 +129,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         channel_admin::channel_admin_snapshot,
         channel_admin::room_settings_snapshot,
         channel_admin::room_admins,
+        channel_admin::room_access,
         channel_admin::channel_admin_action,
         webhooks::webhook_page,
         webhooks::create_server_webhook,

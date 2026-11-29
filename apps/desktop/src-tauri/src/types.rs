@@ -286,6 +286,8 @@ pub struct SendMessageInput {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct CreateChannelInput {
+    #[ts(optional)]
+    pub invite_only: Option<bool>,
     pub server_id: String,
     pub kind: i32,
     pub name: String,

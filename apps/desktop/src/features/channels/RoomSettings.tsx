@@ -4,7 +4,13 @@ import { errorText } from '../../lib/errors'
 import type { ChannelFields } from '../../lib/generated/ChannelFields'
 import type { RoomSettingsSnapshot } from '../../lib/generated/RoomSettingsSnapshot'
 import type { MemberView } from '../../lib/generated/MemberView'
-import { channelAction, validFields, roomSettingsSnapshot, roomAdmins } from '../admin/channels'
+import {
+  channelAction,
+  validFields,
+  roomSettingsSnapshot,
+  roomAdmins,
+  roomAccess,
+} from '../admin/channels'
 import {
   overrideValue,
   permissions,
@@ -25,6 +31,7 @@ export function RoomSettings({
   name,
   label,
   manager,
+  inviteOnly,
   members,
   unavailable,
   close,
@@ -32,6 +39,7 @@ export function RoomSettings({
   name: string
   label: string
   manager: boolean
+  inviteOnly?: boolean
   members: MemberView[]
   unavailable: string
   close: () => void
@@ -164,15 +172,27 @@ export function RoomSettings({
           ) : active === 'Room admins' ? (
             <AdminList server={server} channel={channel} members={members} busy={busy} run={run} />
           ) : (
-            <RoomEditor
-              key={active}
-              tab={active}
-              server={server}
-              channel={channel}
-              busy={busy}
-              run={run}
-              remove={() => navigate('Delete')}
-            />
+            <>
+              {active === 'Access' && inviteOnly && (
+                <AdminList
+                  invitations
+                  server={server}
+                  channel={channel}
+                  members={members}
+                  busy={busy}
+                  run={run}
+                />
+              )}
+              <RoomEditor
+                key={active}
+                tab={active}
+                server={server}
+                channel={channel}
+                busy={busy}
+                run={run}
+                remove={() => navigate('Delete')}
+              />
+            </>
           )}
         </>
       )}
@@ -415,15 +435,20 @@ function AdminList({
   members,
   busy,
   run,
-}: Location & { members: MemberView[]; busy: boolean; run: Run }) {
-  const [ids, setIds] = useState<string[]>()
+  invitations = false,
+}: Location & { members: MemberView[]; busy: boolean; run: Run; invitations?: boolean }) {
+  const [access, setAccess] = useState<{ invited: string[]; administrators: string[] }>()
+  const ids = access?.invited
   const [user, setUser] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
     let current = true
-    void roomAdmins(server, channel)
+    const request = invitations
+      ? roomAccess(server, channel)
+      : roomAdmins(server, channel).then((invited) => ({ invited, administrators: [] }))
+    void request
       .then((rows) => {
-        if (current) setIds(rows)
+        if (current) setAccess(rows)
       })
       .catch((cause) => {
         if (current) setError(errorText(cause))
@@ -431,32 +456,50 @@ function AdminList({
     return () => {
       current = false
     }
-  }, [server, channel])
-  const memberName = (id: string) => {
-    const m = members.find((member) => member.id === id)
-    return m ? (m.displayName ? `${m.displayName} (@${m.username})` : m.username) : id
-  }
+  }, [server, channel, invitations])
+  const names = new Map(
+    members.map((m) => [m.id, m.displayName ? `${m.displayName} (@${m.username})` : m.username]),
+  )
+  const memberName = (id: string) => names.get(id) ?? id
+  const admitted = new Set([...(ids ?? []), ...(access?.administrators ?? [])])
   const change = (id: string, appointed: boolean) =>
     void run(async () => {
-      await channelAction(server, { kind: 'setAdmin', channel, user: id, appointed })
-      setIds(await roomAdmins(server, channel))
+      if (invitations) {
+        await channelAction(server, {
+          kind: 'setInvitation',
+          channel,
+          user: id,
+          invited: appointed,
+        })
+        setAccess(await roomAccess(server, channel))
+      } else {
+        await channelAction(server, { kind: 'setAdmin', channel, user: id, appointed })
+        setAccess({ invited: await roomAdmins(server, channel), administrators: [] })
+      }
       setUser('')
     }, false)
   if (!ids)
     return (
       <p className="room-message" role={error ? 'alert' : 'status'}>
-        {error || 'Loading room admins…'}
+        {error || (invitations ? 'Loading room access…' : 'Loading room admins…')}
       </p>
     )
   return (
-    <div className="room-fields room-admin-list">
+    <div className={`room-fields room-admin-list${invitations ? ' room-invitations' : ''}`}>
+      {invitations && (
+        <header className="invite-heading">
+          <h3>Invited members</h3>
+          <p>Inviting a server member adds this room to their channel list immediately.</p>
+        </header>
+      )}
       <div className="room-appoint">
         <label>
           Member
           <select value={user} disabled={busy} onChange={(e) => setUser(e.target.value)}>
             <option value="">Choose a member</option>
             {members
-              .filter((member) => !member.bot && !ids.includes(member.id))
+              .filter((member) => !member.bot && !admitted.has(member.id))
+              .sort((a, b) => memberName(a.id).localeCompare(memberName(b.id)))
               .map((member) => (
                 <option key={member.id} value={member.id}>
                   {memberName(member.id)}
@@ -469,28 +512,37 @@ function AdminList({
           disabled={!user || busy}
           onClick={() => change(user, true)}
         >
-          Appoint
+          {invitations ? 'Invite to room' : 'Appoint'}
         </button>
       </div>
-      <h3>Room admins</h3>
+      {!invitations && <h3>Room admins</h3>}
       {ids.length ? (
         <ul>
-          {ids.map((id) => (
-            <li key={id}>
-              <span>{memberName(id)}</span>
-              <button
-                className="button secondary"
-                aria-label={`Remove ${memberName(id)}`}
-                disabled={busy}
-                onClick={() => change(id, false)}
-              >
-                Remove
-              </button>
-            </li>
-          ))}
+          {[...ids]
+            .sort((a, b) => memberName(a).localeCompare(memberName(b)))
+            .map((id) => (
+              <li key={id}>
+                <span>{memberName(id)}</span>
+                <button
+                  className="button secondary"
+                  aria-label={`Remove ${memberName(id)}`}
+                  disabled={busy}
+                  onClick={() => change(id, false)}
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
         </ul>
       ) : (
-        <p>No appointed room admins.</p>
+        <p>{invitations ? 'No invited members yet.' : 'No appointed room admins.'}</p>
+      )}
+      {invitations && (
+        <small>
+          Room admins and server administrators already have access.
+          <br />
+          {access?.administrators.map(memberName).sort().join(', ')}
+        </small>
       )}
     </div>
   )

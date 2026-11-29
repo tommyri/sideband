@@ -1239,3 +1239,93 @@ test('a manager appoints and removes a room admin and a revoked editor returns t
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => document.activeElement?.id === 'room-row-general')
 })
+
+for (const [width, height] of [
+  [760, 600],
+  [1440, 900],
+]) {
+  test(`create a private room and grant and remove an invitation at ${width} × ${height}`, async (t) => {
+    const page = await browser.newPage({ viewport: { width, height } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName: 'Lounge',
+      startInVoice: false,
+      permissions: { canCreateChannels: true, supportsPrivateRooms: true },
+      members: [
+        {
+          id: 'jules',
+          username: 'jules',
+          displayName: 'Jules',
+          roleName: 'Member',
+          presence: 'online',
+          rolePosition: 0,
+        },
+        {
+          id: 'owen',
+          username: 'owen',
+          displayName: 'Owen',
+          roleName: 'Member',
+          presence: 'online',
+          rolePosition: 0,
+        },
+      ],
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    if (width === 760) await button('Channels').click()
+    await button('Create channel').click()
+    const create = page.getByRole('dialog', { name: 'Create channel' })
+    assert.equal(await create.getByRole('radio', { name: 'Open', exact: true }).isChecked(), true)
+    await create.getByLabel('Name', { exact: true }).fill('Green Room')
+    await create.getByRole('radio', { name: 'Voice' }).check()
+    await create.getByRole('radio', { name: 'Invite only' }).check()
+    await assertReachable(button('Create'))
+    await button('Create').click()
+    await button('Join voice').waitFor()
+    assert.equal(await button('Leave voice').count(), 0)
+    if (width === 760) await button('Channels').click()
+    await button('Preview voice room Green Room (invite only)').waitFor()
+    await button('Room settings for Green Room').click()
+    await button('Access').click()
+    const settings = page.getByRole('dialog', { name: 'Room settings' })
+    await settings.getByText('No invited members yet.').waitFor()
+    await settings.getByRole('combobox', { name: 'Member', exact: true }).selectOption('owen')
+    await assertReachable(button('Invite to room'))
+    await button('Invite to room').click()
+    await button('Remove Owen (@owen)').click()
+    await settings.getByText('No invited members yet.').waitFor()
+    await settings.getByRole('combobox', { name: 'Connect', exact: true }).selectOption('allow')
+    await button('Save access').click()
+    await settings.waitFor({ state: 'detached' })
+  })
+}
+
+test('a live invitation adds a room, preview waits for Join voice, and removal closes the active room', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    privateRooms: ['voice'],
+    startInVoice: false,
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const row = button('Preview voice room Green Room (invite only)')
+  await row.waitFor()
+  await page.evaluate(() => window.setRoomAccess('voice', false))
+  await row.waitFor({ state: 'detached' })
+  await page.evaluate(() => window.setRoomAccess('voice', true))
+  await row.waitFor()
+  await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+  await row.click()
+  await button('Join voice').waitFor()
+  assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+  await button('Join voice').click()
+  await button('Leave voice').waitFor()
+  await page.evaluate(() => window.setRoomAccess('voice', false))
+  await row.waitFor({ state: 'detached' })
+  await button('Leave voice').waitFor({ state: 'detached' })
+  await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+})

@@ -23,6 +23,9 @@ pub struct ChannelView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_manage_room: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub invite_only: Option<bool>,
     pub can_join: bool,
     pub can_speak: bool,
     pub unread: bool,
@@ -99,6 +102,9 @@ pub struct ServerView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_create_channels: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub supports_private_rooms: Option<bool>,
     pub members: Vec<MemberView>,
     pub participants: Vec<ParticipantView>,
     pub active_voice: Option<ActiveVoiceView>,
@@ -169,6 +175,7 @@ fn channel_view(
         }
         .into(),
         user_limit: channel.voice.as_ref().and_then(|v| v.user_limit),
+        invite_only: channel.invite_only.then_some(true),
         can_manage_room: channel.can_manage_room.then_some(true),
         can_join: perms.contains(Permissions::CONNECT | Permissions::VIEW_CHANNEL),
         can_speak: perms.contains(Permissions::SPEAK),
@@ -265,6 +272,11 @@ pub fn snapshot(
             || allowed(Permissions::BAN_MEMBERS),
         can_manage_server: allowed(Permissions::MANAGE_SERVER),
         can_manage_roles: allowed(Permissions::MANAGE_ROLES),
+        supports_private_rooms: state
+            .server
+            .as_ref()
+            .is_some_and(|s| s.features.iter().any(|f| f == "invite-only-rooms"))
+            .then_some(true),
         can_create_channels: (supports_room_admin(state) && allowed(Permissions::CREATE_CHANNELS))
             .then_some(true),
         can_manage_channels: authority.can_manage_channels(),

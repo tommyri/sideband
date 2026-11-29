@@ -3408,3 +3408,222 @@ async fn room_delegation_survives_sign_in_and_revokes_live() {
     owner.update_channel(edit(old)).await.unwrap();
     https_task.abort();
 }
+
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "two connected members exercise private text and voice admission across a restart"
+)]
+async fn private_rooms_grant_immediate_access_and_evict_live() {
+    use ss_client_core::search::SearchRequest;
+    let mut world = World::new().await;
+    let (port, https_task) = https(&world, false).await;
+    world.address.https_port = port;
+    let owner = world.owner().await;
+    let creator = world.guest(&owner).await;
+    let member = world.named_guest(&owner, "owen").await;
+    let outsider = world.named_guest(&owner, "observer").await;
+    let mut member_events = member.subscribe();
+    let mut owner_events = owner.subscribe();
+    let role = owner
+        .create_role(v1::CreateRole {
+            name: "Room creators".into(),
+            permissions: Permissions::CREATE_CHANNELS.bits(),
+            position: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    owner
+        .set_user_roles(v1::SetUserRoles {
+            user_id: wire(own_id(&creator)),
+            role_ids: vec![role.id],
+        })
+        .await
+        .unwrap();
+    let create = |name: &str, kind: v1::ChannelKind| v1::CreateChannel {
+        name: name.into(),
+        kind: kind.into(),
+        ..Default::default()
+    };
+    let text = creator
+        .create_private_channel(create("Set notes", v1::ChannelKind::Text))
+        .await
+        .unwrap();
+    let voice = creator
+        .create_private_channel(create("Green Room", v1::ChannelKind::Voice))
+        .await
+        .unwrap();
+    let user = own_id(&member);
+    let invitation = |room, invited| v1::SetRoomInvitation {
+        channel_id: wire(room),
+        user_id: wire(user),
+        invited,
+    };
+    let join = || v1::JoinVoice {
+        channel_id: wire(voice),
+        self_mute: true,
+        self_deaf: false,
+    };
+    let seated = |state: &State| {
+        state
+            .voice_states
+            .values()
+            .any(|seat| seat.user_id == wire(user) && seat.channel_id == Some(wire(voice)))
+    };
+    let query = SearchRequest {
+        q: "soundcheck".into(),
+        ..Default::default()
+    };
+    until(&owner, &mut owner_events, |s| {
+        s.channels.get(&voice).is_some_and(|c| c.invite_only)
+    })
+    .await;
+    assert!(!member.state().read().channels.contains_key(&text));
+    assert!(!member.state().read().channels.contains_key(&voice));
+    assert!(member.join_voice(join()).await.is_err());
+    assert!(member.room_access(text).await.is_err());
+    assert!(
+        member
+            .set_room_invitation(invitation(text, true))
+            .await
+            .is_err()
+    );
+    let _ = creator
+        .send_message(post(text, "soundcheck notes"))
+        .await
+        .unwrap();
+    assert!(member.load_older(text, None).await.is_err());
+    assert!(member.search_messages(&query).await.unwrap().is_empty());
+    creator
+        .set_room_invitation(invitation(text, true))
+        .await
+        .unwrap();
+    until(&member, &mut member_events, |s| {
+        s.channels
+            .get(&text)
+            .is_some_and(|c| c.invite_only && !c.can_manage_room)
+    })
+    .await;
+    assert!(!member.state().read().channels.contains_key(&voice));
+    assert_eq!(member.search_messages(&query).await.unwrap().len(), 1);
+    // Admission preserves role overrides for actions inside a visible room.
+    let send_rule = |deny| v1::SetChannelOverride {
+        channel_id: wire(text),
+        role_id: wire(db::EVERYONE_ROLE_ID),
+        allow: 0,
+        deny,
+    };
+    creator
+        .set_channel_override(send_rule(Permissions::SEND_MESSAGES.bits()))
+        .await
+        .unwrap();
+    assert!(member.send_message(post(text, "read only")).await.is_err());
+    owner.set_channel_override(send_rule(0)).await.unwrap();
+    let _ = member.send_message(post(text, "I'm here")).await.unwrap();
+    assert!(outsider.search_messages(&query).await.unwrap().is_empty());
+    owner
+        .set_room_invitation(invitation(voice, true))
+        .await
+        .unwrap();
+    until(&member, &mut member_events, |s| {
+        s.channels.contains_key(&voice)
+    })
+    .await;
+    let access = creator.room_access(voice).await.unwrap();
+    assert_eq!(access.invited, [user.to_string()]);
+    assert!(
+        access
+            .administrators
+            .contains(&own_id(&creator).to_string())
+    );
+    assert!(access.administrators.contains(&own_id(&owner).to_string()));
+    assert!(!seated(&owner.state().read()));
+    member.join_voice(join()).await.unwrap();
+    until(&owner, &mut owner_events, seated).await;
+    let track = member
+        .start_stream(v1::StartStream {
+            kind: v1::TrackKind::Screen.into(),
+            codec: Some(v1::Codec {
+                name: "avc1.64001f".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    until(&owner, &mut owner_events, |s| s.tracks.contains_key(&track)).await;
+    assert!(!outsider.state().read().tracks.contains_key(&track));
+    assert!(
+        outsider
+            .subscribe_track(v1::SubscribeTrack {
+                track_id: track,
+                renditions: false
+            })
+            .await
+            .is_err()
+    );
+    creator
+        .set_room_invitation(invitation(text, false))
+        .await
+        .unwrap();
+    until(&member, &mut member_events, |s| {
+        !s.channels.contains_key(&text) && !s.messages.contains_key(&text)
+    })
+    .await;
+    assert!(
+        member
+            .send_message(post(text, "after removal"))
+            .await
+            .is_err()
+    );
+    assert!(member.load_older(text, None).await.is_err());
+    assert!(member.search_messages(&query).await.unwrap().is_empty());
+    assert!(seated(&owner.state().read()));
+    creator
+        .set_room_invitation(invitation(voice, false))
+        .await
+        .unwrap();
+    until(&member, &mut member_events, |s| {
+        !s.channels.contains_key(&voice)
+    })
+    .await;
+    until(&owner, &mut owner_events, |s| !seated(s)).await;
+    assert!(member.join_voice(join()).await.is_err());
+    // A separately appointed room admin can manage this room after restart.
+    owner
+        .set_channel_admin(v1::SetChannelAdmin {
+            channel_id: wire(text),
+            user_id: wire(own_id(&outsider)),
+            appointed: true,
+        })
+        .await
+        .unwrap();
+    world.restart().await;
+    let reconnect = |name: &str| {
+        Client::connect(
+            world.address.clone(),
+            Credentials::Login(v1::Login {
+                username: name.into(),
+                password: "test-password".into(),
+            }),
+            world.pins.clone(),
+        )
+    };
+    let returning = reconnect("owen").await.unwrap();
+    assert!(!returning.state().read().channels.contains_key(&voice));
+    assert!(!returning.state().read().channels.contains_key(&text));
+    let appointed = reconnect("observer").await.unwrap();
+    assert!(appointed.state().read().channels[&text].can_manage_room);
+    assert!(!appointed.state().read().channels.contains_key(&voice));
+    appointed
+        .set_room_invitation(invitation(text, true))
+        .await
+        .unwrap();
+    let mut returning_events = returning.subscribe();
+    until(&returning, &mut returning_events, |s| {
+        s.channels.contains_key(&text)
+    })
+    .await;
+    https_task.abort();
+}

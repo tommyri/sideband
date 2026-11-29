@@ -55,6 +55,13 @@ impl Channels {
             v1::client_envelope::Msg::CreateChannel(command) => {
                 Some(self.create(actor, command).await)
             }
+            v1::client_envelope::Msg::CreatePrivateChannel(command) => Some(match &command.room {
+                Some(room) => self.create_room(actor, room, true).await,
+                None => Err(Error::Invalid("missing room")),
+            }),
+            v1::client_envelope::Msg::SetRoomInvitation(command) => {
+                Some(self.set_invitation(actor, command).await)
+            }
             v1::client_envelope::Msg::UpdateChannel(command) => {
                 Some(self.update(actor, command).await)
             }
@@ -77,7 +84,21 @@ impl Channels {
         actor: Id,
         command: &v1::CreateChannel,
     ) -> Result<CommandReply, Error> {
+        self.create_room(actor, command, false).await
+    }
+
+    async fn create_room(
+        &self,
+        actor: Id,
+        command: &v1::CreateChannel,
+        invite_only: bool,
+    ) -> Result<CommandReply, Error> {
         let kind = guild_kind(command.kind)?;
+        if invite_only && (kind == ChannelKind::Category || self.perms.is_bot(actor)) {
+            return Err(Error::Invalid(
+                "members can create private text or voice rooms",
+            ));
+        }
         let name = channel_name(&command.name)?;
         let parent = optional_id(command.parent_id.as_deref())?;
         if kind == ChannelKind::Category && parent.is_some() {
@@ -97,6 +118,11 @@ impl Channels {
                     || self.perms.is_bot(actor))
             {
                 return Err(Error::Forbidden("missing permission"));
+            }
+            if invite_only && !self.perms.holds(actor, None, Permissions::VIEW_CHANNEL) {
+                return Err(Error::Forbidden(
+                    "you need permission to view the room you create",
+                ));
             }
             if let Some(parent) = parent {
                 self.ensure_visible(actor, parent)?;
@@ -125,6 +151,9 @@ impl Channels {
                 },
             )
             .await?;
+            if invite_only {
+                channels::mark_private(&mut tx, id).await?;
+            }
             if kind != ChannelKind::Category && !self.perms.is_bot(actor) {
                 channels::set_admin(&mut tx, id, actor, true).await?;
             }
@@ -180,6 +209,9 @@ impl Channels {
                 Some(value) => guild_kind(value)?,
                 None => current.kind,
             };
+            if kind == ChannelKind::Category && self.perms.invite_only(id) {
+                return Err(Error::Invalid("private rooms cannot become categories"));
+            }
             let name = match &command.name {
                 Some(name) => channel_name(name)?,
                 None => current.name.clone(),
@@ -332,6 +364,55 @@ impl Channels {
         };
         tracing::info!(%actor, channel_id = %channel.id, "channel moved");
         reply_channel(ack::Result::Empty(v1::Empty::default()), &channel, false)
+    }
+
+    async fn set_invitation(
+        &self,
+        actor: Id,
+        command: &v1::SetRoomInvitation,
+    ) -> Result<CommandReply, Error> {
+        let id = required_id(&command.channel_id)?;
+        let user = required_id(&command.user_id)?;
+        let mut guard = self.perms.pool().write().await;
+        self.ensure_visible(actor, id)?;
+        if !self.perms.can_manage_room(actor, id) {
+            return Err(Error::Forbidden("missing permission"));
+        }
+        if !self.perms.invite_only(id) {
+            return Err(Error::Invalid("choose an invite-only room"));
+        }
+        let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        let room = live_channel(&mut tx, id).await?;
+        if command.invited {
+            crate::auth::load_person(&mut tx, user)
+                .await
+                .map_err(|err| match err {
+                    crate::auth::Error::Database(source) => Error::Database(source),
+                    _ => Error::Invalid("choose an active server member"),
+                })?;
+            if self.perms.is_administrator(user) || self.perms.room_admins(id).contains(&user) {
+                return Err(Error::Invalid(
+                    "this member already has administrative access",
+                ));
+            }
+        }
+        channels::set_invited(&mut tx, id, user, command.invited).await?;
+        let action = if command.invited {
+            "channel.member.invite"
+        } else {
+            "channel.member.remove"
+        };
+        audit(
+            &mut tx,
+            actor,
+            action,
+            id,
+            &format!(r#"{{"user":"{user}"}}"#),
+        )
+        .await?;
+        tx.commit().await.map_err(db::Error::from)?;
+        self.perms.reload().await?;
+        reply_channel(ack::Result::Empty(v1::Empty::default()), &room, false)
     }
 
     /// Only a server-wide manager can appoint or remove a room administrator.

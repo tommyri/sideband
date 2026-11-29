@@ -342,7 +342,9 @@ disconnect, ban) is also in that member's menu.
 
 ### Create a channel from the list
 
-With **Create channels** or **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select **Create channel** for a top-level channel, or the **+** beside a category to create one inside it. Enter a name, choose **Text** or **Voice**, then select **Create**.
+With **Create channels** or **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select **Create channel** for a top-level channel, or the **+** beside a category to create one inside it. Enter a name and choose **Text** or **Voice**. On servers with private rooms, **Access** defaults to **Open**. Choose **Invite only** to create a private room, then select **Create**.
+
+For an invite-only room, open **Room settings → Access**, choose an existing server member, then select **Invite to room**. The locked room appears immediately in their channel list. They can open a text conversation or preview a voice room and choose **Join voice**. **Remove** withdraws their invitation and closes an active conversation or call in that room. Room admins and server administrators already have access.
 
 A text channel opens in chat. A voice channel opens its room preview. Select **Join voice** when you want to enter the call. These channels stay on the server and are available to members with access. Ordinary members start without either permission. A server admin can enable **Create channels** for a role under **Roles and permissions**.
 

@@ -29,6 +29,13 @@ impl Client {
         read_bounded(response, 1024 * 1024).await
     }
 
+    /// Individual and administrative admissions for a private room the caller manages.
+    pub async fn room_access(&self, channel: ss_core::Id) -> Result<RoomAccess, Error> {
+        Ok(serde_json::from_slice(
+            &self.room_resource(channel, "room-access").await?,
+        )?)
+    }
+
     /// Explicit appointments, visible to server-wide channel managers.
     pub async fn room_admins(&self, channel: ss_core::Id) -> Result<Vec<String>, Error> {
         Ok(serde_json::from_slice(
@@ -57,4 +64,13 @@ impl Client {
         }
         Ok(rows)
     }
+}
+
+/// Member identifiers for the private-room Access panel.
+#[derive(Deserialize)]
+pub struct RoomAccess {
+    /// Members with an individual invitation.
+    pub invited: Vec<String>,
+    /// Members admitted through room or server administration.
+    pub administrators: Vec<String>,
 }

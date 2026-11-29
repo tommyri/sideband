@@ -12,6 +12,7 @@ const channelTypes = [
 interface Props {
   server: string
   parentId: string | null
+  supportsPrivateRooms?: boolean
   location: string
   unavailable: string
   close: () => void
@@ -21,6 +22,7 @@ interface Props {
 export function CreateChannelDialog({
   server,
   parentId,
+  supportsPrivateRooms,
   location,
   unavailable,
   close,
@@ -31,6 +33,7 @@ export function CreateChannelDialog({
   const submitting = useRef(false)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
+  const [inviteOnly, setInviteOnly] = useState(false)
   const [kind, setKind] = useState(2)
   const [error, setError] = useState('')
   const [invalidName, setInvalidName] = useState(false)
@@ -66,6 +69,7 @@ export function CreateChannelDialog({
       const id = await createChannel({
         serverId: server,
         parentId,
+        ...(inviteOnly ? { inviteOnly: true } : {}),
         name: trimmed,
         kind,
         topic: null,
@@ -135,6 +139,24 @@ export function CreateChannelDialog({
               ))}
             </div>
           </fieldset>
+          {supportsPrivateRooms && (
+            <fieldset disabled={busy}>
+              <legend>Access</legend>
+              <div className="create-channel-types create-channel-access">
+                {['Open', 'Invite only'].map((label, index) => (
+                  <label key={label}>
+                    <input
+                      type="radio"
+                      name="channel-access"
+                      checked={inviteOnly === (index === 1)}
+                      onChange={() => setInviteOnly(index === 1)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
         </div>
         <footer>
           <button type="button" className="button secondary" disabled={busy} onClick={dismiss}>

@@ -436,11 +436,12 @@ pub async fn create_channel(
     let client = state
         .client(&server)
         .ok_or_else(|| ApiError::new("disconnected", "That server is not connected."))?;
-    client
-        .create_channel(command)
-        .await
-        .map(|id| id.to_string())
-        .map_err(api_error)
+    let result = if input.invite_only == Some(true) {
+        client.create_private_channel(command).await
+    } else {
+        client.create_channel(command).await
+    };
+    result.map(|id| id.to_string()).map_err(api_error)
 }
 
 #[tauri::command]
