@@ -315,6 +315,7 @@ pub(crate) async fn connect_client(
     if let Some(scoped) = scoped {
         let verified = async {
             let (owner, user) = crate::profile::catalog::remember_at(&path, &client).await?;
+            state.profile_sync.nudge();
             scoped.bind(&key, &owner, &user).map_err(api_error)?;
             if let Some(revision) = input.remember_revision {
                 crate::profile::selection::choose(

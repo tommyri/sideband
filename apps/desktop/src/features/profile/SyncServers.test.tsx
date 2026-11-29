@@ -4,8 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { invokeBridge } from '../../lib/tauri'
 import { SyncServers } from './SyncServers'
 import type { SyncOptions } from '../../lib/generated/SyncOptions'
+import type { ProfileSyncStatus } from '../../lib/generated/ProfileSyncStatus'
 
-vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
+vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn(), isTauri: () => false }))
 const friday = {
   id: '[games.example]:443',
   name: 'Friday Games',
@@ -13,11 +14,17 @@ const friday = {
   hasPublicIcon: false,
 }
 let options: SyncOptions
+let progress: ProfileSyncStatus
 beforeEach(() => {
   vi.resetAllMocks()
   options = { available: [friday], chosen: null, unchecked: 0 }
+  progress = { server: null, pending: false, reached: null }
   vi.mocked(invokeBridge).mockImplementation(async (command) =>
-    command === 'sync_server_list' ? options : undefined,
+    command === 'sync_server_list'
+      ? options
+      : command === 'profile_sync_status'
+        ? progress
+        : undefined,
   )
 })
 afterEach(cleanup)
@@ -91,4 +98,21 @@ it('keeps protected actions available after dismissing a credential prompt', asy
   fireEvent.click(screen.getByRole('button', { name: 'Verify saved copy' }))
   await screen.findByText('Sideband opened and verified your encrypted copy.')
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('shows sync progress apart from whether the sync server is reachable', async () => {
+  options = { available: [], chosen: friday, unchecked: 1 }
+  progress = { server: friday.name, pending: true, reached: false }
+  render(<SyncServers />)
+  expect(await screen.findByText(/server is unavailable/)).toBeVisible()
+  expect(
+    await screen.findByText(
+      'Waiting to sync. Keep this device available until a sync server reconnects.',
+    ),
+  ).toBeVisible()
+  options = { available: [friday], chosen: friday, unchecked: 0 }
+  progress = { server: friday.name, pending: false, reached: true }
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+  expect(await screen.findByText('Your sync server has the latest profile update.')).toBeVisible()
+  expect(screen.getByText('Your encrypted profile copy is stored here.')).toBeVisible()
 })

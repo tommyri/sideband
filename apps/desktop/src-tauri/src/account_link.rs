@@ -145,5 +145,7 @@ pub async fn link_profile_account(
         .link_profile_account(&keys, member, &role)
         .await
         .map_err(api_error)?;
-    profile::catalog::remember_client(&state, &client).await
+    profile::catalog::remember_client(&state, &client).await?;
+    state.profile_sync.nudge();
+    Ok(())
 }

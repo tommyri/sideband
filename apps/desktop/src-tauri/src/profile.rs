@@ -20,6 +20,7 @@ pub(crate) mod catalog;
 mod loopback_relay;
 pub(crate) mod pairing;
 pub(crate) mod relay;
+pub(crate) mod roster;
 pub(crate) mod selection;
 mod vault;
 
@@ -42,6 +43,12 @@ struct Record {
     memberships: Vec<catalog::Membership>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     recovery_grants: backup::Grants,
+    // Causal membership history shared through the sync server, and a digest
+    // of the last history it acknowledged. Local edits stay pending until then.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    roster: roster::Roster,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    synced: Option<String>,
 }
 
 impl Record {
@@ -117,6 +124,7 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
             photo: None,
             preferences: std::collections::BTreeMap::new(),
             memberships: Vec::new(),
+            roster: std::collections::BTreeMap::new(),
         },
         backup::Grants::new(),
         None,
@@ -157,6 +165,8 @@ fn install(
         preferences: portable.preferences,
         paired_relay,
         recovery_grants,
+        roster: portable.roster,
+        synced: None,
     };
     serde_json::to_writer(file.as_file_mut(), &profile).map_err(storage_error)?;
     file.as_file().sync_all().map_err(storage_error)?;
@@ -357,22 +367,27 @@ pub(crate) async fn credentials(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::RefCell, collections::HashMap};
-    #[derive(Default)]
-    pub(super) struct MemoryVault(RefCell<HashMap<String, Zeroizing<Vec<u8>>>>);
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+    // Shared between the simulated devices of a test and the sync task.
+    #[derive(Clone, Default)]
+    pub(super) struct MemoryVault(Arc<Mutex<HashMap<String, Zeroizing<Vec<u8>>>>>);
 
     impl Vault for MemoryVault {
         fn put(&self, id: &str, secret: &[u8]) -> Result<(), ApiError> {
             self.0
-                .borrow_mut()
+                .lock()
+                .unwrap()
                 .insert(id.to_owned(), Zeroizing::new(secret.to_owned()));
             Ok(())
         }
         fn read(&self, id: &str) -> Result<Zeroizing<Vec<u8>>, ApiError> {
-            self.0.borrow().get(id).cloned().ok_or_else(locked)
+            self.0.lock().unwrap().get(id).cloned().ok_or_else(locked)
         }
         fn remove(&self, id: &str) -> Result<(), ApiError> {
-            self.0.borrow_mut().remove(id);
+            self.0.lock().unwrap().remove(id);
             Ok(())
         }
     }
@@ -410,7 +425,7 @@ mod tests {
             create(&path, "Bob", &vault).unwrap_err().code,
             "profile_exists"
         );
-        assert_eq!(vault.0.borrow().len(), 1);
+        assert_eq!(vault.0.lock().unwrap().len(), 1);
         assert_eq!(vault.read(item).unwrap(), roots);
         let credentials = || {
             profile_credentials(
@@ -426,6 +441,6 @@ mod tests {
         assert!(credentials().is_ok());
         vault.remove(item).unwrap();
         assert_eq!(credentials().err().unwrap().code, "profile_locked");
-        assert!(vault.0.borrow().is_empty());
+        assert!(vault.0.lock().unwrap().is_empty());
     }
 }

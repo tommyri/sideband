@@ -261,3 +261,52 @@ async fn encrypted_copy_is_member_private_atomic_and_survives_restart() {
     );
     http.abort();
 }
+
+#[tokio::test]
+async fn a_removed_device_cannot_replace_the_copy_its_paired_device_keeps_syncing() {
+    let mut world = World::new().await;
+    let http = start_https(&mut world).await;
+    let key = RelayKey::new(&[1; 32], world.address.id().unwrap()).unwrap();
+    let removed = sign_in_profile(&world, 2, &world.invite).await.unwrap();
+    let member = super::own_id(&removed);
+    let mut fields = removed.server_settings().await.unwrap().settings;
+    fields.profile_sync = Some(true);
+    removed.save_server_settings(&fields).await.unwrap();
+    let copy = key.seal(b"memberships after removing the PC").unwrap();
+    removed
+        .write_relay_copy(&key, None, copy.clone())
+        .await
+        .unwrap();
+    let pc = super::auth::list_profile_devices(&world.pool, "profile_owner")
+        .await
+        .unwrap()
+        .remove(0)
+        .id;
+    let grant = super::backup_keys(&world, 2).recovery_grant(member);
+    let kept = super::recover_profile(&world, 3, member, grant)
+        .await
+        .unwrap();
+    let etag = kept.relay_copy(&key).await.unwrap().unwrap().etag;
+    super::auth::revoke_profile_device(&world.pool, "profile_owner", pc)
+        .await
+        .unwrap();
+
+    // The removed device's queued update is refused, even with a current revision.
+    for previous in [None, Some(etag.as_str())] {
+        assert!(
+            removed
+                .write_relay_copy(&key, previous, key.seal(b"stale").unwrap())
+                .await
+                .is_err()
+        );
+    }
+    assert!(removed.relay_copy(&key).await.is_err());
+    let current = kept.relay_copy(&key).await.unwrap().unwrap();
+    assert_eq!(current.ciphertext, copy);
+    kept.write_relay_copy(&key, Some(&current.etag), key.seal(b"next").unwrap())
+        .await
+        .unwrap();
+    removed.close().await;
+    kept.close().await;
+    http.abort();
+}

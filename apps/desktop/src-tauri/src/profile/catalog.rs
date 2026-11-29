@@ -31,6 +31,9 @@ pub(crate) struct PortableProfile {
     pub memberships: Vec<Membership>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) preferences: super::selection::Preferences,
+    // Relay copies only. Older readers reject the field and keep their copy.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) roster: super::roster::Roster,
 }
 
 pub(crate) fn missing() -> ApiError {
@@ -74,7 +77,7 @@ impl Membership {
     pub(crate) fn server_id(&self) -> Result<ServerId, ApiError> {
         ServerId::new(&self.host, self.port).map_err(|_| invalid())
     }
-    fn validate(&self) -> Result<ServerId, ApiError> {
+    pub(super) fn validate(&self) -> Result<ServerId, ApiError> {
         if self.port == 0
             || self.https_port == 0
             || self.host.len() > 255
@@ -97,6 +100,7 @@ impl PortableProfile {
             return Err(invalid());
         }
         super::selection::validate(&self.preferences)?;
+        super::roster::validate(&self.roster)?;
         let mut seen = BTreeSet::new();
         for membership in &self.memberships {
             if !seen.insert(membership.validate()?) {
@@ -114,6 +118,7 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
         name: current.name,
         photo: current.photo,
         memberships: current.memberships,
+        roster: current.roster,
     };
     result.validate()?;
     Ok(result)
@@ -179,7 +184,7 @@ pub(super) fn persist(path: &Path, current: &Record) -> Result<(), ApiError> {
 
 // Profile writes are serialized by AppState::operations, shared with creation,
 // server removal, backup restoration, and account linking.
-fn remember(path: &Path, membership: Membership) -> Result<String, ApiError> {
+pub(super) fn remember(path: &Path, membership: Membership) -> Result<String, ApiError> {
     let id = membership.validate()?;
     let mut current = record(path)?.ok_or_else(missing)?;
     let recovered = current.recovery_grants.remove(id.as_str()).is_some();
@@ -336,6 +341,7 @@ mod tests {
             photo: None,
             name: "Sam".into(),
             preferences: std::collections::BTreeMap::new(),
+            roster: std::collections::BTreeMap::new(),
             memberships: vec![m, alias],
         };
         assert_eq!(p.validate().unwrap_err().code, "invalid_profile");

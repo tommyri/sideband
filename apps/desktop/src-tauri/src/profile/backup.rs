@@ -10,6 +10,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use ss_client_core::{profile::ProfileCredentials, v1};
 use ss_core::Id;
+use ss_net::pins::ServerId;
 use std::{
     collections::BTreeMap,
     fs,
@@ -21,14 +22,37 @@ use tauri::State;
 use zeroize::Zeroizing;
 mod format;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Grant {
+pub(crate) struct Grant {
     source: Vec<u8>,
     authorization: Vec<u8>,
 }
 
 impl Grant {
+    /// Sign a recovery grant for `user` with this installation's device key.
+    pub(super) fn sign(roots: &[u8], server: &ServerId, user: &str) -> Result<Self, ApiError> {
+        let (root, device) = roots.split_first_chunk::<32>().ok_or_else(locked)?;
+        let device = device.try_into().map_err(|_| locked())?;
+        let user = user.parse().map_err(storage_error)?;
+        let keys = ProfileCredentials::new(root, device, server, String::new(), String::new())
+            .map_err(crate::commands::api_error)?;
+        let proof = keys.recovery_grant(user);
+        Ok(Self {
+            source: proof.source.to_vec(),
+            authorization: proof.authorization.to_vec(),
+        })
+    }
+    pub(super) fn is_well_formed(&self) -> bool {
+        self.source.len() == 32 && self.authorization.len() == 64
+    }
+    #[cfg(test)]
+    pub(super) fn example() -> Self {
+        Self {
+            source: vec![1; 32],
+            authorization: vec![2; 64],
+        }
+    }
     pub(super) fn to_wire(&self) -> v1::RecoveryGrant {
         v1::RecoveryGrant {
             source: self.source.clone().into(),
@@ -56,7 +80,7 @@ impl Body {
         for member in &self.profile.memberships {
             let id = member.server_id().map_err(|_| damaged())?;
             let grant = self.grants.get(id.as_str()).ok_or_else(damaged)?;
-            if grant.source.len() != 32 || grant.authorization.len() != 64 {
+            if !grant.is_well_formed() {
                 return Err(damaged());
             }
         }
@@ -92,25 +116,11 @@ fn file_error(_: impl std::fmt::Display) -> ApiError {
 fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Body), ApiError> {
     let record = record(path)?.ok_or_else(catalog::missing)?;
     let roots = vault.read(&record.key_id)?;
-    let (root, device) = roots.split_first_chunk::<32>().ok_or_else(locked)?;
-    let device = device.try_into().map_err(|_| locked())?;
+    let root: &[u8; 32] = roots.first_chunk().ok_or_else(locked)?;
     let mut grants = BTreeMap::new();
     for member in &record.memberships {
         let server = member.server_id()?;
-        let user = member.user_id.parse().map_err(storage_error)?;
-        let grant = if let Some(pending) = record.recovery_grants.get(server.as_str()) {
-            // The new device may not have reached this server yet. Keep the
-            // prior source until the server confirms this device's enrollment.
-            pending.clone()
-        } else {
-            let keys = ProfileCredentials::new(root, device, &server, String::new(), String::new())
-                .map_err(crate::commands::api_error)?;
-            let proof = keys.recovery_grant(user);
-            Grant {
-                source: proof.source.to_vec(),
-                authorization: proof.authorization.to_vec(),
-            }
-        };
+        let grant = current_grant(&record, &roots, &server, member)?;
         grants.insert(server.as_str().to_owned(), grant);
     }
     let body = Body {
@@ -120,11 +130,29 @@ fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Bod
             name: record.name,
             photo: record.photo,
             memberships: record.memberships,
+            // Membership history stays with the sync server. A restored or
+            // paired installation starts its own from these memberships.
+            roster: BTreeMap::default(),
         },
         grants,
     };
     body.validate()?;
     Ok((Zeroizing::new(*root), body))
+}
+
+/// The grant another installation can use for this membership. A device that
+/// may not have reached the server yet keeps the prior source until the server
+/// confirms its own enrollment.
+pub(super) fn current_grant(
+    record: &super::Record,
+    roots: &[u8],
+    server: &ServerId,
+    member: &catalog::Membership,
+) -> Result<Grant, ApiError> {
+    match record.recovery_grants.get(server.as_str()) {
+        Some(pending) => Ok(pending.clone()),
+        None => Grant::sign(roots, server, &member.user_id),
+    }
 }
 
 fn export(path: &Path, vault: &impl Vault) -> Result<(Vec<u8>, String), ApiError> {

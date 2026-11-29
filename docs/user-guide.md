@@ -81,6 +81,12 @@ Open **Personal settings → Profile and devices** to manage your devices, accou
   before saving. Saving or verifying a copy may ask you to unlock your profile
   key. If no server offers sync, you can still make a recovery backup.
 - **Link a device** creates a five-minute invitation on your chosen sync server. Keep the trusted computer connected. Open the pairing link on the other computer, or choose **Link this computer** on its first screen and enter both the sync server address and the one-time code. Give the computer a recognizable name. Compare the three words on both screens. If they match and you recognize the computer, select **Allow** on the trusted device, then **Finish linking** on the new one. If they differ, select **Deny request**. You can create a new code and try again. Open a server and sign in with your profile to use your existing membership. Microphone, push-to-talk and notifications stay local to each computer.
+- After linking, joining or removing a server on one computer updates your
+  other computers through the sync server, even if they are never online at
+  the same time. **Sync servers** shows **Waiting to sync** while this
+  computer holds a change the sync server has not received. Keep the computer
+  available until the line changes. A server stays in your list while it is
+  offline. Its connection status is separate from sync.
 - **Manage backup** saves a file and shows you 12 words that open it. A private
   iCloud Drive or Google Drive folder is an option for the file. Keep the
   words separately in a password manager or on paper. A USB drive also works.

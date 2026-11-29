@@ -109,7 +109,7 @@ pub(super) fn merge(into: &mut Preferences, other: &Preferences) -> Result<(), A
     validate(into)
 }
 
-fn actor(key_id: &str) -> String {
+pub(super) fn actor(key_id: &str) -> String {
     let digest = ring::digest::digest(
         &ring::digest::SHA256,
         format!("sideband/defaults/v1/{key_id}").as_bytes(),

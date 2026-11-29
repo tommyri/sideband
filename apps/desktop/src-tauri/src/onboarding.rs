@@ -3,7 +3,6 @@ use crate::{
     types::{ApiError, ProbeInput, ServerProbe},
 };
 use base64::Engine as _;
-#[cfg(test)]
 use ss_client_core::storage::Storage as _;
 use ss_net::{
     pins::{MemoryPinStore, PinStore, ServerId, TrustPolicy},
@@ -320,11 +319,52 @@ pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Res
     for (_, path) in crate::profile::selection::paths(&state.profile_path)? {
         crate::profile::catalog::forget(&path, &id)?;
     }
+    state.profile_sync.nudge();
     // Keep the certificate pin: removing a server must not erase protection
     // against an unexpected certificate when it is added again.
     state
         .storage
         .write(move |storage| storage.remove(&server_id))
+        .await
+        .map_err(super::commands::api_error)
+}
+
+/// Another device removed this profile membership. Forget the saved entry and
+/// end its profile sessions unless this computer still uses the server: an
+/// open connection, another local profile or a password sign-in keeps it.
+pub(crate) async fn forget_removed_server(state: &AppState, id: &ServerId) -> Result<(), ApiError> {
+    let _operation = state.operations.lock().await;
+    let still_used = state.client(id).is_some()
+        || state.storage.session(id).ok().flatten().is_some()
+        || crate::profile::selection::memberships(&state.profile_path)?
+            .iter()
+            .any(|m| m.server_id().ok().as_ref() == Some(id));
+    let saved = state
+        .storage
+        .servers()
+        .into_iter()
+        .find(|s| s.id == id.as_str());
+    let Some(saved) = saved.filter(|_| !still_used) else {
+        return Ok(());
+    };
+    let address = ss_client_core::ServerAddr {
+        https_port: saved.https_port,
+        ..ss_client_core::ServerAddr::new(&saved.host, saved.port)
+            .map_err(super::commands::api_error)?
+    };
+    let mut pending = tokio::task::JoinSet::new();
+    for token in state.storage.saved_sessions(id) {
+        pending.spawn(sign_out(
+            None,
+            address.clone(),
+            Some(token),
+            state.pins.clone(),
+        ));
+    }
+    while pending.join_next().await.is_some() {}
+    state
+        .storage
+        .write(move |storage| storage.remove(&saved.id))
         .await
         .map_err(super::commands::api_error)
 }

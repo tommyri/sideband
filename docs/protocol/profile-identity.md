@@ -76,6 +76,72 @@ commits independently. A retry after a lost reply or failed catalog write can
 complete the same binding. Existing bearer tokens and passwords remain local
 to the installation.
 
+## Membership sync
+
+A member's chosen sync server stores one encrypted copy of their profile. The
+membership root derives a ChaCha20-Poly1305 key for that server. Each copy is
+a format byte, a random 96-bit nonce, and the ciphertext with its tag. The
+server checks the bearer session, the `X-Sideband-Membership` key and that
+the session's device is still enrolled and not revoked. It does this inside the
+transaction that reads or writes the copy. A write must name the current
+revision in `If-Match`, or use `If-None-Match: *` for the first copy. A
+removed device can no longer read or replace the copy. The
+[client code](../../crates/ss-client-core/src/profile_sync.rs) and
+[server routes](../../crates/ss-server/src/http/profile_sync.rs) define the
+format and checks.
+
+The copy is the portable profile JSON. In addition to `memberships`, it
+contains a `roster` that maps each canonical server address to a causal entry.
+Each profile installation writes as its own actor, a SHA-256 hex digest of its
+local credential-store ID. An entry holds:
+
+- `clock`: the latest counter seen from each actor.
+- `live`: the values no later write has superseded, keyed by actor. Each value
+  is either a membership with the writer's recovery grant or `null` for a
+  removal.
+
+Writing an entry increments the writer's counter and replaces `live` with
+that one value. Merging takes the higher counter per actor and drops any
+value its writer has superseded. A server stays joined only while every live
+value is a membership. If a removal is concurrent with a join, the removal
+wins. A later join replaces the removal once the writer has seen it. Merging
+is commutative and idempotent. A repeated, reordered or stale copy cannot
+restore a membership after a newer write removes it. `memberships` lists the
+current result for older readers. Readers ignore any membership without a
+roster entry. Messages, roles, bans and sessions remain server-authoritative.
+Audio, notification and other device preferences are never copied.
+
+The desktop treats its local membership list as the source of its own edits.
+Any difference from the roster is pending. Before each sync it writes
+those edits to its roster in the local profile file. It then reads the copy,
+merges both rosters and preferences, and writes the result conditionally. It
+retries twice after a lost race and otherwise waits for the next poll. Then it
+merges the acknowledged roster into the profile file. A membership edited
+locally during the exchange keeps the local value and is pending again.
+The file records a digest of the last acknowledged roster. Changes survive
+an unreachable server, a refused session and a restart. They remain pending
+until the server accepts a copy that includes them. A join or removal starts
+a sync immediately. Otherwise the app checks every 15 seconds. If the
+credential store refuses to sign a grant, joins stay pending and the app does
+not ask again until the next local change.
+
+A membership value includes the writer's recovery grant (see
+[File-and-words recovery](#file-and-words-recovery)) when that device is
+enrolled on the server. When another installation first receives a
+membership, it saves a grant for that member and the membership's
+certificate trust. On its first connection it sends `Hello.recover_profile`,
+enrolls its own device as the same member and discards the grant. An
+installation keeps only its own grants in its local history and never
+uploads another device's grant. A removed computer can only hold grants it
+has not used yet. The sync server's copy still holds the latest grant from
+each enrolled writer, so revoke a lost computer on the sync server first.
+
+A membership removed on another device also removes its saved server entry
+and signs out its profile sessions. That cleanup is skipped while the community is connected, used by
+another local profile or signed in with a password. Backups and pairing
+transfers omit the roster. The receiving installation adds its memberships
+as its own edits on the first sync. Concurrent removals then still win.
+
 ## File-and-words recovery
 
 A backup can be saved and opened offline. Version 1 contains the membership

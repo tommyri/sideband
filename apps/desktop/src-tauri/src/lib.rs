@@ -103,6 +103,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         profile::relay::sync_server_list,
         profile::relay::choose_sync_server,
         profile::relay::check_sync_copy,
+        profile::relay::profile_sync_status,
         profile::backup::save_profile_backup,
         profile::backup::choose_profile_backup,
         profile::backup::restore_profile_backup,

@@ -2,7 +2,14 @@ import { useEffect, useState } from 'react'
 import { ServerIdentity } from '../../components/ServerIdentity'
 import type { SyncServer } from '../../lib/generated/SyncServer'
 import type { SyncOptions } from '../../lib/generated/SyncOptions'
-import { listSyncServers, chooseSyncServer, verifySyncCopy } from './syncServersApi'
+import type { ProfileSyncStatus } from '../../lib/generated/ProfileSyncStatus'
+import {
+  listSyncServers,
+  chooseSyncServer,
+  verifySyncCopy,
+  profileSyncStatus,
+  onProfileSync,
+} from './syncServersApi'
 import { friendlyError } from '../onboarding/validation'
 import './sync-servers.css'
 
@@ -14,6 +21,23 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [missing, setMissing] = useState(false)
+  const [progress, setProgress] = useState<ProfileSyncStatus | null>(null)
+  // Sync progress is separate from whether the sync server is reachable now.
+  useEffect(() => {
+    let current = true
+    const update = () =>
+      void profileSyncStatus()
+        .then((status) => {
+          if (current) setProgress(status)
+        })
+        .catch(() => {})
+    update()
+    const stop = onProfileSync(update).catch(() => () => {})
+    return () => {
+      current = false
+      void stop.then((unlisten) => unlisten())
+    }
+  }, [refresh])
   useEffect(() => {
     let current = true
     void listSyncServers()
@@ -44,6 +68,9 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
       await chooseSyncServer(server.id)
       setConfirm(null)
       setOptions((current) => current && { ...current, chosen: server })
+      void profileSyncStatus()
+        .then(setProgress)
+        .catch(() => {})
       setMissing(false)
       setNotice('Encrypted profile copy saved.')
     } catch (e) {
@@ -114,6 +141,13 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
             <p>Your encrypted profile copy is stored here.</p>
           ) : (
             <p>This server is unavailable. Your profile is still on this device.</p>
+          )}
+          {progress && (
+            <p role="status">
+              {progress.pending
+                ? 'Waiting to sync. Keep this device available until a sync server reconnects.'
+                : 'Your sync server has the latest profile update.'}
+            </p>
           )}
           <div className="profile-sync-actions">
             {!online && backupAction}

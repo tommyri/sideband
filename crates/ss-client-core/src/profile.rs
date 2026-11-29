@@ -46,7 +46,8 @@ impl ProfileCredentials {
         })
     }
 
-    /// Delegation stored only in a user-exported encrypted backup.
+    /// Delegation for another installation of this profile, carried in an
+    /// encrypted backup, pairing transfer or profile sync copy.
     pub fn recovery_grant(&self, user: ss_core::Id) -> v1::RecoveryGrant {
         let transcript = ss_proto::profile::recovery_authorization(
             self.membership.public_key().as_ref(),

@@ -11,7 +11,7 @@ use crate::{
     state::AppState,
     types::{ApiError, ProbeInput},
 };
-pub(crate) use preferences::{RelayKeys, watch};
+pub(crate) use preferences::{ProfileSync, RelayKeys, watch};
 use serde::{Deserialize, Serialize};
 use ss_client_core::{Client, profile_sync::RelayKey};
 use ss_net::pins::{JsonPinStore, ServerId};
@@ -206,11 +206,14 @@ fn can_refresh(
     let same_appearance = saved.name == local.name && saved.photo == local.photo;
     let previous_matches = previous_appearance
         .is_some_and(|id| id == super::appearance_id(&saved.name, saved.photo.as_deref()));
+    // Memberships with a history merge. Keep any other remote membership.
     (same_appearance || previous_matches)
-        && saved
-            .memberships
-            .iter()
-            .all(|member| local.memberships.contains(member))
+        && saved.memberships.iter().all(|member| {
+            local.memberships.contains(member)
+                || member
+                    .server_id()
+                    .is_ok_and(|id| saved.roster.contains_key(id.as_str()))
+        })
 }
 
 async fn prepare_copy(
@@ -235,6 +238,7 @@ async fn prepare_copy(
         }
         let mut merged = profile.clone();
         super::selection::merge(&mut merged.preferences, &saved.preferences)?;
+        super::roster::merge(&mut merged.roster, &saved.roster);
         let bytes = key
             .seal(&serde_json::to_vec(&merged).map_err(storage_error)?)
             .map_err(api_error)?;
@@ -330,7 +334,45 @@ async fn save_copy(
         Ok(())
     })
     .await
-    .map_err(storage_error)?
+    .map_err(storage_error)??;
+    state.profile_sync.nudge();
+    Ok(())
+}
+
+/// Profile sync progress, separate from each community's connection state.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct ProfileSyncStatus {
+    /// Name of the chosen sync server.
+    server: Option<String>,
+    /// This computer holds membership changes the sync server has not acknowledged.
+    pending: bool,
+    /// Whether the last background attempt reached the sync server, once one ran.
+    reached: Option<bool>,
+}
+
+#[tauri::command]
+pub async fn profile_sync_status(
+    state: State<'_, AppState>,
+) -> Result<ProfileSyncStatus, ApiError> {
+    let path = state.profile_path.clone();
+    let (server, pending) = tokio::task::spawn_blocking(move || {
+        let Some(rec) = record(&path)? else {
+            return Ok((None, false));
+        };
+        Ok::<_, ApiError>((
+            chosen(&path, &rec.key_id)?.map(|s| s.name),
+            super::roster::pending(&rec)?,
+        ))
+    })
+    .await
+    .map_err(storage_error)??;
+    Ok(ProfileSyncStatus {
+        server,
+        pending,
+        reached: state.profile_sync.reached(),
+    })
 }
 
 #[tauri::command]
@@ -383,6 +425,7 @@ mod tests {
             name: "Jules".into(),
             photo: None,
             memberships: Vec::new(),
+            roster: std::collections::BTreeMap::new(),
         };
         let baseline = super::super::appearance_id(&last_synced.name, None);
         let local = PortableProfile {
