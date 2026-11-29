@@ -20,7 +20,7 @@ use std::{
     str::FromStr,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::broadcast;
 
 pub(crate) fn api_error(error: ClientError) -> ApiError {
@@ -225,22 +225,54 @@ fn id_bytes(value: &str) -> Result<bytes::Bytes, ApiError> {
     Ok(id(value)?.as_bytes().to_vec().into())
 }
 
+fn check_profile_selection(
+    state: &AppState,
+    input: &ConnectInput,
+    key: &ServerId,
+    is_profile: bool,
+    profile_id: &str,
+) -> Result<(), ApiError> {
+    if let Some(expected) = input
+        .default_revision
+        .as_ref()
+        .or(input.remember_revision.as_ref())
+    {
+        let choices = crate::profile::selection::choices(&state.profile_path, key)?;
+        if !is_profile
+            || expected != &choices.revision
+            || (input.default_revision.is_some()
+                && choices.default_id.as_deref() != Some(profile_id))
+        {
+            return Err(crate::profile::selection::changed());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn connect_client(
     state: &AppState,
     input: ConnectInput,
 ) -> Result<Client, ApiError> {
     let key = ServerId::new(&input.host, input.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
-    crate::voice::stop(&state, Some(key.as_str())).await?;
+    crate::voice::stop(state, Some(key.as_str())).await?;
     let mut address = ServerAddr::new(&input.host, input.port).map_err(api_error)?;
     address.https_port = input.https_port;
     if input.port == 0 || input.https_port == 0 {
         return Err(ApiError::new("invalid_server", "Invalid port."));
     }
+    let is_profile = matches!(input.mode.as_str(), "profile" | "linkedProfile");
+    let profile_id = input.profile_id.as_deref().unwrap_or("primary");
+    let path = if is_profile {
+        crate::profile::selection::path_for(&state.profile_path, profile_id)?
+    } else {
+        state.profile_path.clone()
+    };
+    check_profile_selection(state, &input, &key, is_profile, profile_id)?;
     let credentials = match input.mode.as_str() {
         "saved" => Credentials::Saved,
         "profile" | "linkedProfile" => {
-            crate::profile::catalog::seed_trust(&state.profile_path, &*state.pins, &key)?;
+            crate::profile::catalog::seed_trust(&path, &*state.pins, &key)?;
             let sign_in = if input.mode == "linkedProfile" {
                 crate::profile::SignIn::SavedMembership
             } else {
@@ -249,7 +281,13 @@ pub(crate) async fn connect_client(
                     invite: input.invite_code,
                 }
             };
-            crate::profile::credentials(state.profile_path.clone(), key, sign_in).await?
+            crate::profile::credentials(
+                state.relay_keys.clone(),
+                path.clone(),
+                key.clone(),
+                sign_in,
+            )
+            .await?
         }
         "register" => Credentials::Register(ss_client_core::v1::Register {
             invite_code: input.invite_code,
@@ -262,19 +300,37 @@ pub(crate) async fn connect_client(
         }),
         _ => return Err(ApiError::new("invalid", "Unknown authentication mode.")),
     };
-    let client = Client::connect_with_storage(
-        address,
-        credentials,
-        state.pins.clone(),
-        state.storage.clone(),
-    )
-    .await
-    .map_err(api_error)?;
-    if matches!(input.mode.as_str(), "profile" | "linkedProfile")
-        && let Err(error) = crate::profile::catalog::remember_client(state, &client).await
-    {
-        client.close().await;
-        return Err(error);
+    let scoped = is_profile.then(|| {
+        std::sync::Arc::new(crate::persistence::ProfileSession::new(
+            state.storage.clone(),
+        ))
+    });
+    let store: std::sync::Arc<dyn ss_client_core::storage::Storage> = match &scoped {
+        Some(s) => s.clone(),
+        None => state.storage.clone(),
+    };
+    let client = Client::connect_with_storage(address, credentials, state.pins.clone(), store)
+        .await
+        .map_err(api_error)?;
+    if let Some(scoped) = scoped {
+        let verified = async {
+            let (owner, user) = crate::profile::catalog::remember_at(&path, &client).await?;
+            scoped.bind(&key, &owner, &user).map_err(api_error)?;
+            if let Some(revision) = input.remember_revision {
+                crate::profile::selection::choose(
+                    &state.profile_path,
+                    &key,
+                    Some(profile_id),
+                    &revision,
+                )?;
+            }
+            Ok::<_, ApiError>(())
+        }
+        .await;
+        if let Err(error) = verified {
+            client.close().await;
+            return Err(error);
+        }
     }
     Ok(client)
 }
@@ -310,8 +366,33 @@ pub async fn connect(
     let mut receiver = client.subscribe();
     let event_server_id = server_id.clone();
     let notification_store = client.state();
+    let key = address.id().map_err(api_error)?;
+    let (previous, source) = {
+        let mut clients = state.clients();
+        let previous = clients.insert(client).map_err(api_error)?;
+        (
+            previous,
+            std::sync::Arc::downgrade(clients.get(&key).expect("just inserted")),
+        )
+    };
     tauri::async_runtime::spawn(async move {
         while let Some(incoming) = next_event(&mut receiver).await {
+            // A superseded client's queued events belong to its old membership.
+            let active = app.state::<AppState>().client(&key);
+            if active
+                .as_ref()
+                .is_some_and(|current| !source.ptr_eq(&std::sync::Arc::downgrade(current)))
+            {
+                break;
+            }
+            if active.is_none()
+                && !matches!(
+                    incoming,
+                    ClientEvent::Connection(ConnectionState::Disconnected)
+                )
+            {
+                continue;
+            }
             crate::notifications::observe(&app, &event_server_id, &notification_store, &incoming)
                 .await;
             // Per-second publisher reports stay inside the capture worker.
@@ -331,7 +412,6 @@ pub async fn connect(
             );
         }
     });
-    let previous = state.clients().insert(client).map_err(api_error)?;
     if let Some(previous) = previous {
         crate::state::close(previous).await;
     }
@@ -371,7 +451,8 @@ pub async fn disconnect(state: State<'_, AppState>, server_id: String) -> Result
 
 #[tauri::command]
 pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, ApiError> {
-    let members = crate::profile::catalog::memberships(&state.profile_path)?;
+    let index = crate::profile::selection::SelectionIndex::read(&state.profile_path)?;
+    let members = index.memberships();
     let saved = crate::profile::catalog::server_list(state.storage.servers(), members)?;
     let clients = state.clients();
     let servers = saved
@@ -380,13 +461,26 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
             let client = ServerId::new(&saved.host, saved.port)
                 .ok()
                 .and_then(|id| clients.get(&id));
-            ServerSummary {
+            let choices = index.choices(&parse_server_id(&saved.id)?, false)?;
+            let default_name = choices
+                .profiles
+                .iter()
+                .find(|p| Some(&p.id) == choices.default_id.as_ref())
+                .and_then(|p| p.username.clone());
+            let selection = (!choices.profiles.is_empty() || choices.unavailable).then_some(
+                crate::types::ServerProfileSelection {
+                    default_id: choices.default_id,
+                    revision: choices.revision,
+                },
+            );
+            Ok(ServerSummary {
                 id: saved.id,
                 label: saved.label,
                 host: saved.host,
                 port: saved.port,
                 https_port: saved.https_port,
-                profile_username,
+                profile_username: default_name.or(profile_username),
+                profile_selection: selection,
                 unread: client.map_or(0, |c| {
                     ss_client_core::unread::unread_conversations(&c.state().read())
                         .try_into()
@@ -395,9 +489,9 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                 status: client.map_or(ConnectionStatus::Disconnected, |c| {
                     status(&c.state().read().connection)
                 }),
-            }
+            })
         })
-        .collect();
+        .collect::<Result<_, ApiError>>()?;
     Ok(AppSnapshot { servers })
 }
 

@@ -24,6 +24,11 @@ import { ProfileImage } from '../profile/ProfileImage'
 import { useProfileDetails } from '../profile/details'
 import './onboarding.css'
 import { createLocalProfile, getLocalProfile, suggestedUsername } from './localProfile'
+import { getServerProfiles } from './server-profile-api'
+import { ProfileRows } from './ServerProfiles'
+import type { ProfileChoices } from '../../lib/generated/ProfileChoices'
+import type { ProfileChoice } from '../../lib/generated/ProfileChoice'
+import { isTauri } from '../../lib/tauri'
 import { reconnect } from './reconnect'
 
 type Field = AccountField | 'address' | 'httpsPort' | 'compared' | 'profileName'
@@ -126,6 +131,17 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [step, setStep] = useState<'address' | 'trust' | 'auth' | 'profile'>('address')
   const [chosenMode, setMode] = useState<JoinMode | null>(null)
   const [localProfile, setLocalProfile] = useState<string | null>()
+  const intent = useAppStore((s) => s.pickerIntent)
+  const [choices, setChoices] = useState<ProfileChoices>()
+  const [selected, setSelected] = useState<ProfileChoice>()
+  const [remember, setRemember] = useState(false)
+  const [recovery, setRecovery] = useState<'missing' | 'declined' | null>(
+    intent === 'missing' || intent === 'declined' ? intent : null,
+  )
+  const [alternative, setAlternative] = useState<'missing' | 'declined' | null>(null)
+  const [failedId, setFailedId] = useState(server?.profileSelection?.defaultId)
+  const alternatives = choices?.profiles.filter((p) => p.id !== failedId && p.username)
+  const [failureName, setFailureName] = useState(server?.profileUsername)
   const profile = useProfileDetails((s) => s.profile)
   const [profileName, setProfileName] = useState('')
   const [profileEntry, setProfileEntry] = useState<'restore' | 'join' | null>(null)
@@ -146,16 +162,24 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const canRegister = probe?.registrationMode === 'invite' || probe?.registrationMode === 'open'
   const changedPin = !!probe?.previousFingerprint && probe.previousFingerprint !== probe.fingerprint
   const savedServer = target && servers.find((s) => matchesServer(s, target))
-  const knownUsername = savedServer?.profileUsername
+  const knownUsername = selected ? selected.username : choices ? null : savedServer?.profileUsername
   const profileSupported =
     localProfile !== undefined && probe?.capabilities?.includes('profileSignIn') === true
   const legacyMode = server || savedServer || !canRegister ? 'login' : 'register'
   const offerProfileFirst =
-    !server &&
+    (!server || !!intent) &&
     profileSupported &&
     (savedServer ? knownUsername && localProfile : canRegister || localProfile)
   const mode = chosenMode ?? (offerProfileFirst ? 'profile' : legacyMode)
   const wantsProfile = mode === 'profile'
+  const picking =
+    step === 'auth' &&
+    !!choices?.profiles.length &&
+    !selected &&
+    !recovery &&
+    chosenMode !== 'login' &&
+    chosenMode !== 'register'
+  const recovering = step === 'auth' && !!recovery
   const returningProfile = wantsProfile && (!!knownUsername || !canRegister)
   const needsInvite = mode !== 'login' && !returningProfile && probe?.registrationMode === 'invite'
   const username =
@@ -168,7 +192,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   useEffect(() => {
     mounted.current = true
     let active = true
-    if (!server) {
+    if (!server || intent) {
       profileRead.current = getLocalProfile()
         .then((name) => {
           if (active) setLocalProfile(name)
@@ -190,7 +214,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       else if (!useAppStore.getState().servers.length)
         document.querySelector<HTMLButtonElement>('.add-server')?.focus()
     }
-  }, [server])
+  }, [server, intent])
 
   function focusField(name: Field) {
     const input = form.current?.elements.namedItem(name)
@@ -199,11 +223,15 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   useEffect(() => {
     if (step === 'trust' || (step === 'address' && server))
       dialog.current?.querySelector<HTMLElement>('h2')?.focus()
-    else if (step === 'auth' && wantsProfile && (!localProfile || returningProfile))
+    else if (
+      picking ||
+      recovering ||
+      (step === 'auth' && wantsProfile && (!localProfile || returningProfile))
+    )
       dialog.current?.querySelector<HTMLElement>('h2')?.focus()
     else
       focusField(step === 'address' ? 'address' : step === 'profile' ? 'profileName' : 'username')
-  }, [step, mode, wantsProfile, localProfile, returningProfile, server])
+  }, [step, mode, wantsProfile, localProfile, returningProfile, server, picking, recovering])
   // After a native request, wait until the inputs are enabled again before focusing the error.
   useEffect(() => {
     if (invalidFocus.current && !pending) {
@@ -237,10 +265,25 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       if (mounted.current) close(false)
     } catch (e) {
       if (!mounted.current) return
-      const changedAgain = !!(e as Partial<ApiError> | null)?.fingerprint
+      const failure = e as Partial<ApiError>
+      const changedAgain = !!failure.fingerprint
       retryConnection.current = changedAgain
       setStep(changedAgain ? 'address' : 'auth')
-      setError(friendlyError(e))
+      if (!changedAgain && server.profileSelection) {
+        try {
+          setChoices(await getServerProfiles(server))
+          setMode('profile')
+          if (failure.code === 'server_1' || failure.code === 'membership_changed')
+            setRecovery('declined')
+          else if (
+            ['profile_missing', 'membership_missing', 'profile_locked'].includes(failure.code ?? '')
+          )
+            setRecovery('missing')
+          else setError(friendlyError(e))
+        } catch (loadError) {
+          setError(friendlyError(loadError))
+        }
+      } else setError(friendlyError(e))
     } finally {
       if (mounted.current) setPending(false)
     }
@@ -266,13 +309,21 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     if (domain) setPending(true)
     try {
       const found = await (domain ? enablePublicCertificate(input) : probeServer(input))
-      if (!server && found.capabilities?.includes('profileSignIn')) await profileRead.current
+      if ((!server || intent) && found.capabilities?.includes('profileSignIn')) {
+        await profileRead.current
+        if (isTauri()) {
+          const list = await getServerProfiles(input)
+          if (!mounted.current || request !== revision.current) return
+          setChoices(list)
+          if (list.unavailable && !list.conflict) setRecovery('missing')
+          if (list.profiles.length || intent) setMode('profile')
+        }
+      }
       if (!mounted.current || request !== revision.current) return
       setRetryDomain(false)
       setProbe(found)
       setTarget(input)
       setCompared(false)
-      setMode(null)
       if (found.trusted) await continueSignIn()
       else setStep('trust')
     } catch (e) {
@@ -333,6 +384,13 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       const created = await createLocalProfile(name)
       if (mounted.current) {
         setLocalProfile(created)
+        if (target && choices) {
+          const list = await getServerProfiles(target)
+          if (!mounted.current) return
+          setChoices(list)
+          setSelected(list.profiles.find((p) => p.id === 'primary'))
+          setMode('profile')
+        }
         setStep(target ? 'auth' : 'address')
       }
     } catch (e) {
@@ -342,6 +400,8 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     }
   }
   function switchMode(next: JoinMode) {
+    setRecovery(null)
+    setAlternative(null)
     setMode(next)
     setPassword('')
     setErrors({})
@@ -370,6 +430,12 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     try {
       const result = await connect({
         ...target,
+        ...(wantsProfile && selected
+          ? {
+              profileId: selected.id,
+              ...(remember && choices ? { rememberRevision: choices.revision } : {}),
+            }
+          : {}),
         username: returningProfile ? '' : username.trim(),
         password: wantsProfile ? '' : password,
         mode: wantsProfile && knownUsername ? 'linkedProfile' : mode,
@@ -409,7 +475,67 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       if (mounted.current) setPending(false)
     }
   }
+  async function pick(profile: ProfileChoice) {
+    if (!target || !choices || pending) return
+    setError('')
+    setMode('profile')
+    setLocalProfile(profile.name)
+    setUsername(null)
+    if (!profile.username) {
+      setSelected(profile)
+      return
+    }
+    setPending(true)
+    try {
+      const result = await connect({
+        ...target,
+        mode: 'linkedProfile',
+        profileId: profile.id,
+        username: '',
+        password: '',
+        inviteCode: '',
+        ...(remember ? { rememberRevision: choices.revision } : {}),
+      })
+      if (mounted.current) {
+        add(result, target)
+        void getSnapshot()
+          .then((s) => useAppStore.getState().hydrate(s.servers))
+          .catch(() => {})
+      }
+    } catch (e) {
+      if (!mounted.current) return
+      const code = (e as Partial<ApiError>).code
+      if (code === 'server_1' || code === 'membership_changed') {
+        setFailedId(profile.id)
+        setFailureName(profile.username)
+        setRecovery('declined')
+      } else if (['profile_missing', 'profile_locked', 'membership_missing'].includes(code ?? '')) {
+        setFailedId(profile.id)
+        setFailureName(profile.name)
+        setRecovery('missing')
+      } else if ((e as Partial<ApiError>).fingerprint) {
+        changeServer()
+        await findServer()
+      } else {
+        setError(friendlyError(e))
+        if (code === 'profile_choice_changed') {
+          setRemember(false)
+          try {
+            setChoices(await getServerProfiles(target))
+          } catch (loadError) {
+            setError(friendlyError(loadError))
+          }
+        }
+      }
+    } finally {
+      if (mounted.current) setPending(false)
+    }
+  }
   function changeServer() {
+    setSelected(undefined)
+    setChoices(undefined)
+    setRemember(false)
+    setRecovery(null)
     setStep('address')
     setMode(null)
     setProbe(null)
@@ -426,7 +552,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     if (step === 'profile') void saveProfile()
     else if (step === 'address') void findServer(retryDomain)
     else if (step === 'trust') void trust()
-    else void authenticate()
+    else if (!picking && !recovering) void authenticate()
   }
 
   const { title, description, action } = {
@@ -482,6 +608,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       ref={dialog}
       className="join-server"
       data-first={firstServer || undefined}
+      data-picker={picking || recovering || undefined}
       data-auth={step === 'auth' || (step === 'address' && server) ? true : undefined}
       aria-labelledby="connect-title"
       onCancel={(e) => {
@@ -530,7 +657,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         <ol aria-label="Joining a server">
           {(step === 'profile'
             ? ['Profile', 'Server', 'Chat']
-            : ['Server', wantsProfile ? 'Profile' : 'Account', 'Chat']
+            : ['Server', wantsProfile || picking || recovering ? 'Profile' : 'Account', 'Chat']
           ).map((label, i) => (
             <li key={label} aria-current={(step === 'auth' ? 1 : 0) === i ? 'step' : undefined}>
               {label}
@@ -575,14 +702,126 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
               </p>
             )}
             <h2 tabIndex={-1} id="connect-title">
-              {title}
+              {recovering
+                ? recovery === 'missing'
+                  ? 'Your default profile is unavailable'
+                  : `${probe?.name} declined sign-in`
+                : picking
+                  ? 'Choose a profile'
+                  : step === 'auth' && choices && wantsProfile && !localProfile
+                    ? `Join ${probe?.name}`
+                    : title}
             </h2>
-            {description && <p className="join-intro">{description}</p>}
-            {step === 'auth' && wantsProfile && localProfile && (
+            {picking && choices && (
+              <>
+                <p className="join-intro">
+                  {alternative
+                    ? 'Select a membership for this visit.'
+                    : choices.conflict
+                      ? `Your computers remembered different profiles for ${probe?.name}.`
+                      : choices.profiles.some((p) => !p.username)
+                        ? `Select the profile you want to use on ${probe?.name}.`
+                        : 'Select the membership you want to connect with.'}
+                </p>
+                <ProfileRows
+                  profiles={alternative ? (alternatives ?? []) : choices.profiles}
+                  server={probe?.name ?? ''}
+                  disabled={pending}
+                  choose={(p) => void pick(p)}
+                />
+                {alternative ? (
+                  <button
+                    type="button"
+                    className="join-link"
+                    onClick={() => {
+                      setRecovery(alternative)
+                      setAlternative(null)
+                    }}
+                  >
+                    Back
+                  </button>
+                ) : (
+                  <>
+                    <label className="remember-profile">
+                      <input
+                        type="checkbox"
+                        checked={remember}
+                        disabled={pending}
+                        onChange={(e) => setRemember(e.target.checked)}
+                      />
+                      Remember for this server
+                      <small>
+                        Use this profile on your paired devices the next time you connect.
+                      </small>
+                    </label>
+                    <button
+                      className="join-link"
+                      disabled={pending}
+                      type="button"
+                      onClick={() => switchMode('login')}
+                    >
+                      Sign in with username and password
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+            {recovering && (
+              <>
+                <p className="join-intro">
+                  {recovery === 'missing'
+                    ? `This computer can’t open ${choices?.unavailableName ?? failureName ?? 'your remembered profile'}. Link that profile from another device, or choose an available membership.`
+                    : `The server declined @${failureName}. Check your membership with the server admin or choose how to sign in.`}
+                </p>
+                <div className="join-actions">
+                  {recovery === 'missing' && (
+                    <button
+                      type="button"
+                      className="join-primary"
+                      onClick={() => setProfileEntry('join')}
+                    >
+                      Link this computer
+                    </button>
+                  )}
+                  {!!alternatives?.length && (
+                    <button
+                      type="button"
+                      className={recovery === 'missing' ? 'join-link' : 'join-primary'}
+                      onClick={() => {
+                        setAlternative(recovery)
+                        setRecovery(null)
+                        setSelected(undefined)
+                        setRemember(false)
+                        setMode('profile')
+                      }}
+                    >
+                      Choose a profile
+                    </button>
+                  )}
+                </div>
+                <button type="button" className="join-link" onClick={() => switchMode('login')}>
+                  Sign in with username and password
+                </button>
+              </>
+            )}
+            {!picking && !recovering && description && (
+              <p className="join-intro">
+                {step === 'auth' && choices && wantsProfile && !localProfile
+                  ? 'Create a Sideband profile or sign in with an existing server username.'
+                  : description}
+              </p>
+            )}
+            {step === 'auth' && !picking && !recovering && wantsProfile && localProfile && (
               <div className="join-profile">
                 <ProfileImage
                   name={localProfile}
-                  photo={profile?.name === localProfile ? profile.photo : null}
+                  photo={
+                    selected
+                      ? selected.photo
+                      : profile?.name === localProfile
+                        ? profile.photo
+                        : null
+                  }
                 />
                 <div>
                   <strong>{localProfile}</strong>
@@ -676,7 +915,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 )}
               </>
             )}
-            {step === 'auth' && (
+            {step === 'auth' && !picking && !recovering && (
               <>
                 {(!wantsProfile || (localProfile && !returningProfile)) && (
                   <JoinField
@@ -723,12 +962,23 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 )}
               </>
             )}
+            {step === 'auth' && selected && wantsProfile && !returningProfile && (
+              <label className="remember-profile">
+                <input
+                  type="checkbox"
+                  checked={remember}
+                  disabled={pending}
+                  onChange={(e) => setRemember(e.target.checked)}
+                />
+                Remember for this server
+              </label>
+            )}
             {error && (
               <p role="alert" className="join-error">
                 {error}
               </p>
             )}
-            {!(step === 'address' && server && !error) && (
+            {!picking && !recovering && !(step === 'address' && server && !error) && (
               <div className="join-actions">
                 <button
                   className={
@@ -794,6 +1044,8 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
               </div>
             )}
             {step === 'auth' &&
+              !picking &&
+              !recovering &&
               !server &&
               !wantsProfile &&
               profileSupported &&
@@ -812,7 +1064,9 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 Checking server…
               </span>
             )}
-            {!server &&
+            {(!server || !!selected) &&
+              !picking &&
+              !recovering &&
               (step === 'address' ? (
                 <details className="join-help">
                   <summary>Where do I get an address?</summary>
@@ -827,7 +1081,15 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   className="join-link join-back"
                   type="button"
                   disabled={pending}
-                  onClick={changeServer}
+                  onClick={() => {
+                    if (selected && choices) {
+                      setSelected(undefined)
+                      setMode('profile')
+                      setUsername(null)
+                      setErrors({})
+                      setError('')
+                    } else changeServer()
+                  }}
                 >
                   Back
                 </button>

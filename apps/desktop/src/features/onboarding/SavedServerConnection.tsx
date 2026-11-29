@@ -16,6 +16,10 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
     setError('')
     const { profileUsername } = server
     try {
+      if (server.profileSelection && !server.profileSelection.defaultId) {
+        useAppStore.getState().setConnectOpen(true, server, false, 'pick')
+        return
+      }
       const result = await reconnect(server)
       useAppStore.getState().applyReconnectResult(result)
     } catch (e) {
@@ -24,6 +28,24 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
       const failure = e as Partial<ApiError> | null
       if (failure?.fingerprint) {
         app.setConnectOpen(true, server, true)
+      } else if (
+        server.profileSelection &&
+        [
+          'profile_choice_changed',
+          'profile_missing',
+          'membership_missing',
+          'profile_locked',
+          'server_1',
+          'membership_changed',
+        ].includes(failure?.code ?? '')
+      ) {
+        const intent =
+          failure?.code === 'profile_choice_changed'
+            ? 'pick'
+            : ['server_1', 'membership_changed'].includes(failure?.code ?? '')
+              ? 'declined'
+              : 'missing'
+        app.setConnectOpen(true, server, false, intent)
       } else if (
         !profileUsername &&
         (failure?.code === 'disconnected' || failure?.code === 'server_1')
@@ -52,9 +74,11 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
         <button className="button primary" disabled={pending} onClick={() => void enter()}>
           {pending
             ? 'Connecting…'
-            : server.profileUsername
-              ? `Connect as ${server.profileUsername}`
-              : 'Connect to server'}
+            : server.profileSelection && !server.profileSelection.defaultId
+              ? 'Connect'
+              : server.profileUsername
+                ? `Connect as ${server.profileUsername}`
+                : 'Connect to server'}
         </button>
         <button
           className="button secondary"

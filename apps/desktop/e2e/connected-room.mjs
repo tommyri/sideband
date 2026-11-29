@@ -126,6 +126,15 @@ export function connectRoom(options) {
     },
     invoke: async (command, args) => {
       switch (command) {
+        case 'server_profile_choices':
+          return {
+            profiles: profile ? [{ ...profile, id: 'primary', username: null }] : [],
+            defaultId: null,
+            revision: 'initial',
+            conflict: false,
+            unavailable: false,
+            unavailableName: null,
+          }
         case 'get_local_profile':
           return profile?.name ?? null
         case 'get_profile_details':

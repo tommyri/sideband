@@ -29,9 +29,11 @@ pub(crate) struct PortableProfile {
     pub photo: Option<String>,
     pub name: String,
     pub memberships: Vec<Membership>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) preferences: super::selection::Preferences,
 }
 
-pub(super) fn missing() -> ApiError {
+pub(crate) fn missing() -> ApiError {
     ApiError::new("profile_missing", "Create a local profile first.")
 }
 
@@ -94,6 +96,7 @@ impl PortableProfile {
         {
             return Err(invalid());
         }
+        super::selection::validate(&self.preferences)?;
         let mut seen = BTreeSet::new();
         for membership in &self.memberships {
             if !seen.insert(membership.validate()?) {
@@ -107,6 +110,7 @@ impl PortableProfile {
 pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
     let current = record(path)?.ok_or_else(missing)?;
     let result = PortableProfile {
+        preferences: super::selection::effective(path, &current)?,
         name: current.name,
         photo: current.photo,
         memberships: current.memberships,
@@ -125,12 +129,12 @@ pub(crate) fn server_list(
     mut saved: Vec<SavedServer>,
     portable: Vec<Membership>,
 ) -> Result<Vec<(SavedServer, Option<String>)>, ApiError> {
-    let known: BTreeSet<_> = saved.iter().map(|s| s.id.clone()).collect();
+    let mut known: BTreeSet<_> = saved.iter().map(|s| s.id.clone()).collect();
     let mut usernames = BTreeMap::new();
     for member in portable {
         let id = member.server_id()?.as_str().to_owned();
         usernames.insert(id.clone(), member.username);
-        if !known.contains(&id) {
+        if known.insert(id.clone()) {
             saved.push(SavedServer {
                 id,
                 host: member.host,
@@ -175,7 +179,7 @@ pub(super) fn persist(path: &Path, current: &Record) -> Result<(), ApiError> {
 
 // Profile writes are serialized by AppState::operations, shared with creation,
 // server removal, backup restoration, and account linking.
-fn remember(path: &Path, membership: Membership) -> Result<(), ApiError> {
+fn remember(path: &Path, membership: Membership) -> Result<String, ApiError> {
     let id = membership.validate()?;
     let mut current = record(path)?.ok_or_else(missing)?;
     let recovered = current.recovery_grants.remove(id.as_str()).is_some();
@@ -191,7 +195,7 @@ fn remember(path: &Path, membership: Membership) -> Result<(), ApiError> {
             ));
         }
         if *existing == membership && !recovered {
-            return Ok(());
+            return Ok(current.key_id);
         }
         *existing = membership;
     } else {
@@ -200,7 +204,8 @@ fn remember(path: &Path, membership: Membership) -> Result<(), ApiError> {
         }
         current.memberships.push(membership);
     }
-    persist(path, &current)
+    persist(path, &current)?;
+    Ok(current.key_id)
 }
 
 pub(crate) fn forget(path: &Path, id: &ServerId) -> Result<(), ApiError> {
@@ -219,6 +224,12 @@ pub(crate) fn forget(path: &Path, id: &ServerId) -> Result<(), ApiError> {
 }
 
 pub(crate) async fn remember_client(state: &AppState, client: &Client) -> Result<(), ApiError> {
+    remember_at(&state.profile_path, client).await.map(|_| ())
+}
+pub(crate) async fn remember_at(
+    path: &Path,
+    client: &Client,
+) -> Result<(String, String), ApiError> {
     let address = client.address();
     let membership = {
         let store = client.state();
@@ -238,10 +249,14 @@ pub(crate) async fn remember_client(state: &AppState, client: &Client) -> Result
             trust: client.verified_trust().ok_or_else(invalid)?,
         }
     };
-    let path = state.profile_path.clone();
-    tokio::task::spawn_blocking(move || remember(&path, membership))
-        .await
-        .map_err(storage_error)?
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let user = membership.user_id.clone();
+        let owner = remember(&path, membership)?;
+        Ok((owner, user))
+    })
+    .await
+    .map_err(storage_error)?
 }
 
 #[cfg(test)]
@@ -320,6 +335,7 @@ mod tests {
         let mut p = PortableProfile {
             photo: None,
             name: "Sam".into(),
+            preferences: std::collections::BTreeMap::new(),
             memberships: vec![m, alias],
         };
         assert_eq!(p.validate().unwrap_err().code, "invalid_profile");

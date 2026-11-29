@@ -20,6 +20,7 @@ pub(crate) mod catalog;
 mod loopback_relay;
 pub(crate) mod pairing;
 pub(crate) mod relay;
+pub(crate) mod selection;
 mod vault;
 
 #[derive(Serialize, Deserialize)]
@@ -31,10 +32,28 @@ struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous_appearance: Option<String>,
     key_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    identity: Option<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    preferences: selection::Preferences,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    paired_relay: Option<relay::SyncServer>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     memberships: Vec<catalog::Membership>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     recovery_grants: backup::Grants,
+}
+
+impl Record {
+    fn choice_key(&self) -> &str {
+        self.identity.as_deref().unwrap_or(&self.key_id)
+    }
+}
+// Local-only association for a reinstalled profile. It never leaves in a
+// portable snapshot, pairing transfer, server sign-in or encrypted relay copy.
+fn local_identity(root: &[u8]) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, root);
+    URL_SAFE_NO_PAD.encode(ring::hmac::sign(&key, b"Sideband/local-catalog/v1").as_ref())
 }
 
 trait Vault {
@@ -96,9 +115,11 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
         catalog::PortableProfile {
             name: name.to_owned(),
             photo: None,
+            preferences: std::collections::BTreeMap::new(),
             memberships: Vec::new(),
         },
         backup::Grants::new(),
+        None,
         &roots,
         vault,
     ) {
@@ -115,6 +136,7 @@ fn install(
     path: &Path,
     portable: catalog::PortableProfile,
     recovery_grants: backup::Grants,
+    paired_relay: Option<relay::SyncServer>,
     roots: &[u8; 64],
     vault: &impl Vault,
 ) -> Result<String, ApiError> {
@@ -130,7 +152,10 @@ fn install(
         photo: portable.photo,
         previous_appearance: None,
         key_id: URL_SAFE_NO_PAD.encode(id),
+        identity: Some(local_identity(&roots[..32])),
         memberships: portable.memberships,
+        preferences: portable.preferences,
+        paired_relay,
         recovery_grants,
     };
     serde_json::to_writer(file.as_file_mut(), &profile).map_err(storage_error)?;
@@ -153,11 +178,22 @@ pub(crate) enum SignIn {
     SavedMembership,
 }
 
+#[cfg(test)]
 fn profile_credentials(
     path: &Path,
     server: &ServerId,
     sign_in: SignIn,
     vault: &impl Vault,
+) -> Result<Credentials, ApiError> {
+    unlock_credentials(path, server, sign_in, vault, None)
+}
+
+fn unlock_credentials(
+    path: &Path,
+    server: &ServerId,
+    sign_in: SignIn,
+    vault: &impl Vault,
+    cache: Option<&relay::RelayKeys>,
 ) -> Result<Credentials, ApiError> {
     let record = record(path)?
         .ok_or_else(|| ApiError::new("profile_missing", "Create a local profile first."))?;
@@ -186,6 +222,13 @@ fn profile_credentials(
         } else {
             scoped.existing_member(user)
         };
+    }
+    if let Some(cache) = cache
+        && let Ok(Some(chosen)) = relay::chosen(path, &record.key_id)
+        && let Ok(id) = crate::commands::parse_server_id(&chosen.id)
+        && let Ok(key) = ss_client_core::profile_sync::RelayKey::new(membership, id.clone())
+    {
+        cache.remember(record.key_id, id, key);
     }
     Ok(Credentials::Profile(Box::new(scoped)))
 }
@@ -293,13 +336,14 @@ pub async fn create_local_profile(
 }
 
 pub(crate) async fn credentials(
+    cache: std::sync::Arc<relay::RelayKeys>,
     path: PathBuf,
     server: ServerId,
     sign_in: SignIn,
 ) -> Result<Credentials, ApiError> {
     vault::available()?;
     tokio::task::spawn_blocking(move || {
-        profile_credentials(&path, &server, sign_in, &vault::System)
+        unlock_credentials(&path, &server, sign_in, &vault::System, Some(&cache))
     })
     .await
     .map_err(storage_error)?
@@ -349,8 +393,11 @@ mod tests {
         assert_eq!(create(&path, "   Alice   ", &vault).unwrap(), "Alice");
         let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         let item = saved["key_id"].as_str().unwrap();
-        assert_eq!(saved, serde_json::json!({"name":"Alice","key_id":item}));
         let roots = vault.read(item).unwrap();
+        assert_eq!(
+            saved,
+            serde_json::json!({"name":"Alice","key_id":item,"identity":local_identity(&roots[..32])})
+        );
         assert_eq!(roots.len(), 64);
         assert_ne!(roots[..32], roots[32..]);
         create(&path, "Alice", &vault).unwrap();

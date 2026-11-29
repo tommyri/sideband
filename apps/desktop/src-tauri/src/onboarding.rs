@@ -3,6 +3,7 @@ use crate::{
     types::{ApiError, ProbeInput, ServerProbe},
 };
 use base64::Engine as _;
+#[cfg(test)]
 use ss_client_core::storage::Storage as _;
 use ss_net::{
     pins::{MemoryPinStore, PinStore, ServerId, TrustPolicy},
@@ -203,7 +204,9 @@ pub async fn probe_server(
 ) -> Result<ServerProbe, ApiError> {
     let id = ServerId::new(&input.host, input.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
-    crate::profile::catalog::seed_trust(&state.profile_path, &*state.pins, &id)?;
+    for (_, path) in crate::profile::selection::paths(&state.profile_path)? {
+        crate::profile::catalog::seed_trust(&path, &*state.pins, &id)?;
+    }
     tokio::time::timeout(Duration::from_secs(12), probe(input, state.pins.clone()))
         .await
         .map_err(|_| ApiError::new("timeout", "The server did not respond."))?
@@ -285,7 +288,7 @@ pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Res
     crate::voice::stop(&state, Some(&server_id)).await?;
     let saved = crate::profile::catalog::server_list(
         state.storage.servers(),
-        crate::profile::catalog::memberships(&state.profile_path)?,
+        crate::profile::selection::memberships(&state.profile_path)?,
     )?
     .into_iter()
     .map(|(s, _)| s)
@@ -294,17 +297,29 @@ pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Res
     let id = ServerId::new(&saved.host, saved.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
     let removed = state.clients().remove(&id);
-    let token = state
-        .storage
-        .session(&id)
-        .map_err(super::commands::api_error)?;
+    let tokens = state.storage.saved_sessions(&id);
     let address = ss_client_core::ServerAddr {
         https_port: saved.https_port,
         ..ss_client_core::ServerAddr::new(&saved.host, saved.port)
             .map_err(super::commands::api_error)?
     };
-    sign_out(removed, address, token, state.pins.clone()).await;
-    crate::profile::catalog::forget(&state.profile_path, &id)?;
+    // Revoke each identity's token even if the rail currently shows another member.
+    let mut pending = tokio::task::JoinSet::new();
+    if removed.is_some() {
+        pending.spawn(sign_out(removed, address.clone(), None, state.pins.clone()));
+    }
+    for token in tokens {
+        pending.spawn(sign_out(
+            None,
+            address.clone(),
+            Some(token),
+            state.pins.clone(),
+        ));
+    }
+    while pending.join_next().await.is_some() {}
+    for (_, path) in crate::profile::selection::paths(&state.profile_path)? {
+        crate::profile::catalog::forget(&path, &id)?;
+    }
     // Keep the certificate pin: removing a server must not erase protection
     // against an unexpected certificate when it is added again.
     state
@@ -359,7 +374,7 @@ pub async fn reorder_servers(
     let _operation = state.operations.lock().await;
     let known = crate::profile::catalog::server_list(
         state.storage.servers(),
-        crate::profile::catalog::memberships(&state.profile_path)?,
+        crate::profile::selection::memberships(&state.profile_path)?,
     )?
     .into_iter()
     .map(|(s, _)| s)

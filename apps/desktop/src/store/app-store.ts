@@ -9,6 +9,7 @@ interface AppStore {
   events: AppEvent[]
   debugOpen: boolean
   connectOpen: boolean
+  pickerIntent: 'pick' | 'declined' | 'missing' | null
   connectServer: ServerSummary | null
   reconnectAfterTrust: boolean
   theme: Theme
@@ -22,7 +23,12 @@ interface AppStore {
   receiveEvent: (event: AppEvent) => void
   toggleDebug: () => void
   clearEvents: () => void
-  setConnectOpen: (open: boolean, server?: ServerSummary, reconnectAfterTrust?: boolean) => void
+  setConnectOpen: (
+    open: boolean,
+    server?: ServerSummary,
+    reconnectAfterTrust?: boolean,
+    pickerIntent?: 'pick' | 'declined' | 'missing',
+  ) => void
   toggleTheme: () => void
 }
 
@@ -33,6 +39,7 @@ export const useAppStore = create<AppStore>((set) => ({
   debugOpen: false,
   connectOpen: false,
   connectServer: null,
+  pickerIntent: null,
   reconnectAfterTrust: false,
   theme: 'dark',
   hydrate: (servers) =>
@@ -79,7 +86,12 @@ export const useAppStore = create<AppStore>((set) => ({
     }),
   toggleDebug: () => set((state) => ({ debugOpen: !state.debugOpen })),
   clearEvents: () => set({ events: [] }),
-  setConnectOpen: (connectOpen, server, reconnectAfterTrust = false) =>
-    set({ connectOpen, connectServer: server ?? null, reconnectAfterTrust }),
+  setConnectOpen: (connectOpen, server, reconnectAfterTrust = false, intent) =>
+    set({
+      connectOpen,
+      connectServer: server ?? null,
+      reconnectAfterTrust,
+      pickerIntent: intent ?? null,
+    }),
   toggleTheme: () => set((state) => ({ theme: state.theme === 'dark' ? 'light' : 'dark' })),
 }))

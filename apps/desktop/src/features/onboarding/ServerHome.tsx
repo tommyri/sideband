@@ -5,6 +5,9 @@ import { getSnapshot, removeServer, reorderServers } from '../../lib/api'
 import { useAppStore } from '../../store/app-store'
 import { friendlyError } from './validation'
 import { ServerNotices } from './ServerNotices'
+import { ActionMenu } from '../../components/ActionMenu'
+import { MoreHorizontal } from 'lucide-react'
+import { DefaultProfileDialog } from './ServerProfiles'
 import { SavedServerConnection } from './SavedServerConnection'
 
 export function ServerHome() {
@@ -16,6 +19,7 @@ export function ServerHome() {
   const offline = server?.status.kind === 'disconnected' || server?.status.kind === 'failed'
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [defaultServer, setDefaultServer] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   function showSettings(button: HTMLButtonElement, destination: AudioSettingsFocus | 'general') {
     button.focus()
@@ -50,6 +54,18 @@ export function ServerHome() {
     <main className="server-home">
       <header className="server-home-heading">
         <h1>{server?.label ?? 'A place for your people'}</h1>
+        {server && (
+          <ActionMenu
+            label={`Server menu for ${server.label}`}
+            className="button secondary"
+            actions={[{ label: 'Default profile…', onSelect: () => setDefaultServer(server.id) }]}
+          >
+            <MoreHorizontal size={18} />
+          </ActionMenu>
+        )}
+        {server && defaultServer === server.id && (
+          <DefaultProfileDialog server={server} close={() => setDefaultServer(null)} />
+        )}
         <button
           className="button secondary"
           onClick={(e) => showSettings(e.currentTarget, 'general')}

@@ -85,10 +85,16 @@ enrolled device signs each grant over its server-specific membership key and
 local member ID, using the recovery transcript defined in
 [the protocol code](../../crates/ss-proto/src/profile.rs).
 
+Version 2 also carries the profile’s chosen relay and its per-server preference
+revisions, including releases. The desktop writes version 1 when both fields
+are empty and accepts either version on restore. A version 1 backup opens
+with its original memberships and no remembered choices. Pairing transfers
+the same profile-scoped fields inside its encrypted delivery.
+
 The desktop generates 128 random bits per file and displays them as 12 English
 BIP39 words with a transcription checksum. This entropy is the AES-128-GCM
 key. The file begins with the ASCII bytes `Sideband backup`, a zero byte and
-version byte 1, followed by a random 12-byte nonce and ciphertext with a
+a one-byte version (1 or 2), followed by a random 12-byte nonce and ciphertext with a
 16-byte authentication tag. The header is AEAD associated data. A final
 SHA-256 digest over the preceding bytes helps identify damaged downloads
 before asking the person to reenter the words. AES-GCM authenticates the

@@ -221,6 +221,9 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
   await https.fill('8443')
   const find = dialog.getByRole('button', { name: 'Find server' })
   await find.click()
+  const row = dialog.getByRole('button', { name: 'Tommy New to Friday Games' })
+  await assertReachable(row)
+  await row.click()
   const join = dialog.getByRole('button', { name: 'Join with profile' })
   const back = dialog.getByRole('button', { name: 'Back', exact: true })
   await assertReachable(join)
@@ -230,14 +233,15 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
   assert.equal(await dialog.getByLabel('Username', { exact: true }).inputValue(), 'tommy')
   await back.focus()
   await page.keyboard.press('Enter')
-  assert.equal(await address.inputValue(), 'fridaygames.example:5781')
-  assert.equal(await https.inputValue(), '8443')
-  await find.click()
+  await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
+  await assertReachable(row)
   const password = dialog.getByRole('button', { name: 'Sign in with username and password' })
   await assertReachable(password)
   await password.click()
   assert.ok(await dialog.getByLabel('Password', { exact: true }).isVisible())
   await dialog.getByRole('button', { name: 'Use a local profile' }).click()
+  await row.click()
+  await dialog.getByRole('checkbox', { name: 'Remember for this server' }).check()
   await dialog.getByLabel('Invite code').fill('FRIDAY')
   await join.focus()
   await page.keyboard.press('Enter')
@@ -250,6 +254,8 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
     password: '',
     mode: 'profile',
     inviteCode: 'FRIDAY',
+    profileId: 'primary',
+    rememberRevision: 'initial',
   })
 })
 
@@ -1390,4 +1396,107 @@ test('a live invitation adds a room, preview waits for Join voice, and removal c
   await row.waitFor({ state: 'detached' })
   await button('Leave voice').waitFor({ state: 'detached' })
   await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+})
+
+test('choose a server profile, recover a declined membership and edit the next default at 760 × 600', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(4000)
+  await page.addInitScript(() => {
+    let callback = 0
+    let defaultId = null
+    const profiles = [
+      { id: 'primary', name: 'Tommy', username: 'riska', photo: null },
+      { id: 'studio', name: 'Studio', username: 'desk.mix', photo: null },
+    ]
+    window.profileRequests = []
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    window.__TAURI_INTERNALS__ = {
+      transformCallback: () => ++callback,
+      invoke: async (command, args) => {
+        if (command === 'plugin:event|listen') return args.handler
+        if (command === 'get_snapshot')
+          return {
+            servers: [
+              {
+                id: 'games.example:443',
+                host: 'games.example',
+                port: 443,
+                httpsPort: 8443,
+                label: 'Friday Games',
+                status: { kind: 'disconnected' },
+                unread: 0,
+                profileUsername: profiles.find((p) => p.id === defaultId)?.username,
+                profileSelection: { defaultId, revision: 'rev' },
+              },
+            ],
+          }
+        if (command === 'server_profile_choices')
+          return { profiles, defaultId, conflict: !defaultId, unavailable: false, revision: 'rev' }
+        if (command === 'get_local_profile') return 'Tommy'
+        if (command === 'probe_server')
+          return {
+            name: 'Friday Games',
+            capabilities: ['profileSignIn'],
+            trusted: true,
+            publicCertificate: true,
+            registrationMode: 'invite',
+          }
+        if (command === 'set_server_default') {
+          defaultId = args.profileId
+          return
+        }
+        if (command === 'connect') {
+          window.profileRequests.push(args.input)
+          throw { code: 'server_1', message: 'Declined' }
+        }
+        return null
+      },
+    }
+  })
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
+  await dialog.getByText('Your computers remembered different profiles for Friday Games.').waitFor()
+  const studio = dialog.getByRole('button', { name: /Studio @desk.mix/ })
+  const remember = dialog.getByRole('checkbox', { name: /Remember for this server/ })
+  assert.equal(await remember.isChecked(), false)
+  await assertReachable(studio)
+  await assertReachable(remember)
+  await assertReachable(dialog.getByRole('button', { name: 'Sign in with username and password' }))
+  await studio.focus()
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('heading', { name: 'Friday Games declined sign-in' }).waitFor()
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.profileRequests.map((r) => [r.profileId, r.mode, r.rememberRevision ?? null]),
+    ),
+    [['studio', 'linkedProfile', null]],
+  )
+  await dialog.getByRole('button', { name: 'Choose a profile' }).click()
+  await dialog.getByRole('button', { name: /Tommy @riska/ }).waitFor()
+  assert.equal(await studio.count(), 0)
+  assert.equal(await remember.count(), 0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await remember.check()
+  await studio.click()
+  await dialog.getByRole('heading', { name: 'Friday Games declined sign-in' }).waitFor()
+  assert.equal(await page.evaluate(() => window.profileRequests[1].rememberRevision), 'rev')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Server menu for Friday Games' }).click()
+  await page.getByRole('menuitem', { name: 'Default profile…' }).click()
+  await dialog.getByRole('button', { name: /Studio @desk.mix/ }).click()
+  const direct = page.getByRole('button', { name: 'Connect as desk.mix' })
+  await direct.waitFor()
+  assert.equal(await page.evaluate(() => window.profileRequests.length), 2)
+  await direct.click()
+  await dialog.getByRole('heading', { name: 'Friday Games declined sign-in' }).waitFor()
+  assert.equal(await page.evaluate(() => window.profileRequests[2].defaultRevision), 'rev')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Server menu for Friday Games' }).click()
+  await page.getByRole('menuitem', { name: 'Default profile…' }).click()
+  await dialog.getByRole('button', { name: 'Ask each time' }).click()
+  await page.getByRole('button', { name: 'Connect', exact: true }).waitFor()
 })

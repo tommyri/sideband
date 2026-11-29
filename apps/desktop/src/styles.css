@@ -82,6 +82,7 @@ textarea:focus-visible {
 }
 
 /* Shared FigCraft surfaces. */
+.profile-default-dialog,
 .invites-dialog,
 .recovery-banner,
 .join-server,
@@ -113,6 +114,7 @@ textarea:focus-visible {
 }
 .app-shell[data-theme='light']
   :is(
+    .profile-default-dialog,
     .invites-dialog,
     .recovery-banner,
     .join-server,

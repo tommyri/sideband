@@ -107,6 +107,22 @@ impl DesktopStorage {
         self.update(|data| data.notifications = preferences)
     }
 
+    pub fn saved_sessions(&self, id: &ServerId) -> Vec<String> {
+        let prefix = format!("{}/profile/", id.as_str());
+        self.data()
+            .sessions
+            .iter()
+            .filter(|(key, _)| key.as_str() == id.as_str() || key.starts_with(&prefix))
+            .map(|(_, v)| v.clone())
+            .collect()
+    }
+    pub fn profile_session(&self, server: &ServerId, slot: &str, member: &str) -> Option<String> {
+        self.data()
+            .sessions
+            .get(&format!("{}/profile/{slot}/{member}", server.as_str()))
+            .cloned()
+    }
+
     pub fn servers(&self) -> Vec<SavedServer> {
         self.data().servers.clone()
     }
@@ -123,6 +139,8 @@ impl DesktopStorage {
         self.update(|data| {
             data.servers.retain(|s| s.id != id);
             data.sessions.remove(id);
+            data.sessions
+                .retain(|key, _| !key.starts_with(&format!("{id}/profile/")));
             if data.last.as_deref() == Some(id) {
                 data.last = None;
             }
@@ -226,6 +244,64 @@ impl Storage for DesktopStorage {
             }
             data.last = Some(id);
         })
+    }
+}
+
+/// The handshake stages the bearer in memory until the returned member ID has
+/// been checked. Only this client's reconnect worker sees the staged session.
+pub(crate) struct ProfileSession {
+    base: Arc<DesktopStorage>,
+    session: Mutex<(Option<String>, Option<String>)>,
+}
+impl ProfileSession {
+    pub fn new(base: Arc<DesktopStorage>) -> Self {
+        Self {
+            base,
+            session: Mutex::new((None, None)),
+        }
+    }
+    pub fn bind(&self, server: &ServerId, profile: &str, member: &str) -> Result<(), Error> {
+        let mut session = lock(&self.session);
+        let key = format!("{}/profile/{profile}/{member}", server.as_str());
+        let token = session.1.as_ref().ok_or(Error::Disconnected)?;
+        self.base.update(|data| {
+            data.sessions.insert(key.clone(), token.clone());
+        })?;
+        session.0 = Some(key);
+        Ok(())
+    }
+}
+impl Storage for ProfileSession {
+    fn session(&self, _: &ServerId) -> Result<Option<String>, Error> {
+        Ok(lock(&self.session).1.clone())
+    }
+    fn save_session(&self, _: &ServerId, token: &str) -> Result<(), Error> {
+        let mut session = lock(&self.session);
+        if let Some(key) = &session.0 {
+            self.base.update(|data| {
+                data.sessions.insert(key.clone(), token.into());
+            })?;
+        }
+        session.1 = Some(token.into());
+        Ok(())
+    }
+    fn last_server(&self) -> Result<Option<ServerAddr>, Error> {
+        self.base.last_server()
+    }
+    fn save_last_server(&self, server: &ServerAddr) -> Result<(), Error> {
+        self.base.save_last_server(server)
+    }
+    fn user_volume(&self, s: &ServerId, u: ss_core::Id) -> Result<Option<f32>, Error> {
+        self.base.user_volume(s, u)
+    }
+    fn save_user_volume(&self, s: &ServerId, u: ss_core::Id, g: f32) -> Result<(), Error> {
+        self.base.save_user_volume(s, u, g)
+    }
+    fn user_muted(&self, s: &ServerId, u: ss_core::Id) -> Result<bool, Error> {
+        self.base.user_muted(s, u)
+    }
+    fn save_user_muted(&self, s: &ServerId, u: ss_core::Id, m: bool) -> Result<(), Error> {
+        self.base.save_user_muted(s, u, m)
     }
 }
 

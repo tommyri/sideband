@@ -38,6 +38,7 @@ import { memberAction } from '../voice/api'
 import { MemberRow } from './MemberRow'
 import { MemberMenu } from './MemberMenu'
 import { openSettings } from '../settings/navigation'
+import { DefaultProfileDialog } from '../onboarding/ServerProfiles'
 import { ServerHome } from '../onboarding/ServerHome'
 import { ServerNotices } from '../onboarding/ServerNotices'
 
@@ -94,6 +95,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const [menu, setMenu] = useState<string | null>(null)
   const [adminTool, setAdminTool] = useState<AdminTool | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [defaultOpen, setDefaultOpen] = useState(false)
   const [details, setDetails] = useState(false)
   const navigationButton = useRef<HTMLButtonElement>(null)
   const previousDetails = useRef(details)
@@ -218,6 +220,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           className="server-menu-trigger"
           label={`Server menu for ${label ?? 'server'}`}
           actions={[
+            { label: 'Default profile…', onSelect: () => setDefaultOpen(true) },
             { label: 'Server details', onSelect: () => setDetails(true) },
             ...adminTools(view).map(({ tool, label }) => ({
               label,
@@ -236,6 +239,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
           <ChevronDown size={16} aria-hidden="true" />
         </ActionMenu>
       </h2>
+      {defaultOpen && summary && (
+        <DefaultProfileDialog server={summary} close={() => setDefaultOpen(false)} />
+      )}
     </header>
   )
   function openPersonalSettings(event: React.MouseEvent<HTMLButtonElement>) {

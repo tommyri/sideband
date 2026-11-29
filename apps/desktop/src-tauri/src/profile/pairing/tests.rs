@@ -133,6 +133,9 @@ mod desktop {
             invite: String,
         ) -> Client {
             let input = crate::types::ConnectInput {
+                profile_id: None,
+                remember_revision: None,
+                default_revision: None,
                 host: address.host.clone(),
                 port: address.port,
                 https_port: address.https_port,
@@ -180,6 +183,34 @@ mod desktop {
                 .await
                 .unwrap();
         }
+    }
+    fn assert_separate_sessions(
+        mac: &Computer,
+        pc: &Computer,
+        id: &ss_net::pins::ServerId,
+        member: &ss_client_core::v1::User,
+    ) {
+        let user = ss_core::Id::from_bytes(member.id.as_ref().try_into().unwrap()).to_string();
+        let pc_token = pc
+            .state()
+            .storage
+            .profile_session(
+                id,
+                &record(&pc.state().profile_path).unwrap().unwrap().key_id,
+                &user,
+            )
+            .unwrap();
+        let mac_token = mac
+            .state()
+            .storage
+            .profile_session(
+                id,
+                &record(&mac.state().profile_path).unwrap().unwrap().key_id,
+                &user,
+            )
+            .unwrap();
+        assert_ne!(pc_token, mac_token);
+        assert!(pc.state().storage.session(id).unwrap().is_none());
     }
     #[tokio::test]
     #[ignore = "uses temporary entries in the real OS credential store and a loopback relay"]
@@ -260,10 +291,7 @@ mod desktop {
         let member = |c: &Client| c.state().read().own_user.clone().unwrap();
         assert_eq!(member(&new).id, member(&old).id);
         new.server_settings().await.unwrap(); // Both sessions retain manager access.
-        assert_ne!(
-            pc.state().storage.session(&id).unwrap(),
-            mac.state().storage.session(&id).unwrap()
-        );
+        assert_separate_sessions(&mac, &pc, &id, &member(&new));
         pc.state().clients().insert(new).unwrap();
         let view = crate::voice::get_server_view(pc.state(), saved.id.clone())
             .await

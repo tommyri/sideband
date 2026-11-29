@@ -262,12 +262,7 @@ export function ProfileSettings({
         {section === 'join' && name === undefined && !error && (
           <p role="status">Opening your profile…</p>
         )}
-        {section === 'join' && name && (
-          <p>
-            This computer already has a profile. Open this invitation on a computer you want to add.
-          </p>
-        )}
-        {(section === 'pair' || (section === 'join' && name === null)) && (
+        {(section === 'pair' || (section === 'join' && name !== undefined)) && (
           <DevicePairing
             source={section === 'pair'}
             onInstalled={embedded ? profileInstalled : undefined}

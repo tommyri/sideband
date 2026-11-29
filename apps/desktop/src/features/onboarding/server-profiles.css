@@ -1,0 +1,204 @@
+.server-profile-rows {
+  display: grid;
+  gap: 8px;
+}
+.server-profile-rows button,
+.ask-each-time {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 62px;
+  text-align: start;
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.server-profile-rows button:is(:hover, :focus-visible),
+.ask-each-time:is(:hover, :focus-visible),
+.server-profile-rows button[data-selected] {
+  border-color: var(--mint);
+}
+.server-profile-rows .profile-picture {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.server-profile-rows button > span:nth-child(2) {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.server-profile-rows small,
+.profile-default-dialog p,
+.remember-profile small {
+  color: var(--secondary);
+}
+.server-profile-rows svg,
+.ask-each-time svg {
+  margin-inline-start: auto;
+  flex: none;
+}
+.remember-profile {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  column-gap: 12px;
+  row-gap: 4px;
+  align-items: center;
+  margin: 20px 0;
+}
+.remember-profile input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.remember-profile small {
+  grid-column: 2;
+}
+.profile-default-dialog {
+  width: min(520px, calc(100vw - 32px));
+  padding: 0;
+  border-radius: 12px;
+}
+.profile-default-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border);
+  padding: 16px 20px;
+}
+.profile-default-dialog h2,
+.profile-default-dialog header p {
+  margin: 0;
+}
+.profile-default-dialog section {
+  padding: 16px 20px 20px;
+}
+.profile-default-dialog section > p:first-child {
+  margin-top: 0;
+}
+.ask-each-time {
+  margin-top: 8px;
+  min-height: 52px;
+}
+
+.profile-default-dialog {
+  margin: auto;
+  max-height: calc(100dvh - 32px);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.profile-default-dialog::backdrop {
+  background: rgb(6 10 15 / 62%);
+}
+.join-server[data-picker] {
+  width: min(760px, 100vw);
+}
+@media (max-width: 760px) {
+  .join-server[data-picker] {
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+.unavailable-profile {
+  display: grid;
+  gap: 3px;
+  padding: 8px 16px;
+  min-height: 62px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  align-content: center;
+}
+.unavailable-profile small {
+  color: var(--secondary);
+}
+.server-profile-rows button,
+.ask-each-time,
+.remember-profile {
+  font-size: 14px;
+  line-height: 20px;
+}
+.server-profile-rows strong,
+.ask-each-time,
+.remember-profile {
+  font-weight: 600;
+}
+.server-profile-rows small,
+.remember-profile small {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.join-server[data-picker] .join-intro {
+  margin-bottom: 17px;
+}
+.server-profile-rows .profile-picture:not(:has(img)) {
+  background: #c8bcdb;
+  color: #10161d;
+  font-size: 14px;
+}
+.remember-profile {
+  row-gap: 9px;
+  margin-block: 22px;
+}
+.remember-profile input {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--voice-canvas);
+}
+.remember-profile input:checked {
+  background: var(--mint);
+  border-color: var(--mint);
+}
+.remember-profile input:checked::after {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 11px;
+  margin: 2px 0 0 6px;
+  border: solid var(--voice-canvas);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.profile-default-dialog h2 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.profile-default-dialog header {
+  min-height: 86px;
+}
+.profile-default-dialog header p,
+.profile-default-dialog section > p {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--secondary);
+}
+.profile-default-dialog section > p:first-child {
+  margin: 0 0 20px;
+}
+.profile-default-dialog header p {
+  margin-top: 4px;
+}
+.profile-default-dialog[data-rows='1'] {
+  min-height: min(335px, calc(100dvh - 32px));
+}
+.profile-default-dialog[data-rows='2'] {
+  min-height: min(408px, calc(100dvh - 32px));
+}
+.profile-default-dialog .ask-each-time[data-selected] {
+  border-color: var(--mint);
+}

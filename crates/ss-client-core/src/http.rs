@@ -14,25 +14,30 @@ impl Client {
             return Err(Error::Disconnected);
         }
         let session = self.auth.read().clone().ok_or(Error::Disconnected)?;
+        HttpSession::verified(&self.address, session.trust, session.token)
+    }
+}
+impl HttpSession {
+    pub(crate) fn verified(
+        address: &crate::ServerAddr,
+        trust: ss_net::pins::TrustPolicy,
+        token: String,
+    ) -> Result<Self, Error> {
         let http = reqwest::Client::builder()
-            .use_preconfigured_tls(ss_net::client::tls_config(session.trust)?)
+            .use_preconfigured_tls(ss_net::client::tls_config(trust)?)
             .https_only(true)
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(120))
             .build()?;
-        let host = if self.address.host.contains(':') {
-            format!("[{}]", self.address.host)
+        let host = if address.host.contains(':') {
+            format!("[{}]", address.host)
         } else {
-            self.address.host.clone()
+            address.host.clone()
         };
-        let base = reqwest::Url::parse(&format!("https://{host}:{}/", self.address.https_port))
+        let base = reqwest::Url::parse(&format!("https://{host}:{}/", address.https_port))
             .map_err(|_| Error::Protocol("invalid attachment origin"))?;
-        Ok(HttpSession {
-            http,
-            base,
-            token: session.token,
-        })
+        Ok(HttpSession { http, base, token })
     }
 }
 pub(crate) async fn read_bounded(

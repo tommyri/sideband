@@ -95,6 +95,8 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         profile::create_local_profile,
         profile::get_local_profile,
         profile::get_profile_details,
+        profile::selection::server_profile_choices,
+        profile::selection::set_server_default,
         profile::edit_local_profile,
         account_link::review_profile_account,
         account_link::link_profile_account,
@@ -170,6 +172,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(AppState::open(&app.path().app_data_dir()?)?);
     input::init(app.handle());
     notifications::init(app.handle());
+    tauri::async_runtime::spawn(profile::relay::watch(app.handle().clone()));
     tauri::async_runtime::spawn(voice::watch(app.handle().clone()));
     let about = PredefinedMenuItem::about(
         app,

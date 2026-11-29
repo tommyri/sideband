@@ -250,9 +250,6 @@ pub async fn pair_join(
     name: String,
 ) -> Result<PairView, ApiError> {
     let mut current = active.0.lock().await;
-    if record(&state.profile_path)?.is_some() {
-        return Err(backup::already_exists());
-    }
     let name = name.trim();
     if !ss_core::pairing::valid_device_name(name) {
         return Err(ApiError::new(

@@ -43,6 +43,8 @@ pub(super) type Grants = BTreeMap<String, Grant>;
 struct Body {
     profile: PortableProfile,
     grants: Grants,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay: Option<super::relay::SyncServer>,
 }
 
 impl Body {
@@ -112,7 +114,9 @@ fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Bod
         grants.insert(server.as_str().to_owned(), grant);
     }
     let body = Body {
+        relay: super::relay::chosen(path, &record.key_id)?,
         profile: PortableProfile {
+            preferences: super::selection::effective(path, &record)?,
             name: record.name,
             photo: record.photo,
             memberships: record.memberships,
@@ -151,7 +155,8 @@ pub(super) fn install_transfer(
     let (root, json) = bytes.split_first_chunk::<32>().ok_or_else(damaged)?;
     let body: Body = serde_json::from_slice(json).map_err(|_| damaged())?;
     body.validate()?;
-    install_portable(path, root, body, vault)
+    let destination = super::selection::import_path(path, root, vault)?;
+    install_portable(&destination, root, body, vault)
 }
 
 fn install_portable(
@@ -163,7 +168,7 @@ fn install_portable(
     let mut roots = Zeroizing::new([0u8; 64]);
     roots[..32].copy_from_slice(root);
     getrandom::fill(&mut roots[32..]).map_err(storage_error)?;
-    install(path, body.profile, body.grants, &roots, vault)
+    install(path, body.profile, body.grants, body.relay, &roots, vault)
 }
 
 fn save_new(path: &Path, bytes: &[u8]) -> Result<(), ApiError> {

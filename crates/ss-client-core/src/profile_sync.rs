@@ -114,10 +114,70 @@ impl Client {
 
     /// Retrieve the member's encrypted copy over the authenticated TLS session.
     pub async fn relay_copy(&self, key: &RelayKey) -> Result<Option<RelayCopy>, Error> {
-        let response = self
-            .relay_request(key, Method::GET, "api/v1/profile-sync/copy")?
-            .send()
-            .await?;
+        RelayAccess {
+            server: self.address().id()?,
+            session: self.http_session()?,
+        }
+        .read(key)
+        .await
+    }
+
+    /// Write the encrypted profile with the active connection's verified session.
+    pub async fn write_relay_copy(
+        &self,
+        key: &RelayKey,
+        previous: Option<&str>,
+        ciphertext: Vec<u8>,
+    ) -> Result<(), Error> {
+        RelayAccess {
+            server: self.address().id()?,
+            session: self.http_session()?,
+        }
+        .write(key, previous, ciphertext)
+        .await
+    }
+}
+
+/// HTTPS-only access using a previously verified profile membership. Sync can
+/// run without opening a chat connection or changing visible server presence.
+pub struct RelayAccess {
+    server: ServerId,
+    session: crate::http::HttpSession,
+}
+impl RelayAccess {
+    /// Bind a saved profile bearer to its original address and current trust policy.
+    pub fn new(
+        address: &crate::ServerAddr,
+        trust: ss_net::pins::TrustPolicy,
+        token: String,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            server: address.id()?,
+            session: crate::http::HttpSession::verified(address, trust, token)?,
+        })
+    }
+    fn request(&self, key: &RelayKey, method: Method) -> Result<reqwest::RequestBuilder, Error> {
+        if self.server != key.server {
+            return Err(Error::Protocol("profile key belongs to a different relay"));
+        }
+        Ok(self
+            .session
+            .http
+            .request(
+                method,
+                self.session
+                    .base
+                    .join("api/v1/profile-sync/copy")
+                    .expect("static relay URL"),
+            )
+            .bearer_auth(&self.session.token)
+            .header("x-sideband-membership", &key.membership)
+            .timeout(Duration::from_secs(12)))
+    }
+
+    /// Retrieve the current encrypted snapshot with its conditional revision.
+    pub async fn read(&self, key: &RelayKey) -> Result<Option<RelayCopy>, Error> {
+        let response = self.request(key, Method::GET)?.send().await?;
         if response.status() == StatusCode::NO_CONTENT {
             return Ok(None);
         }
@@ -136,7 +196,7 @@ impl Client {
     }
 
     /// Write only if the previous revision still matches. Replaying a completed write is safe.
-    pub async fn write_relay_copy(
+    pub async fn write(
         &self,
         key: &RelayKey,
         previous: Option<&str>,
@@ -145,7 +205,7 @@ impl Client {
         if !(29..=MAX_COPY).contains(&ciphertext.len()) {
             return Err(Error::Protocol("invalid encrypted profile size"));
         }
-        let request = self.relay_request(key, Method::PUT, "api/v1/profile-sync/copy")?;
+        let request = self.request(key, Method::PUT)?;
         let request = match previous {
             Some(tag) => request.header(header::IF_MATCH, tag),
             None => request.header(header::IF_NONE_MATCH, "*"),

@@ -30,6 +30,12 @@ pub struct ConnectInput {
     pub password: String,
     pub mode: String,
     pub invite_code: String,
+    #[ts(optional)]
+    pub profile_id: Option<String>,
+    #[ts(optional)]
+    pub remember_revision: Option<String>,
+    #[ts(optional)]
+    pub default_revision: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -62,8 +68,19 @@ pub struct ServerSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub profile_username: Option<String>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_selection: Option<ServerProfileSelection>,
     pub unread: u32,
     pub status: ConnectionStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct ServerProfileSelection {
+    pub default_id: Option<String>,
+    pub revision: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]

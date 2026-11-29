@@ -6,6 +6,12 @@ export function reconnect(server: ServerSummary) {
     host: server.host,
     port: server.port,
     httpsPort: server.httpsPort,
+    ...(server.profileSelection?.defaultId
+      ? {
+          profileId: server.profileSelection.defaultId,
+          defaultRevision: server.profileSelection.revision,
+        }
+      : {}),
     mode: server.profileUsername ? 'linkedProfile' : 'saved',
     username: '',
     password: '',

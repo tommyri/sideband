@@ -1,6 +1,6 @@
 # Per-server profile selection
 
-[Issue #60](https://github.com/tommyri/sideband/issues/60) covers the prototype and the storage decisions for a future desktop implementation. The current desktop build supports one local profile per installation.
+[Issue #60](https://github.com/tommyri/sideband/issues/60) defines the desktop picker, the server’s default profile menu and the encrypted preferences exchanged by paired profiles. A second profile can be added to an installation by opening its device-pairing invitation.
 
 ## Walk through the design
 
@@ -35,4 +35,4 @@ Open **Join a server** in the [editable workspace](Sideband%20workspace.figcraft
 
 **Preserve current installations.** Migrate the existing profile in place, retaining its protected key reference, confirmed memberships and server trust. Publish the migrated catalog atomically so a retry cannot create a second identity. A known single membership remains one click away. An existing server session whose binding cannot be verified stays in its legacy sign-in context until the user authenticates or explicitly links it. Migration alone does not create a shared preference.
 
-The two-machine alpha checks are marked for the first build that implements this prototype. [Alpha test checklist](../alpha-test-checklist.md#mac-and-windows--choose-a-profile-for-each-server)
+After pairing or restoring, connect each profile to its chosen sync server once on that computer. This authorizes the device and creates a local session for background HTTPS sync. Subsequent changes can travel while chat is disconnected. [Alpha test checklist](../alpha-test-checklist.md#mac-and-windows--choose-a-profile-for-each-server)

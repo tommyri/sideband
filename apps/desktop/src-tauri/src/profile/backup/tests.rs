@@ -23,10 +23,12 @@ fn sample() -> Body {
         .recovery_grant(member.user_id.parse().unwrap());
     Body {
         profile: PortableProfile {
+            preferences: std::collections::BTreeMap::new(),
             photo: None,
             name: "Sam".into(),
             memberships: vec![member],
         },
+        relay: None,
         grants: BTreeMap::from([(
             server.as_str().to_owned(),
             Grant {
@@ -206,4 +208,116 @@ fn restore_and_export_the_interoperability_fixture_with_system_credentials() {
     let (file, words) = exported.unwrap();
     let (_, contents) = format::open(&file, &words).unwrap();
     assert_eq!(contents.profile, sample().profile);
+}
+
+#[test]
+fn paired_profiles_resolve_offline_choices_and_v2_restores_only_its_own_claim() {
+    use crate::profile::selection::{choices, choose, paths, receive};
+    let dir = tempfile::tempdir().unwrap();
+    let mac = dir.path().join("mac/profile.json");
+    let pc = dir.path().join("pc/profile.json");
+    let studio = dir.path().join("source/profile.json");
+    let vault = MemoryVault::default();
+    let mut a = sample();
+    a.profile.name = "Tommy".into();
+    let server = a.profile.memberships[0].server_id().unwrap();
+    install_portable(&mac, &[7; 32], a, &vault).unwrap();
+    let mut b = sample();
+    b.profile.name = "Studio".into();
+    b.profile.memberships[0].username = "desk.mix".into();
+    b.profile.memberships[0].user_id = Id::generate().to_string();
+    install_portable(&studio, &[8; 32], b, &vault).unwrap();
+    let bytes = transfer(&studio, &vault).unwrap();
+    install_transfer(&mac, &bytes, &vault).unwrap();
+    install_transfer(&pc, &transfer(&mac, &vault).unwrap(), &vault).unwrap();
+    install_transfer(&pc, &bytes, &vault).unwrap();
+    assert!(install_transfer(&pc, &bytes, &vault).is_err());
+    let a = paths(&mac).unwrap();
+    let b = paths(&pc).unwrap();
+    assert_eq!(a.len(), 2);
+    assert_ne!(a[1].0, b[1].0);
+    let choose_at = |dev: &Path, id: Option<&str>| {
+        let c = choices(dev, &server).unwrap();
+        choose(dev, &server, id, &c.revision).unwrap();
+    };
+    let exchange = || {
+        for ((_, p), (_, q)) in a.iter().zip(&b) {
+            let left = catalog::snapshot(p).unwrap().preferences;
+            let right = catalog::snapshot(q).unwrap().preferences;
+            receive(p, &right).unwrap();
+            receive(q, &left).unwrap();
+        }
+    };
+    assert!(choices(&mac, &server).unwrap().default_id.is_none());
+    choose_at(&mac, Some("primary"));
+    choose_at(&pc, Some(&b[1].0));
+    exchange();
+    exchange();
+    let conflict = choices(&mac, &server).unwrap();
+    assert!(conflict.conflict && conflict.default_id.is_none());
+    assert!(choices(&pc, &server).unwrap().conflict);
+    choose_at(&mac, Some(&a[1].0));
+    exchange();
+    assert_eq!(
+        choices(&pc, &server).unwrap().default_id.as_ref(),
+        Some(&b[1].0)
+    );
+    assert!(choose(&mac, &server, None, &conflict.revision).is_err());
+    let (file, words) = export(&a[1].1, &vault).unwrap();
+    assert!(file.starts_with(b"Sideband backup\0\x02"));
+    let restored = dir.path().join("restored/profile.json");
+    restore(&restored, &file, &words, &vault).unwrap();
+    let restored = choices(&restored, &server).unwrap();
+    assert_eq!(restored.profiles.len(), 1);
+    assert_eq!(restored.profiles[0].username.as_deref(), Some("desk.mix"));
+    assert_eq!(restored.default_id.as_deref(), Some("primary"));
+    check_relink(&mac, &server, &a[1].1, &b[1].1, &vault, dir.path());
+    choose_at(&pc, None);
+    choose_at(&mac, Some(&a[1].0));
+    exchange();
+    assert!(choices(&pc, &server).unwrap().conflict);
+    choose_at(&pc, None);
+    exchange();
+    assert!(!choices(&mac, &server).unwrap().conflict);
+    assert!(choices(&mac, &server).unwrap().default_id.is_none());
+    assert!(
+        choices(
+            &mac,
+            &ss_net::pins::ServerId::new("friends.example", 8443).unwrap()
+        )
+        .unwrap()
+        .default_id
+        .is_none()
+    );
+}
+
+fn check_relink(
+    mac: &Path,
+    server: &ss_net::pins::ServerId,
+    local: &Path,
+    paired: &Path,
+    vault: &MemoryVault,
+    folder: &Path,
+) {
+    use crate::profile::selection::{choices, path_for};
+    // Keep the local remembered choice if its descriptor goes away. An explicit
+    // re-link recovers that same identity even when it gets a new local slot.
+    fs::rename(local, folder.join("removed-slot.json")).unwrap();
+    let missing = choices(mac, server).unwrap();
+    assert!(missing.unavailable && missing.default_id.is_none());
+    assert_eq!(missing.unavailable_name.as_deref(), Some("Studio"));
+    install_transfer(mac, &transfer(paired, vault).unwrap(), vault).unwrap();
+    let relinked = choices(mac, server).unwrap();
+    let studio_id = relinked
+        .profiles
+        .iter()
+        .find(|p| p.name == "Studio")
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(relinked.default_id.as_deref(), Some(studio_id.as_str()));
+    // Resume the same two-device scenario using the original slot.
+    let replacement = path_for(mac, &studio_id).unwrap();
+    fs::rename(replacement, folder.join("relinked-slot.json")).unwrap();
+    fs::rename(folder.join("removed-slot.json"), local).unwrap();
 }

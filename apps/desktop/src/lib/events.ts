@@ -32,6 +32,11 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               }
             },
           ),
+          listen('ss://profile-defaults', () => {
+            void getSnapshot()
+              .then((snapshot) => useAppStore.getState().hydrate(snapshot.servers))
+              .catch(() => {})
+          }),
           listen<AppEvent>('ss://event', ({ payload }) => {
             if (payload.event.kind === 'connection')
               voiceConnectionChanged(payload.serverId, payload.event.status.kind)

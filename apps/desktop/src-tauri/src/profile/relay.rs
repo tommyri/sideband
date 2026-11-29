@@ -1,4 +1,5 @@
 //! Choose a relay from this profile's authenticated, joined communities.
+mod preferences;
 use super::{
     Vault,
     catalog::{self, Membership, PortableProfile},
@@ -10,6 +11,7 @@ use crate::{
     state::AppState,
     types::{ApiError, ProbeInput},
 };
+pub(crate) use preferences::{RelayKeys, watch};
 use serde::{Deserialize, Serialize};
 use ss_client_core::{Client, profile_sync::RelayKey};
 use ss_net::pins::{JsonPinStore, ServerId};
@@ -49,7 +51,9 @@ pub(super) fn chosen(path: &Path, key_id: &str) -> Result<Option<SyncServer>, Ap
             let choice: Choice = serde_json::from_reader(file).map_err(storage_error)?;
             Ok((choice.key_id == key_id).then_some(choice.server))
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(record(path)?
+            .filter(|r| r.key_id == key_id)
+            .and_then(|r| r.paired_relay)),
         Err(e) => Err(storage_error(e)),
     }
 }
@@ -229,8 +233,10 @@ async fn prepare_copy(
                 "This server already holds a different profile update. Its copy has been kept.",
             ));
         }
+        let mut merged = profile.clone();
+        super::selection::merge(&mut merged.preferences, &saved.preferences)?;
         let bytes = key
-            .seal(&serde_json::to_vec(profile).map_err(storage_error)?)
+            .seal(&serde_json::to_vec(&merged).map_err(storage_error)?)
             .map_err(api_error)?;
         return client
             .write_relay_copy(key, Some(&current.etag), bytes)
@@ -292,6 +298,7 @@ async fn save_copy(
         ));
     }
     prepare_copy(&client, &key, &profile, previous_appearance.as_deref()).await?;
+    state.relay_keys.remember(key_id.clone(), id.clone(), key);
     // Persist success after the relay acknowledges. Reopening and retrying
     // after an interrupted response authenticates the existing copy first.
     let _write = state.operations.lock().await;
@@ -372,6 +379,7 @@ mod tests {
     #[test]
     fn explicit_save_accepts_local_edits_but_preserves_another_devices_changes() {
         let last_synced = PortableProfile {
+            preferences: std::collections::BTreeMap::new(),
             name: "Jules".into(),
             photo: None,
             memberships: Vec::new(),

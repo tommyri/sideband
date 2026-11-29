@@ -58,6 +58,7 @@ fn supports_linking(client: &Client) -> bool {
 
 async fn keys(state: &AppState, client: &Client) -> Result<Box<ProfileCredentials>, ApiError> {
     let credentials = profile::credentials(
+        state.relay_keys.clone(),
         state.profile_path.clone(),
         client.address().id().map_err(api_error)?,
         profile::SignIn::WithUsername {
