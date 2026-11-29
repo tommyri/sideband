@@ -17,7 +17,7 @@ The page list starts with **Chat and voice** and **Settings**. Implemented desig
 | Editor page | Where to look |
 |---|---|
 | Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. Expand **Chat Members panel · #61** for roster and member-actions states. [Members preview](chat-members-preview.png) · Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · Expand **Room settings and delegation · #63** for the channel-row action, access rules, appointments and deletion. [Room settings preview](room-settings-preview.png) · Expand **Invite-only rooms · #64** for room creation, invitations, voice entry and removal. [Private room access](private-room-access.png) · [Compact call](compact-call-preview.png) |
-| Settings | The editable Profile and devices screen at 760 × 600. |
+| Settings | The editable Profile and devices screen and the review sections **Back up a profile · #67**, **Change the live microphone · #68**, and **Server identity in the avatar card · #70**. |
 | Server administration | **Members** and **Roles and permissions** have separate rows. Expand **Create and assign a Moderator · #66** for the role editor and assignment states. [Moderator starting point](moderator-role-preview.png) Expand **Archive · grouped admin tools (#54)** for the earlier alternative and its decision thread. |
 | Updates and build info | **Stable** is selected while the installed build is **Alpha**. The drawing on the right shows the full report available for manual copying when clipboard access fails. [Clipboard fallback preview](settings-build-fallback-preview.png) |
 | Windows shortcuts | The Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) |
@@ -30,6 +30,18 @@ The page list starts with **Chat and voice** and **Settings**. Implemented desig
 | Design system | Foundations, component library, onboarding forms and settings controls. [Design system reference](../../DESIGN.md) |
 | Interaction plan | Expected transitions, keyboard behavior and acceptance checks. |
 | Walkthrough index | Starting points for clickable presentations, including the Settings directory. |
+
+### Alpha 2 follow-up designs for review
+
+The workspace opens on **Settings**. Expand a named section in **Layers** and select a frame to inspect it directly in the editor. Compact and wide settings sheets correspond to the 760 × 600 and 1440 × 900 reference windows.
+
+| Issue | Try it in FigCraft | What to check |
+|---|---|---|
+| [#67 · Recovery words](https://github.com/tommyri/sideband/issues/67) | Under **Back up a profile · #67**, start **Keep your recovery words · compact**. Choose **Copy words**, then **Audio**. Try **Return to recovery words**, then try leaving again. | Returning keeps the same example words. **Leave backup** continues to Audio. **I saved my key** completes the handoff and ordinary navigation resumes. Close, Back and Escape also exercise the safeguard. [Exit confirmation](backup-exit-preview.png) |
+| [#68 · Microphone mode](https://github.com/tommyri/sideband/issues/68) | Under **Change the live microphone · #68**, start **Open microphone active · compact**. Choose **Push-to-talk**. Try switching to **Notifications**, then **Keep editing** and **Apply settings**. Repeat in the wide frame or start **Retry a microphone change** in Present. | The current mode, pending change and Apply are visible together. A successful apply changes the live guidance. Discard keeps the previous mode. A failed apply leaves Retry beside the live mode. [Pending microphone change](microphone-apply-preview.png) |
+| [#70 · Avatar card](https://github.com/tommyri/sideband/issues/70) | Under **Server identity in the avatar card · #70**, select **Studio · connected identity · card**. For the chat walkthrough, use **Join a server → Present → See the server identity and open the device profile** and click the avatar. | Studio and **@desk.mix** appear first for Friday Games. **Device profile · Tommy** opens Tommy’s profile settings. Closing returns to Studio’s chat. The section also shows matching identities and the disconnected card. [Connected card](connected-profile-card-preview.png) |
+
+**Walkthrough index → Settings directory** also links to all three. **Interaction plan** records the focus, navigation and state transitions for implementation.
 
 On **Chat and voice**, choose **Present** and select a starting flow.
 
@@ -144,6 +156,9 @@ figcraft-cli export "$workspace" --node 'Phone concept · scan or enter code' -o
 figcraft-cli export "$workspace" --node 'Relay outage · one copy delivered' -o docs/design/profile-relay-outage-preview.png
 figcraft-cli export "$workspace" --node 'Existing accounts · confirm membership' -o docs/design/profile-account-link-preview.png
 figcraft-cli export "$workspace" --node 'Settings · profile and devices' -o docs/design/settings-profile-preview.png
+figcraft-cli export "$workspace" --node 'Leave before saving the words? · compact' -o docs/design/backup-exit-preview.png
+figcraft-cli export "$workspace" --node 'Open microphone to Push-to-talk · compact' -o docs/design/microphone-apply-preview.png
+figcraft-cli export "$workspace" --node 'Studio · connected identity · card' -o docs/design/connected-profile-card-preview.png
 figcraft-cli export "$workspace" --node 'Settings · Windows global shortcuts' -o docs/design/settings-shortcuts-preview.png
 figcraft-cli export "$workspace" --node 'Clipboard unavailable · Stable' -o docs/design/settings-build-fallback-preview.png
 figcraft-cli export "$workspace" --node 'Windows · connect a linked membership' -o docs/design/windows-saved-server-preview.png
