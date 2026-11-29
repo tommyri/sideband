@@ -29,6 +29,18 @@ export { errorText } from '../../lib/errors'
 
 export const messageContext = (serverId: string, channelId: string, messageId: string) =>
   invokeBridge<void>('message_context', { serverId, channelId, messageId })
+// An absent row in the current history page says nothing about older messages.
+// Only the native lookup of the authorized window can confirm their absence.
+export async function replyIsMissing(server: string, channel: string, id: string) {
+  try {
+    await messageContext(server, channel, id)
+    return false
+  } catch (error) {
+    return (
+      typeof error === 'object' && error !== null && 'code' in error && error.code === 'not_found'
+    )
+  }
+}
 export const openChatLink = (url: string) => invokeBridge<void>('open_chat_link', { url })
 
 const typingSent = new Map<string, number>()

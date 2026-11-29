@@ -39,11 +39,12 @@ The workspace opens on **Settings**. Expand a named section in **Layers** and se
 |---|---|---|
 | [#67 · Recovery words](https://github.com/tommyri/sideband/issues/67) | Under **Back up a profile · #67**, start **Keep your recovery words · compact**. Choose **Copy words**, then **Audio**. Try **Return to recovery words**, then try leaving again. | Returning keeps the same example words. **Leave backup** continues to Audio. **I saved my key** completes the handoff and ordinary navigation resumes. Close, Back and Escape also exercise the safeguard. [Exit confirmation](backup-exit-preview.png) |
 | [#68 · Microphone mode](https://github.com/tommyri/sideband/issues/68) | Under **Change the live microphone · #68**, start **Open microphone active · compact**. Choose **Push-to-talk**. Try switching to **Notifications**, then **Keep editing** and **Apply settings**. Repeat in the wide frame or start **Retry a microphone change** in Present. | The current mode, pending change and Apply are visible together. A successful apply changes the live guidance. Discard keeps the previous mode. A failed apply leaves Retry beside the live mode. [Pending microphone change](microphone-apply-preview.png) |
+| [#69 · Reply drafts](https://github.com/tommyri/sideband/issues/69) | On **Chat and voice**, expand **Preserve a reply draft · #69**. Start **Original message unavailable · compact** or its wide counterpart. Choose **Continue as new message**, then **Send**. | The draft stays in the editor until Send. **Interaction plan → Return to a reply draft · #69** covers voice previews, separate memberships and older messages. [Unavailable original](reply-draft-preview.png) |
 | [#70 · Avatar card](https://github.com/tommyri/sideband/issues/70) | Under **Server identity in the avatar card · #70**, select **Studio · connected identity · card**. For the chat walkthrough, use **Join a server → Present → See the server identity and open the device profile** and click the avatar. | Studio and **@desk.mix** appear first for Friday Games. **Device profile · Tommy** opens Tommy’s profile settings. Closing returns to Studio’s chat. The section also shows matching identities and the disconnected card. [Connected card](connected-profile-card-preview.png) |
 
-The desktop implements all three designs. The [backup and microphone checks](../alpha-test-checklist.md#mac-and-windows--keep-the-recovery-words-when-leaving-backup) and [avatar card checks](../alpha-test-checklist.md#mac-and-windows--identify-the-profile-in-the-avatar-card) cover both reference sizes.
+The desktop implements these designs. The [backup and microphone checks](../alpha-test-checklist.md#mac-and-windows--keep-the-recovery-words-when-leaving-backup), [reply draft checks](../alpha-test-checklist.md#mac-and-windows--return-to-a-reply-draft) and [avatar card checks](../alpha-test-checklist.md#mac-and-windows--identify-the-profile-in-the-avatar-card) cover both reference sizes.
 
-**Walkthrough index → Settings directory** also links to all three. **Interaction plan** records the focus, navigation and state transitions for implementation.
+**Walkthrough index → Settings directory** links to the three settings flows. **Interaction plan** records the focus, navigation and state transitions for implementation.
 
 On **Chat and voice**, choose **Present** and select a starting flow.
 
@@ -142,6 +143,7 @@ figcraft-cli export "$workspace" --node 'Private room · member invited' -o docs
 figcraft-cli export "$workspace" --node 'Members · role groups and focused row' -o docs/design/chat-members-preview.png
 figcraft-cli export "$workspace" --node 'In Social · voice · filled · compact' -o docs/design/create-channel-preview.png
 figcraft-cli export "$workspace" --node 'Foundations' -o docs/design/foundations.png
+figcraft-cli export "$workspace" --node 'Original message unavailable · compact' -o docs/design/reply-draft-preview.png
 figcraft-cli export "$workspace" --node 'Reply during a call · 760 × 600' -o docs/design/compact-call-preview.png
 figcraft-cli export "$workspace" --node 'Join your first server' -o docs/design/onboarding-preview.png
 figcraft-cli export "$workspace" --node 'Two profiles · choose once' -o docs/design/server-profile-picker-preview.png

@@ -14,6 +14,7 @@ import { Chat } from './Chat'
 import { useChat } from './useChat'
 import { grouped, canEdit, atBottom, afterTrim } from './model'
 import { receiveChatEvent } from './api'
+import { draftKey, replyPreview, updateDraft } from './navigation'
 import { invokeBridge } from '../../lib/tauri'
 import { sendMessage } from '../../lib/api'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
@@ -138,6 +139,48 @@ describe('chat composer', () => {
         expect.objectContaining({ replyTo: '01', content: 'reply' }),
       ),
     )
+  })
+  it('keeps a rejected reply retryable until the server confirms the original is gone', async () => {
+    const channel = 'deletion-race'
+    const draft = 'Meet you there.'
+    const key = draftKey('s', snapshot.ownUserId, channel)
+    updateDraft(key, { text: draft, reply: replyPreview(message) })
+    let missing = false
+    vi.mocked(invokeBridge).mockImplementation(async (command) => {
+      if (command === 'chat_snapshot') return snapshot
+      if (command === 'message_context') {
+        if (!missing) throw { code: 'timeout', message: 'Timed out.' }
+        throw { code: 'not_found', message: 'Unavailable.' }
+      }
+    })
+    vi.mocked(sendMessage)
+      .mockRejectedValueOnce({ code: 'server_1', message: 'Send failed.' })
+      .mockRejectedValueOnce({ code: 'server_1', message: 'Original deleted.' })
+      .mockResolvedValueOnce('sent')
+    render(<Chat server="s" channel={channel} name="general" connected />)
+    await screen.findByText('Replying to A name')
+    const input = screen.getByRole('textbox', { name: 'Message' })
+    const send = screen.getByRole('button', { name: 'Send' })
+    await waitFor(() => expect(input).toHaveValue(draft))
+    fireEvent.click(send)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Send failed.')
+    expect(input).toHaveValue(draft)
+    expect(screen.getByText('Replying to A name')).toBeInTheDocument()
+    missing = true
+    fireEvent.click(send)
+    const convert = await screen.findByRole('button', { name: 'Continue as new message' })
+    expect(send).toBeDisabled()
+    expect(input).toHaveValue(draft)
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.click(convert)
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+    expect(input).toHaveFocus()
+    fireEvent.click(send)
+    await waitFor(() => expect(input).toHaveValue(''))
+    const requests = vi.mocked(sendMessage).mock.calls.map(([request]) => request)
+    expect(requests.map((request) => request.replyTo)).toEqual([message.id, message.id, null])
+    expect(requests[0]!.nonce).toBe(requests[1]!.nonce)
+    expect(requests[1]!.nonce).not.toBe(requests[2]!.nonce)
   })
   it('edits through the native action and disables disconnected sends', async () => {
     vi.mocked(invokeBridge).mockResolvedValue(undefined)

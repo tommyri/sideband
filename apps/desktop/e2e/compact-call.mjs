@@ -140,6 +140,71 @@ async function startReply(t) {
   return { page, dock, input, target, send, leave, audio: button('Audio settings', dock) }
 }
 
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`reply drafts survive voice preview and require explicit conversion at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName, startInVoice: false })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const navigate = async (name) => {
+      if (viewport.width === 760) await button('Channels').click()
+      await button(name).click()
+    }
+    const input = page.getByRole('textbox', { name: 'Message', exact: true })
+    const sent = () => page.evaluate(() => window.compactCall.messagesSent)
+    for (const [index, state] of ['visible', 'off-page', 'deleted', 'missing'].entries()) {
+      await page.evaluate(() => window.setReplyOriginal('visible'))
+      const row = page
+        .getByRole('listitem')
+        .filter({ hasText: 'Who can bring a recorder?' })
+        .first()
+      await row.hover()
+      await row.getByRole('button', { name: 'Reply', exact: true }).click()
+      await input.fill(draft)
+      await navigate(`Preview voice room ${roomName}`)
+      await button('Join voice').waitFor()
+      await page.evaluate((value) => window.setReplyOriginal(value), state)
+      await navigate('Open text channel general')
+      await input.waitFor()
+      assert.equal(await input.inputValue(), draft)
+      const missing = state === 'deleted' || state === 'missing'
+      if (missing) {
+        await page.getByText('The original message is unavailable.', { exact: true }).waitFor()
+        assert.ok(await button('Send').isDisabled())
+        await input.press('Escape')
+        await input.press('Enter')
+        assert.equal((await sent()).length, index)
+        const convert = button('Continue as new message')
+        await assertReachable(convert)
+        await convert.focus()
+        await page.keyboard.press('Enter')
+        assert.ok(await input.evaluate((el) => el === document.activeElement))
+        assert.equal(await input.inputValue(), draft)
+        assert.equal((await sent()).length, index)
+      } else {
+        await page.getByText('Replying to Mina', { exact: true }).waitFor()
+      }
+      await assertReachable(button('Send'))
+      await button('Send').click()
+      await page.waitForFunction(
+        (count) => window.compactCall.messagesSent.length === count,
+        index + 1,
+      )
+      const posted = (await sent()).at(-1)
+      assert.equal(posted.content, draft)
+      assert.equal(posted.replyTo, missing ? null : '01')
+      await page.waitForFunction(() => document.querySelector('textarea')?.value === '')
+      assert.equal(await button('Cancel reply').count(), 0)
+      assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+    }
+  })
+}
+
 test('browse channels, preview voice, and join from compact and wide Windows layouts', async (t) => {
   for (const width of [760, 900, 1024, 1440]) {
     const page = await browser.newPage({

@@ -407,6 +407,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-composer:has(> .chat-target.unavailable) {
+  padding-top: 2px;
+}
+.chat-target.unavailable {
+  padding-right: 0;
+}
+.chat-target.unavailable > span {
+  white-space: normal;
+}
+.chat-target.unavailable > button {
+  min-width: 204px;
+  color: var(--text);
+}
 .chat-composer textarea {
   width: 100%;
   min-width: 0;

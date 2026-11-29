@@ -110,4 +110,5 @@ For an implementation review, exercise an empty composer, a draft and an active 
 ### Invitations and call recovery
 
 - **Host invitation.** Put the primary **Copy invitation** action beside a selectable preview. Include the server name, address, invite code and any expiry with its time zone. Keep the one-time code available until the host dismisses the result.
+- **Return to a reply.** Keep the draft and its original message together when someone previews a voice room. Scope them to the current server, membership and conversation. If the original is unavailable, keep the text editable and disable Send. **Continue as new message** removes the reference and returns focus to the editor. Sending takes a separate action. [Reply draft preview](docs/design/reply-draft-preview.png)
 - **Interrupted call.** Use the chat status to explain when sending is available. Use the dock to explain whether the microphone can transmit and whether the user needs to rejoin. Keep an unsent reply attached to its original message through both transitions. [FigCraft scenarios](docs/design/README.md#usability-scenarios)

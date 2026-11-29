@@ -19,7 +19,14 @@ import {
   parseMessageLink,
   safeLink,
 } from './rich-model'
-import { draftKey, getDraft, saveDraft, draftNonce, clearDraftNonce } from './navigation'
+import {
+  draftKey,
+  updateDraft,
+  useChatDraft,
+  markReplyUnavailable,
+  draftNonce,
+  clearDraftNonce,
+} from './navigation'
 import { useTyping } from './useTyping'
 import { receiveChatEvent } from './api'
 import { invokeBridge } from '../../lib/tauri'
@@ -115,12 +122,31 @@ it('completes mentions with the keyboard without sending and supports edit-last 
 })
 it('keeps drafts separate by account, server and channel', () => {
   const key = draftKey('server', 'me', 'channel')
-  saveDraft(key, 'unfinished')
-  expect(getDraft(key)).toBe('unfinished')
-  expect(getDraft(draftKey('other', 'me', 'channel'))).toBe('')
-  expect(getDraft(draftKey('server', 'other', 'channel'))).toBe('')
-  saveDraft(key, '')
-  expect(getDraft(key)).toBe('')
+  const reply = { id: '01', authorName: 'Mina', content: 'Original', deleted: false }
+  updateDraft(key, { text: 'unfinished', reply })
+  const { result, rerender } = renderHook(
+    (scope: string) => useChatDraft(scope, (draft) => draft),
+    { initialProps: key },
+  )
+  expect(result.current).toMatchObject({ text: 'unfinished', reply })
+  for (const scope of [
+    draftKey('other', 'me', 'channel'),
+    draftKey('server', 'other', 'channel'),
+    draftKey('server', 'me', 'other'),
+  ]) {
+    rerender(scope)
+    expect(result.current).toMatchObject({ text: '', reply: null })
+  }
+  rerender(key)
+  act(() => markReplyUnavailable(key, 'different'))
+  expect(result.current.reply).toEqual(reply)
+  act(() => markReplyUnavailable(key, reply.id))
+  expect(result.current).toMatchObject({
+    text: 'unfinished',
+    reply: { id: reply.id, deleted: true, content: '' },
+  })
+  act(() => updateDraft(key, { text: '', reply: null }))
+  expect(result.current).toMatchObject({ text: '', reply: null })
 })
 it('expires typing indicators and ignores the local user or other conversations', async () => {
   vi.useFakeTimers()

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { useAppStore } from '../../store/app-store'
 import { useVoiceStore } from '../voice/store'
 import { parseMessageLink } from './rich-model'
@@ -18,15 +19,37 @@ export function navigateMessage(value: string) {
 }
 // Session-only drafts, isolated by server, account and conversation. Nothing is
 // written to disk; leaving a channel temporarily does not discard typed work.
-const drafts = new Map<string, string>()
+export type ReplyDraft = Pick<BridgeMessage, 'id' | 'authorName' | 'content' | 'deleted'>
+export function replyPreview(message: BridgeMessage): ReplyDraft {
+  return {
+    id: message.id,
+    authorName: message.authorName,
+    content: message.content.trim() || message.attachments[0]?.filename || '',
+    deleted: message.deleted,
+  }
+}
+type ChatDraft = { text: string; reply: ReplyDraft | null; sending: boolean }
+const emptyDraft: ChatDraft = { text: '', reply: null, sending: false }
+const useDrafts = create<Record<string, ChatDraft>>(() => ({}))
+
 export const draftKey = (server: string, user: string, channel: string) =>
   JSON.stringify([server, user, channel])
-export function getDraft(key: string) {
-  return drafts.get(key) ?? ''
+export function useChatDraft<T>(key: string, select: (draft: ChatDraft) => T) {
+  return useDrafts((drafts) => select(drafts[key] ?? emptyDraft))
 }
-export function saveDraft(key: string, value: string) {
-  if (value) drafts.set(key, value)
-  else drafts.delete(key)
+export function updateDraft(key: string, patch: Partial<ChatDraft>) {
+  useDrafts.setState((drafts) => {
+    const draft = { ...(drafts[key] ?? emptyDraft), ...patch }
+    const next = { ...drafts }
+    if (draft.text || draft.reply || draft.sending) next[key] = draft
+    else delete next[key]
+    return next
+  }, true)
+}
+export function markReplyUnavailable(key: string, id: string) {
+  const reply = useDrafts.getState()[key]?.reply
+  if (reply?.id === id && !reply.deleted)
+    updateDraft(key, { reply: { id, deleted: true, content: '', authorName: null } })
 }
 
 const attempts = new Map<string, { identity: string; nonce: string }>()

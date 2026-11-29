@@ -113,6 +113,14 @@ export function connectRoom(options) {
       content: 'I can bring the spare batteries.',
     },
   ]
+  let replyOriginal = 'visible'
+  window.setReplyOriginal = (state) => {
+    replyOriginal = state
+    emit('ss://event', {
+      serverId: server.id,
+      event: { kind: 'messagesChanged', channel: 'general' },
+    })
+  }
   window.compactCall = { messagesSent: [], leaves: 0 }
   window.roomConnection = (kind, voice) => {
     ready = voice === 'seated'
@@ -295,9 +303,17 @@ export function connectRoom(options) {
             code: 'night-shift-test',
             expiresAt: Date.UTC(2026, 10, 26, 18),
           }
+        case 'message_context':
+          if (args.messageId === message.id && ['missing', 'deleted'].includes(replyOriginal))
+            throw { code: 'not_found', message: 'The message is unavailable.' }
+          return
         case 'chat_snapshot':
           return {
-            messages,
+            messages: messages.flatMap((row) => {
+              if (row.id !== message.id || replyOriginal === 'visible') return [row]
+              if (replyOriginal === 'deleted') return [{ ...row, content: '', deleted: true }]
+              return []
+            }),
             ownUserId: 'jules',
             lastRead: '02',
             canSend: true,

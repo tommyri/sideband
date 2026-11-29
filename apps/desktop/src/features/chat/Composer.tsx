@@ -2,12 +2,19 @@ import { CaseSensitive, Paperclip, Reply, SendHorizontal, X } from 'lucide-react
 import { ActionMenu } from '../../components/ActionMenu'
 import { useUploads } from './useUploads'
 import { fileSize } from './attachments'
-import { draftNonce, clearDraftNonce } from './navigation'
+import {
+  draftNonce,
+  clearDraftNonce,
+  markReplyUnavailable,
+  updateDraft,
+  useChatDraft,
+  type ReplyDraft,
+} from './navigation'
 import { completeOptions, completionAt, wrapSelection, type ChatMember } from './rich-model'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { sendMessage } from '../../lib/api'
-import { chatAction, errorText, notifyTyping } from './api'
+import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
 
 export function Composer({
   server,
@@ -17,9 +24,6 @@ export function Composer({
   target,
   cancel,
   sent,
-  initialDraft = '',
-  saveDraft,
-  onBusy,
   members = [],
   editLast,
   draftIdentity = JSON.stringify([server, channel]),
@@ -29,12 +33,9 @@ export function Composer({
   channel: string
   disabled: boolean
   offline?: boolean
-  target: { kind: 'reply' | 'edit'; message: BridgeMessage } | null
+  target: { kind: 'edit'; message: BridgeMessage } | { kind: 'reply'; message: ReplyDraft } | null
   cancel: () => void
   sent: () => void
-  initialDraft?: string
-  saveDraft?: (draft: string) => void
-  onBusy?: (busy: boolean) => void
   members?: ChatMember[]
   editLast?: () => void
   canAttach?: boolean
@@ -42,10 +43,11 @@ export function Composer({
 }) {
   const uploads = useUploads(draftIdentity, server, channel)
   const fileInput = useRef<HTMLInputElement>(null)
-  const [draft, setDraft] = useState(
-    target?.kind === 'edit' ? target.message.content : initialDraft,
-  )
-  const [busy, setBusy] = useState(false)
+  const [editText, setEditText] = useState(target?.kind === 'edit' ? target.message.content : '')
+  const saved = useChatDraft(draftIdentity, (draft) => draft)
+  const draft = target?.kind === 'edit' ? editText : saved.text
+  const busy = saved.sending
+  const unavailable = target?.kind === 'reply' && target.message.deleted
   const [error, setError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   // Older webviews need an explicit height when the text wraps or the pane resizes.
@@ -68,7 +70,7 @@ export function Composer({
     observer.observe(field)
     return () => observer.disconnect()
   }, [draft])
-  const [cursor, setCursor] = useState(initialDraft.length)
+  const [cursor, setCursor] = useState(draft.length)
   const [activeOption, setActiveOption] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const completion = completionAt(draft, cursor)
@@ -77,11 +79,11 @@ export function Composer({
       ? completeOptions(completion.kind, completion.query, members)
       : []
   const change = (value: string, position: number) => {
-    setDraft(value)
+    if (target?.kind === 'edit') setEditText(value)
+    else updateDraft(draftIdentity, { text: value })
     setCursor(position)
     setDismissed(false)
     setActiveOption(0)
-    if (target?.kind !== 'edit') saveDraft?.(value)
     if (value.trim() && !offline && !disabled && target?.kind !== 'edit')
       notifyTyping(server, channel)
   }
@@ -125,17 +127,16 @@ export function Composer({
     input.current?.focus()
   }, [])
   // Keep the same nonce when retrying an unchanged draft after an uncertain ack.
+  const cannotSend =
+    busy ||
+    disabled ||
+    offline ||
+    unavailable ||
+    (!draft.trim() && !uploads.items.length) ||
+    (target?.kind !== 'edit' && (!uploads.ready || (uploads.items.length > 0 && !canAttach)))
   const submit = async () => {
-    if (
-      busy ||
-      disabled ||
-      offline ||
-      (!draft.trim() && !uploads.items.length) ||
-      (target?.kind !== 'edit' && (!uploads.ready || (uploads.items.length > 0 && !canAttach)))
-    )
-      return
-    setBusy(true)
-    onBusy?.(true)
+    if (cannotSend) return
+    updateDraft(draftIdentity, { sending: true })
     setError('')
     try {
       if (target?.kind === 'edit') {
@@ -155,21 +156,32 @@ export function Composer({
           nonce: draftNonce(draftIdentity, identity),
         })
       }
-      setDraft('')
       setCursor(0)
       setDismissed(true)
       if (target?.kind !== 'edit') {
-        saveDraft?.('')
+        updateDraft(draftIdentity, { text: '', reply: null })
         uploads.clear()
       }
       clearDraftNonce(draftIdentity)
       cancel()
       sent()
     } catch (e) {
+      // A deletion can race Send before a new chat snapshot arrives.
+      // Only a definitive lookup clears the displayed parent information.
+      if (
+        target?.kind === 'reply' &&
+        e &&
+        typeof e === 'object' &&
+        'code' in e &&
+        String(e.code).startsWith('server_') &&
+        (await replyIsMissing(server, channel, target.message.id))
+      ) {
+        markReplyUnavailable(draftIdentity, target.message.id)
+        return
+      }
       setError(errorText(e))
     } finally {
-      setBusy(false)
-      onBusy?.(false)
+      updateDraft(draftIdentity, { sending: false })
     }
   }
   const addFiles = (files: File[]) => {
@@ -204,7 +216,27 @@ export function Composer({
         void submit()
       }}
     >
-      {target && (
+      {unavailable && (
+        <div className="chat-target unavailable">
+          <Reply size={16} aria-hidden="true" />
+          <span role="status" id={`reply-notice-${channel}`}>
+            The original message is unavailable.
+          </span>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy}
+            onClick={() => {
+              cancel()
+              setError('')
+              input.current?.focus()
+            }}
+          >
+            Continue as new message
+          </button>
+        </div>
+      )}
+      {target && !unavailable && (
         <div className="chat-target">
           {target.kind === 'reply' && <Reply size={16} aria-hidden="true" />}
           <span className="target-label">
@@ -213,9 +245,7 @@ export function Composer({
               : `Replying to ${target.message.authorName ?? 'Unknown author'}`}
           </span>
           {target.kind === 'reply' && (
-            <span className="target-excerpt">
-              {target.message.content.trim() || target.message.attachments[0]?.filename}
-            </span>
+            <span className="target-excerpt">{target.message.content}</span>
           )}
           <button
             type="button"
@@ -335,7 +365,7 @@ export function Composer({
         aria-activedescendant={options.length ? `completion-${channel}-${activeOption}` : undefined}
         onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
         rows={1}
-        aria-describedby={`compose-hint-${channel}`}
+        aria-describedby={unavailable ? `reply-notice-${channel}` : `compose-hint-${channel}`}
         maxLength={4000}
         disabled={disabled || busy}
         placeholder={disabled ? 'You cannot send messages right now' : 'Write a message…'}
@@ -375,23 +405,13 @@ export function Composer({
             e.preventDefault()
             void submit()
           }
-          if (e.key === 'Escape' && target && !busy) cancel()
+          if (e.key === 'Escape' && target && !busy && !unavailable) cancel()
         }}
       />
       <span className="sr-only" id={`compose-hint-${channel}`}>
         Enter to send · Shift + Enter for a new line
       </span>
-      <button
-        type="submit"
-        className="button primary chat-send"
-        disabled={
-          busy ||
-          disabled ||
-          offline ||
-          (!draft.trim() && !uploads.items.length) ||
-          (target?.kind !== 'edit' && (!uploads.ready || (uploads.items.length > 0 && !canAttach)))
-        }
-      >
+      <button type="submit" className="button primary chat-send" disabled={cannotSend}>
         <SendHorizontal size={16} aria-hidden="true" />{' '}
         {busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}
       </button>

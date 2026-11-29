@@ -3,13 +3,20 @@ import { ActionMenu } from '../../components/ActionMenu'
 import { MessageFiles } from './MessageFiles'
 import { RichMessage } from './RichMessage'
 import { canonicalId, messageLink } from './rich-model'
-import { draftKey, getDraft, saveDraft, useChatNavigation } from './navigation'
+import {
+  draftKey,
+  markReplyUnavailable,
+  replyPreview,
+  updateDraft,
+  useChatDraft,
+  useChatNavigation,
+} from './navigation'
 import { useTyping } from './useTyping'
 import { useVoiceStore } from '../voice/store'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
-import { chatAction, errorText, messageContext } from './api'
+import { chatAction, errorText, messageContext, replyIsMissing } from './api'
 import { useChat } from './useChat'
 import { afterTrim, atBottom, canEdit, day, dayLabel, grouped } from './model'
 import { Composer } from './Composer'
@@ -53,9 +60,9 @@ export function Chat({
   const readSent = useRef<string | null>(null)
   const readBusy = useRef(false)
   const [bottom, setBottom] = useState(true)
-  const [target, setTarget] = useState<{ kind: 'edit' | 'reply'; message: BridgeMessage } | null>(
-    null,
-  )
+  const [editing, setEditing] = useState<BridgeMessage | null>(null)
+  const reply = useChatDraft(draftId, (draft) => draft.reply)
+  const sending = useChatDraft(draftId, (draft) => draft.sending)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
   const cancelDelete = useRef<HTMLButtonElement>(null)
@@ -63,7 +70,6 @@ export function Chat({
     if (deleting) cancelDelete.current?.focus()
   }, [deleting])
   const [notice, setNotice] = useState('')
-  const [sending, setSending] = useState(false)
   const getItemKey = useCallback((index: number) => messages[index]!.id, [messages])
   // This app does not enable React Compiler; keep the mutable virtualizer local.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -79,6 +85,43 @@ export function Chat({
     scrollEndThreshold: 8,
   })
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
+  const parent = reply ? byId.get(reply.id) : undefined
+  const target = editing
+    ? { kind: 'edit' as const, message: editing }
+    : reply
+      ? { kind: 'reply' as const, message: !reply.deleted && parent ? replyPreview(parent) : reply }
+      : null
+  const parentId = reply?.id
+  const parentDeleted = !!parent?.deleted
+  const parentLoaded = !!parent
+  const unavailable = !!reply?.deleted
+  useEffect(() => {
+    if (!parentId || unavailable) return
+    if (parentDeleted) {
+      markReplyUnavailable(draftId, parentId)
+      return
+    }
+    if (!connected || loading || parentLoaded) return
+    // An older parent may be outside the visible page. Check its authorized
+    // history window without switching the conversation to that window.
+    let active = true
+    void replyIsMissing(server, channel, parentId).then((missing) => {
+      if (active && missing) markReplyUnavailable(draftId, parentId)
+    })
+    return () => {
+      active = false
+    }
+  }, [
+    draftId,
+    parentId,
+    parentDeleted,
+    parentLoaded,
+    unavailable,
+    connected,
+    loading,
+    server,
+    channel,
+  ])
   // Where the reader was, kept for the next change of the newest run.
   const reading = useRef({ messages: empty, latest: true, row: null as string | null, end: true })
   const noteReading = useCallback(() => {
@@ -409,7 +452,8 @@ export function Chat({
                       <button
                         disabled={sending || !connected || !view?.canSend}
                         onClick={() => {
-                          setTarget({ kind: 'reply', message })
+                          setEditing(null)
+                          updateDraft(draftId, { reply: replyPreview(message) })
                           focusComposer()
                         }}
                       >
@@ -427,7 +471,7 @@ export function Chat({
                             label: 'Edit',
                             hidden: !canEdit(message, view?.ownUserId ?? null),
                             disabled: sending || !connected,
-                            onSelect: () => setTarget({ kind: 'edit', message }),
+                            onSelect: () => setEditing(message),
                           },
                           { label: 'Copy', onSelect: () => copy(message.content, 'Message') },
                           {
@@ -506,22 +550,20 @@ export function Chat({
       <Composer
         key={`${draftId}:${target?.kind === 'edit' ? target.message.id : 'new'}`}
         canAttach={connected && (view?.canAttach ?? false)}
-        initialDraft={getDraft(draftId)}
         draftIdentity={draftId}
-        saveDraft={(value) => saveDraft(draftId, value)}
         members={serverView?.members ?? []}
         editLast={() => {
           const last = [...messages].reverse().find((m) => !m.deleted && canEdit(m, own))
-          if (last) setTarget({ kind: 'edit', message: last })
+          if (last) setEditing(last)
         }}
-        onBusy={setSending}
         server={server}
         channel={channel}
         disabled={sending || (view ? !view.canSend : acceptingSends)}
         offline={!view?.canSend || (target?.kind === 'edit' ? !connected : !acceptingSends)}
         target={target}
         cancel={() => {
-          setTarget(null)
+          if (editing) setEditing(null)
+          else updateDraft(draftId, { reply: null })
           // Sending temporarily disables the input. Refocus after it is enabled
           // unless the user has already moved to the dock or another control.
           requestAnimationFrame(() => {
