@@ -26,6 +26,7 @@ export function connectRoom(options) {
     httpsPort = port,
     serverName = firstJoin ? 'Friday Games' : 'Night Shift',
     selfSigned = false,
+    linkPreview = null,
   } = typeof options === 'string' ? { roomName: options } : options
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
@@ -115,6 +116,7 @@ export function connectRoom(options) {
       authorName: 'Owen',
       username: 'owen',
       content: 'I can bring the spare batteries.',
+      previews: linkPreview ? [linkPreview] : [],
     },
   ]
   let replyOriginal = 'visible'

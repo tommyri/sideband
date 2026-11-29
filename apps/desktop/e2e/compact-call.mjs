@@ -1335,6 +1335,63 @@ for (const [width, height] of [
   })
 }
 
+test('a link preview card uses the Edge token on every side in both themes', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  await page.addInitScript(connectRoom, {
+    roomName,
+    linkPreview: {
+      url: 'https://example.com/field-recording-kit',
+      title: 'Field recording checklist',
+      description: 'Recorders, batteries and wind covers for location sessions.',
+      imageUrl: null,
+      siteName: 'example.com',
+    },
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const card = page.getByRole('complementary', { name: 'Link preview' })
+  await card.waitFor()
+  const edges = {}
+  for (const theme of ['dark', 'light']) {
+    await page.locator('.app-shell').evaluate((el, value) => {
+      el.dataset.theme = value
+    }, theme)
+    const style = await card.evaluate((el) => {
+      // Resolve each token where the card reads it; chat surfaces re-scope them.
+      const token = (name) => {
+        const probe = document.createElement('i')
+        probe.style.color = `var(${name})`
+        el.append(probe)
+        const value = getComputedStyle(probe).color
+        probe.remove()
+        return value
+      }
+      const css = getComputedStyle(el)
+      const sides = ['Top', 'Right', 'Bottom', 'Left']
+      const title = getComputedStyle(el.querySelector('.chat-inline-link'))
+      return {
+        widths: sides.map((side) => css[`border${side}Width`]),
+        colors: sides.map((side) => css[`border${side}Color`]),
+        border: token('--border'),
+        title: [title.color, title.borderTopWidth, title.textDecorationLine, title.textAlign],
+        mint: token('--mint'),
+        site: getComputedStyle(el.querySelector('small')).color,
+        muted: token('--muted'),
+        description: getComputedStyle(el.querySelector('p')).color,
+        secondary: token('--secondary'),
+      }
+    })
+    assert.deepEqual(style.widths, ['1px', '1px', '1px', '1px'], theme)
+    assert.deepEqual(style.colors, Array(4).fill(style.border), theme)
+    assert.notEqual(style.colors[3], 'rgb(156, 182, 203)', 'The old blue-gray accent is gone')
+    assert.deepEqual(style.title, [style.mint, '0px', 'underline', 'start'], theme)
+    assert.equal(style.site, style.muted, theme)
+    assert.equal(style.description, style.secondary, theme)
+    edges[theme] = style.border
+  }
+  assert.notEqual(edges.dark, edges.light, 'The Edge token follows the theme')
+})
+
 test('chat Members fits a single row and returns to the same person in a scrolled roster', async (t) => {
   const own = {
     id: 'jules',

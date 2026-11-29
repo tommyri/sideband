@@ -633,7 +633,7 @@
 }
 .chat-file button,
 .chat-upload-list button,
-.chat-link-card button,
+.chat-link-card button:not(.chat-inline-link),
 .chat-preview-show {
   color: inherit;
   background: transparent;
@@ -696,10 +696,19 @@
   align-items: flex-start;
   gap: 6px;
   margin-top: 8px;
-  border-left: 3px solid #9cb6cb;
+}
+.chat-link-card > small {
+  color: var(--muted);
 }
 .chat-link-card p {
   margin: 0;
+}
+.chat-link-card p:not([role='alert']) {
+  color: var(--secondary);
+}
+.chat-link-card .chat-inline-link {
+  padding: 0;
+  text-align: start;
 }
 
 @media (max-width: 900px) {
