@@ -153,6 +153,14 @@
   row-gap: 9px;
   margin-block: 22px;
 }
+.join-server[data-picker] .remember-profile {
+  grid-template-rows: minmax(36px, auto) auto;
+  row-gap: 1px;
+  margin: 0 0 14px;
+}
+.remember-profile + .server-profile-rows + .join-link {
+  margin-top: 20px;
+}
 .remember-profile input {
   appearance: none;
   border: 1px solid var(--border);

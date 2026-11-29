@@ -1037,6 +1037,13 @@ test('copy the host’s invitation and join explicitly from the guest’s clipbo
   })
   await form.getByRole('checkbox', { name: /I compared/ }).check()
   await form.getByRole('button', { name: 'Trust this server' }).click()
+  await form.getByRole('heading', { name: 'Choose a profile' }).waitFor()
+  await guest.keyboard.press('Tab')
+  assert.ok(
+    await form
+      .getByRole('checkbox', { name: 'Remember for this server', exact: true })
+      .evaluate((el) => document.activeElement === el),
+  )
   await form.getByRole('button', { name: 'Tommy New to Night Shift' }).click()
   const join = form.getByRole('button', { name: 'Join with profile' })
   for (const viewport of [
@@ -1518,6 +1525,66 @@ test('a live invitation adds a room, preview waits for Join voice, and removal c
   await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
 })
 
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`keyboard visits Remember before profile sign-in at ${viewport.width} × ${viewport.height}`, async (t) => {
+    for (const rememberChoice of [false, true]) {
+      const page = await browser.newPage({ viewport })
+      t.after(() => page.close())
+      await page.addInitScript(connectRoom, {
+        roomName,
+        firstJoin: true,
+        profileName: 'Tommy',
+        secondaryProfile: { id: 'studio', name: 'Studio', username: 'desk.mix', photo: null },
+      })
+      await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel('Server address or invitation').fill('fridaygames.example')
+      await dialog.getByRole('button', { name: 'Find server' }).click()
+      const heading = dialog.getByRole('heading', { name: 'Choose a profile' })
+      await heading.waitFor()
+      const check = dialog.getByRole('checkbox', { name: 'Remember for this server', exact: true })
+      const tommy = dialog.getByRole('button', { name: /Tommy @riska/ })
+      const studio = dialog.getByRole('button', { name: /Studio @desk.mix/ })
+      assert.ok(await heading.evaluate((el) => document.activeElement === el))
+      assert.equal(await check.isChecked(), false)
+      await assertReachable(check)
+      await assertReachable(studio)
+      const explanation = dialog.getByText(
+        'Use this profile on your paired devices the next time you connect.',
+        { exact: true },
+      )
+      assert.equal(
+        await check.getAttribute('aria-describedby'),
+        await explanation.getAttribute('id'),
+      )
+      const hintBounds = await explanation.boundingBox()
+      assert.ok(hintBounds.y + hintBounds.height < (await tommy.boundingBox()).y)
+      const tree = await dialog.ariaSnapshot()
+      assert.match(tree, /checkbox "Remember for this server"[\s\S]*button "Tommy/)
+      await page.keyboard.press('Tab')
+      assert.ok(await check.evaluate((el) => document.activeElement === el))
+      if (rememberChoice) {
+        await page.keyboard.press('Space')
+        assert.ok(await check.isChecked())
+      }
+      await page.keyboard.press('Tab')
+      assert.ok(await tommy.evaluate((el) => document.activeElement === el))
+      await page.keyboard.press('Tab')
+      assert.ok(await studio.evaluate((el) => document.activeElement === el))
+      assert.equal(await page.evaluate(() => window.signInRequest), undefined)
+      await page.keyboard.press('Enter')
+      await dialog.waitFor({ state: 'hidden' })
+      const request = await page.evaluate(() => window.signInRequest)
+      assert.equal(request.mode, 'linkedProfile')
+      assert.equal(request.profileId, 'studio')
+      assert.equal(request.rememberRevision, rememberChoice ? 'initial' : undefined)
+    }
+  })
+}
+
 test('choose a server profile, recover a declined membership and edit the next default at 760 × 600', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
@@ -1585,8 +1652,9 @@ test('choose a server profile, recover a declined membership and edit the next d
   await assertReachable(studio)
   await assertReachable(remember)
   await assertReachable(dialog.getByRole('button', { name: 'Sign in with username and password' }))
-  await studio.focus()
-  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  assert.ok(await remember.evaluate((el) => document.activeElement === el))
+  await studio.click()
   await dialog.getByRole('heading', { name: 'Friday Games declined sign-in' }).waitFor()
   assert.deepEqual(
     await page.evaluate(() =>
@@ -1600,6 +1668,11 @@ test('choose a server profile, recover a declined membership and edit the next d
   assert.equal(await remember.count(), 0)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  await remember.check()
+  await page.keyboard.press('Escape')
+  assert.equal(await page.evaluate(() => window.profileRequests.length), 1)
+  await page.getByRole('button', { name: 'Connect', exact: true }).click()
+  assert.equal(await remember.isChecked(), false)
   await remember.check()
   await studio.click()
   await dialog.getByRole('heading', { name: 'Friday Games declined sign-in' }).waitFor()

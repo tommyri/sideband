@@ -656,9 +656,11 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       onKeyDown={(e) => {
         if (e.key !== 'Tab' || (e.target as HTMLElement).closest('dialog') !== e.currentTarget)
           return
-        const controls = Array.from(
-          e.currentTarget.querySelectorAll<HTMLElement>('button,input,summary'),
-        ).filter(
+        // The picker opens on its heading. Start Tab at that position in the dialog.
+        const selector = picking
+          ? 'button,input,summary,#connect-title:focus'
+          : 'button,input,summary'
+        const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(selector)).filter(
           (el) =>
             !el.matches(':disabled') &&
             (el.tagName === 'SUMMARY' || !el.closest('details:not([open])')) &&
@@ -761,6 +763,22 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                         ? `Select the profile you want to use on ${probe?.name}.`
                         : 'Select the membership you want to connect with.'}
                 </p>
+                {!alternative && (
+                  <label className="remember-profile">
+                    <input
+                      type="checkbox"
+                      aria-labelledby="picker-remember-label"
+                      aria-describedby="picker-remember-description"
+                      checked={remember}
+                      disabled={pending}
+                      onChange={(e) => setRemember(e.target.checked)}
+                    />
+                    <span id="picker-remember-label">Remember for this server</span>
+                    <small id="picker-remember-description">
+                      Use this profile on your paired devices the next time you connect.
+                    </small>
+                  </label>
+                )}
                 <ProfileRows
                   profiles={alternative ? (alternatives ?? []) : choices.profiles}
                   server={probe?.name ?? ''}
@@ -779,28 +797,14 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                     Back
                   </button>
                 ) : (
-                  <>
-                    <label className="remember-profile">
-                      <input
-                        type="checkbox"
-                        checked={remember}
-                        disabled={pending}
-                        onChange={(e) => setRemember(e.target.checked)}
-                      />
-                      Remember for this server
-                      <small>
-                        Use this profile on your paired devices the next time you connect.
-                      </small>
-                    </label>
-                    <button
-                      className="join-link"
-                      disabled={pending}
-                      type="button"
-                      onClick={() => switchMode('login')}
-                    >
-                      Sign in with username and password
-                    </button>
-                  </>
+                  <button
+                    className="join-link"
+                    disabled={pending}
+                    type="button"
+                    onClick={() => switchMode('login')}
+                  >
+                    Sign in with username and password
+                  </button>
                 )}
               </>
             )}

@@ -10,7 +10,7 @@ Open **Join a server** in the [editable workspace](Sideband%20workspace.figcraft
 | --- | --- |
 | Join with no local profile | Create a profile and choose a username on Friday Games, or sign in to an existing password membership. |
 | Choose a single membership | Select Tommy. The profile label differs from the server username, **@riska**. The row connects in one action. |
-| Choose between two profiles | Connect as Tommy or Studio (**@desk.mix**). Try once, then try with **Remember for this server** checked. |
+| Choose between two profiles | Connect as Tommy or Studio (**@desk.mix**). From the picker heading, press Tab to reach **Remember for this server** before the rows. Leave it clear for a single visit, or press Space to remember. Tab to the membership and press Enter to connect. |
 | Join with a profile new to this community | Select Studio, marked **New to Friday Games**. Review the server username before joining. Server invitation and registration rules still apply. |
 | Reconnect or change a default | Use **Connect as riska**. In the Friday Games menu, open **Default profile…**, choose Studio, then disconnect. The next Connect uses **@desk.mix**. **Ask each time** clears the preference. |
 | Remember on Mac and connect on Windows | Both computers have the test profiles. Check **Remember for this server** on the Mac and select Studio. After simulated sync, choose **Connect as desk.mix** on Windows. Repeat without checking Remember to see Windows still offer the picker. |
@@ -19,7 +19,7 @@ Open **Join a server** in the [editable workspace](Sideband%20workspace.figcraft
 
 ## Identity and storage decisions
 
-**A default chooses a membership for the next connection.** Selecting a known profile connects immediately. The remember option starts unchecked. The picker writes a default only after successful sign-in. A change made explicitly in the server menu applies to the next connection and preserves the current session. A password sign-in is a separate, explicit path.
+**A default chooses a membership for the next connection.** Selecting a known profile connects immediately. The unchecked remember option and its paired-device explanation appear above the membership rows in visual, reading and keyboard order. The picker writes a default only after successful sign-in. A change made explicitly in the server menu applies to the next connection and preserves the current session. A password sign-in is a separate, explicit path.
 
 **Use the existing canonical server address.** The key is the normalized hostname and QUIC port used by native profile sign-in. A display-name change, new logo or change of HTTPS port preserves the choice. Another hostname or QUIC port gets its own choice. Verify the server certificate and any stored pin before authentication on each device. Replacing a certificate uses the existing trust flow. [Profile identity protocol](../protocol/profile-identity.md)
 
