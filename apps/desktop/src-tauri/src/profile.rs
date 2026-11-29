@@ -16,6 +16,8 @@ use zeroize::Zeroizing;
 
 pub(crate) mod backup;
 pub(crate) mod catalog;
+#[cfg(test)]
+mod loopback_relay;
 pub(crate) mod pairing;
 pub(crate) mod relay;
 mod vault;
@@ -191,7 +193,11 @@ fn profile_credentials(
 /// Read only the recoverable half. The device root remains installation-local.
 pub(crate) fn membership_root(path: &Path) -> Result<Zeroizing<[u8; 32]>, ApiError> {
     let profile = record(path)?.ok_or_else(catalog::missing)?;
-    let roots = vault::System.read(&profile.key_id)?;
+    read_membership_root(&profile.key_id, &vault::System)
+}
+
+fn read_membership_root(key_id: &str, vault: &impl Vault) -> Result<Zeroizing<[u8; 32]>, ApiError> {
+    let roots = vault.read(key_id)?;
     let roots: &[u8; 64] = roots.as_slice().try_into().map_err(|_| locked())?;
     Ok(Zeroizing::new(
         roots[..32].try_into().map_err(|_| locked())?,

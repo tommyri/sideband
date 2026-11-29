@@ -225,13 +225,10 @@ fn id_bytes(value: &str) -> Result<bytes::Bytes, ApiError> {
     Ok(id(value)?.as_bytes().to_vec().into())
 }
 
-#[tauri::command]
-pub async fn connect(
-    app: AppHandle,
-    state: State<'_, AppState>,
+pub(crate) async fn connect_client(
+    state: &AppState,
     input: ConnectInput,
-) -> Result<ConnectResult, ApiError> {
-    let _operation = state.operations.lock().await;
+) -> Result<Client, ApiError> {
     let key = ServerId::new(&input.host, input.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
     crate::voice::stop(&state, Some(key.as_str())).await?;
@@ -266,7 +263,7 @@ pub async fn connect(
         _ => return Err(ApiError::new("invalid", "Unknown authentication mode.")),
     };
     let client = Client::connect_with_storage(
-        address.clone(),
+        address,
         credentials,
         state.pins.clone(),
         state.storage.clone(),
@@ -274,11 +271,23 @@ pub async fn connect(
     .await
     .map_err(api_error)?;
     if matches!(input.mode.as_str(), "profile" | "linkedProfile")
-        && let Err(error) = crate::profile::catalog::remember_client(&state, &client).await
+        && let Err(error) = crate::profile::catalog::remember_client(state, &client).await
     {
         client.close().await;
         return Err(error);
     }
+    Ok(client)
+}
+
+#[tauri::command]
+pub async fn connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: ConnectInput,
+) -> Result<ConnectResult, ApiError> {
+    let _operation = state.operations.lock().await;
+    let client = connect_client(&state, input).await?;
+    let address = client.address();
     let server_id = address.id().map_err(api_error)?.as_str().to_owned();
     let label = client
         .state()

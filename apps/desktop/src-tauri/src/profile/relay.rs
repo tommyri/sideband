@@ -1,7 +1,8 @@
 //! Choose a relay from this profile's authenticated, joined communities.
 use super::{
+    Vault,
     catalog::{self, Membership, PortableProfile},
-    membership_root, record, storage_error,
+    read_membership_root, record, storage_error, vault,
 };
 use crate::{
     commands::{api_error, parse_server_id},
@@ -70,11 +71,37 @@ fn unavailable() -> ApiError {
     )
 }
 
+// A joined server can be reconnected under another account. Check public session
+// state before advertising it or asking the OS to unlock profile keys.
+fn connected_member(state: &AppState, id: &ServerId, member: &Membership) -> Option<Arc<Client>> {
+    let user_id = member.user_id.parse::<ss_core::Id>().ok()?;
+    state.client(id).filter(|client| {
+        let store = client.state();
+        let snapshot = store.read();
+        snapshot.connection == ss_client_core::ConnectionState::Connected
+            && snapshot
+                .own_user
+                .as_ref()
+                .is_some_and(|user| user.id.as_ref() == user_id.as_bytes())
+    })
+}
+
+async fn unlock_relay_key(
+    key_id: String,
+    server: ServerId,
+    vault: impl Vault + Send + 'static,
+) -> Result<RelayKey, ApiError> {
+    tokio::task::spawn_blocking(move || {
+        RelayKey::new(&*read_membership_root(&key_id, &vault)?, server).map_err(api_error)
+    })
+    .await
+    .map_err(storage_error)?
+}
+
 async fn candidate(
     member: Membership,
-    client: Arc<Client>,
+    id: ServerId,
     pins: Arc<JsonPinStore>,
-    key: &RelayKey,
 ) -> Result<Option<SyncServer>, ApiError> {
     let target = ProbeInput {
         host: member.host,
@@ -90,11 +117,8 @@ async fn candidate(
     if !probe.trusted || !probe.capabilities.iter().any(|cap| cap == "profileSync") {
         return Ok(None);
     }
-    if !client.relay_eligible(key).await.map_err(api_error)? {
-        return Ok(None);
-    }
     Ok(Some(SyncServer {
-        id: client.address().id().map_err(api_error)?.as_str().into(),
+        id: id.as_str().into(),
         name: probe.name,
         target,
         has_public_icon: probe.has_public_icon,
@@ -103,14 +127,16 @@ async fn candidate(
 
 #[tauri::command]
 pub async fn sync_server_list(state: State<'_, AppState>) -> Result<SyncOptions, ApiError> {
+    discover(&state).await
+}
+
+async fn discover(state: &AppState) -> Result<SyncOptions, ApiError> {
     let path = state.profile_path.clone();
-    let (members, root, chosen) = tokio::task::spawn_blocking(move || {
-        let record = record(&path)?.ok_or_else(catalog::missing)?;
-        Ok::<_, ApiError>((
-            record.memberships,
-            membership_root(&path)?,
-            chosen(&path, &record.key_id)?,
-        ))
+    let (members, chosen) = tokio::task::spawn_blocking(move || {
+        let Some(record) = record(&path)? else {
+            return Ok::<_, ApiError>((Vec::new(), None));
+        };
+        Ok((record.memberships, chosen(&path, &record.key_id)?))
     })
     .await
     .map_err(storage_error)??;
@@ -127,13 +153,12 @@ pub async fn sync_server_list(state: State<'_, AppState>) -> Result<SyncOptions,
                 break;
             };
             let id = member.server_id()?;
-            let Some(client) = state.client(&id) else {
+            if connected_member(state, &id, &member).is_none() {
                 options.unchecked += 1;
                 continue;
-            };
-            let key = RelayKey::new(&root, id).map_err(api_error)?;
+            }
             let pins = state.pins.clone();
-            running.spawn(async move { candidate(member, client, pins, &key).await });
+            running.spawn(async move { candidate(member, id, pins).await });
         }
         match running.join_next().await {
             Some(Ok(Ok(Some(server)))) => options.available.push(server),
@@ -226,11 +251,18 @@ pub async fn choose_sync_server(
     state: State<'_, AppState>,
     server_id: String,
 ) -> Result<(), ApiError> {
+    save_copy(&state, parse_server_id(&server_id)?, vault::System).await
+}
+
+async fn save_copy(
+    state: &AppState,
+    id: ServerId,
+    vault: impl Vault + Send + 'static,
+) -> Result<(), ApiError> {
     let _selection = state.relay_selection.lock().await;
-    let id = parse_server_id(&server_id)?;
     let path = state.profile_path.clone();
     let server = id.clone();
-    let (profile, key, key_id, previous_appearance) = tokio::task::spawn_blocking(move || {
+    let (profile, key_id, previous_appearance) = tokio::task::spawn_blocking(move || {
         let record = record(&path)?.ok_or_else(catalog::missing)?;
         if chosen(&path, &record.key_id)?.is_some_and(|c| c.id != server.as_str()) {
             return Err(ApiError::new(
@@ -240,7 +272,6 @@ pub async fn choose_sync_server(
         }
         Ok::<_, ApiError>((
             catalog::snapshot(&path)?,
-            RelayKey::new(&*membership_root(&path)?, server).map_err(api_error)?,
             record.key_id,
             record.previous_appearance,
         ))
@@ -248,10 +279,18 @@ pub async fn choose_sync_server(
     .await
     .map_err(storage_error)??;
     let member = selected_membership(&profile, &id)?;
-    let client = state.client(&id).ok_or_else(unavailable)?;
-    let server = candidate(member, client.clone(), state.pins.clone(), &key)
+    let client = connected_member(state, &id, &member).ok_or_else(unavailable)?;
+    let server = candidate(member, id.clone(), state.pins.clone())
         .await?
         .ok_or_else(unavailable)?;
+    let key = unlock_relay_key(key_id.clone(), id.clone(), vault).await?;
+    // Discovery uses public metadata. Authorize this membership before the first write.
+    if !client.relay_eligible(&key).await.map_err(api_error)? {
+        return Err(ApiError::new(
+            "relay_ineligible",
+            "This account cannot store a profile here. Link your server account or choose another server.",
+        ));
+    }
     prepare_copy(&client, &key, &profile, previous_appearance.as_deref()).await?;
     // Persist success after the relay acknowledges. Reopening and retrying
     // after an interrupted response authenticates the existing copy first.
@@ -289,17 +328,26 @@ pub async fn choose_sync_server(
 
 #[tauri::command]
 pub async fn check_sync_copy(state: State<'_, AppState>) -> Result<(), ApiError> {
+    verify_copy(&state, vault::System).await
+}
+
+async fn verify_copy(state: &AppState, vault: impl Vault + Send + 'static) -> Result<(), ApiError> {
     let path = state.profile_path.clone();
-    let (id, key) = tokio::task::spawn_blocking(move || {
+    let (id, member, key_id) = tokio::task::spawn_blocking(move || {
         let record = record(&path)?.ok_or_else(catalog::missing)?;
         let choice = chosen(&path, &record.key_id)?.ok_or_else(unavailable)?;
         let id = parse_server_id(&choice.id)?;
-        let key = RelayKey::new(&*membership_root(&path)?, id.clone()).map_err(api_error)?;
-        Ok::<_, ApiError>((id, key))
+        let member = record
+            .memberships
+            .into_iter()
+            .find(|m| m.server_id().ok().as_ref() == Some(&id))
+            .ok_or_else(unavailable)?;
+        Ok::<_, ApiError>((id, member, record.key_id))
     })
     .await
     .map_err(storage_error)??;
-    let client = state.client(&id).ok_or_else(unavailable)?;
+    let client = connected_member(state, &id, &member).ok_or_else(unavailable)?;
+    let key = unlock_relay_key(key_id, id.clone(), vault).await?;
     let mut copy = client
         .relay_copy(&key)
         .await
@@ -314,6 +362,9 @@ pub async fn check_sync_copy(state: State<'_, AppState>) -> Result<(), ApiError>
     selected_membership(&profile, &id)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod discovery_tests;
 
 #[cfg(test)]
 mod tests {

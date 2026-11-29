@@ -63,9 +63,32 @@ it('preserves the confirmation when the transfer fails and lets the user retry',
 
 it('keeps a saved server visible after restart when it is offline', async () => {
   options = { available: [], chosen: friday, unchecked: 1 }
-  render(<SyncServers />)
+  const manage = vi.fn()
+  render(<SyncServers onManageBackup={manage} />)
   expect(await screen.findByRole('heading', { name: 'Your sync server' })).toBeVisible()
   expect(screen.getByText('Friday Games')).toBeVisible()
   expect(screen.getByText(/server is unavailable/)).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Verify saved copy' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Manage recovery backup' }))
+  expect(manage).toHaveBeenCalledOnce()
+})
+
+it('keeps protected actions available after dismissing a credential prompt', async () => {
+  const cancelled = { code: 'profile_locked', message: 'Your profile key is locked.' }
+  render(<SyncServers />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose Friday Games' }))
+  vi.mocked(invokeBridge).mockRejectedValueOnce(cancelled)
+  fireEvent.click(screen.getByRole('button', { name: 'Use this server' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(cancelled.message)
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Choose Friday Games' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Use this server' }))
+  await screen.findByText('Encrypted profile copy saved.')
+  vi.mocked(invokeBridge).mockRejectedValueOnce(cancelled)
+  fireEvent.click(screen.getByRole('button', { name: 'Verify saved copy' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(cancelled.message)
+  fireEvent.click(screen.getByRole('button', { name: 'Verify saved copy' }))
+  await screen.findByText('Sideband opened and verified your encrypted copy.')
+  expect(screen.queryByRole('alert')).toBeNull()
 })

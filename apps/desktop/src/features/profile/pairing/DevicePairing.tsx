@@ -374,7 +374,9 @@ export function DevicePairing({
       {view?.kind === 'linked' && (
         <>
           <h3>This computer is linked</h3>
-          <p>Open a server and sign in with your profile to reconnect as {view.name}.</p>
+          <p>
+            Choose a saved server, then select Connect to open its text channels and voice rooms.
+          </p>
           <button className="button primary" onClick={() => onLinked(view.name)}>
             Continue
           </button>

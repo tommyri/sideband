@@ -68,10 +68,11 @@ Open **Personal settings → Profile and devices** to manage your devices, accou
   server address, signed-in username and role before you confirm. You can
   review more accounts together. **Server sign-in only** means you can keep
   using that community with its usual login on this computer.
-- **Sync servers** lets you choose a joined community that offers encrypted
-  profile storage. Confirm the server name and address. Sideband encrypts the
-  membership list on your computer before sending the first copy. If no server
-  offers sync, you can still make a recovery backup.
+- Open **Sync servers** in settings to see which connected communities offer
+  encrypted profile storage. Browsing and refreshing the list use public server
+  information and local membership details. Confirm the server name and address
+  before saving. Saving or verifying a copy may ask you to unlock your profile
+  key. If no server offers sync, you can still make a recovery backup.
 - **Link a device** creates a five-minute invitation on your chosen sync server. Keep the trusted computer connected. Open the pairing link on the other computer, or choose **Link this computer** on its first screen and enter both the sync server address and the one-time code. Give the computer a recognizable name. Compare the three words on both screens. If they match and you recognize the computer, select **Allow** on the trusted device, then **Finish linking** on the new one. If they differ, select **Deny request**. You can create a new code and try again. Open a server and sign in with your profile to use your existing membership. Microphone, push-to-talk and notifications stay local to each computer.
 - **Manage backup** saves a file and shows you 12 words that open it. A private
   iCloud Drive or Google Drive folder is an option for the file. Keep the
@@ -102,7 +103,7 @@ connection. Replace the trusted certificate only after the owner confirms the
 new fingerprint. Why this matters:
 [security §3](security.md#3-tofu-what-it-protects-and-what-it-does-not).
 
-**Remove server** (on the server's home page, under **Manage server**) signs
+**Remove server** (on the server's home page, under **Manage saved server**) signs
 the session out on the server and forgets it on this computer. It does not
 delete your account. **Move earlier** and **Move later** reorder the server
 rail.

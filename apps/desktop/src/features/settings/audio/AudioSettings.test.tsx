@@ -82,6 +82,7 @@ describe('audio preferences', () => {
         <SettingsWindow />
       </>,
     )
+    fireEvent.click(screen.getByText('Audio setup', { selector: 'summary' }))
     const opener = screen.getByRole('button', { name: link })
     fireEvent.click(opener)
     expect(screen.getByText('Loading audio devices…')).toBeInTheDocument()

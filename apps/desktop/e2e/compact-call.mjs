@@ -140,6 +140,68 @@ async function startReply(t) {
   return { page, dock, input, target, send, leave, audio: button('Audio settings', dock) }
 }
 
+test('browse channels, preview voice, and join from compact and wide Windows layouts', async (t) => {
+  for (const width of [760, 900, 1024, 1440]) {
+    const page = await browser.newPage({
+      viewport: { width, height: 600 },
+      userAgent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/142.0 Safari/537.36',
+    })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName,
+      startInVoice: false,
+      savedProfile: true,
+      httpsPort: 8443,
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const connect = page.getByRole('button', { name: 'Connect as jules' })
+    await assertReachable(connect)
+    assert.equal(await page.getByLabel('Password', { exact: true }).count(), 0)
+    assert.equal(await page.evaluate(() => window.signInRequest), undefined)
+    await connect.click()
+    await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.signInRequest), {
+      host: 'nightshift.example',
+      port: 443,
+      httpsPort: 8443,
+      mode: 'linkedProfile',
+      username: '',
+      password: '',
+      inviteCode: '',
+    })
+    const channels = page.getByRole('button', { name: 'Channels', exact: true })
+    const general = page.getByRole('button', { name: 'Open text channel general' })
+    const voice = page.getByRole('button', { name: `Preview voice room ${roomName}` })
+    if (width <= 900) {
+      assert.equal((await channels.innerText()).trim(), 'Channels')
+      await assertReachable(channels)
+      await channels.click()
+      assert.ok(await general.evaluate((el) => el === document.activeElement))
+      await page.keyboard.press('Escape')
+      assert.ok(await channels.evaluate((el) => el === document.activeElement))
+      await page.keyboard.press('Enter')
+    }
+    await assertReachable(voice)
+    await voice.click()
+    const heading = page.getByRole('heading', { name: roomName, exact: true })
+    await heading.waitFor()
+    assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+    const join = page.getByRole('button', { name: 'Join voice', exact: true })
+    await assertReachable(join)
+    await join.click()
+    await page.getByRole('button', { name: 'Leave voice', exact: true }).waitFor()
+    if (width <= 900) await channels.click()
+    await assertReachable(general)
+    await general.focus()
+    await page.keyboard.press('Enter')
+    await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+    await assertReachable(page.getByRole('textbox', { name: 'Message', exact: true }))
+    await page.close()
+  }
+})
+
 test('first join identifies the profile and Back preserves both ports at 760 × 600', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())

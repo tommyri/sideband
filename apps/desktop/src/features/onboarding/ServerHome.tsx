@@ -92,14 +92,9 @@ export function ServerHome() {
           <ServerNotices server={server.id} />
           {offline && <SavedServerConnection key={server.id} server={server} />}
           {server.status.kind === 'connecting' && <p role="status">Connecting to the server…</p>}
-          <section className="setup-checklist" aria-labelledby="setup-title">
-            <h2 id="setup-title">Before your first voice chat</h2>
+          <details className="setup-checklist" open={!offline}>
+            <summary>Audio setup</summary>
             <ol>
-              <li>
-                {server.status.kind === 'connected'
-                  ? '✓ Connected to your server'
-                  : 'Connect to your server'}
-              </li>
               <li>
                 <button onClick={(e) => showSettings(e.currentTarget, 'microphone')}>
                   Pick your microphone and output
@@ -111,13 +106,9 @@ export function ServerHome() {
                 </button>
               </li>
             </ol>
-            <p>
-              Connect to browse channels and join voice. Configure your devices and talking mode
-              before joining.
-            </p>
-          </section>
-          <section className="server-management" aria-label="Manage server">
-            <h2>Manage server</h2>
+          </details>
+          <details className="server-management">
+            <summary>Manage saved server</summary>
             <div className="dialog-actions">
               {servers.length > 1 && (
                 <>
@@ -151,23 +142,25 @@ export function ServerHome() {
                   Remove {server.label}? This disconnects you and forgets the saved session on this
                   computer. Your account stays on the server.
                 </p>
-                <button
-                  className="button secondary"
-                  disabled={busy}
-                  onClick={() => setRemoving(null)}
-                >
-                  Keep server
-                </button>
-                <button
-                  className="button primary danger"
-                  disabled={busy}
-                  onClick={() => void change(() => removeServer(server.id))}
-                >
-                  Confirm removal
-                </button>
+                <div className="dialog-actions">
+                  <button
+                    className="button secondary"
+                    disabled={busy}
+                    onClick={() => setRemoving(null)}
+                  >
+                    Keep server
+                  </button>
+                  <button
+                    className="button primary danger"
+                    disabled={busy}
+                    onClick={() => void change(() => removeServer(server.id))}
+                  >
+                    Confirm removal
+                  </button>
+                </div>
               </div>
             )}
-          </section>
+          </details>
         </>
       )}
       {error && (

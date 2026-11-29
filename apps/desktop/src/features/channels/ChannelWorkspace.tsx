@@ -113,7 +113,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
       const tree = channelTree.current
       const target =
         tree?.querySelector<HTMLElement>('[aria-current="page"]') ??
-        tree?.querySelector<HTMLElement>('.live-channel, button')
+        tree?.querySelector<HTMLElement>('.live-channel') ??
+        tree?.querySelector<HTMLElement>('button')
       target?.focus()
     } else if (focusDestination.current) destinationHeading.current?.focus({ preventScroll: true })
     else if (returnToRoom.current)
@@ -580,7 +581,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
             aria-expanded={showChannels}
             onClick={() => setShowChannels(!showChannels)}
           >
-            <PanelLeft size={18} />
+            <PanelLeft size={18} aria-hidden="true" />
+            Channels
           </button>
 
           {chatChannel ? (

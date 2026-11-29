@@ -10,7 +10,7 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
   const [options, setOptions] = useState<SyncOptions | null>(null)
   const [confirm, setConfirm] = useState<SyncServer | null>(null)
   const [refresh, setRefresh] = useState(0)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'save' | 'verify' | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [missing, setMissing] = useState(false)
@@ -37,7 +37,7 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
     setRefresh((n) => n + 1)
   }
   async function choose(server: SyncServer) {
-    setBusy(true)
+    setBusy('save')
     setError('')
     setNotice('')
     try {
@@ -49,11 +49,11 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
     } catch (e) {
       setError(friendlyError(e))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
   async function checkCopy() {
-    setBusy(true)
+    setBusy('verify')
     setNotice('')
     setError('')
     try {
@@ -64,13 +64,18 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
       setMissing(!!e && typeof e === 'object' && 'code' in e && e.code === 'copy_missing')
       setError(friendlyError(e))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   const chosen = options?.chosen
   const available = options?.available ?? []
   const online = chosen && available.find((server) => server.id === chosen.id)
+  const backupAction = onManageBackup && (
+    <button className="button secondary" onClick={onManageBackup}>
+      Manage recovery backup
+    </button>
+  )
   return (
     <section className="profile-sync" aria-label="Sync server">
       {confirm ? (
@@ -79,15 +84,19 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
           <ServerIdentity {...confirm} />
           <p>
             Sideband will save an encrypted copy of your profile here. Only your profile can open
-            it.
+            it. Your computer may ask to unlock your profile key when you save the copy.
           </p>
           <div className="profile-confirm-actions">
-            <button className="button primary" disabled={busy} onClick={() => void choose(confirm)}>
-              {busy ? 'Saving…' : 'Use this server'}
+            <button
+              className="button primary"
+              disabled={!!busy}
+              onClick={() => void choose(confirm)}
+            >
+              {busy === 'save' ? 'Saving…' : 'Use this server'}
             </button>
             <button
               className="button secondary"
-              disabled={busy}
+              disabled={!!busy}
               onClick={() => {
                 setConfirm(null)
                 setError('')
@@ -107,21 +116,22 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
             <p>This server is unavailable. Your profile is still on this device.</p>
           )}
           <div className="profile-sync-actions">
-            {missing && online && (
+            {!online && backupAction}
+            {online && (
               <button
                 className="button primary"
-                disabled={busy}
+                disabled={!!busy}
                 onClick={() => void choose(chosen)}
               >
-                Save a new copy
+                {busy === 'save' ? 'Saving…' : missing ? 'Save a new copy' : 'Save current profile'}
               </button>
             )}
             <button
               className="button secondary"
-              disabled={busy}
+              disabled={!!busy}
               onClick={() => (online ? void checkCopy() : reload())}
             >
-              {busy ? 'Checking…' : online ? 'Verify saved copy' : 'Check again'}
+              {busy === 'verify' ? 'Checking…' : online ? 'Verify saved copy' : 'Check again'}
             </button>
           </div>
         </>
@@ -161,18 +171,16 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
           )}
           {!!options?.unchecked && (
             <p>
-              Some joined servers could not be checked. Reconnect to check whether they offer sync.
+              Reconnect to your joined servers with your profile to check whether they offer sync.
             </p>
           )}
-          {options && !available.length && onManageBackup && (
-            <button className="button secondary" onClick={onManageBackup}>
-              Manage recovery backup
-            </button>
-          )}
           {(options || error) && (
-            <button className="button secondary" onClick={reload}>
-              Check again
-            </button>
+            <div className="profile-sync-actions">
+              {options && !available.length && backupAction}
+              <button className="button secondary" onClick={reload}>
+                Check again
+              </button>
+            </div>
           )}
         </>
       )}
