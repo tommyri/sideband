@@ -76,7 +76,9 @@ Use the production offset-bands mark for the Sideband logo and application icon.
 
 ## Typography
 
-Use Inter throughout the workspace. **Display** introduces a flow, **Room** names the current destination, and **Heading** groups content within it. **Body** is the message style. Its larger size and stronger color give what someone said priority over their name and timestamp. Use **Control** for button and field labels, **Detail** for help and descriptions, and **Caption** for timestamps and short status labels.
+Use Inter throughout the workspace. The desktop app bundles Inter 4.1 as a variable font, so headings, labels and wrapping match FigCraft on Mac and Windows instead of following San Francisco or Segoe UI. Keep every size at Inter's text optical size, as FigCraft draws it, rather than switching large headings to Inter Display. Platform sans-serif fonts only fill in characters that Inter lacks, such as CJK and emoji. Code keeps the platform monospace font. [Font license](THIRD_PARTY_NOTICES.md#bundled-interface-font)
+
+**Display** introduces a flow, **Room** names the current destination, and **Heading** groups content within it. **Body** is the message style. Its larger size and stronger color give what someone said priority over their name and timestamp. Use **Control** for button and field labels, **Detail** for help and descriptions, and **Caption** for timestamps and short status labels.
 
 ## Layout
 

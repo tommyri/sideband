@@ -1,5 +1,25 @@
 @import 'tailwindcss';
 
+/* FigCraft and DESIGN.md use Inter. Bundle it so Mac and Windows share its
+   metrics instead of San Francisco or Segoe UI. A bundled face takes
+   precedence over an installed Inter of another version. Platform fonts only
+   fill in characters Inter lacks. License: assets/fonts/OFL.txt */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('./assets/fonts/InterVariable.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Inter;
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('./assets/fonts/InterVariable-Italic.woff2') format('woff2');
+}
+
 :root {
   font-family:
     Inter,
@@ -8,6 +28,9 @@
     BlinkMacSystemFont,
     'Segoe UI',
     sans-serif;
+  /* FigCraft draws every size with Inter's text cut. Keep the variable font
+     there too, rather than switching large headings to Inter Display. */
+  font-optical-sizing: none;
   color: #f5f7f9;
   background: #0d1116;
   font-synthesis: none;

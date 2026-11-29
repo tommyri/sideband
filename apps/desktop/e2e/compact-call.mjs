@@ -2334,3 +2334,62 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
     }
   }
 })
+
+// FigCraft draws every text style in Inter. The app bundles it, so the rendered face must be
+// the bundled font, never an installed Inter, San Francisco or Segoe UI (#76).
+test('headings, labels and messages render in the bundled Inter at both window sizes', async (t) => {
+  for (const [width, height] of [
+    [760, 600],
+    [1440, 900],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName, startInVoice: false })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('DOM.enable')
+    await cdp.send('CSS.enable')
+    const renderedFonts = async (locator) => {
+      await locator.evaluate((el) => el.setAttribute('data-font-probe', ''))
+      const { root } = await cdp.send('DOM.getDocument')
+      const { nodeId } = await cdp.send('DOM.querySelector', {
+        nodeId: root.nodeId,
+        selector: '[data-font-probe]',
+      })
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId })
+      await locator.evaluate((el) => el.removeAttribute('data-font-probe'))
+      return fonts.map(({ familyName, isCustomFont }) => ({ familyName, isCustomFont }))
+    }
+    const assertInter = async (locator) => {
+      await page.evaluate(() => document.fonts.ready)
+      const fonts = await renderedFonts(locator)
+      assert.ok(fonts.length > 0, 'Text must render')
+      for (const font of fonts)
+        assert.ok(font.isCustomFont && /^Inter\b/.test(font.familyName), JSON.stringify(fonts))
+      assert.equal(await locator.evaluate((el) => getComputedStyle(el).fontOpticalSizing), 'none')
+    }
+
+    await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+    await assertInter(page.getByRole('heading', { name: 'general', exact: true }))
+    await assertInter(page.getByText('Who can bring a recorder?', { exact: true }))
+    await assertInter(page.getByRole('button', { name: 'Send', exact: true }))
+
+    if (width < 900) await page.getByRole('button', { name: 'Channels', exact: true }).click()
+    await page.getByRole('button', { name: `Preview voice room ${roomName}` }).click()
+    const room = page.getByRole('heading', { name: roomName, exact: true })
+    await room.waitFor()
+    await assertInter(room)
+    await assertInter(page.getByRole('button', { name: 'Join voice', exact: true }))
+    // The long room name wraps within the conversation instead of widening it.
+    const wrap = await room.evaluate((el) => ({
+      lines: Math.round(
+        el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+      ),
+      overflow:
+        el.scrollWidth > el.clientWidth || document.documentElement.scrollWidth > innerWidth,
+    }))
+    assert.deepEqual(wrap, { lines: 2, overflow: false })
+    await page.close()
+  }
+})
