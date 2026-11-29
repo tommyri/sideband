@@ -6,21 +6,22 @@
 2. If the design leaves a user-facing decision open, or you see an opportunity to improve it, tell the maintainer which screen or state is affected, what you propose and why. Wait for explicit confirmation before changing that part of the design or app.
 3. For an approved change, revise the affected frames and interactions in the editable FigCraft file first. If a shared component changes, update its definition and check its instances. [Updating the design](#updating-the-design)
 4. Implement the approved design, including its copy, actions, layout and states. Compare the running app with the relevant frames at the designed window sizes and exercise the affected interactions. If this reveals another design decision, bring it back to the maintainer.
+5. When the implementation lands, follow the affected prototype from its entry point through completion, cancel and return. Redirect stale links before removing redundant frames. File retained alternatives under **Archive** on the relevant page so their comments remain attached. Replace pending-review labels, update the walkthrough index or guide, and regenerate previews that show a changed frame or page list.
 
 ## Desktop prototypes
 
 Open the [editable Sideband workspace](Sideband%20workspace.figcraft) in FigCraft. In **File → Pages** on the left, click the area you want to edit. For a page with several states, expand its section under **Layers**, select a frame and press **Shift+2** to zoom to it. From GitHub, download the raw file and open it locally. [See the editor and its sidebar](start-here-preview.png)
 
-The first two pages show the designs discussed in #54 and #58. Both decisions are recorded in the drawings and their resolved FigCraft threads. Each page labels the chosen design on the left.
+The page list starts with **Chat and voice** and **Settings**. Implemented designs live under their feature names. Resolved FigCraft threads preserve the decisions behind them.
 
 | Editor page | Where to look |
 |---|---|
-| Review #54 · Admin tools | Chosen **A · Individual tools** gives **Members** and **Roles and permissions** separate rows. The grouped alternative stays on the right for comparison. |
-| Review #58 · Build info | **Stable** is selected while the installed build is **Alpha**. The drawing on the right shows the full report available for manual copying when clipboard access fails. [Clipboard fallback preview](settings-build-fallback-preview.png) |
+| Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. Expand **Chat Members panel · #61** for roster and member-actions states. [Members preview](chat-members-preview.png) · Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · Expand **Room settings and delegation · #63** for the channel-row action, access rules, appointments and deletion. [Room settings preview](room-settings-preview.png) · Expand **Invite-only rooms · #64** for room creation, invitations, voice entry and removal. [Private room access](private-room-access.png) · [Compact call](compact-call-preview.png) |
 | Settings | The editable Profile and devices screen at 760 × 600. |
+| Server administration | **Members** and **Roles and permissions** have separate rows. Expand **Archive · grouped admin tools (#54)** for the earlier alternative and its decision thread. |
+| Updates and build info | **Stable** is selected while the installed build is **Alpha**. The drawing on the right shows the full report available for manual copying when clipboard access fails. [Clipboard fallback preview](settings-build-fallback-preview.png) |
 | Windows shortcuts | The Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) |
 | Device pairing | The first Mac and Windows pairing screen. Additional steps, retries and phone concepts are on **Pairing steps**. |
-| Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. Expand **Chat Members panel · #61** for roster and member-actions states. [Members preview](chat-members-preview.png) · Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · Expand **Room settings and delegation · #63** for the channel-row action, access rules, appointments and deletion. [Room settings preview](room-settings-preview.png) · Expand **Invite-only rooms · #64** for room creation, invitations, voice entry and removal. [Private room access](private-room-access.png) · [Compact call](compact-call-preview.png) |
 | Join a server | Expand **First join with a profile · #59** for profile, invitation and password states. **Saved server sign-in · #59** contains the password dialog opened from a saved community. [First join](profile-join-preview.png) · [Saved-server password sign-in](saved-server-sign-in-preview.png) |
 | Profiles and accounts | Create a profile and link existing server memberships. |
 | Sync and recovery | Choose sync servers, handle an outage, save a backup and recover a lost device. [Relay outage preview](profile-relay-outage-preview.png) |
@@ -158,7 +159,7 @@ Use this request in a new Codex chat for the checkout.
 
 > Use the sideband-design MCP server to open `docs/design/Sideband workspace.figcraft` by absolute path with `open_file`. Call `inspect_document` with `{"depth":0,"fields":["name","type"]}` and report the document name and pages.
 
-The result should be **Sideband — workspace design**, with **Review #54 · Admin tools** and **Review #58 · Build info** at the top of Pages. A new headless session starts with an untitled file, so open the repository file at the start of each session. Before saving, select the editor page reviewers should see when they open the file. Regenerate any affected frame previews with the CLI commands above.
+The result should be **Sideband — workspace design**, with **Chat and voice** and **Settings** at the top of Pages. A new headless session starts with an untitled file, so open the repository file at the start of each session. Before saving, select the editor page reviewers should see when they open the file. Regenerate any affected frame previews with the CLI commands above.
 
 ## Technical design notes
 
