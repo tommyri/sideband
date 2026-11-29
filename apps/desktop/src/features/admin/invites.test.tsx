@@ -94,7 +94,7 @@ it('creates with limits, copies the one-time code and discards it when the panel
   expect(copy).toHaveBeenCalledWith(
     [
       'Join Night Shift on Sideband',
-      'Open Sideband, add this server and create an account with the code below.',
+      'In Sideband, choose Add server and paste this invitation.',
       '',
       'Server: [2001:db8::1]:5781',
       'Advanced HTTPS port: 8443',

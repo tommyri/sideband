@@ -18,7 +18,7 @@ To report a problem with evidence, see
 
 1. On first launch, **Join your first server** opens with the address field focused.
    To join another server later, choose **Add server** in the server rail.
-2. Paste the address your host shared and choose **Find server**. Sideband accepts
+2. Paste your host’s whole invitation into **Server address or invitation**. Sideband fills in the address, any separate HTTPS port and the invite code. Choose **Find server** when you are ready to review the server. You can also enter an address manually. Sideband accepts
    `host`, `host:port`, `ss://host:port`, and `[IPv6 address]:port`. The default
    port is 443. If your host gave you a separate HTTPS port, enter it under
    **Advanced connection options**. You can edit the address and retry a failed check.
@@ -34,7 +34,7 @@ To report a problem with evidence, see
    to keep your existing messages and roles. On older servers, create an account or sign in. Usernames
    are 3–32 lowercase letters, digits, underscores or dots. Passwords are
    8–128 UTF-8 bytes. Invite-only servers also ask for the code from your host.
-   Servers with closed registration offer login. A rejected attempt keeps your
+   A pasted invitation already has its code filled in. Servers with closed registration offer login. A rejected attempt keeps your
    username and clears the password. Once connected, you can send a message
    before setting up your microphone.
 
@@ -55,8 +55,7 @@ same profile on this computer to join several communities without creating a
 password for each one.
 
 When you choose **Join with profile**, check the username others will see on
-this server. You can pick a different username for each community. Enter your
-host’s invite code if the server asks for one. On your next visit, choose
+this server. You can pick a different username for each community. For an invite-only server, check the code filled from the invitation or enter the code from your host. On your next visit, choose
 **Connect as** followed by your server username to sign in again. Your roles
 and messages belong to your membership on that server.
 

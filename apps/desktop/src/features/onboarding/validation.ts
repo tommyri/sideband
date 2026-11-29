@@ -26,6 +26,33 @@ export function parseAddress(
     throw new InvalidHttpsPort()
   return { host: match[1].replace(/^\[|\]$/g, '').toLowerCase(), port, httpsPort: https }
 }
+// These labels are part of the text copied by hosts, including older alpha builds.
+export const invitationLabels = {
+  address: 'Server',
+  httpsPort: 'Advanced HTTPS port',
+  code: 'Invite code',
+} as const
+const invitationFieldNames: readonly string[] = Object.values(invitationLabels)
+
+export function parseServerInvitation(text: string) {
+  const fields = new Map<string, string>()
+  for (const line of text.split(/\r\n?|\n/)) {
+    const colon = line.indexOf(':')
+    if (colon < 0) continue
+    const label = line.slice(0, colon).trim()
+    if (!invitationFieldNames.includes(label)) continue
+    const value = line.slice(colon + 1).trim()
+    if (!value || fields.has(label))
+      throw new Error('Paste the complete invitation from your host.')
+    fields.set(label, value)
+  }
+  const address = fields.get(invitationLabels.address)
+  const code = fields.get(invitationLabels.code)
+  if (!address || !code) throw new Error('Paste the complete invitation from your host.')
+  const httpsPort = fields.get(invitationLabels.httpsPort) ?? ''
+  parseAddress(address, httpsPort)
+  return { address, httpsPort, code }
+}
 export type AccountField = 'username' | 'password' | 'invite'
 export function accountErrors(
   username: string,

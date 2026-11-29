@@ -64,11 +64,13 @@ afterEach(cleanup)
 
 async function discover() {
   render(<ConnectDialog />)
-  fireEvent.change(screen.getByLabelText('Server address'), {
+  fireEvent.change(screen.getByLabelText('Server address or invitation'), {
     target: { value: 'ss://friends.example:5781' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
-  await waitFor(() => expect(screen.queryByLabelText('Server address')).not.toBeInTheDocument())
+  await waitFor(() =>
+    expect(screen.queryByLabelText('Server address or invitation')).not.toBeInTheDocument(),
+  )
 }
 async function trust() {
   await discover()
@@ -77,6 +79,76 @@ async function trust() {
   await screen.findByLabelText('Username')
 }
 describe('onboarding', () => {
+  function paste(text: string) {
+    fireEvent.paste(screen.getByLabelText('Server address or invitation'), {
+      clipboardData: { getData: () => text },
+    })
+  }
+  it('replaces invitation details together and keeps the guest in control of trust and joining', async () => {
+    vi.mocked(getLocalProfile).mockResolvedValue('River')
+    vi.mocked(probeServer).mockResolvedValue({ ...metadata, capabilities: ['profileSignIn'] })
+    render(<ConnectDialog />)
+    const first =
+      'Join Old on Sideband\r\nOpen Sideband, add this server and create an account with the code below.\r\n\r\nServer: [2001:db8::4]:5781\r\nAdvanced HTTPS port: 8443\r\nInvite code: Old-Code'
+    paste(first)
+    expect(screen.getByLabelText('Server address or invitation')).toHaveValue('[2001:db8::4]:5781')
+    expect(screen.getByLabelText('HTTPS port')).toHaveValue('8443')
+    expect(probeServer).not.toHaveBeenCalled()
+    expect(connect).not.toHaveBeenCalled()
+    paste('Server: friends.example:9433\nInvite code: New-Code')
+    expect(screen.getByLabelText('HTTPS port')).toHaveValue('')
+    fireEvent.change(screen.getByLabelText('HTTPS port'), { target: { value: '8444' } })
+    const address = { host: 'friends.example', port: 9433, httpsPort: 8444 }
+    fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+    expect(probeServer).toHaveBeenCalledWith(address)
+    await screen.findByRole('heading', { name: 'Check the server fingerprint' })
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByLabelText('Server address or invitation')).toHaveValue(
+      'friends.example:9433',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Trust this server' }))
+    expect(approveFingerprint).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('checkbox', { name: /I compared/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Trust this server' }))
+    expect(await screen.findByLabelText('Invite code')).toHaveValue('New-Code')
+    expect(connect).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
+    expect(connect).toHaveBeenCalledWith({
+      ...address,
+      username: 'river',
+      password: '',
+      mode: 'profile',
+      inviteCode: 'New-Code',
+    })
+  })
+  it('clears the pasted code and HTTPS override when the guest enters a different address', async () => {
+    vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
+    render(<ConnectDialog />)
+    paste('Server: first.example\nAdvanced HTTPS port: 8443\nInvite code: FIRST')
+    fireEvent.change(screen.getByLabelText('Server address or invitation'), {
+      target: { value: 'other.example' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+    expect(probeServer).toHaveBeenCalledWith({ host: 'other.example', port: 443, httpsPort: 443 })
+    expect(await screen.findByLabelText('Invite code')).toHaveValue('')
+  })
+  it('handles an incomplete invitation without applying partial or stale details', async () => {
+    render(<ConnectDialog />)
+    paste('Server: friends.example\nAdvanced HTTPS port: 8443\nInvite code: FIRST')
+    for (const bad of [
+      'Server: other.example\nExpires: Never',
+      'Server: other.example\nServer: changed.example\nInvite code: SECOND',
+      'Server: other.example\nAdvanced HTTPS port: 99999\nInvite code: SECOND',
+    ]) {
+      paste(bad)
+      expect(screen.getByRole('alert')).toBeVisible()
+      expect(screen.getByLabelText('Server address or invitation')).toHaveValue('')
+      expect(screen.getByLabelText('HTTPS port')).toHaveValue('')
+      expect(probeServer).not.toHaveBeenCalled()
+    }
+    await act(async () => {})
+  })
   it.each([
     { username: 'river', code: 'fingerprint_changed', mode: 'linkedProfile' },
     { username: undefined, code: 'disconnected', mode: 'saved' },
@@ -425,11 +497,15 @@ describe('onboarding', () => {
         }),
     )
     render(<ConnectDialog />)
-    fireEvent.change(screen.getByLabelText('Server address'), { target: { value: 'old.example' } })
+    fireEvent.change(screen.getByLabelText('Server address or invitation'), {
+      target: { value: 'old.example' },
+    })
     expect(probeServer).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
     await waitFor(() => expect(probeServer).toHaveBeenCalled())
-    fireEvent.change(screen.getByLabelText('Server address'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Server address or invitation'), {
+      target: { value: '' },
+    })
     await act(async () => finish(metadata))
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Find server' })).toBeEnabled()
@@ -469,7 +545,7 @@ describe('onboarding', () => {
       .mockReturnValue({ length: 1 } as DOMRectList)
     try {
       render(<ConnectDialog />)
-      expect(screen.getByLabelText('Server address')).toHaveFocus()
+      expect(screen.getByLabelText('Server address or invitation')).toHaveFocus()
       fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Tab' })
       expect(screen.getByText('Advanced connection options')).toHaveFocus()
       fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Tab' })
@@ -504,7 +580,7 @@ it('explicitly switches a legacy pin only through the validated domain action', 
     trusted: true,
   })
   render(<ConnectDialog />)
-  fireEvent.change(screen.getByLabelText('Server address'), {
+  fireEvent.change(screen.getByLabelText('Server address or invitation'), {
     target: { value: 'friends.example:443' },
   })
   fireEvent.click(screen.getByText('Advanced connection options'))
@@ -522,7 +598,7 @@ it('explicitly switches a legacy pin only through the validated domain action', 
 it('keeps a failed domain switch out of the login step', async () => {
   vi.mocked(enablePublicCertificate).mockRejectedValue({ message: 'Certificate validation failed' })
   render(<ConnectDialog />)
-  fireEvent.change(screen.getByLabelText('Server address'), {
+  fireEvent.change(screen.getByLabelText('Server address or invitation'), {
     target: { value: 'friends.example:443' },
   })
   fireEvent.click(screen.getByText('Advanced connection options'))
@@ -545,7 +621,7 @@ it('creates a named profile before choosing a server', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Choose a profile name')
   fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: ' Tommy ' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create profile' }))
-  await screen.findByLabelText('Server address')
+  await screen.findByLabelText('Server address or invitation')
   expect(createLocalProfile).toHaveBeenCalledWith('Tommy')
   expect(screen.queryByRole('button', { name: 'Create a local profile' })).toBeNull()
   expect(connect).not.toHaveBeenCalled()

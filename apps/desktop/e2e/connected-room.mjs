@@ -22,13 +22,17 @@ export function connectRoom(options) {
     savedProfile = false,
     canCreateInvites = true,
     permissions = {},
-    httpsPort = 443,
+    port = 443,
+    httpsPort = port,
+    serverName = firstJoin ? 'Friday Games' : 'Night Shift',
+    selfSigned = false,
   } = typeof options === 'string' ? { roomName: options } : options
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
     (profileName ? { name: profileName, photo: null } : null)
   let audioPreferences = { version: 1, mode: talkingMode, binding: 'Space' }
   let inVoice = startInVoice
+  let trusted = !selfSigned
   let joined = !firstJoin
   let callbackId = 0
   let ready = true
@@ -42,9 +46,9 @@ export function connectRoom(options) {
   }
   const server = {
     id: 'night',
-    label: firstJoin ? 'Friday Games' : 'Night Shift',
+    label: serverName,
     host: firstJoin ? 'fridaygames.example' : 'nightshift.example',
-    port: 443,
+    port,
     httpsPort,
     profileUsername: savedProfile ? 'jules' : undefined,
     status: { kind: savedProfile ? 'disconnected' : 'connected' },
@@ -174,14 +178,19 @@ export function connectRoom(options) {
         case 'plugin:event|listen':
           listeners.set(args.handler, args.event)
           return args.handler
+        case 'approve_fingerprint':
+          trusted = true
+          return
         case 'probe_server':
+          window.probeRequest = args.input
           return {
             name: server.label,
             registrationMode,
             hasPublicIcon: false,
             capabilities: ['profileSignIn'],
-            trusted: true,
-            publicCertificate: true,
+            trusted,
+            publicCertificate: !selfSigned,
+            fingerprint: 'ab'.repeat(32),
           }
         case 'connect':
           joined = true

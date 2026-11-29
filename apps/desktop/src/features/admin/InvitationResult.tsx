@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { CreatedInvite } from '../../lib/generated/CreatedInvite'
-import { DEFAULT_PORT, parseAddress } from '../onboarding/validation'
+import { DEFAULT_PORT, invitationLabels, parseAddress } from '../onboarding/validation'
 
 function addressText(host: string, port: number) {
   return (host.includes(':') ? `[${host}]` : host) + (port === DEFAULT_PORT ? '' : `:${port}`)
@@ -55,13 +55,13 @@ export function InvitationResult({
   }
   const fields = [
     [
-      'Server',
+      invitationLabels.address,
       target && !problem ? addressText(target.host, target.port) : 'Enter a shared address',
     ],
   ]
   if (target && target.httpsPort !== target.port)
-    fields.push(['Advanced HTTPS port', String(target.httpsPort)])
-  fields.push(['Invite code', invite.code])
+    fields.push([invitationLabels.httpsPort, String(target.httpsPort)])
+  fields.push([invitationLabels.code, invite.code])
   if (invite.expiresAt != null)
     fields.push([
       'Expires',
@@ -71,7 +71,7 @@ export function InvitationResult({
       }),
     ])
   const title = `Join ${server.label} on Sideband`
-  const instruction = 'Open Sideband, add this server and create an account with the code below.'
+  const instruction = 'In Sideband, choose Add server and paste this invitation.'
   const invitation = [
     title,
     instruction,

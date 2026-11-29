@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+} from 'react'
 import { ChevronRight, X } from 'lucide-react'
 import {
   approveFingerprint,
@@ -15,6 +22,7 @@ import {
   groupedFingerprint,
   InvalidHttpsPort,
   parseAddress,
+  parseServerInvitation,
   type AccountField,
 } from './validation'
 import { ServerIdentity } from '../../components/ServerIdentity'
@@ -44,6 +52,7 @@ function JoinField({
   label,
   value,
   onChange,
+  onPaste,
   hint,
   placeholder,
   issue,
@@ -55,6 +64,7 @@ function JoinField({
   label: string
   value: string
   onChange: (value: string) => void
+  onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void
   hint?: string
   placeholder?: string
   issue?: string
@@ -79,6 +89,7 @@ function JoinField({
         aria-invalid={!!issue}
         aria-describedby={issue || hint ? `join-${name}-hint` : undefined}
         placeholder={placeholder}
+        onPaste={onPaste}
         onChange={(e) => onChange(e.target.value)}
       />
       {(issue || hint) && (
@@ -155,6 +166,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [enteredUsername, setUsername] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [invite, setInvite] = useState('')
+  const pastedInvitation = useRef(false)
   const mounted = useRef(true)
   const retryConnection = useRef(useAppStore.getState().reconnectAfterTrust)
   const profileRead = useRef<Promise<void> | null>(null)
@@ -250,8 +262,32 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     setRetryDomain(false)
     setError('')
     setErrors({})
-    if (https) setHttpsPort(value)
-    else setAddress(value)
+    if (https) {
+      setHttpsPort(value)
+      return
+    }
+    setAddress(value)
+    if (pastedInvitation.current) setHttpsPort('')
+    pastedInvitation.current = false
+    setInvite('')
+  }
+  function pasteAddress(event: ClipboardEvent<HTMLInputElement>) {
+    const text = event.clipboardData.getData('text/plain').trim()
+    // Let the input handle ordinary address pastes (including selection replacement).
+    if (!/[\r\n]/.test(text)) return
+    // A single-line input would strip the field boundaries from the host's message.
+    event.preventDefault()
+    try {
+      const invitation = parseServerInvitation(text)
+      editAddress(invitation.address)
+      setHttpsPort(invitation.httpsPort)
+      setInvite(invitation.code)
+      pastedInvitation.current = true
+    } catch (error) {
+      editAddress('')
+      setHttpsPort('')
+      reportErrors({ address: friendlyError(error) })
+    }
   }
   async function continueSignIn() {
     if (!server || !retryConnection.current) {
@@ -299,7 +335,9 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       const field = e instanceof InvalidHttpsPort ? 'httpsPort' : 'address'
       if (field === 'httpsPort') setAdvanced(true)
       reportErrors({
-        [field]: address.trim() ? friendlyError(e) : 'Enter the server address from your host.',
+        [field]: address.trim()
+          ? friendlyError(e)
+          : 'Enter a server address or paste an invitation.',
       })
       return
     }
@@ -542,7 +580,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     setTarget(null)
     setCompared(false)
     setPassword('')
-    setInvite('')
+    if (!pastedInvitation.current) setInvite('')
     setError('')
     setErrors({})
   }
@@ -568,7 +606,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         : firstServer
           ? 'Join your first server'
           : 'Add a server',
-      description: server ? address : 'Enter the server address your host shared with you.',
+      description: server ? address : 'Paste your invitation or enter the address from your host.',
       action: retryDomain ? 'Retry domain validation' : error ? 'Try again' : 'Find server',
     },
     trust: {
@@ -844,9 +882,10 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
               <>
                 <JoinField
                   name="address"
-                  label="Server address"
+                  label="Server address or invitation"
                   value={address}
                   onChange={editAddress}
+                  onPaste={pasteAddress}
                   placeholder="voice.example.com"
                   issue={errors.address}
                   disabled={pending}
@@ -1071,9 +1110,9 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 <details className="join-help">
                   <summary>Where do I get an address?</summary>
                   <p>
-                    Ask the person who invited you for the server address. If it includes a port,
-                    paste the whole address. Your host can also give you an invite code if the
-                    server requires one.
+                    Ask your host for a Sideband invitation and paste the whole message. It includes
+                    the server address and invite code. If you have just the server address, enter
+                    it here.
                   </p>
                 </details>
               ) : (

@@ -113,11 +113,11 @@ test('sidebar tools keep their spacing and position while servers scroll', async
   }
 })
 
-async function startReply(t) {
+async function startReply(t, options = roomName) {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
-  await page.addInitScript(connectRoom, roomName)
+  await page.addInitScript(connectRoom, options)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const dock = page.getByRole('region', { name: 'Voice controls' })
@@ -279,7 +279,7 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
   const dialog = page.getByRole('dialog')
-  const address = dialog.getByLabel('Server address')
+  const address = dialog.getByLabel('Server address or invitation')
   const https = dialog.getByLabel('HTTPS port', { exact: false })
   await address.fill('fridaygames.example:5781')
   await dialog.getByText('Advanced connection options').click()
@@ -983,8 +983,8 @@ for (const outcome of ['automatic', 'manual', 'leave while offline']) {
   })
 }
 
-test('create and copy an invitation from the compact server menu', async (t) => {
-  const { page, target, input } = await startReply(t)
+test('copy the host’s invitation and join explicitly from the guest’s clipboard', async (t) => {
+  const { page, target, input } = await startReply(t, { roomName, port: 5781, httpsPort: 8443 })
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.getByRole('button', { name: 'Channels', exact: true }).click()
   await page.getByRole('button', { name: 'Server menu for Night Shift' }).click()
@@ -1006,6 +1006,60 @@ test('create and copy an invitation from the compact server menu', async (t) => 
   await dialog.getByRole('button', { name: 'Close', exact: true }).click()
   assert.equal(await input.inputValue(), draft)
   assert.ok(await target.isVisible())
+  const guest = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => guest.close())
+  await guest.addInitScript(connectRoom, {
+    roomName,
+    firstJoin: true,
+    profileName: 'Tommy',
+    startInVoice: false,
+    serverName: 'Night Shift',
+    registrationMode: 'invite',
+    selfSigned: true,
+  })
+  await guest.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await guest.goto(page.url())
+  await guest.evaluate((text) => navigator.clipboard.writeText(text), clipboard)
+  const form = guest.getByRole('dialog')
+  const address = form.getByLabel('Server address or invitation')
+  await address.focus()
+  await guest.keyboard.press('ControlOrMeta+v')
+  await guest.waitForFunction(
+    () => document.querySelector('[name=address]')?.value === 'nightshift.example:5781',
+  )
+  assert.equal(await form.getByLabel('HTTPS port').inputValue(), '8443')
+  assert.equal(await guest.evaluate(() => window.probeRequest), undefined)
+  await form.getByRole('button', { name: 'Find server' }).click()
+  assert.deepEqual(await guest.evaluate(() => window.probeRequest), {
+    host: 'nightshift.example',
+    port: 5781,
+    httpsPort: 8443,
+  })
+  await form.getByRole('checkbox', { name: /I compared/ }).check()
+  await form.getByRole('button', { name: 'Trust this server' }).click()
+  await form.getByRole('button', { name: 'Tommy New to Night Shift' }).click()
+  const join = form.getByRole('button', { name: 'Join with profile' })
+  for (const viewport of [
+    { width: 760, height: 600 },
+    { width: 1440, height: 900 },
+  ]) {
+    await guest.setViewportSize(viewport)
+    await assertReachable(join)
+    assert.equal(await form.getByLabel('Invite code').inputValue(), 'night-shift-test')
+  }
+  assert.equal(await guest.evaluate(() => window.signInRequest), undefined)
+  await join.click()
+  await form.waitFor({ state: 'hidden' })
+  assert.deepEqual(await guest.evaluate(() => window.signInRequest), {
+    host: 'nightshift.example',
+    port: 5781,
+    httpsPort: 8443,
+    username: 'tommy',
+    password: '',
+    inviteCode: 'night-shift-test',
+    mode: 'profile',
+    profileId: 'primary',
+  })
 })
 
 test('edit, replace and remove the portable profile photo from the rail card', async (t) => {
