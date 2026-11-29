@@ -3,9 +3,9 @@ use super::{Record, catalog, record, storage_error};
 use crate::{commands::parse_server_id, state::AppState, types::ApiError};
 use serde::{Deserialize, Serialize};
 use ss_net::pins::ServerId;
-use std::fmt::Write;
 use std::{
     collections::BTreeMap,
+    fmt::Write,
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},

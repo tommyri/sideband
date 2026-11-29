@@ -167,7 +167,9 @@ message ChannelDeleted {
 }
 
 // A distinct envelope variant prevents older servers from creating an open room.
-message CreatePrivateChannel { CreateChannel room = 1; }
+message CreatePrivateChannel {
+  CreateChannel room = 1;
+}
 message SetRoomInvitation {
   bytes channel_id = 1;
   bytes user_id = 2;

@@ -461,7 +461,9 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/search?q=&channel=&from=&before=&after=&has=&limit=` | Message search (FTS5, T-065), below |
 | POST | `/api/v1/attachments` | multipart upload → `{attachment_id, url, mime, size, width?, height?}` |
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the server icon to any signed-in member |
-| GET | `/api/v1/channels/{channel_id}/overrides` | Requires MANAGE_CHANNELS and VIEW_CHANNEL; guild-only rows `{roleId: ULID, allow: decimal-u64, deny: decimal-u64}` |
+| GET | `/api/v1/channels/{channel_id}/overrides` | A server channel manager or room administrator with VIEW_CHANNEL can read role overrides. Each row contains `roleId`, `allow` and `deny`. |
+| GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
+| GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
 | GET | `/api/v1/webhooks?before=&limit=` | Metadata only; requires `MANAGE_SERVER` |
 | POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, avatar_url?}`; no bearer needed |
 | GET | `/api/v1/moderation/members?before=&q=` | KICK_MEMBERS or BAN_MEMBERS; 50-row member metadata/capability page, literal search up to 100 characters |

@@ -12,7 +12,7 @@ connection lifecycle, limits and REST are in the
 
 - [auth.proto](#authproto): [`Login`](#login), [`Register`](#register), [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
-- [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted)
+- [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
 - [messages.proto](#messagesproto): [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
@@ -362,6 +362,18 @@ A channel, category, or DM.
 | `member_ids` | 10 | `bytes` | `repeated` | DM participants. Empty for guild channels. |
 | `last_message_id` | 11 | `bytes` | `optional` | Newest visible message in a DM. Absent when the conversation is empty, and absent on guild channels. |
 | `effective_permissions` | 12 | `uint64` | `optional` | Permissions resolved by the server for the receiving user, including channel overrides. Absent on older servers and non-personalized records. |
+| `can_manage_room` | 13 | `bool` |  | Personal authority for this visible text or voice room. |
+| `invite_only` | 14 | `bool` |  |  |
+
+### `SetChannelAdmin`
+
+Grant or revoke administration of one room. Requires server-wide Manage channels.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `channel_id` | 1 | `bytes` |  |  |
+| `user_id` | 2 | `bytes` |  |  |
+| `appointed` | 3 | `bool` |  |  |
 
 ### `CreateChannel`
 
@@ -459,6 +471,24 @@ A channel was deleted.
 |---|---|---|---|---|
 | `channel` | 1 | [`Channel`](#channel) |  | The channel as it was, at least `id` set. |
 
+### `CreatePrivateChannel`
+
+A distinct envelope variant prevents older servers from creating an open room.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `room` | 1 | [`CreateChannel`](#createchannel) |  |  |
+
+### `SetRoomInvitation`
+
+No description.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `channel_id` | 1 | `bytes` |  |  |
+| `user_id` | 2 | `bytes` |  |  |
+| `invited` | 3 | `bool` |  |  |
+
 ## common.proto
 
 Shared wire types for SocialSpeak protocol v1.
@@ -493,6 +523,7 @@ Positions match docs/plan/03-data-model.md and `ss_proto::validate`:
 - 16 CREATE_INVITES
 - 17 VIEW_AUDIT_LOG
 - 18 CHANGE_NICKNAME
+- 19 CREATE_CHANNELS
 
 ### `Id`
 
@@ -688,6 +719,9 @@ One client control message.
 | `reset_bot_token` | 47 | [`ResetBotToken`](#resetbottoken) | `oneof msg` |  |
 | `revoke_bot_token` | 48 | [`RevokeBotToken`](#revokebottoken) | `oneof msg` |  |
 | `list_bots` | 49 | [`ListBots`](#listbots) | `oneof msg` |  |
+| `set_channel_admin` | 50 | [`SetChannelAdmin`](#setchanneladmin) | `oneof msg` |  |
+| `create_private_channel` | 51 | [`CreatePrivateChannel`](#createprivatechannel) | `oneof msg` |  |
+| `set_room_invitation` | 52 | [`SetRoomInvitation`](#setroominvitation) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 

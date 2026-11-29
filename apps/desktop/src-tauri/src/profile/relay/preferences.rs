@@ -4,8 +4,7 @@ use super::{
     ApiError, AppState, Path, RelayKey, ServerId, api_error, catalog, chosen, parse_server_id,
     record, storage_error, unavailable, unlock_relay_key, vault, verified_copy,
 };
-use crate::profile::selection;
-use crate::state::lock;
+use crate::{profile::selection, state::lock};
 use ss_client_core::{ServerAddr, profile_sync::RelayAccess};
 use ss_net::pins::PinStore;
 use std::{
@@ -133,16 +132,15 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{
-        Choice, candidate, onboarding, prepare_copy, read_membership_root, save_choice,
+    use super::{
+        super::{Choice, candidate, onboarding, prepare_copy, read_membership_root, save_choice},
+        *,
     };
-    use super::*;
     use crate::{
         persistence::ProfileSession,
         profile::{self, backup, loopback_relay::LoopbackRelay, tests::MemoryVault},
     };
-    use ss_client_core::Client;
-    use ss_client_core::storage::Storage;
+    use ss_client_core::{Client, storage::Storage};
 
     async fn pair_on_relay(
         world: &LoopbackRelay,
