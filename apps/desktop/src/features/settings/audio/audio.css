@@ -90,13 +90,9 @@
   font-size: 13px;
   line-height: 20px;
 }
-.personal-audio-body .audio-guidance,
-.personal-audio-body .audio-pending {
-  margin-top: 6px;
-}
 .personal-audio .audio-check {
-  margin-top: 14px;
-  padding: 12px 0 8px;
+  margin-top: 16px;
+  padding: 12px 0 0;
   border-top: 1px solid var(--border);
 }
 .audio-check > div,
@@ -249,11 +245,109 @@
   .personal-audio-body {
     padding-block: 10px 6px;
   }
-  .personal-audio .audio-basics {
-    gap: 8px;
-  }
-  .personal-audio .audio-check {
-    margin-top: 8px;
-    padding-block: 8px 4px;
-  }
+}
+
+.settings-content:has(.personal-audio) > h2 {
+  margin-bottom: 13px;
+}
+.personal-audio .audio-basics {
+  gap: 7px;
+}
+.audio-basics label {
+  gap: 2px;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+.audio-basics select {
+  height: 34px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.audio-basics .talking-mode-field {
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text);
+}
+.talking-mode-field select {
+  height: 36px;
+}
+.audio-mode-panel {
+  display: grid;
+  align-content: space-between;
+  gap: 16px;
+  min-height: 132px;
+  margin-top: 12px;
+  padding: 12px 15px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.audio-mode-panel strong,
+.audio-mode-action,
+.audio-check-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.audio-mode-panel svg {
+  color: var(--mint);
+}
+.audio-mode-panel strong + p {
+  margin-top: 8px;
+}
+.audio-mode-action {
+  min-height: 36px;
+  justify-content: space-between;
+  color: var(--secondary);
+}
+.audio-mode-action p,
+.personal-audio .audio-check p {
+  font-weight: 400;
+}
+.audio-mode-action > [role='alert'],
+.personal-audio-body > [role='alert'] {
+  color: var(--alert);
+}
+.audio-mode-action .button.primary {
+  flex: none;
+  min-width: 132px;
+  color: var(--on-coral);
+  border-color: transparent;
+  background: var(--coral);
+}
+.personal-audio .audio-mode-action .button.primary:enabled:hover {
+  background: var(--coral);
+  filter: brightness(1.05);
+}
+.audio-check-summary {
+  justify-content: space-between;
+}
+.audio-check-summary > button {
+  flex: none;
+  min-width: 132px;
+}
+.audio-check-summary strong {
+  font-weight: 600;
+}
+.audio-local-test {
+  margin-top: 10px;
+}
+.personal-audio-body > [role='status'],
+.personal-audio-body > [role='alert'] {
+  margin-top: 10px;
+}
+.personal-audio > footer {
+  flex-wrap: wrap;
+}
+.personal-audio > footer p {
+  width: 100%;
 }

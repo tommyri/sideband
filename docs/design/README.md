@@ -31,7 +31,7 @@ The page list starts with **Chat and voice** and **Settings**. Implemented desig
 | Interaction plan | Expected transitions, keyboard behavior and acceptance checks. |
 | Walkthrough index | Starting points for clickable presentations, including the Settings directory. |
 
-### Alpha 2 follow-up designs for review
+### Alpha 2 follow-up designs
 
 The workspace opens on **Settings**. Expand a named section in **Layers** and select a frame to inspect it directly in the editor. Compact and wide settings sheets correspond to the 760 × 600 and 1440 × 900 reference windows.
 
@@ -40,6 +40,8 @@ The workspace opens on **Settings**. Expand a named section in **Layers** and se
 | [#67 · Recovery words](https://github.com/tommyri/sideband/issues/67) | Under **Back up a profile · #67**, start **Keep your recovery words · compact**. Choose **Copy words**, then **Audio**. Try **Return to recovery words**, then try leaving again. | Returning keeps the same example words. **Leave backup** continues to Audio. **I saved my key** completes the handoff and ordinary navigation resumes. Close, Back and Escape also exercise the safeguard. [Exit confirmation](backup-exit-preview.png) |
 | [#68 · Microphone mode](https://github.com/tommyri/sideband/issues/68) | Under **Change the live microphone · #68**, start **Open microphone active · compact**. Choose **Push-to-talk**. Try switching to **Notifications**, then **Keep editing** and **Apply settings**. Repeat in the wide frame or start **Retry a microphone change** in Present. | The current mode, pending change and Apply are visible together. A successful apply changes the live guidance. Discard keeps the previous mode. A failed apply leaves Retry beside the live mode. [Pending microphone change](microphone-apply-preview.png) |
 | [#70 · Avatar card](https://github.com/tommyri/sideband/issues/70) | Under **Server identity in the avatar card · #70**, select **Studio · connected identity · card**. For the chat walkthrough, use **Join a server → Present → See the server identity and open the device profile** and click the avatar. | Studio and **@desk.mix** appear first for Friday Games. **Device profile · Tommy** opens Tommy’s profile settings. Closing returns to Studio’s chat. The section also shows matching identities and the disconnected card. [Connected card](connected-profile-card-preview.png) |
+
+The desktop implements the backup and microphone safeguards. Their [alpha checks](../alpha-test-checklist.md#mac-and-windows--keep-the-recovery-words-when-leaving-backup) cover both reference sizes. The connected avatar card is queued for #70.
 
 **Walkthrough index → Settings directory** also links to all three. **Interaction plan** records the focus, navigation and state transitions for implementation.
 

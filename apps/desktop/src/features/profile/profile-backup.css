@@ -68,3 +68,75 @@
   border-inline-start: 3px solid var(--coral);
   padding-inline-start: 0.6rem;
 }
+
+.settings-content:has(.backup-handoff) > h2 {
+  display: none;
+}
+.settings-content:has(.backup-handoff) {
+  padding-top: 12px;
+}
+.settings-content:has(.backup-handoff) .profile-back {
+  min-height: 36px;
+}
+.profile-backup.backup-handoff {
+  gap: 20px;
+}
+.backup-handoff h3 {
+  font-weight: 700;
+  font-size: 24px;
+  line-height: 32px;
+}
+.backup-handoff > p,
+.backup-next-device p {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.backup-handoff .backup-words {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 10px 15px;
+  min-height: 88px;
+  background: var(--panel);
+  border-radius: 8px;
+  user-select: auto;
+}
+.backup-words > span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.backup-words > p {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: pre-line;
+  word-spacing: 0.4em;
+  user-select: all;
+}
+.backup-handoff > .backup-actions {
+  margin-top: 20px;
+}
+.backup-handoff > .button,
+.backup-handoff .backup-actions button {
+  min-width: 132px;
+}
+.backup-handoff .backup-actions .primary {
+  min-width: 156px;
+}
+.backup-handoff > [role='status'] {
+  color: var(--mint);
+}
+.backup-next-device {
+  margin: 16px 0 36px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.backup-next-device h4 {
+  margin: 0 0 12px;
+  font-size: 19px;
+  line-height: 26px;
+}

@@ -106,6 +106,7 @@ function WindowContents({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const visit = useSettings((state) => state.visit)
   const [installing, setInstalling] = useState(false)
   const installingUpdate = useUpdates((state) => state.busy === 'install')
   const locked = installing || installingUpdate
@@ -199,7 +200,7 @@ function WindowContents({
           {section === 'profile' && (
             <ProfileSettings
               embedded
-              key={route.profileSection ?? 'home'}
+              key={visit}
               initialSection={route.profileSection ?? 'home'}
               onInstalling={setInstalling}
               close={close}

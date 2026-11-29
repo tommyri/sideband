@@ -1,0 +1,55 @@
+.settings-leave-guard {
+  width: min(440px, calc(100vw - 32px));
+  min-height: 208px;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  margin: auto;
+  padding: 21px 23px 27px;
+  color: var(--text);
+  background: var(--voice-canvas);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.settings-leave-guard[data-backup='true'] {
+  min-height: 222px;
+  padding-bottom: 30px;
+}
+.settings-leave-guard[open] {
+  display: flex;
+  flex-direction: column;
+}
+.settings-leave-guard::backdrop {
+  background: rgb(6 10 15 / 58%);
+}
+.settings-leave-guard[open] > h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.settings-leave-guard[open] > p {
+  margin: 16px 0 30px;
+  overflow-wrap: anywhere;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.settings-leave-guard > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: auto;
+}
+.settings-leave-guard[data-backup='true'] > div {
+  grid-template-columns: 210fr 174fr;
+}
+.settings-leave-guard button {
+  width: 100%;
+}
+.settings-leave-guard .button.secondary {
+  color: var(--text);
+}
+.settings-leave-guard .button:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

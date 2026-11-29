@@ -1,12 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { FileText, KeyRound } from 'lucide-react'
-import {
-  saveBackup,
-  selectBackup,
-  restoreBackup,
-  type SavedBackup,
-  type SelectedBackup,
-} from './backup/api'
+import { SettingsLeaveGuard } from '../settings/SettingsLeaveGuard'
+import { saveBackup, selectBackup, restoreBackup, type SelectedBackup } from './backup/api'
 import './profile-backup.css'
 
 type Props = {
@@ -18,7 +13,8 @@ type Props = {
 
 export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInstalled }: Props) {
   const [step, setStep] = useState<'backup' | 'key' | 'saved' | 'restore' | 'restored'>(initialMode)
-  const [exported, setExported] = useState<SavedBackup | null>(null)
+  const [filename, setFilename] = useState('')
+  const [recoveryWords, setRecoveryWords] = useState('')
   const [selected, setSelected] = useState<SelectedBackup | null>(null)
   const [words, setWords] = useState('')
   const [name, setName] = useState('')
@@ -61,7 +57,8 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
     void run(async () => {
       const backup = await saveBackup()
       if (!backup || !active.current) return
-      setExported(backup)
+      setFilename(backup.filename)
+      setRecoveryWords(backup.words)
       setCopyStatus('')
       setStep('key')
     })
@@ -92,6 +89,7 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
     })
   }
 
+  const keyWords = recoveryWords.split(/\s+/)
   const title = {
     backup: 'Back up your profile',
     key: 'Keep your recovery words',
@@ -100,7 +98,11 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
     restored: 'Profile restored',
   }[step]
   return (
-    <section className="profile-backup" aria-labelledby={id} aria-busy={busy}>
+    <section
+      className={`profile-backup${step === 'key' || step === 'saved' ? ' backup-handoff' : ''}`}
+      aria-labelledby={id}
+      aria-busy={busy}
+    >
       <h3 ref={heading} id={id} tabIndex={-1}>
         {title}
       </h3>
@@ -139,18 +141,23 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
           </details>
         </>
       )}
-      {step === 'key' && exported && (
+      {step === 'key' && (
         <>
           <p>
-            You saved <strong>{exported.filename}</strong>. These 12 words open that file. Keep them
-            in order.
+            You saved {filename}. These 12 words open that file. Keep them somewhere you can reach
+            if you lose this computer.
           </p>
-          <p className="backup-words" aria-label="Recovery words">
-            {exported.words}
-          </p>
+          <div className="backup-words">
+            <span>Recovery words</span>
+            <p aria-label="Recovery words">
+              {keyWords.slice(0, 6).join(' ')}
+              {'\n'}
+              {keyWords.slice(6).join(' ')}
+            </p>
+          </div>
           <p>
-            Save the words in your password manager or write them on paper. If the file is in your
-            password manager, keep the words on paper.
+            Use your password manager or write the words on paper. Keep them separate from the
+            backup file.
           </p>
           <div className="backup-actions">
             <button
@@ -158,10 +165,8 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
               className="button secondary"
               onClick={async () => {
                 try {
-                  await navigator.clipboard.writeText(exported.words)
-                  setCopyStatus(
-                    'Words copied. Save them somewhere you can reach without this computer.',
-                  )
+                  await navigator.clipboard.writeText(recoveryWords)
+                  setCopyStatus('Words copied. Paste them somewhere safe before you leave.')
                 } catch {
                   setCopyStatus('Select the words above to copy them, or write them on paper.')
                 }
@@ -173,7 +178,8 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
               type="button"
               className="button primary"
               onClick={() => {
-                setExported(null)
+                setRecoveryWords('')
+                setCopyStatus('')
                 setStep('saved')
               }}
             >
@@ -186,11 +192,19 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
       {step === 'saved' && (
         <>
           <p>
-            On a new computer, choose <strong>Restore from backup</strong>, open the backup file,
-            and enter the words you saved with it.
+            Keep your backup file and its 12 words in separate places you can reach from another
+            computer.
           </p>
-          <button type="button" className="button secondary" onClick={() => setStep('backup')}>
-            Save another backup
+          <div className="backup-next-device">
+            <h4>On your new computer</h4>
+            <p>Choose Restore from backup, select {filename}, and enter the words you kept.</p>
+          </div>
+          <button
+            type="button"
+            className="button primary"
+            onClick={onCancel ?? (() => setStep('backup'))}
+          >
+            Done
           </button>
         </>
       )}
@@ -279,6 +293,18 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
         <p role="alert" className="backup-error">
           {error}
         </p>
+      )}
+      {(step === 'key' || (step === 'backup' && busy)) && (
+        <SettingsLeaveGuard
+          filename={filename}
+          locked={busy}
+          onReturn={() => heading.current?.focus()}
+          onDiscard={() => {
+            setRecoveryWords('')
+            setCopyStatus('')
+            setStep('backup')
+          }}
+        />
       )}
     </section>
   )

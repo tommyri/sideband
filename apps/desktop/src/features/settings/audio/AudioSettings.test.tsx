@@ -6,7 +6,7 @@ import { AudioSettings } from './AudioSettings'
 import { invokeBridge } from '../../../lib/tauri'
 import { useVoiceStore } from '../../voice/store'
 import { SettingsWindow } from '../SettingsWindow'
-import { closeSettings } from '../navigation'
+import { closeSettings, openSettings } from '../navigation'
 import { ServerHome } from '../../onboarding/ServerHome'
 import { useAppStore } from '../../../store/app-store'
 vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
@@ -48,7 +48,10 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 async function expand(label = 'More audio controls') {
-  fireEvent.click(await screen.findByText(label, { selector: 'summary' }))
+  const more = await screen.findByText(label, { selector: 'summary' })
+  const advanced = screen.queryByRole('button', { name: 'Advanced audio' })
+  if (advanced) fireEvent.click(advanced)
+  if (!more.closest('details')?.open) fireEvent.click(more)
 }
 
 describe('audio preferences', () => {
@@ -174,22 +177,27 @@ describe('audio preferences', () => {
     render(<AudioSettings close={() => {}} />)
     await expand()
     const select = await screen.findByLabelText('Microphone input')
+    const chooseDevice = async (value: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Back to audio' }))
+      fireEvent.change(screen.getByLabelText('Microphone'), { target: { value } })
+      await expand()
+    }
     const offered = () =>
       Array.from((select as HTMLSelectElement).options, (option) => option.textContent)
     // The system default is the two-input USB microphone.
     expect(offered()).toEqual(['Input 1', 'Input 2', 'Average of all inputs'])
-    fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic' } })
+    await chooseDevice('mic')
     expect(offered()).toEqual(['Input 1', 'Input 2', 'Average of all inputs'])
-    fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'desk' } })
+    await chooseDevice('desk')
     expect(offered()).toEqual([
       ...Array.from({ length: 8 }, (_, i) => `Input ${i + 1}`),
       'Average of all inputs',
     ])
     // Nothing to average on a mono device.
-    fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'headset' } })
+    await chooseDevice('headset')
     expect(offered()).toEqual(['Input 1'])
     // A host that does not say keeps the full list.
-    fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'virtual' } })
+    await chooseDevice('virtual')
     expect(offered()).toHaveLength(17)
   })
   it('shows input 1 for a saved input the device does not have, and keeps it', async () => {
@@ -202,7 +210,9 @@ describe('audio preferences', () => {
     await expand()
     const select = await screen.findByLabelText('Microphone input')
     expect(select).toHaveValue('5')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to audio' }))
     fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic' } })
+    await expand()
     expect(select).toHaveValue('1')
     expect(screen.getByText(/has no Input 5; it uses Input 1/)).toBeInTheDocument()
     // Saved as chosen, so it comes back with the eight-input interface.
@@ -225,13 +235,14 @@ describe('audio preferences', () => {
   })
   it('offers only supported models and applies native settings', async () => {
     render(<AudioSettings close={() => {}} />)
-    await expand('Advanced processing')
-    await expand()
     await screen.findByRole('option', { name: 'USB microphone' })
-    expect(screen.queryByRole('option', { name: /WebRTC/ })).not.toBeInTheDocument()
-    expect(screen.getByLabelText(/Echo cancellation/)).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Microphone'), { target: { value: 'mic' } })
     fireEvent.change(screen.getByLabelText('Talking mode'), { target: { value: 'vad' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
+    await screen.findByText('Applied and saved.')
+    await expand()
+    expect(screen.queryByRole('option', { name: /WebRTC/ })).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/Echo cancellation/)).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Activation threshold (dBFS)'), {
       target: { value: -35 },
     })
@@ -250,6 +261,31 @@ describe('audio preferences', () => {
     await screen.findByRole('alert')
     expect(screen.getByRole('alert')).toHaveTextContent('Device disappeared')
     expect(useAudioStore.getState().preferences.master).toBe(100)
+  })
+  it('keeps the last confirmed mode on screen while the native save is pending', async () => {
+    let finish!: () => void
+    vi.mocked(invokeBridge).mockImplementation(async (command) => {
+      if (command === 'audio_environment')
+        return { ...env, microphone: 'Denied', preferences: { ...defaults, mode: 'open' } }
+      if (command === 'save_audio')
+        return new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    })
+    openSettings('audio')
+    render(<SettingsWindow />)
+    const mode = await screen.findByRole('combobox', { name: 'Talking mode' })
+    fireEvent.change(mode, { target: { value: 'ptt' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }))
+    expect(mode).toBeDisabled()
+    expect(screen.getByText('Active now · Open microphone')).toBeVisible()
+    expect(screen.getByText(/Microphone access is off/)).toBeVisible()
+    expect(screen.queryByRole('dialog', { name: 'Discard the microphone change?' })).toBeNull()
+    finish()
+    await screen.findByText('Active now · Push-to-talk')
+    expect(screen.getByText(/Microphone access is off/)).toBeVisible()
+    expect(mode).toHaveFocus()
   })
   it('keeps the applied talking mode when an older device request finishes late', async () => {
     let finishLoading!: (value: typeof env) => void
@@ -297,6 +333,8 @@ describe('audio preferences', () => {
     render(<AudioSettings close={() => {}} />)
     await screen.findByLabelText('Talking mode')
     fireEvent.change(screen.getByLabelText('Talking mode'), { target: { value: 'vad' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
+    await screen.findByText('Applied and saved.')
     await expand()
     vi.mocked(invokeBridge).mockResolvedValueOnce(-28)
     fireEvent.click(screen.getByRole('button', { name: /Auto-calibrate/ }))

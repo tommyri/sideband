@@ -10,7 +10,7 @@ import { ProfileBackup } from './ProfileBackup'
 import { DevicePairing } from './pairing/DevicePairing'
 import { ProfileEditor } from './ProfileEditor'
 import { refreshProfileDetails } from './details'
-import { openSettings } from '../settings/navigation'
+import { openSettings, requestSettingsLeave } from '../settings/navigation'
 import './profile-settings.css'
 
 async function refreshMemberships() {
@@ -157,7 +157,7 @@ export function ProfileSettings({
               className="profile-back"
               aria-label="Back to profile and devices"
               disabled={installing}
-              onClick={() => void dismiss(true)}
+              onClick={() => requestSettingsLeave(() => void dismiss(true))}
             >
               <ArrowLeft size={18} />
               {embedded && 'Profile and devices'}
@@ -174,7 +174,7 @@ export function ProfileSettings({
               className="profile-close"
               disabled={installing}
               aria-label="Close profile settings"
-              onClick={() => void dismiss()}
+              onClick={() => requestSettingsLeave(() => void dismiss())}
             >
               <X size={19} />
             </button>
@@ -278,7 +278,7 @@ export function ProfileSettings({
         )}
         {section === 'accounts' && <AccountLinking />}
         {section === 'sync' && <SyncServers onManageBackup={() => setSection('backup')} />}
-        {section === 'backup' && <ProfileBackup />}
+        {section === 'backup' && <ProfileBackup onCancel={() => setSection('home')} />}
       </div>
     </>
   )
@@ -289,9 +289,10 @@ export function ProfileSettings({
       ref={dialog}
       aria-labelledby="profile-settings-title"
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         e.stopPropagation()
-        void dismiss()
+        requestSettingsLeave(() => void dismiss())
       }}
     >
       {body}

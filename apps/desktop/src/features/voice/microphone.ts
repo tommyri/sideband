@@ -10,11 +10,13 @@ const modes = {
     label: 'Voice activation',
     beforeJoin: 'After joining, your microphone will transmit when it detects speech.',
     inCall: 'Voice activation is listening for speech.',
+    settings: 'Audio transmits when your voice reaches the activation level.',
   },
   open: {
     label: 'Open microphone',
     beforeJoin: 'Your microphone will transmit automatically as soon as you join.',
     inCall: 'Open microphone is on. Audio transmits automatically while you are unmuted.',
+    settings: 'Audio transmits automatically while you are unmuted.',
   },
 }
 
@@ -28,8 +30,9 @@ export function useMicrophoneGuidance(room?: {
   view?: ServerView
   channel?: ChannelView
   connection?: ConnectionStatus['kind']
+  surface?: 'settings'
 }) {
-  const { server, view, channel, connection } = room ?? {}
+  const { server, view, channel, connection, surface } = room ?? {}
   const active = useVoiceStore((s) => s.active)
   const mode = useAudioStore((s) => (s.loaded ? s.preferences.mode : null))
   const inAppKey = useAudioStore((s) => s.preferences.binding)
@@ -77,7 +80,9 @@ export function useMicrophoneGuidance(room?: {
     const control = key || 'the talk button'
     return {
       label: 'Hold to talk',
-      guidance: joined ? `Hold ${control} to speak.` : `After joining, hold ${control} to speak.`,
+      guidance: joined
+        ? `Hold ${control} to speak${surface === 'settings' ? ' while you are unmuted' : ''}.`
+        : `After joining, hold ${control} to speak.`,
       transmitting: false,
       canPress: joined,
     }
@@ -86,7 +91,11 @@ export function useMicrophoneGuidance(room?: {
   if (!configured) return blocked('Mode unavailable', 'Check your talking mode in Audio settings.')
   return {
     label: configured.label,
-    guidance: joined ? configured.inCall : configured.beforeJoin,
+    guidance: joined
+      ? surface === 'settings'
+        ? configured.settings
+        : configured.inCall
+      : configured.beforeJoin,
     transmitting,
     canPress: false,
   }

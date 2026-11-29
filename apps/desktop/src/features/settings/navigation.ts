@@ -18,11 +18,35 @@ type Route = {
   profileSection?: 'join' | 'backup'
 }
 
-export const useSettings = create<{ route: Route | null }>(() => ({ route: null }))
+export const useSettings = create<{ route: Route | null; visit: number }>(() => ({
+  route: null,
+  visit: 0,
+}))
+
+type LeaveHandler = (destination: () => void) => void
+let leaveHandler: LeaveHandler | undefined
+
+export function registerSettingsLeaveHandler(handler: LeaveHandler) {
+  leaveHandler = handler
+  return () => {
+    if (leaveHandler === handler) leaveHandler = undefined
+  }
+}
+
+export function requestSettingsLeave(destination: () => void) {
+  if (leaveHandler) leaveHandler(destination)
+  else destination()
+}
 
 export function openSettings(section: SettingsSection, options?: Omit<Route, 'section'>) {
-  useSettings.setState({ route: { section, ...options } })
+  const navigate = () =>
+    useSettings.setState((state) => ({
+      route: { section, ...options },
+      visit: state.visit + 1,
+    }))
+  if (section === 'audio' && useSettings.getState().route?.section === 'audio') navigate()
+  else requestSettingsLeave(navigate)
 }
 export function closeSettings() {
-  useSettings.setState({ route: null })
+  requestSettingsLeave(() => useSettings.setState({ route: null }))
 }

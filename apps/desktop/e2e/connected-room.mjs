@@ -4,6 +4,7 @@ export function connectRoom(options) {
     roomName,
     profileName = null,
     firstJoin = false,
+    talkingMode = 'ptt',
     registrationMode = 'open',
     extraServers = 0,
     categoryName,
@@ -19,6 +20,7 @@ export function connectRoom(options) {
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
     (profileName ? { name: profileName, photo: null } : null)
+  let audioPreferences = { version: 1, mode: talkingMode, binding: 'Space' }
   let inVoice = startInVoice
   let joined = !firstJoin
   let callbackId = 0
@@ -291,7 +293,7 @@ export function connectRoom(options) {
           return { canShare: true, tracks: [], share: null, watching: [] }
         case 'audio_environment':
           return {
-            preferences: { version: 1, mode: 'ptt', binding: 'Space' },
+            preferences: audioPreferences,
             devices: [
               { id: 'mic', name: 'Test microphone', input: true, output: false, inputChannels: 1 },
             ],
@@ -305,6 +307,9 @@ export function connectRoom(options) {
             rnnoise: true,
             sonora: false,
           }
+        case 'save_audio':
+          audioPreferences = args.preferences
+          return
         case 'audio_level':
           return -40
         case 'send_message':

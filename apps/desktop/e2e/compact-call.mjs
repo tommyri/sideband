@@ -1500,3 +1500,152 @@ test('choose a server profile, recover a declined membership and edit the next d
   await dialog.getByRole('button', { name: 'Ask each time' }).click()
   await page.getByRole('button', { name: 'Connect', exact: true }).waitFor()
 })
+
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`protect backup words and resume the requested destination at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName, profileName: 'Jules' })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await page.evaluate(() => {
+      const bridge = window.__TAURI_INTERNALS__
+      const invoke = bridge.invoke
+      window.backupCount = 0
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } })
+      bridge.invoke = async (command, args) =>
+        command === 'save_profile_backup'
+          ? {
+              filename: `Example-${++window.backupCount}.sideband-backup`,
+              words: 'maple river linen field dawn echo cedar amber shore reed rain paper',
+            }
+          : invoke(command, args)
+    })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await button('Personal settings').click()
+    const start = async () => {
+      await page.getByRole('button', { name: /^Manage backup/ }).click()
+      await button('Save backup file').click()
+      await page.getByRole('heading', { name: 'Keep your recovery words' }).waitFor()
+    }
+    await start()
+    const key = page.getByLabel('Recovery words', { exact: true })
+    const words = await key.textContent()
+    const confirm = page.getByRole('dialog', { name: 'Leave before saving the words?' })
+    const safe = button('Return to recovery words')
+    for (const trigger of ['Back to profile and devices', 'Close settings', 'Escape', 'Audio']) {
+      if (trigger === 'Escape') await page.keyboard.press('Escape')
+      else await button(trigger).click()
+      await confirm.waitFor()
+      assert.match(await confirm.textContent(), /Example-1\.sideband-backup/)
+      assert.ok(await safe.evaluate((el) => el === document.activeElement))
+      if (trigger === 'Close settings') await safe.press('Enter')
+      else await page.keyboard.press('Escape')
+      await confirm.waitFor({ state: 'hidden' })
+      assert.equal(await key.textContent(), words)
+      if (trigger === 'Back to profile and devices') await button('Copy words').click()
+      await page.getByText('Words copied. Paste them somewhere safe before you leave.').waitFor()
+    }
+    await button('Audio').click()
+    await button('Leave backup').click()
+    await page.getByRole('combobox', { name: 'Talking mode' }).waitFor()
+    assert.equal(await key.count(), 0)
+    await button('Profile and devices').click()
+    await start()
+    await button('I saved my key').click()
+    await page.getByRole('heading', { name: 'Your backup is ready' }).waitFor()
+    assert.equal(await key.count(), 0)
+    await button('Done').click()
+    await page.getByRole('button', { name: /^Manage backup/ }).waitFor()
+    let count = 2
+    for (const exit of [
+      'Back to profile and devices',
+      'Profile and devices',
+      'Close settings',
+      'Escape',
+    ]) {
+      await start()
+      count++
+      if (exit === 'Escape') await page.keyboard.press('Escape')
+      else await button(exit).click()
+      await button('Leave backup').press('Enter')
+      if (exit === 'Close settings' || exit === 'Escape') {
+        await page
+          .getByRole('dialog', { name: 'Settings', exact: true })
+          .waitFor({ state: 'hidden' })
+        await button('Personal settings').click()
+      }
+      await page.getByRole('button', { name: /^Manage backup/ }).waitFor()
+      assert.equal(await key.count(), 0)
+      assert.equal(await page.evaluate(() => window.backupCount), count)
+    }
+  })
+
+  test(`keep live microphone guidance and Apply in view at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName, talkingMode: 'open' })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await page.evaluate(() => {
+      const bridge = window.__TAURI_INTERNALS__
+      const invoke = bridge.invoke
+      let fail = true
+      bridge.invoke = async (cmd, args) => {
+        if (cmd === 'save_audio' && fail) {
+          fail = false
+          throw new Error('Test device unavailable')
+        }
+        return invoke(cmd, args)
+      }
+    })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await button('Audio settings').click()
+    const mode = page.getByRole('combobox', { name: 'Talking mode' })
+    await mode.selectOption('ptt')
+    const panel = page.getByRole('region', { name: 'Microphone mode' })
+    await panel.getByText('Active now · Open microphone').waitFor()
+    await panel.getByText('Audio transmits automatically while you are unmuted.').waitFor()
+    await panel.getByText('Selected · Push-to-talk').waitFor()
+    await assertReachable(button('Apply settings'))
+    assert.equal(await page.locator('.settings-content').evaluate((el) => el.scrollTop), 0)
+    const guard = page.getByRole('dialog', { name: 'Discard the microphone change?' })
+    for (const exit of ['Close settings', 'Notifications', 'Escape']) {
+      if (exit === 'Escape') await page.keyboard.press('Escape')
+      else await button(exit).click()
+      await guard.waitFor()
+      assert.ok(await button('Keep editing').evaluate((el) => el === document.activeElement))
+      if (exit === 'Notifications') await button('Keep editing').press('Enter')
+      else await page.keyboard.press('Escape')
+      assert.equal(await mode.inputValue(), 'ptt')
+      assert.ok(await mode.evaluate((el) => el === document.activeElement))
+    }
+    await button('Advanced audio').click()
+    await button('Discard change').click()
+    await button('Back to audio').click()
+    assert.equal(await mode.inputValue(), 'open')
+    await mode.selectOption('vad')
+    await button('Profile and devices').click()
+    await button('Discard change').click()
+    await button('Audio').click()
+    assert.equal(await mode.inputValue(), 'open')
+    await mode.selectOption('ptt')
+    await button('Apply settings').press('Enter')
+    await panel.getByRole('alert').waitFor()
+    await panel.getByText('Active now · Open microphone').waitFor()
+    assert.equal(await mode.inputValue(), 'ptt')
+    await assertReachable(button('Retry'))
+    assert.ok(await button('Retry').evaluate((el) => el === document.activeElement))
+    await button('Retry').press('Enter')
+    await panel.getByText('Active now · Push-to-talk').waitFor()
+    await panel.getByText('Hold Space to speak while you are unmuted.').waitFor()
+    await panel.getByText('This mode is in use.').waitFor()
+    await page.keyboard.press('Escape')
+    await button('Audio settings').click()
+    assert.equal(await mode.inputValue(), 'ptt')
+    assert.equal(await page.evaluate(() => window.compactCall.leaves), 0)
+  })
+}
