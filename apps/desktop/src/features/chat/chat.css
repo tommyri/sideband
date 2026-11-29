@@ -34,8 +34,10 @@
   gap: 12px;
   align-items: center;
   color: var(--text);
+  /* FigCraft Room: Inter Bold 24/32. */
   font-size: 24px;
   line-height: 32px;
+  font-weight: 700;
 }
 .conversation-title h1 svg {
   flex: none;
@@ -731,12 +733,17 @@
   .conversation-title small {
     display: block;
     color: var(--muted);
+    /* FigCraft Caption: Inter Medium 12/18. */
     font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
   }
   .conversation-toolbar .conversation-title h1 {
     gap: 4px;
+    /* FigCraft Heading in the compact header: Inter Semi Bold 19/26. */
     font-size: 19px;
     line-height: 26px;
+    font-weight: 600;
   }
   .conversation-title h1 svg {
     width: 16px;

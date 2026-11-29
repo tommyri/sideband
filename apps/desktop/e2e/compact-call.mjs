@@ -2393,3 +2393,46 @@ test('headings, labels and messages render in the bundled Inter at both window s
     await page.close()
   }
 })
+
+// The chat destination and the sidebar server name use the FigCraft text styles: Room
+// (Bold 24/32) in the wide header, Heading (Semi Bold 19/26) in the compact header and the
+// server menu, Caption (Medium 12/18) for the server label above the compact title, and
+// Detail (Regular 13/20) for the Direct messages label and its empty state.
+test('chat and sidebar headings use the FigCraft text styles at both window sizes', async (t) => {
+  const font = (locator) =>
+    locator.evaluate((el) => {
+      const { fontWeight, fontSize, lineHeight } = getComputedStyle(el)
+      return `${fontWeight} ${fontSize}/${lineHeight}`
+    })
+  for (const [width, height] of [
+    [760, 600],
+    [1440, 900],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const title = page.getByRole('heading', { name: 'general', exact: true })
+    await title.waitFor()
+    const compact = width < 900
+    assert.equal(await font(title), compact ? '600 19px/26px' : '700 24px/32px')
+    if (compact) {
+      const label = page.locator('.conversation-title small')
+      assert.equal(await label.innerText(), 'Night Shift')
+      assert.equal(await font(label), '500 12px/18px')
+      await page.getByRole('button', { name: 'Channels', exact: true }).click()
+    }
+    const serverName = page.getByRole('heading', {
+      name: 'Server menu for Night Shift',
+      exact: true,
+    })
+    await serverName.waitFor()
+    assert.equal(await font(serverName), '600 19px/26px')
+    const directMessages = page.getByRole('heading', { name: 'Direct messages', exact: true })
+    assert.equal(await font(directMessages), '400 13px/20px')
+    const empty = page.getByText('Private conversations on this server.', { exact: true })
+    assert.equal(await font(empty), '400 13px/20px')
+    await page.close()
+  }
+})

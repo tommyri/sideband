@@ -1279,7 +1279,10 @@ textarea:focus-visible {
 }
 .live-channels h2 {
   margin: 0;
-  font-size: 17px;
+  /* FigCraft Heading, as drawn in "Open server menu": Inter Semi Bold 19/26. */
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 .server-menu-trigger {

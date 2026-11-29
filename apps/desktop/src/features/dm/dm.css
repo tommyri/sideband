@@ -13,7 +13,10 @@
   gap: 8px;
 }
 .dm-list-title h3 {
-  font-size: 12px;
+  /* FigCraft Detail: Inter Regular 13/20. */
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
   color: var(--muted);
 }
 .dm-name {
@@ -45,7 +48,9 @@
 .dm-empty {
   padding: 0 12px;
   color: var(--muted);
-  font-size: 12px;
+  /* FigCraft Detail: Inter Regular 13/20. */
+  font-size: 13px;
+  line-height: 20px;
 }
 .dm-header {
   font-size: 12px;
