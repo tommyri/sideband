@@ -108,7 +108,7 @@ function WindowContents({
   route: NonNullable<ReturnType<typeof useSettings.getState>['route']>
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
+  const content = useRef<HTMLDivElement>(null)
   const profileEdits = useProfileEdits()
   const deviceName = useProfileDetails((s) => s.profile?.name)
   const visit = useSettings((state) => state.visit)
@@ -126,7 +126,8 @@ function WindowContents({
     const trigger = document.activeElement
     const element = dialog.current
     element?.showModal()
-    heading.current?.focus()
+    // Profile and devices renders its own heading: the section, or the task a link opened.
+    content.current?.querySelector<HTMLElement>('h2[tabindex]')?.focus()
     return () => {
       element?.close()
       if (trigger instanceof HTMLElement && trigger.isConnected)
@@ -198,15 +199,16 @@ function WindowContents({
             ))}
           </select>
         </label>
-        <div className="settings-content" key={section}>
-          <h2 tabIndex={-1} ref={heading}>
-            {route.profileSection === 'device' && deviceName
-              ? `Device profile · ${deviceName}`
-              : sections[section]}
-          </h2>
+        <div className="settings-content" key={section} ref={content}>
+          {section !== 'profile' && <h2 tabIndex={-1}>{sections[section]}</h2>}
           {section === 'profile' && (
             <ProfileSettings
               embedded
+              title={
+                route.profileSection === 'device' && deviceName
+                  ? `Device profile · ${deviceName}`
+                  : sections.profile
+              }
               edits={profileEdits}
               focusName={route.focusProfileName}
               key={visit}

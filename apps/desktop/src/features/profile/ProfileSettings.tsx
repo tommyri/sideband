@@ -10,6 +10,7 @@ import { ProfileBackup } from './ProfileBackup'
 import { DevicePairing } from './pairing/DevicePairing'
 import { ProfileEditor } from './ProfileEditor'
 import type { ProfileEdits } from './useProfileEdits'
+import { TaskHeadingLevel } from './headingLevel'
 import { refreshProfileDetails } from './details'
 import { openSettings, requestSettingsLeave } from '../settings/navigation'
 import './profile-settings.css'
@@ -23,6 +24,12 @@ function profileInstalled() {
   void refreshProfileDetails().catch(() => {})
   // Switching settings pages can dismiss the success screen before Continue.
   void refreshMemberships().catch(() => {})
+}
+
+/** Focus the task heading on a nested Settings page, or its content while it loads. */
+function focusTask(content: HTMLElement | null) {
+  const task = content?.querySelector<HTMLElement>('h2[tabindex]')
+  ;(task ?? content)?.focus()
 }
 
 type Section = 'home' | 'accounts' | 'sync' | 'backup' | 'restore' | 'pair' | 'join'
@@ -54,6 +61,7 @@ const destinations = (name: string) =>
 export function ProfileSettings({
   initialSection = 'home',
   embedded = false,
+  title = 'Profile and devices',
   edits,
   focusName,
   onInstalling,
@@ -62,6 +70,8 @@ export function ProfileSettings({
   onRestored,
 }: {
   embedded?: boolean
+  /** Settings names the section, or the device profile when opened from the avatar card. */
+  title?: string
   edits?: ProfileEdits
   focusName?: boolean
   onInstalling?: (busy: boolean) => void
@@ -80,12 +90,15 @@ export function ProfileSettings({
   const content = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const lastSection = useRef<Section>(initialSection)
+  // In Settings, the window focuses the page heading; a link straight to a task focuses that task.
+  const mountFocus = useRef(embedded ? (initialSection === 'home' ? null : 'task') : 'dialog')
   useEffect(() => {
     const trigger = document.activeElement
     const modal = dialog.current
     let active = true
     modal?.showModal()
-    heading.current?.focus()
+    if (mountFocus.current === 'dialog') heading.current?.focus()
+    else if (mountFocus.current === 'task') focusTask(content.current)
     void getLocalProfile()
       .then((profile) => {
         if (active) setName(profile)
@@ -107,9 +120,15 @@ export function ProfileSettings({
       )
       const target = trigger ?? heading.current
       target?.focus()
-    } else (heading.current ?? content.current)?.focus()
+    } else if (embedded) focusTask(content.current)
+    else (heading.current ?? content.current)?.focus()
     lastSection.current = section
-  }, [section])
+  }, [section, embedded])
+  useEffect(() => {
+    // A task that waited for the profile gains its heading once the profile loads.
+    if (embedded && section !== 'home' && document.activeElement === content.current)
+      focusTask(content.current)
+  }, [embedded, section, name])
   async function create(event: FormEvent) {
     event.preventDefault()
     setPending(true)
@@ -153,20 +172,27 @@ export function ProfileSettings({
     else close()
   }
   const goToSync = () => (embedded ? openSettings('sync') : setSection('sync'))
+  const backLabel =
+    title === 'Profile and devices' ? 'Back to profile and devices' : `Back to ${title}`
   const body = (
     <>
+      {embedded && section === 'home' && (
+        <h2 ref={heading} className="settings-page-title" tabIndex={-1}>
+          {title}
+        </h2>
+      )}
       {(!embedded || section !== 'home') && (
         <header>
           {section !== 'home' && (embedded || initialSection === 'home') && (
             <button
               type="button"
               className="profile-back"
-              aria-label="Back to profile and devices"
+              aria-label={embedded ? backLabel : 'Back to profile and devices'}
               disabled={installing}
               onClick={() => requestSettingsLeave(() => void dismiss(true))}
             >
               <ArrowLeft size={18} />
-              {embedded && 'Profile and devices'}
+              {embedded && title}
             </button>
           )}
           {!embedded && (
@@ -288,7 +314,12 @@ export function ProfileSettings({
       </div>
     </>
   )
-  if (embedded) return <section className="profile-settings">{body}</section>
+  if (embedded)
+    return (
+      <section className="profile-settings">
+        <TaskHeadingLevel.Provider value={2}>{body}</TaskHeadingLevel.Provider>
+      </section>
+    )
   return (
     <dialog
       className="profile-settings"

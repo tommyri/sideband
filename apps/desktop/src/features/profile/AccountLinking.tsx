@@ -5,6 +5,7 @@ import type { AccountLinkReview } from '../../lib/generated/AccountLinkReview'
 import type { ServerSummary } from '../../lib/bindings'
 import { initials } from '../../lib/initials'
 import { linkServerAccount, reviewServerAccount } from './accountLinkApi'
+import { useTaskHeadings } from './headingLevel'
 import './account-linking.css'
 
 type Result = { review?: AccountLinkReview; error?: string }
@@ -52,6 +53,7 @@ export function AccountLinking() {
   const working = useRef(false)
   const reads = useRef(new Map<string, number>())
   const heading = useRef<HTMLHeadingElement>(null)
+  const { Title } = useTaskHeadings()
   const returnTo = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
@@ -163,9 +165,9 @@ export function AccountLinking() {
     const single = batch.length === 1 ? batch[0] : undefined
     return (
       <section className="account-link" aria-labelledby="account-link-title">
-        <h3 tabIndex={-1} ref={heading} id="account-link-title">
+        <Title tabIndex={-1} ref={heading} id="account-link-title" className="profile-task-title">
           {single ? `Link your ${single.label} account?` : 'Review accounts to link'}
-        </h3>
+        </Title>
         <p>
           {single
             ? 'This server recognizes the account already signed in on this computer.'
@@ -222,9 +224,9 @@ export function AccountLinking() {
 
   return (
     <section className="account-link" aria-labelledby="account-link-title">
-      <h3 tabIndex={-1} ref={heading} id="account-link-title">
+      <Title tabIndex={-1} ref={heading} id="account-link-title" className="profile-task-title">
         Link existing accounts
-      </h3>
+      </Title>
       <p>
         {servers.length
           ? 'Choose an account you already use on this computer.'

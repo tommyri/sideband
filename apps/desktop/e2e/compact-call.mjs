@@ -666,6 +666,9 @@ test('first-launch sync settings lead directly to profile creation or device lin
   await assertReachable(link)
   await link.click()
   await settings.getByRole('textbox', { name: 'Pairing link or sync server address' }).waitFor()
+  const task = settings.getByRole('heading', { level: 2, name: 'Link this computer' })
+  assert.ok(await task.evaluate((el) => el === document.activeElement))
+  assert.equal(await settings.getByRole('heading', { name: 'Profile and devices' }).count(), 0)
   assert.deepEqual(await page.evaluate(() => window.syncCommands), [])
 })
 
@@ -1942,6 +1945,143 @@ for (const viewport of [
     await button('Audio settings').click()
     assert.equal(await mode.inputValue(), 'ptt')
     assert.equal(await page.evaluate(() => window.compactCall.leaves), 0)
+  })
+}
+
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`nested profile pages name the task and keep the way back at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName, profileName: 'Jules' })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await page.evaluate(() => {
+      const bridge = window.__TAURI_INTERNALS__
+      const invoke = bridge.invoke
+      bridge.invoke = async (command, args) => {
+        if (command === 'review_profile_account')
+          return { status: 'eligible', userId: 'jules', username: 'jules', role: 'Admin' }
+        if (command === 'sync_server_list') return { available: [], chosen: null, unchecked: 0 }
+        if (command === 'save_profile_backup')
+          return {
+            filename: 'Jules.sideband-backup',
+            words: 'maple river linen field dawn echo cedar amber shore reed rain paper',
+          }
+        if (command === 'pair_start')
+          return {
+            kind: 'invite',
+            code: 'ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z',
+            target: { host: 'relay.example', port: 443, httpsPort: 8443 },
+          }
+        return invoke(command, args)
+      }
+    })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const sections = settings.getByRole('navigation', { name: 'Settings sections' })
+    const focused = (control) => control.evaluate((el) => el === document.activeElement)
+    const headings = () =>
+      settings.evaluate((dialog) =>
+        Array.from(dialog.querySelectorAll('h1, h2, h3, h4'))
+          .filter((heading) => heading.getClientRects().length)
+          .map((heading) => `${heading.tagName} ${heading.textContent}`),
+      )
+    // The task heading is the page's only h2, focused on entry, with Back before it.
+    const expectTask = async (task, back = 'Profile and devices') => {
+      const heading = settings.getByRole('heading', { level: 2, name: task, exact: true })
+      await heading.waitFor()
+      assert.ok(await focused(heading), `${task} is focused`)
+      assert.deepEqual(
+        (await headings()).filter((heading) => /^H[12] /.test(heading)),
+        ['H1 Settings', `H2 ${task}`],
+      )
+      const backButton = button(
+        back === 'Profile and devices' ? 'Back to profile and devices' : `Back to ${back}`,
+      )
+      assert.equal((await backButton.textContent()).trim(), back)
+      await assertReachable(backButton)
+      assert.equal(
+        await sections.locator('[aria-current="page"]').textContent(),
+        'Profile and devices',
+      )
+      return { heading, backButton }
+    }
+    await button('Personal settings').click()
+    await settings.getByRole('heading', { level: 2, name: 'Profile and devices' }).waitFor()
+    for (const { row, task, first, step } of [
+      {
+        row: /^Link existing accounts/,
+        task: 'Link existing accounts',
+        first: 'Review Night Shift',
+        step: 'Link your Night Shift account?',
+      },
+      {
+        row: /^Link a device/,
+        task: 'Link a device',
+        first: 'Create one-time code',
+        step: 'Open this link on your other computer',
+      },
+      {
+        row: /^Manage backup/,
+        task: 'Back up your profile',
+        first: 'Save backup file',
+        step: 'Keep your recovery words',
+      },
+    ]) {
+      const entry = settings.getByRole('button', { name: row })
+      await entry.click()
+      const { backButton } = await expectTask(task)
+      // Tab moves on to the task; Shift+Tab reaches Back, then the sections.
+      await page.keyboard.press('Tab')
+      assert.ok(await focused(button(first)), `${first} follows the heading`)
+      await page.keyboard.press('Shift+Tab')
+      assert.ok(await focused(backButton), 'Back precedes the task')
+      await page.keyboard.press('Shift+Tab')
+      assert.ok(
+        await page.evaluate(() =>
+          document.activeElement?.closest('nav[aria-label="Settings sections"]'),
+        ),
+      )
+      // A new step becomes the heading.
+      await button(first).click()
+      await expectTask(step)
+      if (task === 'Link existing accounts') {
+        await button('Cancel').click()
+        await backButton.click()
+      } else if (task === 'Link a device') await backButton.click()
+      else {
+        await button('I saved my key').click()
+        await expectTask('Your backup is ready')
+        assert.deepEqual(await headings(), [
+          'H1 Settings',
+          'H2 Your backup is ready',
+          'H3 On your new computer',
+        ])
+        await button('Done').click()
+      }
+      await entry.waitFor()
+      assert.ok(await focused(entry), `Returning from ${task} focuses its row`)
+    }
+    // A direct link from Sync servers opens and focuses the backup task.
+    await sections.getByRole('button', { name: 'Sync servers' }).click()
+    await button('Manage recovery backup').click()
+    await expectTask('Back up your profile')
+    await page.keyboard.press('Escape')
+    await settings.waitFor({ state: 'hidden' })
+    // From the avatar card, Back names the device profile it acts on.
+    if (viewport.width === 760) await button('Channels').click()
+    await button('Open profile for Jules').press('Enter')
+    await page.getByRole('button', { name: 'Device profile · Jules' }).press('Enter')
+    await settings.getByRole('heading', { level: 2, name: 'Device profile · Jules' }).waitFor()
+    const backup = settings.getByRole('button', { name: /^Manage backup/ })
+    await backup.click()
+    const { backButton } = await expectTask('Back up your profile', 'Device profile · Jules')
+    await backButton.click()
+    await settings.getByRole('heading', { level: 2, name: 'Device profile · Jules' }).waitFor()
+    assert.ok(await focused(backup))
   })
 }
 

@@ -2,7 +2,7 @@
   display: grid;
   gap: 12px;
 }
-.account-link h3,
+.account-link :is(h2, h3),
 .account-link p {
   margin: 0;
 }

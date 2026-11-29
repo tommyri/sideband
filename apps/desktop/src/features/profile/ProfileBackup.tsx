@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { FileText, KeyRound } from 'lucide-react'
 import { SettingsLeaveGuard } from '../settings/SettingsLeaveGuard'
 import { saveBackup, selectBackup, restoreBackup, type SelectedBackup } from './backup/api'
+import { useTaskHeadings } from './headingLevel'
 import './profile-backup.css'
 
 type Props = {
@@ -22,6 +23,7 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
   const [error, setError] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
+  const { Title, Subtitle } = useTaskHeadings()
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
   const active = useRef(true)
@@ -103,9 +105,9 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
       aria-labelledby={id}
       aria-busy={busy}
     >
-      <h3 ref={heading} id={id} tabIndex={-1}>
+      <Title ref={heading} id={id} className="profile-task-title" tabIndex={-1}>
         {title}
-      </h3>
+      </Title>
       {step === 'backup' && (
         <>
           <p>If you lose your devices, you’ll need two things to get your profile back.</p>
@@ -196,7 +198,7 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
             computer.
           </p>
           <div className="backup-next-device">
-            <h4>On your new computer</h4>
+            <Subtitle>On your new computer</Subtitle>
             <p>Choose Restore from backup, select {filename}, and enter the words you kept.</p>
           </div>
           <button

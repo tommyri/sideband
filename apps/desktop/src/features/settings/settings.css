@@ -114,11 +114,31 @@
   overscroll-behavior: contain;
   padding: 20px 24px 16px;
 }
-.settings-content > h2 {
+.settings-content > h2,
+.settings-content .settings-page-title {
   margin: 0 0 16px;
   font-size: 24px;
   line-height: 32px;
   font-weight: 650;
+}
+/* A nested profile page names its task below the way back to its section. */
+.settings-content .profile-task-title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.settings-content .device-pairing .profile-task-title {
+  margin-bottom: 12px;
+}
+.settings-content .profile-settings .profile-back {
+  min-height: 36px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 .settings-window .settings-content :is(.profile-settings, .personal-audio, .audio-settings) {
   display: block;
@@ -140,7 +160,7 @@
   padding: 0;
 }
 .settings-content .profile-settings > header {
-  padding: 0 0 10px;
+  padding: 0 0 8px;
   border: 0;
 }
 .settings-content .personal-audio > footer {
@@ -232,7 +252,7 @@
   padding: 0;
   border: 0;
 }
-.settings-content:has(.profile-editor) > h2 {
+.settings-content .settings-page-title:has(+ .profile-settings-content .profile-editor) {
   margin-bottom: 12px;
   overflow-wrap: anywhere;
 }

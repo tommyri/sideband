@@ -10,6 +10,7 @@ import {
   readInvitation,
   relayAddress,
 } from './api'
+import { useTaskHeadings } from '../headingLevel'
 import './pairing.css'
 
 type Props = {
@@ -55,6 +56,15 @@ export function DevicePairing({
   const session = useRef(''),
     mounted = useRef(true)
   const kind = view?.kind
+  const { Title } = useTaskHeadings()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const shownKind = useRef(kind)
+  useEffect(() => {
+    // In Settings, each pairing step is the page heading; move focus there when the step changes.
+    if (shownKind.current === kind) return
+    shownKind.current = kind
+    if (Title === 'h2') heading.current?.focus()
+  }, [kind, Title])
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -165,7 +175,9 @@ export function DevicePairing({
     <section className="device-pairing">
       {!view && (
         <>
-          <h3>{source ? 'Link a device' : 'Link this computer'}</h3>
+          <Title ref={heading} className="profile-task-title" tabIndex={-1}>
+            {source ? 'Link a device' : 'Link this computer'}
+          </Title>
           {source ? (
             <>
               <p>
@@ -237,7 +249,9 @@ export function DevicePairing({
       )}
       {view?.kind === 'invite' && (
         <>
-          <h3>Open this link on your other computer</h3>
+          <Title ref={heading} className="profile-task-title" tabIndex={-1}>
+            Open this link on your other computer
+          </Title>
           <p>This invitation lasts five minutes. You’ll review the request here.</p>
           <label>
             Pairing link
@@ -274,7 +288,9 @@ export function DevicePairing({
       )}
       {(view?.kind === 'review' || view?.kind === 'compare') && (
         <>
-          <h3>{source ? 'Allow ' + view.device + '?' : 'Check the phrase'}</h3>
+          <Title ref={heading} className="profile-task-title" tabIndex={-1}>
+            {source ? 'Allow ' + view.device + '?' : 'Check the phrase'}
+          </Title>
           <p>
             {view.kind === 'review'
               ? view.device +
@@ -339,7 +355,9 @@ export function DevicePairing({
       )}
       {kind === 'ready' && (
         <>
-          <h3>Your trusted computer approved</h3>
+          <Title ref={heading} className="profile-task-title" tabIndex={-1}>
+            Your trusted computer approved
+          </Title>
           <p>
             Finish linking to use your profile on this computer. Your microphone, push-to-talk and
             notification settings stay local.
@@ -364,7 +382,9 @@ export function DevicePairing({
       )}
       {kind === 'allowed' && (
         <>
-          <h3>Access approved</h3>
+          <Title ref={heading} className="profile-task-title" tabIndex={-1}>
+            Access approved
+          </Title>
           <p>Choose Finish linking on the other computer before the invitation expires.</p>
           <button className="button primary" onClick={onClose}>
             Done
@@ -373,7 +393,9 @@ export function DevicePairing({
       )}
       {view?.kind === 'linked' && (
         <>
-          <h3>This computer is linked</h3>
+          <Title ref={heading} className="profile-task-title" tabIndex={-1}>
+            This computer is linked
+          </Title>
           <p>
             Choose a saved server, then select Connect to open its text channels and voice rooms.
           </p>
@@ -384,7 +406,9 @@ export function DevicePairing({
       )}
       {kind === 'closed' && (
         <>
-          <h3>Linking canceled</h3>
+          <Title ref={heading} className="profile-task-title" tabIndex={-1}>
+            Linking canceled
+          </Title>
           <p>This invitation has ended.</p>
           <button
             className="button secondary"

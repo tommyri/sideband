@@ -1,4 +1,4 @@
-.device-pairing h3 {
+.device-pairing :is(h2, h3) {
   font-size: 1.45rem;
   margin: 0 0 12px;
 }
