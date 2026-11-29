@@ -953,7 +953,7 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     const rail = page.getByRole('navigation', { name: 'Servers' })
     const avatar = rail.getByRole('button', { name: /^Open profile for / })
     const card = page.locator('dialog.quick-profile')
-    const edit = card.getByRole('button', { name: 'Profile settings', exact: true })
+    const edit = card.getByRole('button', { name: /^Device profile · / })
     const editor = page.getByRole('dialog', { name: 'Settings', exact: true })
     const close = editor.getByRole('button', { name: 'Close settings', exact: true })
     const picker = editor.getByLabel('Profile photo file')
@@ -982,8 +982,9 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     await showRail()
     await avatar.press('Space')
     await card.getByRole('heading', { name: 'Alex Morgan' }).waitFor()
-    await card.getByText('Your Sideband profile', { exact: true }).waitFor()
-    assert.deepEqual(await card.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [292, 152])
+    await card.getByText('Connected to Night Shift', { exact: true }).waitFor()
+    await card.getByText('@jules', { exact: true }).waitFor()
+    assert.deepEqual(await card.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [340, 172])
     assert.equal(await card.locator('.profile-picture').textContent(), 'A')
     assert.equal(await card.getByRole('button').count(), 1)
     assert.ok(await edit.evaluate((el) => el === document.activeElement))
@@ -1649,3 +1650,72 @@ for (const viewport of [
     assert.equal(await page.evaluate(() => window.compactCall.leaves), 0)
   })
 }
+
+test('the card follows the selected membership and edits only the device profile', async (t) => {
+  for (const viewport of [
+    { width: 760, height: 600 },
+    { width: 1440, height: 900 },
+  ]) {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName,
+      extraServers: 2,
+      secondIdentity: { username: 'other.login', displayName: 'Server member', profileId: null },
+      profileName: 'Tommy',
+      connectedIdentity: {
+        username: 'desk.mix',
+        displayName: 'Server nickname',
+        profileId: 'studio',
+      },
+      secondaryProfile: { id: 'studio', name: 'Studio', photo: null, username: 'desk.mix' },
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    if (viewport.width === 760) await button('Channels').click()
+    await button('Server menu for Night Shift').click()
+    await page.getByRole('menuitem', { name: 'Default profile…' }).click()
+    await page.getByRole('button', { name: /Tommy @riska/ }).click()
+    const avatar = button('Open profile for Studio')
+    await avatar.press('Enter')
+    const card = page.getByRole('dialog', { name: 'Studio', exact: true })
+    await card.getByText('Connected to Night Shift').waitFor()
+    await card.getByText('@desk.mix').waitFor()
+    const link = card.getByRole('button', { name: 'Device profile · Tommy' })
+    assert.ok(await link.evaluate((el) => document.activeElement === el))
+    await link.press('Enter')
+    await page.getByRole('heading', { name: 'Device profile · Tommy' }).waitFor()
+    await page.getByText('Use Tommy on another computer.').waitFor()
+    await page.getByText('Save a backup file and recovery words for Tommy.').waitFor()
+    await page.getByLabel('Profile name', { exact: true }).fill('Tommy Home')
+    await button('Save profile').click()
+    await page.getByRole('heading', { name: 'Device profile · Tommy Home' }).waitFor()
+    await page.keyboard.press('Escape')
+    assert.ok(await avatar.evaluate((el) => el === document.activeElement))
+    await avatar.click()
+    await card.getByRole('button', { name: 'Device profile · Tommy Home' }).waitFor()
+    await card.getByText('@desk.mix').waitFor()
+    await page.keyboard.press('Escape')
+    await button('Server 0').click()
+    if (viewport.width === 760) await button('Channels').click()
+    const otherAvatar = button('Open profile for Server member')
+    await otherAvatar.press('Enter')
+    const passwordCard = page.getByRole('dialog', { name: 'Server member', exact: true })
+    await passwordCard.getByText('Connected to Server 0').waitFor()
+    await passwordCard.getByText('@other.login').waitFor()
+    await passwordCard.getByRole('button', { name: 'Device profile · Tommy Home' }).waitFor()
+    await page.keyboard.press('Escape')
+    await button('Server 1').click()
+    const deviceAvatar = button('Open profile for Tommy Home')
+    await deviceAvatar.press('Enter')
+    const offline = page.getByRole('dialog', { name: 'Tommy Home' })
+    await offline.getByText('Device profile', { exact: true }).waitFor()
+    assert.equal(await offline.locator('.quick-identity p, .profile-picture').count(), 0)
+    assert.deepEqual(await offline.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [340, 138])
+    await offline.getByRole('button', { name: 'Profile settings' }).press('Enter')
+    await page.getByLabel('Profile name', { exact: true }).waitFor()
+    await button('Close settings').click()
+    assert.ok(await deviceAvatar.evaluate((el) => el === document.activeElement))
+  }
+})

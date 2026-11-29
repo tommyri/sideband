@@ -15,7 +15,7 @@ export type SettingsSection = keyof typeof sections
 type Route = {
   section: SettingsSection
   audioFocus?: AudioSettingsFocus
-  profileSection?: 'join' | 'backup'
+  profileSection?: 'join' | 'backup' | 'device'
 }
 
 export const useSettings = create<{ route: Route | null; visit: number }>(() => ({

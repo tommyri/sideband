@@ -67,22 +67,45 @@ pub fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Connected clients by normalized server identity. Commands share a client
 /// through an `Arc` while they await it; removal closes it with [`close`].
 #[derive(Default)]
-pub struct Clients(BTreeMap<ServerId, Arc<Client>>);
+pub struct Clients(BTreeMap<ServerId, ClientSession>);
+
+#[derive(Clone)]
+pub struct ClientSession {
+    pub client: Arc<Client>,
+    /// The local profile that authenticated this session. Password sessions have no slot.
+    pub profile_id: Option<String>,
+}
 
 impl Clients {
     /// Add a connected client. Returns the previous one, which the caller
     /// should [`close`].
-    pub fn insert(&mut self, client: Client) -> Result<Option<Arc<Client>>, ClientError> {
-        Ok(self.0.insert(client.address().id()?, Arc::new(client)))
+    pub fn insert_session(
+        &mut self,
+        client: Client,
+        profile_id: Option<String>,
+    ) -> Result<Option<Arc<Client>>, ClientError> {
+        let server = client.address().id()?;
+        let session = ClientSession {
+            client: Arc::new(client),
+            profile_id,
+        };
+        Ok(self.0.insert(server, session).map(|s| s.client))
     }
-    pub fn get(&self, server: &ServerId) -> Option<&Arc<Client>> {
+    #[cfg(test)]
+    pub fn insert(&mut self, client: Client) -> Result<Option<Arc<Client>>, ClientError> {
+        self.insert_session(client, None)
+    }
+    pub fn session(&self, server: &ServerId) -> Option<&ClientSession> {
         self.0.get(server)
     }
+    pub fn get(&self, server: &ServerId) -> Option<&Arc<Client>> {
+        self.session(server).map(|s| &s.client)
+    }
     pub fn remove(&mut self, server: &ServerId) -> Option<Arc<Client>> {
-        self.0.remove(server)
+        self.0.remove(server).map(|s| s.client)
     }
     pub fn iter(&self) -> impl Iterator<Item = (&ServerId, &Arc<Client>)> {
-        self.0.iter()
+        self.0.iter().map(|(id, s)| (id, &s.client))
     }
 }
 

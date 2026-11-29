@@ -3,10 +3,17 @@ export function connectRoom(options) {
   const {
     roomName,
     profileName = null,
+    connectedIdentity = {
+      username: 'jules',
+      displayName: 'Jules',
+      profileId: profileName ? 'primary' : null,
+    },
+    secondaryProfile = null,
     firstJoin = false,
     talkingMode = 'ptt',
     registrationMode = 'open',
     extraServers = 0,
+    secondIdentity = null,
     categoryName,
     managedRooms = [],
     privateRooms = [],
@@ -130,17 +137,28 @@ export function connectRoom(options) {
       switch (command) {
         case 'server_profile_choices':
           return {
-            profiles: profile ? [{ ...profile, id: 'primary', username: null }] : [],
-            defaultId: null,
+            profiles: [
+              ...(profile
+                ? [{ ...profile, id: 'primary', username: secondaryProfile ? 'riska' : null }]
+                : []),
+              ...(secondaryProfile ? [secondaryProfile] : []),
+            ],
+            defaultId: server.profileSelection?.defaultId ?? null,
             revision: 'initial',
             conflict: false,
             unavailable: false,
             unavailableName: null,
           }
+        case 'set_server_default':
+          server.profileSelection = { defaultId: args.profileId, revision: 'changed' }
+          server.profileUsername =
+            args.profileId === 'primary' ? 'riska' : secondaryProfile?.username
+          return
         case 'get_local_profile':
           return profile?.name ?? null
         case 'get_profile_details':
-          return profile
+          if (!args?.profileId || args.profileId === 'primary') return profile
+          return args.profileId === secondaryProfile?.id ? secondaryProfile : null
         case 'edit_local_profile':
           profile = { name: args.name, photo: args.photo }
           localStorage.setItem('test-profile', JSON.stringify(profile))
@@ -171,13 +189,14 @@ export function connectRoom(options) {
                 ...server,
                 id: `server-${i}`,
                 label: `Server ${i}`,
-                status: { kind: 'disconnected' },
+                status: { kind: i === 0 && secondIdentity ? 'connected' : 'disconnected' },
               })),
             ],
           }
         case 'get_server_view':
           return {
             ownUserId: 'jules',
+            ownIdentity: args.serverId === 'server-0' ? secondIdentity : connectedIdentity,
             channels: channels.filter((room) => !hidden.has(room.id)),
             directMessages: [],
             moreDirectMessages: false,

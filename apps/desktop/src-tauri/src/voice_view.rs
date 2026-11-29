@@ -81,6 +81,15 @@ pub struct ActiveVoiceView {
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
+pub struct ConnectedIdentity {
+    pub username: String,
+    pub display_name: String,
+    pub profile_id: Option<String>,
+}
+
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "independent flags serialized for the webview"
@@ -109,6 +118,9 @@ pub struct ServerView {
     pub members: Vec<MemberView>,
     pub participants: Vec<ParticipantView>,
     pub active_voice: Option<ActiveVoiceView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub own_identity: Option<ConnectedIdentity>,
 }
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -251,6 +263,7 @@ pub fn snapshot(
     server: &ServerId,
     storage: &dyn Storage,
     active_voice: Option<ActiveVoiceView>,
+    profile_id: Option<String>,
 ) -> Result<ServerView, ApiError> {
     let authority =
         Authority::own(state).ok_or_else(|| ApiError::new("disconnected", "Not logged in."))?;
@@ -301,6 +314,11 @@ pub fn snapshot(
         can_create_invites: allowed(Permissions::CREATE_INVITES),
         can_manage_invites: allowed(Permissions::MANAGE_SERVER),
         own_user_id: authority.user().to_string(),
+        own_identity: state.own_user.as_ref().map(|user| ConnectedIdentity {
+            username: user.username.clone(),
+            display_name: user.display_name.clone(),
+            profile_id,
+        }),
         channels,
         direct_messages: crate::dm::views(state)?,
         more_direct_messages: state.direct_messages_next.is_some(),
@@ -352,7 +370,10 @@ mod tests {
             state.roles.insert(id, role);
         }
         state.members.insert(own, member);
-        let view = snapshot(&state, &server, &storage, None).unwrap();
+        let view = snapshot(&state, &server, &storage, None, Some("studio".into())).unwrap();
+        let identity = view.own_identity.as_ref().unwrap();
+        assert_eq!(identity.username, "mina");
+        assert_eq!(identity.profile_id.as_deref(), Some("studio"));
         assert_eq!(view.members.len(), 1);
         let mina = &view.members[0];
         assert_eq!(mina.presence, "offline");
@@ -362,6 +383,8 @@ mod tests {
 
     #[test]
     fn snapshots_preserve_usernames_and_fail_closed_without_channel_permissions() {
+        let server = ServerId::new("localhost", 5781).unwrap();
+        let storage = MemoryStorage::default();
         let own = Id::generate();
         let other = Id::generate();
         let role = Id::generate();
@@ -412,13 +435,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        let view = snapshot(
-            &state,
-            &ServerId::new("localhost", 5781).unwrap(),
-            &MemoryStorage::default(),
-            None,
-        )
-        .unwrap();
+        let view = snapshot(&state, &server, &storage, None, None).unwrap();
         assert!(!view.channels[0].can_join);
         assert!(!view.channels[0].can_speak);
         assert!(!view.more_direct_messages);
@@ -437,13 +454,7 @@ mod tests {
             .unwrap()
             .roles
             .push(bytes(role));
-        let view = snapshot(
-            &state,
-            &ServerId::new("localhost", 5781).unwrap(),
-            &MemoryStorage::default(),
-            None,
-        )
-        .unwrap();
+        let view = snapshot(&state, &server, &storage, None, None).unwrap();
         assert!(
             !view
                 .members
@@ -453,13 +464,7 @@ mod tests {
                 .can_mute
         );
         state.direct_messages_next = Some(bytes::Bytes::from_static(b"cursor"));
-        let view = snapshot(
-            &state,
-            &ServerId::new("localhost", 5781).unwrap(),
-            &MemoryStorage::default(),
-            None,
-        )
-        .unwrap();
+        let view = snapshot(&state, &server, &storage, None, None).unwrap();
         assert!(view.more_direct_messages, "older DMs are offered");
     }
 }

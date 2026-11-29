@@ -7,9 +7,16 @@ export const useProfileDetails = create<{ profile: ProfileDetails | null }>(() =
 }))
 let revision = 0
 
+export function getProfileDetails(profileId?: string) {
+  return invokeBridge<ProfileDetails | null>(
+    'get_profile_details',
+    profileId ? { profileId } : undefined,
+  )
+}
+
 export async function refreshProfileDetails() {
   const request = ++revision
-  const profile = await invokeBridge<ProfileDetails | null>('get_profile_details')
+  const profile = await getProfileDetails()
   if (revision === request) useProfileDetails.setState({ profile })
   return profile
 }

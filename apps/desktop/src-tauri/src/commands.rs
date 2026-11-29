@@ -252,7 +252,7 @@ fn check_profile_selection(
 pub(crate) async fn connect_client(
     state: &AppState,
     input: ConnectInput,
-) -> Result<Client, ApiError> {
+) -> Result<(Client, Option<String>), ApiError> {
     let key = ServerId::new(&input.host, input.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
     crate::voice::stop(state, Some(key.as_str())).await?;
@@ -332,7 +332,7 @@ pub(crate) async fn connect_client(
             return Err(error);
         }
     }
-    Ok(client)
+    Ok((client, is_profile.then(|| profile_id.to_owned())))
 }
 
 #[tauri::command]
@@ -342,7 +342,7 @@ pub async fn connect(
     input: ConnectInput,
 ) -> Result<ConnectResult, ApiError> {
     let _operation = state.operations.lock().await;
-    let client = connect_client(&state, input).await?;
+    let (client, profile_id) = connect_client(&state, input).await?;
     let address = client.address();
     let server_id = address.id().map_err(api_error)?.as_str().to_owned();
     let label = client
@@ -369,7 +369,9 @@ pub async fn connect(
     let key = address.id().map_err(api_error)?;
     let (previous, source) = {
         let mut clients = state.clients();
-        let previous = clients.insert(client).map_err(api_error)?;
+        let previous = clients
+            .insert_session(client, profile_id)
+            .map_err(api_error)?;
         (
             previous,
             std::sync::Arc::downgrade(clients.get(&key).expect("just inserted")),

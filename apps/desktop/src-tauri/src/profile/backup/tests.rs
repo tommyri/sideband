@@ -104,7 +104,10 @@ async fn edited_appearance_survives_reopening_backup_and_transfer_without_renami
         app
     };
     let app = open();
-    let old = get_profile_details(app.state()).await.unwrap().unwrap();
+    let old = get_profile_details(app.state(), None)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(old.name, "Sam");
     assert!(old.photo.is_none());
 
@@ -123,7 +126,7 @@ async fn edited_appearance_survives_reopening_backup_and_transfer_without_renami
         .unwrap();
     drop(app);
     let reopened = open();
-    let loaded = get_profile_details(reopened.state())
+    let loaded = get_profile_details(reopened.state(), None)
         .await
         .unwrap()
         .unwrap();
@@ -148,13 +151,23 @@ async fn edited_appearance_survives_reopening_backup_and_transfer_without_renami
     let (file, words) = export(&source, &vault).unwrap();
     restore(&recovered, &file, &words, &vault).unwrap();
     assert_eq!(catalog::snapshot(&recovered).unwrap(), expected);
-    let paired = dir.path().join("paired/profile.json");
+    let slot = Id::generate().to_string();
+    let paired = dir
+        .path()
+        .join("profile-slots")
+        .join(&slot)
+        .join("profile.json");
     install_transfer(&paired, &transfer(&source, &vault).unwrap(), &vault).unwrap();
     assert_eq!(catalog::snapshot(&paired).unwrap(), expected);
 
     edit_local_profile(reopened.state(), expected.name.clone(), None)
         .await
         .unwrap();
+    let linked = get_profile_details(reopened.state(), Some(slot))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(linked.photo, expected.photo);
     expected.photo = None;
     assert_eq!(catalog::snapshot(&source).unwrap(), expected);
 }

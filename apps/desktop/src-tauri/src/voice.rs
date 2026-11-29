@@ -149,13 +149,18 @@ pub async fn get_server_view(
     server_id: String,
 ) -> Result<ServerView, ApiError> {
     let server = self::server_id(&server_id)?;
-    let client = state.client(&server).ok_or_else(disconnected)?;
+    let session = state
+        .clients()
+        .session(&server)
+        .cloned()
+        .ok_or_else(disconnected)?;
     let active = state.voice.lock().await.as_ref().map(ActiveVoice::view);
     voice_view::snapshot(
-        &client.state().read(),
+        &session.client.state().read(),
         &server,
         state.storage.as_ref(),
         active,
+        session.profile_id,
     )
 }
 

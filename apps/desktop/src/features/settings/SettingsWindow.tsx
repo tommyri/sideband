@@ -10,6 +10,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
+import { useProfileDetails } from '../profile/details'
 import { ProfileSettings } from '../profile/ProfileSettings'
 import { SyncServers } from '../profile/SyncServers'
 import { AudioSettings } from './audio/AudioSettings'
@@ -106,6 +107,7 @@ function WindowContents({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const deviceName = useProfileDetails((s) => s.profile?.name)
   const visit = useSettings((state) => state.visit)
   const [installing, setInstalling] = useState(false)
   const installingUpdate = useUpdates((state) => state.busy === 'install')
@@ -195,13 +197,17 @@ function WindowContents({
         </label>
         <div className="settings-content" key={section}>
           <h2 tabIndex={-1} ref={heading}>
-            {sections[section]}
+            {route.profileSection === 'device' && deviceName
+              ? `Device profile · ${deviceName}`
+              : sections[section]}
           </h2>
           {section === 'profile' && (
             <ProfileSettings
               embedded
               key={visit}
-              initialSection={route.profileSection ?? 'home'}
+              initialSection={
+                route.profileSection === 'device' ? 'home' : (route.profileSection ?? 'home')
+              }
               onInstalling={setInstalling}
               close={close}
             />

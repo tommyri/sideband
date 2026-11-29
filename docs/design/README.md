@@ -41,7 +41,7 @@ The workspace opens on **Settings**. Expand a named section in **Layers** and se
 | [#68 · Microphone mode](https://github.com/tommyri/sideband/issues/68) | Under **Change the live microphone · #68**, start **Open microphone active · compact**. Choose **Push-to-talk**. Try switching to **Notifications**, then **Keep editing** and **Apply settings**. Repeat in the wide frame or start **Retry a microphone change** in Present. | The current mode, pending change and Apply are visible together. A successful apply changes the live guidance. Discard keeps the previous mode. A failed apply leaves Retry beside the live mode. [Pending microphone change](microphone-apply-preview.png) |
 | [#70 · Avatar card](https://github.com/tommyri/sideband/issues/70) | Under **Server identity in the avatar card · #70**, select **Studio · connected identity · card**. For the chat walkthrough, use **Join a server → Present → See the server identity and open the device profile** and click the avatar. | Studio and **@desk.mix** appear first for Friday Games. **Device profile · Tommy** opens Tommy’s profile settings. Closing returns to Studio’s chat. The section also shows matching identities and the disconnected card. [Connected card](connected-profile-card-preview.png) |
 
-The desktop implements the backup and microphone safeguards. Their [alpha checks](../alpha-test-checklist.md#mac-and-windows--keep-the-recovery-words-when-leaving-backup) cover both reference sizes. The connected avatar card is queued for #70.
+The desktop implements all three designs. The [backup and microphone checks](../alpha-test-checklist.md#mac-and-windows--keep-the-recovery-words-when-leaving-backup) and [avatar card checks](../alpha-test-checklist.md#mac-and-windows--identify-the-profile-in-the-avatar-card) cover both reference sizes.
 
 **Walkthrough index → Settings directory** also links to all three. **Interaction plan** records the focus, navigation and state transitions for implementation.
 
@@ -71,7 +71,7 @@ For a clickable Settings walkthrough, use **Walkthrough index → Present → Se
 
 | Flow | What to try |
 |---|---|
-| Open your profile card | Open **Profile settings** from the sidebar card, select a name or choose a sample photo, and save. |
+| Open your profile card | Follow the named device profile link when connected, or **Profile settings** when disconnected. Edit the device name or choose a sample photo and save. |
 | Settings · profile and devices | Browse the settings sections at 760 × 600 and try the links to device pairing, existing accounts and backup. [Profile settings preview](settings-profile-preview.png) |
 | Settings · first-time sync | Open Sync servers before creating a profile. Follow **Create a profile**. The separate **Settings · no sync servers** frame shows the recovery and retry actions for an existing profile. |
 | Settings · Windows keyboard and updates | Compare Cancel and Save shortcuts, then choose Stable or Alpha under Updates and build. Choose **Copy build info** to see the confirmation. The **Build information · clipboard unavailable** flow on the #58 page shows manual copying. [Windows shortcuts preview](settings-shortcuts-preview.png) |

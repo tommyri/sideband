@@ -5,7 +5,6 @@ import { QuickProfile } from '../features/profile/QuickProfile'
 import { openSettings } from '../features/settings/navigation'
 import { Bell, Bug, Plus } from 'lucide-react'
 import { useAppStore } from '../store/app-store'
-import { useVoiceStore } from '../features/voice/store'
 
 import { initials } from '../lib/initials'
 
@@ -15,11 +14,6 @@ export function ServerRail() {
   const select = useAppStore((state) => state.selectServer)
   const openConnect = useAppStore((state) => state.setConnectOpen)
   const toggleDebug = useAppStore((state) => state.toggleDebug)
-  const own = useVoiceStore((state) => {
-    const view = selected ? state.views[selected] : undefined
-    return view?.members.find((member) => member.id === view.ownUserId)
-  })
-
   return (
     <nav className="server-rail" aria-label="Servers">
       <div className="brand-mark" aria-label="Sideband">
@@ -83,7 +77,7 @@ export function ServerRail() {
           </button>
         )}
       </div>
-      <QuickProfile presence={own?.presence} />
+      <QuickProfile />
     </nav>
   )
 }

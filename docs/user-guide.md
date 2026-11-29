@@ -60,7 +60,7 @@ host’s invite code if the server asks for one. On your next visit, choose
 **Connect as** followed by your server username to sign in again. Your roles
 and messages belong to your membership on that server.
 
-Click your avatar at the bottom of the server rail, then choose **Profile settings** to edit your name or photo. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
+Click your avatar at the bottom of the server rail to see who you are on the selected server, including your server username. Choose **Device profile · …** to edit the named profile on this computer. When disconnected, choose **Profile settings**. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
 
 Open **Personal settings → Profile and devices** to manage your devices, accounts and backups.
 

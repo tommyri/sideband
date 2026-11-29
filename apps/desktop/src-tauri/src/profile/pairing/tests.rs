@@ -147,6 +147,7 @@ mod desktop {
             crate::commands::connect_client(&self.state(), input)
                 .await
                 .unwrap()
+                .0
         }
     }
     impl Drop for Computer {

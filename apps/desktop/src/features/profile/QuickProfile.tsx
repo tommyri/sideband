@@ -1,13 +1,50 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronRight, User } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { isTauri } from '../../lib/tauri'
+import { useAppStore } from '../../store/app-store'
+import { useVoiceStore } from '../voice/store'
 import { openSettings } from '../settings/navigation'
-import { refreshProfileDetails, useProfileDetails } from './details'
+import {
+  getProfileDetails,
+  refreshProfileDetails,
+  useProfileDetails,
+  type ProfileDetails,
+} from './details'
 import { ProfileImage } from './ProfileImage'
 
-export function QuickProfile({ presence }: { presence?: string }) {
+export function QuickProfile() {
   const [open, setOpen] = useState(false)
-  const profile = useProfileDetails((s) => s.profile)
+  const device = useProfileDetails((s) => s.profile)
+  const server = useAppStore((s) => s.servers.find((entry) => entry.id === s.selectedServerId))
+  const view = useVoiceStore((s) =>
+    server?.status.kind === 'connected' ? s.views[server.id] : undefined,
+  )
+  const identity = view?.ownIdentity
+  const own = view?.members.find((member) => member.id === view.ownUserId)
+  const account = identity ?? own
+  const slot = identity?.profileId
+  const secondary = !!slot && slot !== 'primary'
+  const [other, setOther] = useState<{ slot: string; profile: ProfileDetails | null } | null>(null)
+  useEffect(() => {
+    if (!slot || slot === 'primary') return
+    let current = true
+    void getProfileDetails(slot)
+      .then((profile) => {
+        if (current) setOther({ slot, profile })
+      })
+      .catch(() => {
+        if (current) setOther({ slot, profile: null })
+      })
+    return () => {
+      current = false
+    }
+  }, [slot])
+  const connectedProfile =
+    slot === 'primary' ? device : other && other.slot === slot ? other.profile : null
+  const name = account
+    ? connectedProfile?.name || account.displayName || account.username
+    : device?.name || 'Your profile'
+  const photo = account ? connectedProfile?.photo : device?.photo
   const trigger = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -43,7 +80,6 @@ export function QuickProfile({ presence }: { presence?: string }) {
       opener.focus({ preventScroll: true })
     }
   }, [open])
-  const name = profile?.name || 'Your profile'
   return (
     <>
       <button
@@ -51,21 +87,25 @@ export function QuickProfile({ presence }: { presence?: string }) {
         className="rail-avatar"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={profile ? `Open profile for ${name}` : 'Open profile'}
+        data-secondary-profile={secondary || undefined}
+        aria-label={account || device ? `Open profile for ${name}` : 'Open profile'}
         title={name}
         onClick={() => {
           if (isTauri()) void refreshProfileDetails().catch(() => {})
           setOpen(true)
         }}
       >
-        <ProfileImage name={name} photo={profile?.photo} />
-        {presence === 'online' && <span className="presence-dot" />}
+        <ProfileImage name={name} photo={photo} />
+        {own?.presence === 'online' && <span className="presence-dot" />}
       </button>
       {open && (
         <dialog
           ref={dialog}
           className="quick-profile"
+          data-connected={!!account}
+          data-secondary-profile={secondary || undefined}
           aria-labelledby="quick-profile-name"
+          aria-describedby="quick-profile-context"
           onCancel={(event) => {
             event.preventDefault()
             setOpen(false)
@@ -82,11 +122,14 @@ export function QuickProfile({ presence }: { presence?: string }) {
               setOpen(false)
           }}
         >
+          <p id="quick-profile-context" className="quick-context">
+            {account ? `Connected to ${server?.label}` : 'Device profile'}
+          </p>
           <div className="quick-identity">
-            <ProfileImage name={name} photo={profile?.photo} />
+            {account && <ProfileImage name={name} photo={photo} />}
             <div>
               <h2 id="quick-profile-name">{name}</h2>
-              <p>Your Sideband profile</p>
+              {account && <p>@{account.username}</p>}
             </div>
           </div>
           <button
@@ -95,11 +138,16 @@ export function QuickProfile({ presence }: { presence?: string }) {
               dialog.current?.close()
               trigger.current?.focus({ preventScroll: true })
               setOpen(false)
-              openSettings('profile')
+              openSettings('profile', { profileSection: 'device' })
             }}
           >
-            <User size={16} aria-hidden="true" />
-            Profile settings
+            <span>
+              {account
+                ? device
+                  ? `Device profile · ${device.name}`
+                  : 'Device profile'
+                : 'Profile settings'}
+            </span>
             <ChevronRight size={18} aria-hidden="true" />
           </button>
         </dialog>

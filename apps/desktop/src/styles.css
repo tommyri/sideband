@@ -48,6 +48,7 @@ textarea:focus-visible {
 
 .app-shell {
   --sidebar-row-gap: 4px;
+  --avatar-lilac: #c6bbdc;
   --action-height: 36px;
   --action-padding: 12px;
   --row-inset: 16px;

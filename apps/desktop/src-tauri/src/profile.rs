@@ -273,9 +273,14 @@ pub struct ProfileDetails {
 #[tauri::command]
 pub async fn get_profile_details(
     state: State<'_, AppState>,
+    profile_id: Option<String>,
 ) -> Result<Option<ProfileDetails>, ApiError> {
     let path = state.profile_path.clone();
     tokio::task::spawn_blocking(move || {
+        let path = match profile_id.as_deref() {
+            None | Some("primary") => path,
+            Some(slot) => selection::path_for(&path, slot)?,
+        };
         Ok(record(&path)?.map(|p| ProfileDetails {
             name: p.name,
             photo: p.photo,

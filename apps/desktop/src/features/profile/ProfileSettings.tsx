@@ -26,28 +26,29 @@ function profileInstalled() {
 
 type Section = 'home' | 'accounts' | 'sync' | 'backup' | 'restore' | 'pair' | 'join'
 
-const destinations = [
-  {
-    section: 'pair',
-    title: 'Link a device',
-    hint: 'Use your profile on another computer.',
-  },
-  {
-    section: 'accounts',
-    title: 'Link existing accounts',
-    hint: 'Keep your memberships, messages and roles.',
-  },
-  {
-    section: 'sync',
-    title: 'Sync servers',
-    hint: 'Choose a community to store an encrypted copy of your profile.',
-  },
-  {
-    section: 'backup',
-    title: 'Manage backup',
-    hint: 'Save a backup file and recovery words.',
-  },
-] as const
+const destinations = (name: string) =>
+  [
+    {
+      section: 'pair',
+      title: 'Link a device',
+      hint: `Use ${name} on another computer.`,
+    },
+    {
+      section: 'accounts',
+      title: 'Link existing accounts',
+      hint: 'Keep your memberships, messages and roles.',
+    },
+    {
+      section: 'sync',
+      title: 'Sync servers',
+      hint: 'Choose a community to store an encrypted copy of your profile.',
+    },
+    {
+      section: 'backup',
+      title: 'Manage backup',
+      hint: `Save a backup file and recovery words for ${name}.`,
+    },
+  ] as const
 
 export function ProfileSettings({
   initialSection = 'home',
@@ -240,7 +241,7 @@ export function ProfileSettings({
               </p>
             )}
             <nav aria-label="Profile settings">
-              {destinations
+              {destinations(name)
                 .filter((item) => !embedded || item.section !== 'sync')
                 .map((item) => (
                   <button

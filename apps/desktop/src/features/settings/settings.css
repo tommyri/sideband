@@ -234,6 +234,7 @@
 }
 .settings-content:has(.profile-editor) > h2 {
   margin-bottom: 12px;
+  overflow-wrap: anywhere;
 }
 .profile-editor > p {
   min-height: 18px;
@@ -287,18 +288,45 @@ button.rail-avatar {
   position: fixed;
   inset: auto;
   margin: 0;
-  width: min(292px, calc(100vw - 16px));
-  min-height: 152px;
+  width: min(340px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
-  padding: 15px 7px 19px;
+  overflow: auto;
+  padding: 11px 7px 14px;
+  background: var(--voice-canvas);
+}
+.quick-profile .quick-context {
+  margin: 0 8px 7px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 .quick-identity {
   display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  margin: 0 8px 14px;
-  padding-bottom: 16px;
+  align-items: center;
+  gap: 12px;
+  margin: 0 8px 7px;
+  padding-bottom: 19px;
   border-bottom: 1px solid var(--border);
+}
+.quick-identity .profile-picture {
+  align-self: flex-start;
+  margin-top: 6px;
+  width: 40px;
+  height: 40px;
+}
+[data-secondary-profile] .profile-picture {
+  background: var(--avatar-lilac);
+}
+.quick-profile[data-connected='false'] {
+  padding-block: 13px;
+}
+.quick-profile[data-connected='false'] .quick-context {
+  margin-bottom: 8px;
+}
+.quick-profile[data-connected='false'] .quick-identity {
+  padding-bottom: 4px;
 }
 .quick-identity > div {
   min-width: 0;
@@ -311,7 +339,7 @@ button.rail-avatar {
   line-height: 26px;
 }
 .quick-identity p {
-  margin: 3px 0 0;
+  margin: 1px 0 0;
   color: var(--secondary);
   font-size: 13px;
   line-height: 20px;
@@ -321,18 +349,22 @@ button.rail-avatar {
   align-items: center;
   gap: 12px;
   width: 100%;
-  min-height: 36px;
-  padding: 8px 16px;
+  min-height: 46px;
+  padding: 8px 16px 8px 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--secondary);
+  color: var(--text);
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
   cursor: pointer;
 }
 .quick-profile-settings svg:last-child {
+  color: var(--secondary);
+  flex: none;
   margin-inline-start: auto;
 }
 .quick-profile-settings:is(:hover, :focus-visible) {
