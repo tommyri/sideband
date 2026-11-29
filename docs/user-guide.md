@@ -7,6 +7,14 @@ To install the app, see [testing builds](testing-app.md#install-and-identify).
 To report a problem with evidence, see
 [guided tests](testing-app.md#connecting-and-reporting).
 
+**Help** in the server rail leads to common tasks. **Join a server** opens
+[Add server](#add-a-server). **Fix my microphone** opens the
+[audio devices](#devices) settings. **Link another computer** opens
+**Link a device** if this computer has a profile, otherwise **Link this computer**
+([profiles](#use-a-local-profile-on-mac-or-windows)). **User guide** opens this
+guide for your installed version. **Guided voice tests**, under **Testing**,
+records test evidence. In a compact window, open **Channels** to reach the rail.
+
 > **What has been checked.** Every feature here is implemented and covered by
 > automated tests. The hands-on checks on real machines are still open for
 > most of them, on every operating system; the

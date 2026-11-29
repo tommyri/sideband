@@ -22,7 +22,7 @@ afterEach(() => {
 it('exports a human-judged sanitized run without recording', async () => {
   render(<TestingPanel />)
   fireEvent.click(screen.getByRole('button', { name: 'Help' }))
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Guided tests' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Guided voice tests' }))
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }))
   await screen.findByText(/events retained/)
   expect(screen.getByLabelText('Outcome for step 1')).toHaveValue('not-run')
@@ -61,7 +61,7 @@ it('reports the native reason when an export is refused', async () => {
   })
   render(<TestingPanel />)
   fireEvent.click(screen.getByRole('button', { name: 'Help' }))
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Guided tests' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Guided voice tests' }))
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }))
   await screen.findByText(/events retained/)
   fireEvent.click(screen.getByRole('button', { name: 'Finish run' }))

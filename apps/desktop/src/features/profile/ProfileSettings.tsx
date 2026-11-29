@@ -65,7 +65,7 @@ export function ProfileSettings({
   edits?: ProfileEdits
   focusName?: boolean
   onInstalling?: (busy: boolean) => void
-  initialSection?: 'home' | 'restore' | 'join' | 'backup'
+  initialSection?: 'home' | 'restore' | 'join' | 'pair' | 'backup'
   invitation?: string
   close: () => void
   onRestored?: (name: string) => void

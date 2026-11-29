@@ -1,5 +1,4 @@
-import { CircleQuestionMark } from 'lucide-react'
-import { ActionMenu } from '../../components/ActionMenu'
+import { HelpMenu } from '../help/HelpMenu'
 import { useEffect, useRef, useState } from 'react'
 import { buildIdentity, exportTestReport } from './api'
 import { useAppStore } from '../../store/app-store'
@@ -203,18 +202,7 @@ export function TestingPanel() {
   }
   return (
     <>
-      <ActionMenu
-        className="server-button"
-        label="Help"
-        actions={[
-          {
-            label: running ? 'Guided tests · running' : 'Guided tests',
-            onSelect: () => setOpen(true),
-          },
-        ]}
-      >
-        <CircleQuestionMark size={20} />
-      </ActionMenu>
+      <HelpMenu guidedTests={{ running, open: () => setOpen(true) }} />
       {open && (
         <dialog
           ref={dialog}

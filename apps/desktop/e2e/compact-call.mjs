@@ -2013,3 +2013,127 @@ test('the card follows the selected membership and edits only the device profile
     assert.ok(await deviceAvatar.evaluate((el) => el === document.activeElement))
   }
 })
+
+test('Help reaches member help and guided tests by mouse and keyboard at both window sizes', async (t) => {
+  const items = [
+    'Join a server',
+    'Fix my microphone',
+    'Link another computer',
+    'User guide',
+    'Guided voice tests',
+  ]
+  for (const [index, viewport] of [
+    { width: 760, height: 600 },
+    { width: 1440, height: 900 },
+  ].entries()) {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName })
+    await page.addInitScript(() => {
+      window.openedLinks = []
+      window.helpProfile = null
+      const ready = setInterval(() => {
+        const bridge = window.__TAURI_INTERNALS__
+        if (!bridge || bridge.helpWrapped) return
+        clearInterval(ready)
+        const invoke = bridge.invoke
+        bridge.helpWrapped = true
+        bridge.invoke = async (command, args) => {
+          if (command === 'get_local_profile') return window.helpProfile
+          if (command === 'test_build_identity') return { commit: 'unknown', dirty: true }
+          if (command === 'open_chat_link') {
+            window.openedLinks.push(args.url)
+            return
+          }
+          return invoke(command, args)
+        }
+      })
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await page
+      .getByRole('region', { name: 'Voice controls' })
+      .getByText(roomName, { exact: true })
+      .waitFor()
+    const help = page
+      .getByRole('group', { name: 'App tools' })
+      .getByRole('button', { name: 'Help', exact: true })
+    const menu = page.getByRole('menu', { name: 'Help' })
+    const focused = (locator) => locator.evaluate((el) => document.activeElement === el)
+    const heading = menu.getByText('Get help', { exact: true })
+
+    async function choose(name, keyboard) {
+      // The compact window keeps the server rail behind Channels.
+      if (!(await help.isVisible()))
+        await page.getByRole('button', { name: 'Channels', exact: true }).click()
+      if (keyboard) {
+        await help.focus()
+        await page.keyboard.press('Enter')
+        assert.ok(await focused(menu.getByRole('menuitem', { name: items[0] })))
+        for (let step = 0; step < items.indexOf(name); step++)
+          await page.keyboard.press('ArrowDown')
+        assert.ok(await focused(menu.getByRole('menuitem', { name, exact: true })))
+        await page.keyboard.press('Enter')
+      } else {
+        await assertReachable(help)
+        await help.click()
+        await menu.waitFor()
+        for (const item of items) await assertReachable(menu.getByRole('menuitem', { name: item }))
+        assert.equal(
+          await heading.evaluate((el) => getComputedStyle(el).textTransform),
+          'uppercase',
+        )
+        await assertReachable(menu.getByRole('group', { name: 'Testing' }))
+        await menu.getByRole('menuitem', { name, exact: true }).click()
+      }
+      await menu.waitFor({ state: 'hidden' })
+    }
+    async function closeAndReturn(surface) {
+      await page.keyboard.press('Escape')
+      await surface.waitFor({ state: 'hidden' })
+      assert.ok(await focused(help), 'Focus returns to Help')
+    }
+
+    for (const keyboard of [false, true]) {
+      await choose('Join a server', keyboard)
+      const join = page
+        .getByRole('dialog')
+        .filter({ has: page.getByLabel('Server address or invitation') })
+      await join.waitFor()
+      assert.ok(await focused(join.getByLabel('Server address or invitation')))
+      await closeAndReturn(join)
+
+      await choose('Fix my microphone', keyboard)
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      const microphone = settings.getByRole('combobox', { name: 'Microphone', exact: true })
+      await microphone.waitFor()
+      assert.ok(await focused(microphone))
+      await assertReachable(microphone)
+      await closeAndReturn(settings)
+
+      // Each window size checks both profile states, one by mouse and one by keyboard.
+      const hasProfile = keyboard !== (index === 0)
+      await page.evaluate((value) => (window.helpProfile = value), hasProfile ? 'Jules' : null)
+      await choose('Link another computer', keyboard)
+      const start = hasProfile
+        ? settings.getByRole('button', { name: 'Create one-time code' })
+        : settings.getByRole('textbox', { name: 'Pairing link or sync server address' })
+      await start.waitFor()
+      await assertReachable(start)
+      await closeAndReturn(settings)
+
+      await choose('User guide', keyboard)
+      await page.waitForFunction((count) => window.openedLinks.length === count, keyboard ? 2 : 1)
+      assert.equal(
+        await page.evaluate(() => window.openedLinks.at(-1)),
+        'https://github.com/tommyri/sideband/blob/main/docs/user-guide.md',
+      )
+      assert.ok(await focused(help))
+
+      await choose('Guided voice tests', keyboard)
+      const tests = page.getByRole('dialog', { name: 'Guided voice tests' })
+      await assertReachable(tests.getByRole('button', { name: 'Start run' }))
+      await closeAndReturn(tests)
+    }
+  }
+})

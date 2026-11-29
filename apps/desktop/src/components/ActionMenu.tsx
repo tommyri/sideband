@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 
 interface MenuAction {
@@ -7,6 +7,18 @@ interface MenuAction {
   hidden?: boolean
   disabled?: boolean
   divider?: boolean
+  /** Consecutive actions with the same group share a labelled section. */
+  group?: string
+}
+
+function sections(actions: MenuAction[]) {
+  const list: { group?: string; actions: MenuAction[] }[] = []
+  for (const action of actions.filter((item) => !item.hidden)) {
+    const last = list.at(-1)
+    if (last && last.group === action.group) last.actions.push(action)
+    else list.push({ group: action.group, actions: [action] })
+  }
+  return list
 }
 
 function enabledItems(menu: HTMLElement) {
@@ -148,9 +160,8 @@ export function ActionMenu({
               items[next]?.focus()
             }}
           >
-            {actions
-              .filter((action) => !action.hidden)
-              .map((action) => (
+            {sections(actions).map((section, index) => {
+              const items = section.actions.map((action) => (
                 <button
                   type="button"
                   role="menuitem"
@@ -166,7 +177,22 @@ export function ActionMenu({
                 >
                   {action.label}
                 </button>
-              ))}
+              ))
+              if (!section.group) return <Fragment key={`actions-${index}`}>{items}</Fragment>
+              return (
+                <div
+                  role="group"
+                  aria-label={section.group}
+                  key={section.group}
+                  className={index > 0 ? 'menu-group menu-divider' : 'menu-group'}
+                >
+                  <div className="menu-heading" aria-hidden="true">
+                    {section.group}
+                  </div>
+                  {items}
+                </div>
+              )
+            })}
           </div>,
           anchor.closest('.app-shell') ?? document.body,
         )}
