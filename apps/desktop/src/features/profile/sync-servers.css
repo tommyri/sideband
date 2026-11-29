@@ -32,3 +32,35 @@
 .profile-sync .server-preview {
   margin: 0;
 }
+.profile-sync .profile-sync-state {
+  margin-inline-start: auto;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.profile-sync li:has(.profile-sync-state) .server-preview {
+  min-width: 0;
+}
+/* Sync activity: the way back to Sync servers sits above the task heading. */
+.profile-sync .profile-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 6px 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: start;
+  cursor: pointer;
+}
+.profile-sync .profile-back:hover {
+  color: var(--text);
+}
+.profile-sync-activity .profile-task-title {
+  margin: 0 0 8px;
+}

@@ -125,6 +125,7 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
             preferences: std::collections::BTreeMap::new(),
             memberships: Vec::new(),
             roster: std::collections::BTreeMap::new(),
+            relays: None,
         },
         backup::Grants::new(),
         None,
@@ -233,12 +234,14 @@ fn unlock_credentials(
             scoped.existing_member(user)
         };
     }
-    if let Some(cache) = cache
-        && let Ok(Some(chosen)) = relay::chosen(path, &record.key_id)
-        && let Ok(id) = crate::commands::parse_server_id(&chosen.id)
-        && let Ok(key) = ss_client_core::profile_sync::RelayKey::new(membership, id.clone())
-    {
-        cache.remember(record.key_id, id, key);
+    if let Some(cache) = cache {
+        for chosen in relay::chosen_all(path, &record.key_id).unwrap_or_default() {
+            if let Ok(id) = crate::commands::parse_server_id(&chosen.id)
+                && let Ok(key) = ss_client_core::profile_sync::RelayKey::new(membership, id.clone())
+            {
+                cache.remember(record.key_id.clone(), id, key);
+            }
+        }
     }
     Ok(Credentials::Profile(Box::new(scoped)))
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ServerIdentity } from '../../components/ServerIdentity'
 import type { SyncServer } from '../../lib/generated/SyncServer'
 import type { SyncOptions } from '../../lib/generated/SyncOptions'
@@ -11,9 +11,32 @@ import {
   onProfileSync,
 } from './syncServersApi'
 import { friendlyError } from '../onboarding/validation'
+import { ReplaceSyncServer } from './ReplaceSyncServer'
+import { SyncActivity } from './SyncActivity'
+import { relayLabel, syncSummary } from './syncStatus'
 import './sync-servers.css'
 
-export function SyncServers({ onManageBackup }: { onManageBackup?: () => void }) {
+export function SyncServers({
+  onManageBackup,
+  activity,
+  onActivity,
+}: {
+  onManageBackup?: () => void
+  /** Whether the nested Sync activity page is open, when the host draws the page title. */
+  activity?: boolean
+  onActivity?: (open: boolean) => void
+}) {
+  const [ownActivity, setOwnActivity] = useState(false)
+  const activityOpen = activity ?? ownActivity
+  const setActivity = onActivity ?? setOwnActivity
+  const [view, setView] = useState<'main' | 'add' | 'replace'>('main')
+  const activityButton = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(activityOpen)
+  useEffect(() => {
+    // Back from Sync activity returns to the control that opened it.
+    if (wasOpen.current && !activityOpen) activityButton.current?.focus()
+    wasOpen.current = activityOpen
+  }, [activityOpen])
   const [options, setOptions] = useState<SyncOptions | null>(null)
   const [confirm, setConfirm] = useState<SyncServer | null>(null)
   const [refresh, setRefresh] = useState(0)
@@ -55,6 +78,7 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
   function reload() {
     setOptions(null)
     setConfirm(null)
+    setView('main')
     setNotice('')
     setError('')
     setMissing(false)
@@ -67,12 +91,67 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
     try {
       await chooseSyncServer(server.id)
       setConfirm(null)
-      setOptions((current) => current && { ...current, chosen: server })
+      setOptions(
+        (current) =>
+          current && {
+            ...current,
+            chosen: current.chosen ?? server,
+            servers: current.servers.some((s) => s.id === server.id)
+              ? current.servers
+              : [...current.servers, server],
+          },
+      )
       void profileSyncStatus()
         .then(setProgress)
         .catch(() => {})
       setMissing(false)
       setNotice('Encrypted profile copy saved.')
+    } catch (e) {
+      setError(friendlyError(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+  /** Refresh the lists after a server was added or replaced. */
+  async function refreshed(notice: (status: ProfileSyncStatus | null) => string) {
+    const [list, status] = await Promise.all([
+      listSyncServers().catch(() => null),
+      profileSyncStatus().catch(() => null),
+    ])
+    if (list) setOptions(list)
+    if (status) setProgress(status)
+    setView('main')
+    setNotice(notice(status))
+  }
+  async function add(server: SyncServer) {
+    setBusy('save')
+    setError('')
+    setNotice('')
+    try {
+      await chooseSyncServer(server.id)
+      await refreshed(() => 'Encrypted profile copy saved.')
+    } catch (e) {
+      setError(friendlyError(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+  /** Save the current profile to every sync server that is reachable now. */
+  async function saveAll(online: SyncServer[], offline: SyncServer[]) {
+    setBusy('save')
+    setError('')
+    setNotice('')
+    try {
+      for (const server of online) await chooseSyncServer(server.id)
+      void profileSyncStatus()
+        .then(setProgress)
+        .catch(() => {})
+      setMissing(false)
+      setNotice(
+        offline.length
+          ? `Saved to ${online.map((s) => s.name).join(' and ')}. Save again when ${offline.map((s) => s.name).join(' and ')} is back.`
+          : 'Encrypted profile copy saved.',
+      )
     } catch (e) {
       setError(friendlyError(e))
     } finally {
@@ -96,16 +175,155 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
   }
 
   const chosen = options?.chosen
+  const chosenAll = options?.servers ?? []
   const available = options?.available ?? []
   const online = chosen && available.find((server) => server.id === chosen.id)
+  const reachable = chosenAll.filter((s) => available.some((a) => a.id === s.id))
+  const unreachable = chosenAll.filter((s) => !available.some((a) => a.id === s.id))
+  const status = (id: string) => progress?.servers.find((s) => s.server.id === id)
   const backupAction = onManageBackup && (
     <button className="button secondary" onClick={onManageBackup}>
       Manage recovery backup
     </button>
   )
+  const others = available.filter((s) => !chosenAll.some((c) => c.id === s.id))
+  if (activityOpen && progress && chosenAll.length)
+    return (
+      <section className="profile-sync" aria-label="Sync activity">
+        <SyncActivity progress={progress} servers={available} onBack={() => setActivity(false)} />
+      </section>
+    )
   return (
     <section className="profile-sync" aria-label="Sync server">
-      {confirm ? (
+      {view === 'replace' && chosenAll.length > 1 ? (
+        <ReplaceSyncServer
+          servers={chosenAll}
+          available={available}
+          progress={progress}
+          onCancel={() => setView('main')}
+          onReload={() => {
+            setOptions(null)
+            setRefresh((n) => n + 1)
+          }}
+          onReplaced={(server) =>
+            void refreshed((current) =>
+              current?.servers.every((s) => s.current)
+                ? 'Replacement complete. Both servers have your latest encrypted update.'
+                : `Replacement complete. ${server.name} has your latest encrypted update.`,
+            )
+          }
+        />
+      ) : view === 'add' && chosenAll.length === 1 ? (
+        <>
+          <h3>Add a second sync server</h3>
+          <p>Choose another host so a single outage won’t interrupt sync.</p>
+          {!options && <p role="status">Checking your servers…</p>}
+          {!!available.length && (
+            <ul>
+              {available.map((server) => (
+                <li key={server.id}>
+                  <ServerIdentity {...server} />
+                  {chosenAll.some((c) => c.id === server.id) ? (
+                    <span className="profile-sync-state">Already in use</span>
+                  ) : (
+                    <button
+                      className="button primary"
+                      disabled={!!busy}
+                      aria-label={`Use ${server.name} for sync`}
+                      onClick={() => void add(server)}
+                    >
+                      {busy === 'save' ? 'Saving…' : 'Use for sync'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {options && !others.length && (
+            <p>
+              No other server you belong to offers sync right now. Reconnect to one, then check
+              again.
+            </p>
+          )}
+          <div className="profile-sync-actions">
+            {options && !others.length && (
+              <button
+                className="button primary"
+                onClick={() => {
+                  setOptions(null)
+                  setRefresh((n) => n + 1)
+                }}
+              >
+                Check again
+              </button>
+            )}
+            <button className="button secondary" disabled={!!busy} onClick={() => setView('main')}>
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : chosenAll.length > 1 ? (
+        <>
+          <h3>Your sync servers</h3>
+          <p>Your linked devices use these servers to exchange encrypted profile updates.</p>
+          <ul>
+            {chosenAll.map((server) => {
+              const live = available.find((s) => s.id === server.id)
+              return (
+                <li key={server.id}>
+                  <ServerIdentity {...(live ?? server)} hasPublicIcon={!!live?.hasPublicIcon} />
+                  <span className="profile-sync-state">{relayLabel(status(server.id))}</span>
+                </li>
+              )
+            })}
+          </ul>
+          {progress && (
+            <p role="status">
+              {syncSummary(progress).heading}. {syncSummary(progress).detail}
+            </p>
+          )}
+          <div className="profile-sync-actions">
+            {reachable.length > 0 && (
+              <button
+                className="button primary"
+                disabled={!!busy}
+                onClick={() => void saveAll(reachable, unreachable)}
+              >
+                {busy === 'save' ? 'Saving…' : missing ? 'Save a new copy' : 'Save current profile'}
+              </button>
+            )}
+            <button
+              className="button secondary"
+              disabled={!!busy}
+              onClick={() => (reachable.length ? void checkCopy() : reload())}
+            >
+              {busy === 'verify'
+                ? 'Checking…'
+                : reachable.length
+                  ? 'Verify saved copy'
+                  : 'Check again'}
+            </button>
+            <button
+              className="button secondary"
+              disabled={!!busy}
+              onClick={() => setView('replace')}
+            >
+              Replace a sync server
+            </button>
+            {progress && (
+              <button
+                ref={activityButton}
+                className="button secondary"
+                disabled={!!busy}
+                onClick={() => setActivity(true)}
+              >
+                View sync activity
+              </button>
+            )}
+            {!reachable.length && backupAction}
+          </div>
+        </>
+      ) : confirm ? (
         <>
           <h3>Use {confirm.name} for sync?</h3>
           <ServerIdentity {...confirm} />
@@ -166,6 +384,17 @@ export function SyncServers({ onManageBackup }: { onManageBackup?: () => void })
               onClick={() => (online ? void checkCopy() : reload())}
             >
               {busy === 'verify' ? 'Checking…' : online ? 'Verify saved copy' : 'Check again'}
+            </button>
+            <button
+              className="button secondary"
+              disabled={!!busy}
+              onClick={() => {
+                setView('add')
+                setNotice('')
+                setError('')
+              }}
+            >
+              Add a second server
             </button>
           </div>
         </>

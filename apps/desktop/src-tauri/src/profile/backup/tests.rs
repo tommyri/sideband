@@ -28,6 +28,7 @@ fn sample() -> Body {
             name: "Sam".into(),
             memberships: vec![member],
             roster: std::collections::BTreeMap::new(),
+            relays: None,
         },
         relay: None,
         grants: BTreeMap::from([(

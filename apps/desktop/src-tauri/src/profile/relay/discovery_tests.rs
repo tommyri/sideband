@@ -71,9 +71,9 @@ async fn browsing_needs_only_metadata_and_each_explicit_action_unlocks_once() {
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::open(dir.path()).unwrap();
     let keys = Arc::new(TestKeys::default());
-    assert!(discover(&state).await.unwrap().available.is_empty());
+    assert_eq!(discover(&state).await.unwrap().available, Vec::new());
     profile::create(&state.profile_path, "Sam", &keys).unwrap();
-    assert!(discover(&state).await.unwrap().available.is_empty());
+    assert_eq!(discover(&state).await.unwrap().available, Vec::new());
 
     assert_eq!(keys.reads.load(SeqCst), 0);
 
@@ -122,7 +122,7 @@ async fn browsing_needs_only_metadata_and_each_explicit_action_unlocks_once() {
         ss_core::Id::generate().to_string(),
     );
     catalog::persist(&state.profile_path, &record).unwrap();
-    assert!(discover(&state).await.unwrap().available.is_empty());
+    assert_eq!(discover(&state).await.unwrap().available, Vec::new());
     assert_eq!(
         save_copy(&state, id.clone(), keys.clone())
             .await
@@ -139,7 +139,7 @@ async fn browsing_needs_only_metadata_and_each_explicit_action_unlocks_once() {
     record.memberships[0].user_id = owner_id;
     catalog::persist(&state.profile_path, &record).unwrap();
     let list = discover(&state).await.unwrap();
-    assert!(list.available.is_empty());
+    assert_eq!(list.available, Vec::new());
     assert_eq!(list.unchecked, 1);
     assert_eq!(list.chosen.unwrap().id, id.as_str());
     assert_eq!(

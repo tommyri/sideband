@@ -34,6 +34,9 @@ pub(crate) struct PortableProfile {
     // Relay copies only. Older readers reject the field and keep their copy.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) roster: super::roster::Roster,
+    // Relay copies only: the sync servers every linked device uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) relays: Option<super::relay::RelaySet>,
 }
 
 pub(crate) fn missing() -> ApiError {
@@ -101,6 +104,9 @@ impl PortableProfile {
         }
         super::selection::validate(&self.preferences)?;
         super::roster::validate(&self.roster)?;
+        if let Some(relays) = &self.relays {
+            relays.validate()?;
+        }
         let mut seen = BTreeSet::new();
         for membership in &self.memberships {
             if !seen.insert(membership.validate()?) {
@@ -119,6 +125,7 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
         photo: current.photo,
         memberships: current.memberships,
         roster: current.roster,
+        relays: None,
     };
     result.validate()?;
     Ok(result)
@@ -342,6 +349,7 @@ mod tests {
             name: "Sam".into(),
             preferences: std::collections::BTreeMap::new(),
             roster: std::collections::BTreeMap::new(),
+            relays: None,
             memberships: vec![m, alias],
         };
         assert_eq!(p.validate().unwrap_err().code, "invalid_profile");

@@ -15,6 +15,7 @@ import { SettingsLeaveGuard } from './SettingsLeaveGuard'
 import { useProfileDetails } from '../profile/details'
 import { ProfileSettings } from '../profile/ProfileSettings'
 import { SyncServers } from '../profile/SyncServers'
+import { TaskHeadingLevel } from '../profile/headingLevel'
 import { AudioSettings } from './audio/AudioSettings'
 import { ShortcutSettings } from './shortcuts/ShortcutSettings'
 import { NotificationSettings } from '../notifications/NotificationSettings'
@@ -50,6 +51,8 @@ const icons = {
 function SyncPage() {
   const [profile, setProfile] = useState<string | null>()
   const [error, setError] = useState('')
+  // Sync activity is a nested task: it replaces the page heading below the way back.
+  const [activity, setActivity] = useState(false)
   useEffect(() => {
     let live = true
     void getLocalProfile().then(
@@ -66,6 +69,11 @@ function SyncPage() {
   }, [])
   return (
     <div className="settings-page">
+      {!activity && (
+        <h2 className="settings-page-title" tabIndex={-1}>
+          {sections.sync}
+        </h2>
+      )}
       {error ? (
         <p role="alert">{error}</p>
       ) : profile === undefined ? (
@@ -90,7 +98,13 @@ function SyncPage() {
           </div>
         </>
       ) : (
-        <SyncServers onManageBackup={() => openSettings('profile', { profileSection: 'backup' })} />
+        <TaskHeadingLevel.Provider value={2}>
+          <SyncServers
+            activity={activity}
+            onActivity={setActivity}
+            onManageBackup={() => openSettings('profile', { profileSection: 'backup' })}
+          />
+        </TaskHeadingLevel.Provider>
       )}
     </div>
   )
@@ -200,7 +214,9 @@ function WindowContents({
           </select>
         </label>
         <div className="settings-content" key={section} ref={content}>
-          {section !== 'profile' && <h2 tabIndex={-1}>{sections[section]}</h2>}
+          {section !== 'profile' && section !== 'sync' && (
+            <h2 tabIndex={-1}>{sections[section]}</h2>
+          )}
           {section === 'profile' && (
             <ProfileSettings
               embedded

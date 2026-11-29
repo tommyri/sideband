@@ -8,6 +8,10 @@ export const chooseSyncServer = (serverId: string) =>
   invokeBridge<void>('choose_sync_server', { serverId })
 export const verifySyncCopy = () => invokeBridge<void>('check_sync_copy')
 export const profileSyncStatus = () => invokeBridge<ProfileSyncStatus>('profile_sync_status')
+export const replaceSyncServer = (replaced: string, serverId: string) =>
+  invokeBridge<void>('replace_sync_server', { replaced, serverId })
+/** Sync now instead of at the next poll. Progress arrives through `onProfileSync`. */
+export const syncProfileNow = () => invokeBridge<void>('sync_profile_now')
 
 /** Calls `changed` after background sync progress or synced memberships change. */
 export async function onProfileSync(changed: () => void): Promise<() => void> {

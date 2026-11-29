@@ -288,6 +288,18 @@ Run on builds containing [#76](https://github.com/tommyri/sideband/issues/76), w
 | FT3 · Wrap a message | Send: `Bring the field recorder, two spare batteries and the long XLR cable. We meet by the north entrance at seven, walk to the reeds, and record until the light goes.` Then send ``*soft* **loud** `code` Привет 你好 👋``. | The long message breaks at the same words on both computers at each size. *soft* is a true italic and **loud** is bold. `code` uses a monospace font. The Cyrillic matches the surrounding text. The Chinese and the emoji come from system fonts and show no empty boxes. |
 | FT4 · Ignore an installed Inter | Repeat FT1 on a computer or spare OS account with a different Inter installed, such as the Google Fonts version. Record **Not run** if you have none. | The headings break at the same words as on a computer without Inter installed. |
 
+## Mac and Windows · Keep syncing through a sync server outage
+
+Run on a build containing [#49](https://github.com/tommyri/sideband/issues/49), on each desktop at **760 × 600** and **1440 × 900**. You need two test servers that offer profile sync (Friday Games and North Studio below) and a third community that offers sync (Soundcheck). Link the Mac and Windows, and sign in with the profile on every server from both computers. To take a server offline, stop it or block its HTTPS port.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| OUT1 · Add a second server | On the Mac, open **Sync servers**, choose **Add a second server**, then **Use North Studio for sync**. Wait 15 seconds and open **Sync servers** on Windows. | Both computers list Friday Games and North Studio. **View sync activity** reads **Synced to 2 of 2 servers**. |
+| OUT2 · One server offline | Stop Friday Games. On Windows, join a new community. Open **View sync activity**. Close Sideband on Windows, open the Mac and wait for one sync. | Windows reads **Synced to 1 of 2 servers**: Friday Games is Offline and North Studio is Up to date. The Mac lists the new community and enters it as the same member. Neither computer shows 1 of 2 before North Studio has the change. |
+| OUT3 · Both offline, then back | Stop both servers. Join or leave a community on Windows, quit and reopen Sideband. Start North Studio, then Friday Games. | The page reads **Saved on this device** before and after the restart. It moves to **Synced to 1 of 2 servers**, then **Synced to 2 of 2 servers** without any action. **Check again** speeds this up. Screen readers announce each change. |
+| OUT4 · Replace an offline server | Keep Friday Games stopped. On the Mac choose **Replace a sync server → Friday Games → Use Soundcheck**. Then sign in to Soundcheck on Windows. | The button reads **Saving a copy to Soundcheck…** until the switch completes. Friday Games is never contacted. Both computers then list Soundcheck and North Studio. |
+| OUT5 · Lose the connection while replacing | Block Soundcheck’s HTTPS port just after choosing **Use Soundcheck**, or quit Sideband during the save. Then unblock it and try again. | An interrupted attempt says Soundcheck didn’t confirm a current copy, and Friday Games is still listed. After a restart the old pair is still listed. Trying again completes. |
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.

@@ -133,6 +133,7 @@ fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Bod
             // Membership history stays with the sync server. A restored or
             // paired installation starts its own from these memberships.
             roster: BTreeMap::default(),
+            relays: None,
         },
         grants,
     };

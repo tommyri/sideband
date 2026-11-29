@@ -1,5 +1,7 @@
-//! Choose a relay from this profile's authenticated, joined communities.
+//! Choose up to two relays from this profile's authenticated, joined communities.
 mod preferences;
+pub(crate) mod replace;
+mod servers;
 use super::{
     Vault,
     catalog::{self, Membership, PortableProfile},
@@ -13,14 +15,16 @@ use crate::{
 };
 pub(crate) use preferences::{ProfileSync, RelayKeys, watch};
 use serde::{Deserialize, Serialize};
+use servers::Choice;
+pub(crate) use servers::RelaySet;
 use ss_client_core::{Client, profile_sync::RelayKey};
 use ss_net::pins::{JsonPinStore, ServerId};
-use std::{fs, io::ErrorKind, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 use tauri::State;
 use tokio::task::JoinSet;
 use ts_rs::TS;
 
-#[derive(Clone, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct SyncServer {
@@ -34,38 +38,24 @@ pub struct SyncServer {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct SyncOptions {
+    /// The first sync server, for single-server views.
     chosen: Option<SyncServer>,
+    /// Every sync server this profile uses, at most two.
+    servers: Vec<SyncServer>,
     available: Vec<SyncServer>,
     unchecked: usize,
 }
 
-#[derive(Serialize, Deserialize)]
-struct Choice {
-    key_id: String,
-    server: SyncServer,
-}
-
+/// The first sync server. Backups and pairing carry only this one.
 pub(super) fn chosen(path: &Path, key_id: &str) -> Result<Option<SyncServer>, ApiError> {
-    match fs::File::open(path.with_file_name("profile-relay.json")) {
-        Ok(file) => {
-            let choice: Choice = serde_json::from_reader(file).map_err(storage_error)?;
-            Ok((choice.key_id == key_id).then_some(choice.server))
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(record(path)?
-            .filter(|r| r.key_id == key_id)
-            .and_then(|r| r.paired_relay)),
-        Err(e) => Err(storage_error(e)),
-    }
+    Ok(servers::load(path, key_id)?.map(|c| c.first().clone()))
 }
 
-fn save_choice(path: &Path, choice: &Choice) -> Result<(), ApiError> {
-    let parent = path.parent().ok_or_else(|| storage_error("profile path"))?;
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(storage_error)?;
-    serde_json::to_writer(file.as_file_mut(), choice).map_err(storage_error)?;
-    file.as_file().sync_all().map_err(storage_error)?;
-    file.persist(path.with_file_name("profile-relay.json"))
-        .map_err(storage_error)?;
-    Ok(())
+/// Every sync server this profile uses.
+pub(super) fn chosen_all(path: &Path, key_id: &str) -> Result<Vec<SyncServer>, ApiError> {
+    Ok(servers::load(path, key_id)?
+        .map(|c| c.servers())
+        .unwrap_or_default())
 }
 
 fn unavailable() -> ApiError {
@@ -138,14 +128,15 @@ async fn discover(state: &AppState) -> Result<SyncOptions, ApiError> {
     let path = state.profile_path.clone();
     let (members, chosen) = tokio::task::spawn_blocking(move || {
         let Some(record) = record(&path)? else {
-            return Ok::<_, ApiError>((Vec::new(), None));
+            return Ok::<_, ApiError>((Vec::new(), Vec::new()));
         };
-        Ok((record.memberships, chosen(&path, &record.key_id)?))
+        Ok((record.memberships, chosen_all(&path, &record.key_id)?))
     })
     .await
     .map_err(storage_error)??;
     let mut options = SyncOptions {
-        chosen,
+        chosen: chosen.first().cloned(),
+        servers: chosen,
         available: vec![],
         unchecked: 0,
     };
@@ -216,17 +207,25 @@ fn can_refresh(
         })
 }
 
+/// Save `profile` to a relay. With `claim`, its relay set is ranked above
+/// any set the relay already holds. Returns the set the relay now holds.
 async fn prepare_copy(
     client: &Client,
     key: &RelayKey,
     profile: &PortableProfile,
     previous_appearance: Option<&str>,
-) -> Result<(), ApiError> {
+    claim: bool,
+) -> Result<Option<RelaySet>, ApiError> {
     let current = client.relay_copy(key).await.map_err(api_error)?;
     if let Some(mut current) = current {
         let saved = verified_copy(key, &mut current.ciphertext)?;
+        let mut profile = profile.clone();
+        if claim && let Some(set) = &mut profile.relays {
+            set.raise_above(saved.relays.as_ref());
+        }
+        let profile = &profile;
         if &saved == profile {
-            return Ok(());
+            return Ok(saved.relays);
         }
         // An interrupted choice can be retried even if more memberships were
         // joined locally. Preserve a divergent or newer remote copy for reconciliation.
@@ -239,13 +238,15 @@ async fn prepare_copy(
         let mut merged = profile.clone();
         super::selection::merge(&mut merged.preferences, &saved.preferences)?;
         super::roster::merge(&mut merged.roster, &saved.roster);
+        merged.relays = RelaySet::newest(profile.relays.as_ref(), saved.relays.as_ref());
         let bytes = key
             .seal(&serde_json::to_vec(&merged).map_err(storage_error)?)
             .map_err(api_error)?;
-        return client
+        client
             .write_relay_copy(key, Some(&current.etag), bytes)
             .await
-            .map_err(api_error);
+            .map_err(api_error)?;
+        return Ok(merged.relays);
     }
     let bytes = key
         .seal(&serde_json::to_vec(profile).map_err(storage_error)?)
@@ -253,7 +254,8 @@ async fn prepare_copy(
     client
         .write_relay_copy(key, None, bytes)
         .await
-        .map_err(api_error)
+        .map_err(api_error)?;
+    Ok(profile.relays.clone())
 }
 
 #[tauri::command]
@@ -272,22 +274,27 @@ async fn save_copy(
     let _selection = state.relay_selection.lock().await;
     let path = state.profile_path.clone();
     let server = id.clone();
-    let (profile, key_id, previous_appearance) = tokio::task::spawn_blocking(move || {
-        let record = record(&path)?.ok_or_else(catalog::missing)?;
-        if chosen(&path, &record.key_id)?.is_some_and(|c| c.id != server.as_str()) {
-            return Err(ApiError::new(
-                "relay_chosen",
-                "You already chose a sync server.",
-            ));
-        }
-        Ok::<_, ApiError>((
-            catalog::snapshot(&path)?,
-            record.key_id,
-            record.previous_appearance,
-        ))
-    })
-    .await
-    .map_err(storage_error)??;
+    let (mut profile, key_id, previous_appearance, before) =
+        tokio::task::spawn_blocking(move || {
+            let record = record(&path)?.ok_or_else(catalog::missing)?;
+            let before = servers::load(&path, &record.key_id)?;
+            if before.as_ref().is_some_and(|c| {
+                !c.contains(server.as_str()) && c.servers().len() >= servers::MAX_RELAYS
+            }) {
+                return Err(ApiError::new(
+                    "relay_chosen",
+                    "You already use two sync servers. Replace one of them instead.",
+                ));
+            }
+            Ok::<_, ApiError>((
+                catalog::snapshot(&path)?,
+                record.key_id,
+                record.previous_appearance,
+                before,
+            ))
+        })
+        .await
+        .map_err(storage_error)??;
     let member = selected_membership(&profile, &id)?;
     let client = connected_member(state, &id, &member).ok_or_else(unavailable)?;
     let server = candidate(member, id.clone(), state.pins.clone())
@@ -301,37 +308,36 @@ async fn save_copy(
             "This account cannot store a profile here. Link your server account or choose another server.",
         ));
     }
-    prepare_copy(&client, &key, &profile, previous_appearance.as_deref()).await?;
+    // Saving to a server already in use keeps the set. Adding one publishes a new set.
+    let (set, claim) = match &before {
+        None => (Choice::first_set(&key_id, server.clone()), true),
+        Some(choice) if choice.contains(&server.id) => (choice.set(), false),
+        Some(choice) => {
+            let mut servers = choice.servers();
+            servers.push(server.clone());
+            (choice.edited(&key_id, servers), true)
+        }
+    };
+    profile.relays = set.published().then(|| set.clone());
+    let held = prepare_copy(
+        &client,
+        &key,
+        &profile,
+        previous_appearance.as_deref(),
+        claim,
+    )
+    .await?;
+    let set = match held {
+        Some(held) if claim => held,
+        _ => set,
+    };
     state.relay_keys.remember(key_id.clone(), id.clone(), key);
     // Persist success after the relay acknowledges. Reopening and retrying
     // after an interrupted response authenticates the existing copy first.
     let _write = state.operations.lock().await;
     let path = state.profile_path.clone();
     tokio::task::spawn_blocking(move || {
-        let mut current = record(&path)?.ok_or_else(catalog::missing)?;
-        if current.key_id != key_id
-            || !current
-                .memberships
-                .iter()
-                .any(|m| m.server_id().ok() == Some(id.clone()))
-        {
-            return Err(unavailable());
-        }
-        if chosen(&path, &key_id)?.is_some_and(|c| c.id != server.id) {
-            return Err(ApiError::new(
-                "relay_chosen",
-                "Another sync server was chosen.",
-            ));
-        }
-        save_choice(&path, &Choice { key_id, server })?;
-        if current.previous_appearance.is_some() {
-            // A concurrent edit remains a successor to the just-saved snapshot.
-            current.previous_appearance = (current.name != profile.name
-                || current.photo != profile.photo)
-                .then(|| super::appearance_id(&profile.name, profile.photo.as_deref()));
-            catalog::persist(&path, &current)?;
-        }
-        Ok(())
+        record_choice(&path, &key_id, &id, before.as_ref(), set, &server, &profile)
     })
     .await
     .map_err(storage_error)??;
@@ -339,40 +345,143 @@ async fn save_copy(
     Ok(())
 }
 
+// Record an acknowledged save unless another device changed the set meanwhile.
+fn record_choice(
+    path: &Path,
+    key_id: &str,
+    id: &ServerId,
+    before: Option<&Choice>,
+    set: RelaySet,
+    server: &SyncServer,
+    profile: &PortableProfile,
+) -> Result<(), ApiError> {
+    let mut current = record(path)?.ok_or_else(catalog::missing)?;
+    if current.key_id != key_id
+        || !current
+            .memberships
+            .iter()
+            .any(|m| m.server_id().ok().as_ref() == Some(id))
+    {
+        return Err(unavailable());
+    }
+    let now = servers::load(path, key_id)?;
+    let mut choice = match (now, before) {
+        (Some(mut now), Some(before)) if now.set() == before.set() => {
+            if !now.contains(&server.id) {
+                now.adopt(set);
+            }
+            now
+        }
+        (None, None) => Choice::from_set(key_id.into(), set),
+        _ => {
+            return Err(ApiError::new(
+                "relay_chosen",
+                "Your sync servers changed on another device. Check again.",
+            ));
+        }
+    };
+    choice.acknowledge(&server.id, &profile.roster)?;
+    servers::save(path, &choice)?;
+    if current.previous_appearance.is_some() {
+        // A concurrent edit remains a successor to the just-saved snapshot.
+        current.previous_appearance = (current.name != profile.name
+            || current.photo != profile.photo)
+            .then(|| super::appearance_id(&profile.name, profile.photo.as_deref()));
+        catalog::persist(path, &current)?;
+    }
+    Ok(())
+}
+
+/// Whether a sync server could be used on the last attempt. Separate from
+/// whether it holds this device's latest change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub enum RelayReach {
+    /// Reached, or not tried since Sideband started.
+    Available,
+    /// The server could not be reached.
+    Offline,
+    /// This device has no usable profile session there.
+    SignIn,
+    /// The server stopped offering sync.
+    SyncOff,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct RelayStatus {
+    server: SyncServer,
+    reach: RelayReach,
+    /// The server acknowledged this device's latest membership history.
+    current: bool,
+}
+
 /// Profile sync progress, separate from each community's connection state.
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct ProfileSyncStatus {
-    /// Name of the chosen sync server.
+    /// Name of the first sync server.
     server: Option<String>,
-    /// This computer holds membership changes the sync server has not acknowledged.
+    /// No sync server holds this computer's latest membership changes.
     pending: bool,
-    /// Whether the last background attempt reached the sync server, once one ran.
+    /// Whether the last background attempt reached a sync server, once one ran.
     reached: Option<bool>,
+    /// Each sync server in order.
+    servers: Vec<RelayStatus>,
 }
 
 #[tauri::command]
 pub async fn profile_sync_status(
     state: State<'_, AppState>,
 ) -> Result<ProfileSyncStatus, ApiError> {
+    sync_status(&state).await
+}
+
+pub(super) async fn sync_status(state: &AppState) -> Result<ProfileSyncStatus, ApiError> {
     let path = state.profile_path.clone();
-    let (server, pending) = tokio::task::spawn_blocking(move || {
+    let (choice, rec) = tokio::task::spawn_blocking(move || {
         let Some(rec) = record(&path)? else {
-            return Ok((None, false));
+            return Ok((None, None));
         };
-        Ok::<_, ApiError>((
-            chosen(&path, &rec.key_id)?.map(|s| s.name),
-            super::roster::pending(&rec)?,
-        ))
+        Ok::<_, ApiError>((servers::load(&path, &rec.key_id)?, Some(rec)))
     })
     .await
     .map_err(storage_error)??;
-    Ok(ProfileSyncStatus {
-        server,
-        pending,
+    let mut status = ProfileSyncStatus {
+        server: choice.as_ref().map(|c| c.first().name.clone()),
+        pending: false,
         reached: state.profile_sync.reached(),
-    })
+        servers: Vec::new(),
+    };
+    let Some(rec) = rec else {
+        return Ok(status);
+    };
+    for server in choice.iter().flat_map(Choice::servers) {
+        let current = choice
+            .as_ref()
+            .map_or(Ok(false), |c| c.current(&server.id, &rec))?;
+        status.servers.push(RelayStatus {
+            reach: state.profile_sync.reach(&server.id),
+            current,
+            server,
+        });
+    }
+    status.pending = if status.servers.is_empty() {
+        super::roster::pending(&rec)?
+    } else {
+        !status.servers.iter().any(|s| s.current)
+    };
+    Ok(status)
+}
+
+/// Sync with every sync server now instead of at the next poll.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes managed state by value.
+pub fn sync_profile_now(state: State<'_, AppState>) {
+    state.profile_sync.nudge();
 }
 
 #[tauri::command]
@@ -380,35 +489,51 @@ pub async fn check_sync_copy(state: State<'_, AppState>) -> Result<(), ApiError>
     verify_copy(&state, vault::System).await
 }
 
-async fn verify_copy(state: &AppState, vault: impl Vault + Send + 'static) -> Result<(), ApiError> {
+/// Open and check the copy on every sync server this device is connected to.
+async fn verify_copy(
+    state: &AppState,
+    vault: impl Vault + Clone + Send + 'static,
+) -> Result<(), ApiError> {
     let path = state.profile_path.clone();
-    let (id, member, key_id) = tokio::task::spawn_blocking(move || {
+    let (relays, key_id) = tokio::task::spawn_blocking(move || {
         let record = record(&path)?.ok_or_else(catalog::missing)?;
-        let choice = chosen(&path, &record.key_id)?.ok_or_else(unavailable)?;
-        let id = parse_server_id(&choice.id)?;
-        let member = record
-            .memberships
-            .into_iter()
-            .find(|m| m.server_id().ok().as_ref() == Some(&id))
-            .ok_or_else(unavailable)?;
-        Ok::<_, ApiError>((id, member, record.key_id))
+        let mut relays = Vec::new();
+        for server in chosen_all(&path, &record.key_id)? {
+            let id = parse_server_id(&server.id)?;
+            if let Some(member) = record
+                .memberships
+                .iter()
+                .find(|m| m.server_id().ok().as_ref() == Some(&id))
+            {
+                relays.push((id, member.clone()));
+            }
+        }
+        Ok::<_, ApiError>((relays, record.key_id))
     })
     .await
     .map_err(storage_error)??;
-    let client = connected_member(state, &id, &member).ok_or_else(unavailable)?;
-    let key = unlock_relay_key(key_id, id.clone(), vault).await?;
-    let mut copy = client
-        .relay_copy(&key)
-        .await
-        .map_err(api_error)?
-        .ok_or_else(|| {
-            ApiError::new(
-                "copy_missing",
-                "The sync server has no saved copy. Save a new encrypted copy.",
-            )
-        })?;
-    let profile = verified_copy(&key, &mut copy.ciphertext)?;
-    selected_membership(&profile, &id)?;
+    let connected: Vec<_> = relays
+        .into_iter()
+        .filter_map(|(id, member)| Some((connected_member(state, &id, &member)?, id)))
+        .collect();
+    if connected.is_empty() {
+        return Err(unavailable());
+    }
+    for (client, id) in connected {
+        let key = unlock_relay_key(key_id.clone(), id.clone(), vault.clone()).await?;
+        let mut copy = client
+            .relay_copy(&key)
+            .await
+            .map_err(api_error)?
+            .ok_or_else(|| {
+                ApiError::new(
+                    "copy_missing",
+                    "The sync server has no saved copy. Save a new encrypted copy.",
+                )
+            })?;
+        let profile = verified_copy(&key, &mut copy.ciphertext)?;
+        selected_membership(&profile, &id)?;
+    }
     Ok(())
 }
 
@@ -426,6 +551,7 @@ mod tests {
             photo: None,
             memberships: Vec::new(),
             roster: std::collections::BTreeMap::new(),
+            relays: None,
         };
         let baseline = super::super::appearance_id(&last_synced.name, None);
         let local = PortableProfile {
@@ -456,12 +582,9 @@ mod tests {
             has_public_icon: false,
         };
         assert!(chosen(&path, "vault-a").unwrap().is_none());
-        save_choice(
+        servers::save(
             &path,
-            &Choice {
-                key_id: "vault-a".into(),
-                server,
-            },
+            &Choice::from_set("vault-a".into(), Choice::first_set("vault-a", server)),
         )
         .unwrap();
         let selected = chosen(&path, "vault-a").unwrap().unwrap();

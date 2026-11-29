@@ -3,8 +3,8 @@
 //! racing writers. Local edits are recorded in the profile file before any
 //! request, so a failed or interrupted sync resumes after a restart.
 use super::{
-    ApiError, AppState, Path, RelayKey, ServerId, api_error, catalog, chosen, parse_server_id,
-    record, storage_error, unavailable, unlock_relay_key, vault, verified_copy,
+    ApiError, AppState, Path, RelayKey, RelayReach, RelaySet, ServerId, api_error, catalog,
+    parse_server_id, record, servers, storage_error, unlock_relay_key, vault, verified_copy,
 };
 use crate::{
     profile::{Vault, backup, roster, selection},
@@ -22,12 +22,14 @@ use std::{
 use tauri::{Emitter, Manager};
 
 /// Whether the last background sync of the primary profile reached its
-/// server, and whether changes are still pending. Kept apart from each
+/// servers, and whether changes are still pending. Kept apart from each
 /// community's connection state.
 #[derive(Default)]
 pub(crate) struct ProfileSync {
     nudge: tokio::sync::Notify,
     last: Mutex<Option<(bool, bool)>>,
+    // The last attempt with each of the primary profile's relays.
+    relays: Mutex<BTreeMap<String, RelayReach>>,
     // The credential store refused to sign a grant.
     locked: AtomicBool,
 }
@@ -40,6 +42,15 @@ impl ProfileSync {
     }
     pub(crate) fn reached(&self) -> Option<bool> {
         lock(&self.last).map(|(reached, _)| reached)
+    }
+    pub(crate) fn reach(&self, relay: &str) -> RelayReach {
+        lock(&self.relays)
+            .get(relay)
+            .copied()
+            .unwrap_or(RelayReach::Available)
+    }
+    fn record_reach(&self, relay: &str, reach: RelayReach) {
+        lock(&self.relays).insert(relay.into(), reach);
     }
     // Whether the status shown to the user changed.
     fn attempted(&self, reached: bool, pending: bool) -> bool {
@@ -55,12 +66,14 @@ pub(crate) struct Synced {
     pub changed: bool,
     /// Memberships another device removed.
     pub removed: Vec<ServerId>,
+    /// Another device changed the sync servers.
+    pub relays_changed: bool,
 }
 
 // A join carries this device's grant once the server has enrolled it, so this
 // reads the device root only for such joins. If the credential store refuses,
 // the edits stay pending without asking again until the next local change.
-async fn stage(
+pub(super) async fn stage(
     state: &AppState,
     path: &Path,
     vault: impl Vault + Send + 'static,
@@ -99,43 +112,93 @@ async fn stage(
     Ok(())
 }
 
-async fn exchange(
+/// Keep the refusals that say what the user can do about a relay.
+pub(super) fn relay_failure(error: ss_client_core::Error) -> ApiError {
+    use ss_client_core::{Error, profile_sync};
+    match error {
+        Error::Http(_) | Error::Timeout => ApiError::new(
+            "relay_offline",
+            "The sync server could not be reached. Sideband will try again.",
+        ),
+        Error::Protocol(m) if m == profile_sync::SIGN_IN => ApiError::new("relay_sign_in", m),
+        Error::Protocol(m) if m == profile_sync::SYNC_OFF => ApiError::new("relay_off", m),
+        other => api_error(other),
+    }
+}
+
+fn reach_after(error: &ApiError) -> RelayReach {
+    match error.code.as_str() {
+        "relay_offline" => RelayReach::Offline,
+        "relay_sign_in" => RelayReach::SignIn,
+        "relay_off" => RelayReach::SyncOff,
+        _ => RelayReach::Available,
+    }
+}
+
+/// What one relay holds after an exchange.
+pub(super) struct Exchanged {
+    preferences: selection::Preferences,
+    pub(super) roster: roster::Roster,
+    relays: Option<RelaySet>,
+}
+
+pub(super) async fn exchange(
     path: &Path,
     access: &RelayAccess,
     key: &RelayKey,
-) -> Result<(selection::Preferences, roster::Roster), ApiError> {
+    proposed: Option<&RelaySet>,
+) -> Result<Exchanged, ApiError> {
     let mut attempt = 0;
     loop {
-        let mut copy = access
-            .read(key)
-            .await
-            .map_err(api_error)?
-            .ok_or_else(unavailable)?;
-        let mut remote = verified_copy(key, &mut copy.ciphertext)?;
+        let copy = access.read(key).await.map_err(relay_failure)?;
         let local = catalog::snapshot(path)?;
+        let key_id = record(path)?.ok_or_else(catalog::missing)?.key_id;
+        let local_set = servers::load(path, &key_id)?
+            .map(|c| c.set())
+            .filter(RelaySet::published);
+        let local_set = RelaySet::newest(local_set.as_ref(), proposed);
+        // A relay in the set that lost its copy receives this device's.
+        let (etag, mut remote) = match copy {
+            Some(mut copy) => {
+                let remote = verified_copy(key, &mut copy.ciphertext)?;
+                (Some(copy.etag), remote)
+            }
+            None => (None, local.clone()),
+        };
         let mut preferences = local.preferences;
         selection::merge(&mut preferences, &remote.preferences)?;
         // The copy keeps grants this device has already moved out of its history.
         let mut members = remote.roster.clone();
         roster::merge(&mut members, &local.roster);
         roster::validate(&members)?;
-        if remote.preferences == preferences && remote.roster == members {
-            return Ok((preferences, members));
+        let relays = RelaySet::newest(remote.relays.as_ref(), local_set.as_ref());
+        let held = Exchanged {
+            preferences: preferences.clone(),
+            roster: members.clone(),
+            relays: relays.clone(),
+        };
+        if etag.is_some()
+            && remote.preferences == preferences
+            && remote.roster == members
+            && remote.relays == relays
+        {
+            return Ok(held);
         }
-        remote.preferences = preferences.clone();
+        remote.preferences = preferences;
         if !members.is_empty() {
             // Readers without the history still find the current list.
             remote.memberships = roster::memberships(&members);
         }
-        remote.roster = members.clone();
+        remote.roster = members;
+        remote.relays = relays;
         let ciphertext = key
             .seal(&serde_json::to_vec(&remote).map_err(storage_error)?)
             .map_err(api_error)?;
-        match access.write(key, Some(&copy.etag), ciphertext).await {
-            Ok(()) => return Ok((preferences, members)),
+        match access.write(key, etag.as_deref(), ciphertext).await {
+            Ok(()) => return Ok(held),
             // Another device wrote first. Merge its copy as well.
             Err(_) if attempt < 2 => attempt += 1,
-            Err(error) => return Err(api_error(error)),
+            Err(error) => return Err(relay_failure(error)),
         }
     }
 }
@@ -148,7 +211,7 @@ async fn reconcile(
     vault: impl Vault + Send + 'static,
 ) -> Result<Synced, ApiError> {
     stage(state, path, vault).await?;
-    let (merged, members) = exchange(path, access, key).await?;
+    let held = exchange(path, access, key, None).await?;
     let _write = state.operations.lock().await;
     let mut rec = record(path)?.ok_or_else(catalog::missing)?;
     let (previous, listed, synced) = (
@@ -156,14 +219,15 @@ async fn reconcile(
         rec.memberships.clone(),
         rec.synced.clone(),
     );
-    let removed = roster::apply(&mut rec, &members)?;
+    let removed = roster::apply(&mut rec, &held.roster)?;
     let joined = rec.memberships != listed;
     if joined || rec.roster != previous || rec.synced != synced {
         catalog::persist(path, &rec)?;
     }
+    let relays_changed = acknowledge(path, &rec, key.server(), &held)?;
     let before = selection::effective(path, &rec)?;
     let mut after = before.clone();
-    selection::merge(&mut after, &merged)?;
+    selection::merge(&mut after, &held.preferences)?;
     if before != after {
         selection::receive(path, &after)?;
     }
@@ -171,7 +235,39 @@ async fn reconcile(
         reached: true,
         changed: joined || before != after,
         removed,
+        relays_changed,
     })
+}
+
+/// Record that `relay` holds the local history if it covers it, and adopt a
+/// newer set of relays. Returns whether the set changed.
+fn acknowledge(
+    path: &Path,
+    rec: &super::super::Record,
+    relay: &ServerId,
+    held: &Exchanged,
+) -> Result<bool, ApiError> {
+    let Some(mut choice) = servers::load(path, &rec.key_id)? else {
+        return Ok(false);
+    };
+    let before = choice.set();
+    let mut changed = false;
+    if let Some(set) = &held.relays
+        && set.cmp_rank(&before) == std::cmp::Ordering::Greater
+    {
+        choice.adopt(set.clone());
+        changed = true;
+    }
+    let mut covered = held.roster.clone();
+    roster::merge(&mut covered, &rec.roster);
+    if covered == held.roster {
+        changed |= choice.acknowledge(relay.as_str(), &rec.roster)?;
+    }
+    // Most polls change nothing. Rewrite the file only when they do.
+    if changed {
+        servers::save(path, &choice)?;
+    }
+    Ok(choice.set() != before)
 }
 
 type CachedKeys = BTreeMap<(String, ServerId), Option<Arc<RelayKey>>>;
@@ -205,54 +301,150 @@ impl RelayKeys {
     }
 }
 
-async fn sync_slot(state: &AppState, path: &Path) -> Result<Synced, ApiError> {
-    let unavailable = || Ok(Synced::default());
+/// How this device reaches one relay, or why it cannot try.
+pub(super) struct Endpoint {
+    pub(super) id: String,
+    pub(super) link: Result<(RelayAccess, Arc<RelayKey>), RelayReach>,
+}
+
+async fn endpoints(state: &AppState, path: &Path) -> Result<Vec<Endpoint>, ApiError> {
     let Some(rec) = record(path)? else {
-        return unavailable();
+        return Ok(Vec::new());
     };
-    let Some(relay) = chosen(path, &rec.key_id)? else {
-        return unavailable();
+    let Some(choice) = servers::load(path, &rec.key_id)? else {
+        return Ok(Vec::new());
     };
-    let id = parse_server_id(&relay.id)?;
-    let Some(member) = rec
-        .memberships
-        .iter()
-        .find(|m| m.server_id().ok().as_ref() == Some(&id))
-    else {
-        return unavailable();
-    };
-    let Some(token) = state
-        .storage
-        .profile_session(&id, &rec.key_id, &member.user_id)
-    else {
-        return unavailable();
-    };
-    let Some(policy) = state.pins.policy(&id).map_err(storage_error)? else {
-        return unavailable();
-    };
-    let Some(key) = state.relay_keys.get(rec.key_id, id).await? else {
-        return unavailable();
-    };
-    let address = ServerAddr {
-        host: member.host.clone(),
-        port: member.port,
-        https_port: member.https_port,
-    };
-    let access = RelayAccess::new(&address, policy, token).map_err(api_error)?;
-    reconcile(state, path, &access, &key, vault::System).await
+    let mut endpoints = Vec::new();
+    for relay in choice.servers() {
+        let id = parse_server_id(&relay.id)?;
+        let session = rec
+            .memberships
+            .iter()
+            .find(|m| m.server_id().ok().as_ref() == Some(&id))
+            .and_then(|member| {
+                let token = state
+                    .storage
+                    .profile_session(&id, &rec.key_id, &member.user_id)?;
+                Some((member, token))
+            });
+        let link = match (session, state.pins.policy(&id).map_err(storage_error)?) {
+            (Some((member, token)), Some(policy)) => {
+                match state.relay_keys.get(rec.key_id.clone(), id).await {
+                    Ok(Some(key)) => {
+                        let address = ServerAddr {
+                            host: member.host.clone(),
+                            port: member.port,
+                            https_port: member.https_port,
+                        };
+                        let access =
+                            RelayAccess::new(&address, policy, token).map_err(api_error)?;
+                        Ok((access, key))
+                    }
+                    // The credential store is locked. Try again on the next poll.
+                    _ => Err(RelayReach::Available),
+                }
+            }
+            _ => Err(RelayReach::SignIn),
+        };
+        endpoints.push(Endpoint { id: relay.id, link });
+    }
+    Ok(endpoints)
+}
+
+/// Exchange with every relay, then once more with any relay a later one left
+/// behind, so each holds what the others delivered. `report` hears about each
+/// relay as soon as its attempt ends.
+pub(super) async fn sync_relays(
+    state: &AppState,
+    path: &Path,
+    endpoints: &[Endpoint],
+    vault: impl Vault + Clone + Send + 'static,
+    mut report: impl FnMut(&str, RelayReach),
+) -> Result<Synced, ApiError> {
+    let mut total = Synced::default();
+    let mut reached = vec![false; endpoints.len()];
+    for pass in 0..2 {
+        let Some(rec) = record(path)? else {
+            break;
+        };
+        let Some(choice) = servers::load(path, &rec.key_id)? else {
+            break;
+        };
+        for (i, endpoint) in endpoints.iter().enumerate() {
+            // Skip a relay another device replaced, and on the second pass,
+            // any relay that was not reached or already holds everything.
+            if !choice.contains(&endpoint.id)
+                || (pass == 1 && (!reached[i] || choice.current(&endpoint.id, &rec)?))
+            {
+                continue;
+            }
+            let (access, key) = match &endpoint.link {
+                Ok(link) => link,
+                Err(reach) => {
+                    report(&endpoint.id, *reach);
+                    continue;
+                }
+            };
+            match reconcile(state, path, access, key, vault.clone()).await {
+                Ok(synced) => {
+                    reached[i] = true;
+                    total.reached = true;
+                    total.changed |= synced.changed;
+                    total.relays_changed |= synced.relays_changed;
+                    total.removed.extend(synced.removed);
+                    report(&endpoint.id, RelayReach::Available);
+                }
+                Err(error) => {
+                    let reach = reach_after(&error);
+                    // Reached, but its copy could not be confirmed.
+                    if reach == RelayReach::Available {
+                        let _write = state.operations.lock().await;
+                        if let Some(mut choice) = servers::load(path, &rec.key_id)?
+                            && choice.forget(&endpoint.id)
+                        {
+                            servers::save(path, &choice)?;
+                        }
+                    }
+                    report(&endpoint.id, reach);
+                }
+            }
+        }
+    }
+    Ok(total)
 }
 
 pub(crate) async fn watch(app: tauri::AppHandle) {
     loop {
         let state = app.state::<AppState>();
         let mut reached = false;
+        let mut again = false;
         if let Ok(slots) = selection::paths(&state.profile_path) {
             for (slot, path) in slots {
-                let result = sync_slot(&state, &path).await;
-                if slot == "primary" {
+                let primary = slot == "primary";
+                let result = match endpoints(&state, &path).await {
+                    Ok(mut endpoints) => {
+                        // Try a server that was offline last time after the others, so
+                        // its timeout does not hold back their acknowledgement.
+                        if primary {
+                            endpoints.sort_by_key(|e| {
+                                state.profile_sync.reach(&e.id) == RelayReach::Offline
+                            });
+                        }
+                        sync_relays(&state, &path, &endpoints, vault::System, |id, reach| {
+                            if primary {
+                                state.profile_sync.record_reach(id, reach);
+                                let _ = app.emit("ss://profile-sync", ());
+                            }
+                        })
+                        .await
+                    }
+                    Err(error) => Err(error),
+                };
+                if primary {
                     reached = result.as_ref().is_ok_and(|s| s.reached);
                 }
                 let Ok(synced) = result else { continue };
+                again |= synced.relays_changed;
                 for id in &synced.removed {
                     let _ = crate::onboarding::forget_removed_server(&state, id).await;
                 }
@@ -268,6 +460,10 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
         if state.profile_sync.attempted(reached, pending) {
             let _ = app.emit("ss://profile-sync", ());
         }
+        if again {
+            // Start syncing with a newly adopted relay now.
+            continue;
+        }
         tokio::select! {
             () = tokio::time::sleep(std::time::Duration::from_secs(15)) => {}
             () = state.profile_sync.nudge.notified() => {}
@@ -279,9 +475,12 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
 mod membership_tests;
 
 #[cfg(test)]
+mod outage_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{
-        super::{Choice, candidate, onboarding, prepare_copy, read_membership_root, save_choice},
+        super::{Choice, candidate, chosen, onboarding, prepare_copy, read_membership_root},
         *,
     };
     use crate::{
@@ -347,6 +546,7 @@ mod tests {
                     &key,
                     &catalog::snapshot(&dev.profile_path).unwrap(),
                     None,
+                    false,
                 )
                 .await
                 .unwrap();
@@ -354,12 +554,9 @@ mod tests {
                     .await
                     .unwrap()
                     .unwrap();
-                save_choice(
+                servers::save(
                     &dev.profile_path,
-                    &Choice {
-                        key_id: rec.key_id,
-                        server: relay,
-                    },
+                    &Choice::from_set(rec.key_id.clone(), Choice::first_set(&rec.key_id, relay)),
                 )
                 .unwrap();
                 backup::install_transfer(

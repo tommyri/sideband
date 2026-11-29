@@ -1,5 +1,6 @@
 use super::{ApiError, Vault, Zeroizing};
 
+#[derive(Clone, Copy)]
 pub(super) struct System;
 
 pub(super) fn available() -> Result<(), ApiError> {

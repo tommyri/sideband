@@ -78,8 +78,9 @@ to the installation.
 
 ## Membership sync
 
-A member's chosen sync server stores one encrypted copy of their profile. The
-membership root derives a ChaCha20-Poly1305 key for that server. Each copy is
+A member can choose one or two sync servers. Each stores its own encrypted
+copy of their profile. The membership root derives a separate ChaCha20-Poly1305
+key for each server. Each copy is
 a format byte, a random 96-bit nonce, and the ciphertext with its tag. The
 server checks the bearer session, the `X-Sideband-Membership` key and that
 the session's device is still enrolled and not revoked. It does this inside the
@@ -141,6 +142,57 @@ and signs out its profile sessions. That cleanup is skipped while the community 
 another local profile or signed in with a password. Backups and pairing
 transfers omit the roster. The receiving installation adds its memberships
 as its own edits on the first sync. Concurrent removals then still win.
+
+## Two sync servers and outages
+
+The desktop exchanges its history with every chosen server on each poll. A
+server counts as holding a change only after it returns a successful write, or
+a read whose copy already contains everything this device holds. The desktop
+then records a digest of its own roster for that server in
+`profile-relay.json`. A server is current while that digest matches the local
+roster and no local edit is waiting. The status shows "Saved on this device"
+when no server is current, and "Synced to k of n servers" otherwise. Each
+server's result is published as soon as that server finishes. A server that
+was unreachable on the last poll is tried after the others, so its timeout
+does not delay their acknowledgement. A server that
+answers with a copy that cannot be opened loses its acknowledgement.
+
+Every copy is opened with the key for the server it came from. A server cannot
+forge an update, only withhold one or return an older copy. Because the roster
+merge is idempotent and a removal wins, an older or replayed copy cannot remove
+a newer join or bring back a removed membership or its grant. After pulling
+from one server, the desktop makes one more pass over any server it reached
+that no longer holds everything. A change that arrived through one server is
+then delivered to the other in the same poll. A chosen server that has lost its
+copy receives a fresh one.
+
+The copy also carries `relays`, the shared list of sync servers:
+
+- `revision`: a counter that each edit raises above every value it has seen.
+- `writer`: the editing installation's actor.
+- `servers`: one or two servers with their addresses and names.
+
+The greatest `(revision, writer, servers)` wins on every device. An older
+copy cannot bring back a replaced server, and two concurrent edits settle on
+the same list everywhere. A device starts using a server from an adopted list
+once it has signed in there with the profile. A choice saved before this
+field existed has revision 0 and is not published until it is edited. Backups
+and pairing transfers still carry only the first server. A paired device
+learns the second one from its first sync. Older desktops reject a copy that
+contains `relays` and keep their own, as they do for `roster`.
+
+To replace a server, an authorized device must be signed in to the new server
+with the profile. It does not contact the server being replaced. It reads any
+copy the new server already holds, ranks its new list above that copy's list,
+and writes a merged copy that names the new list. It then reads the copy back.
+The switch completes only if the copy opens, names that list, contains the
+new membership and holds every change this device holds. Until then the
+choice file still names the old pair. A lost connection, a failed check or a
+restart therefore leaves the old pair in use. Trying again merges whatever
+the new server already holds. If another device changed the list
+meanwhile, the switch is refused. The replaced server keeps its last copy
+until its operator removes it. Other devices adopt the new list from any
+current server.
 
 ## File-and-words recovery
 

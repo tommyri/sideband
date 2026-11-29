@@ -87,6 +87,15 @@ Open **Personal settings → Profile and devices** to manage your devices, accou
   computer holds a change the sync server has not received. Keep the computer
   available until the line changes. A server stays in your list while it is
   offline. Its connection status is separate from sync.
+- Choose **Add a second server** so one outage doesn’t stop sync. Your linked
+  computers pick up the second server on their next sync and use it once you
+  have signed in there with your profile. **View sync activity** shows
+  **Synced to 1 of 2 servers** after one server receives a change, or
+  **Saved on this device** while neither has it. Sideband retries until both
+  servers hold it. If a server is gone for good, choose **Replace a sync
+  server**. Sideband saves a copy to the replacement and checks it before
+  the switch completes. It doesn’t need to reach the server you replace,
+  which keeps its old encrypted copy.
 - **Manage backup** saves a file and shows you 12 words that open it. A private
   iCloud Drive or Google Drive folder is an option for the file. Keep the
   words separately in a password manager or on paper. A USB drive also works.

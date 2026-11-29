@@ -33,6 +33,11 @@ impl RelayKey {
         })
     }
 
+    /// The community this key belongs to.
+    pub fn server(&self) -> &ServerId {
+        &self.server
+    }
+
     /// Encrypt one portable profile snapshot with a fresh random 96-bit nonce.
     pub fn seal(&self, plaintext: &[u8]) -> Result<Vec<u8>, Error> {
         if plaintext.len() > MAX_COPY - 29 {
@@ -120,6 +125,14 @@ impl Client {
         }
         .read(key)
         .await
+    }
+
+    /// HTTPS access to this member's copy through the connection's verified session.
+    pub fn relay_access(&self) -> Result<RelayAccess, Error> {
+        Ok(RelayAccess {
+            server: self.address().id()?,
+            session: self.http_session()?,
+        })
     }
 
     /// Write the encrypted profile with the active connection's verified session.
@@ -223,12 +236,15 @@ impl RelayAccess {
     }
 }
 
+/// The relay no longer offers sync to members.
+pub const SYNC_OFF: &str = "This server is no longer offering profile sync.";
+/// The relay refused this device's session or membership.
+pub const SIGN_IN: &str = "Sign in with this profile on the server, then try again.";
+
 fn relay_error(status: StatusCode) -> Error {
     Error::Protocol(match status {
-        StatusCode::NOT_FOUND => "This server is no longer offering profile sync.",
-        StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => {
-            "Sign in with this profile on the server, then try again."
-        }
+        StatusCode::NOT_FOUND => SYNC_OFF,
+        StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => SIGN_IN,
         StatusCode::PRECONDITION_FAILED => "The encrypted copy changed. Check the server again.",
         _ => "The sync server could not complete the transfer. Try again.",
     })
