@@ -9,6 +9,7 @@ import { SyncServers } from './SyncServers'
 import { ProfileBackup } from './ProfileBackup'
 import { DevicePairing } from './pairing/DevicePairing'
 import { ProfileEditor } from './ProfileEditor'
+import type { ProfileEdits } from './useProfileEdits'
 import { refreshProfileDetails } from './details'
 import { openSettings, requestSettingsLeave } from '../settings/navigation'
 import './profile-settings.css'
@@ -53,12 +54,16 @@ const destinations = (name: string) =>
 export function ProfileSettings({
   initialSection = 'home',
   embedded = false,
+  edits,
+  focusName,
   onInstalling,
   invitation,
   close,
   onRestored,
 }: {
   embedded?: boolean
+  edits?: ProfileEdits
+  focusName?: boolean
   onInstalling?: (busy: boolean) => void
   initialSection?: 'home' | 'restore' | 'join' | 'backup'
   invitation?: string
@@ -233,15 +238,15 @@ export function ProfileSettings({
         )}
         {section === 'home' && name && (
           <>
-            {embedded ? (
-              <ProfileEditor name={name} onSaved={setName} />
+            {edits ? (
+              <ProfileEditor name={name} edits={edits} focusName={focusName} />
             ) : (
               <p className="profile-owner">
                 Your profile <strong>{name}</strong>
               </p>
             )}
             <nav aria-label="Profile settings">
-              {destinations(name)
+              {destinations(edits?.saved?.name ?? name)
                 .filter((item) => !embedded || item.section !== 'sync')
                 .map((item) => (
                   <button

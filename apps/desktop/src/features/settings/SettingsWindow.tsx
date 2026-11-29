@@ -10,6 +10,8 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
+import { useProfileEdits } from '../profile/useProfileEdits'
+import { SettingsLeaveGuard } from './SettingsLeaveGuard'
 import { useProfileDetails } from '../profile/details'
 import { ProfileSettings } from '../profile/ProfileSettings'
 import { SyncServers } from '../profile/SyncServers'
@@ -107,6 +109,7 @@ function WindowContents({
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const profileEdits = useProfileEdits()
   const deviceName = useProfileDetails((s) => s.profile?.name)
   const visit = useSettings((state) => state.visit)
   const [installing, setInstalling] = useState(false)
@@ -156,7 +159,7 @@ function WindowContents({
         <h1 id="settings-window-title">Settings</h1>
         <button
           className="settings-close"
-          disabled={locked}
+          disabled={locked || profileEdits.busy}
           aria-label="Close settings"
           onClick={close}
         >
@@ -204,6 +207,8 @@ function WindowContents({
           {section === 'profile' && (
             <ProfileSettings
               embedded
+              edits={profileEdits}
+              focusName={route.focusProfileName}
               key={visit}
               initialSection={
                 route.profileSection === 'device' ? 'home' : (route.profileSection ?? 'home')
@@ -226,6 +231,13 @@ function WindowContents({
           )}
         </div>
       </div>
+      {(profileEdits.dirty || profileEdits.busy) && (
+        <SettingsLeaveGuard
+          kind="profile"
+          locked={profileEdits.busy}
+          onReturn={() => openSettings('profile', { focusProfileName: true })}
+        />
+      )}
     </dialog>
   )
 }

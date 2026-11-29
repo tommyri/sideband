@@ -1,120 +1,53 @@
 import { useEffect, useRef, useState } from 'react'
 import { friendlyError } from '../onboarding/validation'
-import { refreshProfileDetails, saveProfileDetails, type ProfileDetails } from './details'
+import { refreshProfileDetails } from './details'
 import { ProfileImage } from './ProfileImage'
-
-async function readPhoto(file: File) {
-  if (
-    !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-    file.size > 8 * 1024 * 1024
-  ) {
-    throw new Error('Choose a JPG, PNG or WebP image under 8 MB.')
-  }
-  const url = URL.createObjectURL(file)
-  try {
-    const image = new Image()
-    image.src = url
-    try {
-      await image.decode()
-    } catch {
-      throw new Error('Could not open this photo.')
-    }
-    const size = Math.min(image.naturalWidth, image.naturalHeight)
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = 128
-    const context = canvas.getContext('2d')
-    if (!context || !size) throw new Error('Could not open this photo.')
-    context.fillStyle = '#202832'
-    context.fillRect(0, 0, 128, 128)
-    context.drawImage(
-      image,
-      (image.naturalWidth - size) / 2,
-      (image.naturalHeight - size) / 2,
-      size,
-      size,
-      0,
-      0,
-      128,
-      128,
-    )
-    return canvas.toDataURL('image/jpeg', 0.85)
-  } finally {
-    URL.revokeObjectURL(url)
-  }
-}
+import type { ProfileEdits } from './useProfileEdits'
 
 export function ProfileEditor({
   name,
-  onSaved,
+  edits,
+  focusName,
 }: {
   name: string
-  onSaved: (name: string) => void
+  edits: ProfileEdits
+  focusName?: boolean
 }) {
-  const [saved, setSaved] = useState<ProfileDetails | null>(null)
-  const [draft, setDraft] = useState(name)
-  const [photo, setPhoto] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const { saved, setSaved, value, busy, error, notice, edit, pick, save } = edits
+  const [loadError, setLoadError] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
+  const photo = value?.photo
   useEffect(() => {
+    if (saved) return
     let current = true
     void refreshProfileDetails()
       .then((details) => {
-        if (!current || !details) return
-        setSaved(details)
-        setDraft(details.name)
-        setPhoto(details.photo)
+        if (current) setSaved(details)
       })
       .catch((e) => {
-        if (current) setError(friendlyError(e))
+        if (current) setLoadError(friendlyError(e))
       })
     return () => {
       current = false
     }
-  }, [])
-  async function pick(file: File) {
-    setBusy(true)
-    setNotice('')
-    setError('')
-    try {
-      setPhoto(await readPhoto(file))
-    } catch (e) {
-      setError(friendlyError(e))
-    } finally {
-      setBusy(false)
-    }
-  }
+  }, [saved, setSaved])
+  const loaded = saved !== null
+  useEffect(() => {
+    if (focusName && loaded) nameInput.current?.focus()
+  }, [focusName, loaded])
   return (
     <form
       className="profile-editor"
-      onSubmit={async (event) => {
+      onSubmit={(event) => {
         event.preventDefault()
-        if (!saved || busy) return
-        if (draft.trim() === saved.name && photo === saved.photo) {
-          setDraft(saved.name)
-          return
-        }
-        setBusy(true)
-        setNotice('')
-        setError('')
-        try {
-          const result = await saveProfileDetails(draft.trim(), photo)
-          setSaved(result)
-          setDraft(result.name)
-          onSaved(result.name)
-          setNotice('Profile saved.')
-        } catch (e) {
-          setError(friendlyError(e))
-        } finally {
-          setBusy(false)
-        }
+        void save()
       }}
     >
-      <fieldset disabled={!saved || busy}>
+      <fieldset disabled={!value || busy}>
         <legend className="sr-only">Edit your profile</legend>
         <div className="profile-photo-field">
-          <ProfileImage name={draft || name} photo={photo} />
+          <ProfileImage name={value?.name || name} photo={photo} />
           <div className="profile-photo-controls">
             <strong>Profile photo</strong>
             <div className="settings-actions">
@@ -142,9 +75,7 @@ export function ProfileEditor({
                   type="button"
                   className="button secondary"
                   onClick={() => {
-                    setPhoto(null)
-                    setNotice('')
-                    setError('')
+                    edit({ photo: null })
                   }}
                 >
                   Remove photo
@@ -157,22 +88,25 @@ export function ProfileEditor({
           <label>
             Profile name
             <input
-              value={draft}
+              value={value?.name ?? name}
+              ref={nameInput}
               required
               maxLength={64}
               onChange={(e) => {
-                setDraft(e.target.value)
-                setNotice('')
-                setError('')
+                edit({ name: e.target.value })
               }}
             />
           </label>
-          <button className="button primary" disabled={!draft.trim()}>
+          <button className="button primary" disabled={!value?.name.trim()}>
             Save profile
           </button>
         </div>
       </fieldset>
-      {error ? <p role="alert">{error}</p> : <p role="status">{notice}</p>}
+      {error || loadError ? (
+        <p role="alert">{error || loadError}</p>
+      ) : (
+        <p role="status">{notice}</p>
+      )}
     </form>
   )
 }

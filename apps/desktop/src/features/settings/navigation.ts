@@ -14,6 +14,7 @@ export const sections = {
 export type SettingsSection = keyof typeof sections
 type Route = {
   section: SettingsSection
+  focusProfileName?: boolean
   audioFocus?: AudioSettingsFocus
   profileSection?: 'join' | 'backup' | 'device'
 }
@@ -24,16 +25,18 @@ export const useSettings = create<{ route: Route | null; visit: number }>(() => 
 }))
 
 type LeaveHandler = (destination: () => void) => void
-let leaveHandler: LeaveHandler | undefined
+type LeaveScope = 'page' | 'window'
+const handlers: Partial<Record<LeaveScope, LeaveHandler>> = {}
 
-export function registerSettingsLeaveHandler(handler: LeaveHandler) {
-  leaveHandler = handler
+export function registerSettingsLeaveHandler(handler: LeaveHandler, scope: LeaveScope = 'page') {
+  handlers[scope] = handler
   return () => {
-    if (leaveHandler === handler) leaveHandler = undefined
+    if (handlers[scope] === handler) delete handlers[scope]
   }
 }
 
-export function requestSettingsLeave(destination: () => void) {
+export function requestSettingsLeave(destination: () => void, scope: LeaveScope = 'page') {
+  const leaveHandler = handlers[scope]
   if (leaveHandler) leaveHandler(destination)
   else destination()
 }
@@ -48,5 +51,7 @@ export function openSettings(section: SettingsSection, options?: Omit<Route, 'se
   else requestSettingsLeave(navigate)
 }
 export function closeSettings() {
-  requestSettingsLeave(() => useSettings.setState({ route: null }))
+  requestSettingsLeave(() =>
+    requestSettingsLeave(() => useSettings.setState({ route: null }), 'window'),
+  )
 }

@@ -759,6 +759,7 @@ export function AudioSettings({
       )}
       {(modePending || applying) && (
         <SettingsLeaveGuard
+          kind="microphone"
           locked={applying}
           onReturn={() => talkingMode.current?.focus()}
           onDiscard={() => change('mode', saved.mode)}

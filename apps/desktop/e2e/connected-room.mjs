@@ -166,6 +166,8 @@ export function connectRoom(options) {
           server.profileUsername =
             args.profileId === 'primary' ? 'riska' : secondaryProfile?.username
           return
+        case 'notification_preferences':
+          return { desktop: false, previews: false, dnd: false, mutedServers: [], channels: {} }
         case 'get_local_profile':
           return profile?.name ?? null
         case 'get_profile_details':

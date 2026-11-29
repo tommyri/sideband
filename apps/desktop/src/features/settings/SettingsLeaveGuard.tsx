@@ -3,24 +3,53 @@ import { registerSettingsLeaveHandler } from './navigation'
 import './leave-guard.css'
 
 type Props = {
-  filename?: string
   locked?: boolean
   onReturn: () => void
-  onDiscard: () => void
+} & (
+  | { kind: 'backup'; filename: string; onDiscard: () => void }
+  | { kind: 'microphone'; onDiscard: () => void }
+  | { kind: 'profile'; onDiscard?: never }
+)
+
+const confirmations = {
+  profile: {
+    title: 'Discard profile changes?',
+    detail:
+      'Your profile has unsaved changes. Return to your profile to save them, or discard them and close Settings.',
+    keep: 'Keep editing',
+    discard: 'Discard changes',
+  },
+  microphone: {
+    title: 'Discard the microphone change?',
+    detail:
+      'The microphone is still using its active mode. Return to Audio to apply your selection, or leave it as it is.',
+    keep: 'Keep editing',
+    discard: 'Discard change',
+  },
 }
 
-export function SettingsLeaveGuard({ filename, locked, onReturn, onDiscard }: Props) {
+export function SettingsLeaveGuard(props: Props) {
+  const { kind, locked, onReturn, onDiscard } = props
   const [destination, setDestination] = useState<(() => void) | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const safeAction = useRef<HTMLButtonElement>(null)
   const id = useId()
-  const backup = filename !== undefined
+  const scope = kind === 'profile' ? 'window' : 'page'
+  const message =
+    kind === 'backup'
+      ? {
+          title: 'Leave before saving the words?',
+          detail: `If you haven’t kept the 12 words, you won’t be able to open ${props.filename}. You can make a new backup with new words.`,
+          keep: 'Return to recovery words',
+          discard: 'Leave backup',
+        }
+      : confirmations[kind]
   useLayoutEffect(
     () =>
       registerSettingsLeaveHandler((leave) => {
         if (!locked) setDestination((current) => current ?? leave)
-      }),
-    [locked],
+      }, scope),
+    [locked, scope],
   )
   useLayoutEffect(() => {
     if (!destination) return
@@ -41,7 +70,7 @@ export function SettingsLeaveGuard({ filename, locked, onReturn, onDiscard }: Pr
     <dialog
       ref={dialog}
       className="settings-leave-guard"
-      data-backup={backup}
+      data-backup={kind === 'backup'}
       aria-labelledby={id}
       aria-describedby={id + '-detail'}
       onCancel={(event) => {
@@ -50,17 +79,11 @@ export function SettingsLeaveGuard({ filename, locked, onReturn, onDiscard }: Pr
         stay()
       }}
     >
-      <h2 id={id}>
-        {backup ? 'Leave before saving the words?' : 'Discard the microphone change?'}
-      </h2>
-      <p id={id + '-detail'}>
-        {backup
-          ? `If you haven’t kept the 12 words, you won’t be able to open ${filename}. You can make a new backup with new words.`
-          : 'The microphone is still using its active mode. Return to Audio to apply your selection, or leave it as it is.'}
-      </p>
+      <h2 id={id}>{message.title}</h2>
+      <p id={id + '-detail'}>{message.detail}</p>
       <div>
         <button ref={safeAction} type="button" className="button primary" onClick={stay}>
-          {backup ? 'Return to recovery words' : 'Keep editing'}
+          {message.keep}
         </button>
         <button
           type="button"
@@ -68,11 +91,11 @@ export function SettingsLeaveGuard({ filename, locked, onReturn, onDiscard }: Pr
           onClick={() => {
             dialog.current?.close()
             setDestination(null)
-            onDiscard()
+            onDiscard?.()
             destination()
           }}
         >
-          {backup ? 'Leave backup' : 'Discard change'}
+          {message.discard}
         </button>
       </div>
     </dialog>

@@ -374,14 +374,6 @@ test('settings rows leave room for selection and shortcut actions align at both 
     bridge.invoke = (command, args) => {
       if (command === 'get_local_profile') return Promise.resolve('Jules')
       if (command === 'get_profile_details') return Promise.resolve({ name: 'Jules', photo: null })
-      if (command === 'notification_preferences')
-        return Promise.resolve({
-          desktop: false,
-          previews: false,
-          dnd: false,
-          mutedServers: [],
-          channels: {},
-        })
       if (command === 'input_snapshot')
         return Promise.resolve({
           preferences: { ptt: null, mute: null, deafen: null, portal: false, allowEvdev: false },
@@ -1069,6 +1061,122 @@ test('copy the host’s invitation and join explicitly from the guest’s clipbo
   })
 })
 
+async function pickPhoto(page, picker, color) {
+  const png = await page.evaluate((fill) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 96
+    canvas.height = 48
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = fill
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL().split(',')[1]
+  }, color)
+  await picker.setInputFiles({
+    name: 'photo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  })
+}
+
+test('profile edits survive settings detours and close requires a deliberate choice', async (t) => {
+  for (const width of [760, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: width === 760 ? 600 : 900 } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName,
+      profileName: 'Alex Morgan',
+      talkingMode: 'open',
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const guard = page.getByRole('dialog', { name: 'Discard profile changes?' })
+    const name = page.getByRole('textbox', { name: 'Profile name' })
+    const photo = settings.locator('.profile-editor .profile-picture img')
+    const open = async () => {
+      await button('Audio settings').click()
+      await button('Profile and devices').click()
+      await name.waitFor()
+    }
+    const close = button('Close settings')
+    await open()
+    await name.fill('Alex Fields')
+    await pickPhoto(page, settings.getByLabel('Profile photo file'), '#87c2aa')
+    await photo.waitFor()
+    const chosen = await photo.getAttribute('src')
+    await button('Audio').click()
+    await page.getByLabel('Talking mode', { exact: true }).waitFor()
+    await button('Profile and devices').click()
+    assert.equal(await name.inputValue(), 'Alex Fields')
+    assert.equal(await photo.getAttribute('src'), chosen)
+    const stored = await page.evaluate(() =>
+      window.__TAURI_INTERNALS__.invoke('get_profile_details'),
+    )
+    assert.equal(stored.name, 'Alex Morgan')
+    assert.equal(stored.photo, null)
+    await page.getByRole('button', { name: /^Manage backup/ }).click()
+    await button('Back to profile and devices').click()
+    assert.equal(await name.inputValue(), 'Alex Fields')
+    await button('Notifications').click()
+    await page.keyboard.press('Escape')
+    await guard.waitFor()
+    assert.ok(await button('Keep editing').evaluate((el) => document.activeElement === el))
+    await assertReachable(button('Discard changes'))
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.activeElement?.matches('.profile-name-field input'))
+    assert.equal(await name.inputValue(), 'Alex Fields')
+    assert.equal(await photo.getAttribute('src'), chosen)
+
+    // A failed save and an unrelated mic change must each keep the profile draft intact.
+    await page.evaluate(() => {
+      const bridge = window.__TAURI_INTERNALS__
+      const invoke = bridge.invoke
+      let fail = true
+      bridge.invoke = async (command, args, ...rest) => {
+        if (command === 'edit_local_profile' && fail) {
+          fail = false
+          throw new Error('Could not save the profile')
+        }
+        return invoke(command, args, ...rest)
+      }
+    })
+    await button('Save profile').click()
+    await settings.getByRole('alert').waitFor()
+    await button('Audio').click()
+    await page.getByLabel('Talking mode', { exact: true }).selectOption('ptt')
+    await close.click()
+    await page.getByRole('dialog', { name: 'Discard the microphone change?' }).waitFor()
+    await button('Discard change').click()
+    await guard.waitFor()
+    await button('Keep editing').press('Enter')
+    assert.equal(await name.inputValue(), 'Alex Fields')
+    assert.equal(await photo.getAttribute('src'), chosen)
+    await button('Save profile').click()
+    await settings.getByText('Profile saved.', { exact: true }).waitFor()
+    await close.click()
+    await settings.waitFor({ state: 'hidden' })
+
+    await open()
+    await button('Remove photo').click()
+    await button('Audio').click()
+    await button('Profile and devices').click()
+    await button('Choose photo').waitFor()
+    assert.equal(await photo.count(), 0)
+    await close.click()
+    await button('Discard changes').click()
+    await settings.waitFor({ state: 'hidden' })
+    await open()
+    await photo.waitFor()
+    assert.equal(await photo.getAttribute('src'), chosen)
+    assert.equal(await name.inputValue(), 'Alex Fields')
+    await name.fill('Another name')
+    await name.fill('Alex Fields')
+    await page.keyboard.press('Escape')
+    await settings.waitFor({ state: 'hidden' })
+  }
+})
+
 test('edit, replace and remove the portable profile photo from the rail card', async (t) => {
   for (const width of [760, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: width === 760 ? 600 : 900 } })
@@ -1089,22 +1197,6 @@ test('edit, replace and remove the portable profile photo from the rail card', a
       if (width === 760) await page.getByRole('button', { name: 'Channels', exact: true }).click()
       await assertReachable(avatar)
     }
-    async function pickColor(color) {
-      const png = await page.evaluate((fill) => {
-        const canvas = document.createElement('canvas')
-        canvas.width = 96
-        canvas.height = 48
-        const ctx = canvas.getContext('2d')
-        ctx.fillStyle = fill
-        ctx.fillRect(0, 0, canvas.width, canvas.height)
-        return canvas.toDataURL().split(',')[1]
-      }, color)
-      await picker.setInputFiles({
-        name: 'photo.png',
-        mimeType: 'image/png',
-        buffer: Buffer.from(png, 'base64'),
-      })
-    }
     await showRail()
     await avatar.press('Space')
     await card.getByRole('heading', { name: 'Alex Morgan' }).waitFor()
@@ -1120,7 +1212,7 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     await edit.press('Enter')
     const name = editor.getByRole('textbox', { name: 'Profile name' })
     await name.fill('Alex Fields')
-    await pickColor('#87c2aa')
+    await pickPhoto(page, picker, '#87c2aa')
     await save.click()
     await saved.waitFor()
     await close.click()
@@ -1137,7 +1229,7 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     })
     await editor.getByRole('alert').filter({ hasText: 'Could not open this photo.' }).waitFor()
     assert.equal(await editor.locator('.profile-picture img').getAttribute('src'), first)
-    await pickColor('#ddaa88')
+    await pickPhoto(page, picker, '#ddaa88')
     await save.click()
     await saved.waitFor()
     await close.click()

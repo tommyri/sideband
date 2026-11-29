@@ -296,6 +296,7 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
       )}
       {(step === 'key' || (step === 'backup' && busy)) && (
         <SettingsLeaveGuard
+          kind="backup"
           filename={filename}
           locked={busy}
           onReturn={() => heading.current?.focus()}
