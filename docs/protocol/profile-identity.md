@@ -45,12 +45,50 @@ keys and the username the user chose. It receives neither root.
 
 ## Device removal
 
+A member removes a lost computer from a device that is still enrolled. Each
+server applies the removal on its own, so the desktop sends it to every
+server of the membership. Servers advertise the `profileDevices` feature in
+`Welcome`.
+
+- `GET /api/v1/me/profile-devices` lists the active devices on the profile
+  session's own membership. Each entry has its server-specific public key, the
+  recorded client name, the enrollment time and whether it is the requesting
+  device.
+- `POST /api/v1/me/profile-devices/remove` with `{"key": [...]}` removes one
+  device by its public key and returns `grantGeneration`. The server ends the
+  device's sessions and closes their live connections immediately. A key the
+  membership never enrolled, including another member's, still cancels
+  outstanding grants, because a lost computer may have read grants for a
+  server it never reached. The server records nothing for such a key and
+  answers the same way, so the request reveals nothing about other members.
+  `{"key": null}` only cancels outstanding grants. The current device can't
+  remove itself. Repeating the removal of a revoked key changes nothing, so a
+  client can retry after a lost reply.
+
+Only a profile session whose device is enrolled and not revoked may call
+these routes. Password sessions get `401`. Every enrolled device of a
+membership is equally trusted, so any of them can remove any other.
+
 An operator can list the account's enrolled devices with
 `ss-server user devices --username NAME list` and revoke one with
 `ss-server user devices --username NAME revoke --id ID`. Supply
 `--data-dir PATH` before `list` or `revoke` when using a custom data
-directory. Revocation invalidates that device’s sessions and retains a record
-of its revoked credential. The membership and its moderation history survive.
+directory. Live connections close within the 30-second session sweep.
+
+Either kind of revocation invalidates that device's sessions and keeps a
+record of its revoked credential, so that key can never enroll again. The
+removal also advances the membership's
+[grant generation](#recovery-grant-generations). The membership and its
+moderation history survive.
+
+A removed computer keeps whatever it already downloaded: cached messages and
+files, and its copy of the profile, including the membership root. With the
+membership root it can sign for new device keys. It can't enroll any of them
+on a server that has applied the removal, because every grant it holds is
+cancelled there. Until a server applies the removal, the computer keeps
+working on that server. The same membership root also derives the sync-copy
+key, so removal from future encrypted updates relies on the sync server
+refusing the removed device. Remove a lost computer on the sync server first.
 
 ## Link an existing server account
 
@@ -133,15 +171,64 @@ membership, it saves a grant for that member and the membership's
 certificate trust. On its first connection it sends `Hello.recover_profile`,
 enrolls its own device as the same member and discards the grant. An
 installation keeps only its own grants in its local history and never
-uploads another device's grant. A removed computer can only hold grants it
-has not used yet. The sync server's copy still holds the latest grant from
-each enrolled writer, so revoke a lost computer on the sync server first.
+uploads another device's grant.
+
+The sync server's copy holds the latest grant from each enrolled writer, so
+a computer that read the copy before its removal may have kept another
+device's grant. A device removal cancels all of those grants on the server
+that applies it (see [Recovery grant generations](#recovery-grant-generations)):
+
+- An enrolled device learns the new generation from `Welcome` on its next
+  sign-in. It then writes the membership again, carrying a grant at that
+  generation.
+- An installation that hasn't enrolled yet replaces its pending grant with
+  the newer one from the copy, so a computer that was offline during the
+  removal can still join.
+- The desktop records the generation of the grant the copy offered in its
+  last acknowledged history. That way it can tell a cancelled grant from a
+  current one without keeping other devices' grants.
+
+The new grant reaches anyone who can still read the copy. Remove the lost
+computer on the sync server first. Until then it can read re-issued grants,
+just as it can read the rest of the copy.
 
 A membership removed on another device also removes its saved server entry
 and signs out its profile sessions. That cleanup is skipped while the community is connected, used by
 another local profile or signed in with a password. Backups and pairing
 transfers omit the roster. The receiving installation adds its memberships
 as its own edits on the first sync. Concurrent removals then still win.
+
+### Device list
+
+The copy's `devices` object lists each installation under its actor.
+Readers treat a missing `devices` as an empty list. Each entry has:
+
+- `revision`: the writer's own counter.
+- `name`: the computer's name (at most 64 characters).
+- `platform`: `macOS`, `Windows` or `Linux`.
+- `keys`: the writer's unpadded base64url Ed25519 device public key for
+  each canonical server address.
+- `removed`: Unix milliseconds, once another device removes it.
+
+Only the installation itself writes its entry, raising `revision` each time.
+Any device may set `removed`. Merging keeps the higher revision, breaking
+ties by content, and keeps the earliest `removed` from either side. No later
+write clears it, so a late or replayed copy and a restored backup can't list
+a removed computer again. Backups and pairing transfers omit the list. Names
+and platforms never reach the servers.
+
+A device reads its root only to add a key for a server its entry lacks.
+When removing a computer, the desktop copies that entry's keys into a local
+queue for every server of the profile. It never sends a key that another
+listed computer also claims. A server where the key is unknown only gets its
+outstanding grants cancelled, and a key it still lists appears as an
+Unrecognized device. The queue survives restarts and is retried before every
+sync pass, reaching the chosen sync server first, with the live connection or
+the saved profile session for each server. A server without either waits
+until the member opens it. A removal reported by the server also
+raises this device's known grant generation, so it re-signs its grant on the
+next sync. While its own removal still waits for the sync server, the device
+re-signs nothing, because the removed computer can still read the copy.
 
 ## Two sync servers and outages
 
@@ -240,3 +327,28 @@ source. Revoking the source before enrollment prevents the old grant from
 adding a device. If a restored computer makes another backup while the
 server is offline, it preserves the outstanding grant. After enrollment,
 new backups carry a grant from the replacement device.
+
+### Recovery grant generations
+
+Each server keeps a grant generation for every membership. It starts at 0,
+and each newly revoked device advances it by one. `RecoveryGrant.generation`
+names the generation the source signed at:
+
+- At generation 0, the source signs the original transcript,
+  `Sideband/v1/backup-recovery\0`, the membership key and the member ID.
+  Grants made before generations existed are therefore unchanged.
+- At any later generation, the source signs
+  `Sideband/v1/recovery-grant\0`, the membership key, the member ID and the
+  generation as 8 big-endian bytes.
+
+The server accepts a grant only when its source device is active and the
+grant's generation equals the membership's current one.
+
+On every profile session, `Welcome.profile_grant_generation` reports the
+current generation. The desktop signs grants for backups, pairing transfers
+and the sync copy at the latest value it has seen for that server.
+
+After a device removal, every earlier backup and transfer is cancelled on
+that server. That includes backups made by computers that are still linked.
+A computer that is already enrolled keeps signing in. Save a new backup from
+a linked computer once the removal has reached every server.

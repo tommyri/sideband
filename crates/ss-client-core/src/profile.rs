@@ -1,6 +1,7 @@
 //! Profile authentication scoped to one server's canonical QUIC address.
 
 pub mod account_link;
+pub mod devices;
 
 use crate::Error;
 use ring::{
@@ -47,16 +48,31 @@ impl ProfileCredentials {
     }
 
     /// Delegation for another installation of this profile, carried in an
-    /// encrypted backup, pairing transfer or profile sync copy.
-    pub fn recovery_grant(&self, user: ss_core::Id) -> v1::RecoveryGrant {
+    /// encrypted backup, pairing transfer or profile sync copy. `generation`
+    /// is the server's latest `Welcome.profile_grant_generation` (0 if none):
+    /// any device revocation on the membership cancels older grants.
+    pub fn recovery_grant(&self, user: ss_core::Id, generation: u64) -> v1::RecoveryGrant {
         let transcript = ss_proto::profile::recovery_authorization(
             self.membership.public_key().as_ref(),
             &user.as_bytes(),
+            generation,
         );
         v1::RecoveryGrant {
             source: self.device.public_key().as_ref().to_vec().into(),
             authorization: self.device.sign(&transcript).as_ref().to_vec().into(),
+            generation,
         }
+    }
+
+    /// This installation's public device key for the server. Other devices of
+    /// the profile use it to name this computer when removing it.
+    #[must_use]
+    pub fn device_key(&self) -> [u8; 32] {
+        self.device
+            .public_key()
+            .as_ref()
+            .try_into()
+            .expect("Ed25519 public key is 32 bytes")
     }
 
     /// Require an existing membership and its backup delegation on the next sign-in.

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { FileText, KeyRound } from 'lucide-react'
 import { SettingsLeaveGuard } from '../settings/SettingsLeaveGuard'
+import { openSettings } from '../settings/navigation'
 import { saveBackup, selectBackup, restoreBackup, type SelectedBackup } from './backup/api'
 import { useTaskHeadings } from './headingLevel'
 import './profile-backup.css'
@@ -287,9 +288,24 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
         </p>
       )}
       {step === 'restored' && onDone && (
-        <button type="button" className="button primary" onClick={() => onDone(name)}>
-          Continue
-        </button>
+        <>
+          <p>Lost your other computer? Remove its access from your linked devices.</p>
+          <div className="backup-restored-actions">
+            <button type="button" className="button primary" onClick={() => onDone(name)}>
+              Continue
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                onDone(name)
+                openSettings('profile', { profileSection: 'devices' })
+              }}
+            >
+              Review devices
+            </button>
+          </div>
+        </>
       )}
       {error && (
         <p role="alert" className="backup-error">

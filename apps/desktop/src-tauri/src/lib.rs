@@ -69,6 +69,7 @@ pub fn run() {
         .expect("failed to run Sideband desktop");
 }
 
+#[allow(clippy::too_many_lines, reason = "flat list of IPC commands")]
 fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         stream::screen_sources,
@@ -99,6 +100,10 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         profile::selection::set_server_default,
         profile::edit_local_profile,
         account_link::review_profile_account,
+        profile::devices::profile_devices,
+        profile::devices::remove_profile_device,
+        profile::devices::retry_device_removals,
+        profile::devices::remove_unrecognized_device,
         account_link::link_profile_account,
         profile::relay::sync_server_list,
         profile::relay::choose_sync_server,

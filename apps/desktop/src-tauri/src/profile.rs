@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 
 pub(crate) mod backup;
 pub(crate) mod catalog;
+pub(crate) mod devices;
 #[cfg(test)]
 mod loopback_relay;
 pub(crate) mod pairing;
@@ -43,6 +44,34 @@ struct Record {
     memberships: Vec<catalog::Membership>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     recovery_grants: backup::Grants,
+    // The recovery-grant generation each server last reported for this
+    // installation's membership. Grants this device signs carry it, and a
+    // removal on that server advances it (see `roster::edits`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    grant_generations: std::collections::BTreeMap<String, u64>,
+    // The generation of the grant the sync copy offered for each membership
+    // in the last history the server acknowledged. Local history keeps only
+    // this device's grants, so this is how it sees a cancelled one.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    synced_grants: std::collections::BTreeMap<String, u64>,
+    // This computer's name in the device list. Chosen once from the system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_name: Option<String>,
+    // The device list as last merged with the sync copy, this computer included.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    devices: devices::Directory,
+    // Removals this computer started: for each server yet to apply one, the
+    // device key to remove there, as listed when the removal started.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    removing: std::collections::BTreeMap<String, devices::Queue>,
+    // A removal cancelled earlier backups; cleared by saving a new one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    backup_after_removal: bool,
+    // Not stored: set while this computer's own removal still waits for the
+    // sync server, so re-signed grants don't reach a copy the removed
+    // computer can still read.
+    #[serde(skip)]
+    hold_grants: bool,
     // Causal membership history shared through the sync server, and a digest
     // of the last history it acknowledged. Local edits stay pending until then.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -54,6 +83,15 @@ struct Record {
 impl Record {
     fn choice_key(&self) -> &str {
         self.identity.as_deref().unwrap_or(&self.key_id)
+    }
+
+    /// The generation to sign this device's grants at for `server`. Servers
+    /// that predate generations, and servers not reached yet, use 0.
+    fn grant_generation(&self, server: &ServerId) -> u64 {
+        self.grant_generations
+            .get(server.as_str())
+            .copied()
+            .unwrap_or_default()
     }
 }
 // Local-only association for a reinstalled profile. It never leaves in a
@@ -126,6 +164,7 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
             memberships: Vec::new(),
             roster: std::collections::BTreeMap::new(),
             relays: None,
+            devices: std::collections::BTreeMap::new(),
         },
         backup::Grants::new(),
         None,
@@ -166,6 +205,13 @@ fn install(
         preferences: portable.preferences,
         paired_relay,
         recovery_grants,
+        grant_generations: std::collections::BTreeMap::new(),
+        synced_grants: std::collections::BTreeMap::new(),
+        device_name: None,
+        devices: portable.devices,
+        removing: std::collections::BTreeMap::new(),
+        backup_after_removal: false,
+        hold_grants: false,
         roster: portable.roster,
         synced: None,
     };

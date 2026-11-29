@@ -220,6 +220,7 @@ async fn welcome_len(guild: Guild) -> usize {
             resume_token: "t".repeat(64),
             snapshot: Some(snapshot),
             conn_id: id_to_bytes(Id::generate()),
+            profile_grant_generation: Some(u64::MAX),
         })),
     }
     .encoded_len()

@@ -7,7 +7,7 @@ use super::{
     parse_server_id, record, servers, storage_error, unlock_relay_key, vault, verified_copy,
 };
 use crate::{
-    profile::{Vault, backup, roster, selection},
+    profile::{Vault, backup, devices, roster, selection},
     state::lock,
 };
 use ss_client_core::{ServerAddr, profile_sync::RelayAccess};
@@ -83,13 +83,17 @@ pub(super) async fn stage(
     let locked = state.profile_sync.locked.load(Ordering::Relaxed);
     let refused = tokio::task::spawn_blocking(move || {
         let mut rec = record(&path)?.ok_or_else(catalog::missing)?;
+        rec.hold_grants = devices::sync_server_pending(&rec, &path);
         let edits = roster::edits(&rec)?;
         let enrolled = |id: &ServerId| !rec.recovery_grants.contains_key(id.as_str());
         let signs = edits.iter().any(|(id, m)| m.is_some() && enrolled(id));
-        if edits.is_empty() || (signs && locked) {
+        // This computer's device-list entry needs its key for a new server.
+        let describes = devices::needs_roots(&rec);
+        let reads = signs || describes;
+        if reads && locked {
             return Ok(false);
         }
-        let Ok(roots) = signs.then(|| vault.read(&rec.key_id)).transpose() else {
+        let Ok(roots) = reads.then(|| vault.read(&rec.key_id)).transpose() else {
             return Ok(true);
         };
         let mut grants = BTreeMap::new();
@@ -97,11 +101,18 @@ pub(super) async fn stage(
             if let (Some(member), Some(roots)) = (member, &roots)
                 && enrolled(id)
             {
-                grants.insert(id.clone(), backup::Grant::sign(roots, id, &member.user_id)?);
+                let generation = rec.grant_generation(id);
+                grants.insert(
+                    id.clone(),
+                    backup::Grant::sign(roots, id, &member.user_id, generation)?,
+                );
             }
         }
-        roster::stage(&mut rec, |id, _| Ok(grants.remove(id)))?;
-        catalog::persist(&path, &rec)?;
+        let staged = roster::stage(&mut rec, |id, _| Ok(grants.remove(id)))?;
+        let entry_changed = devices::refresh_own(&mut rec, roots.as_deref().map(Vec::as_slice))?;
+        if staged || entry_changed {
+            catalog::persist(&path, &rec)?;
+        }
         Ok::<_, ApiError>(false)
     })
     .await
@@ -140,6 +151,7 @@ pub(super) struct Exchanged {
     preferences: selection::Preferences,
     pub(super) roster: roster::Roster,
     relays: Option<RelaySet>,
+    devices: devices::Directory,
 }
 
 pub(super) async fn exchange(
@@ -172,15 +184,20 @@ pub(super) async fn exchange(
         roster::merge(&mut members, &local.roster);
         roster::validate(&members)?;
         let relays = RelaySet::newest(remote.relays.as_ref(), local_set.as_ref());
+        let mut directory = remote.devices.clone();
+        devices::merge(&mut directory, &local.devices);
+        devices::validate(&directory)?;
         let held = Exchanged {
             preferences: preferences.clone(),
             roster: members.clone(),
             relays: relays.clone(),
+            devices: directory.clone(),
         };
         if etag.is_some()
             && remote.preferences == preferences
             && remote.roster == members
             && remote.relays == relays
+            && remote.devices == directory
         {
             return Ok(held);
         }
@@ -191,6 +208,7 @@ pub(super) async fn exchange(
         }
         remote.roster = members;
         remote.relays = relays;
+        remote.devices = directory;
         let ciphertext = key
             .seal(&serde_json::to_vec(&remote).map_err(storage_error)?)
             .map_err(api_error)?;
@@ -220,8 +238,9 @@ async fn reconcile(
         rec.synced.clone(),
     );
     let removed = roster::apply(&mut rec, &held.roster)?;
+    let listed_devices = devices::apply(&mut rec, &held.devices);
     let joined = rec.memberships != listed;
-    if joined || rec.roster != previous || rec.synced != synced {
+    if joined || listed_devices || rec.roster != previous || rec.synced != synced {
         catalog::persist(path, &rec)?;
     }
     let relays_changed = acknowledge(path, &rec, key.server(), &held)?;
@@ -418,6 +437,14 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
         let state = app.state::<AppState>();
         let mut reached = false;
         let mut again = false;
+        // Before the sync: the sync server applies a pending removal before
+        // this device publishes grants re-signed for another server's removal.
+        if devices::retry_removals(&state, &state.profile_path)
+            .await
+            .unwrap_or(false)
+        {
+            let _ = app.emit("ss://profile-devices", ());
+        }
         if let Ok(slots) = selection::paths(&state.profile_path) {
             for (slot, path) in slots {
                 let primary = slot == "primary";

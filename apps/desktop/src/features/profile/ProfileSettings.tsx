@@ -5,6 +5,7 @@ import { useAppStore } from '../../store/app-store'
 import { createLocalProfile, getLocalProfile } from '../onboarding/localProfile'
 import { friendlyError } from '../onboarding/validation'
 import { AccountLinking } from './AccountLinking'
+import { DeviceList } from './DeviceList'
 import { SyncServers } from './SyncServers'
 import { ProfileBackup } from './ProfileBackup'
 import { DevicePairing } from './pairing/DevicePairing'
@@ -32,7 +33,7 @@ function focusTask(content: HTMLElement | null) {
   ;(task ?? content)?.focus()
 }
 
-type Section = 'home' | 'accounts' | 'sync' | 'backup' | 'restore' | 'pair' | 'join'
+type Section = 'home' | 'accounts' | 'sync' | 'backup' | 'restore' | 'pair' | 'join' | 'devices'
 
 const destinations = (name: string) =>
   [
@@ -40,6 +41,11 @@ const destinations = (name: string) =>
       section: 'pair',
       title: 'Link a device',
       hint: `Use ${name} on another computer.`,
+    },
+    {
+      section: 'devices',
+      title: 'Devices',
+      hint: 'See and remove computers that use this profile.',
     },
     {
       section: 'accounts',
@@ -75,7 +81,7 @@ export function ProfileSettings({
   edits?: ProfileEdits
   focusName?: boolean
   onInstalling?: (busy: boolean) => void
-  initialSection?: 'home' | 'restore' | 'join' | 'pair' | 'backup'
+  initialSection?: 'home' | 'restore' | 'join' | 'pair' | 'backup' | 'devices'
   invitation?: string
   close: () => void
   onRestored?: (name: string) => void
@@ -309,6 +315,7 @@ export function ProfileSettings({
           />
         )}
         {section === 'accounts' && <AccountLinking />}
+        {section === 'devices' && <DeviceList onManageBackup={() => setSection('backup')} />}
         {section === 'sync' && <SyncServers onManageBackup={() => setSection('backup')} />}
         {section === 'backup' && <ProfileBackup onCancel={() => setSection('home')} />}
       </div>

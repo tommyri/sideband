@@ -412,7 +412,7 @@ async fn profile_recovery_authorizes_one_new_device_and_respects_revocation() {
     let first = sign_in_profile(&world, 2, &world.invite).await.unwrap();
     let user = own_id(&first);
     first.close().await;
-    let grant = backup_keys(&world, 2).recovery_grant(user);
+    let grant = backup_keys(&world, 2).recovery_grant(user, 0);
     let source = auth::list_profile_devices(&world.pool, "profile_owner")
         .await
         .unwrap()[0]
@@ -448,10 +448,86 @@ async fn profile_recovery_authorizes_one_new_device_and_respects_revocation() {
         recover_profile(&world, 4, user, grant).await,
         v1::ErrorCode::Unauthenticated,
     );
-    let fresh = backup_keys(&world, 3).recovery_grant(user);
+    let fresh = backup_keys(&world, 3).recovery_grant(user, 0);
     assert_profile_refused(
         recover_profile(&world, 2, user, fresh).await,
         v1::ErrorCode::Unauthenticated,
+    );
+}
+
+#[tokio::test]
+async fn a_revoked_mac_cannot_enroll_a_key_with_the_pcs_grant_it_kept() {
+    // The Mac (device 2) joins first and hands the membership to the PC
+    // (device 3). The PC then writes its own grant into the sync copy, which
+    // the Mac can read until it is removed.
+    let mut world = World::new().await;
+    let mac = sign_in_profile(&world, 2, &world.invite).await.unwrap();
+    let user = own_id(&mac);
+    assert_eq!(mac.state().read().profile_grant_generation, Some(0));
+    mac.close().await;
+    let mac_device = auth::list_profile_devices(&world.pool, "profile_owner")
+        .await
+        .unwrap()[0]
+        .id;
+    let pc = recover_profile(
+        &world,
+        3,
+        user,
+        backup_keys(&world, 2).recovery_grant(user, 0),
+    )
+    .await
+    .unwrap();
+    pc.close().await;
+    let kept = backup_keys(&world, 3).recovery_grant(user, 0);
+
+    auth::revoke_profile_device(&world.pool, "profile_owner", mac_device)
+        .await
+        .unwrap();
+    // A fresh key authorized by the Mac's membership root, with the PC's
+    // pre-removal grant, is refused. Relabelling the grant doesn't help: the
+    // PC's signature covers the generation.
+    assert_profile_refused(
+        recover_profile(&world, 4, user, kept.clone()).await,
+        v1::ErrorCode::Unauthenticated,
+    );
+    let relabelled = v1::RecoveryGrant {
+        generation: 1,
+        ..kept.clone()
+    };
+    assert_profile_refused(
+        recover_profile(&world, 4, user, relabelled).await,
+        v1::ErrorCode::Unauthenticated,
+    );
+    // Revoking the removed device again cancels nothing further.
+    auth::revoke_profile_device(&world.pool, "profile_owner", mac_device)
+        .await
+        .unwrap();
+    // A restart also clears the per-address sign-in limiter.
+    world.restart().await;
+
+    // The PC learns the new generation when it signs in and re-signs its
+    // grant, so a computer that was offline still receives the membership.
+    let pc = sign_in_profile(&world, 3, "").await.unwrap();
+    assert_eq!(own_id(&pc), user);
+    assert_eq!(pc.state().read().profile_grant_generation, Some(1));
+    pc.close().await;
+    let current = backup_keys(&world, 3).recovery_grant(user, 1);
+    let offline = recover_profile(&world, 5, user, current.clone())
+        .await
+        .unwrap();
+    assert_eq!(own_id(&offline), user);
+    offline.close().await;
+    // The Mac's own key stays refused, even with a current grant.
+    assert_profile_refused(
+        recover_profile(&world, 2, user, current).await,
+        v1::ErrorCode::Unauthenticated,
+    );
+    assert_eq!(
+        auth::list_profile_devices(&world.pool, "profile_owner")
+            .await
+            .unwrap()
+            .len(),
+        2
     );
 }
 
@@ -460,7 +536,7 @@ async fn profile_recovery_and_recorded_login_never_register_on_a_reset_server() 
     // The restored file names a member id that this current server has never seen.
     let world = World::new().await;
     let user = Id::generate();
-    let source = backup_keys(&world, 2).recovery_grant(user);
+    let source = backup_keys(&world, 2).recovery_grant(user, 0);
     assert_profile_refused(
         recover_profile(&world, 3, user, source).await,
         v1::ErrorCode::Unauthenticated,
@@ -494,13 +570,19 @@ async fn profile_recovery_rejects_other_members_an_unknown_source_and_bans() {
     let first = sign_in_profile(&world, 2, &world.invite).await.unwrap();
     let user = own_id(&first);
     first.close().await;
-    let grant = backup_keys(&world, 2).recovery_grant(user);
+    let grant = backup_keys(&world, 2).recovery_grant(user, 0);
     assert_profile_refused(
         recover_profile(&world, 3, Id::generate(), grant.clone()).await,
         v1::ErrorCode::Unauthenticated,
     );
     assert_profile_refused(
-        recover_profile(&world, 3, user, backup_keys(&world, 9).recovery_grant(user)).await,
+        recover_profile(
+            &world,
+            3,
+            user,
+            backup_keys(&world, 9).recovery_grant(user, 0),
+        )
+        .await,
         v1::ErrorCode::Unauthenticated,
     );
     ss_server::handlers::ban_account(&world.pool, "profile_owner", Some("test ban"))
@@ -3229,6 +3311,9 @@ async fn search_https_scopes_permissions_and_private_messages() {
 
 #[path = "client_core/profile_sync.rs"]
 mod profile_sync;
+
+#[path = "client_core/profile_devices.rs"]
+mod profile_devices;
 
 #[tokio::test]
 #[allow(

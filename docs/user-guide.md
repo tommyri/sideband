@@ -110,6 +110,26 @@ permissions still apply. If that server revoked the device that made your
 backup before you recovered access, contact its host. A file restores the memberships it contained when
 you saved it. Make a new backup after important changes.
 
+### Remove a lost computer
+
+Open **Settings → Profile and devices → Devices** on a computer that still
+uses your profile. After a restore, **Review devices** opens the same page.
+The list shows each computer by the name it saved, with **This device**
+first. **Unrecognized device** marks a key that a server lists but no
+computer names, for example a computer that hasn't run a recent version.
+
+Choose **Remove** beside the lost computer and confirm. Each server ends
+the computer's sessions and refuses it from then on. A server Sideband can't
+reach shows **waiting to reconnect**. Sideband retries in the background,
+including after a restart, using this computer's saved sign-in for that
+server. A server this computer has never signed in to waits until you open
+it. **Check again** retries now. The lost computer keeps messages and files
+it already downloaded.
+
+A removal also cancels every older backup for that server, including
+backups made on your other computers. Save a new backup once the removal
+has reached every server.
+
 ### After joining
 
 Sideband reopens the last text channel or direct message you viewed with this

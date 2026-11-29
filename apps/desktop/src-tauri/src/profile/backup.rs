@@ -27,36 +27,67 @@ mod format;
 pub(crate) struct Grant {
     source: Vec<u8>,
     authorization: Vec<u8>,
+    // Omitted at 0 so files and copies with older grants keep their shape.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    generation: u64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // The signature serde requires.
+const fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 impl Grant {
-    /// Sign a recovery grant for `user` with this installation's device key.
-    pub(super) fn sign(roots: &[u8], server: &ServerId, user: &str) -> Result<Self, ApiError> {
+    /// Sign a recovery grant for `user` with this installation's device key,
+    /// at the server's latest grant generation as this device knows it.
+    pub(super) fn sign(
+        roots: &[u8],
+        server: &ServerId,
+        user: &str,
+        generation: u64,
+    ) -> Result<Self, ApiError> {
         let (root, device) = roots.split_first_chunk::<32>().ok_or_else(locked)?;
         let device = device.try_into().map_err(|_| locked())?;
         let user = user.parse().map_err(storage_error)?;
         let keys = ProfileCredentials::new(root, device, server, String::new(), String::new())
             .map_err(crate::commands::api_error)?;
-        let proof = keys.recovery_grant(user);
+        let proof = keys.recovery_grant(user, generation);
         Ok(Self {
             source: proof.source.to_vec(),
             authorization: proof.authorization.to_vec(),
+            generation,
         })
     }
+    /// A removal on the server cancels grants from older generations.
+    pub(super) const fn generation(&self) -> u64 {
+        self.generation
+    }
     pub(super) fn is_well_formed(&self) -> bool {
-        self.source.len() == 32 && self.authorization.len() == 64
+        // The server stores generations as signed 64-bit integers.
+        self.source.len() == 32
+            && self.authorization.len() == 64
+            && i64::try_from(self.generation).is_ok()
     }
     #[cfg(test)]
     pub(super) fn example() -> Self {
         Self {
             source: vec![1; 32],
             authorization: vec![2; 64],
+            generation: 0,
+        }
+    }
+    #[cfg(test)]
+    pub(super) fn example_at(generation: u64) -> Self {
+        Self {
+            generation,
+            ..Self::example()
         }
     }
     pub(super) fn to_wire(&self) -> v1::RecoveryGrant {
         v1::RecoveryGrant {
             source: self.source.clone().into(),
             authorization: self.authorization.clone().into(),
+            generation: self.generation,
         }
     }
 }
@@ -134,6 +165,7 @@ fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Bod
             // paired installation starts its own from these memberships.
             roster: BTreeMap::default(),
             relays: None,
+            devices: BTreeMap::default(),
         },
         grants,
     };
@@ -152,7 +184,12 @@ pub(super) fn current_grant(
 ) -> Result<Grant, ApiError> {
     match record.recovery_grants.get(server.as_str()) {
         Some(pending) => Ok(pending.clone()),
-        None => Grant::sign(roots, server, &member.user_id),
+        None => Grant::sign(
+            roots,
+            server,
+            &member.user_id,
+            record.grant_generation(server),
+        ),
     }
 }
 
@@ -266,6 +303,15 @@ pub(crate) async fn save_profile_backup(
     tokio::task::spawn_blocking(move || {
         let (bytes, words) = export(&path, &vault::System)?;
         save_new(&file, &bytes)?;
+        // Grants for a server still applying a removal are cancelled there
+        // later, so the notice stays until every removal has finished.
+        if let Some(mut rec) = record(&path)?
+            && rec.backup_after_removal
+            && rec.removing.is_empty()
+        {
+            rec.backup_after_removal = false;
+            catalog::persist(&path, &rec)?;
+        }
         Ok(Some(Saved {
             filename: file
                 .file_name()

@@ -552,6 +552,7 @@ mod tests {
             memberships: Vec::new(),
             roster: std::collections::BTreeMap::new(),
             relays: None,
+            devices: std::collections::BTreeMap::new(),
         };
         let baseline = super::super::appearance_id(&last_synced.name, None);
         let local = PortableProfile {

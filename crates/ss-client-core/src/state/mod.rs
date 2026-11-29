@@ -47,6 +47,9 @@ pub struct State {
     pub messages: BTreeMap<Id, MessageCache>,
     /// Invites observed since connect, for authorized users.
     pub invites: BTreeMap<Id, v1::Invite>,
+    /// Profile sessions only: the membership's recovery-grant generation from
+    /// the latest Welcome. Grants for other devices are signed at this value.
+    pub profile_grant_generation: Option<u64>,
     /// Session generation, advanced only when a Welcome snapshot is installed.
     pub generation: u64,
     /// Monotonic local revision, advanced by every change. A history page
@@ -212,6 +215,7 @@ impl StateStore {
             server: welcome.server_info.clone(),
             own_user: Some(user.clone()),
             own_conn,
+            profile_grant_generation: welcome.profile_grant_generation,
             connection,
             ..State::default()
         };

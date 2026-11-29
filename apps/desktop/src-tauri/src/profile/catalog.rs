@@ -37,6 +37,10 @@ pub(crate) struct PortableProfile {
     // Relay copies only: the sync servers every linked device uses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) relays: Option<super::relay::RelaySet>,
+    // Relay copies only: each computer's name, platform and device keys. A
+    // copy without it decodes as an empty list.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) devices: super::devices::Directory,
 }
 
 pub(crate) fn missing() -> ApiError {
@@ -50,7 +54,7 @@ fn invalid() -> ApiError {
     )
 }
 
-pub(super) fn valid_name(value: &str, limit: usize) -> bool {
+pub(crate) fn valid_name(value: &str, limit: usize) -> bool {
     !value.trim().is_empty()
         && value.chars().count() <= limit
         && !value.chars().any(char::is_control)
@@ -107,6 +111,7 @@ impl PortableProfile {
         if let Some(relays) = &self.relays {
             relays.validate()?;
         }
+        super::devices::validate(&self.devices)?;
         let mut seen = BTreeSet::new();
         for membership in &self.memberships {
             if !seen.insert(membership.validate()?) {
@@ -126,6 +131,7 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
         memberships: current.memberships,
         roster: current.roster,
         relays: None,
+        devices: current.devices,
     };
     result.validate()?;
     Ok(result)
@@ -191,10 +197,30 @@ pub(super) fn persist(path: &Path, current: &Record) -> Result<(), ApiError> {
 
 // Profile writes are serialized by AppState::operations, shared with creation,
 // server removal, backup restoration, and account linking.
+#[cfg(test)]
 pub(super) fn remember(path: &Path, membership: Membership) -> Result<String, ApiError> {
+    remember_signed_in(path, membership, None)
+}
+
+/// Record a membership the server just confirmed, with the recovery-grant
+/// generation it reported. A newer generation means a device was removed:
+/// the next sync re-signs this device's grant (see `roster::edits`).
+pub(super) fn remember_signed_in(
+    path: &Path,
+    membership: Membership,
+    generation: Option<u64>,
+) -> Result<String, ApiError> {
     let id = membership.validate()?;
     let mut current = record(path)?.ok_or_else(missing)?;
-    let recovered = current.recovery_grants.remove(id.as_str()).is_some();
+    let mut changed = current.recovery_grants.remove(id.as_str()).is_some();
+    if let Some(generation) = generation
+        && current.grant_generations.get(id.as_str()) != Some(&generation)
+    {
+        current
+            .grant_generations
+            .insert(id.as_str().to_owned(), generation);
+        changed = true;
+    }
     if let Some(existing) = current
         .memberships
         .iter_mut()
@@ -206,7 +232,7 @@ pub(super) fn remember(path: &Path, membership: Membership) -> Result<String, Ap
                 "This server returned a different member for your profile. Verify the server with its host.",
             ));
         }
-        if *existing == membership && !recovered {
+        if *existing == membership && !changed {
             return Ok(current.key_id);
         }
         *existing = membership;
@@ -225,7 +251,9 @@ pub(crate) fn forget(path: &Path, id: &ServerId) -> Result<(), ApiError> {
         return Ok(());
     };
     let count = current.memberships.len();
-    let pending = current.recovery_grants.remove(id.as_str()).is_some();
+    let pending = current.recovery_grants.remove(id.as_str()).is_some()
+        | current.grant_generations.remove(id.as_str()).is_some()
+        | current.synced_grants.remove(id.as_str()).is_some();
     current
         .memberships
         .retain(|m| m.server_id().ok().as_ref() != Some(id));
@@ -243,12 +271,12 @@ pub(crate) async fn remember_at(
     client: &Client,
 ) -> Result<(String, String), ApiError> {
     let address = client.address();
-    let membership = {
+    let (membership, generation) = {
         let store = client.state();
         let snapshot = store.read();
         let user = snapshot.own_user.as_ref().ok_or_else(invalid)?;
         let id = ss_core::Id::from_bytes(user.id.as_ref().try_into().map_err(|_| invalid())?);
-        Membership {
+        let membership = Membership {
             host: address.host.clone(),
             port: address.port,
             https_port: address.https_port,
@@ -259,12 +287,13 @@ pub(crate) async fn remember_at(
             username: user.username.clone(),
             user_id: id.to_string(),
             trust: client.verified_trust().ok_or_else(invalid)?,
-        }
+        };
+        (membership, snapshot.profile_grant_generation)
     };
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
         let user = membership.user_id.clone();
-        let owner = remember(&path, membership)?;
+        let owner = remember_signed_in(&path, membership, generation)?;
         Ok((owner, user))
     })
     .await
@@ -350,6 +379,7 @@ mod tests {
             preferences: std::collections::BTreeMap::new(),
             roster: std::collections::BTreeMap::new(),
             relays: None,
+            devices: std::collections::BTreeMap::new(),
             memberships: vec![m, alias],
         };
         assert_eq!(p.validate().unwrap_err().code, "invalid_profile");

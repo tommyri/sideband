@@ -3,13 +3,25 @@
 /// TLS exporter label used with an empty context and a 32-byte output.
 pub const EXPORTER_LABEL: &[u8] = b"EXPORTER-Sideband-profile-v1";
 
-/// A source device delegates recovery of this existing local member to its membership authority.
+/// A source device delegates recovery of this existing local member to its
+/// membership authority, valid only at the membership's current grant
+/// generation. Generation 0 is the original transcript, so grants made before
+/// generations existed stay valid until the first device revocation.
 #[must_use]
-pub fn recovery_authorization(membership: &[u8], user: &[u8]) -> Vec<u8> {
+pub fn recovery_authorization(membership: &[u8], user: &[u8], generation: u64) -> Vec<u8> {
+    if generation == 0 {
+        return [
+            b"Sideband/v1/backup-recovery\0".as_slice(),
+            membership,
+            user,
+        ]
+        .concat();
+    }
     [
-        b"Sideband/v1/backup-recovery\0".as_slice(),
+        b"Sideband/v1/recovery-grant\0".as_slice(),
         membership,
         user,
+        &generation.to_be_bytes(),
     ]
     .concat()
 }

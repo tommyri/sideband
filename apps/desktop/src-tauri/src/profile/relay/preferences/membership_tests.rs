@@ -103,17 +103,20 @@ async fn sign_in(
             .unwrap();
     }
     let credentials = profile::profile_credentials(&dev.profile_path, &id, mode, vault).unwrap();
+    let session = Arc::new(ProfileSession::new(dev.storage.clone()));
     let client = Client::connect_with_storage(
         world.address.clone(),
         credentials,
         dev.pins.clone(),
-        Arc::new(ProfileSession::new(dev.storage.clone())),
+        session.clone(),
     )
     .await
     .unwrap();
-    catalog::remember_at(&dev.profile_path, &client)
+    let (owner, user) = catalog::remember_at(&dev.profile_path, &client)
         .await
         .unwrap();
+    // As the connect command does: keep the bearer for background requests.
+    session.bind(&id, &owner, &user).unwrap();
     client
 }
 fn own_id(client: &Client) -> Vec<u8> {
@@ -299,4 +302,185 @@ async fn concurrent_joins_merge_and_a_replayed_copy_cannot_restore_a_removal() {
         assert!(member_of(dev, &tape_id).is_none());
         assert_eq!(catalog::memberships(&dev.profile_path).unwrap().len(), 2);
     }
+}
+
+#[tokio::test]
+async fn a_computer_offline_during_a_removal_joins_with_the_reissued_grant() {
+    let relay = LoopbackRelay::new().await;
+    let tape = LoopbackRelay::new().await;
+    let tape_id = tape.address.id().unwrap();
+    let pair = Pair::on(&relay).await;
+    let invite = SignIn::WithUsername {
+        username: "riska".into(),
+        invite: tape.invite.clone(),
+    };
+    let joined = sign_in(&tape, &pair.pc, &pair.vault, invite).await;
+    let member = own_id(&joined);
+    joined.close().await;
+    pair.sync_pc().await.unwrap();
+    // The Mac receives the membership with the PC's grant, then goes offline.
+    pair.sync_mac().await.unwrap();
+    let pending_grant = |dev: &AppState| {
+        record(&dev.profile_path).unwrap().unwrap().recovery_grants[tape_id.as_str()].generation()
+    };
+    assert_eq!(pending_grant(&pair.mac), 0);
+
+    // A lost computer read the same grant from the copy and enrolled a key.
+    let lost = AppState::open(&pair.folder.join("lost")).unwrap();
+    let pc = record(&pair.pc.profile_path).unwrap().unwrap();
+    let roots = pair.vault.read(&pc.key_id).unwrap();
+    let user: ss_core::Id = member_of(&pair.pc, &tape_id)
+        .unwrap()
+        .user_id
+        .parse()
+        .unwrap();
+    let kept = backup::Grant::sign(&roots, &tape_id, &user.to_string(), 0).unwrap();
+    let credentials = ss_client_core::profile::ProfileCredentials::new(
+        roots[..32].try_into().unwrap(),
+        &[9; 32],
+        &tape_id,
+        String::new(),
+        String::new(),
+    )
+    .unwrap()
+    .recovering(user, kept.to_wire());
+    let probe = onboarding::probe(tape.target.clone(), lost.pins.clone())
+        .await
+        .unwrap();
+    lost.pins
+        .set(&tape_id, probe.fingerprint.try_into().unwrap())
+        .unwrap();
+    Client::connect_with_storage(
+        tape.address.clone(),
+        ss_client_core::Credentials::Profile(Box::new(credentials)),
+        lost.pins.clone(),
+        Arc::new(ProfileSession::new(lost.storage.clone())),
+    )
+    .await
+    .unwrap()
+    .close()
+    .await;
+    let devices = ss_server::auth::list_profile_devices(&tape.pool, "riska")
+        .await
+        .unwrap();
+    ss_server::auth::revoke_profile_device(&tape.pool, "riska", devices.last().unwrap().id)
+        .await
+        .unwrap();
+
+    // The PC signs in, learns the new generation and re-signs its grant.
+    let online = sign_in(&tape, &pair.pc, &pair.vault, SignIn::SavedMembership).await;
+    online.close().await;
+    assert!(pending(&pair.pc), "the cancelled grant is rewritten");
+    pair.sync_pc().await.unwrap();
+    assert!(!pending(&pair.pc));
+
+    // The Mac first tries its cancelled grant. The server refuses it, and the
+    // Mac keeps the membership and the grant until the next sync.
+    let credentials = profile::profile_credentials(
+        &pair.mac.profile_path,
+        &tape_id,
+        SignIn::SavedMembership,
+        &pair.vault,
+    )
+    .unwrap();
+    let refused = Client::connect_with_storage(
+        tape.address.clone(),
+        credentials,
+        pair.mac.pins.clone(),
+        Arc::new(ProfileSession::new(pair.mac.storage.clone())),
+    )
+    .await;
+    assert!(refused.is_err());
+    assert!(member_of(&pair.mac, &tape_id).is_some());
+    assert_eq!(pending_grant(&pair.mac), 0);
+
+    // The Mac comes back, replaces its cancelled grant and enrolls.
+    pair.sync_mac().await.unwrap();
+    assert_eq!(pending_grant(&pair.mac), 1);
+    let entered = sign_in(&tape, &pair.mac, &pair.vault, SignIn::SavedMembership).await;
+    assert_eq!(own_id(&entered), member);
+    entered.close().await;
+    let rec = record(&pair.mac.profile_path).unwrap().unwrap();
+    assert!(!rec.recovery_grants.contains_key(tape_id.as_str()));
+    assert_eq!(rec.grant_generations[tape_id.as_str()], 1);
+}
+
+#[tokio::test]
+async fn removing_the_lost_mac_applies_now_and_on_an_unreachable_server_after_it_returns() {
+    let relay = LoopbackRelay::new().await;
+    let mut tape = LoopbackRelay::new().await;
+    let tape_id = tape.address.id().unwrap();
+    let relay_id = relay.address.id().unwrap();
+    let pair = Pair::on(&relay).await;
+    let invite = SignIn::WithUsername {
+        username: "riska".into(),
+        invite: tape.invite.clone(),
+    };
+    let joined = sign_in(&tape, &pair.pc, &pair.vault, invite).await;
+    joined.close().await;
+    pair.sync_pc().await.unwrap();
+    pair.sync_mac().await.unwrap();
+    // The Mac enrolls on Tape Loop and lists its key there too.
+    let entered = sign_in(&tape, &pair.mac, &pair.vault, SignIn::SavedMembership).await;
+    entered.close().await;
+    pair.sync_mac().await.unwrap();
+    pair.sync_pc().await.unwrap();
+    let pc = record(&pair.pc.profile_path).unwrap().unwrap();
+    let mac_id = selection::actor(&record(&pair.mac.profile_path).unwrap().unwrap().key_id);
+    let mac_entry = &pc.devices[&mac_id];
+    assert!(mac_entry.keys.contains_key(tape_id.as_str()));
+    assert!(mac_entry.keys.contains_key(relay_id.as_str()));
+    assert_eq!(pc.devices.len(), 2);
+
+    // Tape Loop is unreachable when the PC removes the Mac.
+    tape.pause_https();
+    devices::remove(&pair.pc, &mac_id).await.unwrap();
+    let pc = record(&pair.pc.profile_path).unwrap().unwrap();
+    assert_eq!(
+        pc.removing[&mac_id].keys().collect::<Vec<_>>(),
+        [tape_id.as_str()],
+        "the sync server applied it at once"
+    );
+    // The Mac can no longer read the sync copy, and the mark reaches it.
+    assert!(pair.sync_mac().await.is_err());
+    pair.sync_pc().await.unwrap();
+    let mac_credentials = |vault: &MemoryVault| {
+        profile::profile_credentials(
+            &pair.mac.profile_path,
+            &tape_id,
+            SignIn::SavedMembership,
+            vault,
+        )
+        .unwrap()
+    };
+    // Until Tape Loop applies the removal, the Mac still signs in there.
+    tape.resume_https().await;
+    let still = Client::connect_with_storage(
+        tape.address.clone(),
+        mac_credentials(&pair.vault),
+        pair.mac.pins.clone(),
+        Arc::new(ProfileSession::new(pair.mac.storage.clone())),
+    )
+    .await
+    .unwrap();
+    still.close().await;
+    // A restart doesn't lose the queue; the next pass finishes it.
+    let restarted = AppState::open(&pair.folder.join("pc")).unwrap();
+    assert!(
+        devices::retry_removals(&restarted, &restarted.profile_path)
+            .await
+            .unwrap()
+    );
+    let pc = record(&pair.pc.profile_path).unwrap().unwrap();
+    assert!(pc.removing.is_empty());
+    assert!(pc.backup_after_removal);
+    assert!(pc.grant_generations[tape_id.as_str()] >= 1);
+    let refused = Client::connect_with_storage(
+        tape.address.clone(),
+        mac_credentials(&pair.vault),
+        pair.mac.pins.clone(),
+        Arc::new(ProfileSession::new(pair.mac.storage.clone())),
+    )
+    .await;
+    assert!(refused.is_err(), "Tape Loop now refuses the Mac");
 }

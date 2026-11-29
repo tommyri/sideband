@@ -158,12 +158,30 @@ fn local(rec: &Record, server: &str) -> Option<Membership> {
         .cloned()
 }
 
-/// Local joins, updates and removals the history has not recorded yet.
+// Removing a device on a server advances its grant generation and cancels
+// every grant in the history. A device enrolled there that has seen the new
+// generation writes the membership again with a fresh grant, so a computer
+// that was offline can still enroll. A grant from a newer generation than
+// this device knows is left alone until it signs in again.
+fn stale_grant(rec: &Record, id: &ServerId) -> bool {
+    let Some(&current) = rec.grant_generations.get(id.as_str()) else {
+        return false;
+    };
+    !rec.hold_grants
+        && !rec.recovery_grants.contains_key(id.as_str())
+        && rec
+            .synced_grants
+            .get(id.as_str())
+            .is_some_and(|&offered| offered < current)
+}
+
+/// Local joins, updates and removals the history has not recorded yet, and
+/// memberships whose grant a device removal cancelled.
 pub(super) fn edits(rec: &Record) -> Result<Vec<(ServerId, Option<Membership>)>, ApiError> {
     let mut edits = Vec::new();
     for member in &rec.memberships {
         let id = member.server_id()?;
-        if joined(&rec.roster, id.as_str()).as_ref() != Some(member) {
+        if joined(&rec.roster, id.as_str()).as_ref() != Some(member) || stale_grant(rec, &id) {
             edits.push((id, Some(member.clone())));
         }
     }
@@ -222,6 +240,22 @@ pub(super) fn apply(rec: &mut Record, acknowledged: &Roster) -> Result<Vec<Serve
         entry.merge(remote);
         let after = entry.winner().cloned();
         let grant = entry.grant().cloned();
+        match remote.grant() {
+            Some(offered) => {
+                rec.synced_grants
+                    .insert(server.clone(), offered.generation());
+                // A device that hasn't enrolled yet replaces a pending grant
+                // that a removal cancelled with the one another device re-signed.
+                if let Some(pending) = rec.recovery_grants.get_mut(server)
+                    && offered.generation() > pending.generation()
+                {
+                    *pending = offered.clone();
+                }
+            }
+            None => {
+                rec.synced_grants.remove(server);
+            }
+        }
         if before == after.as_ref().map(|j| j.membership.clone()) || local(rec, server) != before {
             continue;
         }
@@ -241,6 +275,8 @@ pub(super) fn apply(rec: &mut Record, acknowledged: &Roster) -> Result<Vec<Serve
             (None, Some(i)) => {
                 rec.memberships.remove(i);
                 rec.recovery_grants.remove(server);
+                rec.grant_generations.remove(server);
+                rec.synced_grants.remove(server);
                 removed.push(id);
             }
             (None, None) => {}
@@ -382,5 +418,54 @@ mod tests {
         assert!(pending(&mac).unwrap());
         sync(&mut mac, &mut relay);
         assert!(!pending(&mac).unwrap());
+    }
+
+    #[test]
+    fn removing_a_device_reissues_the_grant_and_replaces_a_cancelled_pending_one() {
+        // The Mac joined North Studio. The PC enrolled with its grant, and
+        // Windows is offline with the same grant pending.
+        let (mut mac, mut pc, mut win) = (record("mac"), record("pc"), record("win"));
+        let north = member("north.example");
+        let id = north.server_id().unwrap();
+        let server = id.as_str().to_owned();
+        mac.memberships = vec![north.clone()];
+        let mut relay = Roster::new();
+        sync(&mut mac, &mut relay);
+        sync(&mut pc, &mut relay);
+        sync(&mut win, &mut relay);
+        assert_eq!(win.recovery_grants[&server].generation(), 0);
+        pc.recovery_grants.clear();
+        pc.grant_generations.insert(server.clone(), 0);
+        assert!(
+            edits(&pc).unwrap().is_empty(),
+            "a current grant is not rewritten"
+        );
+
+        // The PC removes the lost Mac, and the server reports generation 1.
+        pc.grant_generations.insert(server.clone(), 1);
+        // Nothing is re-signed while the removal still waits for the sync server.
+        pc.hold_grants = true;
+        assert!(edits(&pc).unwrap().is_empty(), "held");
+        pc.hold_grants = false;
+        assert_eq!(edits(&pc).unwrap(), [(id.clone(), Some(north.clone()))]);
+        assert!(pending(&pc).unwrap());
+        let cancelled = relay.clone();
+        stage(&mut pc, |_, _| Ok(Some(Grant::example_at(1)))).unwrap();
+        merge(&mut relay, &pc.roster);
+        apply(&mut pc, &relay.clone()).unwrap();
+        assert!(!pending(&pc).unwrap(), "one rewrite settles it");
+
+        // Windows takes the re-signed grant and keeps its membership.
+        sync(&mut win, &mut relay);
+        assert_eq!(win.memberships, std::slice::from_ref(&north));
+        assert_eq!(win.recovery_grants[&server].generation(), 1);
+        // A stale replica cannot hand back the cancelled grant.
+        apply(&mut win, &cancelled).unwrap();
+        assert_eq!(win.recovery_grants[&server].generation(), 1);
+
+        // A device that hasn't seen the new generation leaves the newer grant.
+        win.recovery_grants.clear();
+        win.grant_generations.insert(server, 0);
+        assert!(edits(&win).unwrap().is_empty(), "the newer grant stays");
     }
 }

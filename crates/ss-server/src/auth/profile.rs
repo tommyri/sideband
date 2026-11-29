@@ -106,12 +106,24 @@ async fn verify_recovery(
 ) -> Result<(), Error> {
     // profile_hello already validated this membership signature on the new key.
     auth.register.as_ref().ok_or(Error::InvalidProfile)?;
-    let transcript = profile::recovery_authorization(&auth.membership_key, &recover.user_id);
     let grant = recover.grant.as_ref().ok_or(Error::InvalidProfile)?;
+    let transcript =
+        profile::recovery_authorization(&auth.membership_key, &recover.user_id, grant.generation);
     verify(&grant.source, &transcript, &grant.authorization)?;
+    // Any revocation on this membership advanced the generation and cancelled
+    // older grants. A removed device may have kept another device's grant.
     let active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM profile_devices WHERE membership_key = ? AND device_key = ? AND revoked_at IS NULL)"
-    ).bind(auth.membership_key.as_ref()).bind(grant.source.as_ref()).fetch_one(&mut *conn).await.map_err(db::Error::from)?;
+        "SELECT EXISTS(SELECT 1 FROM profile_devices d
+         JOIN profile_memberships m ON m.membership_key = d.membership_key
+         WHERE d.membership_key = ? AND d.device_key = ? AND d.revoked_at IS NULL
+           AND m.grant_generation = ?)",
+    )
+    .bind(auth.membership_key.as_ref())
+    .bind(grant.source.as_ref())
+    .bind(i64::try_from(grant.generation).map_err(|_| Error::InvalidProfile)?)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db::Error::from)?;
     if active {
         Ok(())
     } else {
@@ -168,6 +180,40 @@ async fn insert_device(
     Ok(device)
 }
 
+/// Cancel every outstanding recovery grant for this member's membership.
+/// Surviving devices learn the new generation at their next sign-in and
+/// re-sign their grants, so a computer that was offline can still enroll.
+async fn advance_grant_generation(conn: &mut SqliteConnection, user: Id) -> Result<(), Error> {
+    sqlx::query(
+        "UPDATE profile_memberships SET grant_generation = grant_generation + 1 WHERE user_id = ?",
+    )
+    .bind(user)
+    .execute(&mut *conn)
+    .await
+    .map_err(db::Error::from)?;
+    Ok(())
+}
+
+/// The current recovery-grant generation for the membership that a profile
+/// session's device belongs to. `None` for password, bot and legacy sessions.
+pub(crate) async fn profile_grant_generation(
+    pool: &db::Pool,
+    session: Id,
+) -> Result<Option<u64>, Error> {
+    let mut conn = pool.read().await?;
+    let generation: Option<i64> = sqlx::query_scalar(
+        "SELECT m.grant_generation FROM sessions s
+         JOIN profile_devices d ON d.id = s.profile_device_id
+         JOIN profile_memberships m ON m.membership_key = d.membership_key
+         WHERE s.id = ? AND d.revoked_at IS NULL",
+    )
+    .bind(session)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db::Error::from)?;
+    Ok(generation.and_then(|g| u64::try_from(g).ok()))
+}
+
 /// A currently enrolled device on a local membership.
 pub struct ProfileDevice {
     /// Local operator-facing id for revocation.
@@ -212,18 +258,27 @@ pub async fn revoke_profile_device(
     let user = users::get_by_username(&mut tx, username)
         .await?
         .ok_or(Error::NotFound)?;
-    let result = sqlx::query(
-        "UPDATE profile_devices SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?
-         AND membership_key = (SELECT membership_key FROM profile_memberships WHERE user_id = ?)",
+    let revoked: Option<Option<i64>> = sqlx::query_scalar(
+        "SELECT d.revoked_at FROM profile_devices d
+         JOIN profile_memberships m ON m.membership_key = d.membership_key
+         WHERE d.id = ? AND m.user_id = ?",
     )
-    .bind(Timestamp::now().as_millis())
     .bind(device)
     .bind(user.id)
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(db::Error::from)?;
-    if result.rows_affected() == 0 {
+    let Some(revoked) = revoked else {
         return Err(Error::NotFound);
+    };
+    if revoked.is_none() {
+        sqlx::query("UPDATE profile_devices SET revoked_at = ? WHERE id = ?")
+            .bind(Timestamp::now().as_millis())
+            .bind(device)
+            .execute(&mut *tx)
+            .await
+            .map_err(db::Error::from)?;
+        advance_grant_generation(&mut tx, user.id).await?;
     }
     let ended = sqlx::query("DELETE FROM sessions WHERE profile_device_id = ?")
         .bind(device)
@@ -233,6 +288,160 @@ pub async fn revoke_profile_device(
         .rows_affected();
     tx.commit().await.map_err(db::Error::from)?;
     Ok(ended)
+}
+
+/// One device credential on the caller's own membership.
+pub struct MemberDevice {
+    /// Server-specific device public key, as the device's own profile holds it.
+    pub key: Vec<u8>,
+    /// Client name recorded at enrollment.
+    pub name: String,
+    /// Enrollment time, Unix milliseconds.
+    pub enrolled_at: u64,
+    /// Whether this is the device that made the request.
+    pub current: bool,
+}
+
+/// The result of a member's device removal on this server.
+pub struct DeviceRemoval {
+    /// Sessions the removed device held. Callers close their live connections.
+    pub ended: Vec<Id>,
+    /// The membership's grant generation after the removal.
+    pub grant_generation: u64,
+}
+
+/// The membership and device of an active profile session.
+async fn session_device(
+    conn: &mut SqliteConnection,
+    caller: &Authenticated,
+) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    sqlx::query_as(
+        "SELECT d.membership_key, d.device_key FROM sessions s
+         JOIN profile_devices d ON d.id = s.profile_device_id
+         JOIN profile_memberships m ON m.membership_key = d.membership_key
+         WHERE s.id = ? AND s.user_id = ? AND m.user_id = s.user_id AND d.revoked_at IS NULL",
+    )
+    .bind(caller.session_id)
+    .bind(caller.user.id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db::Error::from)?
+    .ok_or(Error::Unauthenticated)
+}
+
+/// Lists the active devices on the caller's membership. Only a profile
+/// session of an enrolled device may ask.
+pub async fn member_devices(
+    pool: &db::Pool,
+    caller: &Authenticated,
+) -> Result<Vec<MemberDevice>, Error> {
+    let mut conn = pool.read().await?;
+    let (membership, own) = session_device(&mut conn, caller).await?;
+    let rows: Vec<(Id, Vec<u8>, String)> = sqlx::query_as(
+        "SELECT id, device_key, device_name FROM profile_devices
+         WHERE membership_key = ? AND revoked_at IS NULL ORDER BY id",
+    )
+    .bind(membership)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db::Error::from)?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, key, name)| MemberDevice {
+            current: key == own,
+            key,
+            name,
+            enrolled_at: id.timestamp_ms(),
+        })
+        .collect())
+}
+
+/// Removes another device from the caller's membership, by its public key.
+///
+/// Any enrolled device of the membership may remove any other; the current
+/// device is refused. The removed key's sessions end and the grant generation
+/// advances, cancelling every outstanding recovery grant. A key this
+/// membership never enrolled still cancels them: a lost device may have read
+/// grants for a server it never reached. Repeating a removal of a revoked key
+/// changes nothing. Without a key, the request only cancels outstanding grants.
+pub async fn remove_member_device(
+    pool: &db::Pool,
+    caller: &Authenticated,
+    key: Option<&[u8]>,
+) -> Result<DeviceRemoval, Error> {
+    if key.is_some_and(|key| key.len() != 32) {
+        return Err(Error::InvalidProfile);
+    }
+    let mut guard = pool.write().await;
+    let mut tx = guard.begin().await.map_err(db::Error::from)?;
+    let (membership, own) = session_device(&mut tx, caller).await?;
+    if key == Some(own.as_slice()) {
+        return Err(Error::InvalidProfile);
+    }
+    let mut ended = Vec::new();
+    let changed = match key {
+        Some(key) => revoke_by_key(&mut tx, &membership, key, &mut ended).await?,
+        None => true,
+    };
+    if changed {
+        advance_grant_generation(&mut tx, caller.user.id).await?;
+    }
+    let generation: i64 = sqlx::query_scalar(
+        "SELECT grant_generation FROM profile_memberships WHERE membership_key = ?",
+    )
+    .bind(&membership)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db::Error::from)?;
+    tx.commit().await.map_err(db::Error::from)?;
+    Ok(DeviceRemoval {
+        ended,
+        grant_generation: u64::try_from(generation).unwrap_or_default(),
+    })
+}
+
+/// Revoke `key` if it is an active device on `membership`. True when the
+/// grant generation should advance: always, unless the key was already
+/// revoked here. A key this membership never enrolled (another member's, or
+/// one a lost computer never used here) is not recorded and gets the same
+/// answer, so the request reveals nothing about other members.
+async fn revoke_by_key(
+    tx: &mut SqliteConnection,
+    membership: &[u8],
+    key: &[u8],
+    ended: &mut Vec<Id>,
+) -> Result<bool, Error> {
+    let existing: Option<(Id, Option<i64>)> = sqlx::query_as(
+        "SELECT id, revoked_at FROM profile_devices WHERE device_key = ? AND membership_key = ?",
+    )
+    .bind(key)
+    .bind(membership)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db::Error::from)?;
+    let Some((device, revoked)) = existing else {
+        return Ok(true);
+    };
+    if revoked.is_some() {
+        return Ok(false);
+    }
+    sqlx::query("UPDATE profile_devices SET revoked_at = ? WHERE id = ?")
+        .bind(Timestamp::now().as_millis())
+        .bind(device)
+        .execute(&mut *tx)
+        .await
+        .map_err(db::Error::from)?;
+    *ended = sqlx::query_scalar("SELECT id FROM sessions WHERE profile_device_id = ?")
+        .bind(device)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db::Error::from)?;
+    sqlx::query("DELETE FROM sessions WHERE profile_device_id = ?")
+        .bind(device)
+        .execute(&mut *tx)
+        .await
+        .map_err(db::Error::from)?;
+    Ok(true)
 }
 
 #[cfg(test)]

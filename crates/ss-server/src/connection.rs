@@ -213,6 +213,11 @@ impl Server {
                 Arc::clone(&perms),
             ))
             .merge(crate::http::account_link::router(Arc::clone(&auth)))
+            .merge(crate::http::profile_devices::router(
+                Arc::clone(&auth),
+                Arc::clone(&self.pool),
+                Arc::clone(&self.sessions),
+            ))
             .merge(crate::http::search::router(
                 Arc::clone(&auth),
                 Arc::clone(&perms),
@@ -566,6 +571,10 @@ impl Server {
         self.voice.fill(&mut snapshot, authed.user.id);
         let server_name = self.auth.server_name().await;
         let mut welcome = welcome_envelope(request_id, authed, conn_id, &server_name, snapshot);
+        if let Some(server_envelope::Msg::Welcome(w)) = welcome.msg.as_mut() {
+            w.profile_grant_generation =
+                self.auth.profile_grant_generation(authed.session_id).await;
+        }
         // Never refuse a login over its DMs: halve them until the frame fits.
         // The client loads the rest with `ListDms`.
         while welcome.encoded_len() > ss_proto::MAX_FRAME_LEN {
@@ -786,12 +795,14 @@ fn welcome_envelope(
                     "attachments".into(),
                     "sessions".into(),
                     "profileAccountLinking".into(),
+                    "profileDevices".into(),
                     "bots".into(),
                 ],
             }),
             resume_token: authed.resume_token.clone(),
             snapshot: Some(snapshot),
             conn_id: id_to_bytes(conn_id),
+            profile_grant_generation: None,
         })),
     }
 }

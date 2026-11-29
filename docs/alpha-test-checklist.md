@@ -300,6 +300,18 @@ Run on a build containing [#49](https://github.com/tommyri/sideband/issues/49), 
 | OUT4 · Replace an offline server | Keep Friday Games stopped. On the Mac choose **Replace a sync server → Friday Games → Use Soundcheck**. Then sign in to Soundcheck on Windows. | The button reads **Saving a copy to Soundcheck…** until the switch completes. Friday Games is never contacted. Both computers then list Soundcheck and North Studio. |
 | OUT5 · Lose the connection while replacing | Block Soundcheck’s HTTPS port just after choosing **Use Soundcheck**, or quit Sideband during the save. Then unblock it and try again. | An interrupted attempt says Soundcheck didn’t confirm a current copy, and Friday Games is still listed. After a restart the old pair is still listed. Trying again completes. |
 
+## Mac and Windows · Remove a lost computer
+
+Run on a build containing [#51](https://github.com/tommyri/sideband/issues/51) at **760 × 600** and **1440 × 900**. Prepare a Mac and a Windows PC that share a profile and its sync server (Friday Games), plus a second community (North Studio). Save a backup on the Mac first.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| LD1 · Recover onto Windows | Treat the Mac as lost. On a fresh Windows installation, choose **Restore from backup**, open the Mac's file with its words, then choose **Review devices**. Connect to Friday Games. | Windows lists itself as **This device** and the Mac by its computer name. Friday Games opens as the same member with the same role. |
+| LD2 · Confirm the removal | Stop North Studio. Choose **Remove** beside the Mac. Read the confirmation, press Escape, then choose **Remove** again and confirm. | The confirmation names the computer that stays linked, says **North Studio is offline** and describes downloaded data and older backups. Focus starts on **Keep device**, and Escape returns it to **Remove**. |
+| LD3 · Immediate rejection | With the Mac still running and connected to Friday Games, confirm the removal on Windows. | The Mac leaves Friday Games at once and can't sign in again there. Its sync status can no longer reach the sync server. |
+| LD4 · Pending until reconnect | Restart Windows Sideband. Start North Studio again. If Windows has signed in to North Studio before, wait about 15 seconds or choose **Check again**. Otherwise open North Studio in Sideband first. | The row reads **Removal pending on 1 offline server** with **North Studio · waiting to reconnect** until North Studio is reachable. Then the page announces **MacBook removed from all servers**, and the Mac can't sign in to North Studio. |
+| LD5 · Old grants and backups | On a third computer, restore the Mac's old backup and connect to Friday Games. Then save a new backup on Windows and restore it on that computer. | The old backup can't add the computer. The new backup can. **Save a new backup** disappears after the new backup has been saved. |
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.

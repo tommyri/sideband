@@ -20,7 +20,7 @@ fn sample() -> Body {
     let server = member.server_id().unwrap();
     let proof = ProfileCredentials::new(&[7; 32], &[9; 32], &server, String::new(), String::new())
         .unwrap()
-        .recovery_grant(member.user_id.parse().unwrap());
+        .recovery_grant(member.user_id.parse().unwrap(), 0);
     Body {
         profile: PortableProfile {
             preferences: std::collections::BTreeMap::new(),
@@ -29,6 +29,7 @@ fn sample() -> Body {
             memberships: vec![member],
             roster: std::collections::BTreeMap::new(),
             relays: None,
+            devices: std::collections::BTreeMap::new(),
         },
         relay: None,
         grants: BTreeMap::from([(
@@ -36,6 +37,7 @@ fn sample() -> Body {
             Grant {
                 source: proof.source.to_vec(),
                 authorization: proof.authorization.to_vec(),
+                generation: 0,
             },
         )]),
     }
@@ -335,4 +337,19 @@ fn check_relink(
     let replacement = path_for(mac, &studio_id).unwrap();
     fs::rename(replacement, folder.join("relinked-slot.json")).unwrap();
     fs::rename(folder.join("removed-slot.json"), local).unwrap();
+}
+
+#[test]
+fn grants_keep_their_original_shape_until_a_device_is_removed() {
+    let original = serde_json::to_value(Grant::example()).unwrap();
+    assert!(
+        original.get("generation").is_none(),
+        "older readers accept it"
+    );
+    let reissued = Grant::example_at(2);
+    let json = serde_json::to_value(&reissued).unwrap();
+    assert_eq!(json["generation"], 2);
+    let read: Grant = serde_json::from_value(json).unwrap();
+    assert_eq!(read, reissued);
+    assert_eq!(read.to_wire().generation, 2);
 }

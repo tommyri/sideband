@@ -176,6 +176,7 @@ async fn serve(endpoint: Endpoint, script: Script) {
                 resume_token: "scripted-resume".into(),
                 snapshot: Some(snapshot.clone()),
                 conn_id: ss_core::Id::generate().as_bytes().to_vec().into(),
+                profile_grant_generation: None,
             })),
         });
         tokio::spawn(async move {

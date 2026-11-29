@@ -91,7 +91,7 @@ async fn a_recovered_device_can_read_the_original_linked_members_relay_copy() {
         .write_relay_copy(&relay, None, relay.seal(&portable).unwrap())
         .await
         .unwrap();
-    let grant = keys.recovery_grant(member);
+    let grant = keys.recovery_grant(member, 0);
     original.close().await;
     https.abort();
     let _ = https.await;
@@ -282,7 +282,7 @@ async fn a_removed_device_cannot_replace_the_copy_its_paired_device_keeps_syncin
         .unwrap()
         .remove(0)
         .id;
-    let grant = super::backup_keys(&world, 2).recovery_grant(member);
+    let grant = super::backup_keys(&world, 2).recovery_grant(member, 0);
     let kept = super::recover_profile(&world, 3, member, grant)
         .await
         .unwrap();

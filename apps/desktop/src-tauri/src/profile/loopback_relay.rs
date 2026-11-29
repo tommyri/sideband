@@ -8,9 +8,12 @@ pub(super) struct LoopbackRelay {
     endpoint: ss_net::server::Endpoint,
     quic: tokio::task::JoinHandle<()>,
     https: tokio::task::JoinHandle<()>,
+    server: Arc<ss_server::connection::Server>,
+    identity: ss_server::tls::Identity,
     pub(super) target: ProbeInput,
     pub(super) address: ServerAddr,
     pub(super) invite: String,
+    pub(super) pool: Arc<ss_server::db::Pool>,
 }
 impl LoopbackRelay {
     pub(super) async fn new() -> Self {
@@ -48,7 +51,7 @@ impl LoopbackRelay {
         address.https_port = target.https_port;
         let https = tokio::spawn(ss_server::http::hardening::serve_tls(
             tcp,
-            ss_server::http::info::router(pool, identity.fingerprint_slot())
+            ss_server::http::info::router(pool.clone(), identity.fingerprint_slot())
                 .merge(server.public_routes()),
             identity.https_config(),
             std::future::pending(),
@@ -61,7 +64,29 @@ impl LoopbackRelay {
             target,
             address,
             invite,
+            pool,
+            server,
+            identity,
         }
+    }
+
+    /// Stop answering HTTPS, as an unreachable server would.
+    pub(super) fn pause_https(&self) {
+        self.https.abort();
+    }
+
+    /// Answer HTTPS again on the same port.
+    pub(super) async fn resume_https(&mut self) {
+        let tcp = tokio::net::TcpListener::bind(("127.0.0.1", self.target.https_port))
+            .await
+            .unwrap();
+        self.https = tokio::spawn(ss_server::http::hardening::serve_tls(
+            tcp,
+            ss_server::http::info::router(self.pool.clone(), self.identity.fingerprint_slot())
+                .merge(self.server.public_routes()),
+            self.identity.https_config(),
+            std::future::pending(),
+        ));
     }
 }
 impl Drop for LoopbackRelay {

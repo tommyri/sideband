@@ -16,7 +16,7 @@ type Route = {
   section: SettingsSection
   focusProfileName?: boolean
   audioFocus?: AudioSettingsFocus
-  profileSection?: 'join' | 'pair' | 'backup' | 'device'
+  profileSection?: 'join' | 'pair' | 'backup' | 'device' | 'devices'
 }
 
 export const useSettings = create<{ route: Route | null; visit: number }>(() => ({

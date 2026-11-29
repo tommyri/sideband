@@ -12,7 +12,10 @@ mod profile;
 mod token;
 
 pub use live::{CLOSE_SIGNED_OUT, Sessions, list_sessions, revoke_sessions};
-pub use profile::{ProfileDevice, list_profile_devices, revoke_profile_device};
+pub use profile::{
+    DeviceRemoval, MemberDevice, ProfileDevice, list_profile_devices, member_devices,
+    remove_member_device, revoke_profile_device,
+};
 
 /// The connection a session command arrived on. `bot` when `user` is a bot
 /// account, whose `session` is a bot token row.
@@ -253,6 +256,15 @@ impl Auth {
             Err(Error::Unauthenticated | Error::Disabled | Error::Banned { .. }) => Ok(false),
             Err(other) => Err(other),
         }
+    }
+
+    /// The membership's recovery-grant generation for a profile session.
+    /// A lookup failure omits it: the client keeps its last known value.
+    pub(crate) async fn profile_grant_generation(&self, session: Id) -> Option<u64> {
+        profile::profile_grant_generation(&self.pool, session)
+            .await
+            .ok()
+            .flatten()
     }
 
     /// Display name from settings, or `Sideband` when the row is missing.

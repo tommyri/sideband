@@ -72,7 +72,8 @@ Offline approval by a device that belonged to this membership when a backup was 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `source` | 1 | `bytes` |  | Enrolled source device's server-scoped public key. |
-| `authorization` | 2 | `bytes` |  | Source signature over the membership key and local member id. |
+| `authorization` | 2 | `bytes` |  | Source signature over the membership key, local member id and generation. |
+| `generation` | 3 | `uint64` |  | The membership's grant generation when the source signed. Revoking any device on the membership advances it and cancels every older grant. Generation 0 signs the original transcript. |
 
 ### `RecoverProfile`
 
@@ -166,6 +167,7 @@ Successful `Hello` response. Not an `Ack`.
 | `resume_token` | 3 | `string` |  | Present this on the next `Hello` after a disconnect. |
 | `snapshot` | 4 | [`Snapshot`](#snapshot) |  | Full channel tree, roles, members, voice, tracks, reads, and DMs. |
 | `conn_id` | 5 | `bytes` |  | 16-byte id of this connection: the `conn_id` on its own voice states and tracks. A resume that restores a leased voice seat keeps the old id. Empty from servers that predate it. |
+| `profile_grant_generation` | 6 | `uint64` | `optional` | Profile sessions only: the membership's current recovery-grant generation. A grant signed at an older one is refused. |
 
 ### `UpdateProfile`
 

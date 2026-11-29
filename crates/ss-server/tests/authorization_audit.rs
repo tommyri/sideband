@@ -553,6 +553,24 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         ),
     ),
     (
+        "http/profile_devices.rs",
+        "get",
+        "/api/v1/me/profile-devices",
+        scoped(
+            &["caller(", "member_devices("],
+            "active profile-device session's own membership only",
+        ),
+    ),
+    (
+        "http/profile_devices.rs",
+        "post",
+        "/api/v1/me/profile-devices/remove",
+        scoped(
+            &["caller(", "remove_member_device("],
+            "active profile-device session's own membership only",
+        ),
+    ),
+    (
         "http/pairing.rs",
         "post",
         "/api/v1/pairing/owner",

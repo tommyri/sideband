@@ -55,8 +55,12 @@ message ProfileRegister {
 message RecoveryGrant {
   // Enrolled source device's server-scoped public key.
   bytes source = 1;
-  // Source signature over the membership key and local member id.
+  // Source signature over the membership key, local member id and generation.
   bytes authorization = 2;
+  // The membership's grant generation when the source signed. Revoking any
+  // device on the membership advances it and cancels every older grant.
+  // Generation 0 signs the original transcript.
+  uint64 generation = 3;
 }
 
 // Recover an existing membership on a fresh device, or sign in again after enrollment.
@@ -169,6 +173,9 @@ message Welcome {
   // tracks. A resume that restores a leased voice seat keeps the old id.
   // Empty from servers that predate it.
   bytes conn_id = 5;
+  // Profile sessions only: the membership's current recovery-grant
+  // generation. A grant signed at an older one is refused.
+  optional uint64 profile_grant_generation = 6;
 }
 
 // Change the connecting user's display name or avatar.
