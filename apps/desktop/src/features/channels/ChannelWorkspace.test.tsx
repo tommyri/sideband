@@ -42,6 +42,7 @@ const member = {
   id: 'remote',
   username: 'real_account',
   displayName: 'Same nickname',
+  otherRoles: [],
   roleName: 'Members',
   roleColor: null,
   rolePosition: 0,
@@ -249,11 +250,21 @@ describe('live channels and voice', () => {
     vi.mocked(getServerView).mockResolvedValue({
       ...view,
       members: view.members.map((item) =>
-        item.id === member.id ? { ...item, roleName: 'Moderator', rolePosition: 1 } : item,
+        item.id === member.id
+          ? {
+              ...item,
+              roleName: 'Moderator',
+              otherRoles: ['Audio crew'],
+              rolePosition: 1,
+              presence: 'offline',
+            }
+          : item,
       ),
     })
     await act(async () => refreshVoice('server'))
     expect(row).not.toBeInTheDocument()
+    expect(within(actions).getByText('Moderator, Audio crew · offline')).toBeVisible()
+    expect(roster.getAllByRole('button', { name: /@real_account/ })).toHaveLength(1)
     fireEvent.click(within(actions).getByRole('button', { name: 'Close member actions' }))
     expect(roster.getByRole('heading', { name: 'Moderator — 1' })).toBeInTheDocument()
     expect(roster.getByRole('button', { name: /@real_account/ })).toHaveFocus()

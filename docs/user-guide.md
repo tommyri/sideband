@@ -352,6 +352,14 @@ Select the sliders beside a room you manage to open **Room settings**. You can r
 
 Creating a room makes you one of its admins. Server-wide channel managers can open **Room admins** to appoint or remove a member, even when the creator is offline. They also manage categories and move rooms. After upgrading an existing server, managers can appoint admins to existing rooms. Existing roles keep their permissions.
 
+### Give someone a Moderator role
+
+In **Settings → Server administration → Roles and permissions**, select **Create role → Moderator**. This fills in the name and selects **Kick members**. Kicking disconnects a lower-ranked member who can join again. You can rename the role or change its permissions before selecting **Save role**.
+
+Open **Member roles**, choose **Assign roles** beside the person, check **Moderator**, and select **Save assignments**. Their existing roles still apply. In chat, open **Members** to find them under their highest role, even when they are offline. Select their name to see their other roles.
+
+Choose **Ban members** separately to prevent someone from returning. **Manage channels** applies across the server. To have someone look after a single room, appoint them in that room’s settings.
+
 ### How roles work
 
 - Every member has the **@everyone** role. By default it can view channels,

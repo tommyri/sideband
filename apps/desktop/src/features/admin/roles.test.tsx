@@ -154,6 +154,47 @@ it('preserves drafts on server denial and blocks observed concurrent role edits'
   await screen.findByText(/This role changed on the server/)
   expect(screen.getByRole('button', { name: 'Save role' })).toBeDisabled()
 })
+it('starts Moderator with Kick alone and preserves editable drafts until Save', async () => {
+  current.administrator = true
+  mount()
+  await ready()
+  fireEvent.click(screen.getByRole('button', { name: 'Create role' }))
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Audio crew' } })
+  fireEvent.click(screen.getByRole('radio', { name: 'Moderator' }))
+  expect(screen.getByLabelText('Name')).toHaveValue('Moderator')
+  expect(screen.getByRole('checkbox', { name: /^Kick members/ })).toBeChecked()
+  expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(2) // plus default color
+  fireEvent.click(screen.getByRole('checkbox', { name: /^Ban members/ }))
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Stage mods' } })
+  fireEvent.click(screen.getByRole('radio', { name: 'Custom' }))
+  expect(screen.getByLabelText('Name')).toHaveValue('Audio crew')
+  fireEvent.click(screen.getByRole('radio', { name: 'Moderator' }))
+  expect(screen.getByLabelText('Name')).toHaveValue('Stage mods')
+  expect(invokeBridge).not.toHaveBeenCalledWith('role_admin_action', expect.anything())
+  fireEvent.click(screen.getByRole('button', { name: 'Save role' }))
+  await screen.findByText('Permissions saved.')
+  expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
+    serverId: 'server',
+    action: { kind: 'create', fields: { name: 'Stage mods', permissions: '96', color: null } },
+  })
+})
+it('requires permission to grant Kick and rechecks a draft when that permission is revoked', async () => {
+  current.roles[0]!.permissions = '44'
+  mount()
+  await ready()
+  fireEvent.click(screen.getByRole('button', { name: 'Create role' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Moderator' }))
+  expect(screen.getByRole('checkbox', { name: /^Ban members/ })).toBeDisabled()
+  current.roles[0]!.permissions = '12'
+  act(() =>
+    receiveChatEvent({ serverId: 'server', occurredAtMs: 2, event: { kind: 'membersChanged' } }),
+  )
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'Custom' })).toBeEnabled())
+  expect(screen.getByRole('radio', { name: 'Moderator' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save role' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(invokeBridge).not.toHaveBeenCalledWith('role_admin_action', expect.anything())
+})
 it('assigns editable roles and keeps everyone implicit', async () => {
   mount()
   await ready()

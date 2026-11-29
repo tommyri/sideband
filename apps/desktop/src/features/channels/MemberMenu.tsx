@@ -103,8 +103,8 @@ export function MemberMenu({
         </button>
       </header>
       <div className="member-menu-body">
-        <p>
-          {member.roleName} · {member.presence}
+        <p className="member-role-summary">
+          {[member.roleName, ...(member.otherRoles ?? [])].join(', ')} · {member.presence}
         </p>
         {member.activity && <p>{member.activity}</p>}
         <button

@@ -55,6 +55,7 @@ pub struct MemberView {
     pub local_muted: bool,
     /// A bot account (`User.kind`), shown with a BOT tag.
     pub bot: bool,
+    pub other_roles: Vec<String>,
 }
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -193,8 +194,22 @@ fn member_view(
     member: &ss_client_core::v1::Member,
     user: &ss_client_core::v1::User,
 ) -> Result<MemberView, ApiError> {
-    let roles = authority::roles(state, key);
-    let top = roles.iter().max_by_key(|r| r.position);
+    let mut roles = authority::roles(state, key);
+    roles.sort_unstable_by_key(|r| {
+        std::cmp::Reverse((
+            r.position,
+            Permissions::from_bits_truncate(r.permissions).contains(Permissions::ADMINISTRATOR),
+            !r.is_default,
+            &r.id,
+        ))
+    });
+    let top = roles.first();
+    let other_roles = roles
+        .iter()
+        .skip(1)
+        .filter(|r| !r.is_default)
+        .map(|r| r.name.clone())
+        .collect();
     let rights = authority.rights_over(state, key);
     let presence = member.presence.as_ref();
     let gain = storage
@@ -206,6 +221,7 @@ fn member_view(
         username: user.username.clone(),
         display_name: user.display_name.clone(),
         role_name: top.map_or_else(|| "Members".into(), |r| r.name.clone()),
+        other_roles,
         role_color: top
             .and_then(|r| r.color)
             .map(|c| format!("#{:06x}", c & 0x00ff_ffff)),
@@ -298,6 +314,51 @@ pub fn snapshot(
 mod tests {
     use super::*;
     use ss_client_core::{storage::MemoryStorage, v1};
+
+    #[test]
+    fn offline_member_keeps_all_assigned_roles_in_rank_order() {
+        let own = Id::generate();
+        let server = ServerId::new("localhost", 5781).unwrap();
+        let storage = MemoryStorage::default();
+        let user = v1::User {
+            id: bytes::Bytes::copy_from_slice(&own.as_bytes()),
+            username: "mina".into(),
+            ..Default::default()
+        };
+        let mut state = State {
+            own_user: Some(user.clone()),
+            ..Default::default()
+        };
+        let mut member = v1::Member {
+            user: Some(user),
+            ..Default::default()
+        };
+        for (name, position, is_default) in [
+            ("Audio crew", 0, false),
+            ("Moderator", 1, false),
+            ("@everyone", 0, true),
+        ] {
+            let id = Id::generate();
+            let role = v1::Role {
+                id: bytes::Bytes::copy_from_slice(&id.as_bytes()),
+                name: name.into(),
+                position,
+                is_default,
+                ..Default::default()
+            };
+            if !is_default {
+                member.roles.push(role.id.clone());
+            }
+            state.roles.insert(id, role);
+        }
+        state.members.insert(own, member);
+        let view = snapshot(&state, &server, &storage, None).unwrap();
+        assert_eq!(view.members.len(), 1);
+        let mina = &view.members[0];
+        assert_eq!(mina.presence, "offline");
+        assert_eq!(mina.role_name, "Moderator");
+        assert_eq!(mina.other_roles, ["Audio crew"]);
+    }
 
     #[test]
     fn snapshots_preserve_usernames_and_fail_closed_without_channel_permissions() {

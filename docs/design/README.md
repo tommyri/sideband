@@ -18,7 +18,7 @@ The page list starts with **Chat and voice** and **Settings**. Implemented desig
 |---|---|
 | Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. Expand **Chat Members panel · #61** for roster and member-actions states. [Members preview](chat-members-preview.png) · Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · Expand **Room settings and delegation · #63** for the channel-row action, access rules, appointments and deletion. [Room settings preview](room-settings-preview.png) · Expand **Invite-only rooms · #64** for room creation, invitations, voice entry and removal. [Private room access](private-room-access.png) · [Compact call](compact-call-preview.png) |
 | Settings | The editable Profile and devices screen at 760 × 600. |
-| Server administration | **Members** and **Roles and permissions** have separate rows. Expand **Archive · grouped admin tools (#54)** for the earlier alternative and its decision thread. |
+| Server administration | **Members** and **Roles and permissions** have separate rows. Expand **Create and assign a Moderator · #66** for the role editor and assignment states. [Moderator starting point](moderator-role-preview.png) Expand **Archive · grouped admin tools (#54)** for the earlier alternative and its decision thread. |
 | Updates and build info | **Stable** is selected while the installed build is **Alpha**. The drawing on the right shows the full report available for manual copying when clipboard access fails. [Clipboard fallback preview](settings-build-fallback-preview.png) |
 | Windows shortcuts | The Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) |
 | Device pairing | The first Mac and Windows pairing screen. Additional steps, retries and phone concepts are on **Pairing steps**. |
@@ -42,6 +42,8 @@ On **Chat and voice**, choose **Present** and select a starting flow.
 | Dropped call · automatic return | Keep replying as chat reconnects and voice resumes in push-to-talk mode. |
 | Dropped call · rejoin voice | Wait for chat, choose **Rejoin voice**, and finish the reply. |
 | Windows · open a linked server | Start with a disconnected membership on a paired computer. **Connect as alex** opens the room, and **Sign-in options** leads to manual login. **Windows · connect a saved server** shows the saved-session variant. [Saved server preview](windows-saved-server-preview.png) |
+
+On **Server administration**, present **Set up a Moderator and find them in chat**. Choose **Create role → Moderator → Save role**, then **Member roles**. Assign Moderator to Mina alongside Audio crew. Save, close the editor and Settings, then open **Members → Mina** in chat to see both roles. The **Member details · Moderator and Audio crew** frame shows the same state directly in the editor.
 
 For the Members walkthrough, start **Browse members · compact** or **Browse members · desktop** on **Chat and voice**. Open **Members** and select a person. Close member actions to return to that row. The compact example has one member. The desktop example has a scrollable list with Alex Morgan at the end. The **Members · identity, scrolling and focus** board on **Interaction plan** records the keyboard behavior.
 
@@ -118,6 +120,7 @@ The sidebar preview is a window capture from the FigCraft editor. From the repos
 ```sh
 workspace="docs/design/Sideband workspace.figcraft"
 figcraft-cli info "$workspace"
+figcraft-cli export "$workspace" --node 'Create role · Moderator starting point' -o docs/design/moderator-role-preview.png
 figcraft-cli export "$workspace" --node 'Room creator · Settings' -o docs/design/room-settings-preview.png
 figcraft-cli export "$workspace" --node 'Private room · member invited' -o docs/design/private-room-access.png
 figcraft-cli export "$workspace" --node 'Members · role groups and focused row' -o docs/design/chat-members-preview.png

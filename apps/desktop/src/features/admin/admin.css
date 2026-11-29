@@ -438,3 +438,111 @@
   padding: 9px;
   resize: vertical;
 }
+
+.role-dialog {
+  width: min(720px, calc(100vw - 40px));
+}
+.role-dialog > header h2 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+}
+.role-dialog > header .button {
+  min-width: 80px;
+}
+.role-dialog > nav {
+  margin-block: 22px 18px;
+}
+.role-dialog > nav .button[aria-pressed='true'],
+.role-start-options input:checked + span {
+  color: var(--text);
+  background: var(--panel-hover);
+  border-color: var(--mint);
+}
+.role-dialog .role-fields {
+  margin-top: 16px;
+}
+.role-fields > fieldset,
+.role-start fieldset {
+  min-width: 0;
+  border: 0;
+}
+.role-start fieldset {
+  margin: 0;
+  padding: 0;
+}
+.role-start-options,
+.role-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.role-start-options label {
+  position: relative;
+  max-width: 100%;
+}
+.role-start-options input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.role-start-options span {
+  display: grid;
+  place-items: center;
+  width: 146px;
+  max-width: 100%;
+  min-height: var(--action-height);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--secondary);
+  background: var(--panel-raised);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.role-start-options input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.role-start-options input:disabled + span {
+  opacity: 0.5;
+  cursor: default;
+}
+.role-start p {
+  margin: 8px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.role-fields input[type='checkbox'] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--mint);
+}
+.role-fields > label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.role-fields > label input:not([type]) {
+  width: min(245px, 100%);
+  height: 38px;
+}
+.role-fields > fieldset legend {
+  font-size: 19px;
+  line-height: 26px;
+}
+.role-fields .permission-choice {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.role-fields .permission-choice small {
+  color: var(--secondary);
+  font-size: 13px;
+  opacity: 1;
+}
+.role-editor-actions {
+  margin-top: 16px;
+}

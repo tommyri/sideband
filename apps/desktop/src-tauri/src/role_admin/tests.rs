@@ -396,3 +396,122 @@ fn snapshot_matches_server_hierarchy_and_administrator_bypass() {
     state.connection = ConnectionState::Disconnected;
     assert!(snapshot(&state, None).is_err());
 }
+
+async fn register_member(owner: &Client, pins: Arc<dyn PinStore>, name: &str) -> Client {
+    let invite = owner
+        .create_invite(v1::CreateInvite::default())
+        .await
+        .unwrap();
+    Client::connect(
+        owner.address().clone(),
+        Credentials::Register(v1::Register {
+            invite_code: invite.code,
+            username: name.into(),
+            password: "test-password".into(),
+        }),
+        pins,
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn new_moderator_can_kick_an_ordinary_member_but_cannot_ban_or_delete_channels() {
+    let world = World::new().await;
+    let key = parse_server_id(&world.key).unwrap();
+    let owner = world.owner.client(&key).unwrap();
+    let moderator = world.guest.client(&key).unwrap();
+    let target = register_member(&owner, world.owner.pins.clone(), "listener").await;
+    let target_id = target.state().read().own_user.as_ref().unwrap().id.clone();
+    let moderator_id = moderator
+        .state()
+        .read()
+        .own_user
+        .as_ref()
+        .unwrap()
+        .id
+        .clone();
+    perform(
+        &world.owner,
+        &world.key,
+        RoleAction::Create {
+            fields: RoleFields {
+                name: "Moderator".into(),
+                color: None,
+                permissions: Permissions::KICK_MEMBERS.bits().to_string(),
+            },
+        },
+    )
+    .await
+    .unwrap();
+    wait(&world.owner, &world.key, |s| {
+        s.roles.values().any(|r| r.name == "Moderator")
+    })
+    .await;
+    let role = owner
+        .state()
+        .read()
+        .roles
+        .values()
+        .find(|r| r.name == "Moderator")
+        .unwrap()
+        .id
+        .clone();
+    perform(
+        &world.owner,
+        &world.key,
+        RoleAction::Assign {
+            member: display(&moderator_id).unwrap(),
+            roles: vec![display(&role).unwrap()],
+        },
+    )
+    .await
+    .unwrap();
+    let member = Id::try_from(moderator_id.as_ref()).unwrap();
+    wait(&world.guest, &world.key, |s| {
+        s.members
+            .get(&member)
+            .is_some_and(|m| m.roles.contains(&role))
+    })
+    .await;
+    let channel_id = owner
+        .state()
+        .read()
+        .channels
+        .values()
+        .find(|c| c.kind == i32::from(v1::ChannelKind::Voice))
+        .unwrap()
+        .id
+        .clone();
+    let owner_id = owner.state().read().own_user.as_ref().unwrap().id.clone();
+    for denied in [
+        moderator
+            .ban_user(v1::BanUser {
+                user_id: target_id.clone(),
+                ..Default::default()
+            })
+            .await,
+        moderator
+            .delete_channel(v1::DeleteChannel { channel_id })
+            .await,
+        moderator
+            .kick_user(v1::KickUser {
+                user_id: owner_id,
+                ..Default::default()
+            })
+            .await,
+    ] {
+        assert!(
+            matches!(denied, Err(ss_client_core::Error::Server { code, .. }) if code == i32::from(v1::ErrorCode::Forbidden)),
+            "{denied:?}"
+        );
+    }
+    moderator
+        .kick_user(v1::KickUser {
+            user_id: target_id,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    world.task.abort();
+}

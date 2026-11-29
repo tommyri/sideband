@@ -151,6 +151,7 @@ function RolePanel({ server, view, connected, close }: Props) {
           {mode?.kind === 'edit' && (
             <RoleEditor
               key={mode.role?.id ?? 'new'}
+              own={view.ownUserId}
               original={mode.role}
               data={data}
               busy={busy || loading}

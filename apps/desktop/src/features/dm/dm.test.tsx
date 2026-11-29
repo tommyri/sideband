@@ -25,6 +25,7 @@ const member = (id: string): MemberView => ({
   id,
   displayName: 'Same display name',
   username: id,
+  otherRoles: [],
   roleName: 'Member',
   roleColor: null,
   rolePosition: 0,

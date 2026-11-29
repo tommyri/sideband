@@ -4,4 +4,4 @@ export type MemberView = { id: string, username: string, displayName: string, ro
 /**
  * A bot account (`User.kind`), shown with a BOT tag.
  */
-bot: boolean, };
+bot: boolean, otherRoles: Array<string>, };

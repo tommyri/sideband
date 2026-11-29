@@ -123,6 +123,26 @@ fn fields(value: &RoleFields) -> Result<(String, Option<u32>, u64), ApiError> {
     }
     Ok((name, value.color, mask(&value.permissions)?))
 }
+fn creation_rank(policy: &RoleSnapshot, permissions: Permissions) -> Result<i32, ApiError> {
+    let position = policy
+        .create_position
+        .ok_or_else(|| invalid("No editable position"))?;
+    let ranked = Permissions::KICK_MEMBERS
+        | Permissions::BAN_MEMBERS
+        | Permissions::MUTE_MEMBERS
+        | Permissions::MOVE_MEMBERS;
+    // A role tied with @everyone cannot moderate an ordinary member.
+    if policy.administrator
+        && permissions.intersects(ranked)
+        && let Some(default) = policy.roles.iter().find(|r| r.is_default)
+    {
+        return default.position.checked_add(1).ok_or_else(|| {
+            invalid("Move the default role lower before creating a moderation role")
+        });
+    }
+    Ok(position)
+}
+
 fn snapshot(state: &ss_client_core::State, room: Option<Id>) -> Result<RoleSnapshot, ApiError> {
     if state.connection != ConnectionState::Connected {
         return Err(invalid("Server is disconnected"));
@@ -242,14 +262,13 @@ async fn perform(state: &AppState, server: &str, action: RoleAction) -> Result<(
     match action {
         RoleAction::Create { fields: input } => {
             let (name, color, permissions) = fields(&input)?;
+            let position = creation_rank(&policy, Permissions::from_bits_truncate(permissions))?;
             client
                 .create_role(v1::CreateRole {
                     name,
                     color,
                     permissions,
-                    position: policy
-                        .create_position
-                        .ok_or_else(|| invalid("No editable position"))?,
+                    position,
                 })
                 .await
                 .map_err(api_error)?;

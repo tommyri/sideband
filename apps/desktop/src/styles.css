@@ -1737,6 +1737,12 @@ textarea:focus-visible {
   display: grid;
   gap: 12px;
 }
+.member-role-summary {
+  overflow-wrap: anywhere;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
 .member-menu select {
   max-width: 100%;
   padding: 10px;
