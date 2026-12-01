@@ -12,21 +12,16 @@
 
 Open the [editable Sideband workspace](Sideband%20workspace.figcraft) in FigCraft. In **File → Pages** on the left, click the area you want to edit. For a page with several states, expand its section under **Layers**, select a frame and press **Shift+2** to zoom to it. From GitHub, download the raw file and open it locally. [See the editor and its sidebar](start-here-preview.png)
 
-The page list starts with **Chat and voice** and **Settings**. Implemented designs live under their feature names. Resolved FigCraft threads preserve the decisions behind them.
+The page list starts with **Chat and voice** and **Join a server**. Every page groups its frames into named sections in **Layers**. Sections for a tracked change end with the issue number. Resolved FigCraft threads preserve the decisions behind them.
 
 | Editor page | Where to look |
 |---|---|
-| Chat and voice | Conversation, compact replies, voice rooms, saved-server entry and menus. Expand **Chat Members panel · #61** for roster and member-actions states. [Members preview](chat-members-preview.png) · Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · Expand **Room settings and delegation · #63** for the channel-row action, access rules, appointments and deletion. [Room settings preview](room-settings-preview.png) · Expand **Invite-only rooms · #64** for room creation, invitations, voice entry and removal. [Private room access](private-room-access.png) · [Compact call](compact-call-preview.png) |
-| Settings | The editable Profile and devices screen and **Keep profile edits across Settings · #75**. Other sections include **Remove a lost device · #51**, **Task headings on nested pages · #73**, **Back up a profile · #67**, **Change the live microphone · #68**, and **Server identity in the avatar card · #70**. |
+| Chat and voice | **Conversation and replies**, **Voice rooms**, **Menus and popovers** and **Call recovery** hold the core screens. Expand **Chat Members panel · #61** for roster and member-actions states. [Members preview](chat-members-preview.png) · Expand **Create channels · #62** for the compact and desktop channel lists and form states. [Channel form](create-channel-preview.png) · Expand **Room settings and delegation · #63** for the channel-row action, access rules, appointments and deletion. [Room settings preview](room-settings-preview.png) · Expand **Invite-only rooms · #64** for room creation, invitations, voice entry and removal. [Private room access](private-room-access.png) · [Compact call](compact-call-preview.png) |
+| Settings | **Settings · main pages** has the editable Profile and devices screen and the Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) · **Profile and devices**, **Sync servers**, **Audio** and **Notifications** hold wide layouts and alternate states. · In **Updates and build info**, **Stable** is selected while the installed build is **Alpha**, and the drawing on the right shows the full report available for manual copying when clipboard access fails. [Clipboard fallback preview](settings-build-fallback-preview.png) · **Walkthrough starting screens** has the profile card and first-time sync starts. · Tracked changes include **Keep profile edits across Settings · #75**, **Remove a lost device · #51**, **Task headings on nested pages · #73**, **Back up a profile · #67**, **Change the live microphone · #68**, and **Server identity in the avatar card · #70**. |
 | Server administration | **Members** and **Roles and permissions** have separate rows. Expand **Create and assign a Moderator · #66** for the role editor and assignment states. [Moderator starting point](moderator-role-preview.png) Expand **Archive · grouped admin tools (#54)** for the earlier alternative and its decision thread. |
-| Updates and build info | **Stable** is selected while the installed build is **Alpha**. The drawing on the right shows the full report available for manual copying when clipboard access fails. [Clipboard fallback preview](settings-build-fallback-preview.png) |
-| Windows shortcuts | The Windows footer with **Cancel** and **Save shortcuts**. [Shortcuts preview](settings-shortcuts-preview.png) |
-| Device pairing | The first Mac and Windows pairing screen. Additional steps, retries and phone concepts are on **Pairing steps**. |
-| Join a server | Expand **Join from a copied invitation · #71** for the guest’s paste, certificate check, profile choice and filled invite code. [Guest join preview](guest-invitation-preview.png) · Expand **Server profile selection · #60** for the picker, default settings, pairing and recovery. [Picker preview](server-profile-picker-preview.png) · [Walkthrough and storage decisions](server-profile-selection.md) · Expand **First join with a profile · #59** for profile, invitation and password states. **Saved server sign-in · #59** contains the password dialog opened from a saved community. [First join](profile-join-preview.png) · [Saved-server password sign-in](saved-server-sign-in-preview.png) |
-| Profiles and accounts | Create a profile and link existing server memberships. |
-| Sync and recovery | Choose sync servers, handle an outage, save a backup and recover a lost device. [Relay outage preview](profile-relay-outage-preview.png) |
-| Settings details | Wide layouts, alternate states, the saved-shortcuts footer, the Alpha channel variant and the profile card. |
-| Pairing steps | Code entry, phrase comparison, consent, retry states and phone pairing, grouped in Layers. |
+| Device pairing | **Start pairing** has the first Mac and Windows pairing screen. Code entry, phrase comparison, consent, retry states and phone pairing follow in their own sections. |
+| Join a server | Expand **Join from a copied invitation · #71** for the guest’s paste, certificate check, profile choice and filled invite code. [Guest join preview](guest-invitation-preview.png) · Expand **Server profile selection · #60** for the picker, default settings, pairing and recovery. [Picker preview](server-profile-picker-preview.png) · [Walkthrough and storage decisions](server-profile-selection.md) · Expand **First join with a profile · #59** for profile, invitation and password states. **Saved server sign-in · #59** contains the password dialog opened from a saved community. [First join](profile-join-preview.png) · [Saved-server password sign-in](saved-server-sign-in-preview.png) · **First join · address and account** and **After joining · first conversation and voice** hold the new-member walkthrough. **Host invitations** and **Reconnect a saved server** sit beside the guest and saved-server sections. |
+| Profiles, sync and recovery | Create a profile and link existing server memberships. Choose sync servers, handle an outage, save a backup and recover a lost device. [Relay outage preview](profile-relay-outage-preview.png) |
 | Design system | Foundations, component library, onboarding forms and settings controls. [Design system reference](../../DESIGN.md) |
 | Interaction plan | Expected transitions, keyboard behavior and acceptance checks. |
 | Walkthrough index | Starting points for clickable presentations, including the Settings directory. |
@@ -58,10 +53,10 @@ On **Chat and voice**, choose **Present** and select a starting flow.
 | Desktop · from chat to voice | Select Green Room, check who is inside, choose Join voice, then open #general with the call still active. |
 | Compact · reply in a call | At 760 × 600, open Audio and return to the draft. Send the reply or leave voice and keep editing. |
 | First visit · voice-only server | Preview an occupied or empty room and choose whether to join. |
-| Host · invite a friend | Create a one-use invite and copy the complete invitation. |
+| Host · invite a friend | Starts on **Join a server**. Create a one-use invite and copy the complete invitation. |
 | Dropped call · automatic return | Keep replying as chat reconnects and voice resumes in push-to-talk mode. |
 | Dropped call · rejoin voice | Wait for chat, choose **Rejoin voice**, and finish the reply. |
-| Windows · open a linked server | Start with a disconnected membership on a paired computer. **Connect as alex** opens the room, and **Sign-in options** leads to manual login. **Windows · connect a saved server** shows the saved-session variant. [Saved server preview](windows-saved-server-preview.png) |
+| Windows · open a linked server | Starts on **Join a server**. Begin with a disconnected membership on a paired computer. **Connect as alex** opens the room, and **Sign-in options** leads to manual login. **Windows · connect a saved server** shows the saved-session variant. [Saved server preview](windows-saved-server-preview.png) |
 
 On **Server administration**, present **Set up a Moderator and find them in chat**. Choose **Create role → Moderator → Save role**, then **Member roles**. Assign Moderator to Mina alongside Audio crew. Save, close the editor and Settings, then open **Members → Mina** in chat to see both roles. The **Member details · Moderator and Audio crew** frame shows the same state directly in the editor.
 
@@ -73,14 +68,14 @@ For delegated room administration, open **Chat and voice → Room settings and d
 
 For channel creation, choose **Chat and voice → Create channels · #62** in Layers. In Present, start **Create a channel · compact** or **Create a channel · desktop**. Select **Create channel** to create at the top level, or the plus beside **Social** to create inside it. Click Name to enter a sample value, choose Text or Voice, then Create. Submitting an empty name shows the inline error. The **Create channels · permissions and behavior** board on **Interaction plan** covers permission changes, failed requests, keyboard focus and voice previews.
 
-For a clickable Settings walkthrough, use **Walkthrough index → Present → Settings directory**. The profile card, profile settings and first-time sync flows also start on **Settings details**. The Windows keyboard walkthrough starts on **Walkthrough index**.
+For a clickable Settings walkthrough, use **Walkthrough index → Present → Settings directory**. The profile card, profile settings and first-time sync flows also start on **Settings**. The Windows keyboard walkthrough starts on **Walkthrough index**.
 
 | Flow | What to try |
 |---|---|
 | Open your profile card | Follow the named device profile link when connected, or **Profile settings** when disconnected. Edit the device name or choose a sample photo and save. |
 | Settings · profile and devices | Browse the settings sections at 760 × 600 and try the links to device pairing, existing accounts and backup. [Profile settings preview](settings-profile-preview.png) |
 | Settings · first-time sync | Open Sync servers before creating a profile. Follow **Create a profile**. The separate **Settings · no sync servers** frame shows the recovery and retry actions for an existing profile. |
-| Settings · Windows keyboard and updates | Compare Cancel and Save shortcuts, then choose Stable or Alpha under Updates and build. Choose **Copy build info** to see the confirmation. The **Build information · clipboard unavailable** flow on the #58 page shows manual copying. [Windows shortcuts preview](settings-shortcuts-preview.png) |
+| Settings · Windows keyboard and updates | Compare Cancel and Save shortcuts, then choose Stable or Alpha under Updates and build. Choose **Copy build info** to see the confirmation. The **Build information · clipboard unavailable** flow on **Settings** shows manual copying. [Windows shortcuts preview](settings-shortcuts-preview.png) |
 
 The workspace boards cover the [compact call dock](https://github.com/tommyri/sideband/issues/35), [intentional voice entry](https://github.com/tommyri/sideband/issues/36), [server landing](https://github.com/tommyri/sideband/issues/37), [chat layout](https://github.com/tommyri/sideband/issues/38) and [personal audio settings](https://github.com/tommyri/sideband/issues/39).
 
@@ -92,7 +87,7 @@ The flow picker also includes a large-window walkthrough, self-signed certificat
 
 For #60, start **Choose between two profiles** to try a one-time sign-in. **Remember on Mac and connect on Windows** shows both computers after the preference syncs. **Resolve different choices after sync** shows what happens when they disagree. [Paired-computer preview](server-profile-pairing-preview.png)
 
-For #59, present **Profile · join an open server** or **Profile · join with an invitation** on **Join a server**. Follow **Find server** to see the profile name and photo or initial. **Back** returns to the entered address. To try the returning-member path, start **Windows · open a linked server** on **Chat and voice**. **Connect as alex** opens chat in one action. **Sign-in options** opens the community’s password form, and its close button returns to the same server.
+For #59, present **Profile · join an open server** or **Profile · join with an invitation** on **Join a server**. Follow **Find server** to see the profile name and photo or initial. **Back** returns to the entered address. To try the returning-member path, start **Windows · open a linked server** on **Join a server**. **Connect as alex** opens chat in one action. **Sign-in options** opens the community’s password form, and its close button returns to the same server.
 
 The desktop profile name and photo belong to the portable Sideband profile. New backups
 and device transfers include them. After editing, **Sync servers → Save current profile**
@@ -102,7 +97,7 @@ a copy. Server usernames and public identities remain specific to each community
 
 ### Profile and devices concept
 
-For the relay outage walkthrough, open **Sync and recovery → Present**. The account-linking flow starts on **Profiles and accounts**, desktop pairing on **Device pairing**, and phone pairing on **Pairing steps**. Use the flow menu at the top left to choose **My usual sync server is down**. Each paired desktop view shows two 760 × 600 app windows. Click the controls in the window labeled for the device you are using. Pairing links, credentials, account proofs, sync updates and outages are simulated. Clicking an empty field fills it with example data.
+For the relay outage walkthrough, open **Profiles, sync and recovery → Present**. The account-linking flow starts on the same page, and desktop and phone pairing on **Device pairing**. Use the flow menu at the top left to choose **My usual sync server is down**. Each paired desktop view shows two 760 × 600 app windows. Click the controls in the window labeled for the device you are using. Pairing links, credentials, account proofs, sync updates and outages are simulated. Clicking an empty field fills it with example data.
 
 | Starting flow | What to try |
 |---|---|
@@ -151,7 +146,7 @@ figcraft-cli export "$workspace" --node 'In Social · voice · filled · compact
 figcraft-cli export "$workspace" --node 'Foundations' -o docs/design/foundations.png
 figcraft-cli export "$workspace" --node 'Original message unavailable · compact' -o docs/design/reply-draft-preview.png
 figcraft-cli export "$workspace" --node 'Reply during a call · 760 × 600' -o docs/design/compact-call-preview.png
-figcraft-cli export "$workspace" --node 'Join your first server' -o docs/design/onboarding-preview.png
+figcraft-cli export "$workspace" --node 1965 -o docs/design/onboarding-preview.png
 figcraft-cli export "$workspace" --node 'Two profiles · choose once' -o docs/design/server-profile-picker-preview.png
 figcraft-cli export "$workspace" --node 'Paired devices · Studio after sync' -o docs/design/server-profile-pairing-preview.png
 figcraft-cli export "$workspace" --node 'First join · invitation and profile initial' -o docs/design/profile-join-preview.png
