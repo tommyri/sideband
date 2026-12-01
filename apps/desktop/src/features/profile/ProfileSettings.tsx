@@ -4,7 +4,6 @@ import { getSnapshot } from '../../lib/api'
 import { useAppStore } from '../../store/app-store'
 import { createLocalProfile, getLocalProfile } from '../onboarding/localProfile'
 import { friendlyError } from '../onboarding/validation'
-import { AccountLinking } from './AccountLinking'
 import { DeviceList } from './DeviceList'
 import { SyncServers } from './SyncServers'
 import { ProfileBackup } from './ProfileBackup'
@@ -33,7 +32,7 @@ function focusTask(content: HTMLElement | null) {
   ;(task ?? content)?.focus()
 }
 
-type Section = 'home' | 'accounts' | 'sync' | 'backup' | 'restore' | 'pair' | 'join' | 'devices'
+type Section = 'home' | 'sync' | 'backup' | 'restore' | 'pair' | 'join' | 'devices'
 
 const destinations = (name: string) =>
   [
@@ -46,11 +45,6 @@ const destinations = (name: string) =>
       section: 'devices',
       title: 'Devices',
       hint: 'See and remove computers that use this profile.',
-    },
-    {
-      section: 'accounts',
-      title: 'Link existing accounts',
-      hint: 'Keep your memberships, messages and roles.',
     },
     {
       section: 'sync',
@@ -234,7 +228,7 @@ export function ProfileSettings({
         )}
         {section === 'home' && name === null && (
           <form onSubmit={(e) => void create(e)}>
-            <p>Create a local profile to bring your server accounts together.</p>
+            <p>Create a Sideband profile to join servers without a password.</p>
             <label>
               Profile name
               <input
@@ -314,7 +308,6 @@ export function ProfileSettings({
             onLinked={(value) => void restored(value)}
           />
         )}
-        {section === 'accounts' && <AccountLinking />}
         {section === 'devices' && <DeviceList onManageBackup={() => setSection('backup')} />}
         {section === 'sync' && <SyncServers onManageBackup={() => setSection('backup')} />}
         {section === 'backup' && <ProfileBackup onCancel={() => setSection('home')} />}

@@ -14,7 +14,6 @@ export function reconnect(server: ServerSummary) {
       : {}),
     mode: server.profileUsername ? 'linkedProfile' : 'saved',
     username: '',
-    password: '',
     inviteCode: '',
   })
 }

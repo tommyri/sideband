@@ -53,42 +53,60 @@ export function parseServerInvitation(text: string) {
   parseAddress(address, httpsPort)
   return { address, httpsPort, code }
 }
-export type AccountField = 'username' | 'password' | 'invite'
+/**
+ * What is wrong with a new username while it is still being typed.
+ *
+ * A name that is merely too short is left for submit, so the first keystroke
+ * is not an error.
+ */
+export function usernameTypingIssue(username: string): string | undefined {
+  const name = username.trim()
+  const rejected = [...new Set(name.replace(/[a-z0-9_.]/g, ''))]
+  if (rejected.length) {
+    // One reason at a time, so the message stays short as the name is corrected.
+    if (rejected.some((char) => /\p{Lu}/u.test(char)))
+      return 'Use lowercase letters. Capital letters aren’t allowed.'
+    if (rejected.some((char) => /\s/.test(char))) return 'Usernames can’t contain spaces.'
+    const shown = rejected
+      .slice(0, 3)
+      .map((char) => `“${char}”`)
+      .join(' ')
+    return `${shown} can’t be used. Use lowercase letters, digits, underscores or dots.`
+  }
+  if (name.length > 32) return 'Use 32 characters or fewer.'
+  return undefined
+}
+export type AccountField = 'username' | 'invite'
+/** Problems with the username and invite code of a new member, by field. */
 export function accountErrors(
   username: string,
-  password: string | null,
-  register: boolean,
   inviteRequired: boolean,
   invite: string,
+  server?: string,
 ): Partial<Record<AccountField, string>> {
   const errors: Partial<Record<AccountField, string>> = {}
-  if (!username.trim()) errors.username = 'Enter your server username.'
-  else if (register && !/^[a-z0-9_.]{3,32}$/.test(username.trim()))
-    errors.username = 'Use 3–32 lowercase letters, digits, underscores or dots.'
-  if (password !== null) {
-    const length = new TextEncoder().encode(password).length
-    if (!password) errors.password = 'Enter your password.'
-    else if (length > 128 || (register && length < 8))
-      errors.password = 'Use a password between 8 and 128 bytes.'
-  }
+  if (!username.trim())
+    errors.username = server ? `Enter your username on ${server}.` : 'Enter your username.'
+  else if (!/^[a-z0-9_.]{3,32}$/.test(username.trim()))
+    errors.username =
+      usernameTypingIssue(username) ?? 'Use 3–32 lowercase letters, digits, underscores or dots.'
   if (inviteRequired && !invite.trim()) errors.invite = 'Enter the invite code from your host.'
   return errors
 }
 const errors: Record<string, string> = {
-  server_1: 'Your login or saved session was not accepted. Check your username and password.',
+  server_1: 'Your profile or saved session was not accepted. Check with the server admin.',
   server_2: 'Registration is unavailable or this invite is not allowed. Ask the server owner.',
   server_3: 'That invite or account could not be found.',
-  server_4: 'Check your username, password, and invite code.',
+  server_4: 'Check your username and invite code.',
   server_5: 'Too many attempts. Wait a moment before trying again.',
-  server_6: 'That username is already taken. Choose another or log in.',
+  server_6: 'That username is already taken. Choose another.',
   server_7: 'This account is banned from the server. Contact its owner.',
   server_8: 'The server encountered a problem. Try again later.',
   server_9: 'This app and server use different protocol versions. Update the older one.',
-  timeout:
-    'The server did not respond in time. Check the address and network. If registration was submitted, try logging in before registering again.',
+  timeout: 'The server did not respond in time. Check the address and network, then try again.',
   unreachable:
     'Cannot reach both the voice and HTTPS services. Check the address, ports, and firewall.',
-  disconnected: 'No saved session is available. Log in again.',
+  disconnected: 'No saved session is available. Connect again with your profile.',
 }
 export function friendlyError(caught: unknown): string {
   const error = caught as Partial<ApiError> | null

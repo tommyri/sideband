@@ -23,6 +23,7 @@ import {
   InvalidHttpsPort,
   parseAddress,
   parseServerInvitation,
+  usernameTypingIssue,
   type AccountField,
 } from './validation'
 import { ServerIdentity } from '../../components/ServerIdentity'
@@ -40,7 +41,6 @@ import { isTauri } from '../../lib/tauri'
 import { reconnect } from './reconnect'
 
 type Field = AccountField | 'address' | 'httpsPort' | 'compared' | 'profileName'
-type JoinMode = 'profile' | 'login' | 'register'
 type FieldErrors = Partial<Record<Field, string>>
 
 function matchesServer(server: ServerSummary, input: ProbeInput) {
@@ -78,7 +78,7 @@ function JoinField({
       <input
         id={`join-${name}`}
         name={name}
-        type={name === 'password' ? 'password' : 'text'}
+        type="text"
         value={value}
         disabled={disabled}
         required={required}
@@ -139,9 +139,13 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   )
   const [target, setTarget] = useState<ProbeInput | null>(null)
   const [probe, setProbe] = useState<ServerProbe | null>(null)
-  const [step, setStep] = useState<'address' | 'trust' | 'auth' | 'profile'>('address')
-  const [chosenMode, setMode] = useState<JoinMode | null>(null)
+  const [shownStep, setStep] = useState<'address' | 'trust' | 'auth' | 'profile'>('address')
+  // undefined while the profile store is being read.
   const [localProfile, setLocalProfile] = useState<string | null>()
+  const [profileFailed, setProfileFailed] = useState(false)
+  const [haveProfile, setHaveProfile] = useState(false)
+  // The first profile is introduced in three steps: welcome, name, keep it safe.
+  const [guide, setGuide] = useState<'welcome' | 'name' | 'safe'>('welcome')
   const intent = useAppStore((s) => s.pickerIntent)
   const [choices, setChoices] = useState<ProfileChoices>()
   const [selected, setSelected] = useState<ProfileChoice>()
@@ -155,7 +159,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [failureName, setFailureName] = useState(server?.profileUsername)
   const profile = useProfileDetails((s) => s.profile)
   const [profileName, setProfileName] = useState('')
-  const [profileEntry, setProfileEntry] = useState<'restore' | 'join' | null>(null)
+  const [profileEntry, setProfileEntry] = useState<'restore' | 'join' | 'backup' | null>(null)
   const [checking, setChecking] = useState(false)
   const [retryDomain, setRetryDomain] = useState(false)
   const [pending, setPending] = useState(false)
@@ -164,7 +168,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [advanced, setAdvanced] = useState(false)
   const [compared, setCompared] = useState(false)
   const [enteredUsername, setUsername] = useState<string | null>(null)
-  const [password, setPassword] = useState('')
   const [invite, setInvite] = useState('')
   const pastedInvitation = useRef(false)
   const mounted = useRef(true)
@@ -175,49 +178,43 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const changedPin = !!probe?.previousFingerprint && probe.previousFingerprint !== probe.fingerprint
   const savedServer = target && servers.find((s) => matchesServer(s, target))
   const knownUsername = selected ? selected.username : choices ? null : savedServer?.profileUsername
-  const profileSupported =
-    localProfile !== undefined && probe?.capabilities?.includes('profileSignIn') === true
-  const legacyMode = server || savedServer || !canRegister ? 'login' : 'register'
-  const offerProfileFirst =
-    (!server || !!intent) &&
-    profileSupported &&
-    (savedServer ? knownUsername && localProfile : canRegister || localProfile)
-  const mode = chosenMode ?? (offerProfileFirst ? 'profile' : legacyMode)
-  const wantsProfile = mode === 'profile'
-  const picking =
-    step === 'auth' &&
-    !!choices?.profiles.length &&
-    !selected &&
-    !recovery &&
-    chosenMode !== 'login' &&
-    chosenMode !== 'register'
+  const profileCapable = probe?.capabilities?.includes('profileSignIn') === true
+  // A profile comes before the first server.
+  const step = shownStep === 'address' && !server && localProfile === null ? 'profile' : shownStep
+  const loadingProfile = !server && localProfile === undefined && !profileFailed
+  const picking = step === 'auth' && !!choices?.profiles.length && !selected && !recovery
   const recovering = step === 'auth' && !!recovery
-  const returningProfile = wantsProfile && (!!knownUsername || !canRegister)
-  const needsInvite = mode !== 'login' && !returningProfile && probe?.registrationMode === 'invite'
-  const username =
-    wantsProfile && knownUsername
-      ? knownUsername
-      : (enteredUsername ?? (wantsProfile ? suggestedUsername(localProfile) : ''))
+  const returningProfile = !!knownUsername || !canRegister
+  const needsInvite = !returningProfile && probe?.registrationMode === 'invite'
+  const unsupported = step === 'auth' && !profileCapable
+  const username = knownUsername ?? enteredUsername ?? suggestedUsername(localProfile)
+  // Derived from the value: the form clears stored field errors on every edit.
+  const usernameTypingError = returningProfile ? undefined : usernameTypingIssue(username)
+  // Certificate review and a saved session's reconnect work without a profile.
+  const profileBlocked = profileFailed && step !== 'trust' && !(step === 'address' && !!server)
+  const showForm = !profileBlocked && !loadingProfile
+  // The first profile is not optional: this step cannot be dismissed.
+  const required = step === 'profile' && localProfile === null && !profileEntry
   const invalidFocus = useRef<Field | undefined>(undefined)
   const form = useRef<HTMLFormElement>(null)
 
+  function readProfile() {
+    profileRead.current = getLocalProfile()
+      .then((name) => {
+        if (mounted.current) setLocalProfile(name)
+      })
+      .catch(() => {
+        if (mounted.current) setProfileFailed(true)
+      })
+  }
+  const readProfileOnOpen = useEffectEvent(readProfile)
   useEffect(() => {
     mounted.current = true
-    let active = true
-    if (!server || intent) {
-      profileRead.current = getLocalProfile()
-        .then((name) => {
-          if (active) setLocalProfile(name)
-        })
-        .catch(() => {
-          // Platforms without a profile store still have server-account sign-in.
-        })
-    }
+    readProfileOnOpen()
     const previous = document.activeElement as HTMLElement | null
     const modal = dialog.current
     modal?.showModal()
     return () => {
-      active = false
       mounted.current = false
       modal?.close()
       if (previous?.isConnected && previous !== document.body) previous.focus()
@@ -226,7 +223,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       else if (!useAppStore.getState().servers.length)
         document.querySelector<HTMLButtonElement>('.add-server')?.focus()
     }
-  }, [server, intent])
+  }, [server])
 
   function focusField(name: Field) {
     const input = form.current?.elements.namedItem(name)
@@ -236,14 +233,27 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     if (step === 'trust' || (step === 'address' && server))
       dialog.current?.querySelector<HTMLElement>('h2')?.focus()
     else if (
+      profileBlocked ||
+      unsupported ||
       picking ||
       recovering ||
-      (step === 'auth' && wantsProfile && (!localProfile || returningProfile))
+      (step === 'profile' && guide !== 'name') ||
+      (step === 'auth' && (!localProfile || returningProfile))
     )
       dialog.current?.querySelector<HTMLElement>('h2')?.focus()
     else
       focusField(step === 'address' ? 'address' : step === 'profile' ? 'profileName' : 'username')
-  }, [step, mode, wantsProfile, localProfile, returningProfile, server, picking, recovering])
+  }, [
+    step,
+    localProfile,
+    returningProfile,
+    server,
+    picking,
+    recovering,
+    profileBlocked,
+    guide,
+    unsupported,
+  ])
   // After a native request, wait until the inputs are enabled again before focusing the error.
   useEffect(() => {
     if (invalidFocus.current && !pending) {
@@ -308,7 +318,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       if (!changedAgain && server.profileSelection) {
         try {
           setChoices(await getServerProfiles(server))
-          setMode('profile')
           if (failure.code === 'server_1' || failure.code === 'membership_changed')
             setRecovery('declined')
           else if (
@@ -347,14 +356,13 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     if (domain) setPending(true)
     try {
       const found = await (domain ? enablePublicCertificate(input) : probeServer(input))
-      if ((!server || intent) && found.capabilities?.includes('profileSignIn')) {
+      if (found.capabilities?.includes('profileSignIn')) {
         await profileRead.current
         if (isTauri()) {
           const list = await getServerProfiles(input)
           if (!mounted.current || request !== revision.current) return
           setChoices(list)
           if (list.unavailable && !list.conflict) setRecovery('missing')
-          if (list.profiles.length || intent) setMode('profile')
         }
       }
       if (!mounted.current || request !== revision.current) return
@@ -427,9 +435,9 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
           if (!mounted.current) return
           setChoices(list)
           setSelected(list.profiles.find((p) => p.id === 'primary'))
-          setMode('profile')
         }
-        setStep(target ? 'auth' : 'address')
+        setGuide('safe')
+        setStep('profile')
       }
     } catch (e) {
       if (mounted.current) setError(friendlyError(e))
@@ -437,30 +445,19 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       if (mounted.current) setPending(false)
     }
   }
-  function switchMode(next: JoinMode) {
-    setRecovery(null)
-    setAlternative(null)
-    setMode(next)
-    setPassword('')
-    setErrors({})
-    setError('')
+  function continueAfterProfile() {
+    if (target) setStep('auth')
+    else if (useAppStore.getState().servers.length) close(false)
+    else setStep('address')
   }
   async function authenticate() {
-    if (!target || !probe || pending) return
-    if (wantsProfile && !localProfile) {
+    if (!target || !probe || pending || unsupported) return
+    if (!localProfile) {
       openProfileSetup()
       return
     }
     // A returning member can prove ownership without another invitation.
-    const invalid = returningProfile
-      ? {}
-      : accountErrors(
-          username,
-          wantsProfile ? null : password,
-          mode !== 'login',
-          needsInvite && !wantsProfile,
-          invite,
-        )
+    const invalid = returningProfile ? {} : accountErrors(username, false, invite, probe.name)
     reportErrors(invalid)
     if (Object.keys(invalid).length) return
     setPending(true)
@@ -468,19 +465,17 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     try {
       const result = await connect({
         ...target,
-        ...(wantsProfile && selected
+        ...(selected
           ? {
               profileId: selected.id,
               ...(remember && choices ? { rememberRevision: choices.revision } : {}),
             }
           : {}),
         username: returningProfile ? '' : username.trim(),
-        password: wantsProfile ? '' : password,
-        mode: wantsProfile && knownUsername ? 'linkedProfile' : mode,
+        mode: knownUsername ? 'linkedProfile' : 'profile',
         inviteCode: needsInvite ? invite.trim() : '',
       })
       if (mounted.current) {
-        setPassword('')
         add(result, target)
         void getSnapshot()
           .then((s) => useAppStore.getState().hydrate(s.servers))
@@ -489,7 +484,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     } catch (e) {
       if (!mounted.current) return
       const failure = e as Partial<ApiError>
-      setPassword('')
       if (failure.fingerprint) {
         // Rediscover the replacement certificate's name, logo and capabilities.
         changeServer()
@@ -500,14 +494,10 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         /invite/i.test(failure.message ?? '')
       ) {
         reportErrors({ invite: 'This invite was rejected. Ask your host for a new code.' })
-      } else if (!returningProfile && mode !== 'login' && failure.code === 'server_6') {
+      } else if (!returningProfile && failure.code === 'server_6') {
         reportErrors({ username: friendlyError(e) })
-      } else if (wantsProfile && failure.code === 'server_1') {
-        setError(
-          'This server declined your profile. You can sign in with your username and password.',
-        )
       } else if (failure.code === 'server_1') {
-        reportErrors({ password: friendlyError(e) })
+        setError('This server declined your profile. Check with the server admin.')
       } else setError(friendlyError(e))
     } finally {
       if (mounted.current) setPending(false)
@@ -516,7 +506,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   async function pick(profile: ProfileChoice) {
     if (!target || !choices || pending) return
     setError('')
-    setMode('profile')
     setLocalProfile(profile.name)
     setUsername(null)
     if (!profile.username) {
@@ -530,7 +519,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         mode: 'linkedProfile',
         profileId: profile.id,
         username: '',
-        password: '',
         inviteCode: '',
         ...(remember ? { rememberRevision: choices.revision } : {}),
       })
@@ -575,11 +563,9 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     setRemember(false)
     setRecovery(null)
     setStep('address')
-    setMode(null)
     setProbe(null)
     setTarget(null)
     setCompared(false)
-    setPassword('')
     if (!pastedInvitation.current) setInvite('')
     setError('')
     setErrors({})
@@ -587,19 +573,36 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (pending || checking) return
-    if (step === 'profile') void saveProfile()
-    else if (step === 'address') void findServer(retryDomain)
+    if (step === 'profile') {
+      if (guide === 'welcome') setGuide('name')
+      else if (guide === 'name') void saveProfile()
+      else setProfileEntry('backup')
+    } else if (step === 'address') void findServer(retryDomain)
     else if (step === 'trust') void trust()
-    else if (!picking && !recovering) void authenticate()
+    else if (!picking && !recovering && !profileBlocked) void authenticate()
   }
 
   const { title, description, action } = {
     profile: {
-      title: 'Choose your profile name',
-      description:
-        'Sideband keeps your profile on this computer. Use it to join servers that support profile sign-in.',
-      action: 'Create profile',
-    },
+      welcome: {
+        title: 'Welcome to Sideband',
+        description:
+          'Sideband signs you in with a profile, not a password. Set yours up in three short steps.',
+        action: 'Get started',
+      },
+      name: {
+        title: 'Name your profile',
+        description:
+          'This is your name on this computer. You pick a username on each server you join.',
+        action: 'Continue',
+      },
+      safe: {
+        title: 'Keep your profile safe',
+        description:
+          'Your profile lives on this computer. Save a backup so you can restore it if this computer is lost.',
+        action: 'Save a backup',
+      },
+    }[guide],
     address: {
       title: server
         ? `Sign in to ${server.label}`
@@ -616,30 +619,21 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         : `Ask the host of ${address.trim()} for this fingerprint through a conversation you already trust. No login details have been sent.`,
       action: changedPin ? 'Replace trusted certificate' : 'Trust this server',
     },
-    auth: wantsProfile
-      ? {
-          title: localProfile
-            ? `${returningProfile ? 'Sign in to' : 'Join'} ${probe?.name}`
-            : 'Join with a local profile',
-          description: localProfile
-            ? ''
-            : 'Choose a name once and use your profile to sign in to compatible servers.',
-          action: knownUsername
-            ? `Connect as ${knownUsername}`
-            : returningProfile
-              ? 'Sign in with profile'
-              : localProfile
-                ? 'Join with profile'
-                : 'Create a local profile',
-        }
-      : {
-          title: mode === 'register' ? 'Create your account' : `Sign in to ${probe?.name}`,
-          description:
-            mode === 'register'
-              ? 'Create a username and password for this community.'
-              : 'Use your username and password for this community.',
-          action: mode === 'register' ? 'Create account and join' : 'Sign in',
-        },
+    auth: {
+      title: `${localProfile && returningProfile ? 'Sign in to' : 'Join'} ${probe?.name}`,
+      description: unsupported
+        ? 'This server can’t sign you in with a Sideband profile yet. Ask its host to update the server.'
+        : localProfile
+          ? ''
+          : 'Create a Sideband profile to join this server.',
+      action: knownUsername
+        ? `Connect as ${knownUsername}`
+        : returningProfile
+          ? 'Sign in with profile'
+          : localProfile
+            ? 'Join with profile'
+            : 'Create a Sideband profile',
+    },
   }[step]
   return (
     <dialog
@@ -651,7 +645,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       aria-labelledby="connect-title"
       onCancel={(e) => {
         e.preventDefault()
-        if (!pending) close(false)
+        if (!pending && !required) close(false)
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab' || (e.target as HTMLElement).closest('dialog') !== e.currentTarget)
@@ -681,7 +675,10 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       {profileEntry && (
         <ProfileSettings
           initialSection={profileEntry}
-          close={() => setProfileEntry(null)}
+          close={() => {
+            setProfileEntry(null)
+            if (profileEntry === 'backup') continueAfterProfile()
+          }}
           onRestored={(name) => {
             setLocalProfile(name)
             setProfileEntry(null)
@@ -694,25 +691,30 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
           <img src="/brand/sideband-mark.svg" alt="" width="28" height="28" />
           Sideband
         </span>
-        <ol aria-label="Joining a server">
-          {(step === 'profile'
-            ? ['Profile', 'Server', 'Chat']
-            : ['Server', wantsProfile || picking || recovering ? 'Profile' : 'Account', 'Chat']
-          ).map((label, i) => (
-            <li key={label} aria-current={(step === 'auth' ? 1 : 0) === i ? 'step' : undefined}>
-              {label}
-            </li>
-          ))}
-        </ol>
-        <button
-          type="button"
-          className="join-close"
-          aria-label="Close"
-          disabled={pending}
-          onClick={() => close(false)}
-        >
-          <X size={18} />
-        </button>
+        {step === 'profile' ? (
+          <p className="join-progress">
+            Step {guide === 'welcome' ? 1 : guide === 'name' ? 2 : 3} of 3
+          </p>
+        ) : (
+          <ol aria-label="Joining a server">
+            {['Server', 'Profile', 'Chat'].map((label, i) => (
+              <li key={label} aria-current={(step === 'auth' ? 1 : 0) === i ? 'step' : undefined}>
+                {label}
+              </li>
+            ))}
+          </ol>
+        )}
+        {!required && (
+          <button
+            type="button"
+            className="join-close"
+            aria-label="Close"
+            disabled={pending}
+            onClick={() => close(false)}
+          >
+            <X size={18} />
+          </button>
+        )}
       </header>
       <form
         ref={form}
@@ -727,41 +729,66 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       >
         <div className="join-scroll" key={step}>
           <div className="join-content">
-            {step === 'auth' && target && probe && (
+            {step === 'auth' && showForm && target && probe && (
               <ServerIdentity
                 name={probe.name}
                 target={target}
                 hasPublicIcon={probe.hasPublicIcon}
               />
             )}
-            {step === 'auth' && (
+            {step === 'auth' && showForm && (
               <p className="join-certificate">
                 {probe?.publicCertificate
                   ? 'Verified domain certificate'
                   : 'Trusted server fingerprint'}
               </p>
             )}
-            <h2 tabIndex={-1} id="connect-title">
-              {recovering
-                ? recovery === 'missing'
-                  ? 'Your default profile is unavailable'
-                  : `${probe?.name} declined sign-in`
-                : picking
-                  ? 'Choose a profile'
-                  : step === 'auth' && choices && wantsProfile && !localProfile
-                    ? `Join ${probe?.name}`
+            <h2 tabIndex={-1} id="connect-title" className={loadingProfile ? 'sr-only' : undefined}>
+              {profileBlocked
+                ? 'Sideband can’t open your profile'
+                : recovering
+                  ? recovery === 'missing'
+                    ? 'Your default profile is unavailable'
+                    : `${probe?.name} declined sign-in`
+                  : picking
+                    ? 'Choose a profile'
                     : title}
             </h2>
-            {picking && choices && (
+            {profileBlocked && (
+              <>
+                <p className="join-intro">
+                  Sideband couldn’t read your profile on this computer. Check that your system
+                  credential store is available, then try again.
+                </p>
+                <div className="join-actions">
+                  <button
+                    type="button"
+                    className="join-primary"
+                    onClick={() => {
+                      setProfileFailed(false)
+                      readProfile()
+                    }}
+                  >
+                    Try again
+                  </button>
+                </div>
+              </>
+            )}
+            {loadingProfile && (
+              <span className="sr-only" role="status">
+                Opening your profile…
+              </span>
+            )}
+            {showForm && picking && choices && (
               <>
                 <p className="join-intro">
                   {alternative
-                    ? 'Select a membership for this visit.'
+                    ? 'Select a profile for this visit.'
                     : choices.conflict
                       ? `Your computers remembered different profiles for ${probe?.name}.`
                       : choices.profiles.some((p) => !p.username)
                         ? `Select the profile you want to use on ${probe?.name}.`
-                        : 'Select the membership you want to connect with.'}
+                        : 'Select the profile you want to connect with.'}
                 </p>
                 {!alternative && (
                   <label className="remember-profile">
@@ -785,7 +812,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   disabled={pending}
                   choose={(p) => void pick(p)}
                 />
-                {alternative ? (
+                {alternative && (
                   <button
                     type="button"
                     className="join-link"
@@ -796,24 +823,15 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   >
                     Back
                   </button>
-                ) : (
-                  <button
-                    className="join-link"
-                    disabled={pending}
-                    type="button"
-                    onClick={() => switchMode('login')}
-                  >
-                    Sign in with username and password
-                  </button>
                 )}
               </>
             )}
-            {recovering && (
+            {showForm && recovering && (
               <>
                 <p className="join-intro">
                   {recovery === 'missing'
-                    ? `This computer can’t open ${choices?.unavailableName ?? failureName ?? 'your remembered profile'}. Link that profile from another device, or choose an available membership.`
-                    : `The server declined @${failureName}. Check your membership with the server admin or choose how to sign in.`}
+                    ? `This computer can’t open ${choices?.unavailableName ?? failureName ?? 'your remembered profile'}. Link that profile from another device, or choose another profile.`
+                    : `The server declined @${failureName}. Check with the server admin${alternatives?.length ? ' or choose another profile' : ''}.`}
                 </p>
                 <div className="join-actions">
                   {recovery === 'missing' && (
@@ -834,44 +852,41 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                         setRecovery(null)
                         setSelected(undefined)
                         setRemember(false)
-                        setMode('profile')
                       }}
                     >
                       Choose a profile
                     </button>
                   )}
                 </div>
-                <button type="button" className="join-link" onClick={() => switchMode('login')}>
-                  Sign in with username and password
-                </button>
               </>
             )}
-            {!picking && !recovering && description && (
-              <p className="join-intro">
-                {step === 'auth' && choices && wantsProfile && !localProfile
-                  ? 'Create a Sideband profile or sign in with an existing server username.'
-                  : description}
-              </p>
+            {showForm && !picking && !recovering && description && (
+              <p className="join-intro">{description}</p>
             )}
-            {step === 'auth' && !picking && !recovering && wantsProfile && localProfile && (
-              <div className="join-profile">
-                <ProfileImage
-                  name={localProfile}
-                  photo={
-                    selected
-                      ? selected.photo
-                      : profile?.name === localProfile
-                        ? profile.photo
-                        : null
-                  }
-                />
-                <div>
-                  <strong>{localProfile}</strong>
-                  <p>Your Sideband profile</p>
+            {showForm &&
+              step === 'auth' &&
+              !picking &&
+              !recovering &&
+              !unsupported &&
+              localProfile && (
+                <div className="join-profile">
+                  <ProfileImage
+                    name={localProfile}
+                    photo={
+                      selected
+                        ? selected.photo
+                        : profile?.name === localProfile
+                          ? profile.photo
+                          : null
+                    }
+                  />
+                  <div>
+                    <strong>{localProfile}</strong>
+                    <p>Your Sideband profile</p>
+                  </div>
                 </div>
-              </div>
-            )}
-            {step === 'profile' && (
+              )}
+            {showForm && step === 'profile' && guide === 'name' && (
               <JoinField
                 name="profileName"
                 label="Profile name"
@@ -882,7 +897,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 disabled={pending}
               />
             )}
-            {step === 'address' && !server && (
+            {showForm && step === 'address' && !server && (
               <>
                 <JoinField
                   name="address"
@@ -924,7 +939,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 </details>
               </>
             )}
-            {step === 'trust' && probe && (
+            {showForm && step === 'trust' && probe && (
               <>
                 {changedPin && (
                   <div className="join-fingerprint">
@@ -958,54 +973,39 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 )}
               </>
             )}
-            {step === 'auth' && !picking && !recovering && (
-              <>
-                {(!wantsProfile || (localProfile && !returningProfile)) && (
-                  <JoinField
-                    name="username"
-                    label="Username"
-                    autoComplete="username"
-                    value={username}
-                    onChange={setUsername}
-                    disabled={pending}
-                    issue={errors.username}
-                    hint={
-                      wantsProfile || (mode === 'register' && !profileSupported && !server)
-                        ? '3–32 lowercase letters, digits, underscores or dots.'
-                        : undefined
-                    }
-                  />
-                )}
-                {!wantsProfile && (
-                  <JoinField
-                    name="password"
-                    label="Password"
-                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                    value={password}
-                    onChange={setPassword}
-                    disabled={pending}
-                    issue={errors.password}
-                    hint={
-                      mode === 'register' && !profileSupported && !server
-                        ? 'Use a unique password. Aim for 16 or more characters.'
-                        : undefined
-                    }
-                  />
-                )}
-                {needsInvite && (!wantsProfile || localProfile) && (
-                  <JoinField
-                    name="invite"
-                    label="Invite code"
-                    required={!wantsProfile}
-                    value={invite}
-                    onChange={setInvite}
-                    disabled={pending}
-                    issue={errors.invite}
-                  />
-                )}
-              </>
-            )}
-            {step === 'auth' && selected && wantsProfile && !returningProfile && (
+            {showForm &&
+              step === 'auth' &&
+              !picking &&
+              !recovering &&
+              !unsupported &&
+              localProfile && (
+                <>
+                  {!returningProfile && (
+                    <JoinField
+                      name="username"
+                      label={`Username on ${probe?.name ?? server?.label ?? 'this server'}`}
+                      autoComplete="username"
+                      value={username}
+                      onChange={setUsername}
+                      disabled={pending}
+                      issue={errors.username ?? usernameTypingError}
+                      hint="3–32 lowercase letters, digits, underscores or dots."
+                    />
+                  )}
+                  {needsInvite && (
+                    <JoinField
+                      name="invite"
+                      label="Invite code"
+                      required={false}
+                      value={invite}
+                      onChange={setInvite}
+                      disabled={pending}
+                      issue={errors.invite}
+                    />
+                  )}
+                </>
+              )}
+            {showForm && step === 'auth' && selected && !returningProfile && (
               <label className="remember-profile">
                 <input
                   type="checkbox"
@@ -1016,98 +1016,86 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 Remember for this server
               </label>
             )}
-            {error && (
+            {showForm && error && (
               <p role="alert" className="join-error">
                 {error}
               </p>
             )}
-            {!picking && !recovering && !(step === 'address' && server && !error) && (
-              <div className="join-actions">
-                <button
-                  className={
-                    'join-primary' + (step === 'trust' && changedPin ? ' join-replace' : '')
-                  }
-                  type="submit"
-                  disabled={checking || pending}
-                >
-                  {checking ? 'Checking server…' : pending ? 'Please wait…' : action}
-                </button>
-                {step === 'address' && !server && localProfile === null && (
-                  <button
-                    type="button"
-                    className="join-link"
-                    disabled={pending || checking}
-                    onClick={openProfileSetup}
-                  >
-                    Create a local profile
-                  </button>
-                )}
-                {step === 'address' && !server && localProfile === null && (
-                  <button
-                    type="button"
-                    className="join-link"
-                    disabled={pending || checking}
-                    onClick={() => setProfileEntry('join')}
-                  >
-                    Link this computer
-                  </button>
-                )}
-                {step === 'address' && !server && localProfile === null && (
-                  <button
-                    type="button"
-                    className="join-link"
-                    disabled={pending || checking}
-                    onClick={() => setProfileEntry('restore')}
-                  >
-                    Restore from backup
-                  </button>
-                )}
-                {step === 'auth' && wantsProfile && (
-                  <button
-                    type="button"
-                    className="join-link"
-                    disabled={pending}
-                    onClick={() => switchMode('login')}
-                  >
-                    Sign in with username and password
-                  </button>
-                )}
-                {step === 'auth' && !wantsProfile && canRegister && (
-                  <button
-                    type="button"
-                    className="join-link"
-                    disabled={pending}
-                    onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}
-                  >
-                    {mode === 'register'
-                      ? 'Sign in with username and password'
-                      : 'Create an account'}
-                  </button>
-                )}
-              </div>
-            )}
-            {step === 'auth' &&
+            {showForm &&
               !picking &&
               !recovering &&
-              !server &&
-              !wantsProfile &&
-              profileSupported &&
-              (canRegister || localProfile) && (
-                <button
-                  type="button"
-                  className="join-link join-profile-option"
-                  disabled={pending}
-                  onClick={() => switchMode('profile')}
-                >
-                  Use a local profile
-                </button>
+              !unsupported &&
+              !(step === 'address' && server && !error) && (
+                <div className="join-actions">
+                  <button
+                    className={
+                      'join-primary' + (step === 'trust' && changedPin ? ' join-replace' : '')
+                    }
+                    type="submit"
+                    disabled={checking || pending}
+                  >
+                    {checking ? 'Checking server…' : pending ? 'Please wait…' : action}
+                  </button>
+                  {step === 'profile' && guide === 'name' && (
+                    <button
+                      type="button"
+                      className="join-link"
+                      disabled={pending}
+                      onClick={() => setGuide('welcome')}
+                    >
+                      Back
+                    </button>
+                  )}
+                  {step === 'profile' && guide === 'safe' && (
+                    <button
+                      type="button"
+                      className="join-link"
+                      disabled={pending}
+                      onClick={continueAfterProfile}
+                    >
+                      Later
+                    </button>
+                  )}
+                  {step === 'profile' && guide === 'welcome' && !haveProfile && (
+                    <button
+                      type="button"
+                      className="join-link"
+                      disabled={pending}
+                      onClick={() => setHaveProfile(true)}
+                    >
+                      I already have a profile
+                    </button>
+                  )}
+                  {step === 'profile' && guide === 'welcome' && haveProfile && (
+                    <>
+                      <button
+                        type="button"
+                        className="join-link"
+                        disabled={pending}
+                        onClick={() => setProfileEntry('join')}
+                      >
+                        Link this computer
+                      </button>
+                      <button
+                        type="button"
+                        className="join-link"
+                        disabled={pending}
+                        onClick={() => setProfileEntry('restore')}
+                      >
+                        Restore from backup
+                      </button>
+                    </>
+                  )}
+                </div>
               )}
             {checking && (
               <span className={server ? 'join-checking' : 'sr-only'} role="status">
                 Checking server…
               </span>
             )}
-            {(!server || !!selected) &&
+            {showForm &&
+              step !== 'profile' &&
+              (!server || !!selected) &&
               !(picking && alternative) &&
               !recovering &&
               (step === 'address' ? (
@@ -1127,7 +1115,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   onClick={() => {
                     if (selected && choices) {
                       setSelected(undefined)
-                      setMode('profile')
                       setUsername(null)
                       setErrors({})
                       setError('')

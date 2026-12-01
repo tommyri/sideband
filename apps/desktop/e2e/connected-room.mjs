@@ -2,11 +2,12 @@
 export function connectRoom(options) {
   const {
     roomName,
-    profileName = null,
+    // Sideband always has a profile once it is past first launch.
+    profileName = options?.firstJoin ? null : 'Jules',
     connectedIdentity = {
       username: 'jules',
       displayName: 'Jules',
-      profileId: profileName ? 'primary' : null,
+      profileId: options?.profileName ? 'primary' : null,
     },
     secondaryProfile = null,
     firstJoin = false,

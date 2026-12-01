@@ -11,7 +11,7 @@ To report a problem with evidence, see
 [Add server](#add-a-server). **Fix my microphone** opens the
 [audio devices](#devices) settings. **Link another computer** opens
 **Link a device** if this computer has a profile, otherwise **Link this computer**
-([profiles](#use-a-local-profile-on-mac-or-windows)). **User guide** opens this
+([profiles](#use-a-sideband-profile-on-mac-or-windows)). **User guide** opens this
 guide for your installed version. **Guided voice tests**, under **Testing**,
 records test evidence. In a compact window, open **Channels** to reach the rail.
 
@@ -30,34 +30,37 @@ records test evidence. In a compact window, open **Channels** to reach the rail.
    `host`, `host:port`, `ss://host:port`, and `[IPv6 address]:port`. The default
    port is 443. If your host gave you a separate HTTPS port, enter it under
    **Advanced connection options**. You can edit the address and retry a failed check.
-3. A verified domain or previously trusted fingerprint takes you to the account
-   form. For a new self-signed certificate, compare the full SHA-256 fingerprint
+3. A verified domain or previously trusted fingerprint takes you to the join
+   screen. For a new self-signed certificate, compare the full SHA-256 fingerprint
    with your host through a conversation you already trust. Confirm that it
    matches and choose **Trust this server** to continue. The join screen shows
    the server name and hostname with its public logo or initials.
-4. On a server that offers profile sign-in, check the profile name and photo
-   or initial, confirm your username for this community, and choose **Join with profile**.
-   If this is your first profile, choose **Create a local profile**. If you
-   already use a password here, choose **Sign in with username and password**
-   to keep your existing messages and roles. On older servers, create an account or sign in. Usernames
-   are 3–32 lowercase letters, digits, underscores or dots. Passwords are
-   8–128 UTF-8 bytes. Invite-only servers also ask for the code from your host.
-   A pasted invitation already has its code filled in. Servers with closed registration offer login. A rejected attempt keeps your
-   username and clears the password. Once connected, you can send a message
-   before setting up your microphone.
+4. Check the profile name and photo or initial, confirm your username for this
+   community, and choose **Join with profile**. Usernames are 3–32 lowercase
+   letters, digits, underscores or dots, and the field tells you as you type if
+   a character can't be used. Invite-only servers also ask for the code from
+   your host. A pasted invitation already has its code filled in. A rejected
+   attempt keeps your username. Once connected, you can send a message before
+   setting up your microphone.
 
-The app remembers your session on this computer, never your password.
+The first time you open Sideband it sets up your profile in three short steps:
+a welcome, your profile name, and a reminder to save a backup. These steps
+cannot be closed, because everything in Sideband belongs to a profile. Your
+profile signs you in without a password and stays on this computer. If you
+already have one, choose **I already have a profile** on the first step to link
+this computer or restore a backup. You can save the backup later from
+**Personal settings → Profile and devices → Manage backup**.
+
 Next time, select the saved server. **Connect as** followed by your username
-signs in with your linked profile. **Connect to server** uses a saved session.
-Both use the saved voice and HTTPS ports. **Sign-in options** opens the password
-form for that community. Closing it returns to the selected server. While adding
+signs in with your profile. **Connect to server** uses a saved session.
+Both use the saved voice and HTTPS ports. **Sign-in options** opens the profile
+choice for that community. Closing it returns to the selected server. While adding
 a server, **Back** lets you correct the address or HTTPS port you entered.
 While open, the app reconnects after a network drop.
 
-### Use a local profile on Mac or Windows
+### Use a Sideband profile on Mac or Windows
 
-Choose **Create a local profile** in **Add server** to name your profile before
-you pick a server. You can also do this while accepting an invitation. Sideband
+Sideband
 keeps the sign-in keys in your Mac or Windows credential store. You can use the
 same profile on this computer to join several communities without creating a
 password for each one.
@@ -69,12 +72,8 @@ and messages belong to your membership on that server.
 
 Click your avatar at the bottom of the server rail to see who you are on the selected server, including your server username. Choose **Device profile · …** to edit the named profile on this computer. When disconnected, choose **Profile settings**. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
 
-Open **Personal settings → Profile and devices** to manage your devices, accounts and backups.
+Open **Personal settings → Profile and devices** to manage your devices and backups.
 
-- **Link existing accounts** shows the accounts on this computer. Check the
-  server address, signed-in username and role before you confirm. You can
-  review more accounts together. **Server sign-in only** means you can keep
-  using that community with its usual login on this computer.
 - Open **Sync servers** in settings to see which connected communities offer
   encrypted profile storage. Browsing and refreshing the list use public server
   information and local membership details. Confirm the server name and address

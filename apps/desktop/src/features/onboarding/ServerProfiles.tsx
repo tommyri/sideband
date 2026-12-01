@@ -171,7 +171,7 @@ export function DefaultProfileDialog({
             {!members?.length && !choices.unavailable && (
               <p>
                 {!choices.profiles.length
-                  ? 'There are no local profiles on this computer.'
+                  ? 'There are no Sideband profiles on this computer.'
                   : 'No saved memberships on this computer.'}
               </p>
             )}

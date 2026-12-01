@@ -10,6 +10,7 @@ import { subscribeToClientEvents } from './lib/events'
 import { useAppStore } from './store/app-store'
 import { isTauri } from './lib/tauri'
 import { ServerHome } from './features/onboarding/ServerHome'
+import { getLocalProfile } from './features/onboarding/localProfile'
 import { ChannelWorkspace } from './features/channels/ChannelWorkspace'
 import { ShortcutGuard } from './features/settings/shortcuts/ShortcutGuard'
 import { DiagnosticsPanel } from './features/diagnostics/DiagnosticsPanel'
@@ -30,7 +31,17 @@ export default function App() {
       .then((snapshot) => {
         if (!live) return
         hydrate(snapshot.servers)
-        if (isTauri() && !snapshot.servers.length) useAppStore.getState().setConnectOpen(true)
+        if (!isTauri()) return
+        if (!snapshot.servers.length) useAppStore.getState().setConnectOpen(true)
+        // Everything in Sideband belongs to a profile, so the first one comes before the app.
+        else
+          void getLocalProfile()
+            .then((name) => {
+              if (live && name === null) useAppStore.getState().setConnectOpen(true)
+            })
+            .catch(() => {
+              // An unreadable profile is reported where it is needed.
+            })
       })
       .catch(() => {
         if (live)

@@ -54,7 +54,7 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
       } else {
         setError(
           profileUsername && failure?.code === 'server_1'
-            ? 'The server declined your profile. Open Sign-in options to use your username and password.'
+            ? 'The server declined your profile. Check with the server admin.'
             : friendlyError(e),
         )
       }
