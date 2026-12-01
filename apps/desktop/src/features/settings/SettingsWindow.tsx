@@ -37,6 +37,7 @@ import type { ServerView } from '../../lib/generated/ServerView'
 import { AdminDialog } from './AdminTools'
 import { adminTools, type AdminTool } from './adminPermissions'
 import './settings.css'
+import { serverName } from '../../lib/serverName'
 
 const icons = {
   profile: UserRound,
@@ -265,7 +266,7 @@ function ServerAdministration({ server, view }: { server: ServerSummary; view: S
   const connected = server.status.kind === 'connected'
   return (
     <section className="settings-page admin-settings">
-      <h3>{server.label}</h3>
+      <h3>{serverName(server)}</h3>
       <p>
         {connected
           ? 'Manage this server with your current permissions.'

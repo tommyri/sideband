@@ -38,6 +38,8 @@ struct Record {
     identity: Option<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     preferences: selection::Preferences,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    names: selection::Names,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paired_relay: Option<relay::SyncServer>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -161,6 +163,7 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
             name: name.to_owned(),
             photo: None,
             preferences: std::collections::BTreeMap::new(),
+            names: std::collections::BTreeMap::new(),
             memberships: Vec::new(),
             roster: std::collections::BTreeMap::new(),
             relays: None,
@@ -203,6 +206,7 @@ fn install(
         identity: Some(local_identity(&roots[..32])),
         memberships: portable.memberships,
         preferences: portable.preferences,
+        names: portable.names,
         paired_relay,
         recovery_grants,
         grant_generations: std::collections::BTreeMap::new(),

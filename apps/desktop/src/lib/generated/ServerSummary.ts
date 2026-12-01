@@ -2,4 +2,16 @@
 import type { ConnectionStatus } from "./ConnectionStatus";
 import type { ServerProfileSelection } from "./ServerProfileSelection";
 
-export type ServerSummary = { id: string, label: string, host: string, port: number, httpsPort: number, profileUsername?: string, profileSelection?: ServerProfileSelection, unread: number, status: ConnectionStatus, };
+export type ServerSummary = { id: string, 
+/**
+ * The server's own name. Text for other people, such as invitations, uses it.
+ */
+label: string, 
+/**
+ * The member's own name for the server, shown in its place on this device.
+ */
+localName?: string, 
+/**
+ * Whether the member's name follows a profile to paired devices.
+ */
+nameSyncs?: boolean, host: string, port: number, httpsPort: number, profileUsername?: string, profileSelection?: ServerProfileSelection, unread: number, status: ConnectionStatus, };

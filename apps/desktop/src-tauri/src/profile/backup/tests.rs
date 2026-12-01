@@ -24,6 +24,7 @@ fn sample() -> Body {
     Body {
         profile: PortableProfile {
             preferences: std::collections::BTreeMap::new(),
+            names: std::collections::BTreeMap::new(),
             photo: None,
             name: "Sam".into(),
             memberships: vec![member],
@@ -229,7 +230,7 @@ fn restore_and_export_the_interoperability_fixture_with_system_credentials() {
 
 #[test]
 fn paired_profiles_resolve_offline_choices_and_v2_restores_only_its_own_claim() {
-    use crate::profile::selection::{choices, choose, paths, receive};
+    use crate::profile::selection::{Names, choices, choose, paths, receive};
     let dir = tempfile::tempdir().unwrap();
     let mac = dir.path().join("mac/profile.json");
     let pc = dir.path().join("pc/profile.json");
@@ -261,8 +262,8 @@ fn paired_profiles_resolve_offline_choices_and_v2_restores_only_its_own_claim() 
         for ((_, p), (_, q)) in a.iter().zip(&b) {
             let left = catalog::snapshot(p).unwrap().preferences;
             let right = catalog::snapshot(q).unwrap().preferences;
-            receive(p, &right).unwrap();
-            receive(q, &left).unwrap();
+            receive(p, &right, &Names::new()).unwrap();
+            receive(q, &left, &Names::new()).unwrap();
         }
     };
     assert!(choices(&mac, &server).unwrap().default_id.is_none());
@@ -352,4 +353,65 @@ fn grants_keep_their_original_shape_until_a_device_is_removed() {
     let read: Grant = serde_json::from_value(json).unwrap();
     assert_eq!(read, reissued);
     assert_eq!(read.to_wire().generation, 2);
+}
+
+#[test]
+fn server_names_follow_the_profile_converge_and_travel_in_v3_backups() {
+    use crate::profile::selection::{SelectionIndex, receive, rename, server_name};
+    assert_eq!(server_name(Some("  ")).unwrap(), None);
+    assert_eq!(
+        server_name(Some(" Crew ")).unwrap().as_deref(),
+        Some("Crew")
+    );
+    assert!(server_name(Some(&"x".repeat(65))).is_err());
+    assert!(server_name(Some("a\nb")).is_err());
+
+    let dir = tempfile::tempdir().unwrap();
+    let mac = dir.path().join("mac/profile.json");
+    let pc = dir.path().join("pc/profile.json");
+    let vault = MemoryVault::default();
+    let a = sample();
+    let server = a.profile.memberships[0].server_id().unwrap();
+    install_portable(&mac, &[7; 32], a, &vault).unwrap();
+    install_transfer(&pc, &transfer(&mac, &vault).unwrap(), &vault).unwrap();
+    let exchange = || {
+        let left = catalog::snapshot(&mac).unwrap();
+        let right = catalog::snapshot(&pc).unwrap();
+        receive(&mac, &right.preferences, &right.names).unwrap();
+        receive(&pc, &left.preferences, &left.names).unwrap();
+    };
+    let name = |dev: &Path| {
+        SelectionIndex::read(dev)
+            .unwrap()
+            .server_name(&server, Some("on this computer".into()))
+    };
+    assert!(SelectionIndex::read(&pc).unwrap().names_sync(&server));
+    // Clearing a name that was never set leaves the profile without names.
+    assert!(!rename(&mac, &server, None).unwrap());
+    assert!(catalog::snapshot(&mac).unwrap().names.is_empty());
+    assert!(rename(&mac, &server, Some("Tuesday crew")).unwrap());
+    assert_eq!(name(&pc).as_deref(), Some("on this computer"));
+    exchange();
+    assert_eq!(name(&pc).as_deref(), Some("Tuesday crew"));
+
+    // Renames made apart settle on the same name on both computers.
+    rename(&mac, &server, Some("Mac name")).unwrap();
+    rename(&pc, &server, Some("PC name")).unwrap();
+    exchange();
+    exchange();
+    assert!(name(&mac).is_some());
+    assert_eq!(name(&mac), name(&pc));
+
+    // A later clear returns both to the server's own name.
+    rename(&pc, &server, None).unwrap();
+    exchange();
+    // An explicit clear also hides a name kept outside the profile.
+    assert_eq!(name(&mac), None);
+
+    rename(&mac, &server, Some("Tuesday crew")).unwrap();
+    let (file, words) = export(&mac, &vault).unwrap();
+    assert!(file.starts_with(b"Sideband backup\0\x03"));
+    let restored = dir.path().join("restored/profile.json");
+    restore(&restored, &file, &words, &vault).unwrap();
+    assert_eq!(name(&restored).as_deref(), Some("Tuesday crew"));
 }

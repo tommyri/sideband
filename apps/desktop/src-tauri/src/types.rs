@@ -61,7 +61,16 @@ pub struct ApproveFingerprintInput {
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct ServerSummary {
     pub id: String,
+    /// The server's own name. Text for other people, such as invitations, uses it.
     pub label: String,
+    /// The member's own name for the server, shown in its place on this device.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_name: Option<String>,
+    /// Whether the member's name follows a profile to paired devices.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub name_syncs: bool,
     pub host: String,
     pub port: u16,
     pub https_port: u16,

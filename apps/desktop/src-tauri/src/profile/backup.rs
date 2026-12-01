@@ -158,6 +158,7 @@ fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Bod
         relay: super::relay::chosen(path, &record.key_id)?,
         profile: PortableProfile {
             preferences: super::selection::effective(path, &record)?,
+            names: super::selection::effective_names(path, &record)?,
             name: record.name,
             photo: record.photo,
             memberships: record.memberships,

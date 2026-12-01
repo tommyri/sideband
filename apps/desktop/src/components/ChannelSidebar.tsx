@@ -1,5 +1,6 @@
 import { ChevronDown, Hash, Headphones, Mic, Radio, Settings, Volume2 } from 'lucide-react'
 import { useAppStore } from '../store/app-store'
+import { serverName } from '../lib/serverName'
 
 const voiceMembers = ['Maya', 'Oskar', 'Alex']
 
@@ -12,7 +13,7 @@ export function ChannelSidebar() {
     <aside className="channel-sidebar">
       <button className="server-heading">
         <span>
-          <strong>{server?.label ?? 'Sideband'}</strong>
+          <strong>{server ? serverName(server) : 'Sideband'}</strong>
           <small>{server?.host ?? 'Choose a server'}</small>
         </span>
         <ChevronDown size={17} />

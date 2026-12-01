@@ -39,6 +39,8 @@ import { MemberRow } from './MemberRow'
 import { MemberMenu } from './MemberMenu'
 import { openSettings } from '../settings/navigation'
 import { DefaultProfileDialog } from '../onboarding/ServerProfiles'
+import { RenameServerDialog } from '../onboarding/RenameServerDialog'
+import { serverName as displayName } from '../../lib/serverName'
 import { ServerHome } from '../onboarding/ServerHome'
 import { ServerNotices } from '../onboarding/ServerNotices'
 
@@ -78,7 +80,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   }, [server, user, conversationId, conversationKind])
   const summary = useAppStore((s) => s.servers.find((item) => item.id === server))
   const status = summary?.status
-  const label = summary?.label
+  const label = summary && displayName(summary)
   const recoveringVoice = useVoiceStore((s) => s.recovery?.serverId === server)
   const [collapsed, setCollapsed] = useState(new Set<string>())
   const [creation, setCreation] = useState<{
@@ -96,6 +98,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const [adminTool, setAdminTool] = useState<AdminTool | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [defaultOpen, setDefaultOpen] = useState(false)
+  const [renameOpen, setRenameOpen] = useState(false)
   const [details, setDetails] = useState(false)
   const navigationButton = useRef<HTMLButtonElement>(null)
   const previousDetails = useRef(details)
@@ -220,6 +223,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           className="server-menu-trigger"
           label={`Server menu for ${label ?? 'server'}`}
           actions={[
+            { label: 'Rename…', onSelect: () => setRenameOpen(true) },
             { label: 'Default profile…', onSelect: () => setDefaultOpen(true) },
             { label: 'Server details', onSelect: () => setDetails(true) },
             ...adminTools(view).map(({ tool, label }) => ({
@@ -241,6 +245,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
       </h2>
       {defaultOpen && summary && (
         <DefaultProfileDialog server={summary} close={() => setDefaultOpen(false)} />
+      )}
+      {renameOpen && summary && (
+        <RenameServerDialog server={summary} close={() => setRenameOpen(false)} />
       )}
     </header>
   )

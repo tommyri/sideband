@@ -32,9 +32,18 @@ export function ActionMenu({
   actions,
   disabled,
   ref,
+  title = label,
+  onActivate,
   returnFocus = (button) => button.focus({ preventScroll: true }),
 }: {
   label: string
+  /** Tooltip for the trigger. Defaults to the label. */
+  title?: string
+  /**
+   * Makes this a context menu: a click runs this action instead, and the menu
+   * opens on right-click, Shift+F10 or the Menu key.
+   */
+  onActivate?: () => void
   className: string
   children: ReactNode
   actions: MenuAction[]
@@ -43,6 +52,7 @@ export function ActionMenu({
   returnFocus?: (button: HTMLButtonElement) => void
 }) {
   const id = useId()
+  const contextMenu = !!onActivate
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const openAtEnd = useRef(false)
   const panel = useRef<HTMLDivElement>(null)
@@ -53,10 +63,16 @@ export function ActionMenu({
     const place = () => {
       const rect = anchor.getBoundingClientRect()
       const { offsetWidth: width, offsetHeight: height } = menu
+      // A context menu opens beside its trigger; a menu button opens below it.
       const below = rect.bottom + 4
-      const top = below + height <= window.innerHeight - 8 ? below : rect.top - 4 - height
+      const top = contextMenu
+        ? rect.top
+        : below + height <= window.innerHeight - 8
+          ? below
+          : rect.top - 4 - height
+      const left = contextMenu ? rect.right + 6 : rect.left
       menu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`
-      menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`
+      menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`
     }
     place()
     enabledItems(menu)
@@ -80,7 +96,7 @@ export function ActionMenu({
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside)
     }
-  }, [anchor])
+  }, [anchor, contextMenu])
 
   return (
     <>
@@ -90,23 +106,47 @@ export function ActionMenu({
         disabled={disabled}
         className={className}
         aria-label={label}
-        title={label}
+        title={title}
         aria-haspopup="menu"
         aria-expanded={!!anchor}
         aria-controls={anchor ? id : undefined}
         onClick={(event) => {
           openAtEnd.current = false
+          if (onActivate) {
+            setAnchor(null)
+            onActivate()
+            return
+          }
           if (anchor) returnFocus(anchor)
           setAnchor(anchor ? null : event.currentTarget)
         }}
+        onContextMenu={
+          onActivate &&
+          ((event) => {
+            event.preventDefault()
+            openAtEnd.current = false
+            event.currentTarget.focus({ preventScroll: true })
+            setAnchor(event.currentTarget)
+          })
+        }
         onKeyDown={(event) => {
+          if (
+            onActivate &&
+            (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+          ) {
+            event.preventDefault()
+            event.stopPropagation()
+            openAtEnd.current = false
+            setAnchor(event.currentTarget)
+            return
+          }
           if (event.key === 'Enter' || event.key === ' ') {
             // Let the button activate without also triggering a voice shortcut.
             event.stopPropagation()
             return
           }
           if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-          if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+          if (onActivate || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return
           event.preventDefault()
           event.stopPropagation()
           openAtEnd.current = event.key === 'ArrowUp'

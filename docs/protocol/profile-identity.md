@@ -150,6 +150,15 @@ current result for older readers. Readers ignore any membership without a
 roster entry. Messages, roles, bans and sessions remain server-authoritative.
 Audio, notification and other device preferences are never copied.
 
+`names` holds the member’s own name for each server, keyed and merged like the
+per-server preferences: each installation writes under its own actor with a
+counter, and a clear is written as an empty value. When concurrent writes
+remain, every reader shows the same result: a name wins over a clear, and
+among names the highest actor wins. Names are private to the profile. Servers
+never see them, and invitations use the server’s own name. A saved server that
+belongs to no local profile keeps its name on that computer only. Older
+readers reject a copy that contains `names` and keep their own copy.
+
 The desktop treats its local membership list as the source of its own edits.
 Any difference from the roster is pending. Before each sync it writes
 those edits to its roster in the local profile file. It then reads the copy,
@@ -296,10 +305,15 @@ are empty and accepts either version on restore. A version 1 backup opens
 with its original memberships and no remembered choices. Pairing transfers
 the same profile-scoped fields inside its encrypted delivery.
 
+Version 3 adds the member’s server names. The desktop writes it only when the
+profile has named or cleared a server, so older builds report a different
+backup format instead of a damaged file. Every current build accepts versions
+1 to 3.
+
 The desktop generates 128 random bits per file and displays them as 12 English
 BIP39 words with a transcription checksum. This entropy is the AES-128-GCM
 key. The file begins with the ASCII bytes `Sideband backup`, a zero byte and
-a one-byte version (1 or 2), followed by a random 12-byte nonce and ciphertext with a
+a one-byte version (1, 2 or 3), followed by a random 12-byte nonce and ciphertext with a
 16-byte authentication tag. The header is AEAD associated data. A final
 SHA-256 digest over the preceding bytes helps identify damaged downloads
 before asking the person to reenter the words. AES-GCM authenticates the

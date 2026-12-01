@@ -476,7 +476,11 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                     revision: choices.revision,
                 },
             );
+            let server = parse_server_id(&saved.id)?;
+            let local_name = index.server_name(&server, saved.local_name.clone());
             Ok(ServerSummary {
+                name_syncs: index.names_sync(&server),
+                local_name,
                 id: saved.id,
                 label: saved.label,
                 host: saved.host,

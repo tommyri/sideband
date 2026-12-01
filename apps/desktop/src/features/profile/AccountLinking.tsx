@@ -7,6 +7,7 @@ import { initials } from '../../lib/initials'
 import { linkServerAccount, reviewServerAccount } from './accountLinkApi'
 import { useTaskHeadings } from './headingLevel'
 import './account-linking.css'
+import { serverName } from '../../lib/serverName'
 
 type Result = { review?: AccountLinkReview; error?: string }
 type Candidate = {
@@ -104,7 +105,7 @@ export function AccountLinking() {
       return null
     return {
       id: server.id,
-      label: server.label,
+      label: serverName(server),
       address: address(server),
       userId: review.userId,
       username: review.username,
@@ -244,10 +245,10 @@ export function AccountLinking() {
           return (
             <li key={server.id}>
               <span className="account-mark" aria-hidden="true">
-                {initials(server.label)}
+                {initials(serverName(server))}
               </span>
               <div>
-                <strong>{server.label}</strong>
+                <strong>{serverName(server)}</strong>
                 <span>{address(server)}</span>
                 <span>{label}</span>
               </div>
@@ -255,7 +256,7 @@ export function AccountLinking() {
                 <button
                   className="button secondary"
                   onClick={() => review([account])}
-                  aria-label={`Review ${server.label}`}
+                  aria-label={`Review ${serverName(server)}`}
                 >
                   Review
                 </button>
@@ -269,7 +270,7 @@ export function AccountLinking() {
                 <button
                   className="button secondary"
                   onClick={() => setRefresh((v) => v + 1)}
-                  aria-label={`Check ${server.label} again`}
+                  aria-label={`Check ${serverName(server)} again`}
                 >
                   Check again
                 </button>

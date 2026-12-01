@@ -4,7 +4,12 @@ import { isTauri } from '../lib/tauri'
 import { QuickProfile } from '../features/profile/QuickProfile'
 import { openSettings } from '../features/settings/navigation'
 import { Bell, Bug, Plus } from 'lucide-react'
+import { useState } from 'react'
 import { useAppStore } from '../store/app-store'
+import { ActionMenu } from './ActionMenu'
+import { RenameServerDialog } from '../features/onboarding/RenameServerDialog'
+import { DefaultProfileDialog } from '../features/onboarding/ServerProfiles'
+import { serverName } from '../lib/serverName'
 
 import { initials } from '../lib/initials'
 
@@ -14,6 +19,10 @@ export function ServerRail() {
   const select = useAppStore((state) => state.selectServer)
   const openConnect = useAppStore((state) => state.setConnectOpen)
   const toggleDebug = useAppStore((state) => state.toggleDebug)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [choosing, setChoosing] = useState<string | null>(null)
+  const renamed = servers.find((s) => s.id === renaming)
+  const chosen = servers.find((s) => s.id === choosing)
   return (
     <nav className="server-rail" aria-label="Servers">
       <div className="brand-mark" aria-label="Sideband">
@@ -22,22 +31,28 @@ export function ServerRail() {
       <div className="rail-rule" />
       <div className="server-buttons">
         {servers.map((server) => (
-          <button
+          <ActionMenu
             key={server.id}
             className={`server-button ${selected === server.id ? 'active' : ''}`}
-            onClick={() => select(server.id)}
-            aria-label={server.label}
-            title={`${server.label} · ${server.status.kind}`}
+            onActivate={() => select(server.id)}
+            label={serverName(server)}
+            title={`${serverName(server)} · ${server.status.kind}`}
+            actions={[
+              { label: 'Rename…', onSelect: () => setRenaming(server.id) },
+              { label: 'Default profile…', onSelect: () => setChoosing(server.id) },
+            ]}
           >
-            {initials(server.label)}
+            {initials(serverName(server))}
             <span className={`status-dot ${server.status.kind}`} />
             {server.unread > 0 && (
               <span className="rail-unread" aria-label={`${server.unread} unread channels`}>
                 {server.unread}
               </span>
             )}
-          </button>
+          </ActionMenu>
         ))}
+        {renamed && <RenameServerDialog server={renamed} close={() => setRenaming(null)} />}
+        {chosen && <DefaultProfileDialog server={chosen} close={() => setChoosing(null)} />}
         <button
           className="server-button add-server"
           onClick={(event) => {

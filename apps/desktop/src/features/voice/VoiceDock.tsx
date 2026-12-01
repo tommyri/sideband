@@ -18,6 +18,7 @@ import { joinVoice, leaveVoice, voiceControl } from './api'
 import { runVoice, useVoiceStore } from './store'
 import { useMicrophoneGuidance } from './microphone'
 import { voiceShortcut } from './shortcuts'
+import { serverName } from '../../lib/serverName'
 
 function ptt(enabled: boolean) {
   void voiceControl('ptt', enabled).catch(() => {
@@ -257,7 +258,8 @@ export function VoiceDock() {
             </summary>
             <div className="call-info">
               <span>
-                {server?.label} / {channel?.name ?? 'Voice'} · {channel?.profile ?? 'voice'}
+                {server && serverName(server)} / {channel?.name ?? 'Voice'} ·{' '}
+                {channel?.profile ?? 'voice'}
               </span>
               {own && (
                 <span>

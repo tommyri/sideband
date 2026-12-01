@@ -11,6 +11,7 @@ import {
   type ProfileDetails,
 } from './details'
 import { ProfileImage } from './ProfileImage'
+import { serverName } from '../../lib/serverName'
 
 export function QuickProfile() {
   const [open, setOpen] = useState(false)
@@ -123,7 +124,7 @@ export function QuickProfile() {
           }}
         >
           <p id="quick-profile-context" className="quick-context">
-            {account ? `Connected to ${server?.label}` : 'Device profile'}
+            {account ? `Connected to ${server && serverName(server)}` : 'Device profile'}
           </p>
           <div className="quick-identity">
             {account && <ProfileImage name={name} photo={photo} />}

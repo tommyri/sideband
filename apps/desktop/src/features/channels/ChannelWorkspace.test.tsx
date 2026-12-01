@@ -617,6 +617,18 @@ describe('live channels and voice', () => {
     expect(trigger).toHaveFocus()
     expect(screen.queryByRole('menu')).toBeNull()
   })
+  it('shows the member’s name for the server and renames it from the menu', async () => {
+    useAppStore.setState((s) => ({
+      servers: s.servers.map((item) => ({ ...item, localName: 'Tuesday crew' })),
+    }))
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    fireEvent.click(screen.getByRole('button', { name: 'Server menu for Tuesday crew' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename…' }))
+    const field = screen.getByRole('textbox', { name: 'Name' })
+    expect(field).toHaveValue('Tuesday crew')
+    expect(field).toHaveAttribute('placeholder', 'Friends')
+  })
   it('renders immutable usernames and collapses category descendants', async () => {
     render(<ChannelWorkspace server="server" />)
     expect(screen.getAllByText('@real_account').length).toBeGreaterThan(0)
