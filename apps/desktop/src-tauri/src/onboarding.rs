@@ -426,6 +426,35 @@ pub async fn reorder_servers(
         .map_err(super::commands::api_error)
 }
 
+/// Give a server the member's own name, or clear it with an empty name. The
+/// name follows every local profile that holds the membership to its paired
+/// devices; otherwise it stays on this computer.
+#[tauri::command]
+pub async fn rename_server(
+    state: State<'_, AppState>,
+    server_id: String,
+    name: Option<String>,
+) -> Result<(), ApiError> {
+    let name = crate::profile::selection::server_name(name.as_deref())?;
+    let id = super::commands::parse_server_id(&server_id)?;
+    let _operation = state.operations.lock().await;
+    if crate::profile::selection::rename(&state.profile_path, &id, name.as_deref())? {
+        state.profile_sync.nudge();
+        return Ok(());
+    }
+    let key = id.as_str().to_owned();
+    let clearing = name.is_none();
+    let found = state
+        .storage
+        .write(move |storage| storage.rename(&key, name))
+        .await
+        .map_err(super::commands::api_error)?;
+    // Clearing a name that was never set is not an error.
+    (found || clearing)
+        .then_some(())
+        .ok_or_else(|| ApiError::new("invalid_server", "Unknown server."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

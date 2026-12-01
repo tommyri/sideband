@@ -14,6 +14,7 @@ import {
 import { InvitationResult } from './InvitationResult'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import './admin.css'
+import { serverName } from '../../lib/serverName'
 const date = (value: number | null) => (value === null ? 'Never' : new Date(value).toLocaleString())
 export function InviteManager({
   server,
@@ -156,7 +157,7 @@ export function InviteManager({
     >
       <header>
         <div>
-          <p className="eyebrow">{server.label}</p>
+          <p className="eyebrow">{serverName(server)}</p>
           <h2 id="invites-title">
             {created || !view.canCreateInvites ? 'Invites' : 'Invite a friend'}
           </h2>

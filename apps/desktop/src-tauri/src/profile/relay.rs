@@ -237,6 +237,7 @@ async fn prepare_copy(
         }
         let mut merged = profile.clone();
         super::selection::merge(&mut merged.preferences, &saved.preferences)?;
+        super::selection::merge_names(&mut merged.names, &saved.names)?;
         super::roster::merge(&mut merged.roster, &saved.roster);
         merged.relays = RelaySet::newest(profile.relays.as_ref(), saved.relays.as_ref());
         let bytes = key
@@ -547,6 +548,7 @@ mod tests {
     fn explicit_save_accepts_local_edits_but_preserves_another_devices_changes() {
         let last_synced = PortableProfile {
             preferences: std::collections::BTreeMap::new(),
+            names: std::collections::BTreeMap::new(),
             name: "Jules".into(),
             photo: None,
             memberships: Vec::new(),

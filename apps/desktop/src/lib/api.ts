@@ -67,6 +67,11 @@ export function reorderServers(serverIds: string[]): Promise<void> {
   return invokeBridge('reorder_servers', { serverIds })
 }
 
+/** Name a server for this member, or pass null to use the server's own name. */
+export function renameServer(serverId: string, name: string | null): Promise<void> {
+  return invokeBridge('rename_server', { serverId, name })
+}
+
 export async function disconnect(serverId: string): Promise<void> {
   if (!isTauri()) return
   return invokeBridge<void>('disconnect', { serverId })

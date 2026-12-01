@@ -39,6 +39,7 @@ import type { ProfileChoices } from '../../lib/generated/ProfileChoices'
 import type { ProfileChoice } from '../../lib/generated/ProfileChoice'
 import { isTauri } from '../../lib/tauri'
 import { reconnect } from './reconnect'
+import { serverName } from '../../lib/serverName'
 
 type Field = AccountField | 'address' | 'httpsPort' | 'compared' | 'profileName'
 type FieldErrors = Partial<Record<Field, string>>
@@ -605,7 +606,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     }[guide],
     address: {
       title: server
-        ? `Sign in to ${server.label}`
+        ? `Sign in to ${serverName(server)}`
         : firstServer
           ? 'Join your first server'
           : 'Add a server',

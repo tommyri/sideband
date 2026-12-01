@@ -144,6 +144,14 @@ connection. Replace the trusted certificate only after the owner confirms the
 new fingerprint. Why this matters:
 [security §3](security.md#3-tofu-what-it-protects-and-what-it-does-not).
 
+To give a server your own name, choose **Rename…** from the **⋯** menu on its
+home page, or right-click its icon in the server rail (Shift+F10 or the Menu
+key also opens that menu). Only you see the name. It follows your profile to
+your paired computers and backups; for a server you sign in to with a password,
+it stays on this computer. Save an empty name, or choose **Use server name**, to
+go back to the server's own name. The home page keeps the server's own name
+under yours, and invitations you share always use the server's name.
+
 **Remove server** (on the server's home page, under **Manage saved server**) signs
 the session out on the server and forgets it on this computer. It does not
 delete your account. **Move earlier** and **Move later** reorder the server

@@ -9,6 +9,7 @@ import { ProfileImage } from '../profile/ProfileImage'
 import { getServerProfiles, setServerDefault } from './server-profile-api'
 import { friendlyError } from './validation'
 import './server-profiles.css'
+import { serverName } from '../../lib/serverName'
 
 export function ProfileRows({
   profiles,
@@ -114,7 +115,7 @@ export function DefaultProfileDialog({
         <div>
           <h2 id="profile-default-title">Default profile</h2>
           <p>
-            {server.label} · {server.id}
+            {serverName(server)} · {server.id}
           </p>
         </div>
         <button
@@ -134,7 +135,7 @@ export function DefaultProfileDialog({
               <p>
                 {choices.conflict
                   ? 'Your computers remembered different profiles. Choose a default for your paired devices, or ask each time.'
-                  : `Choose who to connect as on your paired devices. This takes effect the next time you connect to ${server.label}.`}
+                  : `Choose who to connect as on your paired devices. This takes effect the next time you connect to ${serverName(server)}.`}
               </p>
             )}
             {choices.unavailable && (
@@ -145,7 +146,7 @@ export function DefaultProfileDialog({
             )}
             <ProfileRows
               profiles={members ?? []}
-              server={server.label}
+              server={serverName(server)}
               selected={choices.defaultId}
               disabled={busy}
               choose={(p) => void select(p.id)}

@@ -15,7 +15,12 @@ pub struct SavedServer {
     pub host: String,
     pub port: u16,
     pub https_port: u16,
+    /// The server's own name, refreshed on every connect.
     pub label: String,
+    /// The member's name for a server outside every local profile. Names for
+    /// profile memberships sync with the profile instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_name: Option<String>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -135,6 +140,18 @@ impl DesktopStorage {
         })
     }
 
+    /// Keep a name on this computer. Returns false for an unknown server.
+    pub fn rename(&self, id: &str, name: Option<String>) -> Result<bool, Error> {
+        let mut found = false;
+        self.update(|data| {
+            if let Some(server) = data.servers.iter_mut().find(|s| s.id == id) {
+                server.local_name = name;
+                found = true;
+            }
+        })?;
+        Ok(found)
+    }
+
     pub fn remove(&self, id: &str) -> Result<(), Error> {
         self.update(|data| {
             data.servers.retain(|s| s.id != id);
@@ -240,6 +257,7 @@ impl Storage for DesktopStorage {
                     port: server.port,
                     https_port: server.https_port,
                     label: server.host.clone(),
+                    local_name: None,
                 });
             }
             data.last = Some(id);
@@ -371,6 +389,34 @@ mod tests {
         std::fs::write(&path, r#"{"servers":[],"sessions":{},"last":null}"#).unwrap();
         let old = DesktopStorage::open(&path).unwrap().notifications();
         assert!(!old.desktop && !old.dnd && old.channels.is_empty());
+    }
+    /// A name kept on this computer survives the label refresh on connect.
+    #[test]
+    fn a_local_server_name_survives_reconnecting_and_clears_cleanly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.json");
+        let old = r#"{"servers":[{"id":"localhost:5781","host":"localhost","port":5781,"https_port":5782,"label":"Home"}],"sessions":{},"last":null}"#;
+        std::fs::write(&path, old).unwrap();
+        let storage = DesktopStorage::open(&path).unwrap();
+        assert_eq!(storage.servers()[0].local_name, None);
+        assert!(
+            storage
+                .rename("localhost:5781", Some("Studio".into()))
+                .unwrap()
+        );
+        assert!(!storage.rename("elsewhere:1", Some("x".into())).unwrap());
+        storage
+            .label("localhost:5781", "Friday Games".into())
+            .unwrap();
+        let reopened = DesktopStorage::open(&path).unwrap().servers();
+        assert_eq!(reopened[0].label, "Friday Games");
+        assert_eq!(reopened[0].local_name.as_deref(), Some("Studio"));
+        storage.rename("localhost:5781", None).unwrap();
+        assert!(
+            !std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("local_name")
+        );
     }
     #[test]
     fn reads_do_not_wait_for_a_write_in_progress() {

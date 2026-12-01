@@ -8,6 +8,8 @@ import { ServerNotices } from './ServerNotices'
 import { ActionMenu } from '../../components/ActionMenu'
 import { MoreHorizontal } from 'lucide-react'
 import { DefaultProfileDialog } from './ServerProfiles'
+import { RenameServerDialog } from './RenameServerDialog'
+import { serverName } from '../../lib/serverName'
 import { SavedServerConnection } from './SavedServerConnection'
 
 export function ServerHome() {
@@ -20,6 +22,7 @@ export function ServerHome() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [defaultServer, setDefaultServer] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   function showSettings(button: HTMLButtonElement, destination: AudioSettingsFocus | 'general') {
     button.focus()
@@ -53,15 +56,21 @@ export function ServerHome() {
   return (
     <main className="server-home">
       <header className="server-home-heading">
-        <h1>{server?.label ?? 'A place for your people'}</h1>
+        <h1>{server ? serverName(server) : 'A place for your people'}</h1>
         {server && (
           <ActionMenu
-            label={`Server menu for ${server.label}`}
+            label={`Server menu for ${serverName(server)}`}
             className="button secondary"
-            actions={[{ label: 'Default profile…', onSelect: () => setDefaultServer(server.id) }]}
+            actions={[
+              { label: 'Rename…', onSelect: () => setRenaming(server.id) },
+              { label: 'Default profile…', onSelect: () => setDefaultServer(server.id) },
+            ]}
           >
             <MoreHorizontal size={18} />
           </ActionMenu>
+        )}
+        {server && renaming === server.id && (
+          <RenameServerDialog server={server} close={() => setRenaming(null)} />
         )}
         {server && defaultServer === server.id && (
           <DefaultProfileDialog server={server} close={() => setDefaultServer(null)} />
@@ -89,6 +98,7 @@ export function ServerHome() {
       ) : (
         <>
           <p>
+            {server.localName && `${server.label} · `}
             {server.host}:{server.port}
           </p>
           <p className="server-connection-status">
@@ -155,8 +165,8 @@ export function ServerHome() {
             {removing === server.id && (
               <div role="group" aria-label="Confirm removal">
                 <p>
-                  Remove {server.label}? This disconnects you and forgets the saved session on this
-                  computer. Your account stays on the server.
+                  Remove {serverName(server)}? This disconnects you and forgets the saved session on
+                  this computer. Your account stays on the server.
                 </p>
                 <div className="dialog-actions">
                   <button

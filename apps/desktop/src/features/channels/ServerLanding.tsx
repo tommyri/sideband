@@ -6,6 +6,7 @@ import type { ParticipantView } from '../../lib/generated/ParticipantView'
 import { useAppStore } from '../../store/app-store'
 import { useVoiceStore } from '../voice/store'
 import { RoomJoinButton } from './RoomJoinButton'
+import { serverName } from '../../lib/serverName'
 
 function occupants(participants: ParticipantView[], members: Map<string, MemberView>) {
   const people = [...new Set(participants.map((p) => p.userId))]
@@ -96,7 +97,7 @@ export function NoChannels({ server }: { server: string }) {
           className="button secondary"
           actions={[
             ...others.map((s) => ({
-              label: s.label,
+              label: serverName(s),
               onSelect: () => useAppStore.getState().selectServer(s.id),
             })),
             { label: 'Add server', divider: true, onSelect: addServer },

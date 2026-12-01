@@ -312,6 +312,18 @@ Run on a build containing [#51](https://github.com/tommyri/sideband/issues/51) a
 | LD4 · Pending until reconnect | Restart Windows Sideband. Start North Studio again. If Windows has signed in to North Studio before, wait about 15 seconds or choose **Check again**. Otherwise open North Studio in Sideband first. | The row reads **Removal pending on 1 offline server** with **North Studio · waiting to reconnect** until North Studio is reachable. Then the page announces **MacBook removed from all servers**, and the Mac can't sign in to North Studio. |
 | LD5 · Old grants and backups | On a third computer, restore the Mac's old backup and connect to Friday Games. Then save a new backup on Windows and restore it on that computer. | The old backup can't add the computer. The new backup can. **Save a new backup** disappears after the new backup has been saved. |
 
+## Mac and Windows · Name a server
+
+Run on a build containing T-119 at **760 × 600** and **1440 × 900**. Use a Mac and a Windows PC that share a profile and its sync server (Friday Games), plus a password-only server (Night Shift). FigCraft: **Chat and voice → Name a server · local names**.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| SN1 · Rename by keyboard | On the Mac, Tab to the **⋯** server menu on Friday Games, open it with Enter, choose **Rename…**, type `Tuesday crew` and press Enter. | The Name field opens focused, shows **Friday Games** as its placeholder and says the name syncs to paired devices. The rail initials, tooltip, heading and voice dock show **Tuesday crew**. The heading's subtitle reads **Friday Games · fridaygames.example:443**. Focus returns to the menu button. |
+| SN2 · Rail menu | Right-click the Night Shift icon, then press Escape. Focus the icon and press Shift+F10, then choose **Rename…**. Click the icon afterwards. | The menu opens at the icon and Escape returns focus to it. The dialog says the name stays on this computer. A plain click still switches to the server. |
+| SN3 · Sync and reconnect | Wait one sync cycle (about 15 seconds), then look at the Windows rail. Disconnect and reconnect Friday Games on both computers. | Windows shows **Tuesday crew** without reconnecting. Reconnecting keeps the name on both. |
+| SN4 · Clear and conflicts | With sync paused on both computers, rename Friday Games differently on each. Restore sync and wait two cycles. Then choose **Use server name** on Windows. | Both computers settle on the same name. After the clear, both show **Friday Games**. |
+| SN5 · Invitations and backup | Create an invitation for Friday Games while it has a local name. Then save a backup on the Mac and restore it on a fresh installation. | The invitation text uses **Friday Games**. The restored profile shows **Tuesday crew**. An older build reports a different backup format for this file. |
+
 ## Run record
 
 Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for each check. For failures, include the check ID, the action taken and the exact message. For M1–M4, record the prompt counts even when zero.

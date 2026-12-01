@@ -1,4 +1,4 @@
-//! Portable backup versions 1 and 2 share the header layout, random 96-bit nonce, AES-128-GCM
+//! Portable backup versions 1, 2 and 3 share the header layout, random 96-bit nonce, AES-128-GCM
 //! ciphertext + tag, and a SHA-256 checksum for diagnosing damaged copies.
 //! The AEAD authenticates the header and contents. The checksum is only a
 //! transport integrity check. The 12 English BIP39 words encode a fresh
@@ -10,6 +10,8 @@ use zeroize::Zeroizing;
 
 const HEADER: &[u8] = b"Sideband backup\0\x01";
 const V2: &[u8] = b"Sideband backup\0\x02";
+// Carries server names, which version 2 readers reject as unknown fields.
+const V3: &[u8] = b"Sideband backup\0\x03";
 const TAG: usize = 16;
 const CHECKSUM: usize = 32;
 pub(super) const MAX_FILE: usize = 8 * 1024 * 1024;
@@ -21,7 +23,7 @@ pub(super) fn inspect(file: &[u8]) -> Result<(), ApiError> {
     if !file.starts_with(b"Sideband backup\0") {
         return Err(damaged());
     }
-    if !file.starts_with(HEADER) && !file.starts_with(V2) {
+    if ![HEADER, V2, V3].iter().any(|h| file.starts_with(h)) {
         return Err(ApiError::new(
             "backup_version",
             "This file uses a different backup format. Open it in a compatible version of Sideband.",
@@ -54,7 +56,9 @@ pub(super) fn seal_with(
     key: &[u8],
     nonce: [u8; aead::NONCE_LEN],
 ) -> Result<(Vec<u8>, String), ApiError> {
-    let header = if body.profile.preferences.is_empty() && body.relay.is_none() {
+    let header = if !body.profile.names.is_empty() {
+        V3
+    } else if body.profile.preferences.is_empty() && body.relay.is_none() {
         HEADER
     } else {
         V2

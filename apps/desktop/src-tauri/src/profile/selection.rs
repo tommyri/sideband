@@ -14,18 +14,38 @@ use tauri::State;
 use ts_rs::TS;
 
 pub(super) type Preferences = BTreeMap<String, Register>;
+/// The member's own name for each server, keyed like [`Preferences`]. A
+/// register's values are names; `None` means "use the server's name".
+pub(super) type Names = BTreeMap<String, Register>;
 #[derive(Default, Serialize, Deserialize)]
 struct LocalChoices {
     name: String,
     writer: String,
     preferences: Preferences,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    names: Names,
 }
 type DeviceChoices = BTreeMap<String, LocalChoices>;
-fn entry<'a>(all: &'a mut DeviceChoices, rec: &Record) -> &'a mut Preferences {
+fn entry<'a>(all: &'a mut DeviceChoices, rec: &Record) -> &'a mut LocalChoices {
     let local = all.entry(rec.choice_key().into()).or_default();
     local.name.clone_from(&rec.name);
     local.writer = actor(&rec.key_id);
-    &mut local.preferences
+    local
+}
+
+/// The longest server name a member can choose.
+pub(crate) const NAME_LIMIT: usize = 64;
+
+/// A server name as entered: trimmed, with empty meaning the server's own name.
+pub(crate) fn server_name(value: Option<&str>) -> Result<Option<String>, ApiError> {
+    match value.map(str::trim).filter(|v| !v.is_empty()) {
+        None => Ok(None),
+        Some(v) if catalog::valid_name(v, NAME_LIMIT) => Ok(Some(v.to_owned())),
+        Some(_) => Err(ApiError::new(
+            "invalid_server_name",
+            "Enter a name up to 64 characters.",
+        )),
+    }
 }
 
 // Each actor is unique to one installation of this profile. Live entries use
@@ -70,6 +90,16 @@ impl Register {
         }
         Ok(())
     }
+
+    /// The value every device settles on: a name beats a clear, and among
+    /// concurrent names the highest actor wins.
+    fn resolved(&self) -> Option<&str> {
+        self.live
+            .iter()
+            .filter_map(|(actor, value)| Some((actor, value.as_deref()?)))
+            .max()
+            .map(|(_, value)| value)
+    }
 }
 
 fn invalid() -> ApiError {
@@ -79,34 +109,50 @@ fn invalid() -> ApiError {
     )
 }
 
-pub(super) fn validate(prefs: &Preferences) -> Result<(), ApiError> {
-    if prefs.len() > 4096 {
+fn check(registers: &BTreeMap<String, Register>, valid: fn(&str) -> bool) -> Result<(), ApiError> {
+    if registers.len() > 4096 {
         return Err(invalid());
     }
-    for (server, r) in prefs {
+    for (server, r) in registers {
         if parse_server_id(server)?.as_str() != server
             || r.clock.len() > 4096
             || r.live.is_empty()
             || r.clock
                 .iter()
                 .any(|(a, n)| a.len() != 64 || !a.bytes().all(|b| b.is_ascii_hexdigit()) || *n == 0)
-            || r.live.iter().any(|(a, id)| {
-                !r.clock.contains_key(a)
-                    || id
-                        .as_ref()
-                        .is_some_and(|v| v.parse::<ss_core::Id>().is_err())
-            })
+            || r.live
+                .iter()
+                .any(|(a, v)| !r.clock.contains_key(a) || v.as_deref().is_some_and(|v| !valid(v)))
         {
             return Err(invalid());
         }
     }
     Ok(())
 }
-pub(super) fn merge(into: &mut Preferences, other: &Preferences) -> Result<(), ApiError> {
+pub(super) fn validate(prefs: &Preferences) -> Result<(), ApiError> {
+    check(prefs, |v| v.parse::<ss_core::Id>().is_ok())
+}
+pub(super) fn validate_names(names: &Names) -> Result<(), ApiError> {
+    check(names, |v| {
+        v.trim() == v && catalog::valid_name(v, NAME_LIMIT)
+    })
+}
+fn combine(
+    into: &mut BTreeMap<String, Register>,
+    other: &BTreeMap<String, Register>,
+) -> Result<(), ApiError> {
     for (server, remote) in other {
         into.entry(server.clone()).or_default().merge(remote)?;
     }
+    Ok(())
+}
+pub(super) fn merge(into: &mut Preferences, other: &Preferences) -> Result<(), ApiError> {
+    combine(into, other)?;
     validate(into)
+}
+pub(super) fn merge_names(into: &mut Names, other: &Names) -> Result<(), ApiError> {
+    combine(into, other)?;
+    validate_names(into)
 }
 
 pub(super) fn actor(key_id: &str) -> String {
@@ -157,15 +203,23 @@ pub(super) fn effective(path: &Path, rec: &Record) -> Result<Preferences, ApiErr
     }
     Ok(prefs)
 }
+pub(super) fn effective_names(path: &Path, rec: &Record) -> Result<Names, ApiError> {
+    let mut names = rec.names.clone();
+    if let Some(local) = load(path)?.get(rec.choice_key()) {
+        merge_names(&mut names, &local.names)?;
+    }
+    Ok(names)
+}
 
 // Callers hold AppState::operations for read-modify-write operations.
-pub(super) fn receive(path: &Path, prefs: &Preferences) -> Result<(), ApiError> {
+pub(super) fn receive(path: &Path, prefs: &Preferences, names: &Names) -> Result<(), ApiError> {
     let rec = record(path)?.ok_or_else(catalog::missing)?;
     let mut all = load(path)?;
     let local = entry(&mut all, &rec);
-    let before = local.clone();
-    merge(local, prefs)?;
-    if *local != before {
+    let before = (local.preferences.clone(), local.names.clone());
+    merge(&mut local.preferences, prefs)?;
+    merge_names(&mut local.names, names)?;
+    if (&local.preferences, &local.names) != (&before.0, &before.1) {
         save(path, &all)?;
     }
     Ok(())
@@ -265,9 +319,33 @@ impl SelectionIndex {
         for (_, rec) in &mut profiles {
             if let Some(local) = missing.remove(rec.choice_key()) {
                 merge(&mut rec.preferences, &local.preferences)?;
+                merge_names(&mut rec.names, &local.names)?;
             }
         }
         Ok(Self { profiles, missing })
+    }
+    /// The member's name for this server, from the first profile (primary
+    /// first) that has named or cleared it, else `unsynced`: the name kept
+    /// on this computer for a server outside every profile.
+    pub fn server_name(&self, server: &ServerId, unsynced: Option<String>) -> Option<String> {
+        match self
+            .profiles
+            .iter()
+            .find_map(|(_, rec)| rec.names.get(server.as_str()))
+        {
+            Some(register) => register.resolved().map(str::to_owned),
+            None => unsynced,
+        }
+    }
+    /// Whether a name for this server travels with a profile.
+    pub fn names_sync(&self, server: &ServerId) -> bool {
+        self.profiles.iter().any(|(_, rec)| {
+            rec.names.contains_key(server.as_str())
+                || rec
+                    .memberships
+                    .iter()
+                    .any(|m| m.server_id().ok().as_ref() == Some(server))
+        })
     }
     pub fn memberships(&self) -> Vec<catalog::Membership> {
         self.profiles
@@ -364,7 +442,7 @@ pub(crate) fn choose(
             .memberships
             .iter()
             .find(|m| m.server_id().ok().as_ref() == Some(server));
-        let prefs = entry(&mut all, &rec);
+        let prefs = &mut entry(&mut all, &rec).preferences;
         merge(prefs, &rec.preferences)?;
         if member.is_some() || prefs.contains_key(server.as_str()) {
             prefs.entry(server.as_str().into()).or_default().set(
@@ -387,6 +465,35 @@ pub(crate) fn choose(
         validate(&local.preferences)?;
     }
     save(path, &all)
+}
+
+/// Name a server in every local profile that holds its membership or already
+/// named it. Returns false when no profile does, so the caller keeps the name
+/// on this computer instead. Clearing a name no profile has recorded writes
+/// nothing, so the copy stays readable by builds without names.
+pub(crate) fn rename(path: &Path, server: &ServerId, name: Option<&str>) -> Result<bool, ApiError> {
+    let mut all = load(path)?;
+    let mut synced = false;
+    for (_, rec) in records(path)? {
+        let member = rec
+            .memberships
+            .iter()
+            .any(|m| m.server_id().ok().as_ref() == Some(server));
+        let names = &mut entry(&mut all, &rec).names;
+        merge_names(names, &rec.names)?;
+        if names.contains_key(server.as_str()) || (member && name.is_some()) {
+            names
+                .entry(server.as_str().into())
+                .or_default()
+                .set(&actor(&rec.key_id), name.map(str::to_owned))?;
+            validate_names(names)?;
+            synced = true;
+        }
+    }
+    if synced {
+        save(path, &all)?;
+    }
+    Ok(synced)
 }
 pub(crate) fn changed() -> ApiError {
     ApiError::new(

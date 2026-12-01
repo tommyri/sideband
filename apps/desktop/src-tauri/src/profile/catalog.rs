@@ -31,6 +31,10 @@ pub(crate) struct PortableProfile {
     pub memberships: Vec<Membership>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) preferences: super::selection::Preferences,
+    // The member's own server names. Older readers reject the field and keep
+    // their copy; backups that carry it use format 3.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) names: super::selection::Names,
     // Relay copies only. Older readers reject the field and keep their copy.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) roster: super::roster::Roster,
@@ -107,6 +111,7 @@ impl PortableProfile {
             return Err(invalid());
         }
         super::selection::validate(&self.preferences)?;
+        super::selection::validate_names(&self.names)?;
         super::roster::validate(&self.roster)?;
         if let Some(relays) = &self.relays {
             relays.validate()?;
@@ -126,6 +131,7 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
     let current = record(path)?.ok_or_else(missing)?;
     let result = PortableProfile {
         preferences: super::selection::effective(path, &current)?,
+        names: super::selection::effective_names(path, &current)?,
         name: current.name,
         photo: current.photo,
         memberships: current.memberships,
@@ -159,6 +165,7 @@ pub(crate) fn server_list(
                 port: member.port,
                 https_port: member.https_port,
                 label: member.name,
+                local_name: None,
             });
         }
     }
@@ -374,6 +381,7 @@ mod tests {
             photo: None,
             name: "Sam".into(),
             preferences: std::collections::BTreeMap::new(),
+            names: std::collections::BTreeMap::new(),
             roster: std::collections::BTreeMap::new(),
             relays: None,
             devices: std::collections::BTreeMap::new(),

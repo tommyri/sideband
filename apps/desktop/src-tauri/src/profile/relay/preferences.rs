@@ -149,6 +149,7 @@ fn reach_after(error: &ApiError) -> RelayReach {
 /// What one relay holds after an exchange.
 pub(super) struct Exchanged {
     preferences: selection::Preferences,
+    names: selection::Names,
     pub(super) roster: roster::Roster,
     relays: Option<RelaySet>,
     devices: devices::Directory,
@@ -179,6 +180,8 @@ pub(super) async fn exchange(
         };
         let mut preferences = local.preferences;
         selection::merge(&mut preferences, &remote.preferences)?;
+        let mut names = local.names;
+        selection::merge_names(&mut names, &remote.names)?;
         // The copy keeps grants this device has already moved out of its history.
         let mut members = remote.roster.clone();
         roster::merge(&mut members, &local.roster);
@@ -189,12 +192,14 @@ pub(super) async fn exchange(
         devices::validate(&directory)?;
         let held = Exchanged {
             preferences: preferences.clone(),
+            names: names.clone(),
             roster: members.clone(),
             relays: relays.clone(),
             devices: directory.clone(),
         };
         if etag.is_some()
             && remote.preferences == preferences
+            && remote.names == names
             && remote.roster == members
             && remote.relays == relays
             && remote.devices == directory
@@ -202,6 +207,7 @@ pub(super) async fn exchange(
             return Ok(held);
         }
         remote.preferences = preferences;
+        remote.names = names;
         if !members.is_empty() {
             // Readers without the history still find the current list.
             remote.memberships = roster::memberships(&members);
@@ -247,12 +253,16 @@ async fn reconcile(
     let before = selection::effective(path, &rec)?;
     let mut after = before.clone();
     selection::merge(&mut after, &held.preferences)?;
-    if before != after {
-        selection::receive(path, &after)?;
+    let names_before = selection::effective_names(path, &rec)?;
+    let mut names_after = names_before.clone();
+    selection::merge_names(&mut names_after, &held.names)?;
+    let received = before != after || names_before != names_after;
+    if received {
+        selection::receive(path, &after, &names_after)?;
     }
     Ok(Synced {
         reached: true,
-        changed: joined || before != after,
+        changed: joined || received,
         removed,
         relays_changed,
     })
@@ -665,5 +675,31 @@ mod tests {
         let result = selection::choices(&mac.profile_path, &id).unwrap();
         assert!(!result.conflict && result.default_id.is_none());
         assert!(mac.client(&id).is_none() && pc.client(&id).is_none());
+
+        // A server name alone is a change worth syncing and reporting.
+        let name = |dev: &AppState| {
+            selection::SelectionIndex::read(&dev.profile_path)
+                .unwrap()
+                .server_name(&id, None)
+        };
+        assert!(selection::rename(&mac.profile_path, &id, Some("Tuesday crew")).unwrap());
+        reconcile(&mac, &mac.profile_path, left, left_key, vault.clone())
+            .await
+            .unwrap();
+        assert!(
+            reconcile(&pc, &pc.profile_path, right, right_key, vault.clone())
+                .await
+                .unwrap()
+                .changed
+        );
+        assert_eq!(name(&pc).as_deref(), Some("Tuesday crew"));
+        selection::rename(&pc.profile_path, &id, None).unwrap();
+        reconcile(&pc, &pc.profile_path, right, right_key, vault.clone())
+            .await
+            .unwrap();
+        reconcile(&mac, &mac.profile_path, left, left_key, vault.clone())
+            .await
+            .unwrap();
+        assert_eq!(name(&mac), None);
     }
 }
