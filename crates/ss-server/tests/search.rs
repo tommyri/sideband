@@ -22,7 +22,7 @@ async fn search_index_tracks_edits_deletes_rebuild_and_filters() {
     let author = Id::generate();
     let channel = Id::generate();
     let hidden = Id::generate();
-    sqlx::query("INSERT INTO users(id,username,display_name,password_hash,kind,created_at) VALUES(?,'author','Author','unused',0,0)").bind(author).execute(&mut *conn).await.unwrap();
+    sqlx::query("INSERT INTO users(id,username,display_name,kind,created_at) VALUES(?,'author','Author',0,0)").bind(author).execute(&mut *conn).await.unwrap();
     for id in [channel, hidden] {
         sqlx::query("INSERT INTO channels(id,kind,name,position,created_by,created_at) VALUES(?,2,'test',0,?,0)").bind(id).bind(author).execute(&mut *conn).await.unwrap();
     }
@@ -222,7 +222,7 @@ async fn hidden_corpus_mutations_cannot_change_visible_result_order() {
     let author = Id::generate();
     let visible = Id::generate();
     let hidden = Id::generate();
-    sqlx::query("INSERT INTO users(id,username,display_name,password_hash,kind,created_at) VALUES(?,'author','Author','unused',0,0)").bind(author).execute(&mut *conn).await.unwrap();
+    sqlx::query("INSERT INTO users(id,username,display_name,kind,created_at) VALUES(?,'author','Author',0,0)").bind(author).execute(&mut *conn).await.unwrap();
     for channel in [visible, hidden] {
         sqlx::query("INSERT INTO channels(id,kind,name,position,created_by,created_at) VALUES(?,2,'test',0,?,0)").bind(channel).bind(author).execute(&mut *conn).await.unwrap();
     }

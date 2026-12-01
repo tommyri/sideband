@@ -10,16 +10,16 @@ use ss_proto::{
         Ack, AddDmMembers, Attachment, BanUser, Banned, Channel, ChannelCreated, ChannelDeleted,
         ChannelUpdated, ClientEnvelope, Codec, CreateChannel, CreateDm, CreateInvite, CreateRole,
         DeleteChannel, DeleteMessage, DeleteRole, EditMessage, Error, Hello, Invite, InviteCreated,
-        InviteRevoked, JoinVoice, KickUser, Kicked, LeaveDm, LeaveVoice, LinkPreview, Login,
-        MarkRead, Member, MemberJoined, MemberLeft, MemberRolesUpdated, MemberUpdated, Message,
+        InviteRevoked, JoinVoice, KickUser, Kicked, LeaveDm, LeaveVoice, LinkPreview, MarkRead,
+        Member, MemberJoined, MemberLeft, MemberRolesUpdated, MemberUpdated, Message,
         MessageCreated, MessageDeleted, MessageUpdated, MoveChannel, MoveUser, Ping, Pong,
-        Presence, PresenceUpdated, ReadState, ReadStateUpdated, Register, RevokeInvite, Role,
-        RoleCreated, RoleDeleted, RoleUpdated, SendMessage, ServerEnvelope, ServerInfo,
-        ServerMuteUser, ServerNotice, SetChannelOverride, SetPreferredQuality, SetPresence,
-        SetUserRoles, SetVoiceState, Snapshot, SubscribeTrack, Track, TrackAdded, TrackRemoved,
-        Typing, TypingStarted, UnbanUser, UnsubscribeTrack, UpdateChannel, UpdateProfile,
-        UpdateRole, User, VoiceSettings, VoiceState, VoiceStateUpdated, Welcome, ack,
-        client_envelope, hello, server_envelope,
+        Presence, PresenceUpdated, ReadState, ReadStateUpdated, RevokeInvite, Role, RoleCreated,
+        RoleDeleted, RoleUpdated, SendMessage, ServerEnvelope, ServerInfo, ServerMuteUser,
+        ServerNotice, SetChannelOverride, SetPreferredQuality, SetPresence, SetUserRoles,
+        SetVoiceState, Snapshot, SubscribeTrack, Track, TrackAdded, TrackRemoved, Typing,
+        TypingStarted, UnbanUser, UnsubscribeTrack, UpdateChannel, UpdateProfile, UpdateRole, User,
+        VoiceSettings, VoiceState, VoiceStateUpdated, Welcome, ack, client_envelope, hello,
+        server_envelope,
     },
 };
 
@@ -499,14 +499,16 @@ fn hello_auth(sample: &Sample) -> Option<hello::Auth> {
         0 => None,
         1 => Some(hello::Auth::SessionToken(sample.text.clone())),
         2 => Some(hello::Auth::ResumeToken(sample.text2.clone())),
-        3 => Some(hello::Auth::Login(Login {
-            username: sample.text.clone(),
-            password: sample.text2.clone(),
-        })),
-        _ => Some(hello::Auth::Register(Register {
-            invite_code: sample.text.clone(),
-            username: sample.text2.clone(),
-            password: sample.text.clone(),
+        3 => Some(hello::Auth::BotToken(sample.text2.clone())),
+        _ => Some(hello::Auth::Profile(ss_proto::v1::ProfileAuth {
+            membership_key: sample.blob.clone(),
+            device_key: sample.blob2.clone(),
+            device_signature: sample.blob.clone(),
+            register: Some(ss_proto::v1::ProfileRegister {
+                username: sample.text.clone(),
+                invite_code: sample.text2.clone(),
+                membership_signature: sample.blob2.clone(),
+            }),
         })),
     }
 }

@@ -383,6 +383,85 @@ pub async fn unban_account(pool: &db::Pool, username: &str) -> Result<(), Error>
     Ok(())
 }
 
+/// What [`delete_account`] removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedAccount {
+    /// The account's id. The row stays under a placeholder name.
+    pub id: Id,
+    /// Sessions that were ended.
+    pub sessions: u64,
+    /// Open invites the account had created, now revoked.
+    pub invites: usize,
+}
+
+/// Removes the human account `username` so the person can join again with a
+/// new profile. One transaction; the username match is case-insensitive.
+///
+/// The `users` row is kept as a tombstone because messages, channels,
+/// webhooks, attachments, bans and audit entries reference it. It gets the
+/// name `deleted-<id>`, which no registration can take, the display name
+/// "Deleted member", no avatar, and is disabled. The account's messages,
+/// attachments and direct-message history are not touched.
+///
+/// Removed: every session, the profile membership with its devices and
+/// synced copy, every role, room administration and room invitations, read
+/// positions and message nonces. Open invites the account created are
+/// revoked. Bans stay recorded.
+///
+/// The old username and the profile's membership key are free afterwards.
+/// A running server closes the account's connections on its next
+/// [`auth::Sessions::sweep`] and keeps its permission snapshot until restart.
+pub async fn delete_account(pool: &db::Pool, username: &str) -> Result<DeletedAccount, Error> {
+    let mut guard = pool.write().await;
+    let mut tx = guard.begin().await.map_err(db::Error::from)?;
+    let user = users::get_by_username(&mut tx, username)
+        .await?
+        .ok_or(Error::NotFound("unknown user"))?;
+    if user.deleted_at.is_some() {
+        return Err(Error::Invalid("account is already deleted"));
+    }
+    if user.kind != ss_core::UserKind::User {
+        return Err(Error::Invalid(
+            "bots are not deleted; revoke the token with `bot revoke`",
+        ));
+    }
+    let now = Timestamp::now();
+    // Sessions reference profile devices, so they go before the membership.
+    let sessions = db::sessions::delete_for_user(&mut tx, user.id).await?;
+    for statement in [
+        // Cascades to profile_devices and profile_sync_copies.
+        "DELETE FROM profile_memberships WHERE user_id = ?",
+        "DELETE FROM user_roles WHERE user_id = ?",
+        "DELETE FROM channel_admins WHERE user_id = ?",
+        "DELETE FROM room_invitations WHERE user_id = ?",
+        "DELETE FROM read_states WHERE user_id = ?",
+        "DELETE FROM message_nonces WHERE user_id = ?",
+    ] {
+        sqlx::query(statement)
+            .bind(user.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db::Error::from)?;
+    }
+    let invites = invites::revoke_by_creator(&mut tx, user.id, now)
+        .await?
+        .len();
+    users::tombstone(&mut tx, user.id, now).await?;
+    system_audit(
+        &mut tx,
+        "user.delete",
+        Some(user.id),
+        &serde_json::json!({ "username": user.username }).to_string(),
+    )
+    .await?;
+    tx.commit().await.map_err(db::Error::from)?;
+    Ok(DeletedAccount {
+        id: user.id,
+        sessions,
+        invites,
+    })
+}
+
 /// Grants the seeded Admin role. The running process keeps its permission
 /// snapshot until it restarts.
 pub async fn grant_admin(pool: &db::Pool, username: &str) -> Result<bool, Error> {

@@ -3,11 +3,12 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
+use ss_client_core::profile::ProfileCredentials;
 use ss_core::Id;
 use ss_net::{
     Connection,
     control::{ClientControl, ControlError, Reply},
-    pins::PinStore,
+    pins::{PinStore, ServerId},
 };
 use ss_proto::{
     v1::{self, client_envelope, server_envelope},
@@ -31,23 +32,17 @@ pub struct Target {
 
 /// How a session authenticates.
 pub enum Credential<'a> {
-    /// A token from an earlier `Welcome`. Skips the login rate limit.
+    /// A token from an earlier `Welcome`. Skips the sign-in rate limit.
     Token(&'a str),
-    /// A new account.
-    Register {
-        /// Invite code.
+    /// A profile: registers the account on first use and signs in to it
+    /// afterwards. Counts against the per-address sign-in limit.
+    Profile {
+        /// Invite code. Only read when the account does not exist yet.
         invite: &'a str,
         /// Username.
         username: &'a str,
-        /// Password.
-        password: &'a str,
-    },
-    /// Password login. Counts against the per-address login limit.
-    Login {
-        /// Username.
-        username: &'a str,
-        /// Password.
-        password: &'a str,
+        /// The bot's profile seed, from the state file.
+        seed: &'a [u8; 32],
     },
 }
 
@@ -57,6 +52,9 @@ pub enum SessionError {
     /// QUIC, TLS, or pin failure.
     #[error(transparent)]
     Transport(#[from] ss_net::Error),
+    /// The profile credential could not be built for this server.
+    #[error("profile credential: {0}")]
+    Profile(String),
     /// The control stream closed or broke.
     #[error(transparent)]
     Control(#[from] ControlError),
@@ -109,6 +107,27 @@ pub struct Session {
     pub snapshot: v1::Snapshot,
 }
 
+/// Signs a profile credential for this connection. One seed serves as both
+/// roots: the membership and device keys are derived under different labels.
+fn profile_auth(
+    target: &Target,
+    connection: &Connection,
+    invite: &str,
+    username: &str,
+    seed: &[u8; 32],
+) -> Result<v1::hello::Auth, SessionError> {
+    let failed = |error: &dyn std::fmt::Display| SessionError::Profile(error.to_string());
+    let server = ServerId::new(&target.host, target.port).map_err(|error| failed(&error))?;
+    let mut binding = [0; 32];
+    connection
+        .quic()
+        .export_keying_material(&mut binding, ss_proto::profile::EXPORTER_LABEL, &[])
+        .map_err(|_| SessionError::Profile("TLS channel binding unavailable".to_owned()))?;
+    ProfileCredentials::new(seed, seed, &server, username.to_owned(), invite.to_owned())
+        .and_then(|keys| keys.hello(&server, &binding))
+        .map_err(|error| failed(&error))
+}
+
 /// Connect and send Hello.
 pub async fn open(target: &Target, credential: Credential<'_>) -> Result<Session, SessionError> {
     let mut connection = timeout(
@@ -121,19 +140,11 @@ pub async fn open(target: &Target, credential: Credential<'_>) -> Result<Session
     let (control, events) = ClientControl::start(stream);
     let auth = match credential {
         Credential::Token(token) => v1::hello::Auth::SessionToken(token.to_owned()),
-        Credential::Register {
+        Credential::Profile {
             invite,
             username,
-            password,
-        } => v1::hello::Auth::Register(v1::Register {
-            invite_code: invite.to_owned(),
-            username: username.to_owned(),
-            password: password.to_owned(),
-        }),
-        Credential::Login { username, password } => v1::hello::Auth::Login(v1::Login {
-            username: username.to_owned(),
-            password: password.to_owned(),
-        }),
+            seed,
+        } => profile_auth(target, &connection, invite, username, seed)?,
     };
     let reply = timeout(
         REPLY_TIMEOUT,

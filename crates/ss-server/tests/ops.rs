@@ -1,5 +1,7 @@
 //! Config, backup, metrics, and shutdown of the authenticated process.
 
+mod common;
+
 use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -115,8 +117,6 @@ mod running_server {
 
     use super::succeed;
 
-    const PASSWORD: &str = "password-ok";
-
     #[tokio::test]
     async fn run_serves_metrics_and_shuts_down_with_a_client() {
         let dir = tempfile::tempdir().unwrap();
@@ -184,20 +184,12 @@ mod running_server {
         .await
         .unwrap()
         .unwrap();
-        let mut stream = connection.open_control().await.unwrap();
+        let mut stream = crate::common::Stream::open(&mut connection).await;
+        let hello = stream.signed(crate::common::member("ada", &invite, "ops"));
         stream
             .send(&v1::ClientEnvelope {
                 request_id: 1,
-                msg: Some(Msg::Hello(v1::Hello {
-                    protocol_version: 1,
-                    client_name: "ops".into(),
-                    auth: Some(v1::hello::Auth::Register(v1::Register {
-                        invite_code: invite,
-                        username: "ada".into(),
-                        password: PASSWORD.into(),
-                    })),
-                    ..Default::default()
-                })),
+                msg: Some(Msg::Hello(hello)),
             })
             .await
             .unwrap();
@@ -281,7 +273,7 @@ mod running_server {
         assert!(rows[0]["pathMtuBytes"].as_u64().unwrap() >= 1200);
         assert!(rows[0]["congestionWindowBytes"].as_u64().unwrap() > 0);
         let text = String::from_utf8(inspected.stdout).unwrap();
-        for secret in [PASSWORD, "ada", "ops", "127.0.0.1"] {
+        for secret in ["ada", "ops", "127.0.0.1"] {
             assert!(!text.contains(secret));
         }
     }

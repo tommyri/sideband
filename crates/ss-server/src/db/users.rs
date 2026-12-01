@@ -15,12 +15,10 @@ use super::{
 pub struct NewUser {
     /// Primary key.
     pub id: Id,
-    /// Unique login name.
+    /// Unique name on this server.
     pub username: String,
     /// Display name.
     pub display_name: String,
-    /// Already-hashed password.
-    pub password_hash: String,
     /// Human or bot.
     pub kind: UserKind,
 }
@@ -34,22 +32,24 @@ pub struct UserProfile {
     pub avatar_attachment_id: Option<Id>,
 }
 
-const BY_ID: &str = "SELECT id, username, display_name, password_hash, avatar_attachment_id, kind, created_at, disabled_at FROM users WHERE id = ?";
-const BY_USERNAME: &str = "SELECT id, username, display_name, password_hash, avatar_attachment_id, kind, created_at, disabled_at FROM users WHERE username = ?";
-const ALL_USERS: &str = "SELECT id, username, display_name, password_hash, avatar_attachment_id, kind, created_at, disabled_at FROM users ORDER BY username, id";
+/// Display name of a deleted account.
+pub const DELETED_NAME: &str = "Deleted member";
+
+const BY_ID: &str = "SELECT id, username, display_name, avatar_attachment_id, kind, created_at, disabled_at, deleted_at FROM users WHERE id = ?";
+const BY_USERNAME: &str = "SELECT id, username, display_name, avatar_attachment_id, kind, created_at, disabled_at, deleted_at FROM users WHERE username = ?";
+const ALL_USERS: &str = "SELECT id, username, display_name, avatar_attachment_id, kind, created_at, disabled_at, deleted_at FROM users ORDER BY username, id";
 
 /// Inserts a user.
 pub async fn insert(conn: &mut SqliteConnection, user: NewUser) -> Result<User, Error> {
     let kind = user.kind.as_i64();
     let created_at = Timestamp::now().as_millis();
     db(sqlx::query(
-        "INSERT INTO users (id, username, display_name, password_hash, kind, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO users (id, username, display_name, kind, created_at)
+         VALUES (?, ?, ?, ?, ?)",
     )
     .bind(user.id)
     .bind(&user.username)
     .bind(&user.display_name)
-    .bind(&user.password_hash)
     .bind(kind)
     .bind(created_at)
     .execute(&mut *conn)
@@ -117,21 +117,6 @@ pub async fn set_profile(
     get(conn, id).await?.ok_or(Error::NotFound)
 }
 
-/// Replaces the stored password hash.
-pub async fn set_password(
-    conn: &mut SqliteConnection,
-    id: Id,
-    password_hash: &str,
-) -> Result<(), Error> {
-    changed(db(sqlx::query(
-        "UPDATE users SET password_hash = ? WHERE id = ?",
-    )
-    .bind(password_hash)
-    .bind(id)
-    .execute(&mut *conn)
-    .await)?)
-}
-
 /// Sets or clears `disabled_at`.
 pub async fn set_disabled(
     conn: &mut SqliteConnection,
@@ -165,6 +150,36 @@ pub async fn count(conn: &mut SqliteConnection) -> Result<i64, Error> {
         .await)
 }
 
+/// Human accounts that have not been deleted, including disabled ones. The
+/// owner invite exists only while this is zero.
+pub async fn count_members(conn: &mut SqliteConnection) -> Result<i64, Error> {
+    db(sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM users WHERE kind = ? AND deleted_at IS NULL",
+    )
+    .bind(UserKind::User.as_i64())
+    .fetch_one(&mut *conn)
+    .await)
+}
+
+/// Turns the row into a tombstone: a placeholder name no registration can
+/// take, no avatar, disabled, and marked deleted at `now`. The row and
+/// everything that references it stay.
+pub async fn tombstone(conn: &mut SqliteConnection, id: Id, now: Timestamp) -> Result<User, Error> {
+    changed(db(sqlx::query(
+        "UPDATE users SET username = ?, display_name = ?, avatar_attachment_id = NULL,
+         disabled_at = COALESCE(disabled_at, ?), deleted_at = ?
+         WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(format!("deleted-{}", id.to_string().to_ascii_lowercase()))
+    .bind(DELETED_NAME)
+    .bind(now.as_millis())
+    .bind(now.as_millis())
+    .bind(id)
+    .execute(&mut *conn)
+    .await)?)?;
+    get(conn, id).await?.ok_or(Error::NotFound)
+}
+
 /// Deletes a user who has no dependent rows.
 pub async fn delete(conn: &mut SqliteConnection, id: Id) -> Result<(), Error> {
     changed(db(sqlx::query("DELETE FROM users WHERE id = ?")
@@ -178,11 +193,11 @@ struct UserRow {
     id: Id,
     username: String,
     display_name: String,
-    password_hash: String,
     avatar_attachment_id: Option<Id>,
     kind: i64,
     created_at: i64,
     disabled_at: Option<i64>,
+    deleted_at: Option<i64>,
 }
 
 impl UserRow {
@@ -191,11 +206,11 @@ impl UserRow {
             id: self.id,
             username: self.username,
             display_name: self.display_name,
-            password_hash: self.password_hash,
             avatar_attachment_id: self.avatar_attachment_id,
             kind: UserKind::try_from(self.kind)?,
             created_at: stamp(self.created_at),
             disabled_at: stamp_opt(self.disabled_at),
+            deleted_at: stamp_opt(self.deleted_at),
         })
     }
 }
@@ -204,7 +219,7 @@ impl UserRow {
 mod tests {
     use super::{
         NewUser, UserProfile, count, delete, get, get_by_username, insert, set_disabled,
-        set_password, set_profile,
+        set_profile,
     };
     use crate::db::{Error, testing};
 
@@ -218,7 +233,6 @@ mod tests {
                 id: testing::id(1),
                 username: "Ada".into(),
                 display_name: "Ada".into(),
-                password_hash: "one".into(),
                 kind: ss_core::UserKind::User,
             },
         )
@@ -240,15 +254,6 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(updated.display_name, "Ada Lovelace");
-        set_password(&mut conn, created.id, "two").await.unwrap();
-        assert_eq!(
-            get(&mut conn, created.id)
-                .await
-                .unwrap()
-                .unwrap()
-                .password_hash,
-            "two"
-        );
         let disabled_at = ss_core::Timestamp::from_millis(10);
         set_disabled(&mut conn, created.id, Some(disabled_at))
             .await
@@ -267,7 +272,6 @@ mod tests {
                 id: testing::id(2),
                 username: "ADA".into(),
                 display_name: "Other".into(),
-                password_hash: "x".into(),
                 kind: ss_core::UserKind::Bot,
             },
         )

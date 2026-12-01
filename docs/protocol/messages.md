@@ -10,7 +10,7 @@ connection lifecycle, limits and REST are in the
 
 ## Contents
 
-- [auth.proto](#authproto): [`Login`](#login), [`Register`](#register), [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
+- [auth.proto](#authproto): [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo)
@@ -24,25 +24,6 @@ connection lifecycle, limits and REST are in the
 
 Session open, keepalive, and the full state snapshot.
 Spec: docs/plan/02-protocol.md sections 1, 3, and 7.
-
-### `Login`
-
-Username and password login inside `Hello.auth`.
-
-| Field | Number | Type | Label | Description |
-|---|---|---|---|---|
-| `username` | 1 | `string` |  | Account username. |
-| `password` | 2 | `string` |  | Password. The server hashes it; the hash is never sent back. |
-
-### `Register`
-
-New account inside `Hello.auth`.
-
-| Field | Number | Type | Label | Description |
-|---|---|---|---|---|
-| `invite_code` | 1 | `string` |  | Invite code, not the invite id. |
-| `username` | 2 | `string` |  | Desired unique username. |
-| `password` | 3 | `string` |  | Password. The server hashes it. |
 
 ### `ProfileAuth`
 
@@ -99,11 +80,11 @@ First message on the control stream.
 | `os` | 4 | `string` |  | Operating system label. |
 | `session_token` | 5 | `string` | `oneof auth` | Existing session token. |
 | `resume_token` | 6 | `string` | `oneof auth` | Token from a previous `Welcome`, used after a dropped connection. |
-| `login` | 7 | [`Login`](#login) | `oneof auth` | Password login. |
-| `register` | 8 | [`Register`](#register) | `oneof auth` | Invite registration. |
 | `bot_token` | 9 | `string` | `oneof auth` | Bot token from `CreateBot` or `ResetBotToken`. Authenticates the bot account; never a user session. `Welcome.resume_token` echoes it. |
 | `profile` | 10 | [`ProfileAuth`](#profileauth) | `oneof auth` | Connection-bound, server-scoped profile credential. |
 | `recover_profile` | 12 | [`RecoverProfile`](#recoverprofile) | `oneof auth` | Enroll a replacement for an existing profile membership. |
+
+Reserved: `7, 8`; `"login", "register"`.
 
 ### `Ping`
 
@@ -226,7 +207,7 @@ One login session. Tokens and token hashes are never sent.
 ### `SessionRevoked`
 
 The server ended this connection's session: a logout or revoke elsewhere,
-a password reset, or the operator. Sent, then the connection is closed with
+a removed device, or the operator. Sent, then the connection is closed with
 code 6. The token no longer works; do not reconnect with it.
 
 | Field | Number | Type | Label | Description |
@@ -240,7 +221,7 @@ Spec: docs/plan/02-protocol.md sections 3, 6 and 7, and docs/bots.md.
 
 A bot is a `User` with kind `USER_KIND_BOT`. It holds roles like anyone
 else and authenticates with `Hello.bot_token` or the HTTPS `Bot` scheme.
-It never has a password or a session token.
+It never has a profile or a session token.
 
 ### `CreateBot`
 
@@ -590,12 +571,12 @@ Zero means the sender did not set a kind.
 
 A user visible to clients.
 
-Password hashes and session secrets stay off this message.
+Session secrets and profile keys stay off this message.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `id` | 1 | `bytes` |  | 16-byte ULID. |
-| `username` | 2 | `string` |  | Unique login name. |
+| `username` | 2 | `string` |  | Unique name on this server. |
 | `display_name` | 3 | `string` |  | Name shown in the member list and on messages. |
 | `avatar_attachment_id` | 4 | `bytes` | `optional` | 16-byte attachment id, absent when the user has no avatar. |
 | `kind` | 5 | [`UserKind`](#userkind) |  | User or bot. |
@@ -1030,7 +1011,7 @@ An invite. Admins receive create and revoke events.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `id` | 1 | `bytes` |  | 16-byte ULID. |
-| `code` | 2 | `string` |  | Code the client sends in `Register.invite_code`. |
+| `code` | 2 | `string` |  | Code the client sends in `ProfileRegister.invite_code`. |
 | `created_by` | 3 | `bytes` |  | User who created the invite. |
 | `max_uses` | 4 | `uint32` | `optional` | Use cap. Absent means unlimited. |
 | `uses` | 5 | `uint32` |  | Uses so far. |

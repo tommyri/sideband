@@ -99,10 +99,6 @@ pub enum Credentials {
     Saved,
     /// Authenticate with a previously issued token.
     Session(String),
-    /// Password login.
-    Login(v1::Login),
-    /// Invite registration.
-    Register(v1::Register),
     /// Server-scoped membership and device credentials.
     Profile(Box<crate::profile::ProfileCredentials>),
     /// A bot token (`docs/bots.md`). Reconnects use it again; it is never
@@ -261,7 +257,7 @@ impl Client {
         .await
     }
 
-    /// Connect with host persistence. Does not retain a password after Welcome.
+    /// Connect with host persistence. Profile keys are not retained after Welcome.
     pub async fn connect_with_storage(
         address: ServerAddr,
         credentials: Credentials,
@@ -284,10 +280,6 @@ impl Client {
                 Handshake::Ready(v1::hello::Auth::SessionToken(token))
             }
             Credentials::Session(token) => Handshake::Ready(v1::hello::Auth::SessionToken(token)),
-            Credentials::Login(login) => Handshake::Ready(v1::hello::Auth::Login(login)),
-            Credentials::Register(register) => {
-                Handshake::Ready(v1::hello::Auth::Register(register))
-            }
             Credentials::Bot(token) => Handshake::Ready(v1::hello::Auth::BotToken(token)),
             Credentials::Profile(keys) => Handshake::Profile(keys),
         };

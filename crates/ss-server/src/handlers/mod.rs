@@ -20,7 +20,7 @@ pub use channels::Channels;
 pub(crate) use dm::DirectMessages;
 pub use messages::Messages;
 pub(crate) use moderation::Moderation;
-pub use moderation::{ban_account, grant_admin, unban_account};
+pub use moderation::{DeletedAccount, ban_account, delete_account, grant_admin, unban_account};
 pub use presence::Presence;
 pub(crate) use profile::{Profiles, member};
 pub use roles::{CommandReply, Error, Roles};

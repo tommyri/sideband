@@ -1,7 +1,7 @@
 //! The portable subset of a profile. Only record an account after the server
 //! has authenticated this profile or acknowledged linking the existing account.
 use super::{Record, record, storage_error};
-use crate::{persistence::SavedServer, state::AppState, types::ApiError};
+use crate::{persistence::SavedServer, types::ApiError};
 use serde::{Deserialize, Serialize};
 use ss_client_core::Client;
 use ss_net::pins::{PinStore, ServerId, TrustPolicy};
@@ -196,7 +196,7 @@ pub(super) fn persist(path: &Path, current: &Record) -> Result<(), ApiError> {
 }
 
 // Profile writes are serialized by AppState::operations, shared with creation,
-// server removal, backup restoration, and account linking.
+// server removal and backup restoration.
 #[cfg(test)]
 pub(super) fn remember(path: &Path, membership: Membership) -> Result<String, ApiError> {
     remember_signed_in(path, membership, None)
@@ -263,9 +263,6 @@ pub(crate) fn forget(path: &Path, id: &ServerId) -> Result<(), ApiError> {
     Ok(())
 }
 
-pub(crate) async fn remember_client(state: &AppState, client: &Client) -> Result<(), ApiError> {
-    remember_at(&state.profile_path, client).await.map(|_| ())
-}
 pub(crate) async fn remember_at(
     path: &Path,
     client: &Client,

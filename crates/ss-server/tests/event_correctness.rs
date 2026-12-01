@@ -2,6 +2,8 @@
 //! registrations are announced, and a command whose connection closes after
 //! its commit still reloads permissions and publishes its events.
 
+mod common;
+
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
@@ -22,7 +24,6 @@ use ss_server::{
 };
 use tokio::time::timeout;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(800);
 
@@ -69,7 +70,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -77,7 +78,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 
@@ -110,11 +111,11 @@ impl Drop for World {
 struct Pair {
     ada_id: Id,
     ada_conn: ss_net::Connection,
-    ada: ss_net::control::ClientStream,
+    ada: common::Stream,
     bea_id: Id,
     bea_token: String,
     _bea_conn: ss_net::Connection,
-    bea: ss_net::control::ClientStream,
+    bea: common::Stream,
 }
 
 #[tokio::test]
@@ -306,7 +307,7 @@ async fn concurrent_hello_and_set_user_roles_end_with_the_new_permissions() {
 }
 
 async fn create_role(
-    stream: &mut ss_net::control::ClientStream,
+    stream: &mut common::Stream,
     request_id: u32,
     name: &str,
     permissions: u64,
@@ -350,28 +351,11 @@ async fn invite(world: &World, created_by: Id, username: &str) -> v1::Hello {
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn login(username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", "test")
 }
 
 fn token(token: &str) -> v1::Hello {
@@ -383,7 +367,8 @@ fn token(token: &str) -> v1::Hello {
     }
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     let envelope = command(stream, 1, Msg::Hello(hello)).await;
     match envelope.msg {
         Some(Event::Welcome(welcome)) => welcome,
@@ -391,11 +376,7 @@ async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> 
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -412,10 +393,7 @@ async fn command(
 }
 
 /// The first event frame that names `user`.
-async fn first_naming(
-    stream: &mut ss_net::control::ClientStream,
-    user: &Bytes,
-) -> v1::ServerEnvelope {
+async fn first_naming(stream: &mut common::Stream, user: &Bytes) -> v1::ServerEnvelope {
     loop {
         let frame = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
         let names = match &frame.msg {
@@ -433,7 +411,7 @@ async fn first_naming(
 
 /// Whether an event matching `pred` arrives `within`.
 async fn until_event(
-    stream: &mut ss_net::control::ClientStream,
+    stream: &mut common::Stream,
     within: Duration,
     pred: impl Fn(&Event) -> bool,
 ) -> bool {
@@ -456,7 +434,7 @@ async fn until_event(
     }
 }
 
-async fn drain(stream: &mut ss_net::control::ClientStream) {
+async fn drain(stream: &mut common::Stream) {
     while timeout(Duration::from_millis(300), stream.recv())
         .await
         .is_ok()

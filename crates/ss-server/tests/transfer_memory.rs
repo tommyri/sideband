@@ -3,6 +3,8 @@
 //! in the process whose RSS it samples.
 #![cfg(unix)]
 
+mod common;
+
 use std::{process::Command, sync::Arc, time::Duration};
 
 use axum::{
@@ -36,10 +38,7 @@ async fn stalled_downloads_keep_resident_memory_bounded() {
             .unwrap(),
     );
     let code = auth::ensure_owner_invite(&pool).await.unwrap().unwrap();
-    let owner = auth::Auth::new(Arc::clone(&pool))
-        .hello(&register(&code), "203.0.113.9".parse().unwrap())
-        .await
-        .unwrap();
+    let owner = common::enroll(&pool, common::NO_SERVER, &register(&code)).await;
     let perms = Arc::new(
         perms::PermissionService::open(Arc::clone(&pool))
             .await
@@ -158,14 +157,5 @@ fn rss_kib() -> u64 {
 }
 
 fn register(code: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: "ada".into(),
-            password: "password-ok".into(),
-        })),
-        ..Default::default()
-    }
+    common::member("ada", code, "test")
 }

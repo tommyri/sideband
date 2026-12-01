@@ -1,13 +1,11 @@
-//! Registration, login, sessions, and the one-time owner invite.
+//! Profile registration, sign-in, sessions, and the one-time owner invite.
 //!
-//! Password hashing lives in [`password`] and always runs off the runtime.
-//! The owner code is a `server_settings` row because an `invites` row cannot
+//! Every human member signs in with a profile device key ([`profile`]). Bots
+//! use bot tokens. The owner code is a `server_settings` row because an `invites` row cannot
 //! exist before the first user (`created_by` is required).
 
-mod account_link;
 mod limiter;
 mod live;
-mod password;
 mod profile;
 mod token;
 
@@ -30,7 +28,6 @@ pub(crate) const fn sessions_caller(user: Id, session: Id, conn: Id, bot: bool) 
 
 use std::{net::IpAddr, sync::Arc, time::Duration};
 
-use sqlx::Connection;
 use ss_core::{Id, Permissions, Timestamp, UserKind};
 use ss_proto::v1::{self, ErrorCode};
 
@@ -43,15 +40,13 @@ pub const OWNER_INVITE: &str = "owner_invite";
 
 /// Longest accepted username, in bytes. Usernames are ASCII.
 const MAX_USERNAME_BYTES: usize = 32;
-/// Longest accepted password, in bytes. Longer logins fail without hashing.
-const MAX_PASSWORD_BYTES: usize = 128;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Idle lifetime: a token unused for 90 days stops working. Each use pushes
 /// expiry forward again, up to [`SESSION_MAX_AGE_MS`].
 pub const SESSION_IDLE_MS: i64 = 90 * DAY_MS;
-/// Absolute lifetime: 180 days after login the token stops working however
-/// often it is used, and the user logs in with their password again.
+/// Absolute lifetime: 180 days after sign-in the token stops working however
+/// often it is used, and the device signs in with its profile again.
 pub const SESSION_MAX_AGE_MS: i64 = 180 * DAY_MS;
 /// A token used again within this long is not re-stamped.
 const SEEN_EVERY_MS: i64 = 60 * 1000;
@@ -59,13 +54,13 @@ const SEEN_EVERY_MS: i64 = 60 * 1000;
 /// A failure a `Hello` handler can turn into a control-stream error.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// Username or password did not match, or the token is unknown or expired.
-    #[error("invalid username or password")]
+    /// The token is unknown, revoked or expired, or its account is gone.
+    #[error("sign-in is no longer valid")]
     Unauthenticated,
     /// The supplied profile credential does not authorize this device.
     #[error("this device is not authorized to sign in with this profile")]
     InvalidProfile,
-    /// The account exists and the password matched, but it cannot log in.
+    /// The account exists and the credential matched, but it cannot sign in.
     #[error("account disabled")]
     Disabled,
     /// An active ban. The message includes the expiry timestamp when there is one.
@@ -74,9 +69,8 @@ pub enum Error {
         /// Text placed on the wire. The proto `Error` has no expiry field.
         message: String,
     },
-    /// This address used its login or register attempts, or it already
-    /// failed against a username that is locked.
-    #[error("too many login attempts")]
+    /// This address used its sign-in and registration attempts.
+    #[error("too many sign-in attempts")]
     RateLimited {
         /// How long until the next attempt is allowed.
         retry_after: Duration,
@@ -87,27 +81,21 @@ pub enum Error {
     /// The username is already taken.
     #[error("username is not available")]
     Conflict,
-    /// The username or password failed a format rule.
+    /// The username failed a format rule.
     #[error("{0}")]
     Invalid(&'static str),
-    /// `set_password` was asked for an unknown username.
+    /// An operator command named an unknown username.
     #[error("user not found")]
     NotFound,
-    /// `invite create --owner` was used after a user already exists.
+    /// `invite create --owner` was used while a member exists.
     #[error("an owner is already registered")]
     OwnerExists,
     /// SQLite failed.
     #[error(transparent)]
     Database(#[from] db::Error),
-    /// Argon2 could not hash or parse a PHC string.
-    #[error("password hasher failed")]
-    Password,
     /// The operating system random source failed.
     #[error("randomness failed")]
     Random,
-    /// The blocking password task panicked.
-    #[error("blocking task failed")]
-    Join,
 }
 
 impl Error {
@@ -122,9 +110,7 @@ impl Error {
             Self::InvalidInvite | Self::Invalid(_) => ErrorCode::Invalid,
             Self::Conflict => ErrorCode::Conflict,
             Self::NotFound => ErrorCode::NotFound,
-            Self::OwnerExists | Self::Database(_) | Self::Password | Self::Random | Self::Join => {
-                ErrorCode::Internal
-            }
+            Self::OwnerExists | Self::Database(_) | Self::Random => ErrorCode::Internal,
         }
     }
 
@@ -136,24 +122,22 @@ impl Error {
         }
     }
 
-    /// Message safe to send to the peer. Database and hasher details stay in logs.
+    /// Message safe to send to the peer. Database details stay in logs.
     pub(crate) fn wire_message(&self) -> String {
         match self {
-            Self::Database(_) | Self::Password | Self::Random | Self::Join => {
-                "internal error".to_owned()
-            }
+            Self::Database(_) | Self::Random => "internal error".to_owned(),
             other => other.to_string(),
         }
     }
 }
 
 /// An account that just passed `Hello`, plus the token to send in `Welcome`.
-/// `Debug` redacts the token and the password hash.
+/// `Debug` redacts the token.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Authenticated {
-    /// Account row. The password hash is still on the struct; do not log it.
+    /// Account row.
     pub user: db::User,
-    /// Plaintext session token. Login and register mint a new one. Token reuse echoes it.
+    /// Plaintext session token. A profile sign-in mints a new one. Token reuse echoes it.
     pub resume_token: String,
     /// The `sessions` row the token belongs to.
     pub session_id: Id,
@@ -179,10 +163,10 @@ impl std::fmt::Debug for Authenticated {
     }
 }
 
-/// Password login, registration, and session lookup for one process.
+/// Profile sign-in, registration, and session lookup for one process.
 pub struct Auth {
     pool: Arc<db::Pool>,
-    limiter: limiter::LoginLimiter,
+    limiter: limiter::SignInLimiter,
 }
 
 impl Auth {
@@ -190,15 +174,15 @@ impl Auth {
     pub fn new(pool: Arc<db::Pool>) -> Self {
         Self {
             pool,
-            limiter: limiter::LoginLimiter::new(),
+            limiter: limiter::SignInLimiter::new(),
         }
     }
 
-    /// Handles one `Hello` auth oneof. `peer` is the address the quota is keyed by.
-    pub async fn hello(&self, hello: &v1::Hello, peer: IpAddr) -> Result<Authenticated, Error> {
+    /// Handles a `Hello` that carries a session or bot token. Profile
+    /// credentials need the connection's TLS exporter and go through
+    /// [`Auth::profile_hello`].
+    pub async fn hello(&self, hello: &v1::Hello) -> Result<Authenticated, Error> {
         match hello.auth.as_ref() {
-            Some(v1::hello::Auth::Register(register)) => self.register(hello, register, peer).await,
-            Some(v1::hello::Auth::Login(login)) => self.login(hello, login, peer).await,
             Some(v1::hello::Auth::SessionToken(token) | v1::hello::Auth::ResumeToken(token)) => {
                 self.resume(token).await
             }
@@ -287,70 +271,6 @@ impl Auth {
             .map_err(|retry_after| Error::RateLimited { retry_after })
     }
 
-    async fn register(
-        &self,
-        hello: &v1::Hello,
-        register: &v1::Register,
-        peer: IpAddr,
-    ) -> Result<Authenticated, Error> {
-        validate_username(&register.username)?;
-        validate_password(&register.password)?;
-        self.limit(peer)?;
-        let kind = {
-            let mut conn = self.pool.read().await?;
-            classify(&mut conn, &register.invite_code, Timestamp::now()).await?
-        };
-        let password_hash = password::hash(&register.password).await?;
-        let mut guard = self.pool.write().await;
-        let mut tx = guard.begin().await.map_err(db::Error::from)?;
-        let user = insert_member(
-            &mut tx,
-            &register.username,
-            password_hash,
-            kind,
-            &register.invite_code,
-        )
-        .await?;
-        let authed = issue_session(&mut tx, user, device_name(hello)).await?;
-        tx.commit().await.map_err(db::Error::from)?;
-        Ok(authed)
-    }
-
-    async fn login(
-        &self,
-        hello: &v1::Hello,
-        login: &v1::Login,
-        peer: IpAddr,
-    ) -> Result<Authenticated, Error> {
-        if login.username.len() > MAX_USERNAME_BYTES || login.password.len() > MAX_PASSWORD_BYTES {
-            return Err(Error::Unauthenticated);
-        }
-        self.limit(peer)?;
-        self.limiter
-            .admit(&login.username, peer)
-            .map_err(|retry_after| Error::RateLimited { retry_after })?;
-        // Passwordless profile members and bots cost the same as unknown names.
-        let found = {
-            let mut conn = self.pool.read().await?;
-            users::get_by_username(&mut conn, &login.username)
-                .await?
-                .filter(|user| user.kind == UserKind::User && !user.password_hash.is_empty())
-        };
-        // An unknown username costs the same argon2 run as a wrong password,
-        // so the reply time does not tell the two apart.
-        let stored = found
-            .as_ref()
-            .map_or(password::DUMMY_HASH, |user| user.password_hash.as_str());
-        let matched = password::verify(&login.password, stored).await?;
-        let verified = found.filter(|_| matched);
-        let Some(user) = verified else {
-            self.limiter.failed(&login.username, peer);
-            return Err(Error::Unauthenticated);
-        };
-        self.limiter.succeeded(&login.username, peer);
-        self.start_session(user.id, device_name(hello)).await
-    }
-
     async fn resume(&self, token: &str) -> Result<Authenticated, Error> {
         if token.is_empty() || token.len() > 512 {
             return Err(Error::Unauthenticated);
@@ -405,23 +325,12 @@ impl Auth {
             bot: false,
         })
     }
-
-    async fn start_session(
-        &self,
-        user_id: Id,
-        device_name: String,
-    ) -> Result<Authenticated, Error> {
-        let mut conn = self.pool.write().await;
-        let user = load_active(&mut conn, user_id).await?;
-        issue_session(&mut conn, user, device_name).await
-    }
 }
 
-// Both registration methods use the same local name, invite and role policy.
+// The local name, invite and role policy for a new member.
 async fn insert_member(
     conn: &mut sqlx::SqliteConnection,
     username: &str,
-    password_hash: String,
     kind: InviteKind,
     invite_code: &str,
 ) -> Result<db::User, Error> {
@@ -433,7 +342,6 @@ async fn insert_member(
             id: Id::generate(),
             username: username.to_owned(),
             display_name: username.to_owned(),
-            password_hash,
             kind: UserKind::User,
         },
     )
@@ -476,13 +384,15 @@ async fn issue_session(
     })
 }
 
-/// Prints or reuses the owner code when the database has no users.
+/// Prints or reuses the owner code when the database has no member: no human
+/// account that has not been deleted. Bots and deleted accounts do not count,
+/// so a server whose only owner was removed can be claimed again.
 ///
-/// A leftover code is deleted once any user exists, so it cannot grant `Admin`
+/// A leftover code is deleted once a member exists, so it cannot grant `Admin`
 /// to a later registration.
 pub async fn ensure_owner_invite(pool: &db::Pool) -> Result<Option<String>, Error> {
     let mut conn = pool.write().await;
-    if users::count(&mut conn).await? > 0 {
+    if users::count_members(&mut conn).await? > 0 {
         if settings::get(&mut conn, OWNER_INVITE).await?.is_some() {
             settings::delete(&mut conn, OWNER_INVITE).await?;
         }
@@ -496,11 +406,11 @@ pub async fn ensure_owner_invite(pool: &db::Pool) -> Result<Option<String>, Erro
     Ok(Some(code))
 }
 
-/// Replaces the owner code. Fails once any user exists.
+/// Replaces the owner code. Fails once a member exists.
 pub async fn create_owner_invite(pool: &db::Pool) -> Result<String, Error> {
     let code = token::owner_code()?;
     let mut conn = pool.write().await;
-    if users::count(&mut conn).await? > 0 {
+    if users::count_members(&mut conn).await? > 0 {
         return Err(Error::OwnerExists);
     }
     settings::set(&mut conn, OWNER_INVITE, &code).await?;
@@ -533,27 +443,6 @@ pub(crate) fn hash_token(token: &str) -> String {
     token::hash(token)
 }
 
-/// Replaces `username`'s password hash and ends every session of that
-/// account, in one transaction. The username match is case-insensitive.
-/// Returns how many sessions were ended.
-///
-/// Rows are gone at once, so HTTPS and new `Hello`s fail immediately. A
-/// running server closes connections that used them on its next
-/// [`Sessions::sweep`].
-pub async fn set_password(pool: &db::Pool, username: &str, password: &str) -> Result<u64, Error> {
-    validate_password(password)?;
-    let password_hash = password::hash(password).await?;
-    let mut guard = pool.write().await;
-    let mut tx = guard.begin().await.map_err(db::Error::from)?;
-    let user = users::get_by_username(&mut tx, username)
-        .await?
-        .ok_or(Error::NotFound)?;
-    users::set_password(&mut tx, user.id, &password_hash).await?;
-    let ended = sessions::delete_for_user(&mut tx, user.id).await?;
-    tx.commit().await.map_err(db::Error::from)?;
-    Ok(ended)
-}
-
 enum InviteKind {
     Owner,
     Regular(Id),
@@ -583,7 +472,7 @@ async fn claim_invite(
 }
 
 async fn claim_owner(conn: &mut sqlx::SqliteConnection, code: &str) -> Result<bool, Error> {
-    if users::count(conn).await? > 0 || !settings::take(conn, OWNER_INVITE, code).await? {
+    if users::count_members(conn).await? > 0 || !settings::take(conn, OWNER_INVITE, code).await? {
         return Err(Error::InvalidInvite);
     }
     Ok(true)
@@ -756,14 +645,6 @@ fn validate_username(username: &str) -> Result<(), Error> {
     }
 }
 
-fn validate_password(password: &str) -> Result<(), Error> {
-    if (8..=MAX_PASSWORD_BYTES).contains(&password.len()) {
-        Ok(())
-    } else {
-        Err(Error::Invalid("password must be 8 to 128 bytes"))
-    }
-}
-
 fn device_name(hello: &v1::Hello) -> String {
     let name = hello.client_name.trim();
     if name.is_empty() {
@@ -775,37 +656,7 @@ fn device_name(hello: &v1::Hello) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::{net::IpAddr, sync::Arc, time::Duration};
-
-    use ss_proto::v1;
-
-    use super::{Auth, Error, password, username_skeleton, validate_username};
-    use crate::db;
-
-    #[tokio::test(flavor = "current_thread")]
-    async fn login_for_an_unknown_username_runs_the_hash() {
-        let dir = tempfile::tempdir().unwrap();
-        let pool = Arc::new(db::Pool::open(dir.path().join("t.db")).await.unwrap());
-        let auth = Auth::new(pool);
-        let hello = v1::Hello {
-            protocol_version: 1,
-            auth: Some(v1::hello::Auth::Login(v1::Login {
-                username: "nobody".into(),
-                password: "password-ok".into(),
-            })),
-            ..Default::default()
-        };
-        let (started, release) = password::arm();
-        let login =
-            tokio::spawn(async move { auth.hello(&hello, IpAddr::from([203, 0, 113, 9])).await });
-        let hashed = tokio::time::timeout(Duration::from_secs(5), started).await;
-        let _ = release.send(());
-        assert!(
-            hashed.is_ok(),
-            "an unknown username returned without running argon2"
-        );
-        assert!(matches!(login.await.unwrap(), Err(Error::Unauthenticated)));
-    }
+    use super::{username_skeleton, validate_username};
 
     #[test]
     fn confusable_usernames_share_a_skeleton() {

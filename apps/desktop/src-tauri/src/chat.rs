@@ -326,7 +326,7 @@ mod tests {
     )]
     #[tokio::test]
     async fn live_bridge_tracks_send_edit_read_and_delete() {
-        use ss_client_core::{Client, Credentials, ServerAddr};
+        use ss_client_core::{Client, ServerAddr};
         use ss_net::{pins::PinStore, server::Endpoint, tls};
         use std::sync::Arc;
         let dir = tempfile::tempdir().unwrap();
@@ -349,12 +349,8 @@ mod tests {
         let key = address.id().unwrap();
         state.pins.set(&key, fingerprint).unwrap();
         let client = Client::connect_with_storage(
-            address,
-            Credentials::Register(v1::Register {
-                invite_code: invite,
-                username: "owner".into(),
-                password: "test-password".into(),
-            }),
+            address.clone(),
+            crate::test_support::member(&address, "owner", &invite),
             state.pins.clone(),
             state.storage.clone(),
         )

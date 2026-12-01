@@ -453,14 +453,14 @@ async fn account(
         }
     }
     let invite = invite.ok_or_else(|| LoadError::NoInvite(name.to_owned()))?;
-    let password = state::random_secret();
+    let seed = state::random_seed();
     loop {
         let attempt = session::open(
             &options.target,
-            Credential::Register {
+            Credential::Profile {
                 invite,
                 username: name,
-                password: &password,
+                seed: &seed,
             },
         )
         .await;
@@ -469,7 +469,7 @@ async fn account(
                 state.accounts.insert(
                     name.to_owned(),
                     Account {
-                        password,
+                        seed,
                         token: session.token.clone(),
                     },
                 );
@@ -493,7 +493,7 @@ async fn account(
     }
 }
 
-/// Password login after a stored token stopped working. Rate limited like
+/// Profile sign-in after a stored token stopped working. Rate limited like
 /// registration.
 async fn relogin(
     options: &LoadOptions,
@@ -504,9 +504,10 @@ async fn relogin(
     loop {
         let attempt = session::open(
             &options.target,
-            Credential::Login {
+            Credential::Profile {
+                invite: "",
                 username: name,
-                password: &account.password,
+                seed: &account.seed,
             },
         )
         .await;
@@ -515,7 +516,7 @@ async fn relogin(
                 state.accounts.insert(
                     name.to_owned(),
                     Account {
-                        password: account.password,
+                        seed: account.seed,
                         token: session.token.clone(),
                     },
                 );

@@ -366,8 +366,20 @@ mod tests {
             .await
             .unwrap();
         super::migrator().run_to(11, &mut old).await.unwrap();
-        let manager = testing::user(&mut old, 1).await.id;
-        let member = testing::user(&mut old, 2).await.id;
+        // Before migration 15 a user row still needed a password hash.
+        for n in [1, 2] {
+            sqlx::query(
+                "INSERT INTO users (id, username, display_name, password_hash, kind, created_at)
+                 VALUES (?, ?, ?, 'hash', 0, 0)",
+            )
+            .bind(testing::id(n))
+            .bind(format!("user{n}"))
+            .bind(format!("User {n}"))
+            .execute(&mut old)
+            .await
+            .unwrap();
+        }
+        let (manager, member) = (testing::id(1), testing::id(2));
         let room = testing::text_channel(&mut old, 3, member).await.id;
         let role = roles::insert(
             &mut old,
@@ -390,6 +402,147 @@ mod tests {
         assert!(!perms.can_manage_room(member, room));
         assert!(!perms.holds(member, None, Permissions::CREATE_CHANNELS));
         assert_eq!(perms.room_admins(room), Vec::<ss_core::Id>::new());
+    }
+
+    /// A database at migration 14 holding a password account with a session,
+    /// a role, a channel and a message, plus a profile member and a bot.
+    async fn version_14_database(path: &std::path::Path) {
+        use super::testing;
+        use sqlx::{Connection, SqliteConnection};
+
+        let mut old = SqliteConnection::connect_with(&super::options(path, true))
+            .await
+            .unwrap();
+        super::migrator().run_to(14, &mut old).await.unwrap();
+        // A password account, a profile member and a bot, as version 14 stored them.
+        for (n, name, hash, kind) in [
+            (
+                1_u8,
+                "ada",
+                "$argon2id$v=19$m=19456,t=2,p=1$c2FsdA$aGFzaA",
+                0,
+            ),
+            (2, "bea", "", 0),
+            (3, "dice", "!bot", 1),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, username, display_name, password_hash, kind, created_at)
+                 VALUES (?, ?, ?, ?, ?, 7)",
+            )
+            .bind(testing::id(n))
+            .bind(name)
+            .bind(name)
+            .bind(hash)
+            .bind(kind)
+            .execute(&mut old)
+            .await
+            .unwrap();
+        }
+        let ada = testing::id(1);
+        sqlx::query(
+            "INSERT INTO sessions (id, user_id, token_hash, device_name, created_at, last_seen_at)
+             VALUES (?, ?, 'digest', 'desk', 1, 1)",
+        )
+        .bind(testing::id(4))
+        .bind(ada)
+        .execute(&mut old)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)")
+            .bind(ada)
+            .bind(super::ADMIN_ROLE_ID)
+            .execute(&mut old)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO channels (id, kind, name, position, created_by, created_at)
+             VALUES (?, 2, 'general', 0, ?, 1)",
+        )
+        .bind(testing::id(5))
+        .bind(ada)
+        .execute(&mut old)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO messages (id, channel_id, author_id, content, created_at)
+             VALUES (?, ?, ?, 'hello', 1)",
+        )
+        .bind(testing::id(6))
+        .bind(testing::id(5))
+        .bind(ada)
+        .execute(&mut old)
+        .await
+        .unwrap();
+        old.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn dropping_the_password_column_keeps_every_account_and_its_rows() {
+        use super::{messages, testing, users};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upgrade.db");
+        version_14_database(&path).await;
+        let ada = testing::id(1);
+        let pool = Pool::open(&path).await.unwrap();
+        check(&path).await.unwrap();
+        let mut conn = pool.write().await;
+        let columns: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('users') ORDER BY cid")
+                .fetch_all(&mut *conn)
+                .await
+                .unwrap();
+        assert_eq!(
+            columns,
+            [
+                "id",
+                "username",
+                "display_name",
+                "avatar_attachment_id",
+                "kind",
+                "created_at",
+                "disabled_at",
+                "deleted_at"
+            ]
+        );
+        let accounts = users::list(&mut conn).await.unwrap();
+        assert_eq!(
+            accounts
+                .iter()
+                .map(|user| (user.username.as_str(), user.kind, user.deleted_at))
+                .collect::<Vec<_>>(),
+            [
+                ("ada", ss_core::UserKind::User, None),
+                ("bea", ss_core::UserKind::User, None),
+                ("dice", ss_core::UserKind::Bot, None),
+            ]
+        );
+        assert_eq!(users::count_members(&mut conn).await.unwrap(), 2);
+        // Rows that reference the account still do, and no key dangles.
+        let message = messages::get(&mut conn, testing::id(6))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(message.author_id, Some(ada));
+        assert_eq!(
+            super::sessions::list_for_user(&mut conn, ada)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            super::roles::roles_for_user(&mut conn, ada)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        let dangling = sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+        assert!(dangling.is_empty());
     }
 
     #[tokio::test]

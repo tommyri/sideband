@@ -145,14 +145,13 @@ enum UserAction {
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
-    /// Replace a user's password hash and end every session of the account.
-    SetPassword {
-        /// Login name. Matching is case-insensitive.
+    /// Remove a human account so the person can join again with a new
+    /// profile. Their messages stay, shown as "Deleted member". Ends every
+    /// session; a running server closes its connections within 30 seconds.
+    Delete {
+        /// Name on this server. Matching is case-insensitive.
         #[arg(long)]
         username: String,
-        /// New password. It is hashed and not printed.
-        #[arg(long)]
-        password: String,
         /// Directory containing `socialspeak.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
@@ -307,7 +306,7 @@ fn default_data_dir() -> PathBuf {
 const WORKER_THREADS: &str = "SS_WORKER_THREADS";
 
 // The server is I/O-bound. By default packet handling stays on one executor
-// thread; TLS identity file work and password hashing use spawn_blocking.
+// thread; TLS identity file work uses spawn_blocking.
 // `SS_WORKER_THREADS=N` (N > 1) selects a multi-threaded runtime for load
 // experiments; docs/plan/notes/load-test.md records the measured effect.
 fn main() -> anyhow::Result<()> {
@@ -434,11 +433,7 @@ fn stderr_logs() {
 async fn user(action: UserAction) -> anyhow::Result<()> {
     match action {
         UserAction::List { data_dir } => list_users(data_dir).await,
-        UserAction::SetPassword {
-            username,
-            password,
-            data_dir,
-        } => reset_password(data_dir, &username, &password).await,
+        UserAction::Delete { username, data_dir } => delete_user(data_dir, &username).await,
         UserAction::Ban {
             username,
             reason,
@@ -520,11 +515,18 @@ async fn grant_admin(data_dir: PathBuf, username: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn reset_password(data_dir: PathBuf, username: &str, password: &str) -> anyhow::Result<()> {
+async fn delete_user(data_dir: PathBuf, username: &str) -> anyhow::Result<()> {
     let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
-    let ended = ss_server::auth::set_password(&pool, username, password).await?;
-    println!("password updated");
-    println!("{ended} session(s) ended");
+    let deleted = ss_server::handlers::delete_account(&pool, username).await?;
+    println!("deleted {username} ({})", deleted.id);
+    println!(
+        "{} session(s) ended, {} invite(s) revoked; messages kept",
+        deleted.sessions, deleted.invites
+    );
+    let mut conn = pool.write().await;
+    if ss_server::db::users::count_members(&mut conn).await? == 0 {
+        println!("no member is left: `invite create --owner` prints a new owner invite");
+    }
     Ok(())
 }
 

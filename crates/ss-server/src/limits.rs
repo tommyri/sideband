@@ -26,8 +26,8 @@ use governor::{
 use parking_lot::Mutex;
 
 /// Every `Hello` from one address, whatever the credential: a burst of 30,
-/// then one every two seconds. Password attempts also pay the stricter
-/// login quota in `auth`.
+/// then one every two seconds. Profile sign-ins also pay the stricter
+/// quota in `auth`.
 pub const HELLO_BURST: u32 = 30;
 /// Refill interval for [`HELLO_BURST`].
 pub const HELLO_PERIOD: Duration = Duration::from_secs(2);

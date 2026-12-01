@@ -841,7 +841,6 @@ async fn insert_user(conn: &mut sqlx::SqliteConnection, username: &str) -> Id {
             id,
             username: username.to_owned(),
             display_name: username.to_owned(),
-            password_hash: "hash".to_owned(),
             kind: UserKind::User,
         },
     )

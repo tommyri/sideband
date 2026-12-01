@@ -45,7 +45,6 @@ anyhow = "1"
 # In-memory permission snapshot. Handlers swap it after a role mutation.
 arc-swap = "1"
 # Argon2id password hashing. The server calls it on a blocking thread.
-argon2 = "0.6.0"
 axum = "0.8"
 base64 = "0.23.1"
 bitflags = "2"

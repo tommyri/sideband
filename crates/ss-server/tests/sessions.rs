@@ -1,6 +1,8 @@
 //! Session revocation, logout, and expiry: a token stops working on QUIC and
-//! HTTPS after a password reset, a `Logout`, a self-service revoke, or the
+//! HTTPS after an account is deleted, a `Logout`, a self-service revoke, or the
 //! operator's revoke, and connections that used it are closed.
+
+mod common;
 
 use axum::{
     body::Body,
@@ -22,12 +24,11 @@ use ss_server::{
     connection::Server,
     db::{self, sessions},
 };
-use std::{net::IpAddr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 use tokio::{sync::broadcast, task::JoinHandle, time::timeout};
 use tower::ServiceExt;
 
 const WAIT: Duration = Duration::from_secs(12);
-const PASSWORD: &str = "test-password";
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 struct World {
@@ -75,11 +76,7 @@ impl World {
         let storage = Arc::new(MemoryStorage::default());
         let client = Client::connect_with_storage(
             self.address.clone(),
-            Credentials::Register(v1::Register {
-                invite_code: self.invite.clone(),
-                username: "owner".into(),
-                password: PASSWORD.into(),
-            }),
+            common::credentials(&self.address, "owner", &self.invite),
             self.pins.clone(),
             storage.clone(),
         )
@@ -89,15 +86,12 @@ impl World {
         (client, token)
     }
 
-    /// A password login: a new session of an existing account.
-    async fn login(&self, username: &str, password: &str) -> Result<(Client, String), Error> {
+    /// A profile sign-in: a new session of an existing account.
+    async fn login(&self, username: &str) -> Result<(Client, String), Error> {
         let storage = Arc::new(MemoryStorage::default());
         let client = Client::connect_with_storage(
             self.address.clone(),
-            Credentials::Login(v1::Login {
-                username: username.into(),
-                password: password.into(),
-            }),
+            common::credentials(&self.address, username, ""),
             self.pins.clone(),
             storage.clone(),
         )
@@ -115,11 +109,7 @@ impl World {
             .unwrap();
         Client::connect(
             self.address.clone(),
-            Credentials::Register(v1::Register {
-                invite_code: invite.code,
-                username: "guest".into(),
-                password: PASSWORD.into(),
-            }),
+            common::credentials(&self.address, "guest", &invite.code),
             self.pins.clone(),
         )
         .await
@@ -173,10 +163,6 @@ fn saved(storage: &MemoryStorage, address: &ServerAddr) -> String {
     storage.session(&address.id().unwrap()).unwrap().unwrap()
 }
 
-fn peer() -> IpAddr {
-    IpAddr::from([203, 0, 113, 7])
-}
-
 fn session_hello(token: &str) -> v1::Hello {
     v1::Hello {
         protocol_version: 1,
@@ -226,29 +212,54 @@ async fn signed_out(client: &Client, events: &mut broadcast::Receiver<ClientEven
 }
 
 #[tokio::test]
-async fn password_reset_ends_every_session_on_quic_and_https() {
+async fn deleting_an_account_ends_every_session_on_quic_and_https() {
     let world = World::new().await;
     let (client, token) = world.owner().await;
-    let (_second, second_token) = world.login("owner", PASSWORD).await.unwrap();
+    let (_second, second_token) = world.login("owner").await.unwrap();
     let mut events = client.subscribe();
     assert_eq!(world.https(&token).await, StatusCode::OK);
+    let old_id = client.state().read().own_user.as_ref().unwrap().id.clone();
 
-    let ended = auth::set_password(&world.pool, "owner", "replacement-ok")
+    let deleted = ss_server::handlers::delete_account(&world.pool, "owner")
         .await
         .unwrap();
-    assert_eq!(ended, 2);
-    // The row is gone: new requests fail at once.
+    assert_eq!(deleted.sessions, 2);
+    // The rows are gone: new requests fail at once.
     for stale in [&token, &second_token] {
         assert_eq!(world.https(stale).await, StatusCode::UNAUTHORIZED);
         assert!(unauthenticated(&world.with_token(stale).await));
     }
-    // The reset ran outside the server (the CLI does); its sweep closes the
+    // The delete ran outside the server (the CLI does); its sweep closes the
     // connections still open with those tokens.
     assert_eq!(world.server.sessions().sweep().await.unwrap(), 2);
     signed_out(&client, &mut events).await;
 
-    let (fresh, _) = world.login("owner", "replacement-ok").await.unwrap();
-    assert_eq!(fresh.state().read().connection, ConnectionState::Connected);
+    // The profile no longer belongs to an account, so it cannot sign in.
+    assert!(world.login("owner").await.is_err());
+    // No member is left: the server can be claimed again, by the same
+    // profile under the same name. It is a new account.
+    let code = auth::create_owner_invite(&world.pool).await.unwrap();
+    let fresh = Client::connect(
+        world.address.clone(),
+        common::credentials(&world.address, "owner", &code),
+        world.pins.clone(),
+    )
+    .await
+    .unwrap();
+    let state = fresh.state();
+    let state = state.read();
+    assert_eq!(state.connection, ConnectionState::Connected);
+    let own = state.own_user.as_ref().unwrap();
+    assert_ne!(own.id, old_id);
+    assert_eq!(own.username, "owner");
+    let gone = state
+        .members
+        .values()
+        .find(|member| member.user.as_ref().is_some_and(|user| user.id == old_id))
+        .and_then(|member| member.user.clone())
+        .expect("the deleted account stays listed so its messages keep an author");
+    assert_eq!(gone.display_name, "Deleted member");
+    assert!(gone.username.starts_with("deleted-"));
 }
 
 #[tokio::test]
@@ -258,7 +269,7 @@ async fn logout_ends_this_session_and_closes_its_other_connections() {
     // The same token on a second connection, and a separate login.
     let resumed = world.with_token(&token).await.unwrap();
     let mut resumed_events = resumed.subscribe();
-    let (other, other_token) = world.login("owner", PASSWORD).await.unwrap();
+    let (other, other_token) = world.login("owner").await.unwrap();
     let session = current_session(&client).await;
     assert_eq!(world.server.sessions().connections(session), 2);
 
@@ -271,7 +282,7 @@ async fn logout_ends_this_session_and_closes_its_other_connections() {
     assert_eq!(world.https(&token).await, StatusCode::UNAUTHORIZED);
     assert!(unauthenticated(&world.with_token(&token).await));
     let replay = Auth::new(world.pool.clone())
-        .hello(&session_hello(&token), peer())
+        .hello(&session_hello(&token))
         .await;
     assert!(matches!(replay, Err(auth::Error::Unauthenticated)));
     timeout(WAIT, async {
@@ -294,7 +305,7 @@ async fn logout_ends_this_session_and_closes_its_other_connections() {
 async fn members_list_and_revoke_only_their_own_sessions() {
     let world = World::new().await;
     let (owner, _) = world.owner().await;
-    let (laptop, laptop_token) = world.login("owner", PASSWORD).await.unwrap();
+    let (laptop, laptop_token) = world.login("owner").await.unwrap();
     let mut laptop_events = laptop.subscribe();
     let guest = world.guest(&owner).await;
     let listed = owner.list_sessions().await.unwrap();
@@ -333,7 +344,7 @@ async fn members_list_and_revoke_only_their_own_sessions() {
 async fn the_operator_lists_and_revokes_sessions_from_the_cli() {
     let world = World::new().await;
     let (client, token) = world.owner().await;
-    let (_second, second_token) = world.login("owner", PASSWORD).await.unwrap();
+    let (_second, second_token) = world.login("owner").await.unwrap();
     let mut events = client.subscribe();
     let session = current_session(&client).await;
 
@@ -407,7 +418,7 @@ async fn sliding_expiry_stops_at_the_absolute_lifetime() {
 
     // 170 days old: still valid, but the slide stops at day 180, not now+90.
     backdate(now - 170 * DAY_MS).await;
-    let used = auth.hello(&session_hello(&token), peer()).await.unwrap();
+    let used = auth.hello(&session_hello(&token)).await.unwrap();
     let row = {
         let mut conn = world.pool.write().await;
         sessions::get(&mut conn, used.session_id)
@@ -422,7 +433,7 @@ async fn sliding_expiry_stops_at_the_absolute_lifetime() {
 
     // Used every 89 days for over a year: every use pushed expiry out before.
     backdate(now - 400 * DAY_MS).await;
-    let reused = auth.hello(&session_hello(&token), peer()).await;
+    let reused = auth.hello(&session_hello(&token)).await;
     assert!(
         matches!(reused, Err(auth::Error::Unauthenticated)),
         "a 400-day-old session still works: {reused:?}"
@@ -434,8 +445,8 @@ async fn sliding_expiry_stops_at_the_absolute_lifetime() {
 async fn the_pruner_deletes_expired_rows_and_keeps_live_ones() {
     let world = World::new().await;
     let (owner, _) = world.owner().await;
-    let (_idle, idle_token) = world.login("owner", PASSWORD).await.unwrap();
-    let (_old, old_token) = world.login("owner", PASSWORD).await.unwrap();
+    let (_idle, idle_token) = world.login("owner").await.unwrap();
+    let (_old, old_token) = world.login("owner").await.unwrap();
     let live = current_session(&owner).await;
     let now = Timestamp::now().as_millis();
     {
@@ -492,11 +503,7 @@ async fn a_kick_is_only_a_disconnect() {
         .unwrap();
     let guest = Client::connect_with_storage(
         world.address.clone(),
-        Credentials::Register(v1::Register {
-            invite_code: invite.code,
-            username: "guest".into(),
-            password: PASSWORD.into(),
-        }),
+        common::credentials(&world.address, "guest", &invite.code),
         world.pins.clone(),
         storage.clone(),
     )

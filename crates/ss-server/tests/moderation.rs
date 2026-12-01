@@ -1,5 +1,7 @@
 //! Kick, ban, move, invites, and the audit log.
 
+mod common;
+
 use std::{sync::Arc, time::Duration};
 
 use axum::{
@@ -25,7 +27,6 @@ use ss_server::{
 use tokio::time::timeout;
 use tower::ServiceExt;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 
 struct World {
@@ -69,7 +70,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -77,7 +78,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 }
@@ -189,13 +190,17 @@ async fn ban_blocks_hello_until_unban_or_expiry() {
     assert!(until_event(&mut bea, |event| matches!(event, Event::Banned(_))).await);
 
     let (_rejected_conn, mut rejected) = world.connect().await;
-    let error = command(&mut rejected, 1, login("bea")).await;
+    let attempt = login(&rejected, "bea");
+    let error = command(&mut rejected, 1, attempt).await;
     assert_eq!(error_code(&error), i32::from(v1::ErrorCode::Banned));
 
     prepare_invite(&world, ada_id, "fresh").await;
-    let taken = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(&register("fresh", "bea"), "203.0.113.11".parse().unwrap())
-        .await;
+    let taken = common::try_enroll(
+        &auth::Auth::new(Arc::clone(&world.pool)),
+        world.port,
+        &common::member_as("cyd", "bea", "fresh", "test"),
+    )
+    .await;
     assert!(matches!(taken, Err(auth::Error::Conflict)), "{taken:?}");
 
     let lifted = command(
@@ -208,8 +213,9 @@ async fn ban_blocks_hello_until_unban_or_expiry() {
     .await;
     assert!(matches!(lifted.msg, Some(Event::Ack(_))));
     let (_back_conn, mut back) = world.connect().await;
+    let attempt = login(&back, "bea");
     assert!(matches!(
-        command(&mut back, 1, login("bea")).await.msg,
+        command(&mut back, 1, attempt).await.msg,
         Some(Event::Welcome(_))
     ));
 
@@ -227,8 +233,9 @@ async fn ban_blocks_hello_until_unban_or_expiry() {
     assert!(matches!(timed.msg, Some(Event::Ack(_))));
     expire_bans(&world, bea_id).await;
     let (_later_conn, mut later) = world.connect().await;
+    let attempt = login(&later, "bea");
     assert!(matches!(
-        command(&mut later, 1, login("bea")).await.msg,
+        command(&mut later, 1, attempt).await.msg,
         Some(Event::Welcome(_))
     ));
 }
@@ -431,8 +438,9 @@ async fn cli_bans_unbans_and_grants_admin() {
             .unwrap(),
     );
     let auth = auth::Auth::new(Arc::clone(&pool));
-    let ip = "203.0.113.20".parse().unwrap();
-    auth.hello(&register(code, "ada"), ip).await.unwrap();
+    common::try_enroll(&auth, common::NO_SERVER, &register(code, "ada"))
+        .await
+        .unwrap();
     let already = succeed(&[
         "role",
         "grant-admin",
@@ -462,7 +470,9 @@ async fn cli_bans_unbans_and_grants_admin() {
     .await
     .unwrap();
     drop(conn);
-    auth.hello(&register("bea", "bea"), ip).await.unwrap();
+    common::try_enroll(&auth, common::NO_SERVER, &register("bea", "bea"))
+        .await
+        .unwrap();
     let granted = succeed(&[
         "role",
         "grant-admin",
@@ -484,7 +494,7 @@ async fn cli_bans_unbans_and_grants_admin() {
         path.as_str(),
     ]);
     assert!(banned.contains("banned bea"), "{banned}");
-    let rejected = auth.hello(&login_hello("bea"), ip).await;
+    let rejected = common::try_enroll(&auth, common::NO_SERVER, &login_hello("bea")).await;
     assert!(
         matches!(rejected, Err(auth::Error::Banned { .. })),
         "{rejected:?}"
@@ -498,17 +508,14 @@ async fn cli_bans_unbans_and_grants_admin() {
         path.as_str(),
     ]);
     assert!(lifted.contains("unbanned bea"), "{lifted}");
-    auth.hello(&login_hello("bea"), ip).await.unwrap();
+    common::try_enroll(&auth, common::NO_SERVER, &login_hello("bea"))
+        .await
+        .unwrap();
 }
 
 async fn register_owner(world: &World, username: &str) -> (Id, v1::Hello) {
-    let registered = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(
-            &register(&world.code, username),
-            "203.0.113.9".parse().unwrap(),
-        )
-        .await
-        .unwrap();
+    let registered =
+        common::enroll(&world.pool, world.port, &register(&world.code, username)).await;
     (registered.user.id, login_hello(username))
 }
 
@@ -579,18 +586,15 @@ async fn audit_http(world: &World, token: Option<&str>) -> StatusCode {
         .status()
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     match command(stream, 1, Msg::Hello(hello)).await.msg {
         Some(Event::Welcome(welcome)) => welcome,
         other => panic!("expected Welcome, got {other:?}"),
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -606,10 +610,7 @@ async fn command(
     }
 }
 
-async fn until_event(
-    stream: &mut ss_net::control::ClientStream,
-    pred: impl Fn(&Event) -> bool,
-) -> bool {
+async fn until_event(stream: &mut common::Stream, pred: impl Fn(&Event) -> bool) -> bool {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -631,7 +632,7 @@ async fn until_event(
     }
 }
 
-async fn next_event(stream: &mut ss_net::control::ClientStream) -> Event {
+async fn next_event(stream: &mut common::Stream) -> Event {
     loop {
         let frame = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
         if let Some(event) = frame.msg {
@@ -640,10 +641,7 @@ async fn next_event(stream: &mut ss_net::control::ClientStream) -> Event {
     }
 }
 
-async fn next_voice_state(
-    stream: &mut ss_net::control::ClientStream,
-    user: Id,
-) -> v1::VoiceStateUpdated {
+async fn next_voice_state(stream: &mut common::Stream, user: Id) -> v1::VoiceStateUpdated {
     let bytes = id_to_bytes(user);
     loop {
         match next_event(stream).await {
@@ -663,33 +661,16 @@ fn join(channel: &bytes::Bytes) -> Msg {
     })
 }
 
-fn login(username: &str) -> Msg {
-    Msg::Hello(login_hello(username))
+fn login(stream: &common::Stream, username: &str) -> Msg {
+    Msg::Hello(stream.signed(login_hello(username)))
 }
 
 fn login_hello(username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "desk".into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", "desk")
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn voice_named(snapshot: &v1::Snapshot, name: &str) -> bytes::Bytes {

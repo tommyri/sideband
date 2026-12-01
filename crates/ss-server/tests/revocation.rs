@@ -1,6 +1,8 @@
 //! What a session loses when access changes, and what it never learns about
 //! channels it cannot see: voice seats, voice state, invites, and DM audit rows.
 
+mod common;
+
 use std::{sync::Arc, time::Duration};
 
 use axum::{body::Body, http::Request};
@@ -25,7 +27,6 @@ use ss_server::{
 use tokio::time::timeout;
 use tower::ServiceExt;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(400);
 
@@ -72,7 +73,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -80,7 +81,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 }
@@ -97,11 +98,11 @@ struct Seated {
     world: World,
     ada_id: Id,
     ada_conn: ss_net::Connection,
-    ada: ss_net::control::ClientStream,
+    ada: common::Stream,
     ada_track: u32,
     bea_id: Id,
     bea_conn: ss_net::Connection,
-    bea: ss_net::control::ClientStream,
+    bea: common::Stream,
     bea_token: String,
     general: Bytes,
 }
@@ -301,11 +302,11 @@ async fn resume_rechecks_the_seat_it_restores() {
 /// mute and move rights who cannot), and Dan (a plain member).
 struct Hidden {
     _world: World,
-    ada: ss_net::control::ClientStream,
+    ada: common::Stream,
     bea_id: Id,
-    bea: ss_net::control::ClientStream,
-    cyd: ss_net::control::ClientStream,
-    dan: ss_net::control::ClientStream,
+    bea: common::Stream,
+    cyd: common::Stream,
+    dan: common::Stream,
     general: Bytes,
     staff: Bytes,
     next: u32,
@@ -634,7 +635,7 @@ async fn audit_actions_http(world: &World, token: &str) -> Vec<String> {
 }
 
 async fn create_role(
-    stream: &mut ss_net::control::ClientStream,
+    stream: &mut common::Stream,
     request_id: u32,
     name: &str,
     permissions: u64,
@@ -671,13 +672,8 @@ fn names_channel(frame: &v1::ServerEnvelope, channel: &Bytes) -> bool {
 }
 
 async fn register_owner(world: &World, username: &str) -> (Id, v1::Hello) {
-    let registered = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(
-            &register(&world.code, username),
-            "203.0.113.9".parse().unwrap(),
-        )
-        .await
-        .unwrap();
+    let registered =
+        common::enroll(&world.pool, world.port, &register(&world.code, username)).await;
     (registered.user.id, login(username))
 }
 
@@ -700,28 +696,11 @@ async fn invite(world: &World, created_by: Id, username: &str) -> v1::Hello {
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn login(username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "desk".into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", "desk")
 }
 
 fn join(channel: &Bytes) -> Msg {
@@ -732,7 +711,8 @@ fn join(channel: &Bytes) -> Msg {
     })
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     let envelope = command(stream, 1, Msg::Hello(hello)).await;
     match envelope.msg {
         Some(Event::Welcome(welcome)) => welcome,
@@ -740,11 +720,7 @@ async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> 
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -762,7 +738,7 @@ async fn command(
 
 /// The answer to `msg` plus every frame that arrives in the quiet period after it.
 async fn command_frames(
-    stream: &mut ss_net::control::ClientStream,
+    stream: &mut common::Stream,
     request_id: u32,
     msg: Msg,
 ) -> (v1::ServerEnvelope, Vec<v1::ServerEnvelope>) {
@@ -781,10 +757,7 @@ async fn command_frames(
     }
 }
 
-async fn until_event(
-    stream: &mut ss_net::control::ClientStream,
-    pred: impl Fn(&Event) -> bool,
-) -> bool {
+async fn until_event(stream: &mut common::Stream, pred: impl Fn(&Event) -> bool) -> bool {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -804,7 +777,7 @@ async fn until_event(
     }
 }
 
-async fn next_track_for(stream: &mut ss_net::control::ClientStream, user: Id) -> v1::TrackAdded {
+async fn next_track_for(stream: &mut common::Stream, user: Id) -> v1::TrackAdded {
     let user_bytes = id_to_bytes(user);
     loop {
         let frame = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
@@ -816,10 +789,7 @@ async fn next_track_for(stream: &mut ss_net::control::ClientStream, user: Id) ->
     }
 }
 
-async fn voice_states_for(
-    stream: &mut ss_net::control::ClientStream,
-    user: Id,
-) -> Vec<v1::VoiceStateUpdated> {
+async fn voice_states_for(stream: &mut common::Stream, user: Id) -> Vec<v1::VoiceStateUpdated> {
     let user_bytes = id_to_bytes(user);
     let mut states = Vec::new();
     let deadline = tokio::time::Instant::now() + QUIET;
@@ -840,7 +810,7 @@ async fn voice_states_for(
     }
 }
 
-async fn drain(stream: &mut ss_net::control::ClientStream) {
+async fn drain(stream: &mut common::Stream) {
     let deadline = tokio::time::Instant::now() + QUIET;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());

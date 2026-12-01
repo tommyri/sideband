@@ -129,7 +129,7 @@ fn recognized_capabilities(capabilities: Vec<String>) -> Vec<String> {
         .filter(|s| {
             matches!(
                 s.as_str(),
-                "profileSignIn" | "profileAccountLinking" | "linkedDeviceSignIn" | "profileSync"
+                "profileSignIn" | "linkedDeviceSignIn" | "profileSync"
             )
         })
         .collect()
@@ -331,7 +331,7 @@ pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Res
 
 /// Another device removed this profile membership. Forget the saved entry and
 /// end its profile sessions unless this computer still uses the server: an
-/// open connection, another local profile or a password sign-in keeps it.
+/// open connection, another local profile or a saved session keeps it.
 pub(crate) async fn forget_removed_server(state: &AppState, id: &ServerId) -> Result<(), ApiError> {
     let _operation = state.operations.lock().await;
     let still_used = state.client(id).is_some()
@@ -503,14 +503,7 @@ mod tests {
             "untrusted"
         );
         assert_eq!(found.registration_mode, "invite");
-        assert_eq!(
-            found.capabilities,
-            [
-                "profileSignIn",
-                "profileAccountLinking",
-                "linkedDeviceSignIn"
-            ]
-        );
+        assert_eq!(found.capabilities, ["profileSignIn", "linkedDeviceSignIn"]);
         assert!(
             pins.get(&id).unwrap().is_none(),
             "discovery must not persist trust"
@@ -523,10 +516,7 @@ mod tests {
         let storage = Arc::new(DesktopStorage::open(dir.path().join("sessions.json")).unwrap());
         let rejected = Client::connect_with_storage(
             address.clone(),
-            Credentials::Login(v1::Login {
-                username: "owner".into(),
-                password: "not-sent".into(),
-            }),
+            crate::test_support::member(&address, "owner", ""),
             pins.clone(),
             storage.clone(),
         )
@@ -554,11 +544,7 @@ mod tests {
 
         let client = Client::connect_with_storage(
             address.clone(),
-            Credentials::Register(v1::Register {
-                username: "owner".into(),
-                password: "test-password".into(),
-                invite_code: invite,
-            }),
+            crate::test_support::member(&address, "owner", &invite),
             pins.clone(),
             storage.clone(),
         )
@@ -588,10 +574,7 @@ mod tests {
         // A disconnected one is logged out with the saved token.
         let client = Client::connect_with_storage(
             address.clone(),
-            Credentials::Login(v1::Login {
-                username: "owner".into(),
-                password: "test-password".into(),
-            }),
+            crate::test_support::member(&address, "owner", ""),
             pins.clone(),
             reopened.clone(),
         )

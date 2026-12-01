@@ -122,7 +122,6 @@ async fn seed(guild: Guild) -> Seeded {
             id: Id::generate(),
             username: strings.username(n),
             display_name: strings.text(64, "Member Name"),
-            password_hash: "x".into(),
             kind: UserKind::User,
         };
         let user = users::insert(&mut tx, user).await.unwrap().id;

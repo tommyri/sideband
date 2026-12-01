@@ -78,10 +78,13 @@ async fn a_linked_computer_removes_the_lost_mac_and_its_connection_ends_at_once(
         .await,
         v1::ErrorCode::Unauthenticated,
     );
-    // Password sessions and other members can't manage these devices.
+    // Another member sees and manages only their own membership's devices.
     let guest = world.guest(&pc).await;
-    assert!(guest.profile_devices().await.is_err());
-    assert!(guest.remove_profile_device(Some(&own)).await.is_err());
+    let theirs = guest.profile_devices().await.unwrap();
+    assert_eq!(theirs.len(), 1);
+    assert!(theirs.iter().all(|d| d.current && d.key[..] != own[..]));
+    guest.remove_profile_device(Some(&own)).await.unwrap();
+    assert_eq!(pc.profile_devices().await.unwrap().len(), 1);
     guest.close().await;
     pc.close().await;
     mac.close().await;

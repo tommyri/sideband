@@ -1,6 +1,8 @@
 //! Bot accounts (T-080): tokens, scopes, both transports, the event stream,
 //! limits, and the two example bots.
 
+mod common;
+
 use std::{sync::Arc, time::Duration};
 
 use axum::{
@@ -22,7 +24,6 @@ use tokio::{task::JoinHandle, time::timeout};
 use tower::ServiceExt;
 
 const WAIT: Duration = Duration::from_secs(10);
-const PASSWORD: &str = "test-password";
 
 struct World {
     dir: tempfile::TempDir,
@@ -63,13 +64,9 @@ impl World {
     }
 
     async fn owner(&self) -> Client {
-        self.connect(Credentials::Register(v1::Register {
-            invite_code: self.invite.clone(),
-            username: "owner".into(),
-            password: PASSWORD.into(),
-        }))
-        .await
-        .unwrap()
+        self.connect(common::credentials(&self.address, "owner", &self.invite))
+            .await
+            .unwrap()
     }
 
     async fn member(&self, owner: &Client, username: &str) -> Client {
@@ -80,13 +77,9 @@ impl World {
             })
             .await
             .unwrap();
-        self.connect(Credentials::Register(v1::Register {
-            invite_code: invite.code,
-            username: username.into(),
-            password: PASSWORD.into(),
-        }))
-        .await
-        .unwrap()
+        self.connect(common::credentials(&self.address, username, &invite.code))
+            .await
+            .unwrap()
     }
 
     async fn connect(&self, credentials: Credentials) -> Result<Client, Error> {
@@ -99,16 +92,17 @@ impl World {
             ss_net::client::connect(&self.address.host, self.address.port, self.pins.clone())
                 .await
                 .unwrap();
-        let mut stream = connection.open_control().await.unwrap();
+        let mut stream = common::Stream::open(&mut connection).await;
+        let hello = stream.signed(v1::Hello {
+            protocol_version: 1,
+            client_name: "test".into(),
+            auth: Some(auth),
+            ..Default::default()
+        });
         stream
             .send(&v1::ClientEnvelope {
                 request_id: 1,
-                msg: Some(v1::client_envelope::Msg::Hello(v1::Hello {
-                    protocol_version: 1,
-                    client_name: "test".into(),
-                    auth: Some(auth),
-                    ..Default::default()
-                })),
+                msg: Some(v1::client_envelope::Msg::Hello(hello)),
             })
             .await
             .unwrap();
@@ -308,17 +302,14 @@ async fn a_bot_token_and_a_session_token_never_stand_in_for_each_other() {
             v1::ErrorCode::Unauthenticated
         );
     }
-    // A bot has no password: its name logs in like an unknown one.
+    // A bot has no profile: a profile naming it without an invite gets nothing.
     assert_eq!(
         hello_error(
             &world
-                .hello(v1::hello::Auth::Login(v1::Login {
-                    username: "dice".into(),
-                    password: "!bot".into(),
-                }))
+                .hello(common::member("dice", "", "test").auth.unwrap())
                 .await
         ),
-        v1::ErrorCode::Unauthenticated
+        v1::ErrorCode::Invalid
     );
     let Some(v1::server_envelope::Msg::Welcome(welcome)) = world
         .hello(v1::hello::Auth::BotToken(token.clone()))
@@ -349,17 +340,14 @@ async fn a_bot_token_and_a_session_token_never_stand_in_for_each_other() {
     assert_eq!(status, StatusCode::OK);
 }
 
-/// The owner's session token, from a fresh password login.
+/// The owner's session token, from a fresh profile sign-in.
 async fn owner_session(world: &World) -> String {
     let Some(v1::server_envelope::Msg::Welcome(welcome)) = world
-        .hello(v1::hello::Auth::Login(v1::Login {
-            username: "owner".into(),
-            password: PASSWORD.into(),
-        }))
+        .hello(common::member("owner", "", "test").auth.unwrap())
         .await
         .msg
     else {
-        panic!("owner login failed");
+        panic!("owner sign-in failed");
     };
     welcome.resume_token
 }

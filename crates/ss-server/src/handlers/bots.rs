@@ -36,9 +36,6 @@ use crate::{
     perms::PermissionService,
 };
 
-/// Stored in `users.password_hash` for a bot. Not a PHC string, so no
-/// password verifies against it; login also skips bot accounts.
-const NO_PASSWORD: &str = "!bot";
 const MAX_DISPLAY: usize = 64;
 
 /// Bot management commands, the per-bot budget, and live event streams.
@@ -321,7 +318,6 @@ pub async fn create_account(
             id: Id::generate(),
             username: username.to_owned(),
             display_name,
-            password_hash: NO_PASSWORD.to_owned(),
             kind: UserKind::Bot,
         },
     )

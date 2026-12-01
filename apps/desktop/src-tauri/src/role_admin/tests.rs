@@ -1,5 +1,5 @@
 use super::*;
-use ss_client_core::{Client, Credentials, ServerAddr, State as ClientState};
+use ss_client_core::{Client, ServerAddr, State as ClientState};
 use ss_net::{pins::PinStore, server::Endpoint, tls};
 use std::{sync::Arc, time::Duration};
 struct World {
@@ -32,11 +32,7 @@ impl World {
         owner.pins.set(&key, fingerprint).unwrap();
         let client = Client::connect_with_storage(
             address.clone(),
-            Credentials::Register(v1::Register {
-                invite_code: invite,
-                username: "owner".into(),
-                password: "test-password".into(),
-            }),
+            crate::test_support::member(&address, "owner", &invite),
             owner.pins.clone(),
             owner.storage.clone(),
         )
@@ -50,12 +46,8 @@ impl World {
         let guest = AppState::open(&dir.path().join("guest")).unwrap();
         guest.pins.set(&key, fingerprint).unwrap();
         let client = Client::connect_with_storage(
-            address,
-            Credentials::Register(v1::Register {
-                invite_code: invite.code,
-                username: "guest".into(),
-                password: "test-password".into(),
-            }),
+            address.clone(),
+            crate::test_support::member(&address, "guest", &invite.code),
             guest.pins.clone(),
             guest.storage.clone(),
         )
@@ -404,11 +396,7 @@ async fn register_member(owner: &Client, pins: Arc<dyn PinStore>, name: &str) ->
         .unwrap();
     Client::connect(
         owner.address().clone(),
-        Credentials::Register(v1::Register {
-            invite_code: invite.code,
-            username: name.into(),
-            password: "test-password".into(),
-        }),
+        crate::test_support::member(owner.address(), name, &invite.code),
         pins,
     )
     .await

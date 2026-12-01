@@ -1,6 +1,6 @@
 //! Voice spike, SQLite schema, authenticated sessions, and role permissions.
 //!
-//! [`Server`] is the T-016 spike: it accepts any Login/Register username and
+//! [`Server`] is the T-016 spike: it accepts any profile registration username, unchecked, and
 //! does not read [`db`]. [`connection::Server`] is the authenticated accept
 //! loop. Accounts, invites, and sessions live in [`auth`]. Role checks and
 //! role commands live in [`perms`] and [`handlers`]. [`snapshot`] fills
@@ -265,7 +265,7 @@ async fn open(connection: &mut Connection) -> Result<(ServerStream, u32, v1::Use
     let failure = v1::ServerEnvelope::error(
         request_id,
         v1::ErrorCode::Invalid,
-        "first request must be Hello with a nonzero id and a login or register username",
+        "first request must be Hello with a nonzero id and a profile registration username",
     );
     let username = match envelope.msg {
         Some(Msg::Hello(hello)) if request_id != 0 => {
@@ -278,8 +278,11 @@ async fn open(connection: &mut Connection) -> Result<(ServerStream, u32, v1::Use
                 .await;
             }
             match hello.auth {
-                Some(v1::hello::Auth::Login(login)) => login.username,
-                Some(v1::hello::Auth::Register(register)) => register.username,
+                // The spike checks no keys or signatures: the name is enough.
+                Some(v1::hello::Auth::Profile(v1::ProfileAuth {
+                    register: Some(register),
+                    ..
+                })) => register.username,
                 _ => return reject(connection, &mut stream, &failure).await,
             }
         }

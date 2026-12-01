@@ -95,7 +95,7 @@ pub struct Options {
     pub host: String,
     /// UDP port.
     pub port: u16,
-    /// Username sent in `Hello`. The spike server does not check the password.
+    /// Username sent in `Hello`. The spike server checks no credential.
     pub name: String,
     /// Voice channel.
     pub channel: Id,
@@ -170,9 +170,13 @@ pub(crate) async fn join_client(options: &Options, name: &str) -> Result<Joined,
             client_name: "ss-cli".to_owned(),
             client_version: env!("CARGO_PKG_VERSION").to_owned(),
             os: std::env::consts::OS.to_owned(),
-            auth: Some(v1::hello::Auth::Login(v1::Login {
-                username: name.to_owned(),
-                password: String::new(),
+            // The spike reads only the name; it checks no keys.
+            auth: Some(v1::hello::Auth::Profile(v1::ProfileAuth {
+                register: Some(v1::ProfileRegister {
+                    username: name.to_owned(),
+                    ..Default::default()
+                }),
+                ..Default::default()
             })),
         })),
     )

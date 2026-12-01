@@ -66,7 +66,7 @@ server of the membership. Servers advertise the `profileDevices` feature in
   client can retry after a lost reply.
 
 Only a profile session whose device is enrolled and not revoked may call
-these routes. Password sessions get `401`. Every enrolled device of a
+these routes. Bot tokens get `401`. Every enrolled device of a
 membership is equally trusted, so any of them can remove any other.
 
 An operator can list the account's enrolled devices with
@@ -90,29 +90,18 @@ working on that server. The same membership root also derives the sync-copy
 key, so removal from future encrypted updates relies on the sync server
 refusing the removed device. Remove a lost computer on the sync server first.
 
-## Link an existing server account
+## Accounts without a profile
 
-After signing in, open **Link existing accounts** in profile settings. The
-desktop checks the signed-in server's `profileAccountLinking` feature and
-shows the username, hostname and highest role before asking for confirmation.
-A server without this feature keeps its usual per-device login.
+Password login and registration were removed, together with the feature that
+linked a password account to a profile. `Hello.login` (tag 7) and
+`Hello.register` (tag 8) are reserved, `GET` and `PUT /api/v1/me/profile-link`
+no longer exist, and servers no longer advertise `profileAccountLinking`.
 
-The authenticated `GET /api/v1/me/profile-link` returns only the caller's
-member ID, username, role, session ID and current profile binding. The native
-client sends its server-specific device public key in the
-`X-Sideband-Profile-Device` header (unpadded base64url) so the server can
-report whether this device is enrolled. The session ID is a non-secret
-identifier distinct from the bearer credential.
-
-On confirmation the native client rechecks the reviewed member and role. It
-signs the [link transcript](../../crates/ss-core/src/profile_link.rs) with
-both the server-specific membership key and the device key. The server
-validates its current human session, member and signatures, then atomically
-binds the keys and the current session to the existing user. Linking preserves
-the account's password login, messages, roles and bans. Each selected account
-commits independently. A retry after a lost reply or failed catalog write can
-complete the same binding. Existing bearer tokens and passwords remain local
-to the installation.
+An account that only ever had a password, or whose owner lost every device
+and backup, cannot sign in. The operator removes it with
+[`ss-server user delete`](../self-hosting.md#delete-an-account) and the
+person joins again with a new profile. The removal ends the account's
+sessions and frees its username and membership key. Its messages stay.
 
 ## Membership sync
 
@@ -194,7 +183,7 @@ just as it can read the rest of the copy.
 
 A membership removed on another device also removes its saved server entry
 and signs out its profile sessions. That cleanup is skipped while the community is connected, used by
-another local profile or signed in with a password. Backups and pairing
+another local profile or still holding a saved session. Backups and pairing
 transfers omit the roster. The receiving installation adds its memberships
 as its own edits on the first sync. Concurrent removals then still win.
 
@@ -309,8 +298,7 @@ Every export creates fresh words. An earlier copy still needs its own words.
 A successful restore installs the membership root together with a newly
 generated device root in the destination OS credential store. It publishes
 the profile descriptor, server list, and trust policies atomically on a fresh
-installation. The source device secret, passwords and session tokens are
-excluded. The relay plays no part in opening this file.
+installation. The source device secret and session tokens are excluded. The relay plays no part in opening this file.
 
 On the first trusted connection to each community, the new device sends
 `Hello.recover_profile` (tag 12) with a connection-bound device proof, a

@@ -9,7 +9,7 @@ import "socialspeak/v1/common.proto";
 //
 // A bot is a `User` with kind `USER_KIND_BOT`. It holds roles like anyone
 // else and authenticates with `Hello.bot_token` or the HTTPS `Bot` scheme.
-// It never has a password or a session token.
+// It never has a profile or a session token.
 
 // Create a bot account and its first token. Requires `MANAGE_SERVER`; a bot
 // cannot create bots. The token is returned once, on the ack.

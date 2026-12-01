@@ -117,7 +117,7 @@ in.
    and certificate fingerprint (`-k` because a self-signed certificate is not
    publicly trusted; compare the fingerprint instead).
 3. In the desktop app, add the server, compare the fingerprint the app shows
-   with the one in the log, and **Create account** with the owner invite. The
+   with the one in the log, and **Join with profile** using the owner invite. The
    first account gets the seeded **Admin** role. See the
    [user guide](user-guide.md#add-a-server).
 4. Create invites for everyone else in the app (**Invites**), and send each
@@ -154,16 +154,53 @@ directory. List them with `ss-server --help`.
   write. This pattern is the deployment guide's, applied to other commands;
   it has not been run on a VPS yet.
 
-Account recovery and moderation from the command line:
+Account removal and moderation from the command line:
 
 | Task | Command | Note |
 |---|---|---|
-| Reset a password | `ss-server user set-password --username … --password …` | Also ends that account's sessions |
+| Remove an account so the person can join again | `ss-server user delete --username …` | See [Delete an account](#delete-an-account) below |
 | See or end sessions | `ss-server user sessions list` / `revoke --id … \| --all` | A running server closes the connections within 30 seconds |
 | Make someone an administrator | `ss-server role grant-admin --username …` | Takes effect after a server restart; in the app it is immediate |
 | Ban or unban | `ss-server user ban` / `unban --username …` | A live session stays connected until restart; banning from the app disconnects at once |
 | Create a bot, or replace or revoke its token | `ss-server bot create --username … [--scopes VIEW_CHANNEL,SEND_MESSAGES]` / `list` / `reset` / `revoke --username …` | Prints the token once; see [writing a bot](bots.md) |
 | Rebuild message search | `ss-server reindex-search` | See [message search](message-search.md#rebuild-the-index) |
+
+### Delete an account
+
+There are no passwords to reset. A member who has lost every device and has
+no backup of their profile cannot sign in to their account again. Delete the
+account, then send them a new invite: they join with a new profile, and can
+take the same username.
+
+```sh
+ss-server user delete --username mika --data-dir /var/lib/socialspeak
+```
+
+The command:
+
+- ends every session of the account. A running server closes its connections
+  within 30 seconds;
+- removes the account's profile membership and enrolled devices, its roles,
+  its room administration and room invitations, and its read positions;
+- revokes the open invites the account created;
+- keeps the account's messages, attachments, direct messages, channels,
+  webhooks, bans and audit entries. The account row stays as their author
+  under the name `deleted-<id>` and is shown as **Deleted member**. It can
+  never sign in again;
+- writes a `user.delete` entry to the audit log.
+
+The new account is a different member. It does not get the old account's
+roles, direct messages or message history as its own.
+
+Clients that are connected keep the old name in their member list until they
+reconnect. Restart the server to apply the change everywhere at once.
+
+Bots are not deleted this way; revoke the token with `ss-server bot revoke`.
+
+If you delete the last member, nobody is left to create invites. Run
+`ss-server invite create --owner` for a new owner invite. It is also printed
+the next time the server starts. Whoever joins with it gets the **Admin**
+role.
 
 ## 5. Certificates
 

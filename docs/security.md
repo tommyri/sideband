@@ -13,8 +13,8 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 
 | Asset | Where it lives | Why it matters |
 |---|---|---|
-| Password hashes | `users.password_hash` (argon2id PHC strings) | Offline cracking leads to reuse on other services |
-| Session tokens | Client only. Server stores SHA-256 hex in `sessions.token_hash` | A token is a full login, on QUIC and HTTPS, until it is unused for 90 days or 180 days after login, whichever is first, or until the session is ended (section 4) |
+| Profile keys | Client only, in the OS credential store. Server stores the public membership and device keys in `profile_memberships` and `profile_devices` | A device key signs in as the member until that device is revoked |
+| Session tokens | Client only. Server stores SHA-256 hex in `sessions.token_hash` | A token is a full sign-in, on QUIC and HTTPS, until it is unused for 90 days or 180 days after sign-in, whichever is first, or until the session is ended (section 4) |
 | Owner bootstrap code | `server_settings.owner_invite` until the first registration | Grants `Admin` |
 | Invite codes | Client only. Server stores SHA-256 hex in `invites.code_hash` | Registration on an invite-only server |
 | Webhook tokens | Client only. SHA-256 hex in `webhooks.token_hash` | Posting into a channel as a bot |
@@ -37,7 +37,7 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 
 | Boundary | Who is on the other side | What they can do before any check | Main controls |
 |---|---|---|---|
-| Internet → QUIC | Anyone | Complete a handshake, send one `Hello` | Stateless Retry before any slot, 256 sessions total, 32 per validated address, 10 s handshake and Hello deadlines, Hello and password quotas, 1 MiB frames |
+| Internet → QUIC | Anyone | Complete a handshake, send one `Hello` | Stateless Retry before any slot, 256 sessions total, 32 per validated address, 10 s handshake and Hello deadlines, Hello and profile sign-in quotas, 1 MiB frames |
 | Internet → HTTPS | Anyone | Complete a TLS handshake, then send requests; the server identity document, its opt-in public logo and webhook posts need no bearer | Same server certificate as QUIC (a reverse proxy may use another valid domain certificate for public-trust clients), handshake deadline, per-address quota, header and request deadlines, body caps, strict headers, attachments streamed from and to disk with 16 open transfers per account |
 | Members → server | Authenticated accounts | Every control command and REST call | `PermissionService::check` per command, role hierarchy, per-account quotas, input limits |
 | Bots → server | Holders of a bot token | The bot API (REST actions, event stream) and native QUIC, as the bot account | The same command handlers and visibility filters, capped by the token's scopes; no voice; per-bot budget and two streams; tokens revocable at once (sections 4 to 6) |
@@ -93,22 +93,22 @@ Desktop profiles use OS-protected keys to sign in to each participating
 server. The [profile sign-in model](protocol/profile-identity.md) describes
 what the server learns, how it authorizes a device and how to revoke one.
 
-- **Passwords**: argon2id, version 0x13, memory 19 456 KiB (19 MiB), 2
-  iterations, 1 lane, 16-byte random salt, PHC string output
-  (`auth::password`). This is the OWASP minimum recommendation. Hashing runs
-  on `spawn_blocking`. Passwords are 8 to 128 bytes; a longer login is
-  rejected before hashing. A login for an unknown username is verified
-  against a fixed dummy argon2id hash with the same parameters, so it takes
-  as long as a wrong password (tested).
+- **No passwords**: the server stores no password and no password hash.
+  Every human member signs in with an Ed25519 device key whose proof is bound
+  to the connection's TLS exporter, so a captured `Hello` works on no other
+  connection (tested). Password login, password registration and the
+  `users.password_hash` column were removed; `Hello` tags 7 and 8 are
+  reserved. An account without a profile cannot sign in: the operator
+  removes it with `ss-server user delete` and the person joins again.
 - **Usernames**: 3 to 32 of `a-z 0-9 _ .`. ASCII only, so NFC is the identity
   on every accepted name. A new name is refused when its confusable skeleton
   (`rn`→`m`, `vv`→`w`, `cl`→`d`, `0`→`o`, `1`/`i`→`l`, `_`→`.`) matches an
   existing account (`auth::username_skeleton`).
 - **Session tokens**: 32 bytes from the OS RNG, base64url. Only the SHA-256
   hex digest is stored. Two lifetimes (T-093): a token unused for 90 days
-  expires, and every token expires 180 days after the login that issued it
+  expires, and every token expires 180 days after the sign-in that issued it
   however often it is used. Each use moves expiry to the earlier of now +
-  90 days and login + 180 days, so a token presented every 89 days still
+  90 days and sign-in + 180 days, so a token presented every 89 days still
   dies. `Welcome.resume_token` is this session token, and it is also the
   HTTPS bearer. There is no separate short-lived resume token; the only
   short-lived part of a resume is the 60-second voice-seat lease keyed by
@@ -117,8 +117,9 @@ what the server learns, how it authorizes a device and how to revoke one.
 - **Ending sessions** (T-093): a token stops working when its `sessions` row
   is deleted. That happens on `Logout` (this session), `RevokeSession` (one
   of the caller's own sessions), `ss-server user sessions revoke --username U
-  --id ID` or `--all` (the operator), and `ss-server user set-password`
-  (every session of the account, in the same transaction as the new hash).
+  --id ID` or `--all` (the operator), removing or revoking the profile device
+  that issued it, and `ss-server user delete` (every session of the account,
+  in the same transaction as the removal).
   Every `Hello` and every HTTPS request reads the row, so the next request
   fails at once. Live QUIC connections that used the token get
   `SessionRevoked` and close code 6: at once when the server itself ran the
@@ -129,11 +130,18 @@ what the server learns, how it authorizes a device and how to revoke one.
 - **Kicks and bans**: a kick is only a disconnect. The session stays valid
   and the member can reconnect at once (tested). A ban keeps the rows but
   refuses every token of the account, on `Hello` and HTTPS, while it lasts;
-  lifting it makes them work again. After a theft, reset the password or
-  revoke the sessions instead.
+  lifting it makes them work again. After a theft, remove the stolen device
+  from the profile or revoke the sessions instead.
 - **Owner code**: 16 random bytes, stored in `server_settings` until the
-  first registration, deleted when any user exists. Printed to stdout only;
-  it is not written to the log files.
+  first registration, deleted when a member exists. A member is a human
+  account that has not been deleted; bots and deleted accounts do not count,
+  so a server whose last member was removed with `ss-server user delete` can
+  be claimed again with a new code (tested). Printed to stdout only; it is
+  not written to the log files.
+- **Deleted accounts**: `ss-server user delete` keeps the `users` row as a
+  tombstone named `deleted-<id>`, a name the username rule refuses, so no
+  registration can take it. The tombstone is disabled and has no session,
+  role or profile membership. Messages and audit entries keep their author.
 - **Invite codes**: 16 random bytes (128 bits), SHA-256 stored and returned
   once to the creator. The migration revokes legacy plaintext codes and logs
   how many were invalidated.
@@ -141,12 +149,11 @@ what the server learns, how it authorizes a device and how to revoke one.
 - **Bot tokens** (T-080): 32 random bytes, base64url, SHA-256 stored in
   `bot_tokens`, returned once on `CreateBot`/`ResetBotToken` or printed once
   by `ss-server bot create|reset`. One live token per bot; no expiry, since a
-  bot cannot type a password, so revocation is the remedy. They are a
+  bot cannot sign in again by itself, so revocation is the remedy. They are a
   separate credential: `Hello.bot_token` and `Authorization: Bot` look only
   in `bot_tokens`, session lookups only in `sessions`, and both refuse a
   credential that names the other kind of account. A bot account has no
-  password (not a PHC string; login treats its name as unknown, with the
-  dummy hash) and never gets a session. Revoking or replacing a token
+  profile membership and never gets a session. Revoking or replacing a token
   closes its QUIC connections (`SessionRevoked`, code 6) and ends its event
   streams at once; the CLI's changes are picked up by the 30 s sweep, and
   streams recheck their token and account every 30 s, failing closed (a
@@ -170,14 +177,14 @@ what the server learns, how it authorizes a device and how to revoke one.
   created with mode 0600 before any byte is written. Signed downloads use
   their own pool of 16 open transfers per signer, so a leaked link cannot
   use up the uploader's own transfer slots.
-- **Zeroization** (`zeroize`): issued session tokens, password copies on the
-  hashing thread, the credential fields of every `Hello` once checked, and
+- **Zeroization** (`zeroize`): issued session tokens, the token and invite
+  code fields of every `Hello` once checked, and
   the attachment signing key on drop. Tokens also exist in prost messages and
   the client; zeroization reduces lifetime in freed memory, it is not a
   guarantee.
-- **Never logged**: `Debug` for `db::User` and `auth::Authenticated` prints
-  `<redacted>` for hashes, codes, and tokens
-  (tested). No `tracing` call takes a token, password, or code (checked by
+- **Never logged**: `Debug` for `auth::Authenticated` and `db::BotToken`
+  prints `<redacted>` for tokens and token hashes
+  (tested). No `tracing` call takes a token or code (checked by
   grep for T-061). There is no HTTP request logging, so `?token=` download
   links do not reach logs.
 
@@ -262,8 +269,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | QUIC sessions, pending included | validated address | 32 | handshake refused |
 | Handshake, control stream, `Hello` | connection | 10 s each | closed |
 | `Hello`, any credential | address | burst 30, then 1 per 2 s | `RATE_LIMITED` + retry, closed |
-| Password login and register | address | burst 5, then 1 per 12 s | `RATE_LIMITED` + retry, closed |
-| Failed password logins | username | 10 failures, then 1 per 6 min; when over, only addresses that failed against it in the last 15 min wait | `RATE_LIMITED` + retry, closed |
+| Profile sign-in, registration and recovery | address | burst 5, then 1 per 12 s | `RATE_LIMITED` + retry, closed |
 | Invite brute force | — | 128-bit codes behind the two rows above | — |
 | Control commands except `Ping` | account | burst 100, then 20 per s | `RATE_LIMITED` + retry |
 | `SendMessage` | account | burst 5, then 1 per 5 s | `RATE_LIMITED` + retry |
@@ -284,22 +290,13 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Session `last_seen_at` write | session token | at most once per 60 s; a token Hello or HTTP request within that reads only | — |
 | Media datagrams | connection | header, track ownership, `SPEAK`, server mute validated; 1.5× the channel profile maximum over 1 s; full send buffers drop | excess dropped and counted; repeated excess gets `RATE_LIMITED` then close; never awaited |
 
-The username quota counts failures only and never holds back an address
-that has not failed against that account, so knowing a username is not
-enough to lock its owner out: a correct password from a clean address
-always gets through (tested). Once an account is over its failure budget, a
-password-guessing botnet gets one guess per address per 15 minutes on top
-of the per-address gate. The owner is held back only if they mistyped from
-the same address during an attack, for at most the remaining lock. Existing
-sessions (token `Hello`) are unaffected.
+There is no per-username quota. A profile sign-in is a signature check, not
+a guess at a secret, so an attacker gains nothing by repeating it and cannot
+lock a member out by knowing their username. Existing sessions (token
+`Hello`) do not pay the profile sign-in quota.
 
-These login buckets deliberately remain process-local. This is a small,
-self-hosted server whose restarts are controlled by its operator, not by an
-internet client. Persisting failed usernames would turn stale guesses into a
-durable denial-of-service state while adding no protection across replicas
-(there are none). The independent address quota remains in force, and a clean
-address with the correct password is never held back by another address's
-failures.
+The sign-in bucket is process-local. This is a small, self-hosted server
+whose restarts are controlled by its operator, not by an internet client.
 
 Every QUIC connection whose source address has not been validated gets a
 stateless Retry before it is counted against any session slot, so spoofed
@@ -324,7 +321,6 @@ channels) closed every other session. Each has a test in
 |---|---|
 | Control frame | 1 MiB protobuf, length-prefixed |
 | Username | 3–32 of `a-z 0-9 _ .`, confusable skeleton unique |
-| Password | 8–128 bytes |
 | Display name | 1–64, trimmed, NFC, no hidden characters (below); changing it needs `CHANGE_NICKNAME` |
 | Channel and group-DM name | 1–64, same rules |
 | Channel topic | ≤ 1024 |

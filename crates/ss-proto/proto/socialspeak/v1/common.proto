@@ -80,11 +80,11 @@ enum UserKind {
 
 // A user visible to clients.
 //
-// Password hashes and session secrets stay off this message.
+// Session secrets and profile keys stay off this message.
 message User {
   // 16-byte ULID.
   bytes id = 1;
-  // Unique login name.
+  // Unique name on this server.
   string username = 2;
   // Name shown in the member list and on messages.
   string display_name = 3;

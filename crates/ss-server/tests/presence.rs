@@ -1,5 +1,7 @@
 //! Presence, fan-out, and slow-consumer disconnects on the authenticated server.
 
+mod common;
+
 use bytes::Bytes;
 use ss_core::{Id, Permissions};
 use ss_net::{
@@ -20,7 +22,6 @@ use ss_server::{
 use std::{sync::Arc, time::Duration};
 use tokio::time::timeout;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(400);
 
@@ -67,7 +68,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -75,7 +76,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 }
@@ -327,13 +328,8 @@ async fn shutdown_notifies_then_closes_with_a_distinct_code() {
 }
 
 async fn register_owner(world: &World, username: &str) -> (Id, v1::Hello) {
-    let registered = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(
-            &register(&world.code, username),
-            "203.0.113.9".parse().unwrap(),
-        )
-        .await
-        .unwrap();
+    let registered =
+        common::enroll(&world.pool, world.port, &register(&world.code, username)).await;
     (registered.user.id, login(username, "desk"))
 }
 
@@ -356,31 +352,15 @@ async fn invite(world: &World, created_by: Id, username: &str) -> v1::Hello {
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn login(username: &str, client_name: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: client_name.into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", client_name)
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     let envelope = command(stream, 1, Msg::Hello(hello)).await;
     match envelope.msg {
         Some(Event::Welcome(welcome)) => welcome,
@@ -388,11 +368,7 @@ async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> 
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -409,7 +385,7 @@ async fn command(
 }
 
 async fn next_presence(
-    stream: &mut ss_net::control::ClientStream,
+    stream: &mut common::Stream,
     user: Id,
     limit: Duration,
 ) -> v1::PresenceUpdated {
@@ -424,7 +400,7 @@ async fn next_presence(
 }
 
 async fn next_presence_if_any(
-    stream: &mut ss_net::control::ClientStream,
+    stream: &mut common::Stream,
     user: Id,
 ) -> Option<v1::PresenceUpdated> {
     let deadline = tokio::time::Instant::now() + QUIET;
@@ -454,11 +430,7 @@ fn presence_for(frame: v1::ServerEnvelope, user: Id) -> Option<v1::PresenceUpdat
     }
 }
 
-async fn next_channel_name(
-    stream: &mut ss_net::control::ClientStream,
-    updated: bool,
-    limit: Duration,
-) -> String {
+async fn next_channel_name(stream: &mut common::Stream, updated: bool, limit: Duration) -> String {
     let deadline = tokio::time::Instant::now() + limit;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());

@@ -6,25 +6,26 @@
 
 use ss_core::{ChannelKind, Id, Permissions, Timestamp, UserKind, VoiceProfile};
 
-/// A user account. `Debug` redacts the password hash.
-#[derive(Clone, PartialEq, Eq)]
+/// A user account.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
     /// Primary key.
     pub id: Id,
-    /// Unique login name. Compared case-insensitively.
+    /// Unique name on this server. Compared case-insensitively.
     pub username: String,
     /// Name shown in the client.
     pub display_name: String,
-    /// Password hash. This crate does not hash or verify it.
-    pub password_hash: String,
     /// Avatar file, when one is set.
     pub avatar_attachment_id: Option<Id>,
     /// Human or bot.
     pub kind: UserKind,
     /// When the row was inserted.
     pub created_at: Timestamp,
-    /// When the account was disabled. `None` means it can log in.
+    /// When the account was disabled. `None` means it can sign in.
     pub disabled_at: Option<Timestamp>,
+    /// When an operator deleted the account. The row stays so its messages
+    /// keep an author.
+    pub deleted_at: Option<Timestamp>,
 }
 
 /// A login session.
@@ -316,18 +317,3 @@ pub struct Setting {
 
 /// Stands in for a secret in `Debug` output.
 pub(crate) const REDACTED: &str = "<redacted>";
-
-impl std::fmt::Debug for User {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("User")
-            .field("id", &self.id)
-            .field("username", &self.username)
-            .field("display_name", &self.display_name)
-            .field("password_hash", &REDACTED)
-            .field("avatar_attachment_id", &self.avatar_attachment_id)
-            .field("kind", &self.kind)
-            .field("created_at", &self.created_at)
-            .field("disabled_at", &self.disabled_at)
-            .finish()
-    }
-}

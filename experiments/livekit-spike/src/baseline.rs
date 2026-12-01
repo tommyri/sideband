@@ -37,7 +37,6 @@ use crate::{
     source::{self, Content, FrameSource},
 };
 
-const PASSWORD: &str = "a-valid-password";
 const WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Serialize, Deserialize)]
@@ -141,16 +140,31 @@ async fn register(
     code: String,
 ) -> Result<(Id, String)> {
     let mut conn = client::connect("127.0.0.1", port, Arc::clone(pins)).await?;
+    // A throwaway profile per name: the proof is bound to this connection.
+    let server = ServerId::new("127.0.0.1", port)?;
+    let mut root = [0x5b; 32];
+    for (slot, byte) in root.iter_mut().zip(name.bytes()) {
+        *slot ^= byte;
+    }
+    let mut binding = [0; 32];
+    conn.quic()
+        .export_keying_material(&mut binding, ss_proto::profile::EXPORTER_LABEL, &[])
+        .map_err(|_| anyhow::anyhow!("TLS channel binding unavailable"))?;
+    let auth = ss_client_core::profile::ProfileCredentials::new(
+        &root,
+        &root,
+        &server,
+        name.into(),
+        code,
+    )
+    .and_then(|keys| keys.hello(&server, &binding))
+    .map_err(|error| anyhow::anyhow!("profile credential: {error}"))?;
     let (control, _events) = ClientControl::start(conn.open_control().await?);
     let reply = control
         .request(Cmd::Hello(v1::Hello {
             protocol_version: 1,
             client_name: name.into(),
-            auth: Some(v1::hello::Auth::Register(v1::Register {
-                invite_code: code,
-                username: name.into(),
-                password: PASSWORD.into(),
-            })),
+            auth: Some(auth),
             ..Default::default()
         }))
         .await?;

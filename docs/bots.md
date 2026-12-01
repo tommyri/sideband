@@ -2,7 +2,7 @@
 
 A Sideband bot is an account of its own, marked as a bot in the member list.
 It holds roles like any member, and it signs in with a **bot token** instead
-of a password. It can talk two ways:
+of a profile. It can talk two ways:
 
 - **Native QUIC**, the protocol the desktop app speaks. Rust bots use
   `ss-client-core` with `Credentials::Bot`; see
@@ -71,7 +71,7 @@ no longer see and nothing from them afterwards.
 ## Signing in over QUIC
 
 Send `Hello` with `bot_token` (field 9 of the `auth` oneof) instead of a
-session token or a password. Everything else is the normal protocol in
+session token or a profile. Everything else is the normal protocol in
 [the protocol reference](protocol/README.md): the `Welcome` snapshot,
 commands, events, `Ping`. `Welcome.resume_token` echoes the bot token; after
 a dropped connection, sign in with `bot_token` again. A bot token never works

@@ -74,7 +74,7 @@ pub struct Clients(BTreeMap<ServerId, ClientSession>);
 #[derive(Clone)]
 pub struct ClientSession {
     pub client: Arc<Client>,
-    /// The local profile that authenticated this session. Password sessions have no slot.
+    /// The local profile that authenticated this session. Sessions resumed in `saved` mode have no slot.
     pub profile_id: Option<String>,
 }
 

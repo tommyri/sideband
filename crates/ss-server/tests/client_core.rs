@@ -1,4 +1,6 @@
 //! Real QUIC client/server integration; no audio devices or external network.
+mod common;
+
 use ss_client_core::{
     AudioConfig, AudioSource, Client, ClientEvent, ConnectionState, Credentials, Error, ServerAddr,
     State, TalkGate, VoiceSession,
@@ -57,11 +59,7 @@ impl World {
     async fn owner(&self) -> Client {
         Client::connect_with_storage(
             self.address.clone(),
-            Credentials::Register(v1::Register {
-                invite_code: self.invite.clone(),
-                username: "owner".into(),
-                password: "test-password".into(),
-            }),
+            common::credentials(&self.address, "owner", &self.invite),
             self.pins.clone(),
             self.storage.clone(),
         )
@@ -81,11 +79,7 @@ impl World {
             .unwrap();
         Client::connect(
             self.address.clone(),
-            Credentials::Register(v1::Register {
-                invite_code: invite.code,
-                username: name.into(),
-                password: "test-password".into(),
-            }),
+            common::credentials(&self.address, name, &invite.code),
             self.pins.clone(),
         )
         .await
@@ -240,91 +234,6 @@ async fn profile_membership_survives_restart_and_device_revocation_ends_its_sess
     assert!(matches!(sign_in_profile(&world, 2, &world.invite).await,
         Err(Error::Server { code, .. }) if code == i32::from(v1::ErrorCode::Unauthenticated)));
     returned.close().await;
-}
-
-#[tokio::test]
-async fn existing_account_link_preserves_identity_roles_and_bans_across_retries() {
-    use ss_client_core::profile::{ProfileCredentials, account_link::LinkState};
-    let mut world = World::new().await;
-    let (port, listener) = https(&world, false).await;
-    world.address.https_port = port;
-    let owner = world.owner().await;
-    let guest = world.guest(&owner).await;
-    let id = own_id(&owner);
-    let keys = |root: u8| {
-        ProfileCredentials::new(
-            &[root; 32],
-            &[2; 32],
-            &world.address.id().unwrap(),
-            String::new(),
-            String::new(),
-        )
-        .unwrap()
-    };
-    let review = owner.review_profile_link(&keys(1)).await.unwrap();
-    assert_eq!(review.id, id);
-    assert_eq!(review.username, "owner");
-    assert_eq!(review.role, "Admin");
-    assert_eq!(review.state, LinkState::Eligible);
-    assert!(
-        owner
-            .link_profile_account(&keys(1), own_id(&guest), "Admin")
-            .await
-            .is_err()
-    );
-    let (a, b) = tokio::join!(
-        async { owner.link_profile_account(&keys(1), id, "Admin").await },
-        async { owner.link_profile_account(&keys(1), id, "Admin").await },
-    );
-    a.unwrap();
-    b.unwrap();
-    assert_eq!(
-        owner.review_profile_link(&keys(1)).await.unwrap().state,
-        LinkState::Linked
-    );
-    assert_eq!(
-        owner.review_profile_link(&keys(3)).await.unwrap().state,
-        LinkState::OtherProfile
-    );
-    let other = guest.review_profile_link(&keys(1)).await.unwrap();
-    // One profile cannot take over a second member on the same server.
-    assert!(
-        guest
-            .link_profile_account(&keys(1), other.id, &other.role)
-            .await
-            .is_err()
-    );
-    assert!(
-        auth::list_profile_devices(&world.pool, "guest")
-            .await
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        auth::list_profile_devices(&world.pool, "owner")
-            .await
-            .unwrap()
-            .len(),
-        1
-    );
-    owner.close().await;
-    guest.close().await;
-    let returned = sign_in_profile(&world, 2, "").await.unwrap();
-    assert_eq!(own_id(&returned), id);
-    let general = named(&returned.state().read(), "general", v1::ChannelKind::Text);
-    assert_eq!(
-        returned.state().read().permissions(general),
-        Some(Permissions::all())
-    );
-    ss_server::handlers::ban_account(&world.pool, "owner", Some("test"))
-        .await
-        .unwrap();
-    assert!(returned.review_profile_link(&keys(1)).await.is_err());
-    assert!(
-        matches!(sign_in_profile(&world,2,"").await,Err(Error::Server{code,..}) if code==i32::from(v1::ErrorCode::Banned))
-    );
-    returned.close().await;
-    listener.abort();
 }
 
 #[tokio::test]
@@ -878,10 +787,7 @@ fn own_id(client: &Client) -> Id {
 async fn second_device(world: &World) -> Client {
     Client::connect(
         world.address.clone(),
-        Credentials::Login(v1::Login {
-            username: "owner".into(),
-            password: "test-password".into(),
-        }),
+        common::credentials(&world.address, "owner", ""),
         world.pins.clone(),
     )
     .await
@@ -1287,11 +1193,7 @@ async fn after_a_restart_a_reused_track_id_plays_as_its_new_speaker() {
     let third_storage = Arc::new(MemoryStorage::default());
     let third = Client::connect_with_storage(
         world.address.clone(),
-        Credentials::Register(v1::Register {
-            invite_code: invite.code,
-            username: "third".into(),
-            password: "test-password".into(),
-        }),
+        common::credentials(&world.address, "third", &invite.code),
         world.pins.clone(),
         third_storage.clone(),
     )
@@ -1652,11 +1554,8 @@ async fn mentions_stored_while_a_session_signs_in_are_counted_once() {
             })
             .await
             .unwrap();
-        let credentials = Credentials::Register(v1::Register {
-            invite_code: invite.code,
-            username: format!("sender{index}"),
-            password: "test-password".into(),
-        });
+        let credentials =
+            common::credentials(&world.address, &format!("sender{index}"), &invite.code);
         senders.push(
             Client::connect(world.address.clone(), credentials, world.pins.clone())
                 .await
@@ -1829,10 +1728,7 @@ async fn a_member_kicked_while_signing_in_is_refused() {
     let hold = world.server.hold_sign_ins().await;
     let signing_in = tokio::spawn(Client::connect(
         world.address.clone(),
-        Credentials::Login(v1::Login {
-            username: "guest".into(),
-            password: "test-password".into(),
-        }),
+        common::credentials(&world.address, "guest", ""),
         world.pins.clone(),
     ));
     let _ = registered(&world, user, &before).await;
@@ -1957,10 +1853,7 @@ async fn ban_stops_automatic_reconnect_and_new_pins_require_approval() {
     let world = World::new().await;
     let untrusted = Client::connect(
         world.address.clone(),
-        Credentials::Login(v1::Login {
-            username: "unused".into(),
-            password: "secret".into(),
-        }),
+        common::credentials(&world.address, "unused", ""),
         Arc::new(MemoryPinStore::default()),
     )
     .await;
@@ -2937,11 +2830,7 @@ async fn closed_registration_rejects_invites_but_preserves_existing_accounts() {
     let saved = owner.save_server_settings(&profile).await.unwrap();
     let rejected = Client::connect_with_storage(
         world.address.clone(),
-        Credentials::Register(v1::Register {
-            invite_code: invite.code.clone(),
-            username: "newcomer".into(),
-            password: "test-password".into(),
-        }),
+        common::credentials(&world.address, "newcomer", &invite.code),
         world.pins.clone(),
         Arc::new(MemoryStorage::default()),
     )
@@ -2964,11 +2853,7 @@ async fn closed_registration_rejects_invites_but_preserves_existing_accounts() {
     owner.save_server_settings(&profile).await.unwrap();
     let newcomer = Client::connect_with_storage(
         world.address.clone(),
-        Credentials::Register(v1::Register {
-            invite_code: invite.code,
-            username: "newcomer".into(),
-            password: "test-password".into(),
-        }),
+        common::credentials(&world.address, "newcomer", &invite.code),
         world.pins.clone(),
         Arc::new(MemoryStorage::default()),
     )
@@ -3080,7 +2965,6 @@ async fn moderation_admin_pages_are_bounded_and_expired_bans_are_omitted() {
                     id: Id::generate(),
                     username: format!("paged{index:02}"),
                     display_name: "Paged member".into(),
-                    password_hash: "not exposed".into(),
                     kind: ss_core::UserKind::User,
                 },
             )
@@ -3262,11 +3146,7 @@ async fn search_https_scopes_permissions_and_private_messages() {
         .unwrap();
     let third = Client::connect(
         world.address.clone(),
-        Credentials::Register(v1::Register {
-            invite_code: invite.code,
-            username: "third".into(),
-            password: "test-password".into(),
-        }),
+        common::credentials(&world.address, "third", &invite.code),
         world.pins.clone(),
     )
     .await
@@ -3479,10 +3359,7 @@ async fn room_delegation_survives_sign_in_and_revokes_live() {
     delegate.close().await;
     let returning = Client::connect(
         world.address.clone(),
-        Credentials::Login(v1::Login {
-            username: "delegate".into(),
-            password: "test-password".into(),
-        }),
+        common::credentials(&world.address, "delegate", ""),
         world.pins.clone(),
     )
     .await
@@ -3688,10 +3565,7 @@ async fn private_rooms_grant_immediate_access_and_evict_live() {
     let reconnect = |name: &str| {
         Client::connect(
             world.address.clone(),
-            Credentials::Login(v1::Login {
-                username: name.into(),
-                password: "test-password".into(),
-            }),
+            common::credentials(&world.address, name, ""),
             world.pins.clone(),
         )
     };

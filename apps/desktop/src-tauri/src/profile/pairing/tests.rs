@@ -141,7 +141,6 @@ mod desktop {
                 https_port: address.https_port,
                 mode: mode.into(),
                 username: username.into(),
-                password: String::new(),
                 invite_code: invite,
             };
             crate::commands::connect_client(&self.state(), input)

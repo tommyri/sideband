@@ -2,6 +2,8 @@
 //! caps, a bounded `Welcome`, scoped DM events, and fan-out that closes a
 //! connection instead of dropping a frame.
 
+mod common;
+
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use bytes::Bytes;
@@ -24,7 +26,6 @@ use ss_server::{
 };
 use tokio::time::timeout;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(10);
 
 struct World {
@@ -70,7 +71,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -78,7 +79,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 
@@ -104,22 +105,12 @@ impl World {
                 username.into()
             }
         };
-        let registered = auth::Auth::new(Arc::clone(&self.pool))
-            .hello(
-                &v1::Hello {
-                    protocol_version: 1,
-                    client_name: "test".into(),
-                    auth: Some(v1::hello::Auth::Register(v1::Register {
-                        invite_code: code,
-                        username: username.into(),
-                        password: PASSWORD.into(),
-                    })),
-                    ..Default::default()
-                },
-                "203.0.113.9".parse().unwrap(),
-            )
-            .await
-            .unwrap();
+        let registered = common::enroll(
+            &self.pool,
+            self.port,
+            &common::member(username, &code, "test"),
+        )
+        .await;
         self.owner.get_or_insert(registered.user.id);
         (registered.user.id, registered.resume_token)
     }
@@ -133,7 +124,6 @@ impl World {
                 id: Id::generate(),
                 username: username.into(),
                 display_name: username.into(),
-                password_hash: "unused".into(),
                 kind: UserKind::User,
             },
         )
@@ -268,15 +258,15 @@ async fn a_member_in_thousands_of_group_dms_still_logs_in() {
 
 #[tokio::test]
 async fn client_core_loads_the_conversations_a_welcome_left_out() {
-    use ss_client_core::{Client, Credentials, ServerAddr};
+    use ss_client_core::{Client, ServerAddr};
     let world = World::new().await;
     let client = Client::connect(
         ServerAddr::new("127.0.0.1", world.port).unwrap(),
-        Credentials::Register(v1::Register {
-            invite_code: world.code.clone(),
-            username: "ada".into(),
-            password: PASSWORD.into(),
-        }),
+        common::credentials(
+            &ServerAddr::new("127.0.0.1", world.port).unwrap(),
+            "ada",
+            &world.code,
+        ),
         world.pins.clone(),
     )
     .await
@@ -288,10 +278,11 @@ async fn client_core_loads_the_conversations_a_welcome_left_out() {
     world.seed_groups(total, bea, &[ada, bea, cyd], "").await;
     let client = Client::connect(
         ServerAddr::new("127.0.0.1", world.port).unwrap(),
-        Credentials::Login(v1::Login {
-            username: "ada".into(),
-            password: PASSWORD.into(),
-        }),
+        common::credentials(
+            &ServerAddr::new("127.0.0.1", world.port).unwrap(),
+            "ada",
+            "",
+        ),
         world.pins.clone(),
     )
     .await
@@ -499,9 +490,9 @@ async fn a_dm_rename_does_not_recompute_other_sessions_channel_views() {
 /// Posts in `general` and waits until both other sessions saw it, so every
 /// event published before it has been handled. Returns what the outsider got.
 async fn settle(
-    ada: &mut ss_net::control::ClientStream,
-    bea: &mut ss_net::control::ClientStream,
-    outsider: &mut ss_net::control::ClientStream,
+    ada: &mut common::Stream,
+    bea: &mut common::Stream,
+    outsider: &mut common::Stream,
     general: &Bytes,
     request: u32,
 ) -> Vec<Event> {
@@ -520,7 +511,7 @@ async fn settle(
     until_message(outsider).await
 }
 
-async fn until_message(stream: &mut ss_net::control::ClientStream) -> Vec<Event> {
+async fn until_message(stream: &mut common::Stream) -> Vec<Event> {
     let mut seen = Vec::new();
     loop {
         match recv(stream).await.msg {
@@ -692,16 +683,12 @@ async fn repeated_track_frames_replace_the_pending_one() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_client_whose_queue_overflowed_is_complete_after_it_reconnects() {
-    use ss_client_core::{Client, ConnectionState, Credentials, ServerAddr};
+    use ss_client_core::{Client, ConnectionState, ServerAddr};
     let world = World::new().await;
     let address = ServerAddr::new("127.0.0.1", world.port).unwrap();
     let client = Client::connect(
-        address,
-        Credentials::Register(v1::Register {
-            invite_code: world.code.clone(),
-            username: "ada".into(),
-            password: PASSWORD.into(),
-        }),
+        address.clone(),
+        common::credentials(&address, "ada", &world.code),
         world.pins.clone(),
     )
     .await
@@ -875,7 +862,7 @@ fn notice(text: &str) -> v1::ServerEnvelope {
     }
 }
 
-async fn token_hello(stream: &mut ss_net::control::ClientStream, token: &str) -> v1::Welcome {
+async fn token_hello(stream: &mut common::Stream, token: &str) -> v1::Welcome {
     let reply = command(
         stream,
         1,
@@ -893,15 +880,11 @@ async fn token_hello(stream: &mut ss_net::control::ClientStream, token: &str) ->
     }
 }
 
-async fn recv(stream: &mut ss_net::control::ClientStream) -> v1::ServerEnvelope {
+async fn recv(stream: &mut common::Stream) -> v1::ServerEnvelope {
     timeout(DEADLINE, stream.recv()).await.unwrap().unwrap()
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -917,7 +900,7 @@ async fn command(
     }
 }
 
-async fn next_channel(stream: &mut ss_net::control::ClientStream) -> v1::Channel {
+async fn next_channel(stream: &mut common::Stream) -> v1::Channel {
     loop {
         match recv(stream).await.msg {
             Some(Event::ChannelCreated(event)) => return event.channel.unwrap(),

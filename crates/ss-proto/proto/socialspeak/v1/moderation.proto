@@ -9,7 +9,7 @@ package socialspeak.v1;
 message Invite {
   // 16-byte ULID.
   bytes id = 1;
-  // Code the client sends in `Register.invite_code`.
+  // Code the client sends in `ProfileRegister.invite_code`.
   string code = 2;
   // User who created the invite.
   bytes created_by = 3;

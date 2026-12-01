@@ -1,5 +1,7 @@
 //! Text commands, mention counts, and history pagination.
 
+mod common;
+
 use std::{fmt::Write, sync::Arc, time::Duration};
 
 use axum::{
@@ -27,7 +29,6 @@ use ss_server::{
 use tokio::time::timeout;
 use tower::ServiceExt;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(300);
 
@@ -76,7 +77,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -84,7 +85,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 }
@@ -388,10 +389,8 @@ async fn hello_snapshot(world: &World, hello_message: v1::Hello) -> v1::Snapshot
 }
 
 async fn login_token(world: &World, username: &str) -> String {
-    auth::Auth::new(Arc::clone(&world.pool))
-        .hello(&login(username, "http"), "203.0.113.9".parse().unwrap())
+    common::enroll(&world.pool, world.port, &login(username, "http"))
         .await
-        .unwrap()
         .resume_token
 }
 
@@ -518,13 +517,8 @@ fn mark(channel: &Bytes, message: &Bytes) -> Msg {
 }
 
 async fn register_owner(world: &World, username: &str) -> (Id, v1::Hello) {
-    let registered = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(
-            &register(&world.code, username),
-            "203.0.113.9".parse().unwrap(),
-        )
-        .await
-        .unwrap();
+    let registered =
+        common::enroll(&world.pool, world.port, &register(&world.code, username)).await;
     (registered.user.id, login(username, "desk"))
 }
 
@@ -547,31 +541,15 @@ async fn invite(world: &World, created_by: Id, username: &str) -> v1::Hello {
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn login(username: &str, client_name: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: client_name.into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", client_name)
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     let envelope = command(stream, 1, Msg::Hello(hello)).await;
     match envelope.msg {
         Some(Event::Welcome(welcome)) => welcome,
@@ -579,11 +557,7 @@ async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> 
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -599,10 +573,7 @@ async fn command(
     }
 }
 
-async fn next_created(
-    stream: &mut ss_net::control::ClientStream,
-    limit: Duration,
-) -> v1::MessageCreated {
+async fn next_created(stream: &mut common::Stream, limit: Duration) -> v1::MessageCreated {
     let deadline = tokio::time::Instant::now() + limit;
     loop {
         let frame = timeout(
@@ -618,10 +589,7 @@ async fn next_created(
     }
 }
 
-async fn next_updated(
-    stream: &mut ss_net::control::ClientStream,
-    limit: Duration,
-) -> v1::MessageUpdated {
+async fn next_updated(stream: &mut common::Stream, limit: Duration) -> v1::MessageUpdated {
     let deadline = tokio::time::Instant::now() + limit;
     loop {
         let frame = timeout(
@@ -637,10 +605,7 @@ async fn next_updated(
     }
 }
 
-async fn next_read(
-    stream: &mut ss_net::control::ClientStream,
-    limit: Duration,
-) -> v1::ReadStateUpdated {
+async fn next_read(stream: &mut common::Stream, limit: Duration) -> v1::ReadStateUpdated {
     let deadline = tokio::time::Instant::now() + limit;
     loop {
         let frame = timeout(
@@ -656,10 +621,7 @@ async fn next_read(
     }
 }
 
-async fn next_typing(
-    stream: &mut ss_net::control::ClientStream,
-    limit: Duration,
-) -> v1::TypingStarted {
+async fn next_typing(stream: &mut common::Stream, limit: Duration) -> v1::TypingStarted {
     let deadline = tokio::time::Instant::now() + limit;
     loop {
         let frame = timeout(

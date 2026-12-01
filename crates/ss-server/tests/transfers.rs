@@ -1,6 +1,8 @@
 //! T-092: concurrent transfers per account, the upload permission check
 //! before the file body, and attachments of deleted messages.
 
+mod common;
+
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
@@ -23,7 +25,6 @@ use ss_server::{
 use tokio::time::timeout;
 use tower::ServiceExt;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 const BOUNDARY: &str = "ssbound";
 /// Several download chunks, so a body nobody reads stays open.
@@ -53,10 +54,7 @@ impl Rig {
                 .unwrap(),
         );
         let code = auth::ensure_owner_invite(&pool).await.unwrap().unwrap();
-        let owner = auth::Auth::new(Arc::clone(&pool))
-            .hello(&register(&code, "ada"), "203.0.113.9".parse().unwrap())
-            .await
-            .unwrap();
+        let owner = common::enroll(&pool, common::NO_SERVER, &register(&code, "ada")).await;
         let channel = Id::generate();
         let mut conn = pool.write().await;
         channels::insert(
@@ -120,13 +118,8 @@ impl Rig {
         .await
         .unwrap();
         drop(conn);
-        auth::Auth::new(Arc::clone(&self.pool))
-            .hello(
-                &register(username, username),
-                "203.0.113.11".parse().unwrap(),
-            )
+        common::enroll(&self.pool, common::NO_SERVER, &register(username, username))
             .await
-            .unwrap()
             .resume_token
     }
 
@@ -499,14 +492,5 @@ async fn json(response: Response) -> Value {
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }

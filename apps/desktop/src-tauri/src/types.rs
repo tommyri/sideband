@@ -27,7 +27,6 @@ pub struct ConnectInput {
     pub port: u16,
     pub https_port: u16,
     pub username: String,
-    pub password: String,
     pub mode: String,
     pub invite_code: String,
     #[ts(optional)]

@@ -100,7 +100,7 @@ struct LoadArgs {
 struct ConnectArgs {
     /// `host:port` of the spike server.
     address: String,
-    /// Username. The spike server does not check the password.
+    /// Username. The spike server checks no credential.
     #[arg(long)]
     name: String,
     /// Voice channel. A decimal integer or a ULID. Integers are stable across processes.

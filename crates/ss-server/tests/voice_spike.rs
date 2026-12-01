@@ -162,9 +162,13 @@ impl Peer {
 fn hello(name: &str) -> v1::Hello {
     v1::Hello {
         protocol_version: 1,
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: name.into(),
-            password: String::new(),
+        // The spike reads only the name from the profile credential.
+        auth: Some(v1::hello::Auth::Profile(v1::ProfileAuth {
+            register: Some(v1::ProfileRegister {
+                username: name.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
         })),
         ..Default::default()
     }

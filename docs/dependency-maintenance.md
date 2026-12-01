@@ -53,8 +53,7 @@ releases, including major updates. Keep pre-release TLS versions out until the
 QUIC stack supports them. `quinn-udp` stays on 0.5 to match Quinn 0.11: its
 macOS batching feature must apply to the actual transport dependency, rather
 than an unused parallel 0.6 copy. The reqwest and ACME features explicitly retain the
-ring TLS provider. Existing Argon2 PHC hashes remain valid; a regression test uses
-a reference hash from the previous Argon2 version.
+ring TLS provider.
 
 `cargo deny check` enforces the repository's license and advisory policy. It
 checks the graph with every feature enabled (`[graph] all-features` in

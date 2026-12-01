@@ -1,7 +1,7 @@
-//! Registration, login, sessions, and the authenticated control stream.
-//!
-//! `ss-client-core` does not speak `Hello` yet, so these tests drive `ss-net`
-//! the same way the voice spike does.
+//! Profile registration, sign-in, sessions, and the authenticated control
+//! stream. These tests drive `Auth` and `ss-net` directly.
+
+mod common;
 
 use ss_core::{Id, Permissions, Timestamp};
 use ss_net::{
@@ -15,6 +15,7 @@ use ss_server::{
     auth::{self, Auth},
     connection,
     db::{self, NewBan, NewInvite, bans, invites, sessions, users},
+    handlers,
 };
 use std::{
     net::{IpAddr, Ipv4Addr},
@@ -24,7 +25,6 @@ use std::{
 };
 use tokio::{task::JoinHandle, time::timeout};
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 const SESSION_TTL_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 
@@ -54,10 +54,16 @@ impl Accounts {
     }
 
     async fn register(&self, code: &str, username: &str) -> auth::Authenticated {
-        self.auth
-            .hello(&register(code, username, PASSWORD), peer(1))
-            .await
-            .unwrap()
+        self.attempt(&register(code, username), 1).await.unwrap()
+    }
+
+    /// One profile `Hello` from the address `peer(from)`.
+    async fn attempt(
+        &self,
+        hello: &v1::Hello,
+        from: u8,
+    ) -> Result<auth::Authenticated, auth::Error> {
+        common::try_enroll_from(&self.auth, common::NO_SERVER, hello, peer(from)).await
     }
 }
 
@@ -65,29 +71,12 @@ fn peer(last: u8) -> IpAddr {
     IpAddr::V4(Ipv4Addr::new(203, 0, 113, last))
 }
 
-fn register(code: &str, username: &str, password: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: password.into(),
-        })),
-        ..Default::default()
-    }
+fn register(code: &str, username: &str) -> v1::Hello {
+    common::member(username, code, "test")
 }
 
-fn login(username: &str, password: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: password.into(),
-        })),
-        ..Default::default()
-    }
+fn login(username: &str) -> v1::Hello {
+    common::member(username, "", "test")
 }
 
 fn session_token(token: &str) -> v1::Hello {
@@ -107,106 +96,6 @@ fn resume_token(token: &str) -> v1::Hello {
 }
 
 #[tokio::test]
-async fn linking_needs_the_current_human_session_and_both_scoped_keys() {
-    use axum::{
-        body::Body,
-        http::{Request, StatusCode},
-    };
-    use ring::signature::{Ed25519KeyPair, KeyPair};
-    use ss_core::profile_link::{LinkAccount, transcript};
-    use tower::ServiceExt as _;
-
-    let accounts = Accounts::new().await;
-    let member = accounts.register(&accounts.code, "friday").await;
-    let other_session = accounts
-        .auth
-        .hello(&login("friday", PASSWORD), peer(1))
-        .await
-        .unwrap();
-    let router = ss_server::http::account_link::router(Arc::new(Auth::new(accounts.pool.clone())));
-    let member_keys = Ed25519KeyPair::from_seed_unchecked(&[3; 32]).unwrap();
-    let device_keys = Ed25519KeyPair::from_seed_unchecked(&[4; 32]).unwrap();
-    let membership_key = member_keys.public_key().as_ref().try_into().unwrap();
-    let device_key = device_keys.public_key().as_ref().try_into().unwrap();
-    let bytes = transcript(
-        member.user.id,
-        member.session_id,
-        &membership_key,
-        &device_key,
-    );
-    let mut proof = LinkAccount {
-        membership_key,
-        device_key,
-        membership_signature: member_keys.sign(&bytes).as_ref().to_vec(),
-        device_signature: device_keys.sign(&bytes).as_ref().to_vec(),
-    };
-    let request = |token: &str, proof: &LinkAccount| {
-        Request::put("/api/v1/me/profile-link")
-            .header("content-type", "application/json")
-            .header("authorization", format!("Bearer {token}"))
-            .body(Body::from(serde_json::to_vec(proof).unwrap()))
-            .unwrap()
-    };
-    let send = |request: Request<Body>| {
-        let router = router.clone();
-        async move { router.oneshot(request).await.unwrap().status() }
-    };
-    assert_eq!(
-        send(request("invalid", &proof)).await,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        send(request(&other_session.resume_token, &proof)).await,
-        StatusCode::CONFLICT
-    );
-    proof.membership_signature[0] ^= 1;
-    assert_eq!(
-        send(request(&member.resume_token, &proof)).await,
-        StatusCode::CONFLICT
-    );
-    proof.membership_signature[0] ^= 1;
-    proof.device_signature[0] ^= 1;
-    assert_eq!(
-        send(request(&member.resume_token, &proof)).await,
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        auth::list_profile_devices(&accounts.pool, "friday")
-            .await
-            .unwrap()
-            .len(),
-        0
-    );
-    proof.device_signature[0] ^= 1;
-    assert_eq!(
-        send(request(&member.resume_token, &proof)).await,
-        StatusCode::NO_CONTENT
-    );
-    let devices = auth::list_profile_devices(&accounts.pool, "friday")
-        .await
-        .unwrap();
-    auth::revoke_profile_device(&accounts.pool, "friday", devices[0].id)
-        .await
-        .unwrap();
-    assert_eq!(
-        send(request(&member.resume_token, &proof)).await,
-        StatusCode::UNAUTHORIZED
-    );
-    let bytes = transcript(
-        member.user.id,
-        other_session.session_id,
-        &membership_key,
-        &device_key,
-    );
-    proof.membership_signature = member_keys.sign(&bytes).as_ref().to_vec();
-    proof.device_signature = device_keys.sign(&bytes).as_ref().to_vec();
-    assert_eq!(
-        send(request(&other_session.resume_token, &proof)).await,
-        StatusCode::CONFLICT
-    );
-}
-
-#[tokio::test]
 async fn register_accepts_the_owner_code_and_rejects_bad_invites() {
     let accounts = Accounts::new().await;
     let again = auth::ensure_owner_invite(&accounts.pool)
@@ -218,8 +107,7 @@ async fn register_accepts_the_owner_code_and_rejects_bad_invites() {
     assert_ne!(rotated, accounts.code);
 
     let stale = accounts
-        .auth
-        .hello(&register(&accounts.code, "ada", PASSWORD), peer(1))
+        .attempt(&register(&accounts.code, "ada"), 1)
         .await
         .unwrap_err();
     assert!(matches!(stale, auth::Error::InvalidInvite));
@@ -239,8 +127,7 @@ async fn register_accepts_the_owner_code_and_rejects_bad_invites() {
     assert!(!member.permissions.contains(Permissions::ADMINISTRATOR));
     assert!(member.permissions.contains(Permissions::SPEAK));
     let used = accounts
-        .auth
-        .hello(&register("once", "cyr", PASSWORD), peer(1))
+        .attempt(&register("once", "cyr"), 1)
         .await
         .unwrap_err();
     assert!(matches!(used, auth::Error::InvalidInvite));
@@ -254,8 +141,7 @@ async fn register_accepts_the_owner_code_and_rejects_bad_invites() {
     )
     .await;
     let expired = accounts
-        .auth
-        .hello(&register("old", "dee", PASSWORD), peer(4))
+        .attempt(&register("old", "dee"), 4)
         .await
         .unwrap_err();
     assert!(matches!(expired, auth::Error::InvalidInvite));
@@ -268,16 +154,14 @@ async fn register_accepts_the_owner_code_and_rejects_bad_invites() {
             .unwrap();
     }
     let revoked = accounts
-        .auth
-        .hello(&register("gone", "eve", PASSWORD), peer(5))
+        .attempt(&register("gone", "eve"), 5)
         .await
         .unwrap_err();
     assert!(matches!(revoked, auth::Error::InvalidInvite));
 
     insert_invite(&accounts, owner.user.id, "spare", None, None).await;
     let duplicate = accounts
-        .auth
-        .hello(&register("spare", "ada", PASSWORD), peer(6))
+        .attempt(&common::member_as("eve", "ada", "spare", "test"), 6)
         .await
         .unwrap_err();
     assert!(matches!(duplicate, auth::Error::Conflict));
@@ -285,27 +169,32 @@ async fn register_accepts_the_owner_code_and_rejects_bad_invites() {
 }
 
 #[tokio::test]
-async fn login_tokens_bans_and_disabled_accounts() {
+async fn sign_in_tokens_bans_and_disabled_accounts() {
     let accounts = Accounts::new().await;
     let owner = accounts.register(&accounts.code, "ada").await;
-    let wrong = accounts
-        .auth
-        .hello(&login("ada", "not-the-password"), peer(1))
+    // A profile that is not enrolled cannot sign in, whatever name it has in mind.
+    let stranger = common::sign_in_only(login("eve"), common::NO_SERVER, &common::DIRECT);
+    let unknown = common::direct(&accounts.auth, &stranger, peer(1), &common::DIRECT)
         .await
         .unwrap_err();
-    assert!(matches!(wrong, auth::Error::Unauthenticated));
+    assert!(matches!(unknown, auth::Error::InvalidProfile));
+    // A proof signed for one connection is refused on any other.
+    let elsewhere = common::sign(login("ada"), common::NO_SERVER, &[1; 32]);
+    let replayed = common::direct(&accounts.auth, &elsewhere, peer(1), &[2; 32])
+        .await
+        .unwrap_err();
+    assert!(matches!(replayed, auth::Error::InvalidProfile));
+    // Without the connection's exporter there is no profile sign-in at all.
+    let unbound = accounts.auth.hello(&elsewhere).await.unwrap_err();
+    assert!(matches!(unbound, auth::Error::InvalidProfile));
     assert_eq!(session_count(&accounts, owner.user.id).await, 1);
 
-    let logged_in = accounts
-        .auth
-        .hello(&login("ada", PASSWORD), peer(1))
-        .await
-        .unwrap();
+    let logged_in = accounts.attempt(&login("ada"), 1).await.unwrap();
     assert_eq!(logged_in.user.id, owner.user.id);
     assert_ne!(logged_in.resume_token, owner.resume_token);
     let resumed = accounts
         .auth
-        .hello(&session_token(&logged_in.resume_token), peer(1))
+        .hello(&session_token(&logged_in.resume_token))
         .await
         .unwrap();
     assert_eq!(resumed.user.id, owner.user.id);
@@ -321,7 +210,7 @@ async fn login_tokens_bans_and_disabled_accounts() {
     }
     let via_resume = accounts
         .auth
-        .hello(&resume_token(&logged_in.resume_token), peer(1))
+        .hello(&resume_token(&logged_in.resume_token))
         .await
         .unwrap();
     assert_eq!(via_resume.user.id, owner.user.id);
@@ -330,28 +219,24 @@ async fn login_tokens_bans_and_disabled_accounts() {
     expire_sessions(&accounts).await;
     let expired = accounts
         .auth
-        .hello(&session_token(&logged_in.resume_token), peer(1))
+        .hello(&session_token(&logged_in.resume_token))
         .await
         .unwrap_err();
     assert!(matches!(expired, auth::Error::Unauthenticated));
 
-    let fresh = accounts
-        .auth
-        .hello(&login("ada", PASSWORD), peer(2))
-        .await
-        .unwrap();
+    let fresh = accounts.attempt(&login("ada"), 2).await.unwrap();
     let expired_ban = Timestamp::from_millis(1);
     insert_ban(&accounts, owner.user.id, Some(expired_ban)).await;
     accounts
         .auth
-        .hello(&session_token(&fresh.resume_token), peer(1))
+        .hello(&session_token(&fresh.resume_token))
         .await
         .unwrap();
     let until = Timestamp::from_millis(Timestamp::now().as_millis() + 60_000);
     let ban = insert_ban(&accounts, owner.user.id, Some(until)).await;
     let banned = accounts
         .auth
-        .hello(&session_token(&fresh.resume_token), peer(1))
+        .hello(&session_token(&fresh.resume_token))
         .await
         .unwrap_err();
     match banned {
@@ -372,39 +257,26 @@ async fn login_tokens_bans_and_disabled_accounts() {
             .await
             .unwrap();
     }
-    let disabled = accounts
-        .auth
-        .hello(&login("ada", PASSWORD), peer(3))
-        .await
-        .unwrap_err();
+    let disabled = accounts.attempt(&login("ada"), 3).await.unwrap_err();
     assert!(matches!(disabled, auth::Error::Disabled));
 }
 
 #[tokio::test]
-async fn login_attempts_are_limited_per_address() {
+async fn sign_in_attempts_are_limited_per_address() {
     // `limiter::IP_BURST` and `IP_PERIOD`: five at once, then one per 12 s.
     const PERIOD: std::time::Duration = std::time::Duration::from_secs(12);
     // `governor`'s clock and `std::time::Instant` are separate reads of the
     // monotonic clock.
     const CLOCK_SLACK: std::time::Duration = std::time::Duration::from_millis(10);
     let accounts = Accounts::new().await;
-    // Each attempt runs argon2, so under load the burst can take seconds. The
-    // first slot frees `PERIOD` after it was spent, so the wait is bounded by
-    // the time the burst actually took, not by a fixed window.
+    // The first slot frees `PERIOD` after it was spent, so the wait is bounded
+    // by the time the burst actually took, not by a fixed window.
     let started = std::time::Instant::now();
     for _ in 0..5 {
-        let error = accounts
-            .auth
-            .hello(&login("ghost", PASSWORD), peer(8))
-            .await
-            .unwrap_err();
-        assert!(matches!(error, auth::Error::Unauthenticated));
+        let error = accounts.attempt(&login("ghost"), 8).await.unwrap_err();
+        assert!(matches!(error, auth::Error::InvalidInvite));
     }
-    let limited = accounts
-        .auth
-        .hello(&login("ghost", PASSWORD), peer(8))
-        .await
-        .unwrap_err();
+    let limited = accounts.attempt(&login("ghost"), 8).await.unwrap_err();
     let elapsed = started.elapsed();
     let auth::Error::RateLimited { retry_after } = limited else {
         panic!("expected a rate limit, got {limited:?}");
@@ -417,27 +289,16 @@ async fn login_attempts_are_limited_per_address() {
         retry_after + elapsed + CLOCK_SLACK >= PERIOD,
         "the first slot came back early: wait {retry_after:?} after a {elapsed:?} burst"
     );
-    let other = accounts
-        .auth
-        .hello(&login("ghost", PASSWORD), peer(9))
-        .await
-        .unwrap_err();
-    assert!(matches!(other, auth::Error::Unauthenticated));
+    let other = accounts.attempt(&login("ghost"), 9).await.unwrap_err();
+    assert!(matches!(other, auth::Error::InvalidInvite));
 }
 
 #[tokio::test]
-async fn usernames_and_passwords_follow_the_rules() {
+async fn usernames_follow_the_rules() {
     let accounts = Accounts::new().await;
-    for (username, password) in [
-        ("ab", PASSWORD),
-        ("Ada", PASSWORD),
-        ("has space", PASSWORD),
-        ("ok_name", "short"),
-        (&"n".repeat(33), PASSWORD),
-    ] {
+    for username in ["ab", "Ada", "has space", &"n".repeat(33)] {
         let error = accounts
-            .auth
-            .hello(&register(&accounts.code, username, password), peer(1))
+            .attempt(&register(&accounts.code, username), 1)
             .await
             .unwrap_err();
         assert!(
@@ -454,16 +315,13 @@ async fn usernames_and_passwords_follow_the_rules() {
 async fn authenticated_hello_answers_ping_and_requires_voice_for_video() {
     let quic = Quic::new().await;
     let (connection, mut stream) = quic.connect().await;
+    let too_new = stream.signed(login("ada"));
     let rejected = command(
         &mut stream,
         1,
         Msg::Hello(v1::Hello {
             protocol_version: 99,
-            auth: Some(v1::hello::Auth::Login(v1::Login {
-                username: "ada".into(),
-                password: PASSWORD.into(),
-            })),
-            ..Default::default()
+            ..too_new
         }),
     )
     .await;
@@ -474,12 +332,8 @@ async fn authenticated_hello_answers_ping_and_requires_voice_for_video() {
     drop(connection);
 
     let (_connection, mut stream) = quic.connect().await;
-    let welcome = command(
-        &mut stream,
-        1,
-        Msg::Hello(register(&quic.code, "ada", PASSWORD)),
-    )
-    .await;
+    let hello = stream.signed(register(&quic.code, "ada"));
+    let welcome = command(&mut stream, 1, Msg::Hello(hello)).await;
     let Event::Welcome(welcome) = welcome.msg.unwrap() else {
         panic!("expected Welcome");
     };
@@ -525,14 +379,12 @@ async fn authenticated_hello_answers_ping_and_requires_voice_for_video() {
 #[tokio::test]
 async fn a_banned_hello_is_rejected_and_the_connection_closes() {
     let quic = Quic::new().await;
-    let owner = Auth::new(Arc::clone(&quic.pool))
-        .hello(&register(&quic.code, "ada", PASSWORD), peer(1))
-        .await
-        .unwrap();
+    let owner = common::enroll(&quic.pool, quic.port, &register(&quic.code, "ada")).await;
     let until = Timestamp::from_millis(Timestamp::now().as_millis() + 60_000);
     insert_ban_on(&quic.pool, owner.user.id, Some(until)).await;
     let (connection, mut stream) = quic.connect().await;
-    let banned = command(&mut stream, 1, Msg::Hello(login("ada", PASSWORD))).await;
+    let hello = stream.signed(login("ada"));
+    let banned = command(&mut stream, 1, Msg::Hello(hello)).await;
     assert_eq!(error_code(&banned), i32::from(v1::ErrorCode::Banned));
     match banned.msg.unwrap() {
         Event::Error(error) => assert!(error.message.contains(&until.as_millis().to_string())),
@@ -544,27 +396,43 @@ async fn a_banned_hello_is_rejected_and_the_connection_closes() {
 }
 
 #[tokio::test]
-async fn cli_prints_an_owner_invite_and_resets_the_password() {
+#[allow(clippy::too_many_lines, reason = "one operator session, step by step")]
+async fn cli_prints_an_owner_invite_and_deletes_accounts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().to_str().unwrap().to_owned();
-    let created = succeed(&["invite", "create", "--owner", "--data-dir", path.as_str()]);
-    let code = created
-        .lines()
-        .next()
-        .unwrap()
-        .trim()
-        .strip_prefix("owner invite: ")
-        .unwrap()
-        .to_owned();
+    let owner_invite = || {
+        succeed(&["invite", "create", "--owner", "--data-dir", path.as_str()])
+            .lines()
+            .next()
+            .unwrap()
+            .trim()
+            .strip_prefix("owner invite: ")
+            .unwrap()
+            .to_owned()
+    };
+    let delete = |username: &str| {
+        CommandOutput::run(&[
+            "user",
+            "delete",
+            "--username",
+            username,
+            "--data-dir",
+            &path,
+        ])
+    };
+    let code = owner_invite();
     let pool = Arc::new(
         db::Pool::open(dir.path().join("socialspeak.db"))
             .await
             .unwrap(),
     );
-    let auth = Auth::new(Arc::clone(&pool));
-    auth.hello(&register(&code, "ada", PASSWORD), peer(1))
-        .await
-        .unwrap();
+    let accounts = Accounts {
+        _dir: tempfile::tempdir().unwrap(),
+        auth: Auth::new(Arc::clone(&pool)),
+        pool,
+        code,
+    };
+    let ada = accounts.register(&accounts.code, "ada").await;
     let denied = CommandOutput::run(&["invite", "create", "--owner", "--data-dir", path.as_str()]);
     assert!(!denied.output.status.success());
     let stderr = String::from_utf8(denied.output.stderr).unwrap();
@@ -573,25 +441,171 @@ async fn cli_prints_an_owner_invite_and_resets_the_password() {
         "{stderr}"
     );
 
-    let updated = succeed(&[
-        "user",
-        "set-password",
-        "--data-dir",
-        path.as_str(),
-        "--username",
-        "ada",
-        "--password",
-        "replacement-ok",
-    ]);
-    assert_eq!(updated.lines().next(), Some("password updated"));
-    let old = auth
-        .hello(&login("ada", PASSWORD), peer(2))
-        .await
-        .unwrap_err();
-    assert!(matches!(old, auth::Error::Unauthenticated));
-    auth.hello(&login("ada", "replacement-ok"), peer(2))
+    // Bea joins, signs in on a second device session, becomes an admin,
+    // creates a channel and an invite, and posts a message.
+    insert_invite(&accounts, ada.user.id, "for-bea", Some(1), None).await;
+    let bea = accounts.register("for-bea", "bea").await;
+    accounts.attempt(&login("bea"), 2).await.unwrap();
+    let from_bea = insert_invite(&accounts, bea.user.id, "from-bea", None, None).await;
+    let channel = Id::generate();
+    let message = {
+        let mut conn = accounts.pool.write().await;
+        db::roles::assign(&mut conn, bea.user.id, db::ADMIN_ROLE_ID)
+            .await
+            .unwrap();
+        db::channels::insert(
+            &mut conn,
+            db::NewChannel {
+                id: channel,
+                kind: ss_core::ChannelKind::Text,
+                name: "plans".into(),
+                topic: None,
+                parent_id: None,
+                position: 9,
+                voice_profile: None,
+                voice_bitrate: None,
+                user_limit: None,
+                created_by: bea.user.id,
+            },
+        )
         .await
         .unwrap();
+        db::messages::insert(
+            &mut conn,
+            db::NewMessage {
+                id: Id::generate(),
+                channel_id: channel,
+                author_id: Some(bea.user.id),
+                webhook_id: None,
+                webhook_name: None,
+                content: "see you friday".into(),
+                reply_to: None,
+                mentions: vec![ada.user.id],
+                mentions_everyone: false,
+            },
+        )
+        .await
+        .unwrap()
+    };
+
+    let deleted = delete("Bea");
+    assert!(deleted.output.status.success());
+    let deleted = String::from_utf8(deleted.output.stdout).unwrap();
+    assert_eq!(
+        deleted.lines().collect::<Vec<_>>(),
+        [
+            format!("deleted Bea ({})", bea.user.id).as_str(),
+            "2 session(s) ended, 1 invite(s) revoked; messages kept",
+        ]
+    );
+    {
+        let mut conn = accounts.pool.write().await;
+        // The row stays as a tombstone under a name nobody can register.
+        let gone = users::get(&mut conn, bea.user.id).await.unwrap().unwrap();
+        assert_eq!(
+            gone.username,
+            format!("deleted-{}", bea.user.id.to_string().to_ascii_lowercase())
+        );
+        assert_eq!(gone.display_name, "Deleted member");
+        assert!(gone.disabled_at.is_some() && gone.deleted_at.is_some());
+        assert!(
+            users::get_by_username(&mut conn, "bea")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        // Her message, its mention and her channel are untouched.
+        let kept = db::messages::get(&mut conn, message.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept, message);
+        assert_eq!(kept.author_id, Some(bea.user.id));
+        assert_eq!(
+            db::messages::mentions(&mut conn, message.id).await.unwrap(),
+            [ada.user.id]
+        );
+        let plans = db::channels::get(&mut conn, channel)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(plans.created_by, bea.user.id);
+        assert!(plans.deleted_at.is_none());
+        // Everything that let her in is gone.
+        assert_eq!(
+            sessions::list_for_user(&mut conn, bea.user.id)
+                .await
+                .unwrap(),
+            []
+        );
+        assert!(
+            db::roles::roles_for_user(&mut conn, bea.user.id)
+                .await
+                .unwrap()
+                .iter()
+                .all(|role| role.id != db::ADMIN_ROLE_ID)
+        );
+        for count in [
+            "SELECT COUNT(*) FROM profile_memberships",
+            "SELECT COUNT(*) FROM profile_devices",
+        ] {
+            let rows: i64 = sqlx::query_scalar(count)
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+            assert_eq!(rows, 1, "only ada is left: {count}");
+        }
+        let revoked = invites::get(&mut conn, from_bea.id).await.unwrap().unwrap();
+        assert!(revoked.revoked_at.is_some());
+        let audit = db::audit_log::recent(&mut conn, 1).await.unwrap();
+        assert_eq!(audit[0].action, "user.delete");
+        assert_eq!(audit[0].actor_id, None);
+        assert_eq!(audit[0].target_id, Some(bea.user.id));
+        assert_eq!(audit[0].details, r#"{"username":"bea"}"#);
+    }
+    let stale = accounts
+        .auth
+        .hello(&session_token(&bea.resume_token))
+        .await
+        .unwrap_err();
+    assert!(matches!(stale, auth::Error::Unauthenticated));
+    // Her profile no longer has an account here: it needs an invite again.
+    let orphan = accounts.attempt(&login("bea"), 3).await.unwrap_err();
+    assert!(matches!(orphan, auth::Error::InvalidInvite));
+    insert_invite(&accounts, ada.user.id, "again", Some(1), None).await;
+    let again = accounts
+        .attempt(&register("again", "bea"), 3)
+        .await
+        .unwrap();
+    assert_ne!(again.user.id, bea.user.id);
+    assert!(!again.permissions.contains(Permissions::ADMINISTRATOR));
+
+    // Unknown names, tombstones and bots are refused.
+    handlers::bots::create_account(&accounts.pool, None, "dice", "", Permissions::EVERYONE)
+        .await
+        .unwrap();
+    let tombstone = format!("deleted-{}", bea.user.id.to_string().to_ascii_lowercase());
+    for (username, reason) in [
+        ("nobody", "unknown user"),
+        (tombstone.as_str(), "already deleted"),
+        ("dice", "bots are not deleted"),
+    ] {
+        let refused = delete(username);
+        assert!(!refused.output.status.success(), "{username}");
+        let stderr = String::from_utf8(refused.output.stderr).unwrap();
+        assert!(stderr.contains(reason), "{username}: {stderr}");
+    }
+
+    // With the last member gone the server can be claimed again, although
+    // tombstones and a bot are still in the table.
+    assert!(delete("bea").output.status.success());
+    let last = delete("ada");
+    assert!(last.output.status.success());
+    let last = String::from_utf8(last.output.stdout).unwrap();
+    assert!(last.contains("no member is left"), "{last}");
+    let reclaimed = accounts.register(&owner_invite(), "ada").await;
+    assert_ne!(reclaimed.user.id, ada.user.id);
+    assert!(reclaimed.permissions.contains(Permissions::ADMINISTRATOR));
 }
 
 async fn insert_invite(
@@ -711,7 +725,7 @@ impl Quic {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -719,7 +733,7 @@ impl Quic {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 }
@@ -731,11 +745,7 @@ impl Drop for Quic {
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -779,74 +789,15 @@ fn succeed(args: &[&str]) -> String {
 }
 
 #[tokio::test]
-async fn hammering_a_username_cannot_lock_its_owner_out() {
-    let accounts = Accounts::new().await;
-    accounts.register(&accounts.code, "victim").await;
-    // A spread-out attacker: one address per guess, so the per-address gate
-    // never trips. Only failures count against the username.
-    for address in 0..12 {
-        let error = accounts
-            .auth
-            .hello(&login("Victim", "wrong-password"), peer(20 + address))
-            .await
-            .unwrap_err();
-        assert!(matches!(error, auth::Error::Unauthenticated), "{error:?}");
-    }
-    // An address that already failed against the locked username waits.
-    let limited = accounts
-        .auth
-        .hello(&login("victim", "wrong-password"), peer(20))
-        .await
-        .unwrap_err();
-    let auth::Error::RateLimited { retry_after } = limited else {
-        panic!("expected a rate limit, got {limited:?}");
-    };
-    assert!(
-        retry_after > std::time::Duration::from_secs(300),
-        "{retry_after:?}"
-    );
-    // A fresh attacker address gets exactly one guess, then waits too.
-    let first = accounts
-        .auth
-        .hello(&login("victim", "wrong-password"), peer(40))
-        .await
-        .unwrap_err();
-    assert!(matches!(first, auth::Error::Unauthenticated), "{first:?}");
-    let second = accounts
-        .auth
-        .hello(&login("victim", "wrong-password"), peer(40))
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(second, auth::Error::RateLimited { .. }),
-        "{second:?}"
-    );
-    // The owner, from an address that never failed, still logs in.
-    let owner = accounts
-        .auth
-        .hello(&login("victim", PASSWORD), peer(50))
-        .await
-        .expect("the correct password is not locked out");
-    assert_eq!(owner.user.username, "victim");
-    let other = accounts
-        .auth
-        .hello(&login("bystander", "wrong-password"), peer(41))
-        .await
-        .unwrap_err();
-    assert!(matches!(other, auth::Error::Unauthenticated), "{other:?}");
-}
-
-#[tokio::test]
 async fn confusable_usernames_cannot_register() {
     let accounts = Accounts::new().await;
     let owner = accounts.register(&accounts.code, "mike").await;
     insert_invite(&accounts, owner.user.id, "lookalikes", None, None).await;
     for (index, lookalike) in ["rnike", "m1ke", "mlke"].into_iter().enumerate() {
         let error = accounts
-            .auth
-            .hello(
-                &register("lookalikes", lookalike, PASSWORD),
-                peer(60 + u8::try_from(index).unwrap()),
+            .attempt(
+                &register("lookalikes", lookalike),
+                60 + u8::try_from(index).unwrap(),
             )
             .await
             .unwrap_err();
@@ -856,19 +807,16 @@ async fn confusable_usernames_cannot_register() {
         );
     }
     accounts
-        .auth
-        .hello(&register("lookalikes", "mika", PASSWORD), peer(70))
+        .attempt(&register("lookalikes", "mika"), 70)
         .await
         .unwrap();
 }
 
 #[tokio::test]
-async fn debug_output_never_shows_tokens_or_password_hashes() {
+async fn debug_output_never_shows_tokens() {
     let accounts = Accounts::new().await;
     let owner = accounts.register(&accounts.code, "ada").await;
     let text = format!("{owner:?}");
     assert!(!text.contains(&owner.resume_token), "{text}");
-    assert!(!text.contains(&owner.user.password_hash), "{text}");
-    assert!(!text.contains("$argon2id$"), "{text}");
     assert!(text.contains("<redacted>"));
 }

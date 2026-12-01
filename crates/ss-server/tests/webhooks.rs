@@ -1,5 +1,7 @@
 //! Incoming webhooks: create over QUIC, post over HTTP, fan out the message.
 
+mod common;
+
 use std::{sync::Arc, time::Duration};
 
 use axum::{
@@ -21,7 +23,6 @@ use ss_server::{auth, connection, db};
 use tokio::time::timeout;
 use tower::ServiceExt;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 
 struct World {
@@ -72,7 +73,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -80,7 +81,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 }
@@ -223,7 +224,7 @@ async fn the_thirty_first_post_is_rate_limited() {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
 }
 
-async fn expect_readable(world: &World, stream: &mut ss_net::control::ClientStream, hook: &Hook) {
+async fn expect_readable(world: &World, stream: &mut common::Stream, hook: &Hook) {
     let github = post(
         world,
         hook,
@@ -268,28 +269,19 @@ async fn expect_readable(world: &World, stream: &mut ss_net::control::ClientStre
 }
 
 async fn register_owner(world: &World, username: &str) -> v1::Hello {
-    auth::Auth::new(Arc::clone(&world.pool))
-        .hello(
-            &register(&world.code, username),
-            "203.0.113.9".parse().unwrap(),
-        )
-        .await
-        .unwrap();
+    common::enroll(&world.pool, world.port, &register(&world.code, username)).await;
     login_hello(username)
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     match command(stream, 1, Msg::Hello(hello)).await.msg {
         Some(Event::Welcome(welcome)) => welcome,
         other => panic!("expected Welcome, got {other:?}"),
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -305,7 +297,7 @@ async fn command(
     }
 }
 
-async fn next_message(stream: &mut ss_net::control::ClientStream) -> v1::Message {
+async fn next_message(stream: &mut common::Stream) -> v1::Message {
     loop {
         let frame = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
         if let Some(Event::MessageCreated(created)) = frame.msg {
@@ -364,26 +356,9 @@ fn error_text(envelope: &v1::ServerEnvelope) -> String {
 }
 
 fn login_hello(username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "desk".into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", "desk")
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }

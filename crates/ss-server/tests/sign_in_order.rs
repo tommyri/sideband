@@ -8,6 +8,8 @@
 //! the frame is queued after the connection is registered and before its
 //! `Welcome` exists.
 
+mod common;
+
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
@@ -29,7 +31,6 @@ use ss_server::{
 };
 use tokio::time::timeout;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 
 struct World {
@@ -75,7 +76,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -83,7 +84,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 
@@ -94,7 +95,7 @@ impl World {
         &self,
         user: Id,
         hello: v1::Hello,
-    ) -> (ss_net::Connection, ss_net::control::ClientStream, Id) {
+    ) -> (ss_net::Connection, common::Stream, Id) {
         let before = self.server.registry().connection_ids(user);
         let (connection, mut stream) = self.connect().await;
         stream
@@ -119,13 +120,7 @@ impl World {
     }
 
     /// Ada, the owner, connected, with her Welcome.
-    async fn ada(
-        &self,
-    ) -> (
-        ss_net::Connection,
-        ss_net::control::ClientStream,
-        v1::Welcome,
-    ) {
+    async fn ada(&self) -> (ss_net::Connection, common::Stream, v1::Welcome) {
         let (conn, mut stream) = self.connect().await;
         let welcome = hello(&mut stream, register(&self.code, "ada")).await;
         (conn, stream, welcome)
@@ -394,7 +389,7 @@ async fn a_bot_signs_in_and_one_revoked_while_signing_in_is_refused() {
 /// Reads everything the server sends until the stream ends. The first frame
 /// must refuse the `Hello` (request 1) with `code`; no `Welcome` or other
 /// snapshot data may come at all. Returns the events after the refusal.
-async fn refused(stream: &mut ss_net::control::ClientStream, code: v1::ErrorCode) -> Vec<Event> {
+async fn refused(stream: &mut common::Stream, code: v1::ErrorCode) -> Vec<Event> {
     let first = next_frame(stream).await;
     assert!(
         first.request_id == 1
@@ -425,12 +420,12 @@ async fn assert_closed_with(connection: &ss_net::Connection, code: u32) {
     }
 }
 
-async fn next_frame(stream: &mut ss_net::control::ClientStream) -> v1::ServerEnvelope {
+async fn next_frame(stream: &mut common::Stream) -> v1::ServerEnvelope {
     timeout(DEADLINE, stream.recv()).await.unwrap().unwrap()
 }
 
 /// The first event matching `pred`.
-async fn until(stream: &mut ss_net::control::ClientStream, pred: impl Fn(&Event) -> bool) -> Event {
+async fn until(stream: &mut common::Stream, pred: impl Fn(&Event) -> bool) -> Event {
     loop {
         let frame = next_frame(stream).await;
         if let Some(event) = frame.msg
@@ -442,7 +437,7 @@ async fn until(stream: &mut ss_net::control::ClientStream, pred: impl Fn(&Event)
 }
 
 async fn send(
-    stream: &mut ss_net::control::ClientStream,
+    stream: &mut common::Stream,
     request_id: u32,
     channel: &Bytes,
     content: &str,
@@ -498,16 +493,7 @@ async fn invite(world: &World, created_by: Id, username: &str) -> v1::Hello {
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn token(token: &str) -> v1::Hello {
@@ -519,7 +505,8 @@ fn token(token: &str) -> v1::Hello {
     }
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     let envelope = command(stream, 1, Msg::Hello(hello)).await;
     match envelope.msg {
         Some(Event::Welcome(welcome)) => welcome,
@@ -527,11 +514,7 @@ async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> 
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,

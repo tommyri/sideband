@@ -15,7 +15,7 @@ talks pre-encoded Opus in bursts (`--duty`, `--burst` seconds), posts to
 `load-text` (`--text-rate` per minute), and with `--churn S` leaves and
 rejoins voice. `--storm-every S` drops and reconnects every bot at once.
 `--duration`, `--interval`, `--csv`, and `--ramp-ms` shape the run. Tokens go
-to `--state`; later runs skip registration and the five-per-minute login
+to `--state`; later runs skip registration and the five-per-minute sign-in
 limit. With the owner invite on a fresh server the first bot creates the
 channels and a shared invite. Relay delay uses the send clock in each
 datagram timestamp, so it needs bots and receivers in one process.

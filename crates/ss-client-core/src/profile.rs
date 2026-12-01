@@ -1,6 +1,5 @@
 //! Profile authentication scoped to one server's canonical QUIC address.
 
-pub mod account_link;
 pub mod devices;
 
 use crate::Error;
@@ -94,7 +93,12 @@ impl ProfileCredentials {
         self.expected_user
     }
 
-    pub(crate) fn hello(
+    /// The `Hello.auth` credential for one connection. `binding` is that
+    /// connection's TLS exporter output for
+    /// [`ss_proto::profile::EXPORTER_LABEL`], so the proof works nowhere else.
+    /// [`crate::Client`] does this itself; hosts that drive the control
+    /// stream directly call it.
+    pub fn hello(
         mut self,
         server: &ServerId,
         binding: &[u8; 32],

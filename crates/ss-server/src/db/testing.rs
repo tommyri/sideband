@@ -30,7 +30,6 @@ pub(crate) async fn user(conn: &mut SqliteConnection, n: u8) -> User {
             id: id(n),
             username: format!("user{n}"),
             display_name: format!("User {n}"),
-            password_hash: "hash".into(),
             kind: UserKind::User,
         },
     )

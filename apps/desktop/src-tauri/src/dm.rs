@@ -297,7 +297,7 @@ mod tests {
     )]
     #[tokio::test]
     async fn real_server_reuses_pairs_and_enforces_group_membership() {
-        use ss_client_core::{Client, Credentials, ServerAddr};
+        use ss_client_core::{Client, ServerAddr};
         use ss_net::{pins::PinStore, server::Endpoint, tls};
         use std::sync::Arc;
         let dir = tempfile::tempdir().unwrap();
@@ -322,11 +322,7 @@ mod tests {
         owner.pins.set(&key, fingerprint).unwrap();
         let client = Client::connect_with_storage(
             address(),
-            Credentials::Register(v1::Register {
-                invite_code: owner_invite,
-                username: "owner".into(),
-                password: "test-password".into(),
-            }),
+            crate::test_support::member(&address(), "owner", &owner_invite),
             owner.pins.clone(),
             owner.storage.clone(),
         )
@@ -344,11 +340,7 @@ mod tests {
             state.pins.set(&key, fingerprint).unwrap();
             let client = Client::connect_with_storage(
                 address(),
-                Credentials::Register(v1::Register {
-                    invite_code: invite.code.clone(),
-                    username: username.into(),
-                    password: "test-password".into(),
-                }),
+                crate::test_support::member(&address(), username, &invite.code),
                 state.pins.clone(),
                 state.storage.clone(),
             )

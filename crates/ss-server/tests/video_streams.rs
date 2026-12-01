@@ -1,4 +1,6 @@
 //! Real authenticated QUIC clients exercise opaque video relay policy.
+mod common;
+
 use bytes::{Bytes, BytesMut};
 use ss_core::{Id, Permissions};
 use ss_net::{
@@ -95,23 +97,13 @@ impl World {
         )
         .await
         .unwrap();
-        let (control, events) = ClientControl::start(conn.open_control().await.unwrap());
-        let reply = timeout(
-            WAIT,
-            control.request(Cmd::Hello(v1::Hello {
-                protocol_version: 1,
-                client_name: name.into(),
-                auth: Some(v1::hello::Auth::Register(v1::Register {
-                    invite_code: code,
-                    username: name.into(),
-                    password: "a-valid-password".into(),
-                })),
-                ..Default::default()
-            })),
-        )
-        .await
-        .unwrap()
-        .unwrap();
+        let stream = common::Stream::open(&mut conn).await;
+        let hello = stream.signed(common::member(name, &code, name));
+        let (control, events) = ClientControl::start(stream.into_inner());
+        let reply = timeout(WAIT, control.request(Cmd::Hello(hello)))
+            .await
+            .unwrap()
+            .unwrap();
         let Some(Event::Welcome(welcome)) = reply.msg else {
             panic!("expected welcome")
         };
@@ -529,14 +521,12 @@ async fn client_viewers_demux_two_tracks_and_release() {
         .unwrap();
         "viewer-code"
     };
-    let viewer = ss_client_core::Client::connect(
+    let viewer_address =
         ss_client_core::ServerAddr::new("127.0.0.1", world.endpoint.local_addr().unwrap().port())
-            .unwrap(),
-        ss_client_core::Credentials::Register(v1::Register {
-            invite_code: viewer_invite.into(),
-            username: "viewer".into(),
-            password: "test-password".into(),
-        }),
+            .unwrap();
+    let viewer = ss_client_core::Client::connect(
+        viewer_address.clone(),
+        common::credentials(&viewer_address, "viewer", viewer_invite),
         world.pins.clone(),
     )
     .await

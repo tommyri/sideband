@@ -1,6 +1,8 @@
 //! A server on the ports `ss-server init` writes and a client given only the
 //! host name reach each other over QUIC and HTTPS.
 
+mod common;
+
 use std::{
     io::{BufRead, BufReader},
     net::SocketAddr,
@@ -9,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ss_client_core::{Client, Credentials, ServerAddr, v1};
+use ss_client_core::{Client, ServerAddr, v1};
 use ss_net::pins::{MemoryPinStore, PinStore};
 use ss_proto::validate::{id_from_bytes, id_to_bytes};
 use ss_server::config;
@@ -64,12 +66,8 @@ async fn a_server_on_the_init_defaults_serves_history_where_the_client_derives_i
     let client = tokio::time::timeout(
         Duration::from_secs(10),
         Client::connect(
-            address,
-            Credentials::Register(v1::Register {
-                invite_code: invite,
-                username: "owner".into(),
-                password: "test-password".into(),
-            }),
+            address.clone(),
+            common::credentials(&address, "owner", &invite),
             pins,
         ),
     )

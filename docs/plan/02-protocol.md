@@ -51,11 +51,11 @@ token expires **180 days** after the login or registration that issued it,
 however often it is used (absolute lifetime). Each successful `Hello` or
 HTTPS request moves expiry to the earlier of now + 90 days and login + 180
 days. An expired token returns `UNAUTHENTICATED`. The user signs in again
-with their password or enrolled profile device.
+with their enrolled profile device.
 
 A token stops working on both transports as soon as its session is ended:
-`Logout`, `RevokeSession`, a password reset, or the operator's
-`ss-server user sessions revoke`. Connections that used it receive
+`Logout`, `RevokeSession`, a removed profile device, or the operator's
+`ss-server user sessions revoke` or `ss-server user delete`. Connections that used it receive
 `SessionRevoked` and are closed with code 6, at once for commands and within
 30 s for changes the CLI makes. A client must then stop reconnecting with that
 token and offer sign-in. Expired sessions are deleted at startup and
@@ -159,7 +159,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 
 | Message | Fields | Purpose |
 |---|---|---|
-| `Hello` | `protocol_version`, `client_name`, `client_version`, `os`, `oneof auth { session_token, resume_token, Login, Register, bot_token, ProfileAuth, RecoverProfile }` | Must be first. `bot_token` (tag 9) signs in a bot. `profile` (tag 10) carries a [profile device proof](../protocol/profile-identity.md). `recover_profile` (tag 12) authorizes a replacement device with an offline backup grant. |
+| `Hello` | `protocol_version`, `client_name`, `client_version`, `os`, `oneof auth { session_token, resume_token, bot_token, ProfileAuth, RecoverProfile }` | Must be first. Tags 7 and 8 (password login and registration) are reserved. `bot_token` (tag 9) signs in a bot. `profile` (tag 10) carries a [profile device proof](../protocol/profile-identity.md). `recover_profile` (tag 12) authorizes a replacement device with an offline backup grant. |
 | `Ping` | `sent_at` | Keepalive / RTT |
 | `JoinVoice` | `channel_id`, `self_mute`, `self_deaf` | Join or switch voice channel |
 | `LeaveVoice` | — | |
@@ -232,7 +232,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SubscriberHint` | `track_id`, `max_height`, `max_fps`, `viewer_count` | Private aggregate to publisher; server never transcodes |
 | `SubscriberStats` | `track_id`, `renditions[]{index, subscribers, congested, resets, max_backlog_ms, bytes}` | Private per-rendition delivery report to the publisher, about once a second and when the low rendition gains its first or loses its last viewer (tag 33) |
 | `ServerNotice` | `text` | shutdown warnings etc. |
-| `SessionRevoked` | `reason` | This connection's session was ended elsewhere (logout, revoke, password reset, operator); sent, then closed with code 6. Do not reconnect with the token |
+| `SessionRevoked` | `reason` | This connection's session was ended elsewhere (logout, revoke, removed device, operator); sent, then closed with code 6. Do not reconnect with the token |
 
 `Welcome.conn_id` (bytes, tag 5) is the receiving connection's 16-byte id: the
 `conn_id` on its own `VoiceState` and tracks. A user may be signed in on several
@@ -448,7 +448,6 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/v1/server` | Public identity, cert fingerprint, registration mode, capabilities, optional iconUrl |
-| GET / PUT | `/api/v1/me/profile-link` | Review the signed-in account and link it to a server-specific profile. Requires a human bearer session and both signed key proofs for PUT. |
 | GET | `/api/v1/me/profile-devices` | Active devices on the profile session's own membership: key, client name, enrollment time, current |
 | POST | `/api/v1/me/profile-devices/remove` | Remove another device of the membership by key, end its sessions and cancel outstanding recovery grants; repeating it for a revoked key changes nothing |
 | GET / PUT | `/api/v1/server/settings` | MANAGE_SERVER profile: name, description, iconId, publicIcon, profileSync, registrationMode and revision; stale PUT returns 409 |
@@ -613,7 +612,7 @@ that is signing out then only forgets the token locally.
 ### Bot accounts
 
 Servers advertise `bots` in Welcome server features (T-080). A bot is a
-`User` with kind `USER_KIND_BOT`, shown with a BOT tag. It has no password
+`User` with kind `USER_KIND_BOT`, shown with a BOT tag. It has no profile
 and no sessions: `Hello{bot_token}` signs it in, and `Welcome.resume_token`
 echoes that token, which a client presents as `bot_token` again after a
 drop. A bot token is never accepted as `session_token`, `resume_token` or a
@@ -644,7 +643,6 @@ Clients ignore unknown names. Each capability describes a separate available fea
 
 | Capability | Meaning |
 | --- | --- |
-| `profileAccountLinking` | A signed-in member can link an existing account to a local profile after reviewing the username and role. |
 | `profileSignIn` | A person can use a local Sideband profile to join or sign in on this device. |
 | `linkedDeviceSignIn` | A linked device can sign in to an existing profile membership. |
 | `profileSync` | The operator offers encrypted profile storage and relay for members. |
@@ -682,7 +680,7 @@ key using HMAC-SHA-256 keyed by the membership root over the purpose
 Use the purpose (including its terminal NUL) as AEAD associated data. The
 plaintext contains the profile name and the portable member records,
 including addresses, usernames, local member IDs and certificate trust.
-Recovery secrets, device keys, passwords and sessions stay on the client.
+Recovery secrets, device keys and sessions stay on the client.
 
 ### Server settings
 

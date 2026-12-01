@@ -14,8 +14,11 @@ use super::{
 
 impl Auth {
     /// Authenticates a device on the connection identified by its TLS exporter.
-    /// The boolean is true exactly when a new local member was committed.
-    pub(crate) async fn profile_hello(
+    /// `binding` is that exporter's output for
+    /// [`ss_proto::profile::EXPORTER_LABEL`]; `peer` is the address the
+    /// sign-in quota is keyed by. The boolean is true exactly when a new
+    /// local member was committed.
+    pub async fn profile_hello(
         &self,
         hello: &v1::Hello,
         auth: &v1::ProfileAuth,
@@ -139,15 +142,7 @@ async fn enroll(
 ) -> Result<(db::User, Id), Error> {
     validate_username(&register.username)?;
     let kind = classify(conn, &register.invite_code, Timestamp::now()).await?;
-    // An empty password hash is the explicit passwordless marker.
-    let user = insert_member(
-        conn,
-        &register.username,
-        String::new(),
-        kind,
-        &register.invite_code,
-    )
-    .await?;
+    let user = insert_member(conn, &register.username, kind, &register.invite_code).await?;
     sqlx::query("INSERT INTO profile_memberships (membership_key, user_id) VALUES (?, ?)")
         .bind(auth.membership_key.as_ref())
         .bind(user.id)
@@ -195,7 +190,7 @@ async fn advance_grant_generation(conn: &mut SqliteConnection, user: Id) -> Resu
 }
 
 /// The current recovery-grant generation for the membership that a profile
-/// session's device belongs to. `None` for password, bot and legacy sessions.
+/// session's device belongs to. `None` for bot sessions.
 pub(crate) async fn profile_grant_generation(
     pool: &db::Pool,
     session: Id,

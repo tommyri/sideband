@@ -1,4 +1,3 @@
-mod account_link;
 mod admin;
 mod attachments;
 mod audio;
@@ -22,6 +21,8 @@ mod search;
 mod server_settings;
 mod state;
 mod stream;
+#[cfg(test)]
+mod test_support;
 mod testing;
 mod types;
 mod updates;
@@ -99,12 +100,10 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         profile::selection::server_profile_choices,
         profile::selection::set_server_default,
         profile::edit_local_profile,
-        account_link::review_profile_account,
         profile::devices::profile_devices,
         profile::devices::remove_profile_device,
         profile::devices::retry_device_removals,
         profile::devices::remove_unrecognized_device,
-        account_link::link_profile_account,
         profile::relay::sync_server_list,
         profile::relay::choose_sync_server,
         profile::relay::replace::replace_sync_server,

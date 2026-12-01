@@ -289,15 +289,6 @@ pub(crate) async fn connect_client(
             )
             .await?
         }
-        "register" => Credentials::Register(ss_client_core::v1::Register {
-            invite_code: input.invite_code,
-            username: input.username,
-            password: input.password,
-        }),
-        "login" => Credentials::Login(ss_client_core::v1::Login {
-            username: input.username,
-            password: input.password,
-        }),
         _ => return Err(ApiError::new("invalid", "Unknown authentication mode.")),
     };
     let scoped = is_profile.then(|| {

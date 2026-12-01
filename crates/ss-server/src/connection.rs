@@ -212,7 +212,6 @@ impl Server {
                 Arc::clone(&auth),
                 Arc::clone(&perms),
             ))
-            .merge(crate::http::account_link::router(Arc::clone(&auth)))
             .merge(crate::http::profile_devices::router(
                 Arc::clone(&auth),
                 Arc::clone(&self.pool),
@@ -494,11 +493,7 @@ impl Server {
                 Err(auth::Error::InvalidProfile)
             }
         } else {
-            let registering = matches!(hello.auth, Some(v1::hello::Auth::Register(_)));
-            self.auth
-                .hello(hello, peer)
-                .await
-                .map(|user| (user, registering))
+            self.auth.hello(hello).await.map(|user| (user, false))
         };
         scrub(hello);
         if let Ok((authed, true)) = &outcome {
@@ -794,7 +789,6 @@ fn welcome_envelope(
                     "previews".into(),
                     "attachments".into(),
                     "sessions".into(),
-                    "profileAccountLinking".into(),
                     "profileDevices".into(),
                     "bots".into(),
                 ],
@@ -1665,11 +1659,10 @@ fn error_envelope(
 }
 
 /// Overwrites the credentials in a `Hello` once they have been checked, so
-/// the password and token bytes do not linger in freed memory.
+/// the invite code and token bytes do not linger in freed memory.
 fn scrub(hello: &mut v1::Hello) {
     use zeroize::Zeroize;
     match hello.auth.as_mut() {
-        Some(v1::hello::Auth::Login(login)) => login.password.zeroize(),
         Some(v1::hello::Auth::Profile(profile)) => {
             if let Some(register) = &mut profile.register {
                 register.invite_code.zeroize();
@@ -1683,10 +1676,6 @@ fn scrub(hello: &mut v1::Hello) {
             {
                 register.invite_code.zeroize();
             }
-        }
-        Some(v1::hello::Auth::Register(register)) => {
-            register.password.zeroize();
-            register.invite_code.zeroize();
         }
         Some(
             v1::hello::Auth::SessionToken(token)

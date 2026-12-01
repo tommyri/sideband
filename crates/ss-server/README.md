@@ -15,7 +15,7 @@ unknown key; `backup` tars the database and attachments.
 
 A subcommand is required; with none, usage is printed and the exit code is 2.
 `spike --bind 127.0.0.1:4433` is the unauthenticated spike. `invite create
---owner`, `user list|set-password|ban|unban|sessions`, `bot create|reset|…`,
+--owner`, `user list|delete|ban|unban|sessions|devices`, `bot create|reset|…`,
 `role grant-admin`, `fingerprint` and `tls rotate` manage access; `conn list`,
 `reindex-search` and `check-migrations` never listen. The data dir defaults
 to `$XDG_DATA_HOME/socialspeak`, else `./data`.

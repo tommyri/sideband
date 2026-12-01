@@ -1,5 +1,7 @@
 //! Permission-checked voice membership and datagram fan-out.
 
+mod common;
+
 use bytes::{Bytes, BytesMut};
 use ss_core::{Id, Permissions};
 use ss_net::{
@@ -20,7 +22,6 @@ use ss_server::{
 use std::{sync::Arc, time::Duration};
 use tokio::time::timeout;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(400);
 
@@ -67,7 +68,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -75,7 +76,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 }
@@ -573,11 +574,11 @@ async fn a_chat_message_awaiting_its_ack_does_not_pause_the_callers_voice() {
     let world = World::new().await;
     let client = ss_client_core::Client::connect(
         ss_client_core::ServerAddr::new("127.0.0.1", world.port).unwrap(),
-        ss_client_core::Credentials::Register(v1::Register {
-            invite_code: world.code.clone(),
-            username: "ada".into(),
-            password: PASSWORD.into(),
-        }),
+        common::credentials(
+            &ss_client_core::ServerAddr::new("127.0.0.1", world.port).unwrap(),
+            "ada",
+            &world.code,
+        ),
         world.pins.clone(),
     )
     .await
@@ -670,13 +671,8 @@ async fn a_chat_message_awaiting_its_ack_does_not_pause_the_callers_voice() {
 }
 
 async fn register_owner(world: &World, username: &str) -> (Id, v1::Hello) {
-    let registered = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(
-            &register(&world.code, username),
-            "203.0.113.9".parse().unwrap(),
-        )
-        .await
-        .unwrap();
+    let registered =
+        common::enroll(&world.pool, world.port, &register(&world.code, username)).await;
     (registered.user.id, login(username, "desk"))
 }
 
@@ -699,28 +695,11 @@ async fn invite(world: &World, created_by: Id, username: &str) -> v1::Hello {
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn login(username: &str, client_name: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: client_name.into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", client_name)
 }
 
 fn join(channel: &Bytes, self_mute: bool, self_deaf: bool) -> Msg {
@@ -731,7 +710,8 @@ fn join(channel: &Bytes, self_mute: bool, self_deaf: bool) -> Msg {
     })
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     let envelope = command(stream, 1, Msg::Hello(hello)).await;
     match envelope.msg {
         Some(Event::Welcome(welcome)) => welcome,
@@ -739,11 +719,7 @@ async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> 
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -759,11 +735,11 @@ async fn command(
     }
 }
 
-async fn own_track(stream: &mut ss_net::control::ClientStream, user: Id) -> u32 {
+async fn own_track(stream: &mut common::Stream, user: Id) -> u32 {
     next_track_for(stream, user).await.track_id
 }
 
-async fn next_track_for(stream: &mut ss_net::control::ClientStream, user: Id) -> v1::TrackAdded {
+async fn next_track_for(stream: &mut common::Stream, user: Id) -> v1::TrackAdded {
     let user_bytes = id_to_bytes(user);
     loop {
         let frame = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
@@ -775,10 +751,7 @@ async fn next_track_for(stream: &mut ss_net::control::ClientStream, user: Id) ->
     }
 }
 
-async fn voice_states_for(
-    stream: &mut ss_net::control::ClientStream,
-    user: Id,
-) -> Vec<v1::VoiceStateUpdated> {
+async fn voice_states_for(stream: &mut common::Stream, user: Id) -> Vec<v1::VoiceStateUpdated> {
     let user_bytes = id_to_bytes(user);
     let mut states = Vec::new();
     let deadline = tokio::time::Instant::now() + QUIET;
@@ -799,7 +772,7 @@ async fn voice_states_for(
     }
 }
 
-async fn drain(stream: &mut ss_net::control::ClientStream) {
+async fn drain(stream: &mut common::Stream) {
     let deadline = tokio::time::Instant::now() + QUIET;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -835,8 +808,8 @@ async fn seated_channel(world: &World, user: Id) -> Option<Bytes> {
 /// Creates a voice channel and waits until `member` has seen it, past the
 /// channel-diff debounce.
 async fn voice_channel(
-    admin: &mut ss_net::control::ClientStream,
-    member: &mut ss_net::control::ClientStream,
+    admin: &mut common::Stream,
+    member: &mut common::Stream,
     name: &str,
 ) -> Bytes {
     let created = command(
@@ -865,7 +838,7 @@ async fn voice_channel(
     }
 }
 
-async fn limit_to_one(admin: &mut ss_net::control::ClientStream, channel: &Bytes) {
+async fn limit_to_one(admin: &mut common::Stream, channel: &Bytes) {
     let limited = command(
         admin,
         91,

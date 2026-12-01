@@ -1,12 +1,12 @@
 //! Bot accounts kept between runs so a soak does not re-register.
 //!
-//! Registration costs an argon2 hash and one of the five per-minute login
-//! slots per source address. A session token skips both. The file is plain
-//! text, one record per line:
+//! A profile sign-in or registration takes one of the five per-minute
+//! sign-in slots per source address. A session token skips that. The file is
+//! plain text, one record per line:
 //!
 //! ```text
 //! invite <code>
-//! user <username> <password> <token>
+//! user <username> <profile seed, 64 hex digits> <token>
 //! ```
 
 use std::{
@@ -21,8 +21,9 @@ use std::{
 /// Credentials for one bot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
-    /// Random password used at registration and as a fallback login.
-    pub password: String,
+    /// Profile seed the bot's membership and device keys are derived from.
+    /// Registers the account and signs in again when the token stops working.
+    pub seed: [u8; 32],
     /// Session token from the last `Welcome`.
     pub token: String,
 }
@@ -43,7 +44,7 @@ pub enum StateError {
     #[error(transparent)]
     Io(#[from] io::Error),
     /// Malformed record.
-    #[error("{path}:{line}: expected `invite CODE` or `user NAME PASSWORD TOKEN`")]
+    #[error("{path}:{line}: expected `invite CODE` or `user NAME SEED TOKEN`")]
     Syntax {
         /// File that failed.
         path: PathBuf,
@@ -75,11 +76,12 @@ impl State {
                 [] => {}
                 [first, ..] if first.starts_with('#') => {}
                 ["invite", code] => state.invite = Some((*code).to_owned()),
-                ["user", name, password, token] => {
+                ["user", name, seed, token] => {
+                    let seed = parse_seed(seed).ok_or(index + 1)?;
                     state.accounts.insert(
                         (*name).to_owned(),
                         Account {
-                            password: (*password).to_owned(),
+                            seed,
                             token: (*token).to_owned(),
                         },
                     );
@@ -92,15 +94,20 @@ impl State {
 
     /// File text for [`Self::parse`].
     pub fn render(&self) -> String {
-        let mut text =
-            String::from("# ss-cli load accounts. Tokens are credentials; keep private.\n");
+        let mut text = String::from(
+            "# ss-cli load accounts. Seeds and tokens are credentials; keep private.\n",
+        );
         if let Some(invite) = &self.invite {
             text.push_str("invite ");
             text.push_str(invite);
             text.push('\n');
         }
         for (name, account) in &self.accounts {
-            let _ = writeln!(text, "user {name} {} {}", account.password, account.token);
+            let _ = write!(text, "user {name} ");
+            for byte in account.seed {
+                let _ = write!(text, "{byte:02x}");
+            }
+            let _ = writeln!(text, " {}", account.token);
         }
         text
     }
@@ -125,15 +132,29 @@ impl State {
     }
 }
 
-/// 128 random bits as hex, from the standard library's OS-seeded hasher keys.
-pub fn random_secret() -> String {
-    let mut text = String::with_capacity(32);
-    for round in 0_u8..2 {
+/// 64 hex digits as 32 bytes.
+fn parse_seed(text: &str) -> Option<[u8; 32]> {
+    if text.len() != 64 || !text.is_ascii() {
+        return None;
+    }
+    let mut seed = [0; 32];
+    for (byte, pair) in seed.iter_mut().zip(text.as_bytes().as_chunks::<2>().0) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+    }
+    Some(seed)
+}
+
+/// A random profile seed from the standard library's OS-seeded hasher keys.
+/// Load-test accounts only: each of the four words comes from a fresh
+/// `RandomState`.
+pub fn random_seed() -> [u8; 32] {
+    let mut seed = [0; 32];
+    for (round, word) in (0_u8..).zip(seed.as_chunks_mut::<8>().0) {
         let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
         hasher.write_u8(round);
-        let _ = write!(text, "{:016x}", hasher.finish());
+        *word = hasher.finish().to_be_bytes();
     }
-    text
+    seed
 }
 
 #[cfg(test)]
@@ -149,7 +170,7 @@ mod tests {
         state.accounts.insert(
             "load001".to_owned(),
             Account {
-                password: "p".repeat(16),
+                seed: [7; 32],
                 token: "t0k".to_owned(),
             },
         );
@@ -160,6 +181,7 @@ mod tests {
     fn blank_and_comment_lines_are_ignored_and_junk_is_located() {
         assert_eq!(State::parse("\n# note\n"), Ok(State::default()));
         assert_eq!(State::parse("invite a\nuser x y\n"), Err(2));
+        assert_eq!(State::parse("user x not-a-seed token\n"), Err(1));
     }
 
     #[test]
@@ -176,9 +198,7 @@ mod tests {
     }
 
     #[test]
-    fn secrets_are_long_and_distinct() {
-        let first = random_secret();
-        assert_eq!(first.len(), 32);
-        assert_ne!(first, random_secret());
+    fn seeds_are_distinct() {
+        assert_ne!(random_seed(), random_seed());
     }
 }

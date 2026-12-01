@@ -1,6 +1,8 @@
 //! T-061 limits: control-stream quotas with `retry_after_ms`, per-address
 //! session caps, input limits, authorization fixes, and HTTP hardening.
 
+mod common;
+
 use std::{sync::Arc, time::Duration};
 
 use axum::{
@@ -30,7 +32,6 @@ use tokio::{
 };
 use tower::ServiceExt;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 
 struct World {
@@ -80,7 +81,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> (ss_net::Connection, ss_net::control::ClientStream) {
+    async fn connect(&self) -> (ss_net::Connection, common::Stream) {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -88,16 +89,13 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        let stream = connection.open_control().await.unwrap();
+        let stream = common::Stream::open(&mut connection).await;
         (connection, stream)
     }
 
     /// The owner, logged in over QUIC, plus the `general` text channel.
     async fn owner(&self) -> (Id, Session, Bytes) {
-        let registered = auth::Auth::new(Arc::clone(&self.pool))
-            .hello(&register(&self.code, "ada"), "203.0.113.9".parse().unwrap())
-            .await
-            .unwrap();
+        let registered = common::enroll(&self.pool, self.port, &register(&self.code, "ada")).await;
         let mut session = self.session().await;
         let welcome = session.hello(login("ada")).await;
         let general = text_channel(welcome.snapshot.as_ref().unwrap(), "general");
@@ -145,12 +143,13 @@ impl Drop for World {
 
 struct Session {
     _connection: ss_net::Connection,
-    stream: ss_net::control::ClientStream,
+    stream: common::Stream,
     next: u32,
 }
 
 impl Session {
     async fn hello(&mut self, hello: v1::Hello) -> v1::Welcome {
+        let hello = self.stream.signed(hello);
         match self.call(Msg::Hello(hello)).await.msg {
             Some(Event::Welcome(welcome)) => welcome,
             other => panic!("expected Welcome, got {other:?}"),
@@ -189,28 +188,11 @@ impl Session {
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn login(username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", "test")
 }
 
 fn token_hello(token: &str) -> v1::Hello {
@@ -590,10 +572,8 @@ async fn webhook_posts_need_json_and_a_small_body() {
 async fn uploads_keep_their_own_body_limit_behind_the_default_cap() {
     let world = World::new().await;
     let (owner, _ada, general) = world.owner().await;
-    let token = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(&login("ada"), "203.0.113.9".parse().unwrap())
+    let token = common::enroll(&world.pool, world.port, &login("ada"))
         .await
-        .unwrap()
         .resume_token;
     let _ = owner;
     let channel = id_from_bytes(&general).unwrap();

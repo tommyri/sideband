@@ -490,7 +490,7 @@ async fn follow(app: &AppHandle, state: &AppState, previous: ActiveVoice, channe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ss_client_core::{AudioSource, Credentials, ServerAddr};
+    use ss_client_core::{AudioSource, ServerAddr};
     use ss_net::{pins::PinStore, server::Endpoint, tls};
 
     /// An HTTPS port that accepts connections and never answers, so every
@@ -538,12 +538,8 @@ mod tests {
         let key = address.id().unwrap();
         state.pins.set(&key, fingerprint).unwrap();
         let client = Client::connect_with_storage(
-            address,
-            Credentials::Register(v1::Register {
-                invite_code: invite,
-                username: "owner".into(),
-                password: "test-password".into(),
-            }),
+            address.clone(),
+            crate::test_support::member(&address, "owner", &invite),
             state.pins.clone(),
             state.storage.clone(),
         )
@@ -668,12 +664,8 @@ mod tests {
         let key = address.id().unwrap();
         state.pins.set(&key, fingerprint).unwrap();
         let client = Client::connect_with_storage(
-            address,
-            Credentials::Register(v1::Register {
-                invite_code: invite,
-                username: "owner".into(),
-                password: "test-password".into(),
-            }),
+            address.clone(),
+            crate::test_support::member(&address, "owner", &invite),
             state.pins.clone(),
             state.storage.clone(),
         )

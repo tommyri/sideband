@@ -1,5 +1,7 @@
 //! Direct messages, group membership, and DM history.
 
+mod common;
+
 use std::{sync::Arc, time::Duration};
 
 use axum::{
@@ -27,7 +29,6 @@ use ss_server::{
 use tokio::time::timeout;
 use tower::ServiceExt;
 
-const PASSWORD: &str = "password-ok";
 const DEADLINE: Duration = Duration::from_secs(5);
 
 struct World {
@@ -73,7 +74,7 @@ impl World {
         }
     }
 
-    async fn connect(&self) -> ss_net::control::ClientStream {
+    async fn connect(&self) -> common::Stream {
         let mut connection = timeout(
             DEADLINE,
             client::connect("127.0.0.1", self.port, self.pins.clone()),
@@ -81,7 +82,7 @@ impl World {
         .await
         .unwrap()
         .unwrap();
-        connection.open_control().await.unwrap()
+        common::Stream::open(&mut connection).await
     }
 }
 
@@ -264,7 +265,7 @@ async fn group_conversation_renames_adds_and_leaves() {
     finish_group(&world, &mut ada, &mut bea, &opened.id, bea_id, cy_id).await;
 }
 
-async fn reject_targets(stream: &mut ss_net::control::ClientStream, ada: Id, dot: Id, zed: Id) {
+async fn reject_targets(stream: &mut common::Stream, ada: Id, dot: Id, zed: Id) {
     expect_error(
         stream,
         2,
@@ -317,8 +318,8 @@ async fn reject_targets(stream: &mut ss_net::control::ClientStream, ada: Id, dot
 
 async fn finish_group(
     world: &World,
-    ada: &mut ss_net::control::ClientStream,
-    bea: &mut ss_net::control::ClientStream,
+    ada: &mut common::Stream,
+    bea: &mut common::Stream,
     channel: &Bytes,
     bea_id: Id,
     cy_id: Id,
@@ -388,13 +389,7 @@ async fn member(world: &World, created_by: Id, username: &str) -> (Id, v1::Hello
     .await
     .unwrap();
     drop(conn);
-    let registered = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(
-            &register(username, username),
-            "203.0.113.9".parse().unwrap(),
-        )
-        .await
-        .unwrap();
+    let registered = common::enroll(&world.pool, world.port, &register(username, username)).await;
     (registered.user.id, login(username, "desk"))
 }
 
@@ -422,42 +417,21 @@ async fn ban(world: &World, banned_by: Id, user_id: Id) {
 }
 
 async fn register_owner(world: &World, username: &str) -> (Id, v1::Hello) {
-    let registered = auth::Auth::new(Arc::clone(&world.pool))
-        .hello(
-            &register(&world.code, username),
-            "203.0.113.9".parse().unwrap(),
-        )
-        .await
-        .unwrap();
+    let registered =
+        common::enroll(&world.pool, world.port, &register(&world.code, username)).await;
     (registered.user.id, login(username, "desk"))
 }
 
 fn register(code: &str, username: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: "test".into(),
-        auth: Some(v1::hello::Auth::Register(v1::Register {
-            invite_code: code.into(),
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, code, "test")
 }
 
 fn login(username: &str, client_name: &str) -> v1::Hello {
-    v1::Hello {
-        protocol_version: 1,
-        client_name: client_name.into(),
-        auth: Some(v1::hello::Auth::Login(v1::Login {
-            username: username.into(),
-            password: PASSWORD.into(),
-        })),
-        ..Default::default()
-    }
+    common::member(username, "", client_name)
 }
 
-async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> v1::Welcome {
+async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {
+    let hello = stream.signed(hello);
     let envelope = command(stream, 1, Msg::Hello(hello)).await;
     match envelope.msg {
         Some(Event::Welcome(welcome)) => welcome,
@@ -465,11 +439,7 @@ async fn hello(stream: &mut ss_net::control::ClientStream, hello: v1::Hello) -> 
     }
 }
 
-async fn command(
-    stream: &mut ss_net::control::ClientStream,
-    request_id: u32,
-    msg: Msg,
-) -> v1::ServerEnvelope {
+async fn command(stream: &mut common::Stream, request_id: u32, msg: Msg) -> v1::ServerEnvelope {
     stream
         .send(&v1::ClientEnvelope {
             request_id,
@@ -486,7 +456,7 @@ async fn command(
 }
 
 async fn expect_error(
-    stream: &mut ss_net::control::ClientStream,
+    stream: &mut common::Stream,
     request_id: u32,
     msg: Msg,
     code: i32,
@@ -496,7 +466,7 @@ async fn expect_error(
     assert_eq!(error_of(&envelope), (code, text));
 }
 
-async fn next_channel(stream: &mut ss_net::control::ClientStream, created: bool) -> v1::Channel {
+async fn next_channel(stream: &mut common::Stream, created: bool) -> v1::Channel {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     loop {
         let frame = timeout(
@@ -619,10 +589,8 @@ async fn history(world: &World, token: &str, channel: &Bytes) -> Page {
 }
 
 async fn login_token(world: &World, username: &str) -> String {
-    auth::Auth::new(Arc::clone(&world.pool))
-        .hello(&login(username, "http"), "203.0.113.9".parse().unwrap())
+    common::enroll(&world.pool, world.port, &login(username, "http"))
         .await
-        .unwrap()
         .resume_token
 }
 
