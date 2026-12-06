@@ -28,6 +28,7 @@ export function connectRoom(options) {
     serverName = firstJoin ? 'Friday Games' : 'Night Shift',
     selfSigned = false,
     linkPreview = null,
+    sendDelay = 0,
   } = typeof options === 'string' ? { roomName: options } : options
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
@@ -362,6 +363,7 @@ export function connectRoom(options) {
         case 'audio_level':
           return -40
         case 'send_message':
+          if (sendDelay) await new Promise((resolve) => setTimeout(resolve, sendDelay))
           window.compactCall.messagesSent.push(args.input)
           messages.push({
             ...message,

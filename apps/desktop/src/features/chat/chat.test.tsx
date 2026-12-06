@@ -81,12 +81,46 @@ describe('chat composer', () => {
     const input = screen.getByRole('textbox', { name: 'Message' })
     fireEvent.change(input, { target: { value: 'A draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await screen.findByRole('button', { name: 'Sending…' })
+    expect(input).toBeEnabled()
     const mute = screen.getByRole('button', { name: 'Mute' })
     mute.focus()
     await act(async () => acknowledge('sent'))
     await new Promise(requestAnimationFrame)
     expect(input).toHaveValue('')
     expect(mute).toHaveFocus()
+  })
+  it('keeps the message box usable while a send is pending and keeps text typed meanwhile', async () => {
+    let acknowledge!: (id: string) => void
+    vi.mocked(sendMessage).mockReturnValue(
+      new Promise((resolve) => {
+        acknowledge = resolve
+      }),
+    )
+    render(
+      <Composer
+        server="s"
+        channel="pending"
+        disabled={false}
+        target={null}
+        cancel={vi.fn()}
+        sent={vi.fn()}
+      />,
+    )
+    const input = screen.getByRole('textbox')
+    input.focus()
+    fireEvent.change(input, { target: { value: 'first' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await screen.findByRole('button', { name: 'Sending…' })
+    expect(input).toBeEnabled()
+    expect(input).toHaveFocus()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.change(input, { target: { value: 'first\nsecond' } })
+    await act(async () => acknowledge('sent'))
+    expect(sendMessage).toHaveBeenCalledOnce()
+    expect(vi.mocked(sendMessage).mock.calls[0]![0].content).toBe('first')
+    expect(input).toHaveValue('second')
+    expect(input).toHaveFocus()
   })
   it('retains a failed draft and retries with the same nonce, clearing only after success', async () => {
     vi.mocked(sendMessage)

@@ -558,7 +558,7 @@ export function Chat({
         }}
         server={server}
         channel={channel}
-        disabled={sending || (view ? !view.canSend : acceptingSends)}
+        disabled={view ? !view.canSend : acceptingSends}
         offline={!view?.canSend || (target?.kind === 'edit' ? !connected : !acceptingSends)}
         target={target}
         cancel={() => {

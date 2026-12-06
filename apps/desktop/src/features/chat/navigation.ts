@@ -37,6 +37,9 @@ export const draftKey = (server: string, user: string, channel: string) =>
 export function useChatDraft<T>(key: string, select: (draft: ChatDraft) => T) {
   return useDrafts((drafts) => select(drafts[key] ?? emptyDraft))
 }
+export function readDraftText(key: string) {
+  return useDrafts.getState()[key]?.text ?? ''
+}
 export function updateDraft(key: string, patch: Partial<ChatDraft>) {
   useDrafts.setState((drafts) => {
     const draft = { ...(drafts[key] ?? emptyDraft), ...patch }
