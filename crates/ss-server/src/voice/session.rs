@@ -343,8 +343,9 @@ impl Voice {
             .map_err(|_| Error::Forbidden("missing mute members"))?;
         let user = id_from_bytes(&command.user_id)
             .map_err(|_| Error::Invalid("user id must be 16 bytes"))?;
-        // Same hierarchy rule as kick, ban, and move: a moderator cannot
-        // silence someone whose highest role is at or above their own.
+        // Same hierarchy rule as kick and ban: a moderator cannot silence
+        // someone whose highest role is at or above their own. Moving is
+        // looser and reaches equal roles (`Perms::can_move`).
         if !self.perms.can_act_on(actor, user) {
             return Err(Error::Forbidden("cannot act on that member"));
         }

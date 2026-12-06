@@ -459,14 +459,20 @@ mod tests {
             .roles
             .push(bytes(role));
         let view = snapshot(&state, &server, &storage, None, None).unwrap();
-        assert!(
-            !view
-                .members
-                .iter()
-                .find(|m| m.id == other.to_string())
-                .unwrap()
-                .can_mute
-        );
+        let equal = view
+            .members
+            .iter()
+            .find(|m| m.id == other.to_string())
+            .unwrap();
+        // An equal role can be moved (issue #113) but not server-muted.
+        assert!(!equal.can_mute);
+        assert!(equal.can_move);
+        let own_view = view
+            .members
+            .iter()
+            .find(|m| m.id == own.to_string())
+            .unwrap();
+        assert!(!own_view.can_move, "moving yourself is joining");
         state.direct_messages_next = Some(bytes::Bytes::from_static(b"cursor"));
         let view = snapshot(&state, &server, &storage, None, None).unwrap();
         assert!(view.more_direct_messages, "older DMs are offered");

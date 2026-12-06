@@ -187,7 +187,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `KickUser` | `user_id`, `reason` | |
 | `BanUser` | `user_id`, `reason`, `expires_at` | |
 | `UnbanUser` | `user_id` | |
-| `MoveUser` | `user_id`, `channel_id` | Move into another voice channel |
+| `MoveUser` | `user_id`, `channel_id` | Move into another voice channel. Needs `MOVE_MEMBERS` and a highest role at or above the target's (not an administrator's, unless you are one); never yourself |
 | `ServerMuteUser` | `user_id`, `muted` | |
 | `CreateRole` / `UpdateRole` / `DeleteRole` | `Role{name,color,permissions(u64),position}` | `UpdateRole.clear_color` explicitly removes color; omitted color otherwise retains it |
 | `MoveRole` | `role_id`, optional `before_role_id` | Atomic highest-first reorder; absent target means bottom; requires MANAGE_ROLES and editable source/target |

@@ -29,12 +29,19 @@ export function connectRoom(options) {
     selfSigned = false,
     linkPreview = null,
     sendDelay = 0,
+    // Extra voice rooms ({ id, name, canJoin }) and other members' seats
+    // ({ userId, channelId }), for dragging members between rooms.
+    extraRooms = [],
+    occupants = [],
+    // A server error message the next move fails with.
+    refuseMove = null,
   } = typeof options === 'string' ? { roomName: options } : options
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
     (profileName ? { name: profileName, photo: null } : null)
   let audioPreferences = { version: 1, mode: talkingMode, binding: 'Space' }
   let inVoice = startInVoice
+  let voiceRoom = 'voice'
   let trusted = !selfSigned
   let joined = !firstJoin
   let callbackId = 0
@@ -69,7 +76,11 @@ export function connectRoom(options) {
   const channels = [
     { ...channel, id: 'general', name: 'general', kind: 2 },
     { ...channel, id: 'voice', name: roomName, kind: 3 },
+    ...extraRooms.map((room) => ({ ...channel, kind: 3, ...room })),
   ]
+  const seats = occupants.map((seat) => ({ ...seat }))
+  let refusal = refuseMove
+  window.memberActions = []
   for (const room of channels) room.canManageRoom = managedRooms.includes(room.id)
   for (const room of channels) room.inviteOnly = privateRooms.includes(room.id)
   const roomInvites = new Map()
@@ -224,18 +235,27 @@ export function connectRoom(options) {
             directMessages: [],
             moreDirectMessages: false,
             members,
-            participants: inVoice
-              ? [
-                  {
-                    userId: 'jules',
-                    connectionId: 'local',
-                    channelId: 'voice',
-                    muted: false,
-                    deafened: false,
-                    serverMuted: false,
-                  },
-                ]
-              : [],
+            participants: [
+              ...(inVoice
+                ? [
+                    {
+                      userId: 'jules',
+                      connectionId: 'local',
+                      channelId: voiceRoom,
+                      muted: false,
+                      deafened: false,
+                      serverMuted: false,
+                    },
+                  ]
+                : []),
+              ...seats.map((seat) => ({
+                connectionId: `seat-${seat.userId}`,
+                muted: false,
+                deafened: false,
+                serverMuted: false,
+                ...seat,
+              })),
+            ],
             canModerateMembers: false,
             canManageServer: false,
             canManageChannels: false,
@@ -246,7 +266,7 @@ export function connectRoom(options) {
             canManageInvites: false,
             ...permissions,
             activeVoice: inVoice
-              ? { serverId: server.id, channelId: 'voice', muted, deafened: false, ready }
+              ? { serverId: server.id, channelId: voiceRoom, muted, deafened: false, ready }
               : null,
           }
         case 'create_channel': {
@@ -378,8 +398,21 @@ export function connectRoom(options) {
         case 'voice_control':
           if (args.action === 'mute') muted = args.enabled
           return
+        case 'member_action': {
+          window.memberActions.push(args.input)
+          if (args.input.action !== 'move') return null
+          if (refusal) {
+            const message = refusal
+            refusal = null
+            throw { code: 'server_2', message, detail: null, fingerprint: null }
+          }
+          const seat = seats.find((s) => s.userId === args.input.userId)
+          if (seat) seat.channelId = args.input.channelId
+          return null
+        }
         case 'join_voice':
           window.rejoinRequest = args
+          voiceRoom = args.channelId
           inVoice = true
           ready = true
           muted = args.startMuted ?? false
