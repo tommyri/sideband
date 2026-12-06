@@ -19,7 +19,7 @@ import zipfile
 CLI = os.path.expanduser("~/.local/bin/figcraft-cli")
 SRC, OUT = sys.argv[1], sys.argv[2]
 
-SECTION = "DM unread counts · #108 · pending review"
+SECTION = "DM unread counts · #108"
 SOURCE = (12417, "Invited member · room appears")
 SIDEBAR = (12429, "Channels and personal settings")
 PLACEHOLDER = (12443, "Private conversations on this server.")
@@ -223,14 +223,14 @@ for _, _, _, dot in frames:
             steps.append(text(next(badges), badge_label(count), 0, 0, 9, "Extra Bold", "#FFFFFF"))
 
 # 3. Notes beside the frames.
-NOTES = """DM unread counts · #108 · pending review
+NOTES = """DM unread counts · #108
 
 Left: a server with dm-unread-counts. Each DM and group DM shows how many messages others wrote after your read position. Your own messages never count. Above 99 the badge reads 99+.
 Screen readers hear the exact number with the conversation, for example “Open direct message Mina, 3 unread messages”.
 A read conversation, or one whose only new messages are your own, shows nothing. Reading it on any device clears the count everywhere.
 Right: servers without dm-unread-counts keep today’s dot. The mention count (not drawn) still appears beside either.
 
-Open for review: the badge uses the existing .unread-count style, white on Coral; DESIGN.md pairs Coral with On coral. Should mentions in a DM stay a second number?"""
+Approved 2026-12-06 as drawn: the badge keeps the existing .unread-count style, white on Coral, and mentions in a DM stay a second number."""
 # Dark text: the section itself is light.
 steps.append(text(section, NOTES, 40, 980, 16, "Regular", {"$var": "VariableID:11"}, "Notes · DM unread counts"))
 steps.append({"command": "page.select", "params": {"id": OPENS_ON}})
