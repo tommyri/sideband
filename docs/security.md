@@ -298,7 +298,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Bot event streams | bot token | 2 open; each ends after 9 min, or when 1024 events behind or blocked 10 s on its client | `429`; `serverNotice` and end |
 | Uploads | account | burst 10, then 1 per 6 s | `429` + `Retry-After` |
 | Upload bytes | account | 500 MiB per rolling 24 h | `429` + conservative 24 h `Retry-After` |
-| Custom emoji adds | member or bot | a sliding window, not a GCRA bucket, kept in memory: 30 per rolling 10 min by default, set per server from 1 to the operator ceiling (100 unless `config.toml` lowers it); spends the upload quota above too; a failed add gives its slot back | `429`, code `emoji_rate_limited`, + `Retry-After` |
+| Custom emoji adds | member or bot | a sliding window, not a GCRA bucket, kept in memory: 30 per rolling 10 min by default, set per server from 1 to the operator ceiling (100 unless `config.toml` lowers it); an add that passes every check made before the image (permission, name, hold, count, this add rate, open transfers) also spends the upload rate above, and a refused one spends none of it; a failed add gives its slot back | `429`, code `emoji_rate_limited` (or `upload_rate_limited`), + `Retry-After` |
 | Custom emoji count | server | 1000 by default, 1 to the ceiling (5000) | `409`, code `emoji_limit_reached` |
 | Custom emoji image downloads | account | 16 open, counted apart from attachment transfers; an add holds one of the attachment transfers | `429` + `Retry-After` |
 | Public HTTP requests | address | burst 200, then 50 per s | `429` + `Retry-After` |
@@ -368,8 +368,8 @@ channels) closed every other session. Each has a test in
 | History page | ≤ 100 |
 | Upload | ≤ 25 MiB by default (`limits.upload_max_bytes`), one file per request, file name normalized to ≤ 200 |
 | Custom emoji name | 2–32 of `a-z 0-9 _ + -` after trimming and lowercasing, starting and ending with a letter or digit, with at least one letter; not a built-in shortcode or a reserved word; unique; a removed name is held 30 days except for `MANAGE_EMOJI` |
-| Custom emoji image | PNG, JPEG or GIF by magic bytes (WebP, SVG, animated PNG and everything else refused); at most 128 px on each side and at least 32 px on the longer side; ≤ 128 KiB by default and ≤ 50 GIF frames, each set per server from 1 to the operator ceiling (512 KiB and 100 frames unless `config.toml` lowers them; the byte ceiling never passes `upload_max_bytes`). Checked from headers and frame descriptors without decoding pixels, under a 1 MiB decoder memory limit; a GIF frame outside its screen is refused |
-| Custom emoji `name` field | ≤ 256 bytes read; it must come before the `file` field |
+| Custom emoji image | PNG, JPEG or GIF by magic bytes (WebP, SVG, animated PNG and everything else refused); at most 128 px on each side and at least 32 px on the longer side; ≤ 128 KiB by default and ≤ 50 GIF frames, each set per server from 1 to the operator ceiling (512 KiB and 100 frames unless `config.toml` lowers them; the byte ceiling never passes `upload_max_bytes`). Walked in memory by its chunks, segments and blocks (at most 4,096, plus two per allowed GIF frame) without decoding pixels; a PNG needs image data, the file must end at its end marker with nothing after it, and a GIF frame outside its screen is refused. Metadata (EXIF and its location and orientation, XMP, IPTC, comments, text chunks) is removed before the file is stored, so no upload path, bots and scripts included, publishes it (`02-protocol.md`, Custom emoji) |
+| Custom emoji fields | exactly `name` (≤ 256 bytes read), then `file`; any other first field is refused without reading its body |
 | `ListEmoji` page | ≤ 500; zero or more means 500 |
 
 Lengths count Unicode scalar values after normalization. "Hidden" is decided

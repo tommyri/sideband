@@ -9,8 +9,11 @@
 //! The adjustable [`Limits`] live in `server_settings` and are clamped, when
 //! read, to the operator's ceilings from `config.toml`
 //! ([`crate::config::LimitsConfig::emoji_ceilings`]). The revision marker is
-//! 16 random bytes that change on every add and remove, so a restored backup
-//! cannot repeat a marker a client already trusts.
+//! 16 random bytes that change on every add and remove, and whenever the
+//! limits in force or the ceilings change (a `SetEmojiLimits` that changes a
+//! value, or a start after the operator edited `config.toml`), so a restored
+//! backup cannot repeat a marker a client already trusts and a client that
+//! refetches on a new marker never keeps stale limits.
 
 pub mod image;
 
@@ -47,6 +50,9 @@ pub const MAX_COUNT_KEY: &str = "emoji_max_count";
 pub const ADDS_KEY: &str = "emoji_adds_per_window";
 /// `server_settings` key of the revision marker, 32 hex digits.
 pub const REVISION_KEY: &str = "emoji_revision";
+/// `server_settings` key of the limits and ceilings clients were last told
+/// of, as `image,frames,emoji,adds;` the same for the ceilings.
+pub const ADVERTISED_KEY: &str = "emoji_advertised";
 
 /// The adjustable emoji limits, or the operator's ceilings for them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +98,13 @@ impl Limits {
         }
     }
 
+    fn encode(self) -> String {
+        format!(
+            "{},{},{},{}",
+            self.image_bytes, self.frames, self.emoji, self.adds_per_10_minutes
+        )
+    }
+
     /// The wire form.
     #[must_use]
     pub fn to_proto(self) -> v1::EmojiLimits {
@@ -131,12 +144,56 @@ pub async fn limits(conn: &mut SqliteConnection, ceilings: Limits) -> Result<Lim
     Ok(stored.clamped(ceilings))
 }
 
-/// Stores `limits` as they are; the caller checked them against the ceilings.
-pub async fn store_limits(conn: &mut SqliteConnection, limits: Limits) -> Result<(), db::Error> {
-    settings::set(conn, MAX_BYTES_KEY, &limits.image_bytes.to_string()).await?;
-    settings::set(conn, MAX_FRAMES_KEY, &limits.frames.to_string()).await?;
-    settings::set(conn, MAX_COUNT_KEY, &limits.emoji.to_string()).await?;
-    settings::set(conn, ADDS_KEY, &limits.adds_per_10_minutes.to_string()).await?;
+/// Stores the values a `SetEmojiLimits` names and leaves the others'
+/// stored values alone, so a ceiling the operator lowers for a while does
+/// not become a field's value for good. The caller checked each against
+/// its ceiling.
+pub async fn store_limits(
+    conn: &mut SqliteConnection,
+    command: &v1::SetEmojiLimits,
+) -> Result<(), db::Error> {
+    if let Some(value) = command.image_bytes {
+        settings::set(conn, MAX_BYTES_KEY, &value.to_string()).await?;
+    }
+    if let Some(value) = command.frames {
+        settings::set(conn, MAX_FRAMES_KEY, &value.to_string()).await?;
+    }
+    if let Some(value) = command.emoji {
+        settings::set(conn, MAX_COUNT_KEY, &value.to_string()).await?;
+    }
+    if let Some(value) = command.adds_per_10_minutes {
+        settings::set(conn, ADDS_KEY, &value.to_string()).await?;
+    }
+    Ok(())
+}
+
+/// Records `limits` and `ceilings` as advertised to clients, and changes
+/// the revision marker if they differ from what was last advertised, so a
+/// client that refetches only on a new marker never keeps stale limits.
+/// Called at startup (the operator may have edited `config.toml`) and after
+/// `SetEmojiLimits`. Returns the new marker when it changed.
+pub async fn advertise(
+    conn: &mut SqliteConnection,
+    limits: Limits,
+    ceilings: Limits,
+) -> Result<Option<Vec<u8>>, db::Error> {
+    let advertised = format!("{};{}", limits.encode(), ceilings.encode());
+    let previous = settings::get(conn, ADVERTISED_KEY).await?;
+    if previous.is_some_and(|setting| setting.value == advertised) {
+        return Ok(None);
+    }
+    settings::set(conn, ADVERTISED_KEY, &advertised).await?;
+    Ok(Some(bump_revision(conn).await?))
+}
+
+/// At startup: the limits in force under `ceilings`, advertised.
+pub async fn advertise_at_start(pool: &db::Pool, ceilings: Limits) -> Result<(), db::Error> {
+    use sqlx::Connection;
+    let mut guard = pool.write().await;
+    let mut tx = guard.begin().await?;
+    let current = limits(&mut tx, ceilings).await?;
+    advertise(&mut tx, current, ceilings).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -234,7 +291,9 @@ pub fn to_proto(emoji: &CustomEmoji) -> v1::CustomEmoji {
 /// The per-member add limit: a sliding [`ADD_WINDOW`] of the adds each
 /// member made in this process. A slot is reserved before any image byte is
 /// read and given back if the add fails, so only emoji that were added
-/// count. A member leaves the map when their window empties.
+/// count. Every reservation drops the adds that left the window, for every
+/// member, and a member whose window is empty leaves the map then, so the
+/// map holds only members who added in the last ten minutes.
 #[derive(Default)]
 pub struct AddWindow {
     adds: parking_lot::Mutex<HashMap<Id, VecDeque<Instant>>>,
@@ -252,19 +311,25 @@ impl AddWindow {
     /// Reserves one add for `member` when fewer than `limit` fall in the
     /// window, or says how long until the oldest leaves it.
     pub fn reserve(&self, member: Id, limit: u32) -> Result<AddSlot<'_>, Duration> {
-        let now = Instant::now();
+        self.reserve_at(member, limit, Instant::now())
+    }
+
+    fn reserve_at(&self, member: Id, limit: u32, now: Instant) -> Result<AddSlot<'_>, Duration> {
         let mut adds = self.adds.lock();
+        adds.retain(|_, recent| {
+            while recent
+                .front()
+                .is_some_and(|at| now.saturating_duration_since(*at) >= ADD_WINDOW)
+            {
+                recent.pop_front();
+            }
+            !recent.is_empty()
+        });
         let recent = adds.entry(member).or_default();
-        while recent
-            .front()
-            .is_some_and(|at| now.duration_since(*at) >= ADD_WINDOW)
-        {
-            recent.pop_front();
-        }
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
         if recent.len() >= limit {
             let oldest = recent.front().copied().unwrap_or(now);
-            return Err(ADD_WINDOW.saturating_sub(now.duration_since(oldest)));
+            return Err(ADD_WINDOW.saturating_sub(now.saturating_duration_since(oldest)));
         }
         recent.push_back(now);
         Ok(AddSlot {
@@ -359,5 +424,26 @@ mod tests {
         window.reserve(Id::generate(), 2).unwrap().keep();
         // A higher limit lets the member add again at once.
         window.reserve(member, 3).unwrap().keep();
+    }
+
+    #[test]
+    fn members_leave_the_add_window_once_their_adds_expire() {
+        let window = AddWindow::default();
+        let (ada, bea) = (Id::generate(), Id::generate());
+        let start = std::time::Instant::now();
+        window.reserve_at(ada, 5, start).unwrap().keep();
+        window.reserve_at(bea, 5, start).unwrap().keep();
+        assert_eq!(window.adds.lock().len(), 2);
+        // A refused or failed add leaves nothing behind either.
+        drop(window.reserve_at(bea, 5, start).unwrap());
+        assert_eq!(window.adds.lock().len(), 2);
+        let later = start + ADD_WINDOW;
+        window.reserve_at(ada, 5, later).unwrap().keep();
+        let members = window.adds.lock();
+        assert_eq!(members.len(), 1);
+        assert_eq!(
+            members.get(&ada).map(std::collections::VecDeque::len),
+            Some(1)
+        );
     }
 }

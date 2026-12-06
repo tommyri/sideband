@@ -9,7 +9,8 @@ package socialspeak.v1;
 // never rewrites it, and clients resolve the name against the set at render
 // time. The set does not travel in `Welcome`: `Snapshot.emoji_revision`
 // carries a marker, and a client whose stored copy has another marker pages
-// through `ListEmoji`. Adding an emoji is an HTTPS upload
+// through `ListEmoji`, which also carries the limits and ceilings; the
+// marker changes when those do too. Adding an emoji is an HTTPS upload
 // (`POST /api/v1/emoji`); its image is served only by
 // `GET /api/v1/emoji/images/{attachment_id}` to a signed-in member or bot.
 // The server advertises `custom-emoji` in `ServerInfo.features`.
@@ -91,8 +92,10 @@ message DeleteEmoji {
 }
 
 // Change the adjustable limits. Requires `MANAGE_EMOJI`. An absent field
-// keeps its value; a present one must be from 1 to its ceiling. Lowering a
-// limit keeps existing emoji. Answered with `Ack.emoji_limits`.
+// keeps its stored value; a present one must be from 1 to its ceiling and is
+// the only one written. Lowering a limit keeps existing emoji. A change of
+// the limits in force changes the revision marker; no event is sent.
+// Answered with `Ack.emoji_limits`, the limits now in force.
 message SetEmojiLimits {
   // Largest image, in bytes.
   optional uint64 image_bytes = 1;

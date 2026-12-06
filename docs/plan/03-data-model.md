@@ -64,7 +64,8 @@ server_settings  (key PK, value TEXT)  -- name, description, icon, registration_
                                          -- owner_invite until the first account,
                                          -- emoji_max_bytes, emoji_max_frames,
                                          -- emoji_max_count, emoji_adds_per_window,
-                                         -- emoji_revision (0017)
+                                         -- emoji_revision (0017),
+                                         -- emoji_advertised (written at start)
 custom_emoji     (id PK, name UNIQUE /*lowercase*/, attachment_id FK UNIQUE,
                   created_by FK users, created_at, animated INTEGER)
                   -- 0017 (#78, T-120)
@@ -88,9 +89,14 @@ A custom emoji's image is an `attachments` row with no message that no
 avatar, icon or message may use, and that the general download route never
 serves; removing the emoji deletes both rows in one transaction, and the
 blob when no other row shares it. The unlinked-upload cleanup skips these
-rows. The adjustable emoji limits are stored as plain values and clamped,
-when read, to the ceilings in `config.toml`; `emoji_revision` is 32 hex
-digits of random bytes that change on every add and remove.
+rows. The image is stored with its metadata removed (`02-protocol.md`,
+Custom emoji), so its size and SHA-256 are those of the stripped file. The
+adjustable emoji limits are stored as plain values and clamped, when read,
+to the ceilings in `config.toml`; a `SetEmojiLimits` writes only the values
+it names. `emoji_revision` is 32 hex digits of random bytes that change on
+every add and remove and whenever the limits in force or the ceilings
+change; `emoji_advertised` records the limits and ceilings last advertised,
+so a start after a `config.toml` edit can tell.
 
 Nonces are kept 5 minutes after the message was stored (`02-protocol.md`
 §1.2). Message search (T-065, migration 0006) is an FTS5 external-content

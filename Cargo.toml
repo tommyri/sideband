@@ -62,8 +62,8 @@ figment = { version = "0.10", features = ["toml", "env"] }
 futures = { version = "0.3", default-features = false, features = ["std"] }
 crossterm = "0.29.0"
 getrandom = "0.4.3"
-# Custom emoji: count GIF frames by their headers, with LZW decoding skipped.
-# The same version `image` already uses.
+# Custom emoji tests: build GIF fixtures. The same version `image` already
+# uses.
 gif = "0.14.2"
 # Per-IP login limits. Keyed quotas live in memory for the process lifetime.
 governor = "0.10"

@@ -53,5 +53,26 @@ catalog and picker.
 ## Notes from implementation
 - The emoji routes take a member bearer or a bot token, unlike the other bot
   routes, so the desktop app and bots share one add and image path.
-- A limit change sends no event and keeps the revision marker; clients read
-  the limits with the next `ListEmoji`.
+- The revision marker also changes when the limits in force or the ceilings
+  change (a `SetEmojiLimits` that changes a value, or a start after a
+  `config.toml` edit; maintainer decision after review), so clients read
+  limits and ceilings from `ListEmoji` whenever it changes. There is still
+  no limits event. `SetEmojiLimits` writes only the fields it names.
+- The server removes image metadata itself (EXIF, XMP, IPTC, comments, PNG
+  text and time chunks, GIF comments and application extensions other than
+  `NETSCAPE2.0`), so bots and scripts cannot publish it either; JPEG EXIF
+  orientation goes with it. A GIF plain text extension is refused
+  (`image_metadata`) rather than stored unstripped.
+- Outside the server the change touches `apps/desktop` and
+  `crates/ss-client-core` only as far as the shared catalog and compiling
+  need: `rich-model.ts` reads the built-in shortcodes from
+  `crates/ss-core/data/emoji-catalog.json` (with a Vite `fs.allow` entry), so
+  the app and the server's name check agree; `ss-client-core` maps the two
+  new events to a stub `ClientEvent::EmojiChanged`, which the Tauri shell
+  drops, because its event match is exhaustive.
+- `tsc`, `eslint`, `prettier` and `vitest` were not run on this worktree (no
+  `node_modules`; `pnpm` must not run here). Prettier passed on the three
+  changed frontend files with the main checkout's binary; `tsc -b` accepted
+  the JSON import in a scratch project only.
+- The spec asks for a generated catalog; this task moved the 31 existing
+  entries by hand, and #99 (picker and full catalog) will generate it.

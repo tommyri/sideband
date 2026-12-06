@@ -250,9 +250,12 @@ Settings people usually change:
   by default 128 KiB per image, 50 frames, 1,000 emoji and 30 adds per
   member in any 10 minutes, under ceilings of 512 KiB, 100 frames, 5,000
   emoji and 100 adds. Only you can change a ceiling, and none can be 0. The
-  image ceiling never exceeds `upload_max_bytes`. Lowering a ceiling below a
-  limit set in the app lowers that limit on the next restart; emoji already
-  added are kept. Emoji images are stored as attachments in the data
+  image ceiling never exceeds `upload_max_bytes`. The server applies each
+  limit as the lower of the value set in the app and its ceiling, from the
+  next restart, but keeps the value set in the app: lower a ceiling for a
+  while and raise it again, and the app's value is back in force. Emoji
+  already added are kept. A restart that changes the limits in force tells
+  the apps to read them again. Emoji images are stored as attachments in the data
   directory and are part of every backup.
 - `previews.enabled`, `allow`, `deny`: link previews fetch pages from the
   server; see [security §9](security.md#9-link-previews-ssrf) before

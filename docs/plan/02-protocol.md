@@ -654,37 +654,85 @@ custom emoji as plain `:name:`; the server never rewrites it.
 
 The set does not travel in `Welcome`, whose size it would otherwise grow
 without bound: `Snapshot.emoji_revision` is a 16-byte marker, random and
-changed on every add and remove (never a counter, so a restored backup
-cannot repeat one). A client whose stored copy has another marker pages
+changed on every add and remove, and whenever the limits in force or the
+operator's ceilings change: a `SetEmojiLimits` that changes a value, or a
+start after the operator edited `config.toml` (never a counter, so a
+restored backup cannot repeat one). A client whose stored copy has another marker pages
 through `ListEmoji`; each `EmojiPage.revision` is the marker the page was
 read at, and when it changes between pages the client starts again.
 `EmojiCreated` and `EmojiDeleted` carry the new marker; events that arrive
 during a fetch apply after it. Each page also carries the limits in force and
-the operator's ceilings, so the add flow can check an image before upload.
-Changing a limit sends no event and keeps the marker.
+the operator's ceilings, so the add flow can check an image before upload;
+a client reads them from `ListEmoji` whenever the marker changes. There is
+no separate limits event: a `SetEmojiLimits` changes the marker without an
+event, so other clients see it at their next `Welcome`, `EmojiCreated` or
+`EmojiDeleted`. `SetEmojiLimits` stores only the values it names.
 
-`POST /api/v1/emoji` is one multipart request: a `name` field, then a `file`
-field (`400` otherwise). It takes `Authorization: Bearer <session>` or
-`Authorization: Bot <token>`. `CREATE_EMOJI`, the name, the 30-day hold on
-removed names (`MANAGE_EMOJI` may reuse one), the per-server count and the
-per-member add rate are checked before any image byte is read; the image then
-streams to disk, capped by the current image limit, and is checked without
-decoding: PNG, JPEG or GIF by content; at most 128 pixels on each side and at
-least 32 on the longer side; a GIF with at most the frame limit; no animated
-PNG. It counts against the daily upload quota, the upload rate and the 16
-open transfers of attachments. The answer is `EmojiCreated` as JSON; a
-refusal is `{"error", "code", "field"}`:
+`POST /api/v1/emoji` is one multipart request of exactly two fields: a
+`name` field, then a `file` field. A first field that is not `name` is
+refused without its body being read. It takes `Authorization: Bearer
+<session>` or `Authorization: Bot <token>`. `CREATE_EMOJI`, the name, the
+30-day hold on removed names (`MANAGE_EMOJI` may reuse one), the per-server
+count, the per-member add rate and the 16 open transfers it shares with
+attachments are checked first, before any image byte is read; only an add
+that passes them all spends the upload rate it shares with attachments.
+The image then streams to disk, capped by the current image limit. It is checked
+without decoding: PNG, JPEG or GIF by content; at most 128 pixels on each
+side and at least 32 on the longer side; a GIF with at most the frame limit;
+no animated PNG; a PNG with image data; the file ending exactly at its end
+marker, with nothing after it. Its metadata is then removed by walking the
+container, with no pixel decoded or re-encoded (see `crates/ss-server/src/emoji/image.rs`):
 
-| Status | `code` | `field` |
-|---|---|---|
-| 400 | `name_length`, `name_invalid`, `name_reserved`, `name_built_in` | `name` |
-| 409 | `name_taken`, `name_held` | `name` |
-| 409 | `emoji_limit_reached` | — |
-| 403 | `forbidden` (no `CREATE_EMOJI`) | — |
-| 413 | `image_too_large` | `file` |
-| 415 | `image_type`, `image_animated_png` | `file` |
-| 400 | `image_dimensions`, `image_frames`, `image_unreadable` | `file` |
-| 429 | `emoji_rate_limited`, with `Retry-After` | — |
+- PNG keeps `IHDR`, `PLTE`, `IDAT`, `IEND`, `tRNS`, `gAMA`, `cHRM`, `sRGB`,
+  `iCCP`, `sBIT`, `cICP`, `mDCv` and `cLLi`, and drops every other
+  ancillary chunk (`tEXt`, `zTXt`, `iTXt`, `eXIf`, `tIME`, `pHYs`, private
+  chunks).
+- JPEG keeps the frame, table, restart and scan segments, the `APP0` JFIF
+  header without its thumbnail, `APP2` ICC profiles and the `APP14` Adobe
+  segment, and drops every other `APPn` segment (EXIF, XMP, IPTC) and every
+  comment. EXIF orientation goes with EXIF, so a photo taken sideways is
+  stored sideways; at 128 pixels this is accepted.
+- GIF keeps frames, colour tables, graphic control extensions and the
+  `NETSCAPE2.0` looping extension, and drops comments and every other
+  application or unknown extension. A plain text extension is refused
+  (`image_metadata`): dropping it would move its graphic control extension
+  onto the next frame.
+
+The stored size, SHA-256 and ETag are those of the stripped file. The
+permission, name, hold and count are checked again before the emoji is
+stored. The add counts against the daily upload quota. The answer is
+`EmojiCreated` as JSON. Every refusal the route makes is `{"error", "code",
+"field"}`, with `field` `null` when no one field is at fault, and a `429`
+carries `Retry-After` in seconds. The listener's own limits in front of
+every route, the per-address request rate (`429`) and the request deadline
+(`408`), answer `{"error"}` without a code, as everywhere:
+
+| Status | `code` | `field` | When |
+|---|---|---|---|
+| 400 | `upload_invalid` | `null` | Not `multipart/form-data`, or a broken or unterminated body |
+| 400 | `name_missing` | `name` | No field at all |
+| 400 | `field_order` | `name` | The first field is not `name` |
+| 400 | `field_order` | `file` | The second field is not `file` |
+| 400 | `file_missing` | `file` | Nothing after the name |
+| 400 | `field_unexpected` | `null` | A field after the file |
+| 400 | `name_length`, `name_invalid`, `name_reserved`, `name_built_in` | `name` | The name rules |
+| 409 | `name_taken`, `name_held` | `name` | Another emoji has the name, or it is held |
+| 409 | `emoji_limit_reached` | `null` | The server is at its emoji count |
+| 401 | `unauthorized` | `null` | No credential, or an unknown, expired or revoked session or token, or a banned or disabled account |
+| 403 | `forbidden` | `null` | No `CREATE_EMOJI`, also when it is lost while the image streams |
+| 413 | `image_too_large` | `file` | Over the image limit, or a body over the route's cap |
+| 415 | `image_type`, `image_animated_png` | `file` | Not PNG, JPEG or GIF; an animated PNG |
+| 400 | `image_dimensions`, `image_frames`, `image_metadata`, `image_unreadable` | `file` | The image rules above; `image_unreadable` is also an empty, truncated or trailing-byte file and a PNG without image data |
+| 429 | `emoji_rate_limited` | `null` | The member's add rate |
+| 429 | `upload_rate_limited` | `null` | The upload rate shared with attachments |
+| 429 | `too_many_transfers` | `null` | 16 open transfers |
+| 429 | `upload_quota` | `null` | The daily upload quota |
+| 429 | `rate_limited` | `null` | A bot's request budget |
+| 500 | `internal` | `null` | A server fault |
+
+The image route answers in the same shape, with `401 unauthorized`,
+`400 invalid_id`, `404 not_found`, `429 too_many_transfers`, `429
+rate_limited` (bots) and `500 internal`.
 
 Names are 2 to 32 characters of `a-z 0-9 _ + -`, stored lowercase, starting
 and ending with a letter or digit and holding a letter, not a JavaScript

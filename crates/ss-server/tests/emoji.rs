@@ -165,51 +165,14 @@ impl World {
         session
     }
 
-    /// One request through the public router.
+    /// One request through a fresh public router.
     async fn request(&self, request: Request<Body>) -> Reply {
-        let response = self.server.public_routes().oneshot(request).await.unwrap();
-        let status = response.status();
-        let headers = response.headers().clone();
-        let body = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
-            .await
-            .unwrap();
-        Reply {
-            status,
-            headers,
-            body,
-        }
+        reply(self.server.public_routes().oneshot(request).await.unwrap()).await
     }
 
     /// `POST /api/v1/emoji` with `authorization` (`Bearer …` or `Bot …`).
     async fn add(&self, authorization: &str, name: &str, image: &[u8]) -> Reply {
-        let mut body = Vec::new();
-        body.extend_from_slice(
-            format!(
-                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\n{name}\r\n"
-            )
-            .as_bytes(),
-        );
-        body.extend_from_slice(
-            format!(
-                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"emoji\"\r\nContent-Type: application/octet-stream\r\n\r\n"
-            )
-            .as_bytes(),
-        );
-        body.extend_from_slice(image);
-        body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
-        self.request(
-            Request::builder()
-                .method("POST")
-                .uri("/api/v1/emoji")
-                .header(header::AUTHORIZATION, authorization)
-                .header(
-                    header::CONTENT_TYPE,
-                    format!("multipart/form-data; boundary={BOUNDARY}"),
-                )
-                .body(Body::from(body))
-                .unwrap(),
-        )
-        .await
+        self.request(add_request(authorization, name, image)).await
     }
 
     async fn get(&self, authorization: Option<&str>, path: &str) -> Reply {
@@ -305,6 +268,123 @@ impl Session {
     }
 }
 
+async fn reply(response: axum::response::Response) -> Reply {
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    Reply {
+        status,
+        headers,
+        body,
+    }
+}
+
+/// One multipart part; a `file` part gets a file name.
+fn part(name: &str, data: &[u8]) -> Vec<u8> {
+    let file = if name == "file" {
+        "; filename=\"emoji\"\r\nContent-Type: application/octet-stream"
+    } else {
+        ""
+    };
+    let mut out =
+        format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"{file}\r\n\r\n")
+            .into_bytes();
+    out.extend_from_slice(data);
+    out.extend_from_slice(b"\r\n");
+    out
+}
+
+fn closing() -> Vec<u8> {
+    format!("--{BOUNDARY}--\r\n").into_bytes()
+}
+
+fn post(path: &str, authorization: &str, body: Body) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(header::AUTHORIZATION, authorization)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .body(body)
+        .unwrap()
+}
+
+fn add_request(authorization: &str, name: &str, image: &[u8]) -> Request<Body> {
+    let mut body = part("name", name.as_bytes());
+    body.extend(part("file", image));
+    body.extend(closing());
+    post("/api/v1/emoji", authorization, Body::from(body))
+}
+
+fn image_request(authorization: &str, attachment: &Bytes) -> Request<Body> {
+    Request::builder()
+        .uri(image_path(attachment))
+        .header(header::AUTHORIZATION, authorization)
+        .body(Body::empty())
+        .unwrap()
+}
+
+/// A request body fed chunk by chunk; the channel holds one chunk, so a
+/// send returns only once the server took the chunk before it.
+fn channel_body() -> (tokio::sync::mpsc::Sender<Bytes>, Body) {
+    let (sender, receiver) = tokio::sync::mpsc::channel::<Bytes>(1);
+    let stream = futures::stream::unfold(receiver, |mut receiver| async move {
+        receiver
+            .recv()
+            .await
+            .map(|chunk| (Ok::<_, std::io::Error>(chunk), receiver))
+    });
+    (sender, Body::from_stream(stream))
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let pixels = vec![90_u8; usize::try_from(width * height * 3).unwrap()];
+    image::codecs::jpeg::JpegEncoder::new(&mut out)
+        .encode(&pixels, width, height, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    out
+}
+
+/// One JPEG marker segment.
+fn segment(code: u8, body: &[u8]) -> Vec<u8> {
+    let mut out = vec![0xFF, code];
+    out.extend_from_slice(&u16::try_from(body.len() + 2).unwrap().to_be_bytes());
+    out.extend_from_slice(body);
+    out
+}
+
+/// A JPEG carrying a location in EXIF and a comment.
+fn jpeg_with_metadata(width: u32, height: u32) -> Vec<u8> {
+    let plain = jpeg(width, height);
+    let mut out = plain[..2].to_vec();
+    out.extend(segment(0xE1, b"Exif\0\0GPS 59.9139N 10.7522E secret"));
+    out.extend(segment(0xFE, b"secret comment"));
+    out.extend_from_slice(&plain[2..]);
+    out
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    use std::fmt::Write;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .fold(String::new(), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
+}
+
 fn register(code: &str, username: &str) -> v1::Hello {
     common::member(username, code, "test")
 }
@@ -337,6 +417,29 @@ fn gif(frames: u32) -> Vec<u8> {
         let mut encoder = gif::Encoder::new(&mut out, 64, 64, &[0, 0, 0, 255, 255, 255]).unwrap();
         for _ in 0..frames {
             let frame = gif::Frame::from_indexed_pixels(8, 8, vec![1; 64], None);
+            encoder.write_frame(&frame).unwrap();
+        }
+    }
+    out
+}
+
+/// A 128 x 128 GIF of `frames` frames of noise, which LZW cannot shrink.
+fn noisy_gif(frames: u32) -> Vec<u8> {
+    let palette: Vec<u8> = (0..=255_u8).flat_map(|n| [n, n, n]).collect();
+    let mut state = 0x2545_f491_u32;
+    let mut out = Vec::new();
+    {
+        let mut encoder = gif::Encoder::new(&mut out, 128, 128, &palette).unwrap();
+        for _ in 0..frames {
+            let pixels: Vec<u8> = (0..128 * 128)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    state.to_le_bytes()[0]
+                })
+                .collect();
+            let frame = gif::Frame::from_indexed_pixels(128, 128, pixels, None);
             encoder.write_frame(&frame).unwrap();
         }
     }
@@ -1040,6 +1143,629 @@ async fn a_backup_restores_the_emoji_and_their_images() {
         .await
         .unwrap();
     assert_eq!(body.as_ref(), image.as_slice());
+}
+
+#[tokio::test]
+async fn an_image_without_pixel_data_is_refused_and_never_listed() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let mut ada_session = world.sign_in(&ada).await;
+    // The signature, an IHDR of 64 x 64, then IEND: 45 bytes, no IDAT.
+    let mut bytes = png(64, 64)[..33].to_vec();
+    bytes.extend_from_slice(&[0, 0, 0, 0]);
+    bytes.extend_from_slice(b"IEND");
+    bytes.extend_from_slice(&[0xAE, 0x42, 0x60, 0x82]);
+    assert_eq!(bytes.len(), 45);
+    let refused = world.add(&bearer(&ada), "hollow", &bytes).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::BAD_REQUEST,
+        "{:?}",
+        refused.json()
+    );
+    assert_eq!(refused.code(), "image_unreadable");
+    assert_eq!(refused.json()["field"], "file");
+    assert_eq!(ada_session.list(None, 0).await.total, 0);
+}
+
+#[tokio::test]
+async fn losing_create_emoji_while_the_image_streams_refuses_the_add() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let mut ada_session = world.sign_in(&ada).await;
+    let image = png(64, 64);
+    let (sender, body) = channel_body();
+    let pending = tokio::spawn(world.server.public_routes().oneshot(post(
+        "/api/v1/emoji",
+        &bearer(&bea),
+        body,
+    )));
+    let mut head = part("name", b"slowpoke");
+    head.extend(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"e\"\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    head.extend_from_slice(&image[..8]);
+    sender.send(Bytes::from(head)).await.unwrap();
+    sender
+        .send(Bytes::copy_from_slice(&image[8..16]))
+        .await
+        .unwrap();
+    // The second chunk is only read from inside the file field, so the name
+    // was admitted before this send returns.
+    sender
+        .send(Bytes::copy_from_slice(&image[16..24]))
+        .await
+        .unwrap();
+    set_everyone(
+        &mut ada_session,
+        Permissions::EVERYONE.difference(Permissions::CREATE_EMOJI),
+    )
+    .await;
+    let mut rest = image[24..].to_vec();
+    rest.extend_from_slice(b"\r\n");
+    rest.extend(closing());
+    sender.send(Bytes::from(rest)).await.unwrap();
+    drop(sender);
+    let answer = reply(timeout(DEADLINE, pending).await.unwrap().unwrap().unwrap()).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN, "{:?}", answer.json());
+    assert_eq!(answer.code(), "forbidden");
+    assert_eq!(ada_session.list(None, 0).await.total, 0);
+}
+
+#[tokio::test]
+async fn fields_before_the_name_are_refused_unread_and_refusals_cost_no_upload_allowance() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let mut ada_session = world.sign_in(&ada).await;
+
+    // A field before the name is refused without reading it: the body
+    // never ends, so only an answer that skips it can arrive.
+    let (sender, body) = channel_body();
+    let pending = tokio::spawn(world.server.public_routes().oneshot(post(
+        "/api/v1/emoji",
+        &bearer(&bea),
+        body,
+    )));
+    let mut junk = format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"junk\"\r\n\r\n")
+        .into_bytes();
+    junk.extend(vec![b'x'; 64 * 1024]);
+    sender.send(Bytes::from(junk)).await.unwrap();
+    let answer = reply(
+        timeout(DEADLINE, pending)
+            .await
+            .expect("answered without reading the field")
+            .unwrap()
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer.code(), "field_order");
+    assert_eq!(answer.json()["field"], "name");
+    drop(sender);
+
+    // Refused adds spend none of the shared upload allowance (burst 10).
+    set_everyone(
+        &mut ada_session,
+        Permissions::EVERYONE.difference(Permissions::CREATE_EMOJI),
+    )
+    .await;
+    let routes = world.server.public_routes();
+    for n in 0..12_u8 {
+        let refused = reply(
+            routes
+                .clone()
+                .oneshot(add_request(
+                    &bearer(&bea),
+                    &format!("try{n}x"),
+                    &png(32, 32),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "add {n}");
+        assert_eq!(refused.code(), "forbidden", "add {n}");
+    }
+    let channel = ada_session
+        .welcome
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .channels
+        .iter()
+        .find(|channel| channel.kind == i32::from(v1::ChannelKind::Text))
+        .unwrap()
+        .id
+        .clone();
+    let mut body = part(
+        "channel_id",
+        id_from_bytes(&channel).unwrap().to_string().as_bytes(),
+    );
+    body.extend(part("file", b"plain text attachment"));
+    body.extend(closing());
+    let upload = reply(
+        routes
+            .clone()
+            .oneshot(post("/api/v1/attachments", &bearer(&bea), Body::from(body)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(upload.status, StatusCode::OK, "{:?}", upload.json());
+}
+
+#[tokio::test]
+async fn add_rate_refusals_cost_no_upload_allowance() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let mut ada_session = world.sign_in(&ada).await;
+    ada_session
+        .ack(Msg::SetEmojiLimits(v1::SetEmojiLimits {
+            adds_per_10_minutes: Some(1),
+            ..Default::default()
+        }))
+        .await;
+    let routes = world.server.public_routes();
+    created(
+        &reply(
+            routes
+                .clone()
+                .oneshot(add_request(&bearer(&bea), "onlyone", &png(32, 32)))
+                .await
+                .unwrap(),
+        )
+        .await,
+    );
+    // The upload rate allows a burst of 10; one is spent above.
+    for n in 0..11_u8 {
+        let refused = reply(
+            routes
+                .clone()
+                .oneshot(add_request(
+                    &bearer(&bea),
+                    &format!("more{n}x"),
+                    &png_seeded(32, 32, n),
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS, "add {n}");
+        assert_eq!(refused.code(), "emoji_rate_limited", "add {n}");
+    }
+    let channel = ada_session
+        .welcome
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .channels
+        .iter()
+        .find(|channel| channel.kind == i32::from(v1::ChannelKind::Text))
+        .unwrap()
+        .id
+        .clone();
+    let mut body = part(
+        "channel_id",
+        id_from_bytes(&channel).unwrap().to_string().as_bytes(),
+    );
+    body.extend(part("file", b"plain text attachment"));
+    body.extend(closing());
+    let upload = reply(
+        routes
+            .clone()
+            .oneshot(post("/api/v1/attachments", &bearer(&bea), Body::from(body)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(upload.status, StatusCode::OK, "{:?}", upload.json());
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one table of refusals")]
+async fn every_refusal_of_the_add_route_carries_a_code() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let auth = bearer(&ada);
+    let image = png(32, 32);
+    let body = |parts: &[(&str, &[u8])], close: bool| {
+        let mut out = Vec::new();
+        for (name, data) in parts {
+            out.extend(part(name, data));
+        }
+        if close {
+            out.extend(closing());
+        }
+        Body::from(out)
+    };
+    let big = vec![0x89_u8; 700 * 1024];
+    let cases: Vec<(&str, Request<Body>, StatusCode, &str, Value)> = vec![
+        (
+            "file first",
+            post(
+                "/api/v1/emoji",
+                &auth,
+                body(&[("file", &image), ("name", b"late")], true),
+            ),
+            StatusCode::BAD_REQUEST,
+            "field_order",
+            "name".into(),
+        ),
+        (
+            "nothing",
+            post("/api/v1/emoji", &auth, body(&[], true)),
+            StatusCode::BAD_REQUEST,
+            "name_missing",
+            "name".into(),
+        ),
+        (
+            "no file",
+            post("/api/v1/emoji", &auth, body(&[("name", b"lonely")], true)),
+            StatusCode::BAD_REQUEST,
+            "file_missing",
+            "file".into(),
+        ),
+        (
+            "name twice",
+            post(
+                "/api/v1/emoji",
+                &auth,
+                body(&[("name", b"twice"), ("name", b"again")], true),
+            ),
+            StatusCode::BAD_REQUEST,
+            "field_order",
+            "file".into(),
+        ),
+        (
+            "extra field",
+            post(
+                "/api/v1/emoji",
+                &auth,
+                body(
+                    &[("name", b"extra"), ("file", &image), ("more", b"x")],
+                    true,
+                ),
+            ),
+            StatusCode::BAD_REQUEST,
+            "field_unexpected",
+            Value::Null,
+        ),
+        (
+            "truncated",
+            post(
+                "/api/v1/emoji",
+                &auth,
+                body(&[("name", b"cut"), ("file", &image)], false),
+            ),
+            StatusCode::BAD_REQUEST,
+            "upload_invalid",
+            Value::Null,
+        ),
+        (
+            "over the body cap",
+            post(
+                "/api/v1/emoji",
+                &auth,
+                body(&[("name", b"huge"), ("file", &big)], true),
+            ),
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "image_too_large",
+            "file".into(),
+        ),
+        (
+            "not multipart",
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/emoji")
+                .header(header::AUTHORIZATION, &auth)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+            StatusCode::BAD_REQUEST,
+            "upload_invalid",
+            Value::Null,
+        ),
+        (
+            "no credentials",
+            add_request("", "nobody", &image),
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            Value::Null,
+        ),
+        (
+            "unknown session",
+            add_request("Bearer not-a-session", "nobody", &image),
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            Value::Null,
+        ),
+    ];
+    for (case, request, status, code, field) in cases {
+        let answer = world.request(request).await;
+        assert_eq!(answer.status, status, "{case}: {:?}", answer.json());
+        assert_eq!(answer.code(), code, "{case}");
+        assert_eq!(answer.json()["field"], field, "{case}");
+        assert!(answer.json()["error"].is_string(), "{case}");
+    }
+    assert_eq!(ada_session_total(&world, &ada).await, 0);
+
+    // The shared upload rate (burst 10) answers with its own code.
+    let routes = world.server.public_routes();
+    for n in 0..10_u8 {
+        created(
+            &reply(
+                routes
+                    .clone()
+                    .oneshot(add_request(
+                        &auth,
+                        &format!("burst{n}x"),
+                        &png_seeded(32, 32, n),
+                    ))
+                    .await
+                    .unwrap(),
+            )
+            .await,
+        );
+    }
+    let limited = reply(
+        routes
+            .clone()
+            .oneshot(add_request(&auth, "burstover", &png_seeded(32, 32, 99)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.code(), "upload_rate_limited");
+    assert!(limited.headers.contains_key(header::RETRY_AFTER));
+}
+
+async fn ada_session_total(world: &World, ada: &Account) -> u32 {
+    world.sign_in(ada).await.list(None, 0).await.total
+}
+
+#[tokio::test]
+async fn image_metadata_is_removed_before_the_image_is_stored() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let mut ada_session = world.sign_in(&ada).await;
+    let photo = jpeg_with_metadata(64, 48);
+    assert!(contains(&photo, b"Exif") && contains(&photo, b"secret"));
+    let (_, attachment, _) = created(&world.add(&bearer(&ada), "photo", &photo).await);
+    let served = world
+        .get(Some(&bearer(&ada)), &image_path(&attachment))
+        .await;
+    assert_eq!(served.status, StatusCode::OK);
+    assert!(!contains(&served.body, b"Exif"));
+    assert!(!contains(&served.body, b"secret"));
+    let decoded = image::load_from_memory(&served.body).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (64, 48));
+    let page = ada_session.list(None, 0).await;
+    assert_eq!(
+        page.emoji[0].size,
+        u64::try_from(served.body.len()).unwrap()
+    );
+    assert_eq!(
+        served.headers[header::ETAG].to_str().unwrap(),
+        format!("\"{}\"", sha256_hex(&served.body))
+    );
+}
+
+#[tokio::test]
+async fn limit_edits_write_only_their_fields_and_limit_changes_move_the_marker() {
+    use ss_server::{
+        handlers::EmojiCommands,
+        perms::PermissionService,
+        storage::{Store, UploadPolicy},
+    };
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let marker = |pool: Arc<db::Pool>| async move {
+        let mut conn = pool.write().await;
+        ss_server::emoji::revision(&mut conn).await.unwrap()
+    };
+    let start = marker(Arc::clone(&world.pool)).await;
+
+    // The operator lowers the frame ceiling below the stored 50: the
+    // effective limit changes, so the marker does, once.
+    let lowered = UploadPolicy {
+        emoji: ss_server::emoji::Limits {
+            frames: 10,
+            ..ss_server::emoji::Limits::CEILINGS
+        },
+        ..UploadPolicy::default()
+    };
+    let _restarted = Server::open_with(Arc::clone(&world.pool), lowered.clone())
+        .await
+        .unwrap();
+    let after_restart = marker(Arc::clone(&world.pool)).await;
+    assert_ne!(after_restart, start);
+    let _again = Server::open_with(Arc::clone(&world.pool), lowered.clone())
+        .await
+        .unwrap();
+    assert_eq!(marker(Arc::clone(&world.pool)).await, after_restart);
+
+    // A manager then changes only the image limit.
+    let perms = Arc::new(
+        PermissionService::open(Arc::clone(&world.pool))
+            .await
+            .unwrap(),
+    );
+    let files = Store::open_with_policy(Arc::clone(&world.pool), lowered)
+        .await
+        .unwrap();
+    let commands = EmojiCommands::new(perms, files);
+    let command = Msg::SetEmojiLimits(v1::SetEmojiLimits {
+        image_bytes: Some(1000),
+        ..Default::default()
+    });
+    let reply = commands.dispatch(ada.id, &command).await.unwrap().unwrap();
+    assert!(
+        matches!(&reply.ack, v1::ack::Result::EmojiLimits(limits) if limits.frames == 10 && limits.image_bytes == 1000),
+        "{reply:?}"
+    );
+    let after_edit = marker(Arc::clone(&world.pool)).await;
+    assert_ne!(after_edit, after_restart);
+    {
+        let mut conn = world.pool.write().await;
+        let frames = db::settings::get(&mut conn, ss_server::emoji::MAX_FRAMES_KEY)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            frames.value, "50",
+            "an untouched field keeps its stored value"
+        );
+    }
+    // The same value again changes nothing, so the marker stays.
+    commands.dispatch(ada.id, &command).await.unwrap().unwrap();
+    assert_eq!(marker(Arc::clone(&world.pool)).await, after_edit);
+
+    // Raising the ceiling again restores the stored 50 and moves the marker.
+    let _raised = Server::open_with(Arc::clone(&world.pool), UploadPolicy::default())
+        .await
+        .unwrap();
+    assert_ne!(marker(Arc::clone(&world.pool)).await, after_edit);
+    let mut ada_session = world.sign_in(&ada).await;
+    let page = ada_session.list(None, 0).await;
+    assert_eq!(page.limits.unwrap().frames, 50);
+}
+
+#[tokio::test]
+async fn a_deleted_members_emoji_stay_until_a_manager_removes_them() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let (emoji, attachment, _) = created(&world.add(&bearer(&bea), "legacy", &png(40, 40)).await);
+    ss_server::handlers::delete_account(&world.pool, "bea")
+        .await
+        .unwrap();
+    let mut ada_session = world.sign_in(&ada).await;
+    let page = ada_session.list(None, 0).await;
+    assert_eq!(page.total, 1);
+    assert_eq!(page.emoji[0].created_by, id_to_bytes(bea.id));
+    let served = world
+        .get(Some(&bearer(&ada)), &image_path(&attachment))
+        .await;
+    assert_eq!(served.status, StatusCode::OK);
+    let removed = ada_session.delete(&emoji).await;
+    assert!(matches!(removed.msg, Some(Event::Ack(_))), "{removed:?}");
+    assert_eq!(ada_session.list(None, 0).await.total, 0);
+}
+
+#[tokio::test]
+async fn ended_sessions_and_banned_members_are_refused_by_the_emoji_routes() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let cara = world.member(&ada, "cara").await;
+    let dan = world.member(&ada, "dan").await;
+    let mut ada_session = world.sign_in(&ada).await;
+    let (_, attachment, _) = created(&world.add(&bearer(&ada), "shared", &png(40, 40)).await);
+    for account in [&bea, &cara, &dan] {
+        let served = world
+            .get(Some(&bearer(account)), &image_path(&attachment))
+            .await;
+        assert_eq!(served.status, StatusCode::OK);
+    }
+    {
+        let mut conn = world.pool.write().await;
+        sqlx::query("UPDATE sessions SET expires_at = 1 WHERE user_id = ?")
+            .bind(bea.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+            .bind(cara.id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+    ada_session
+        .ack(Msg::BanUser(v1::BanUser {
+            user_id: id_to_bytes(dan.id),
+            reason: String::new(),
+            expires_at: None,
+        }))
+        .await;
+    for (who, account) in [("expired", &bea), ("revoked", &cara), ("banned", &dan)] {
+        let image = world
+            .get(Some(&bearer(account)), &image_path(&attachment))
+            .await;
+        assert_eq!(image.status, StatusCode::UNAUTHORIZED, "{who}");
+        assert_eq!(image.code(), "unauthorized", "{who}");
+        let add = world.add(&bearer(account), "intruder", &png(32, 32)).await;
+        assert_eq!(add.status, StatusCode::UNAUTHORIZED, "{who}");
+        assert_eq!(add.code(), "unauthorized", "{who}");
+    }
+}
+
+#[tokio::test]
+async fn the_image_route_has_its_own_transfer_allowance() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let auth = bearer(&ada);
+    let mut ada_session = world.sign_in(&ada).await;
+    ada_session
+        .ack(Msg::SetEmojiLimits(v1::SetEmojiLimits {
+            image_bytes: Some(512 * 1024),
+            ..Default::default()
+        }))
+        .await;
+    // Over two 64 KiB transfer chunks, so an unread body keeps its transfer.
+    let heavy = noisy_gif(12);
+    assert!(heavy.len() > 2 * 64 * 1024, "{}", heavy.len());
+    let (_, attachment, _) = created(&world.add(&auth, "busy", &heavy).await);
+    let routes = world.server.public_routes();
+    let mut open = Vec::new();
+    for _ in 0..16 {
+        let response = routes
+            .clone()
+            .oneshot(image_request(&auth, &attachment))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        // The unread body holds its transfer.
+        open.push(response);
+    }
+    let over = reply(
+        routes
+            .clone()
+            .oneshot(image_request(&auth, &attachment))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(over.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(over.code(), "too_many_transfers");
+    assert!(over.headers.contains_key(header::RETRY_AFTER));
+    // Adding spends an attachment transfer, which the open images do not use.
+    created(
+        &reply(
+            routes
+                .clone()
+                .oneshot(add_request(&auth, "stillfine", &png_seeded(32, 32, 7)))
+                .await
+                .unwrap(),
+        )
+        .await,
+    );
+    drop(open);
+    let again = reply(
+        routes
+            .clone()
+            .oneshot(image_request(&auth, &attachment))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::OK);
 }
 
 /// A bot's server-sent event stream, read one `data:` line at a time.

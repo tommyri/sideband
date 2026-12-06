@@ -118,7 +118,7 @@ Full state pushed on a successful `Hello`.
 | `read_states` | 6 | [`ReadState`](#readstate) | `repeated` | Read cursors for the connecting user. |
 | `direct_messages` | 7 | [`Channel`](#channel) | `repeated` | DM and group-DM channels this user belongs to, most recently active first. Only the newest page when `direct_messages_next` is set. |
 | `direct_messages_next` | 8 | `bytes` | `optional` | Present when `direct_messages` was cut short. Pass it as `ListDms.cursor` to load older conversations. Read cursors for those come with each `DmPage`, not in `read_states`. |
-| `emoji_revision` | 9 | `bytes` | `optional` | The custom emoji set's revision marker: 16 opaque bytes that change on every add and remove. A client whose stored set has this marker skips `ListEmoji`. Absent from servers without `custom-emoji`. |
+| `emoji_revision` | 9 | `bytes` | `optional` | The custom emoji set's revision marker: 16 opaque bytes that change on every add and remove and whenever the emoji limits in force or their ceilings change. A client whose stored set has this marker skips `ListEmoji`. Absent from servers without `custom-emoji`. |
 
 ### `ListDms`
 
@@ -646,7 +646,8 @@ A message names a custom emoji as plain `:name:` in its text; the server
 never rewrites it, and clients resolve the name against the set at render
 time. The set does not travel in `Welcome`: `Snapshot.emoji_revision`
 carries a marker, and a client whose stored copy has another marker pages
-through `ListEmoji`. Adding an emoji is an HTTPS upload
+through `ListEmoji`, which also carries the limits and ceilings; the
+marker changes when those do too. Adding an emoji is an HTTPS upload
 (`POST /api/v1/emoji`); its image is served only by
 `GET /api/v1/emoji/images/{attachment_id}` to a signed-in member or bot.
 The server advertises `custom-emoji` in `ServerInfo.features`.
@@ -717,8 +718,10 @@ held for 30 days: only `MANAGE_EMOJI` may add an emoji under it.
 ### `SetEmojiLimits`
 
 Change the adjustable limits. Requires `MANAGE_EMOJI`. An absent field
-keeps its value; a present one must be from 1 to its ceiling. Lowering a
-limit keeps existing emoji. Answered with `Ack.emoji_limits`.
+keeps its stored value; a present one must be from 1 to its ceiling and is
+the only one written. Lowering a limit keeps existing emoji. A change of
+the limits in force changes the revision marker; no event is sent.
+Answered with `Ack.emoji_limits`, the limits now in force.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|

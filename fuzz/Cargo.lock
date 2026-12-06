@@ -3421,7 +3421,6 @@ dependencies = [
  "figment",
  "futures",
  "getrandom 0.4.3",
- "gif",
  "governor",
  "hmac",
  "hyper",

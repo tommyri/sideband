@@ -135,6 +135,9 @@ impl Server {
         let (voice, media) = Voice::open(Arc::clone(&perms), Arc::clone(&registry));
         let (stop, _) = watch::channel(false);
         let files = storage::Store::open_with_policy(Arc::clone(&pool), policy).await?;
+        // The operator may have changed a ceiling, and so the limits in
+        // force: clients refetch them on a new marker.
+        crate::emoji::advertise_at_start(&pool, files.emoji_ceilings()).await?;
         let bus = EventBus::new();
         let messages = Messages::new(Arc::clone(&perms), Arc::clone(&pool), bus.clone());
         let webhooks = Arc::new(Webhooks::new(

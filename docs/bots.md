@@ -130,7 +130,8 @@ HTTP status for the protocol error code with
 `{"error": "…", "code": "ERROR_CODE_…"}`: `401` (no or a revoked token),
 `403`, `404`, `400`, `409`, and `429` with `Retry-After` in seconds.
 
-Bots cannot upload attachments in this version.
+Bots cannot upload message attachments in this version; they can add
+custom emoji, below.
 
 ### Custom emoji
 
@@ -143,10 +144,11 @@ either `Authorization: Bot <token>` or a member's `Bearer` session, and
 answer a refusal as `{"error": "…", "code": "…", "field"?}` with a
 lowercase `code` such as `name_taken`, `name_held`, `image_too_large`,
 `image_dimensions` or `emoji_rate_limited` (the full list is in
-[the protocol plan](plan/02-protocol.md#custom-emoji)). Send the `name`
-field first: it is checked before any of the image is read. The image is
-PNG, JPEG or GIF, at most 128 pixels a side, and within the limits the
-`ListEmoji` reply carries.
+[the protocol plan](plan/02-protocol.md#custom-emoji)). Send exactly two
+fields, `name` then `file`: the name is checked before any of the image is
+read. The image is PNG, JPEG or GIF, at most 128 pixels a side, and within
+the limits the `ListEmoji` reply carries. The server removes its metadata
+(EXIF, XMP, comments, text chunks) before storing it.
 
 ```sh
 curl -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \
@@ -156,7 +158,9 @@ curl -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \
 
 The event stream carries `emojiCreated` and `emojiDeleted`, each with the
 new `revision`. `welcome.emojiRevision` holds the marker at sign-in; the
-emoji themselves are fetched with `GET /api/v1/emoji`.
+emoji themselves, with the limits in force, are fetched with
+`GET /api/v1/emoji`. The marker also changes when the limits do, so fetch
+again whenever it differs from the one you hold.
 
 ### The event stream
 

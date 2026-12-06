@@ -121,7 +121,8 @@ message Snapshot {
   // come with each `DmPage`, not in `read_states`.
   optional bytes direct_messages_next = 8;
   // The custom emoji set's revision marker: 16 opaque bytes that change on
-  // every add and remove. A client whose stored set has this marker skips
+  // every add and remove and whenever the emoji limits in force or their
+  // ceilings change. A client whose stored set has this marker skips
   // `ListEmoji`. Absent from servers without `custom-emoji`.
   optional bytes emoji_revision = 9;
 }

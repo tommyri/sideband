@@ -7,7 +7,8 @@
 //! the image with the row, holds the name for
 //! [`crate::emoji::NAME_HOLD`], and changes the revision marker.
 //! `SetEmojiLimits` needs `MANAGE_EMOJI`; each value must be from 1 to the
-//! operator's ceiling.
+//! operator's ceiling. It stores only the values it names, and changes the
+//! marker when the limits in force change; it sends no event.
 
 use std::sync::Arc;
 
@@ -197,15 +198,11 @@ impl EmojiCommands {
         let mut guard = self.perms.pool().write().await;
         let mut tx = guard.begin().await.map_err(db::Error::from)?;
         let before = emoji::limits(&mut tx, ceilings).await?;
-        let after = Limits {
-            image_bytes: command.image_bytes.unwrap_or(before.image_bytes),
-            frames: command.frames.unwrap_or(before.frames),
-            emoji: command.emoji.unwrap_or(before.emoji),
-            adds_per_10_minutes: command
-                .adds_per_10_minutes
-                .unwrap_or(before.adds_per_10_minutes),
-        };
-        emoji::store_limits(&mut tx, after).await?;
+        // Only the fields the command names are written.
+        emoji::store_limits(&mut tx, command).await?;
+        let after = emoji::limits(&mut tx, ceilings).await?;
+        // A change of the limits in force moves the marker.
+        emoji::advertise(&mut tx, after, ceilings).await?;
         let details = serde_json::json!({
             "before": limits_json(before),
             "after": limits_json(after),
