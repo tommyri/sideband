@@ -55,6 +55,7 @@ const member = {
   volume: 100,
   localMuted: false,
   bot: false,
+  deleted: false,
 }
 const channel = {
   id: 'voice',
@@ -235,6 +236,26 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('button', { name: 'New direct message' })).toBeVisible()
   })
 
+  it('leaves a deleted account out of the roster', async () => {
+    const view = fixture()
+    view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general' })
+    view.members.push({
+      ...member,
+      id: 'gone',
+      username: 'deleted-01',
+      displayName: 'Deleted member',
+      deleted: true,
+    })
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: {}, selected: {} })
+    render(<ChannelWorkspace server="server" />)
+    await screen.findByRole('heading', { name: 'general' })
+    fireEvent.click(screen.getByRole('button', { name: 'Members' }))
+    const roster = within(screen.getByRole('dialog', { name: 'Members' }))
+    expect(roster.getByRole('button', { name: /@real_account/ })).toBeVisible()
+    expect(roster.queryByRole('button', { name: /deleted-01/ })).toBeNull()
+    expect(roster.queryByText('Deleted member')).toBeNull()
+  })
   it('returns to the same roster member after a live role change remounts their row', async () => {
     const view = fixture()
     view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general' })

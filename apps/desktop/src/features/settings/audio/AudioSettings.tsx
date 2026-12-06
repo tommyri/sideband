@@ -638,7 +638,7 @@ export function AudioSettings({
                 <fieldset disabled={busy || applying}>
                   <legend>People in this server</legend>
                   {view.members
-                    .filter((m) => m.id !== view.ownUserId)
+                    .filter((m) => m.id !== view.ownUserId && !m.deleted)
                     .map((m) => (
                       <label key={`${m.id}:${m.volume}`}>
                         @{m.username} · {m.volume}%

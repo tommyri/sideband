@@ -189,6 +189,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
       }
     >()
     for (const member of view?.members ?? []) {
+      // Deleted accounts stay in the view to name old messages, not in the roster.
+      if (member.deleted) continue
       const key = `${member.rolePosition}:${member.roleName}`
       if (!groups.has(key))
         groups.set(key, {
@@ -317,7 +319,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           label={label ?? 'This server'}
           inviteOnly={managedRoom?.inviteOnly}
           manager={view.canManageChannels}
-          members={view.members}
+          members={view.members.filter((m) => !m.deleted)}
           unavailable={
             !connected
               ? 'Reconnect to manage channels.'

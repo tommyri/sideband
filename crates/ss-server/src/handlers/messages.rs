@@ -345,6 +345,7 @@ pub(crate) async fn to_proto(
 ) -> Result<v1::Message, db::Error> {
     let author = match message.author_id {
         Some(author_id) => users::get(conn, author_id).await?.map(|user| v1::User {
+            deleted: user.deleted_at.is_some(),
             id: id_to_bytes(user.id),
             username: user.username,
             display_name: user.display_name,

@@ -209,6 +209,7 @@ fn wire_user(user: &db::User) -> v1::User {
         _ => v1::UserKind::User,
     };
     v1::User {
+        deleted: user.deleted_at.is_some(),
         id: id_to_bytes(user.id),
         username: user.username.clone(),
         display_name: user.display_name.clone(),

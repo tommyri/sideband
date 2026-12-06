@@ -38,6 +38,7 @@ const member = (id: string): MemberView => ({
   volume: 100,
   localMuted: false,
   bot: false,
+  deleted: false,
 })
 const conversation: DmView = {
   id: 'group',
@@ -139,6 +140,24 @@ it('requires two other people for groups and sends immutable IDs plus the name',
     userIds: ['alice', 'bob'],
     name: 'Game night',
   })
+})
+it('does not offer a deleted account as someone to message', () => {
+  const withDeleted = {
+    ...view,
+    members: [...view.members, { ...member('deleted-01'), deleted: true }],
+  }
+  render(
+    <DmDialog
+      server="s"
+      view={withDeleted}
+      mode="create"
+      connected
+      close={vi.fn()}
+      complete={vi.fn()}
+    />,
+  )
+  expect(screen.getByRole('checkbox', { name: /@alice/ })).toBeVisible()
+  expect(screen.queryByRole('checkbox', { name: /deleted-01/ })).toBeNull()
 })
 it('retains selection on a server denial and does not claim a conversation opened', async () => {
   vi.mocked(dmAction).mockRejectedValue({ message: 'That user is unavailable.' })

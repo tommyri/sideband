@@ -260,6 +260,9 @@ async fn deleting_an_account_ends_every_session_on_quic_and_https() {
         .expect("the deleted account stays listed so its messages keep an author");
     assert_eq!(gone.display_name, "Deleted member");
     assert!(gone.username.starts_with("deleted-"));
+    // Marked, so clients keep it for old messages and leave it out of lists.
+    assert!(gone.deleted);
+    assert!(!own.deleted);
 }
 
 #[tokio::test]

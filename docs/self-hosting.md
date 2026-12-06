@@ -192,6 +192,12 @@ The command:
 The new account is a different member. It does not get the old account's
 roles, direct messages or message history as its own.
 
+If the person still has their profile and the server saved in Sideband, the
+app keeps the old membership and the server declines it. They choose
+**Remove server**, add the server again and join with the new invite. The
+desktop app shows a deleted account's name on its old messages and leaves it
+out of the member list, mention suggestions and member pickers.
+
 Clients that are connected keep the old name in their member list until they
 reconnect. Restart the server to apply the change everywhere at once.
 

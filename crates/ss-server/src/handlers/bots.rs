@@ -481,6 +481,7 @@ fn display(name: &str) -> Result<String, Error> {
 fn wire_bot(user: &db::User, token: Option<&db::BotToken>, plaintext: Option<String>) -> v1::Bot {
     v1::Bot {
         user: Some(v1::User {
+            deleted: user.deleted_at.is_some(),
             id: id_to_bytes(user.id),
             username: user.username.clone(),
             display_name: user.display_name.clone(),

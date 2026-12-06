@@ -55,6 +55,9 @@ pub struct MemberView {
     pub local_muted: bool,
     /// A bot account (`User.kind`), shown with a BOT tag.
     pub bot: bool,
+    /// An account an operator deleted. Kept so old messages, invites and
+    /// direct messages can still name it; left out of lists and pickers.
+    pub deleted: bool,
     pub other_roles: Vec<String>,
 }
 #[derive(Clone, Serialize, TS)]
@@ -255,6 +258,7 @@ fn member_view(
             .user_muted(server, key)
             .map_err(super::commands::api_error)?,
         bot: user.kind == i32::from(ss_client_core::v1::UserKind::Bot),
+        deleted: user.deleted,
     })
 }
 

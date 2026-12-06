@@ -12,6 +12,7 @@ fn server_events_use_the_canonical_protobuf_json_mapping() {
                 id: vec![1_u8; 16].into(),
                 channel_id: vec![2_u8; 16].into(),
                 author: Some(v1::User {
+                    deleted: false,
                     id: vec![3_u8; 16].into(),
                     username: "dice".into(),
                     display_name: "Dice".into(),

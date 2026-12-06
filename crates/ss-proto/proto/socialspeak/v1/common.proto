@@ -92,6 +92,9 @@ message User {
   optional bytes avatar_attachment_id = 4;
   // User or bot.
   UserKind kind = 5;
+  // True once an operator deleted the account. Its messages keep this author.
+  // Clients leave a deleted account out of member lists and pickers.
+  bool deleted = 6;
 }
 
 // Coarse presence. Unspecified means the server sent no status.

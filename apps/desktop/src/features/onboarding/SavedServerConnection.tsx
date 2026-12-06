@@ -54,7 +54,7 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
       } else {
         setError(
           profileUsername && failure?.code === 'server_1'
-            ? 'The server declined your profile. Check with the server admin.'
+            ? 'The server declined your profile. Check with the server admin. If your account there was deleted, remove this server and join again.'
             : friendlyError(e),
         )
       }

@@ -84,6 +84,7 @@ fn opt_blob(sample: &Sample) -> Option<Bytes> {
 
 fn user(sample: &Sample) -> User {
     User {
+        deleted: false,
         id: sample.blob.clone(),
         username: sample.text.clone(),
         display_name: sample.text2.clone(),

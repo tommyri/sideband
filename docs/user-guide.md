@@ -51,6 +51,11 @@ already have one, choose **I already have a profile** on the first step to link
 this computer or restore a backup. You can save the backup later from
 **Personal settings → Profile and devices → Manage backup**.
 
+If a host deletes your account on their server, Sideband reports that the
+server declined your profile. Choose **Remove server**, add the server again
+and join with a new invite. You join as a new member and can pick the same
+username.
+
 Next time, select the saved server. **Connect as** followed by your username
 signs in with your profile. **Connect to server** uses a saved session.
 Both use the saved voice and HTTPS ports. **Sign-in options** opens the profile

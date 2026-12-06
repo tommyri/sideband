@@ -45,7 +45,10 @@ export function DmDialog({
   const minimum = mode === 'create' && group ? 2 : 1
   const picking = mode === 'create' || mode === 'add'
   const eligible = view.members.filter(
-    (m) => m.id !== view.ownUserId && !(mode === 'add' && conversation?.memberIds.includes(m.id)),
+    (m) =>
+      !m.deleted &&
+      m.id !== view.ownUserId &&
+      !(mode === 'add' && conversation?.memberIds.includes(m.id)),
   )
   const visible = eligible.filter((m) =>
     `${m.displayName} ${m.username}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()),

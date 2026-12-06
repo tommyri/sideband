@@ -580,6 +580,7 @@ Session secrets and profile keys stay off this message.
 | `display_name` | 3 | `string` |  | Name shown in the member list and on messages. |
 | `avatar_attachment_id` | 4 | `bytes` | `optional` | 16-byte attachment id, absent when the user has no avatar. |
 | `kind` | 5 | [`UserKind`](#userkind) |  | User or bot. |
+| `deleted` | 6 | `bool` |  | True once an operator deleted the account. Its messages keep this author. Clients leave a deleted account out of member lists and pickers. |
 
 ### `PresenceStatus`
 
