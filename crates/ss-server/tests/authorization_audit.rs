@@ -304,8 +304,9 @@ const COMMANDS: &[(&str, Command)] = &[
         Command::Handled(&[(
             "handlers/moderation.rs",
             // `Voice::move_member` checks the actor's view of both channels;
-            // `visibility_follows_every_outbound_path` pins that side.
-            perms_and(&["MOVE_MEMBERS"], &["can_act_on(", "move_member(actor,"]),
+            // `visibility_follows_every_outbound_path` pins that side. A move
+            // reaches equal roles, so it has its own hierarchy check.
+            perms_and(&["MOVE_MEMBERS"], &["can_move(", "move_member(actor,"]),
         )]),
     ),
     (

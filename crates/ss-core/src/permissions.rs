@@ -132,6 +132,16 @@ impl Permissions {
     pub const fn hierarchy_allows(actor_pos: i64, target_pos: i64) -> bool {
         actor_pos > target_pos
     }
+
+    /// Whether `actor_pos` is at or above `target_pos`.
+    ///
+    /// The rule for moving members between voice channels: equal positions
+    /// pass, unlike [`Self::hierarchy_allows`]. The server applies the
+    /// administrator short-circuits before calling this.
+    #[must_use]
+    pub const fn hierarchy_reaches(actor_pos: i64, target_pos: i64) -> bool {
+        actor_pos >= target_pos
+    }
 }
 
 /// A channel overwrite for one role.
@@ -413,5 +423,13 @@ mod tests {
         assert!(Permissions::hierarchy_allows(0, -1));
         assert!(!Permissions::hierarchy_allows(i64::MIN, i64::MIN));
         assert!(Permissions::hierarchy_allows(i64::MAX, i64::MAX - 1));
+    }
+
+    #[test]
+    fn moving_reaches_equal_and_lower_positions() {
+        assert!(Permissions::hierarchy_reaches(2, 1));
+        assert!(Permissions::hierarchy_reaches(1, 1));
+        assert!(!Permissions::hierarchy_reaches(1, 2));
+        assert!(Permissions::hierarchy_reaches(i64::MIN, i64::MIN));
     }
 }

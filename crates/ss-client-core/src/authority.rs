@@ -117,7 +117,18 @@ impl Authority {
         target != self.own && self.acts_on(state, target)
     }
 
-    /// The moderation actions the user may take on `target`.
+    /// The server's `can_move`: like [`Self::acts_on`], except that a
+    /// member whose top role is at the user's own level is within reach.
+    /// Never the user themselves: moving yourself is joining.
+    #[must_use]
+    pub fn reaches(&self, state: &State, target: Id) -> bool {
+        target != self.own
+            && (self.is_administrator()
+                || (!administrator(state, target) && self.highest >= top(state, target)))
+    }
+
+    /// The moderation actions the user may take on `target`. Kick, ban and
+    /// mute need [`Self::outranks`]; a move needs only [`Self::reaches`].
     #[must_use]
     pub fn rights_over(&self, state: &State, target: Id) -> ModerationRights {
         let can = |permission| self.outranks(state, target) && self.allows(permission);
@@ -125,7 +136,7 @@ impl Authority {
             kick: can(Permissions::KICK_MEMBERS),
             ban: can(Permissions::BAN_MEMBERS),
             mute: can(Permissions::MUTE_MEMBERS),
-            move_members: can(Permissions::MOVE_MEMBERS),
+            move_members: self.reaches(state, target) && self.allows(Permissions::MOVE_MEMBERS),
         }
     }
 
@@ -316,6 +327,54 @@ mod tests {
             authority.rights_over(&state, admin),
             ModerationRights::default()
         );
+    }
+
+    #[test]
+    fn moves_reach_equal_roles_but_not_higher_ones_admins_or_yourself() {
+        let (own, peer, junior, senior, admin) = (
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+        );
+        let mut state = state(own);
+        grant(
+            &mut state,
+            own,
+            Permissions::MOVE_MEMBERS | Permissions::MUTE_MEMBERS,
+            5,
+        );
+        grant(&mut state, peer, Permissions::empty(), 5);
+        grant(&mut state, junior, Permissions::empty(), 2);
+        grant(&mut state, senior, Permissions::empty(), 9);
+        grant(&mut state, admin, Permissions::ADMINISTRATOR, 1);
+        let authority = Authority::own(&state).unwrap();
+        // Same level: a move, but not a mute.
+        assert_eq!(
+            authority.rights_over(&state, peer),
+            ModerationRights {
+                move_members: true,
+                ..Default::default()
+            }
+        );
+        let lower = authority.rights_over(&state, junior);
+        assert!(lower.move_members && lower.mute);
+        assert!(!authority.rights_over(&state, senior).move_members);
+        assert!(!authority.rights_over(&state, admin).move_members);
+        // Moving yourself is a join.
+        assert!(!authority.reaches(&state, own));
+        assert!(!authority.rights_over(&state, own).move_members);
+    }
+
+    #[test]
+    fn moves_need_the_permission() {
+        let (own, junior) = (Id::generate(), Id::generate());
+        let mut state = state(own);
+        grant(&mut state, own, Permissions::KICK_MEMBERS, 5);
+        let authority = Authority::own(&state).unwrap();
+        assert!(authority.reaches(&state, junior));
+        assert!(!authority.rights_over(&state, junior).move_members);
     }
 
     fn role(state: &State, position: i32) -> &v1::Role {

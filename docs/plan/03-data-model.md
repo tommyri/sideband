@@ -141,10 +141,13 @@ it. Without a live token its scopes are empty. A token's scopes may only hold
 bits its issuer holds on the server (the operator CLI may issue any). Role
 positions, and so the hierarchy rule, are unchanged.
 
-Hierarchy rule: an actor may kick/ban/mute/move/edit-roles-of a target only if
-`actor.highest_role.position > target.highest_role.position`. An administrator
-may act on anyone, including another administrator, and a non-administrator may
-never act on an administrator, whatever the positions. Roles can only be
+Hierarchy rule: an actor may kick/ban/mute/edit-roles-of a target only if
+`actor.highest_role.position > target.highest_role.position`. Moving a member
+between voice channels is looser (#113): `actor.highest_role.position >=
+target.highest_role.position`, so members with the same top role can move each
+other. An administrator may act on anyone, including another administrator,
+and a non-administrator may never act on an administrator, whatever the
+positions. Nobody moves themselves; that is a join. Roles can only be
 granted/edited if positioned below the actor's highest role.
 
 There is no owner above the administrators. The first user is an administrator

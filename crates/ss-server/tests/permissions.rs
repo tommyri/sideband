@@ -692,6 +692,15 @@ const ACTS: &[(Who, Who, bool)] = &[
     (Who::Senior, Who::Admin, false),
 ];
 
+/// `can_move`: like `ACTS`, except an equal role is within reach.
+const MOVES: &[(Who, Who, bool)] = &[
+    (Who::Senior, Who::Member, true),
+    (Who::Manager, Who::Senior, false),
+    (Who::Admin, Who::Senior, true),
+    (Who::Manager, Who::Manager, true),
+    (Who::Senior, Who::Admin, false),
+];
+
 struct World {
     pool: Arc<db::Pool>,
     perms: Arc<PermissionService>,
@@ -957,6 +966,15 @@ async fn permission_matrix_covers_overrides_hierarchy_and_direct_messages() {
                 .can_act_on(world.user(*actor), world.user(*target)),
             *allowed,
             "{actor:?} on {target:?}"
+        );
+    }
+    for (actor, target, allowed) in MOVES {
+        assert_eq!(
+            world
+                .perms
+                .can_move(world.user(*actor), world.user(*target)),
+            *allowed,
+            "{actor:?} moves {target:?}"
         );
     }
 }

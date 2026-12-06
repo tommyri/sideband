@@ -168,6 +168,116 @@ async fn equal_roles_cannot_kick_and_a_kick_leaves_voice() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn movers_reach_equal_roles_but_not_higher_ones_or_themselves() {
+    let world = World::new().await;
+    let (ada_id, ada_login) = register_owner(&world, "ada").await;
+    let (_ada_conn, mut ada) = world.connect().await;
+    let welcome = hello(&mut ada, ada_login).await;
+    let general = voice_named(welcome.snapshot.as_ref().unwrap(), "General");
+    let mut people = Vec::new();
+    for name in ["bea", "cyd", "dee", "eve"] {
+        let (conn, mut stream) = world.connect().await;
+        let id = user_id(&hello(&mut stream, invite(&world, ada_id, name).await).await);
+        people.push((conn, stream, id));
+    }
+    let [
+        (_bc, bea, bea_id),
+        (_cc, cyd, cyd_id),
+        (_dc, dee, dee_id),
+        (_ec, eve, eve_id),
+    ] = people.as_mut_slice()
+    else {
+        unreachable!()
+    };
+    let stage = ack_channel(
+        &command(
+            &mut ada,
+            2,
+            Msg::CreateChannel(v1::CreateChannel {
+                kind: i32::from(v1::ChannelKind::Voice),
+                name: "stage".into(),
+                position: 2,
+                voice: Some(v1::VoiceSettings {
+                    profile: i32::from(v1::VoiceProfile::Voice),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        )
+        .await,
+    );
+    let movers = ack_role(
+        &command(
+            &mut ada,
+            3,
+            Msg::CreateRole(v1::CreateRole {
+                name: "movers".into(),
+                permissions: Permissions::MOVE_MEMBERS.bits(),
+                position: 2,
+                ..Default::default()
+            }),
+        )
+        .await,
+    );
+    let leads = ack_role(
+        &command(
+            &mut ada,
+            4,
+            Msg::CreateRole(v1::CreateRole {
+                name: "leads".into(),
+                position: 3,
+                ..Default::default()
+            }),
+        )
+        .await,
+    );
+    for (request_id, member, role) in [
+        (5_u32, *bea_id, &movers),
+        (6, *cyd_id, &movers),
+        (7, *dee_id, &leads),
+    ] {
+        let set = command(
+            &mut ada,
+            request_id,
+            Msg::SetUserRoles(v1::SetUserRoles {
+                user_id: id_to_bytes(member),
+                role_ids: vec![role.clone()],
+            }),
+        )
+        .await;
+        assert!(matches!(set.msg, Some(Event::Ack(_))), "{set:?}");
+    }
+    for stream in [&mut *bea, &mut *cyd, &mut *dee, &mut *eve, &mut ada] {
+        let joined = command(stream, 20, join(&general)).await;
+        assert!(matches!(joined.msg, Some(Event::Ack(_))), "{joined:?}");
+    }
+    let move_to = |user: Id| {
+        Msg::MoveUser(v1::MoveUser {
+            user_id: id_to_bytes(user),
+            channel_id: stage.clone(),
+        })
+    };
+
+    // The same role, and a lower one, are within reach.
+    let equal = command(bea, 22, move_to(*cyd_id)).await;
+    assert!(matches!(equal.msg, Some(Event::Ack(_))), "{equal:?}");
+    let lower = command(bea, 23, move_to(*eve_id)).await;
+    assert!(matches!(lower.msg, Some(Event::Ack(_))), "{lower:?}");
+    // A higher role, an administrator, and yourself are not.
+    let higher = command(bea, 24, move_to(*dee_id)).await;
+    assert_eq!(error_message(&higher), "cannot move a higher role");
+    assert_eq!(error_code(&higher), i32::from(v1::ErrorCode::Forbidden));
+    let admin = command(bea, 25, move_to(ada_id)).await;
+    assert_eq!(error_message(&admin), "cannot move an administrator");
+    let own = command(bea, 26, move_to(*bea_id)).await;
+    assert_eq!(error_message(&own), "cannot moderate yourself");
+    // Moving yourself is a join, which needs only CONNECT.
+    let rejoin = command(bea, 27, join(&stage)).await;
+    assert!(matches!(rejoin.msg, Some(Event::Ack(_))), "{rejoin:?}");
+}
+
+#[tokio::test]
 async fn ban_blocks_hello_until_unban_or_expiry() {
     let world = World::new().await;
     let (ada_id, ada_login) = register_owner(&world, "ada").await;

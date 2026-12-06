@@ -206,25 +206,38 @@ export function scheduleVoiceRefresh(server: string) {
     }, 60),
   )
 }
-export async function runVoice(action: () => Promise<void>, joining: VoiceStore['joining'] = null) {
+/**
+ * Runs one voice action at a time and shows its failure in the dock.
+ * `explain` turns a failure into the whole message, for actions whose server
+ * reasons are worth showing (moving a member).
+ */
+export async function runVoice(
+  action: () => Promise<void>,
+  joining: VoiceStore['joining'] = null,
+  explain?: (failure: Partial<ApiError>) => string,
+) {
   if (useVoiceStore.getState().busy) return
   useVoiceStore.setState({ busy: true, joining, error: '' })
   try {
     await action()
   } catch (error) {
-    const failure = error as Partial<ApiError>
+    const failure = (error ?? {}) as Partial<ApiError>
     const reason =
-      failure.code === 'server_2'
-        ? 'You do not have permission for that action. Your roles or channel permissions may have changed.'
-        : failure.code === 'disconnected'
-          ? 'The server is disconnected. Reconnect before trying again.'
-          : (failure.message ?? 'The voice action failed. Please try again.')
+      failure.code === 'server_2' && failure.message === 'voice channel is full'
+        ? 'The room is full.'
+        : failure.code === 'server_2'
+          ? 'You do not have permission for that action. Your roles or channel permissions may have changed.'
+          : failure.code === 'disconnected'
+            ? 'The server is disconnected. Reconnect before trying again.'
+            : (failure.message ?? 'The voice action failed. Please try again.')
     const room =
       joining &&
       useVoiceStore
         .getState()
         .views[joining.serverId]?.channels.find((c) => c.id === joining.channelId)
-    useVoiceStore.setState({ error: room ? `Could not join ${room.name}. ${reason}` : reason })
+    useVoiceStore.setState({
+      error: explain ? explain(failure) : room ? `Could not join ${room.name}. ${reason}` : reason,
+    })
   } finally {
     await Promise.all(useAppStore.getState().servers.map((s) => refreshVoice(s.id)))
     try {
