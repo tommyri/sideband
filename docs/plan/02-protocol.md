@@ -676,30 +676,58 @@ refused without its body being read. It takes `Authorization: Bearer
 count, the per-member add rate and the 16 open transfers it shares with
 attachments are checked first, before any image byte is read; only an add
 that passes them all spends the upload rate it shares with attachments.
-The image then streams to disk, capped by the current image limit. It is checked
-without decoding: PNG, JPEG or GIF by content; at most 128 pixels on each
-side and at least 32 on the longer side; a GIF with at most the frame limit;
-no animated PNG; a PNG with image data; the file ending exactly at its end
-marker, with nothing after it. Its metadata is then removed by walking the
-container, with no pixel decoded or re-encoded (see `crates/ss-server/src/emoji/image.rs`):
+The image then streams to disk, capped by the current image limit. It is
+checked without decoding: PNG, JPEG or GIF by content; at most 128 pixels on
+each side and at least 32 on the longer side, as shown after its EXIF
+orientation; a GIF with at most the frame limit; no animated PNG; a PNG with
+image data; the file ending exactly at its end marker, with nothing after it
+(see `crates/ss-server/src/emoji/image.rs`).
 
-- PNG keeps `IHDR`, `PLTE`, `IDAT`, `IEND`, `tRNS`, `gAMA`, `cHRM`, `sRGB`,
-  `iCCP`, `sBIT`, `cICP`, `mDCv` and `cLLi`, and drops every other
-  ancillary chunk (`tEXt`, `zTXt`, `iTXt`, `eXIf`, `tIME`, `pHYs`, private
-  chunks).
-- JPEG keeps the frame, table, restart and scan segments, the `APP0` JFIF
-  header without its thumbnail, `APP2` ICC profiles and the `APP14` Adobe
-  segment, and drops every other `APPn` segment (EXIF, XMP, IPTC) and every
-  comment. EXIF orientation goes with EXIF, so a photo taken sideways is
-  stored sideways; at 128 pixels this is accepted.
-- GIF keeps frames, colour tables, graphic control extensions and the
-  `NETSCAPE2.0` looping extension, and drops comments and every other
-  application or unknown extension. A plain text extension is refused
-  (`image_metadata`): dropping it would move its graphic control extension
-  onto the next frame.
+Emoji images are not stored byte for byte as uploaded. Every member sees and
+can download them, so the server removes the metadata that could expose
+personal information and keeps everything that changes how the image looks,
+for every client and bot alike. Nothing is decoded or re-encoded: chunks,
+segments and blocks are dropped or kept whole, so the stored file decodes to
+the same pixels, orientation, colours and animation as the upload.
 
-The stored size, SHA-256 and ETag are those of the stripped file. The
-permission, name, hold and count are checked again before the emoji is
+- Removed: in a JPEG, all of EXIF except the orientation (location, make,
+  model and serial numbers, lens, dates and times, software, artist,
+  copyright, user comments, maker notes and the `IFD1` thumbnail, which can
+  show the uncropped original), XMP, IPTC and Photoshop `APP13`, FlashPix,
+  MPF and every other `APPn` segment not kept, `COM` comments, a JFIF
+  thumbnail and JFXX thumbnails. In a PNG, `tEXt`, `zTXt`, `iTXt`, `tIME`,
+  all of `eXIf` except the orientation, and private or unknown ancillary
+  chunks. In a GIF, comment extensions, application extensions other than
+  looping, and unknown extensions.
+- Kept: in a JPEG, the orientation, the first JFIF header with its density,
+  `APP2` ICC profiles, the `APP14` Adobe segment, and the frame, table,
+  `DNL`, restart and scan segments. In a PNG, `IHDR`, `PLTE`, `IDAT`,
+  `IEND`, `tRNS`, `gAMA`, `cHRM`, `sRGB`, `iCCP`, `sBIT`, `cICP`, `mDCv`,
+  `cLLi`, `pHYs`, `bKGD` and the orientation. In a GIF, the header, logical
+  screen, colour tables, frames, graphic control extensions, plain text
+  extensions and the `NETSCAPE2.0` and `ANIMEXTS1.0` looping extensions.
+- An orientation other than the default is written as a minimal EXIF block
+  holding one `IFD0` entry, Orientation, and nothing else, where the
+  original EXIF stood (an `APP1` segment, or an `eXIf` chunk with its CRC).
+  The orientation is read as decoders read it: the first EXIF segment before
+  the first scan in a JPEG, an `eXIf` chunk with a good CRC before the image
+  data in a PNG. EXIF that cannot be read is dropped and the orientation
+  taken as absent. The listed width and height are as shown: swapped when
+  the orientation turns the image a quarter turn.
+
+The stored size, SHA-256 and ETag are those of the file after this.
+
+Refused as unreadable, because the size, end or orientation cannot be
+established or the server cannot measure the file: an unknown critical PNG
+chunk or a second `IHDR`; a JPEG with no frame header or more than one, a
+scan before it, a second `SOI`, a restart marker outside a scan, a frame
+other than baseline, extended or progressive Huffman with 8-bit samples
+(lossless, differential, arithmetic and its `DAC`, hierarchical `DHP` and
+`EXP`, `JPG` and `JPGn`, 12-bit), a reserved marker, a height left to a
+later `DNL`, or no scan; a JPEG or PNG with two EXIF blocks that disagree on
+the orientation.
+
+The permission, name, hold and count are checked again before the emoji is
 stored. The add counts against the daily upload quota. The answer is
 `EmojiCreated` as JSON. Every refusal the route makes is `{"error", "code",
 "field"}`, with `field` `null` when no one field is at fault, and a `429`
@@ -722,7 +750,7 @@ every route, the per-address request rate (`429`) and the request deadline
 | 403 | `forbidden` | `null` | No `CREATE_EMOJI`, also when it is lost while the image streams |
 | 413 | `image_too_large` | `file` | Over the image limit, or a body over the route's cap |
 | 415 | `image_type`, `image_animated_png` | `file` | Not PNG, JPEG or GIF; an animated PNG |
-| 400 | `image_dimensions`, `image_frames`, `image_metadata`, `image_unreadable` | `file` | The image rules above; `image_unreadable` is also an empty, truncated or trailing-byte file and a PNG without image data |
+| 400 | `image_dimensions`, `image_frames`, `image_unreadable` | `file` | The image rules above; `image_unreadable` is also an empty, truncated or trailing-byte file, a PNG without image data and a file whose size, end or orientation cannot be established |
 | 429 | `emoji_rate_limited` | `null` | The member's add rate |
 | 429 | `upload_rate_limited` | `null` | The upload rate shared with attachments |
 | 429 | `too_many_transfers` | `null` | 16 open transfers |

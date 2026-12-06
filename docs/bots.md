@@ -147,8 +147,12 @@ lowercase `code` such as `name_taken`, `name_held`, `image_too_large`,
 [the protocol plan](plan/02-protocol.md#custom-emoji)). Send exactly two
 fields, `name` then `file`: the name is checked before any of the image is
 read. The image is PNG, JPEG or GIF, at most 128 pixels a side, and within
-the limits the `ListEmoji` reply carries. The server removes its metadata
-(EXIF, XMP, comments, text chunks) before storing it.
+the limits the `ListEmoji` reply carries. Every member sees the image, so
+the server does not store it byte for byte as uploaded: it removes metadata
+that could expose personal information (EXIF location, camera and dates,
+embedded thumbnails, XMP, comments, PNG text chunks) and keeps what changes
+how it looks, the EXIF orientation included. The stored size and hash are
+those of the result.
 
 ```sh
 curl -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \

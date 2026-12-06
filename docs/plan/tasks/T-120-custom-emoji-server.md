@@ -58,11 +58,25 @@ catalog and picker.
   `config.toml` edit; maintainer decision after review), so clients read
   limits and ceilings from `ListEmoji` whenever it changes. There is still
   no limits event. `SetEmojiLimits` writes only the fields it names.
-- The server removes image metadata itself (EXIF, XMP, IPTC, comments, PNG
-  text and time chunks, GIF comments and application extensions other than
-  `NETSCAPE2.0`), so bots and scripts cannot publish it either; JPEG EXIF
-  orientation goes with it. A GIF plain text extension is refused
-  (`image_metadata`) rather than stored unstripped.
+- Metadata (#78, decision 18, after two reversals): the server removes what
+  could expose personal information and keeps what changes how the image
+  looks, the EXIF orientation included, without decoding or re-encoding.
+  The keep and remove lists are in `02-protocol.md`. A non-default
+  orientation is written back as a one-entry EXIF block (`APP1`, or `eXIf`
+  with its CRC); the `image` crate (the attachment store's measurement),
+  macOS ImageIO (WebKit's decoder) and Chromium were checked to honour it.
+  Width and height are as shown, and the size rule and the stored
+  measurement compare the shown sizes. A GIF plain text extension is kept;
+  there is no `image_metadata` code.
+- A file is refused beyond the stated rules only where its size, end or
+  orientation cannot be established or the attachment store cannot measure
+  it: an unknown critical PNG chunk, a second `IHDR`; a JPEG with a second
+  `SOI`, `RSTn` outside a scan, a lossless, differential, arithmetic or
+  12-bit frame or `DAC`, the hierarchical `DHP` or `EXP`, `JPG` (`0xC8`),
+  `JPGn` (`0xF0`–`0xFD`) or a reserved marker, no frame header or more than
+  one, a scan before it, a zero height left to `DNL`, or no scan; a JPEG or
+  PNG with two EXIF blocks that disagree on the orientation. `TEM` and
+  unknown GIF extensions are dropped rather than refused.
 - Outside the server the change touches `apps/desktop` and
   `crates/ss-client-core` only as far as the shared catalog and compiling
   need: `rich-model.ts` reads the built-in shortcodes from

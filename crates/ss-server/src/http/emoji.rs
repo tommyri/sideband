@@ -11,9 +11,10 @@
 //! checked before the upload spends any of the upload rate it shares with
 //! attachments, and all of them before any image byte is read; the image
 //! then streams to disk, capped by the image limit read from the settings on
-//! this request. The image is checked without
-//! decoding and its metadata removed ([`crate::emoji::image`]), and the
-//! result is stored as an attachment no message, avatar or icon may use.
+//! this request. The image is checked without decoding, and what could
+//! expose personal information is removed with everything that changes how
+//! it looks kept, the EXIF orientation included ([`crate::emoji::image`]).
+//! The result is stored as an attachment no message, avatar or icon may use.
 //! The permission, name, hold and count are checked again under the write
 //! lock. The upload rate and open transfers are the ones attachments spend;
 //! the image route has its own transfer allowance.
@@ -347,6 +348,7 @@ async fn add(
     drop(incoming);
     let checked = prepared.checked;
     let filename = format!("{}.{}", admitted.name, checked.format.extension());
+    // The file without its metadata is stored: its bytes, size and SHA-256.
     let saved = server
         .files()
         .save(user, &filename, &prepared.bytes)
@@ -525,7 +527,6 @@ async fn prepare_image(incoming: &mut Incoming, max_frames: u32) -> Result<Prepa
             ImageError::AnimatedPng => (StatusCode::UNSUPPORTED_MEDIA_TYPE, "image_animated_png"),
             ImageError::Dimensions => (StatusCode::BAD_REQUEST, "image_dimensions"),
             ImageError::Frames => (StatusCode::BAD_REQUEST, "image_frames"),
-            ImageError::Metadata => (StatusCode::BAD_REQUEST, "image_metadata"),
             ImageError::Unreadable => (StatusCode::BAD_REQUEST, "image_unreadable"),
         };
         let message = match error {
@@ -535,11 +536,8 @@ async fn prepare_image(incoming: &mut Incoming, max_frames: u32) -> Result<Prepa
                 "image must be at most 128 pixels on each side and at least 32 on the longer side"
             }
             ImageError::Frames => "animated image has more frames than this server allows",
-            ImageError::Metadata => {
-                "image has a GIF text block, which cannot be removed safely"
-            }
             ImageError::Unreadable => {
-                "image could not be read: truncated, with bytes after its end, or without image data"
+                "image could not be read: truncated, with bytes after its end, without image data, or with a structure whose size, end or orientation cannot be read"
             }
         };
         refused(status, code, "file", message)
@@ -565,7 +563,8 @@ async fn store(
         ));
     }
     // The stored measurement must agree with the check, so no emoji is
-    // listed with another size, or none.
+    // listed with another size, or none. Both are the size as shown, after
+    // the EXIF orientation kept in the file.
     if saved.width != Some(checked.width) || saved.height != Some(checked.height) {
         return Err(refused(
             StatusCode::BAD_REQUEST,

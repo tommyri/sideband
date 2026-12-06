@@ -256,7 +256,8 @@ Settings people usually change:
   while and raise it again, and the app's value is back in force. Emoji
   already added are kept. A restart that changes the limits in force tells
   the apps to read them again. Emoji images are stored as attachments in the data
-  directory and are part of every backup.
+  directory, with the metadata that could expose personal information
+  removed, and are part of every backup.
 - `previews.enabled`, `allow`, `deny`: link previews fetch pages from the
   server; see [security §9](security.md#9-link-previews-ssrf) before
   loosening them.

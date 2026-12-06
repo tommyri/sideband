@@ -89,8 +89,10 @@ A custom emoji's image is an `attachments` row with no message that no
 avatar, icon or message may use, and that the general download route never
 serves; removing the emoji deletes both rows in one transaction, and the
 blob when no other row shares it. The unlinked-upload cleanup skips these
-rows. The image is stored with its metadata removed (`02-protocol.md`,
-Custom emoji), so its size and SHA-256 are those of the stripped file. The
+rows. The image is stored with the metadata that could expose personal
+information removed (`02-protocol.md`, Custom emoji), so its size and
+SHA-256 are those of that file, and its width and height are as shown after
+the EXIF orientation it keeps. The
 adjustable emoji limits are stored as plain values and clamped, when read,
 to the ceilings in `config.toml`; a `SetEmojiLimits` writes only the values
 it names. `emoji_revision` is 32 hex digits of random bytes that change on

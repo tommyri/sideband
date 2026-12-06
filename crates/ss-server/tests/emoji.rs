@@ -364,14 +364,183 @@ fn segment(code: u8, body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A JPEG carrying a location in EXIF and a comment.
-fn jpeg_with_metadata(width: u32, height: u32) -> Vec<u8> {
+/// A TIFF block (the body of EXIF) as a camera writes it: make, model,
+/// `orientation` if given, a date, an EXIF directory with a user comment, a
+/// GPS directory with a latitude, and an `IFD1` thumbnail.
+fn camera_tiff(orientation: Option<u16>) -> Vec<u8> {
+    let entry = |out: &mut Vec<u8>, tag: u16, kind: u16, count: u32, value: [u8; 4]| {
+        out.extend_from_slice(&tag.to_be_bytes());
+        out.extend_from_slice(&kind.to_be_bytes());
+        out.extend_from_slice(&count.to_be_bytes());
+        out.extend_from_slice(&value);
+    };
+    let at = |offset: usize| u32::try_from(offset).unwrap().to_be_bytes();
+    let ifd0_entries: u16 = if orientation.is_some() { 6 } else { 5 };
+    let make = 8 + 2 + 12 * usize::from(ifd0_entries) + 4;
+    let exif_ifd = make + 40;
+    let comment = exif_ifd + 18;
+    let gps_ifd = comment + 22;
+    let latitude = gps_ifd + 18;
+    let ifd1 = latitude + 24;
+    let mut out = b"MM\0*\0\0\0\x08".to_vec();
+    out.extend_from_slice(&ifd0_entries.to_be_bytes());
+    entry(&mut out, 0x010F, 2, 10, at(make));
+    entry(&mut out, 0x0110, 2, 10, at(make + 10));
+    if let Some(value) = orientation {
+        let [high, low] = value.to_be_bytes();
+        entry(&mut out, 0x0112, 3, 1, [high, low, 0, 0]);
+    }
+    entry(&mut out, 0x0132, 2, 20, at(make + 20));
+    entry(&mut out, 0x8769, 4, 1, at(exif_ifd));
+    entry(&mut out, 0x8825, 4, 1, at(gps_ifd));
+    out.extend_from_slice(&at(ifd1));
+    out.extend_from_slice(b"SecretCam\0SecretPro\x002026:12:06 12:00:00\0");
+    out.extend_from_slice(&[0, 1]);
+    entry(&mut out, 0x9286, 7, 22, at(comment));
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(b"ASCII\0\0\0secret comment");
+    out.extend_from_slice(&[0, 1]);
+    entry(&mut out, 0x0002, 5, 3, at(latitude));
+    out.extend_from_slice(&[0; 4]);
+    for value in [59_u32, 1, 54, 1, 50, 1] {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+    out.extend_from_slice(&[0, 2]);
+    entry(&mut out, 0x0201, 4, 1, at(ifd1 + 30));
+    entry(&mut out, 0x0202, 4, 1, at(13));
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(b"THUMBNAILDATA");
+    out
+}
+
+/// What a camera's EXIF, XMP and a comment would put in a file.
+const PERSONAL: [&[u8]; 8] = [
+    b"SecretCam",
+    b"SecretPro",
+    b"2026:12:06",
+    b"secret comment",
+    b"THUMBNAILDATA",
+    b"xmpmeta",
+    b"secret note",
+    b"Author",
+];
+
+/// A camera JPEG: `exif` as its EXIF body, then XMP and a comment.
+fn camera_jpeg(width: u32, height: u32, exif: &[u8]) -> Vec<u8> {
     let plain = jpeg(width, height);
+    let mut app1 = b"Exif\0\0".to_vec();
+    app1.extend_from_slice(exif);
     let mut out = plain[..2].to_vec();
-    out.extend(segment(0xE1, b"Exif\0\0GPS 59.9139N 10.7522E secret"));
-    out.extend(segment(0xFE, b"secret comment"));
+    out.extend(segment(0xE1, &app1));
+    out.extend(segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>"));
+    out.extend(segment(0xFE, b"secret note"));
     out.extend_from_slice(&plain[2..]);
     out
+}
+
+/// The orientation the `image` crate reads, as the attachment store does.
+fn read_orientation(bytes: &[u8]) -> image::metadata::Orientation {
+    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .unwrap();
+    let mut decoder = reader.into_decoder().unwrap();
+    image::ImageDecoder::orientation(&mut decoder).unwrap()
+}
+
+fn same_pixels(before: &[u8], after: &[u8]) {
+    let before = image::load_from_memory(before).unwrap().to_rgba8();
+    let after = image::load_from_memory(after).unwrap().to_rgba8();
+    assert_eq!(before, after);
+}
+
+/// The CRC-32 a PNG chunk carries.
+fn crc32(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(u32::MAX, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+            if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            }
+        })
+    })
+}
+
+/// One PNG chunk with its CRC-32.
+fn png_chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+    let mut typed = kind.to_vec();
+    typed.extend_from_slice(data);
+    out.extend_from_slice(&typed);
+    out.extend_from_slice(&crc32(&typed).to_be_bytes());
+    out
+}
+
+/// A PNG with text, time, density, background and EXIF (GPS, no
+/// orientation) chunks before its image data.
+fn camera_png(width: u32, height: u32) -> Vec<u8> {
+    let plain = png(width, height);
+    let mut out = plain[..33].to_vec();
+    for (kind, data) in [
+        (*b"tEXt", &b"Author\0SecretCam"[..]),
+        (*b"iTXt", &b"Location\0\0\0\0\0secret comment"[..]),
+        (*b"tIME", &[7, 234, 12, 6, 12, 0, 0][..]),
+        (*b"pHYs", &[0, 0, 11, 19, 0, 0, 11, 19, 1][..]),
+        (*b"bKGD", &[0, 1, 0, 2, 0, 3][..]),
+        (*b"eXIf", &camera_tiff(None)[..]),
+    ] {
+        out.extend(png_chunk(kind, data));
+    }
+    out.extend_from_slice(&plain[33..]);
+    out
+}
+
+/// A looping GIF with a comment, an XMP application extension and a plain
+/// text extension before its first frame.
+fn camera_gif() -> (Vec<u8>, Vec<u8>) {
+    let mut plain = Vec::new();
+    {
+        let mut encoder = gif::Encoder::new(&mut plain, 64, 64, &[0, 0, 0, 255, 255, 255]).unwrap();
+        encoder.set_repeat(gif::Repeat::Infinite).unwrap();
+        for _ in 0..2 {
+            let mut frame = gif::Frame::from_indexed_pixels(8, 8, vec![1; 64], None);
+            frame.delay = 4;
+            encoder.write_frame(&frame).unwrap();
+        }
+    }
+    let text = [
+        0x21, 0x01, 12, 0, 0, 0, 0, 8, 0, 8, 0, 8, 8, 0, 1, 2, b'h', b'i', 0,
+    ];
+    let first = plain
+        .windows(2)
+        .position(|pair| pair == [0x21, 0xF9])
+        .unwrap();
+    let mut out = plain[..first].to_vec();
+    out.extend_from_slice(&[0x21, 0xFE, 11]);
+    out.extend_from_slice(b"secret note");
+    out.push(0);
+    out.extend_from_slice(&[0x21, 0xFF, 11]);
+    out.extend_from_slice(b"XMP DataXMP");
+    out.push(9);
+    out.extend_from_slice(b"<xmpmeta>");
+    out.push(0);
+    out.extend_from_slice(&text);
+    out.extend_from_slice(&plain[first..]);
+    let mut expected = plain[..first].to_vec();
+    expected.extend_from_slice(&text);
+    expected.extend_from_slice(&plain[first..]);
+    (out, expected)
+}
+
+fn gif_frames(bytes: &[u8]) -> Vec<(u16, Vec<u8>)> {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(std::io::Cursor::new(bytes)).unwrap();
+    let mut frames = Vec::new();
+    while let Some(frame) = decoder.read_next_frame().unwrap() {
+        frames.push((frame.delay, frame.buffer.to_vec()));
+    }
+    frames
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -1530,31 +1699,127 @@ async fn ada_session_total(world: &World, ada: &Account) -> u32 {
     world.sign_in(ada).await.list(None, 0).await.total
 }
 
-#[tokio::test]
-async fn image_metadata_is_removed_before_the_image_is_stored() {
-    let world = World::new().await;
-    let ada = world.owner("ada").await;
-    let mut ada_session = world.sign_in(&ada).await;
-    let photo = jpeg_with_metadata(64, 48);
-    assert!(contains(&photo, b"Exif") && contains(&photo, b"secret"));
-    let (_, attachment, _) = created(&world.add(&bearer(&ada), "photo", &photo).await);
+/// Adds `upload` as `name` and returns what is served for it and its
+/// listing.
+async fn add_and_serve(
+    world: &World,
+    ada: &Account,
+    session: &mut Session,
+    name: &str,
+    upload: &[u8],
+) -> (Bytes, v1::CustomEmoji) {
+    let added = world.add(&bearer(ada), name, upload).await;
+    let (_, attachment, _) = created(&added);
     let served = world
-        .get(Some(&bearer(&ada)), &image_path(&attachment))
+        .get(Some(&bearer(ada)), &image_path(&attachment))
         .await;
-    assert_eq!(served.status, StatusCode::OK);
-    assert!(!contains(&served.body, b"Exif"));
-    assert!(!contains(&served.body, b"secret"));
-    let decoded = image::load_from_memory(&served.body).unwrap();
-    assert_eq!((decoded.width(), decoded.height()), (64, 48));
-    let page = ada_session.list(None, 0).await;
-    assert_eq!(
-        page.emoji[0].size,
-        u64::try_from(served.body.len()).unwrap()
-    );
+    assert_eq!(served.status, StatusCode::OK, "{name}");
     assert_eq!(
         served.headers[header::ETAG].to_str().unwrap(),
-        format!("\"{}\"", sha256_hex(&served.body))
+        format!("\"{}\"", sha256_hex(&served.body)),
+        "{name}"
     );
+    let page = session.list(None, 0).await;
+    let listed = page
+        .emoji
+        .into_iter()
+        .find(|emoji| emoji.name == name)
+        .unwrap();
+    assert_eq!(
+        listed.size,
+        u64::try_from(served.body.len()).unwrap(),
+        "{name}"
+    );
+    // The add's answer and the listing agree on the size as shown.
+    let announced = &added.json()["emoji"];
+    assert_eq!(announced["width"], listed.width, "{name}");
+    assert_eq!(announced["height"], listed.height, "{name}");
+    (served.body, listed)
+}
+
+fn assert_no_personal(name: &str, bytes: &[u8]) {
+    for field in PERSONAL {
+        assert!(
+            !contains(bytes, field),
+            "{name}: {:?}",
+            String::from_utf8_lossy(field)
+        );
+    }
+}
+
+#[tokio::test]
+async fn jpeg_metadata_is_removed_and_its_orientation_kept() {
+    use image::metadata::Orientation;
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let mut session = world.sign_in(&ada).await;
+
+    // Stored 64 x 48, turned a quarter turn by orientation 6: shown 48 x 64.
+    let photo = camera_jpeg(64, 48, &camera_tiff(Some(6)));
+    assert!(contains(&photo, b"SecretCam") && contains(&photo, b"THUMBNAILDATA"));
+    assert_eq!(read_orientation(&photo), Orientation::Rotate90);
+    let (served, listed) = add_and_serve(&world, &ada, &mut session, "turned", &photo).await;
+    assert_no_personal("turned", &served);
+    assert_ne!(&served[..], &photo[..]);
+    assert_eq!(read_orientation(&served), Orientation::Rotate90);
+    // EXIF holds the orientation and nothing else.
+    let mut minimal = vec![0xFF, 0xE1, 0, 34];
+    minimal.extend_from_slice(
+        b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0",
+    );
+    assert!(contains(&served, &minimal));
+    same_pixels(&photo, &served);
+    assert_eq!((listed.width, listed.height), (48, 64));
+
+    // Without an orientation, no EXIF is left at all.
+    let upright = camera_jpeg(64, 48, &camera_tiff(None));
+    let (served, listed) = add_and_serve(&world, &ada, &mut session, "upright", &upright).await;
+    assert_no_personal("upright", &served);
+    assert!(!contains(&served, b"Exif"));
+    assert_eq!(read_orientation(&served), Orientation::NoTransforms);
+    same_pixels(&upright, &served);
+    assert_eq!((listed.width, listed.height), (64, 48));
+
+    // A malformed EXIF block is dropped, not trusted.
+    let mut broken = camera_tiff(Some(6));
+    broken[4..8].copy_from_slice(&[0x7F, 0xFF, 0, 0]);
+    let odd = camera_jpeg(64, 48, &broken);
+    let (served, listed) = add_and_serve(&world, &ada, &mut session, "odd", &odd).await;
+    assert_no_personal("odd", &served);
+    assert!(!contains(&served, b"Exif"));
+    assert_eq!((listed.width, listed.height), (64, 48));
+
+    // The size rule reads the shown sides as well as the stored ones.
+    let wide = camera_jpeg(200, 48, &camera_tiff(Some(6)));
+    let refused = world.add(&bearer(&ada), "wide", &wide).await;
+    assert_eq!(refused.code(), "image_dimensions");
+}
+
+#[tokio::test]
+async fn png_and_gif_metadata_is_removed_and_how_they_look_kept() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let mut session = world.sign_in(&ada).await;
+
+    let drawing = camera_png(64, 40);
+    let (served, listed) = add_and_serve(&world, &ada, &mut session, "drawing", &drawing).await;
+    assert_no_personal("drawing", &served);
+    for gone in [&b"tEXt"[..], b"iTXt", b"tIME", b"eXIf"] {
+        assert!(!contains(&served, gone), "{gone:?}");
+    }
+    assert!(contains(&served, b"pHYs") && contains(&served, b"bKGD"));
+    same_pixels(&drawing, &served);
+    assert_eq!((listed.width, listed.height), (64, 40));
+
+    let (animation, expected) = camera_gif();
+    let (served, listed) = add_and_serve(&world, &ada, &mut session, "animation", &animation).await;
+    assert_no_personal("animation", &served);
+    assert!(!contains(&served, b"XMP"));
+    assert!(contains(&served, b"NETSCAPE2.0"));
+    assert!(contains(&served, &[0x21, 0x01]));
+    assert_eq!(&served[..], &expected[..]);
+    assert_eq!(gif_frames(&animation), gif_frames(&served));
+    assert!(listed.animated);
 }
 
 #[tokio::test]
