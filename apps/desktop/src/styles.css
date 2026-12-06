@@ -1419,8 +1419,16 @@ textarea:focus-visible {
   color: var(--muted);
   font-size: 12px;
 }
-.live-member.dragging {
-  opacity: 0.5;
+/* The dragged row fades further than the dimmed room it leaves. */
+.live-member.dragging,
+.drop-room.drop-blocked > .live-member.dragging {
+  opacity: 0.25;
+}
+/* Held only while the browser snapshots the drag image. */
+.live-member-button.drag-image {
+  background: var(--panel-raised);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px #00000080;
 }
 .live-channel-main {
   overflow: auto;

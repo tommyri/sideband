@@ -26,7 +26,7 @@ import zipfile
 CLI = os.path.expanduser("~/.local/bin/figcraft-cli")
 SRC, OUT = sys.argv[1], sys.argv[2]
 
-SECTION = "Drag members between voice rooms · #113 · pending review"
+SECTION = "Drag members between voice rooms · #113"
 # Below "Name a server" and the "DM unread counts · #108" section (y 28019, 1200 tall).
 SECTION_Y = 29419
 SOURCE = (1327, "Voice room · joined")
@@ -289,7 +289,7 @@ avatars = [r["id"] for r in made[: 4 * len(ghost_ids)][0::4]]
 steps = [text(a, p[2], 0, 0, 10, "Bold", {"$var": ON_CORAL}) for a, p in zip(avatars, ghosts)]
 
 # 5. Notes under the frames.
-NOTES = """Drag members between voice rooms · #113 · pending review
+NOTES = """Drag members between voice rooms · #113
 
 Who can be dragged: members whose highest role is at your level or below, when you have Move members, and your own row. Higher-role rows, and administrators unless you are one, don't drag at all.
 Left: while a row is dragged, its room is dimmed and the row fades. Rooms that take the drop get a dashed outline; the one under the pointer gets a solid outline and the hover fill. Text channels and categories never react.
@@ -297,7 +297,7 @@ Middle: dragging your own row onto a room joins it, as Join voice does. A room y
 Right: if the server refuses the move (here Mina's role was raised mid-drag), the voice feedback bar says why, with a way to dismiss it.
 Escape cancels a drag. The member menu's Move to does the same without a mouse.
 
-Open for review: the drag image (a raised copy of the row) and whether the current room should say "Mina is here" when hovered."""
+Approved 2026-12-06 as drawn: the drag image is a raised copy of the row, and the current room shows no extra text when hovered."""
 steps.append(text(section, NOTES, 40, 1000, 16, "Regular", {"$var": ON_CORAL}, "Notes · drag members", width=1800, textAutoResize="height"))
 steps.append({"command": "page.select", "params": {"id": OPENS_ON}})
 run(OUT, steps, out=OUT)

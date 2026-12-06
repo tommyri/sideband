@@ -53,10 +53,13 @@ export const MemberRow = memo(function MemberRow({
         event.dataTransfer.setData(MEMBER_DRAG_TYPE, JSON.stringify({ server, user: member.id }))
         event.dataTransfer.effectAllowed = 'move'
         // The whole row would carry its hover card into the drag image.
+        // The image is a raised copy of the row; the class lasts one frame.
         const button = event.currentTarget.querySelector('.live-member-button')
         if (button) {
           const box = button.getBoundingClientRect()
+          button.classList.add('drag-image')
           event.dataTransfer.setDragImage(button, event.clientX - box.left, event.clientY - box.top)
+          requestAnimationFrame(() => button.classList.remove('drag-image'))
         }
         onDrag?.(drag)
       }}
