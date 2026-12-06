@@ -786,6 +786,7 @@ fn welcome_envelope(
                     "messages".into(),
                     "webhooks".into(),
                     "dms".into(),
+                    "dm-unread-counts".into(),
                     "previews".into(),
                     "attachments".into(),
                     "sessions".into(),

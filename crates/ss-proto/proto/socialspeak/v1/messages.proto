@@ -173,10 +173,14 @@ message TypingStarted {
 message ReadState {
   // Channel.
   bytes channel_id = 1;
-  // Last message the user has read.
+  // Last message the user has read. Empty for a DM or group DM the user has
+  // never marked read, from servers advertising `dm-unread-counts`.
   bytes last_read_message_id = 2;
   // Unread mentions at this cursor.
   uint32 mention_count = 3;
+  // DMs and group DMs only, from servers advertising `dm-unread-counts`:
+  // messages newer than the cursor that someone else wrote. Zero otherwise.
+  uint32 unread_count = 4;
 }
 
 // The connecting user's read cursor changed.
@@ -187,4 +191,6 @@ message ReadStateUpdated {
   bytes last_read_message_id = 2;
   // Unread mentions at this cursor.
   uint32 mention_count = 3;
+  // As `ReadState.unread_count`: DMs and group DMs only.
+  uint32 unread_count = 4;
 }

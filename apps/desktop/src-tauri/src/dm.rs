@@ -40,6 +40,9 @@ pub struct DmView {
     pub last_activity: i64,
     pub unread: bool,
     pub mentions: u32,
+    /// Messages others wrote after the read cursor, when the server counts
+    /// them (`dm-unread-counts`). `None` leaves `unread` to show as a dot.
+    pub unread_count: Option<u32>,
 }
 /// Project membership-scoped conversations without exposing message bodies.
 pub fn views(state: &ClientState) -> Result<Vec<DmView>, ApiError> {
@@ -73,6 +76,7 @@ pub fn views(state: &ClientState) -> Result<Vec<DmView>, ApiError> {
                     .unwrap_or(channel.created_at),
                 unread: ss_client_core::unread::is_unread(state, *key),
                 mentions: read.map_or(0, |r| r.mention_count),
+                unread_count: ss_client_core::unread::unread_count(state, *key),
             })
         })
         .collect()
@@ -253,11 +257,20 @@ mod tests {
                 channel_id: bytes(channel),
                 last_read_message_id: bytes(older),
                 mention_count: 3,
+                unread_count: 5,
             },
         );
         let view = views(&state).unwrap();
         assert!(view[0].unread);
         assert_eq!(view[0].mentions, 3);
+        // Without `dm-unread-counts` the row keeps its dot.
+        assert_eq!(view[0].unread_count, None);
+        state.server = Some(v1::ServerInfo {
+            features: vec![ss_client_core::unread::DM_UNREAD_COUNTS.into()],
+            ..Default::default()
+        });
+        state.unread_counted.insert(channel);
+        assert_eq!(views(&state).unwrap()[0].unread_count, Some(5));
         state
             .read_states
             .get_mut(&channel)

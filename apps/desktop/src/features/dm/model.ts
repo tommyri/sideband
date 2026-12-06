@@ -29,3 +29,11 @@ export function canAddMembers(dm: DmView, own: string) {
     dm.kind === 5 && dm.creatorId === own && dm.memberIds.includes(own) && dm.memberIds.length < 10
   )
 }
+/** Badge text for an unread count: the number, or "99+" above 99. */
+export function unreadBadge(count: number) {
+  return count > 99 ? '99+' : String(count)
+}
+/** Accessible name for an unread count, with the exact number. */
+export function unreadLabel(count: number) {
+  return `${count} unread ${count === 1 ? 'message' : 'messages'}`
+}

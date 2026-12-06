@@ -304,6 +304,7 @@ describe('live channels and voice', () => {
         lastActivity: 0,
         mentions: 0,
         unread: false,
+        unreadCount: null,
       },
     ]
     vi.mocked(getServerView).mockResolvedValue(view)
@@ -367,6 +368,7 @@ describe('live channels and voice', () => {
       lastActivity: 0,
       mentions: 0,
       unread: false,
+      unreadCount: null,
     }
     const view = { ...fixture(), moreDirectMessages: true, activeVoice: null }
     rememberConversation('server', 'own', { id: dm.id, kind: 'dm' })
@@ -393,6 +395,7 @@ describe('live channels and voice', () => {
       lastActivity: 0,
       mentions: 0,
       unread: false,
+      unreadCount: null,
     }
     const view = { ...fixture(), activeVoice: null }
     vi.mocked(getServerView)
@@ -441,6 +444,7 @@ describe('live channels and voice', () => {
           lastActivity: 1,
           unread: true,
           mentions: 0,
+          unreadCount: null,
         },
       ],
     }

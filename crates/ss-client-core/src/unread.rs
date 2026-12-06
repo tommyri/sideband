@@ -35,6 +35,37 @@ pub fn is_unread(state: &State, channel: Id) -> bool {
     })
 }
 
+/// Server feature: `ReadState.unread_count` and `ReadStateUpdated.unread_count`
+/// count each DM's and group DM's unread messages.
+pub const DM_UNREAD_COUNTS: &str = "dm-unread-counts";
+
+/// Whether the server reports DM unread counts ([`DM_UNREAD_COUNTS`]).
+#[must_use]
+pub fn counts_dm_unread(state: &State) -> bool {
+    state
+        .server
+        .as_ref()
+        .is_some_and(|server| server.features.iter().any(|f| f == DM_UNREAD_COUNTS))
+}
+
+/// Messages someone else wrote after the read cursor in a DM or group DM:
+/// the server's count, kept current by live messages, deletions and reads on
+/// any device. `None` when the server does not report counts, or for a
+/// conversation announced with history since sign-in, until it is read;
+/// show [`is_unread`] then.
+#[must_use]
+pub fn unread_count(state: &State, channel: Id) -> Option<u32> {
+    (counts_dm_unread(state)
+        && state.direct_messages.contains_key(&channel)
+        && state.unread_counted.contains(&channel))
+    .then(|| {
+        state
+            .read_states
+            .get(&channel)
+            .map_or(0, |read| read.unread_count)
+    })
+}
+
 /// Guild channels plus the direct conversations the user belongs to that
 /// have unread messages.
 #[must_use]

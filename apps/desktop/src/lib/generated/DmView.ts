@@ -3,4 +3,9 @@
 /**
  * Sidebar metadata for a conversation the signed-in user belongs to.
  */
-export type DmView = { id: string, name: string, kind: number, memberIds: Array<string>, creatorId: string | null, lastActivity: number, unread: boolean, mentions: number, };
+export type DmView = { id: string, name: string, kind: number, memberIds: Array<string>, creatorId: string | null, lastActivity: number, unread: boolean, mentions: number, 
+/**
+ * Messages others wrote after the read cursor, when the server counts
+ * them (`dm-unread-counts`). `None` leaves `unread` to show as a dot.
+ */
+unreadCount: number | null, };

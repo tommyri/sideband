@@ -265,6 +265,96 @@ async fn group_conversation_renames_adds_and_leaves() {
     finish_group(&world, &mut ada, &mut bea, &opened.id, bea_id, cy_id).await;
 }
 
+/// `dm-unread-counts`: the snapshot, `DmPage` and `ReadStateUpdated` count
+/// the messages after the cursor that someone else wrote, in DMs only.
+#[tokio::test]
+async fn unread_counts_skip_own_messages_and_follow_reads_on_every_device() {
+    let world = World::new().await;
+    let (ada_id, ada_login) = register_owner(&world, "ada").await;
+    let (bea_id, bea_login) = member(&world, ada_id, "bea").await;
+
+    let mut ada = world.connect().await;
+    let welcome = hello(&mut ada, ada_login).await;
+    let features = &welcome.server_info.as_ref().expect("server info").features;
+    assert!(features.iter().any(|f| f == "dm-unread-counts"));
+    let general = welcome
+        .snapshot
+        .as_ref()
+        .expect("snapshot")
+        .channels
+        .iter()
+        .find(|channel| channel.kind == i32::from(v1::ChannelKind::Text))
+        .expect("a text channel")
+        .id
+        .clone();
+    let mut bea = world.connect().await;
+    hello(&mut bea, bea_login).await;
+
+    let dm = ack_dm(&command(&mut ada, 2, create_dm(&[id_to_bytes(bea_id)])).await);
+    let _ = next_channel(&mut bea, true).await;
+    // Ids generated within one millisecond need not be in order.
+    let mut sent = Vec::new();
+    for (request, text) in (3..).zip(["one", "two", "three", "four"]) {
+        sent.push(ack_message(
+            &command(&mut ada, request, send(&dm.id, text)).await,
+        ));
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let _ = command(&mut bea, 2, send(&dm.id, "mine")).await;
+    let deleted = sent.pop().expect("four sent");
+    let _ = command(
+        &mut ada,
+        7,
+        Msg::DeleteMessage(v1::DeleteMessage {
+            message_id: deleted,
+        }),
+    )
+    .await;
+
+    // Never read: an empty cursor, and every message from the others counts.
+    let mut bea_desk = world.connect().await;
+    let read = dm_read(&hello(&mut bea_desk, login("bea", "desk 2")).await, &dm.id);
+    assert!(read.last_read_message_id.is_empty());
+    assert_eq!((read.unread_count, read.mention_count), (3, 0));
+    let mut ada_desk = world.connect().await;
+    let read = dm_read(&hello(&mut ada_desk, login("ada", "desk 2")).await, &dm.id);
+    assert_eq!(read.unread_count, 1, "only bea's message counts for ada");
+
+    // Reading on one device updates the count on each of them.
+    let (acting, other) = mark_on(&mut bea, &mut bea_desk, 3, &dm.id, &sent[0]).await;
+    assert_eq!((acting.unread_count, other.unread_count), (2, 2));
+    assert_eq!(other.last_read_message_id, sent[0]);
+    let (acting, other) = mark_on(&mut bea_desk, &mut bea, 2, &dm.id, &sent[2]).await;
+    assert_eq!((acting.unread_count, other.unread_count), (0, 0));
+
+    let page = match &command(&mut bea, 4, Msg::ListDms(v1::ListDms::default()))
+        .await
+        .msg
+    {
+        Some(Event::Ack(v1::Ack {
+            result: Some(v1::ack::Result::DmPage(page)),
+            ..
+        })) => page.clone(),
+        other => panic!("expected a DM page, got {other:?}"),
+    };
+    let read = page
+        .read_states
+        .iter()
+        .find(|read| read.channel_id == dm.id)
+        .expect("page read state");
+    assert_eq!(
+        (read.last_read_message_id.clone(), read.unread_count),
+        (sent[2].clone(), 0)
+    );
+
+    // Guild channels keep reporting no count.
+    let first = ack_message(&command(&mut ada, 8, send(&general, "hi")).await);
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    let _ = command(&mut ada, 9, send(&general, "again")).await;
+    let (acting, _) = mark_on(&mut bea, &mut bea_desk, 5, &general, &first).await;
+    assert_eq!(acting.unread_count, 0);
+}
+
 async fn reject_targets(stream: &mut common::Stream, ada: Id, dot: Id, zed: Id) {
     expect_error(
         stream,
@@ -485,6 +575,56 @@ async fn next_channel(stream: &mut common::Stream, created: bool) -> v1::Channel
             return channel;
         }
     }
+}
+
+fn dm_read(welcome: &v1::Welcome, channel: &Bytes) -> v1::ReadState {
+    welcome
+        .snapshot
+        .as_ref()
+        .expect("snapshot")
+        .read_states
+        .iter()
+        .find(|read| read.channel_id == *channel)
+        .expect("a read state for every DM")
+        .clone()
+}
+
+/// Marks `message` read on `acting` and returns the `ReadStateUpdated` that
+/// `acting` and `other`, the same user's second connection, each receive.
+async fn mark_on(
+    acting: &mut common::Stream,
+    other: &mut common::Stream,
+    request_id: u32,
+    channel: &Bytes,
+    message: &Bytes,
+) -> (v1::ReadStateUpdated, v1::ReadStateUpdated) {
+    acting
+        .send(&v1::ClientEnvelope {
+            request_id,
+            msg: Some(mark(channel, message)),
+        })
+        .await
+        .unwrap();
+    let (mut acked, mut update) = (false, None);
+    while !acked || update.is_none() {
+        let frame = timeout(DEADLINE, acting.recv()).await.unwrap().unwrap();
+        match frame.msg {
+            Some(Event::Ack(_)) if frame.request_id == request_id => acked = true,
+            Some(Event::ReadStateUpdated(read)) if read.channel_id == *channel => {
+                update = Some(read);
+            }
+            _ => {}
+        }
+    }
+    let elsewhere = loop {
+        let frame = timeout(DEADLINE, other.recv()).await.unwrap().unwrap();
+        if let Some(Event::ReadStateUpdated(read)) = frame.msg
+            && read.channel_id == *channel
+        {
+            break read;
+        }
+    };
+    (update.expect("loop ends with it"), elsewhere)
 }
 
 fn create_dm(user_ids: &[Bytes]) -> Msg {

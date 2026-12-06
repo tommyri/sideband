@@ -223,7 +223,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `TrackRemoved` | `track_id` | |
 | `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), and for a webhook post `webhook_id` and `webhook_name` instead of an author |
 | `TypingStarted` | `channel_id`, `user_id` | |
-| `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count` | |
+| `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
 | `MemberRolesUpdated` | `user_id`, `role_ids[]` | |
 | `InviteCreated` / `InviteRevoked` | `Invite` | admins only |
@@ -272,7 +272,9 @@ conversations (by newest message, else creation). When there are more,
 `Snapshot.direct_messages_next` (tag 8) is an opaque cursor; `ListDms` with it
 returns the next page of at most 100, newest first, with the caller's read
 states for those conversations, and `DmPage.next` while more remain.
-`Snapshot.read_states` covers guild channels and the DMs included. If a
+`Snapshot.read_states` covers guild channels and the DMs included, every
+included DM with a read state (an empty `last_read_message_id` when never
+read). If a
 `Welcome` would still exceed one frame, the server halves the DM list until it
 fits; a login is never refused for its DMs. A conversation the session was
 not sent is announced with `ChannelCreated` before the first event in it.
@@ -294,9 +296,10 @@ and resyncs from `Welcome`. A newer `SubscriberHint`, `SubscriberStats` or
 does not stop delivery of events.
 
 The `Welcome` and the events after it do not overlap for new messages: a
-message counted in a `Snapshot.read_states` `mention_count` is never sent
-after the `Welcome` as `MessageCreated`, and every later message is. A client
-adds the mentions it receives to the snapshot's count. The server subscribes
+message counted in a `Snapshot.read_states` `mention_count` or `unread_count`
+is never sent after the `Welcome` as `MessageCreated`, and every later message
+is. A client adds the mentions and DM messages it receives to the snapshot's
+counts. The server subscribes
 the session to its event bus at the snapshot's read point, while no message
 is between its commit and its publish.
 
@@ -601,6 +604,21 @@ Servers advertise `role-management-v2` in Welcome server features for `MoveRole`
 and explicit color clearing. Clients disable those additions on older servers.
 Role moves and deletion compaction emit `RoleUpdated` for every changed position.
 Override reads use the session bearer over pinned HTTPS (section 6).
+
+### DM unread counts
+
+Servers advertise `dm-unread-counts` in Welcome server features (#108). In
+`Snapshot.read_states`, `DmPage.read_states` and `ReadStateUpdated`, a DM's or
+group DM's `unread_count` is the number of its messages after the read cursor
+that someone else wrote; deleted messages do not count. Every DM in a
+`Welcome` or `DmPage` has a read state, with an empty `last_read_message_id`
+if the user never marked it read. Guild channels report 0. A client adds one
+for each later `MessageCreated` from someone else after the cursor, removes one
+for each `MessageDeleted` of such a message, and takes `ReadStateUpdated`'s
+count as it is. A conversation first announced by `ChannelCreated` starts at
+0 if it has no messages; one announced with history has no count until a
+`ReadStateUpdated` or the next `Welcome`. Older servers send no count, and
+clients show only whether a DM is unread.
 
 ### Session commands
 

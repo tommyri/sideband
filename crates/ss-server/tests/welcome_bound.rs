@@ -313,12 +313,15 @@ async fn welcome_costs_per_member_role_and_channel() {
     assert!(seat <= 140, "{seat}");
 }
 
-/// One read state in the snapshot, with its field header, at its largest.
+/// One guild channel's read state in the snapshot, with its field header, at
+/// its largest. Guild channels carry no `unread_count`; DMs' read states are
+/// dropped with their DMs when a `Welcome` would not fit.
 fn read_state_len() -> usize {
     v1::ReadState {
         channel_id: id_to_bytes(Id::generate()),
         last_read_message_id: id_to_bytes(Id::generate()),
         mention_count: u32::MAX,
+        unread_count: 0,
     }
     .encoded_len()
         + 2

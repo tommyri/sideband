@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DmDialog } from './DmDialog'
 import { DmList } from './DmList'
 import { DmHeader } from './DmHeader'
-import { dmName, sortedDms, canAddMembers, dmOnline } from './model'
+import { dmName, sortedDms, canAddMembers, dmOnline, unreadBadge, unreadLabel } from './model'
 import { dmAction, openDm } from './api'
 import { refreshVoice, useVoiceStore } from '../voice/store'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -49,6 +49,7 @@ const conversation: DmView = {
   lastActivity: 100,
   unread: true,
   mentions: 2,
+  unreadCount: null,
 }
 const view: ServerView = {
   ownUserId: 'own',
@@ -110,6 +111,59 @@ it('sorts by last activity, resolves participant labels and keeps presence/unrea
   expect(select).toHaveBeenCalledWith('group')
   expect(screen.getAllByLabelText('2 mentions')).toHaveLength(2)
   expect(screen.getAllByLabelText('Participant online')).toHaveLength(2)
+})
+it('shows each counted conversation’s unread messages, capped at 99+, and keeps the dot otherwise', () => {
+  expect([0, 1, 99, 100, 1500].map(unreadBadge)).toEqual(['0', '1', '99', '99+', '99+'])
+  expect(unreadLabel(1)).toBe('1 unread message')
+  const dm = (id: string, unreadCount: number | null, unread = true): DmView => ({
+    ...conversation,
+    id,
+    kind: 4,
+    memberIds: ['own', id],
+    mentions: 0,
+    unread,
+    unreadCount,
+  })
+  render(
+    <DmList
+      server="s"
+      view={{
+        ...view,
+        members: ['own', 'alice', 'bob', 'carol', 'dave', 'erin'].map((id) => ({
+          ...member(id),
+          displayName: id,
+        })),
+        directMessages: [
+          dm('alice', 3),
+          dm('bob', 1),
+          dm('carol', 150),
+          // Only the user's own messages are newer than the cursor.
+          dm('dave', 0),
+          // A server without `dm-unread-counts`.
+          dm('erin', null),
+        ],
+      }}
+      selected={undefined}
+      connected
+      select={vi.fn()}
+      create={vi.fn()}
+    />,
+  )
+  const badge = (label: string) => screen.getByLabelText(label)
+  expect(badge('3 unread messages')).toHaveTextContent('3')
+  expect(badge('1 unread message')).toHaveTextContent('1')
+  expect(badge('150 unread messages')).toHaveTextContent('99+')
+  expect(
+    screen.getByRole('button', { name: 'Open direct message alice, 3 unread messages' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Open direct message carol, 150 unread messages' }),
+  ).toBeInTheDocument()
+  const dave = screen.getByRole('button', { name: 'Open direct message dave' })
+  expect(dave.querySelector('.unread-count, .unread-marker')).toBeNull()
+  const erin = screen.getByRole('button', { name: 'Open direct message erin' })
+  expect(erin.querySelector('.unread-count')).toBeNull()
+  expect(screen.getAllByLabelText('Unread messages')).toHaveLength(1)
 })
 it('requires two other people for groups and sends immutable IDs plus the name', async () => {
   vi.mocked(dmAction).mockResolvedValue({ channelId: 'created', warning: null })

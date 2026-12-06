@@ -356,6 +356,12 @@ Text channels and direct messages support Markdown, mentions, replies, edits,
 attachments and link previews. **Search messages** in the channel header
 searches text channels and your DMs; see [message search](message-search.md).
 
+Each direct message and group conversation with messages you have not read
+shows how many there are, up to **99+**. Your own messages do not count, and
+the number clears when you read the conversation on any of your devices. On
+servers running an older Sideband version, an unread conversation shows a dot
+instead.
+
 Hover over a message or focus it in the history to reveal **Reply**. Open **More actions** (the
 three dots beside **Reply**) to copy its text, link, or ID. **Edit** and
 **Delete** appear there when available.

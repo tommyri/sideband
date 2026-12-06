@@ -254,6 +254,7 @@ fn read_state(sample: &Sample) -> ReadState {
         channel_id: sample.blob.clone(),
         last_read_message_id: sample.blob2.clone(),
         mention_count: sample.pick,
+        unread_count: sample.pick.rotate_left(7),
     }
 }
 
@@ -636,6 +637,7 @@ fn server_msg_high(which: u32, sample: &Sample) -> server_envelope::Msg {
             channel_id: sample.blob.clone(),
             last_read_message_id: sample.blob2.clone(),
             mention_count: sample.pick,
+            unread_count: sample.pick.rotate_left(7),
         }),
         20 => server_envelope::Msg::RoleCreated(RoleCreated {
             role: Some(role(sample)),

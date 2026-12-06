@@ -987,8 +987,9 @@ Read cursor for one user in one channel.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `channel_id` | 1 | `bytes` |  | Channel. |
-| `last_read_message_id` | 2 | `bytes` |  | Last message the user has read. |
+| `last_read_message_id` | 2 | `bytes` |  | Last message the user has read. Empty for a DM or group DM the user has never marked read, from servers advertising `dm-unread-counts`. |
 | `mention_count` | 3 | `uint32` |  | Unread mentions at this cursor. |
+| `unread_count` | 4 | `uint32` |  | DMs and group DMs only, from servers advertising `dm-unread-counts`: messages newer than the cursor that someone else wrote. Zero otherwise. |
 
 ### `ReadStateUpdated`
 
@@ -999,6 +1000,7 @@ The connecting user's read cursor changed.
 | `channel_id` | 1 | `bytes` |  | Channel. |
 | `last_read_message_id` | 2 | `bytes` |  | Last message read. |
 | `mention_count` | 3 | `uint32` |  | Unread mentions at this cursor. |
+| `unread_count` | 4 | `uint32` |  | As `ReadState.unread_count`: DMs and group DMs only. |
 
 ## moderation.proto
 
