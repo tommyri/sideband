@@ -43,6 +43,7 @@ ICON = {
     'image': 'M1.5 2.5H14.5V13.5H1.5Z M1.5 11L5.5 7L9 10.5L11 8.5L14.5 12 M10.5 5.5h0.01',
     'back': 'M5 1L1 5L5 9',
     'trash': 'M2 4H14 M6 4V2.2H10V4 M3.5 4L4.4 14H11.6L12.5 4',
+    'alert': 'M15 8A7 7 0 1 1 1 8A7 7 0 1 1 15 8Z M8 4.3V8.8 M8 11.6h0.01',
 }
 
 # sample custom emoji art (64 px masters). lgtm is 64 x 32 (non-square)
@@ -134,17 +135,35 @@ class D(B):
         self.text(f, label, 0, (h - 20) / 2, 'Control', fills[2], w=w, align='center', measure=False)
         return f
 
-    def tooltip(self, parent, x, y, lines, w=None, name='Tooltip'):
-        """lines: list of (text, style, color)."""
+    def tooltip(self, parent, x, y, lines, w=None, name='Tooltip', link=None):
+        """lines: list of (text, style, color). link: a substring of a line drawn in Mint as a link."""
         if w is None:
             w = max(len(t) for t, _, _ in lines) * 6.6 + 24
         f = self.frame(parent, name, x, y, w, 40, fill='Raised', stroke='Edge', r=8)
         yy = 9
         for t, st, col in lines:
-            _, _, th = self.text(f, t, 12, yy, st, col, w=w - 24)
+            tid, _, th = self.text(f, t, 12, yy, st, col, w=w - 24)
+            if link and link in t:
+                self.link_range(tid, t, link)
             yy += th + 2
         self.set(f, height=yy + 7)
         return f
+
+    def link_range(self, tid, text, part):
+        a = len(text[:text.index(part)].encode('utf-16-le')) // 2
+        n = len(part.encode('utf-16-le')) // 2
+        self.rc('selection.setPaint', {'targets': [{'id': tid, 'fills': True, 'index': 0, 'range': [a, a + n]}],
+                                       'paint': '#86DAC3'})
+
+    def checkbox(self, parent, x, y, checked, label=None, name=None):
+        if checked:
+            b = self.rect(parent, name or 'Checkbox · checked', x, y, 16, 16, fill='Mint', r=3)
+            self.icon(parent, 'check', x + 2, y + 4, color='Canvas', size=12, name='check')
+        else:
+            b = self.rect(parent, name or 'Checkbox', x, y, 16, 16, fill='Canvas', stroke='Edge', r=3)
+        if label:
+            self.text(parent, label, x + 26, y - 2, 'Control', 'Ink', measure=False)
+        return b
 
     def field(self, parent, x, y, w, value, state='filled', prefix=None, suffix=None, name='Field', h=42):
         stroke = {'filled': 'Edge', 'focused': 'Focus', 'invalid': 'Alert', 'empty': 'Edge'}[state]

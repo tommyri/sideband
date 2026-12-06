@@ -178,7 +178,7 @@ RECENT = ['👍', '🎉', ('c', 'tapeloop'), '😂', '🔥', '👀', '🙏', '�
 CUSTOM = [('c', n) for n in CUSTOM_ORDER]
 SMILEYS = '😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 😋 😛 😜 🤪'.split()
 PEOPLE_TONED = ['👋🏽', '🤚🏽', '🖖🏽', '👌🏽', '🤌🏽', '🤞🏽', '🤟🏽', '🤘🏽', '👍🏽', '👎🏽', '👏🏽', '🙌🏽', '🙏🏽', '💪🏽', '🤙🏽', '👊🏽']
-TABS = [('recent', 'Recently used'), ('server', 'Night Shift'), ('😀', 'Smileys and people'),
+TABS = [('server', 'Night Shift'), ('recent', 'Recently used'), ('😀', 'Smileys and people'),
         ('🐻', 'Animals and nature'), ('🍔', 'Food and drink'), ('⚽', 'Activities'),
         ('🚗', 'Travel and places'), ('💡', 'Objects'), ('🔣', 'Symbols'), ('🏁', 'Flags')]
 TONES = [('👋', 'No skin tone'), ('👋🏻', 'Light'), ('👋🏼', 'Medium-light'), ('👋🏽', 'Medium'),
@@ -209,8 +209,8 @@ def cell(d, parent, x, y, item, active=False, hover=False):
 
 
 def picker(d, parent, x, y, name, query=None, focus='search', sections=None, active=None, hover=None,
-           tab='recent', footer=None, height=420, tabs_without_server=False, empty=None, tone='👋🏽',
-           tone_open=False, title=None):
+           tab='server', footer=None, height=420, tabs_without_server=False, empty=None, tone='👋🏽',
+           tone_open=False, title=None, add_emoji=True, add_focus=False):
     W = 352
     p = d.frame(parent, name, x, y, W, height, fill='Panel', stroke='Edge', r=12, clip=False)
     d.set(p, effects=[{'type': 'dropShadow', 'color': '#00000066', 'offset': [0, 8], 'radius': 24, 'spread': 0}])
@@ -282,6 +282,13 @@ def picker(d, parent, x, y, name, query=None, focus='search', sections=None, act
         fy = height - fh
         d.rect(p, 'Divider', 0, fy, W, 1, fill='Edge')
         ff = d.frame(p, 'Preview', 0, fy + 1, W, fh - 1, clip=True)
+        rw = 0
+        if add_emoji and not tabs_without_server:
+            bx = W - 16 - 96
+            d.button(ff, 'Add emoji', bx, (fh - 1 - 32) / 2, w=96, h=32, kind='secondary', name='Add emoji')
+            if add_focus:
+                d.focus_ring(ff, bx, (fh - 1 - 32) / 2, 96, 32)
+            rw = 108
         if footer:
             item, line1, line2 = footer
             tx = 16
@@ -297,11 +304,16 @@ def picker(d, parent, x, y, name, query=None, focus='search', sections=None, act
             else:
                 d.glyph(ff, item, 16, 9, size=28)
                 tx = 60
+            tw = W - tx - 16 - rw
             if line2:
-                d.text(ff, line1, tx, 7, 'Control', 'Ink', w=W - tx - 16, measure=False)
-                d.text(ff, line2, tx, 27, 'Caption', 'Secondary', w=W - tx - 16, measure=False)
+                t1, _, h1 = d.text(ff, line1, tx, 0, 'Control', 'Ink', w=tw)
+                t2, _, h2 = d.text(ff, line2, tx, 0, 'Caption', 'Secondary', w=tw)
+                top = max(2, (fh - 1 - h1 - h2) / 2)
+                d.set(t1, y=top)
+                d.set(t2, y=top + h1)
             else:
-                d.text(ff, line1, tx, 17, 'Detail', 'Secondary', w=W - tx - 16, measure=False)
+                t1, _, h1 = d.text(ff, line1, tx, 0, 'Detail', 'Secondary', w=tw)
+                d.set(t1, y=max(2, (fh - 1 - h1) / 2))
     return p
 
 
@@ -349,3 +361,24 @@ def suggestions(d, parent, x, y, w, rows, active=0, query=':ta', name=': suggest
             t, tw, _ = d.text(row, source, 0, 9, 'Caption', 'Muted')
             d.set(t, x=w - 12 - 12 - tw)
     return f
+
+
+def picker_menu(d, parent, x, y, label, name='Emoji menu'):
+    m = d.frame(parent, name, x, y, 220, 52, fill='Panel', stroke='Edge', r=12)
+    d.set(m, effects=[{'type': 'dropShadow', 'color': '#00000066', 'offset': [0, 8], 'radius': 24, 'spread': 0}])
+    row = d.frame(m, label, 8, 8, 204, 36, fill='Hover', r=8)
+    d.icon(row, 'trash', 10, 10, color='Alert')
+    d.text(row, label, 38, 8, 'Control', 'Alert', measure=False)
+    d.focus_ring(m, 8, 8, 204, 36)
+    return m
+
+
+def toast(d, parent, x, y, text, name='Toast'):
+    i = d.inst(d.comp['Toast'], parent, x, y, name=name)
+    ch = d.children(i)
+    d.rc('text.set', {'id': ch[1]['id'], 'characters': text})
+    return i
+
+
+def scrim(d, f, w, h):
+    return d.rect(f, 'Scrim', 0, 0, w, h, fill='#000000', extra={'opacity': 0.55})

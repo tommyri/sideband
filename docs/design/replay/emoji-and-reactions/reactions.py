@@ -35,7 +35,7 @@ def conversation(d, f, hover_msg=None, focus=None, tooltip=None, chip=False, man
 
 
 
-PICKER_SECTIONS = [('Recently used', RECENT), ('Night Shift', CUSTOM), ('Smileys and people', SMILEYS)]
+PICKER_SECTIONS = [('Night Shift', CUSTOM), ('Recently used', RECENT), ('Smileys and people', SMILEYS)]
 
 
 def crop_shell(d, parent, x, y, name, h):
@@ -59,13 +59,50 @@ def menu(d, parent, x, y, name, items, focus=0):
     return m
 
 
-def failure(d, sec, x, y, name, text):
-    f = crop_shell(d, sec, x, y, name, 210)
-    m = message(d, f, 24, 'Mina', '18:07', 'Friday set list is up in #setlists. React with the opener you want.',
-                reactions=[('g', '🥇', 6, False), ('g', '🥈', 3, True), ('g', '🥉', 2, False), ('g', '🔥', 5, False),
-                           ('c', 'tapeloop', 4, False), ('g', '🤘', 3, True)])
-    _, _, th = d.text(m['frame'], text, 50, m['bottom'] - 24 + 10, 'Detail', 'Alert', w=640, name='Reaction error')
-    d.set(m['frame'], height=m['bottom'] - 24 + 10 + th)
+FAIL = [('50 different emoji', 'Couldn’t add 🎸. This message already has 50 different reactions, the most Night '
+                                'Shift allows.'),
+        ('23 from you', 'Couldn’t add 🎸. You’ve added 23 reactions to this message, the most one member can add.'),
+        ('no permission', 'Couldn’t add 🎸. You can’t add reactions in #general any more.')]
+
+PARTY = ['Mina', 'Owen', 'Jules', 'Sam', 'Riley', 'Kai', 'Noor', 'Lee', 'Ada', 'Theo', 'Iris', 'Milo', 'Zoe', 'Finn',
+         'Nia', 'Ravi', 'Elin', 'Hugo', 'Lena', 'Omar', 'Pia', 'Ruth', 'Sven', 'Tove']
+EVERYONE = [(('g', '🎉'), PARTY), (('g', '👍'), ['Alex (you)', 'Mina', 'Jules', 'Kai', 'Noor', 'Theo']),
+            (('c', 'green_room'), ['Owen', 'Riley (left Night Shift)', 'Ada']), (('t', ':old_logo:'), ['Mina', 'Jules'])]
+DOORS = 'Doors open at 19:00 on Friday. Load-in starts at 17:30, so bring the van keys.'
+DOORS_R = [('g', '🎉', 24, False), ('g', '👍', 6, True), ('c', 'green_room', 3, False), ('t', ':old_logo:', 2, False)]
+
+
+def everyone_dialog(d, parent, x, y, h=520, name='Reactions · everyone who reacted'):
+    W = 520
+    f = d.frame(parent, name, x, y, W, h, fill='Panel', stroke='Edge', r=12, clip=True)
+    d.text(f, 'Reactions', 21, 17, 'Heading', 'Ink', measure=False)
+    d.text(f, 'Owen’s message in #general · 35 reactions', 21, 48, 'Detail', 'Secondary', measure=False)
+    cl = d.frame(f, 'Close', W - 58, 16, 38, 38)
+    d.icon(cl, 'close', 14, 14, size=10)
+    d.rect(f, 'Divider', 0, 86, W, 1, fill='Edge')
+    lst = d.frame(f, 'Everyone who reacted', 0, 87, W, h - 87, clip=True)
+    yy = 16
+    for gi, ((kind, val), names) in enumerate(EVERYONE):
+        g = d.frame(lst, f'Group {val}', 21, yy, W - 42, 28)
+        if kind == 'g':
+            d.glyph(g, val, 0, 2, size=20)
+        elif kind == 'c':
+            d.custom(g, val, 22, 0, 3)
+        else:
+            d.text(g, val, 0, 4, 'Control', 'Secondary', measure=False)
+        d.text(g, f'{len(names)}', 34 if kind != 't' else 92, 4, 'Control', 'Ink', measure=False)
+        if gi == 0:
+            d.focus_ring(lst, 21, yy, 60, 28, r=6)
+        yy += 36
+        cols = 3
+        for k, n in enumerate(names):
+            r, c = divmod(k, cols)
+            col = 'Muted' if 'left' in n else 'Ink'
+            d.text(lst, n, 21 + c * 160, yy + r * 26, 'Detail', col, w=156, measure=False)
+        yy += ((len(names) + cols - 1) // cols) * 26 + 14
+        d.rect(lst, 'Divider', 21, yy - 6, W - 42, 1, fill='Edge')
+        yy += 10
+    d.rect(f, 'Scroll bar', W - 8, 96, 4, 150, fill='Edge', r=2)
     return f
 
 
@@ -131,14 +168,27 @@ def build(d):
     menu(d, sec, 900, 1300, 'Message menu · no Add reaction',
          [('hash', 'Copy message link'), ('more', 'Copy text')], focus=-1)
 
-    # R6-R8 failures
-    F['r_fail_50'] = failure(d, sec, 1580, 1120, 'Reaction not added · 50 different emoji',
-            'Couldn’t add 🎸. This message already has 50 different reactions, the most Night Shift allows. '
-            'You can still add one of the reactions already here.')
-    failure(d, sec, 1580, 1370, 'Reaction not added · 23 from you',
-            'Couldn’t add 🎸. You’ve added 23 reactions to this message, the most one member can add.')
-    failure(d, sec, 1580, 1620, 'Reaction not added · no permission',
-            'Couldn’t add 🎸. You can’t add reactions in #general any more.')
+    # R6-R8 failures: a toast above the composer, counter rolled back
+    f = compact_shell(d, sec, 1580, 820, 'Reaction not added · toast · compact')
+    y = date_divider(d, f, d.shell['body_top'] + 6, 'Today')
+    m = message(d, f, y, 'Mina', '18:07', 'Friday set list is up in #setlists. React with the opener you want.',
+                reactions=MANY[:12])
+    t = toast(d, f, 160, 0, FAIL[0][1], name='Toast · reaction not added')
+    th = d.get(t, ['height'])['height']
+    d.set(t, y=d.shell['composer_y'] - 12 - th)
+    F['r_fail_toast'] = f
+    b = d.frame(sec, 'Reaction not added · toast messages', 1580, 1460, 760, 100, fill='Canvas')
+    d.text(b, 'Reaction not added · toast messages', 24, 20, 'Heading', 'Ink', measure=False)
+    _, _, dh = d.text(b, 'The counter goes back to how it was and a toast says why. The toast is announced as a status '
+                      'and leaves after 8 seconds, or at once with Close or Escape while it has focus.',
+                      24, 52, 'Detail', 'Secondary', w=712)
+    yy = 52 + dh + 20
+    for label, text in FAIL:
+        d.text(b, label.capitalize(), 24, yy, 'Caption', 'Muted', measure=False)
+        t = toast(d, b, 24, yy + 22, text, name='Toast · ' + label)
+        yy += 22 + d.get(t, ['height'])['height'] + 20
+    d.set(b, height=yy + 4)
+    F['r_fail_list'] = b
 
     # R9 channel without Add reactions
     f = compact_shell(d, sec, 2440, 1120, 'Reactions · channel without Add reactions · compact', channel='announcements')
@@ -163,7 +213,26 @@ def build(d):
         ('Loading names', [('Loading who reacted with 🎉…', 'Detail', 'Secondary')]),
         ('Names unavailable', [('24 reactions with 🎉. Names couldn’t load.', 'Detail', 'Secondary')])]:
         d.text(w, label, 24, yy + 5, 'Caption', 'Muted', measure=False)
-        d.tooltip(w, 170, yy, lines, w=566 if 'others' in lines[0][0] else 360, name='Who reacted · ' + label)
+        d.tooltip(w, 170, yy, lines, w=566 if 'others' in lines[0][0] else 360, name='Who reacted · ' + label,
+                  link='and 14 others')
         yy += 52
     F['r_who'] = w
+
+    # R11 more than 10: popover with a link to everyone, desktop
+    f = desktop_shell(d, sec, 40, 2000, 'Who reacted · more than 10 names · desktop')
+    y = date_divider(d, f, d.shell['body_top'] + 20, 'Today')
+    m = message(d, f, y, 'Owen', '12:30', DOORS, reactions=DOORS_R, focus=0)
+    i, cx, cy, w0 = m['pos'][0]
+    d.tooltip(f, m['x'] + cx, m['y'] + cy + 38,
+              [('Mina, Owen, Jules, Sam, Riley, Kai, Noor, Lee, Ada, Theo and 14 others reacted with 🎉', 'Detail', 'Ink')],
+              w=560, name='Who reacted · popover with link', link='and 14 others')
+    F['r_more'] = f
+
+    # R12 everyone who reacted, compact
+    f = compact_shell(d, sec, 1580, 2000, 'Who reacted · everyone, grouped by emoji · compact')
+    y = date_divider(d, f, d.shell['body_top'] + 6, 'Today')
+    message(d, f, y, 'Owen', '12:30', DOORS, reactions=DOORS_R)
+    scrim(d, f, 760, 600)
+    everyone_dialog(d, f, 120, 20, h=560)
+    F['r_everyone'] = f
     fit(d, sec)

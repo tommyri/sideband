@@ -69,7 +69,8 @@ def action_row(d, f, cx, cw, y, title, sub, name=None):
 def emoji_page(d, parent, x, y, name, create, manage, wide=False, full=False, own_only_note=None, focus_remove=None):
     f, cx, cw = sheet(d, parent, x, y, name, wide)
     yy = page_head(d, f, cx, cw, 'Server administration', 'Emoji',
-                   'Custom emoji for Night Shift. Members type :name: in a message or choose one in the emoji picker.')
+                   'All custom emoji on Night Shift. Members with Create emoji add them from the emoji picker; only '
+                   'members with Manage emoji see this page.')
     count = '1,000 of 1,000 emoji' if full else '7 of 1,000 emoji'
     if create:
         kind = 'disabled' if full else 'primary'
@@ -80,8 +81,8 @@ def emoji_page(d, parent, x, y, name, create, manage, wide=False, full=False, ow
         d.text(f, count, cx, yy, 'Caption', 'Muted', measure=False)
         yy += 28
     if full:
-        _, _, h = d.text(f, 'Night Shift has 1,000 emoji, the most it allows. Someone with Manage emoji can remove one '
-                            'or raise the limit.', cx, yy - 4, 'Detail', 'Alert', w=cw, name='Server full')
+        _, _, h = d.text(f, 'Night Shift has 1,000 emoji, the most it allows. Members can’t add more until you remove '
+                            'some or raise the limit.', cx, yy - 4, 'Detail', 'Alert', w=cw, name='Server full')
         yy += h + 10
     if own_only_note:
         _, _, h = d.text(f, own_only_note, cx, yy - 4, 'Detail', 'Ink', w=cw, name='Permission note')
@@ -168,6 +169,23 @@ def photo(d, parent, x, y, s=200, crop=True):
     return ca
 
 
+def photo_free(d, parent, x, y, s=200):
+    ca = d.frame(parent, 'Crop area', x, y, s, s, fill='#3A4652', stroke='Edge', r=8)
+    d.rect(ca, 'Backdrop', 0, 130, s, 70, fill='#2A3A3F')
+    big = d.inst(d.art['lgtm'], ca, 0, 0, name='Image')
+    d.rc('transform.scale', {'ids': [big], 'factor': 2.5})
+    d.set(big, x=20, y=60)
+    o = (16, 52, 168, 84)   # x, y, w, h of the free crop
+    cx, cy, cw, ch = o
+    for (rx, ry, rw, rh) in [(0, 0, s, cy), (0, cy + ch, s, s - cy - ch), (0, cy, cx, ch), (cx + cw, cy, s - cx - cw, ch)]:
+        d.rect(ca, 'Outside crop', rx, ry, rw, rh, fill='#000000', extra={'opacity': 0.55})
+    d.rect(ca, 'Crop', cx, cy, cw, ch, stroke='Ink', sw=2)
+    for hx, hy in [(cx, cy), (cx + cw, cy), (cx, cy + ch), (cx + cw, cy + ch), (cx + cw / 2, cy), (cx + cw / 2, cy + ch),
+                   (cx, cy + ch / 2), (cx + cw, cy + ch / 2)]:
+        d.rect(ca, 'Handle', hx - 5, hy - 5, 10, 10, fill='Ink', r=2)
+    return ca
+
+
 def preview(d, f, x, y, name, invalid=False):
     d.text(f, 'Preview', x, y, 'Control', 'Ink', measure=False)
     pv = d.frame(f, 'Preview', x, y + 28, 258, 128, fill='Canvas', stroke='Edge', r=8)
@@ -187,11 +205,18 @@ def add_dialog(d, parent, x, y, name, mode='crop', emoji='tapeloop', name_value=
         dz = d.frame(f, 'Choose an image', 21, 105, 200, 200, fill='Canvas', stroke='Edge', r=8)
         d.icon(dz, 'image', 84, 64, color='Muted', size=32)
         d.button(dz, 'Choose image', 36, 120, w=128)
-        d.text(f, 'Square images work best. Still images are cropped and scaled to 128 × 128.', 21, 313, 'Caption',
-               'Secondary', w=200, measure=False)
+        d.text(f, 'Square images work best. A larger image is scaled to fit 128 × 128. Location and camera details '
+                  'are removed.', 21, 313, 'Caption', 'Secondary', w=200, measure=False)
     elif mode == 'crop':
         photo(d, f, 21, 105)
-        d.text(f, 'Drag the square to crop. Saved at 128 × 128 without location or other photo details.', 21, 313,
+        d.checkbox(f, 21, 317, True, 'Keep square', name='Keep square')
+        d.text(f, 'Drag the square to crop. The crop is scaled to fit 128 × 128.', 21, 343,
+               'Caption', 'Secondary', w=200, measure=False)
+    elif mode == 'crop_free':
+        photo_free(d, f, 21, 105)
+        d.checkbox(f, 21, 317, False, 'Keep square', name='Keep square')
+        d.focus_ring(f, 21, 315, 112, 20, r=4)
+        d.text(f, 'Drag any edge. The emoji keeps this shape, centred in a square.', 21, 343,
                'Caption', 'Secondary', w=200, measure=False)
     else:  # gif
         box = d.frame(f, 'Animated GIF', 21, 105, 200, 200, fill='Canvas', stroke='Alert' if image_msg else 'Edge', r=8)
@@ -209,7 +234,7 @@ def add_dialog(d, parent, x, y, name, mode='crop', emoji='tapeloop', name_value=
                w=230, measure=False)
     if mode != 'empty':
         d.button(f, 'Choose another image', 241, 273, w=180, kind='secondary')
-    ny = 380
+    ny = 392
     d.text(f, 'Name', 21, ny, 'Control', 'Ink', measure=False)
     fld = d.field(f, 21, ny + 27, 478, name_value or '', state=name_state, prefix=':', suffix=':', name='Name')
     if name_state == 'focused':
@@ -225,14 +250,15 @@ def add_dialog(d, parent, x, y, name, mode='crop', emoji='tapeloop', name_value=
     return f
 
 
-def remove_dialog(d, parent, x, y, name='Remove :tapeloop:? · compact'):
+def remove_dialog(d, parent, x, y, name='Remove :tapeloop:? · compact', emoji='tapeloop',
+                  who='Mina added it on 2 Dec.'):
     f = d.frame(parent, name, x, y, 440, 316, fill='Canvas', stroke='Edge', r=12)
-    d.text(f, 'Remove :tapeloop:?', 24, 22, 'Heading', 'Ink', measure=False)
-    d.text(f, 'Messages that use it will show :tapeloop: as text. Reactions with it stay and show as text too.',
+    d.text(f, f'Remove :{emoji}:?', 24, 22, 'Heading', 'Ink', measure=False)
+    d.text(f, f'Messages that use it will show :{emoji}: as text. Reactions with it stay and show as text too.',
            24, 62, 'Detail', 'Secondary', w=392, measure=False)
-    d.text(f, 'For 30 days only members with Manage emoji can add a new emoji named :tapeloop:.', 24, 114,
+    d.text(f, f'For 30 days only members with Manage emoji can add a new emoji named :{emoji}:.', 24, 114,
            'Detail', 'Ink', w=392, measure=False)
-    d.text(f, 'Mina added it on 2 Dec. The image stops loading for everyone straight away.', 24, 166, 'Detail',
+    d.text(f, f'{who} The image stops loading for everyone straight away.', 24, 166, 'Detail',
            'Secondary', w=392, measure=False)
     d.focus_ring(f, 24, 252, 192, 36)
     d.button(f, 'Keep emoji', 24, 252, w=192, kind='secondary')
@@ -254,7 +280,7 @@ def validation_board(d, parent, x, y):
         ('Image', 'Under 32 px on its longer side', 'This image is 24 × 20 px. Use one at least 32 px on its longer side.'),
         ('Image', 'Animated GIF over 128 px on a side', 'Animated GIFs must be at most 128 × 128 px. This one is 240 × 240.'),
         ('Image', 'More frames than the limit', 'This GIF has 72 frames. Night Shift allows up to 50.'),
-        ('Add emoji', 'Server already at its emoji limit', 'Night Shift has 1,000 emoji, the most it allows. Remove one to add another.'),
+        ('Add emoji', 'Server already at its emoji limit', 'Night Shift has 1,000 emoji, the most it allows. Ask someone with Manage emoji to make room.'),
         ('Add emoji', 'Add rate limit reached', 'You’ve added 30 emoji in the last 10 minutes. Try again at 18:52.'),
         ('Add emoji', 'Daily upload quota reached', 'You’ve reached today’s upload limit on Night Shift. Try again tomorrow.'),
         ('Add emoji', 'Permission removed while the dialog was open', 'You can no longer add emoji on Night Shift.'),
@@ -263,10 +289,10 @@ def validation_board(d, parent, x, y):
     W = 1100
     f = d.frame(parent, 'Add emoji · validation messages', x, y, W, 100, fill='Canvas', stroke='Edge', r=12)
     d.text(f, 'Add emoji · validation messages', 24, 22, 'Heading', 'Ink', measure=False)
-    d.text(f, 'Shown under the field they concern in Alert, and announced. Add emoji stays available until the server '
-              'answers, except for errors the app can check first.', 24, 54, 'Detail', 'Secondary', w=W - 48,
-           measure=False)
-    yy = 96
+    _, _, dh = d.text(f, 'Shown under the field they concern in Alert, and announced. The dialog opens from Add emoji in '
+                      'the emoji picker. Add emoji stays available until the server answers, except for errors the app '
+                      'can check first.', 24, 54, 'Detail', 'Secondary', w=W - 48)
+    yy = 54 + dh + 22
     for hdr, xx in [('WHERE', 24), ('WHEN', 140), ('MESSAGE', 520)]:
         d.text(f, hdr, xx, yy, 'Caption', 'Muted', measure=False)
     yy += 26
@@ -327,59 +353,34 @@ def build(d):
     d.review_label(sec, 40, 40)
     F = d.frames = getattr(d, 'frames', {})
     X = [40, 840, 1640, 2440, 3240]
-    # row 1: entry point and pages by permission
+    # row 1: entry point and the management page (Manage emoji only)
     F['a_list'] = admin_list(d, sec, X[0], 120, 'Server administration · Emoji entry · compact',
                              [('Invites', 'Create invitations for new members.'),
                               ('Members', 'Review members and take moderation actions.'),
                               ('Roles and permissions', 'Choose which tools each role can use.'),
-                              ('Emoji', 'Add and remove custom emoji for this server.'),
+                              ('Emoji', 'Remove custom emoji and change emoji limits.'),
                               ('Audit log', 'Review changes made on this server.')])
-    F['a_both'] = emoji_page(d, sec, X[1], 120, 'Emoji · Create emoji and Manage emoji · compact', True, True)
-    F['a_create'] = emoji_page(d, sec, X[2], 120, 'Emoji · Create emoji only · compact', True, False)
-    F['a_manage'] = emoji_page(d, sec, X[3], 120, 'Emoji · Manage emoji only · compact', False, True,
-                               own_only_note='Adding emoji needs the Create emoji permission.')
-    F['a_none'] = emoji_page(d, sec, X[4], 120, 'Emoji · no emoji permissions · compact', False, False,
-                             own_only_note='You can’t add emoji on Night Shift. You can still remove emoji you added.')
-    labels = ['Emoji appears for every member on a server with the custom-emoji feature.',
-              'Both permissions: Add emoji, Limits and Remove on every emoji.',
-              'Create emoji: Add emoji and Remove on your own emoji only.',
-              'Manage emoji: Limits and Remove on every emoji, no Add emoji.',
-              'Neither: the set to look at, and Remove on emoji you added earlier.']
-    for xx, t in zip(X, labels):
-        d.text(sec, t, xx, 690, 'Detail', 'Ink', w=720, measure=False)
-    # row 2: wide, full, limits
-    F['a_wide'] = emoji_page(d, sec, X[0], 780, 'Emoji · Create emoji and Manage emoji · wide', True, True, wide=True,
+    F['a_manage'] = emoji_page(d, sec, X[1], 120, 'Emoji · Manage emoji · compact', False, True)
+    F['a_wide'] = emoji_page(d, sec, X[2], 120, 'Emoji · Manage emoji · wide', False, True, wide=True,
                              focus_remove='tapeloop')
-    F['a_full'] = emoji_page(d, sec, X[1] + 160, 780, 'Emoji · server at its limit · compact', True, False, full=True)
-    F['a_limits'] = limits_page(d, sec, X[2] + 160, 780, 'Emoji limits · compact')
-    F['a_limits_bad'] = limits_page(d, sec, X[3] + 160, 780, 'Emoji limits · value above the maximum · compact', invalid=True)
-    # row 3: dialogs
-    Y3 = 1440
-    F['a_add_empty'] = add_dialog(d, sec, X[0], Y3, 'Add emoji · choose an image', mode='empty', name_state='empty', name_value='name',
-                                  can_add=False)
-    F['a_add_crop'] = add_dialog(d, sec, X[0] + 600, Y3, 'Add emoji · crop a still image', mode='crop',
-                                 name_value='tapeloop', name_state='focused')
-    F['a_add_gif'] = add_dialog(d, sec, X[0] + 1200, Y3, 'Add emoji · animated GIF', mode='gif', emoji='vinyl_spin',
-                                name_value='vinyl_spin')
-    F['a_add_held'] = add_dialog(d, sec, X[0] + 1800, Y3, 'Add emoji · name held after removal', mode='crop',
-                                 emoji='tapeloop', name_value='old_logo', name_state='invalid',
-                                 name_msg=':old_logo: was removed on 1 Dec. Until 31 Dec only members with Manage emoji '
-                                          'can use this name.', can_add=False)
-    F['a_add_frames'] = add_dialog(d, sec, X[0] + 2400, Y3, 'Add emoji · too many frames', mode='gif',
-                                   emoji='vinyl_spin', name_value='vinyl_spin',
-                                   image_msg='This GIF has 72 frames. Night Shift allows up to 50.', can_add=False)
-    F['a_add_rate'] = add_dialog(d, sec, X[0] + 3000, Y3, 'Add emoji · added too many recently', mode='crop',
-                                 name_value='mixtape',
-                                 footer_msg='You’ve added 30 emoji in the last 10 minutes. Try again at 18:52.',
-                                 can_add=False)
-    # row 4: remove, role editor, validation board
-    Y4 = 2100
-    F['a_remove'] = remove_dialog(d, sec, X[0], Y4)
-    F['a_roles'] = role_editor(d, sec, X[0] + 600, Y4)
-    F['a_valid'] = validation_board(d, sec, X[0] + 1400, Y4)
-    d.note(sec, X[0], Y4 + 360, 440, 'Role editor',
+    F['a_full'] = emoji_page(d, sec, X[3] + 160, 120, 'Emoji · server at its limit · compact', False, True, full=True)
+    labels = [(X[0], 'The Emoji row shows only with Manage emoji. Members add emoji from the picker.'),
+              (X[1], 'Manage emoji: the whole set, Limits, and Remove on every emoji. No Add emoji here.'),
+              (X[2], 'Wide sheet with keyboard focus on Remove :tapeloop:.'),
+              (X[3] + 160, 'At the limit, Add emoji in the picker still opens the dialog, which shows the limit message.')]
+    for xx, t in labels:
+        d.text(sec, t, xx, 690, 'Detail', 'Ink', w=720, measure=False)
+    # row 2: limits and removal
+    F['a_limits'] = limits_page(d, sec, X[0], 780, 'Emoji limits · compact')
+    F['a_limits_bad'] = limits_page(d, sec, X[1], 780, 'Emoji limits · value above the maximum · compact', invalid=True)
+    F['a_remove'] = remove_dialog(d, sec, X[2], 780)
+    # row 3: role editor
+    Y4 = 1440
+    F['a_roles'] = role_editor(d, sec, X[0], Y4)
+    d.note(sec, X[1], Y4, 440, 'Role editor',
            'Create emoji and Manage emoji join the Server group as a fifth row. Add reactions fills the free place '
-           'after Stream in Text and voice. The coral outlines mark the new rows for review only.')
+           'after Stream in Text and voice. The coral outlines mark the new rows for review only. A member who loses '
+           'Create emoji can no longer remove the emoji they added.')
     d.sec_admin_emoji = sec
     fit(d, sec)
 
@@ -397,3 +398,31 @@ def build(d):
            'and in channel overrides.')
     d.sec_admin_react = sec2
     fit(d, sec2)
+
+
+def add_flow(d, sec, X0, Y):
+    """The Add emoji dialog, opened from the picker. Returns frames by key."""
+    F = {}
+    G = 600
+    F['a_add_empty'] = add_dialog(d, sec, X0, Y, 'Add emoji · choose an image', mode='empty', name_state='empty',
+                                  name_value='name', can_add=False)
+    F['a_add_crop'] = add_dialog(d, sec, X0 + G, Y, 'Add emoji · crop kept square', mode='crop',
+                                 name_value='tapeloop', name_state='focused')
+    F['a_add_free'] = add_dialog(d, sec, X0 + 2 * G, Y, 'Add emoji · crop unlocked, image keeps its shape',
+                                 mode='crop_free', emoji='lgtm', name_value='ship_it')
+    F['a_add_gif'] = add_dialog(d, sec, X0 + 3 * G, Y, 'Add emoji · animated GIF', mode='gif', emoji='vinyl_spin',
+                                name_value='vinyl_spin')
+    Y2 = Y + 640
+    F['a_add_held'] = add_dialog(d, sec, X0, Y2, 'Add emoji · name held after removal', mode='crop',
+                                 emoji='tapeloop', name_value='old_logo', name_state='invalid',
+                                 name_msg=':old_logo: was removed on 1 Dec. Until 31 Dec only members with Manage emoji '
+                                          'can use this name.', can_add=False)
+    F['a_add_frames'] = add_dialog(d, sec, X0 + G, Y2, 'Add emoji · too many frames', mode='gif',
+                                   emoji='vinyl_spin', name_value='vinyl_spin',
+                                   image_msg='This GIF has 72 frames. Night Shift allows up to 50.', can_add=False)
+    F['a_add_rate'] = add_dialog(d, sec, X0 + 2 * G, Y2, 'Add emoji · added too many recently', mode='crop',
+                                 name_value='mixtape',
+                                 footer_msg='You’ve added 30 emoji in the last 10 minutes. Try again at 18:52.',
+                                 can_add=False)
+    F['a_valid'] = validation_board(d, sec, X0, Y2 + 640)
+    return F

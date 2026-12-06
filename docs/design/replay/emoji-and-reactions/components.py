@@ -163,5 +163,28 @@ def build_components(d: D):
     d.set(em2, fill={'$var': 'Hover'})
     d.text(board, 'Picker open', 480, y + 46, 'Caption', 'Secondary', measure=False)
     y += 100
+
+    # ---- toast ------------------------------------------------------------------------
+    d.rect(board, 'Divider', 40, y, 1120, 1, fill='Edge')
+    y += 28
+    d.text(board, 'Toast', 40, y, 'Heading', 'Ink', measure=False)
+    _, _, dh = d.text(board, 'New: the workspace and the app have no toast yet. Raised, Edge stroke, 10 px radius and the '
+                      'popover shadow, 440 px wide, with the Alert icon, a Detail message and Close. It sits centred '
+                      'above the composer, stays 8 seconds (longer while hovered or focused) and is announced as a status.',
+                      40, y + 34, 'Detail', 'Secondary', w=1100)
+    y += 34 + dh + 24
+    t = d.frame(board, 'Toast', 40, y, 440, 48, fill='Raised', stroke='Edge', r=10)
+    d.set(t, effects=[{'type': 'dropShadow', 'color': '#00000066', 'offset': [0, 8], 'radius': 24, 'spread': 0}])
+    d.icon(t, 'alert', 0, 0, color='Alert', name='Alert')
+    d.text(t, 'Couldn’t add 🎸. This message already has 50 different reactions, the most Night Shift allows.',
+           0, 0, 'Detail', 'Ink', w=350, name='Message')
+    cl = d.frame(t, 'Close', 0, 0, 24, 24, r=6)
+    d.icon(cl, 'close', 7, 7, size=10, color='Secondary')
+    d.set(t, layout='horizontal', gap=12, padding=[12, 10, 12, 14], sizingH='fixed', sizingV='hug', crossAlign='center')
+    d.rc('component.create', {'ids': [t]})
+    d.comp['Toast'] = t
+    th = d.get(t, ['height'])['height']
+    d.text(board, 'Toast · reaction not added', 40, y + th + 12, 'Caption', 'Secondary', measure=False)
+    y += th + 60
     d.set(board, height=y + 20)
     return board

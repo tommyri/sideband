@@ -1,8 +1,9 @@
 from common import *
 from chatkit import *
 import reactions
+import admin
 
-SECS = [('Recently used', RECENT), ('Night Shift', CUSTOM), ('Smileys and people', SMILEYS)]
+SECS = [('Night Shift', CUSTOM), ('Recently used', RECENT), ('Smileys and people', SMILEYS)]
 
 
 def light_conversation(d, f, compact=False):
@@ -38,7 +39,7 @@ def build(d):
 
     # picker states row
     X, Y, G = 2440, 120, 400
-    p = picker(d, sec, X, Y, 'Emoji picker · keyboard in the grid', sections=SECS, focus='grid', active=(1, 0),
+    p = picker(d, sec, X, Y, 'Emoji picker · keyboard in the grid', sections=SECS, focus='grid', active=(0, 0),
                tab='server', footer=(('c', 'tapeloop'), ':tapeloop:', 'Night Shift · Added by Mina'))
     F['p_grid'] = p
     p = picker(d, sec, X + G, Y, 'Emoji picker · search results', query='mic', focus='search',
@@ -70,28 +71,48 @@ def build(d):
     tone_popover(d, p, 12, 111)
     F['p_tone_one'] = p
     p = picker(d, sec, X + 2 * G, Y2, 'Emoji picker · no custom emoji yet', sections=[
-        ('Recently used', ['👍', '🎉', '😂', '🔥', '👀', '🙏', '💯', '🙌']), ('Night Shift', []),
-        ('Smileys and people', SMILEYS)], focus='search', tab='recent',
-        empty=('Night Shift has no custom emoji yet.', 'Add emoji'),
+        ('Night Shift', []), ('Recently used', ['👍', '🎉', '😂', '🔥', '👀', '🙏', '💯', '🙌']),
+        ('Smileys and people', SMILEYS)], focus='search', tab='server',
+        empty=('Night Shift has no custom emoji yet. Add the first one with Add emoji.', None),
         footer=(None, 'Type to search. Arrow keys move through the grid.', None))
     F['p_empty'] = p
     p = picker(d, sec, X + 3 * G, Y2, 'Emoji picker · server without custom emoji', sections=[
         ('Recently used', ['👍', '🎉', '😂', '🔥', '👀', '🙏', '💯', '🙌']), ('Smileys and people', SMILEYS)],
-        focus='search', tab='recent', tabs_without_server=True,
+        focus='search', tab='recent', tabs_without_server=True, add_emoji=False,
         footer=(None, 'Type to search. Arrow keys move through the grid.', None))
     F['p_nofeature'] = p
 
     # labels under the states
-    labels = [(X, Y + 430, 'Keyboard position in Night Shift. The footer names the emoji and who added it.'),
+    labels = [(X, Y + 430, 'Night Shift comes first. The footer names the emoji and who added it.'),
               (X + G, Y + 430, 'Search matches names and keywords. Custom emoji rank first.'),
               (X + 2 * G, Y + 430, 'No match. The grid is replaced by one line of help.'),
               (X + 3 * G, Y + 430, 'Images load as they scroll into view. A failed image keeps its cell.'),
               (X, Y2 + 430, 'Default skin tone, chosen once. Stored on this device.'),
               (X + G, Y2 + 430, 'Another tone for one emoji, this time only.'),
-              (X + 2 * G, Y2 + 430, 'Server has the feature but no emoji. Add emoji shows with Create emoji.'),
+              (X + 2 * G, Y2 + 430, 'Server has the feature but no emoji yet. Add emoji is in the footer.'),
               (X + 3 * G, Y2 + 430, 'Server without the custom-emoji feature: no Night Shift tab or section.')]
     for x, y, t in labels:
         d.text(sec, t, x, y, 'Detail', 'Ink', w=352, measure=False)
+
+    # row 3: permissions for adding and removing custom emoji
+    Y3 = 1160
+    p = picker(d, sec, X, Y3, 'Emoji picker · without Create emoji', sections=SECS, focus='grid', active=(0, 2),
+               tab='server', add_emoji=False,
+               footer=(('c', 'mic_drop'), ':mic_drop:', 'Night Shift · Added by you'))
+    F['p_nocreate'] = p
+    p = picker(d, sec, X + G, Y3, 'Emoji picker · right-click your own emoji', sections=SECS, focus='grid',
+               active=(0, 2), tab='server',
+               footer=(('c', 'mic_drop'), ':mic_drop:', 'Night Shift · Added by you'))
+    lx, ly = 16 + 2 * 40 + 20, 97 + 34 + 36
+    picker_menu(d, p, lx, ly, 'Remove :mic_drop:', name='Emoji menu · your own emoji')
+    F['p_rightclick'] = p
+    F['p_remove'] = admin.remove_dialog(d, sec, X + 2 * G, Y3, name='Remove :mic_drop:? · from the picker',
+                                        emoji='mic_drop', who='You added it on 3 Dec.')
+    for x, t in [(X, 'Without Create emoji: no Add emoji, and no Remove, even on emoji you added earlier.'),
+                 (X + G, 'With Create emoji, right-click, Shift+F10 or the menu key on an emoji you added. '
+                         'Other people’s custom emoji have no menu.'),
+                 (X + 2 * G, 'Keep emoji is focused first. Removing returns focus to the picker grid.')]:
+        d.text(sec, t, x, Y3 + 430, 'Detail', 'Ink', w=352 if x != X + 2 * G else 440, measure=False)
 
     # P3 reduced motion / notes
     d.note(sec, 40, 1120, 700, 'Reduced motion',

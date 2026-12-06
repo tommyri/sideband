@@ -1,5 +1,6 @@
 from common import *
 from chatkit import *
+import admin
 
 SUGG = [(('c', 'tapeloop'), ':tapeloop:', 'Night Shift'), ('🎉', ':tada:', None), ('🌮', ':taco:', None),
         ('🚕', ':taxi:', None), ('🥡', ':takeout_box:', None)]
@@ -65,5 +66,17 @@ def build(d):
     d.note(sec, 2920, 1060, 420, 'Plain-text places',
            'Reply previews, notifications and search snippets show :name: as text, like the reply bar here. '
            'Copying a message or a selection gives :name: as well.')
+    # C5 add flow, opened from Add emoji in the picker
+    f = compact_shell(d, sec, 40, 1160, 'Add emoji · opened from the picker · compact')
+    y = date_divider(d, f, d.shell['body_top'] + 6, 'Today')
+    message(d, f, y, 'Jules', '18:04', ['Looks good to me ', ('c', 'lgtm')])
+    scrim(d, f, 760, 600)
+    admin.add_dialog(d, f, 120, 20, 'Add emoji', mode='crop', name_value='tapeloop', name_state='focused')
+    F['c_add_context'] = f
+    d.note(sec, 40, 1800, 760, 'Where Add emoji lives',
+           'Add emoji is in the emoji picker only, for members with Create emoji. It opens this dialog over the '
+           'conversation; adding returns to the picker with the new emoji under the keyboard position. The emoji page '
+           'under Server administration is for Manage emoji and has no Add emoji.')
+    F.update(admin.add_flow(d, sec, 900, 1160))
     d.sec_custom = sec
     fit(d, sec)
