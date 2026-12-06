@@ -62,6 +62,9 @@ figment = { version = "0.10", features = ["toml", "env"] }
 futures = { version = "0.3", default-features = false, features = ["std"] }
 crossterm = "0.29.0"
 getrandom = "0.4.3"
+# Custom emoji: count GIF frames by their headers, with LZW decoding skipped.
+# The same version `image` already uses.
+gif = "0.14.2"
 # Per-IP login limits. Keyed quotas live in memory for the process lifetime.
 governor = "0.10"
 # Signed download tokens. HMAC-SHA256 over the attachment id and expiry.
@@ -132,6 +135,9 @@ pbjson-build = "0.9"
 prost = "0.14"
 prost-build = "0.14"
 proptest = "1"
+# Custom emoji: read a PNG's IHDR without inflating it. The same version
+# `image` already uses.
+png = "0.18.1"
 # Vendored protoc so ss-proto builds without a system protobuf compiler.
 protoc-bin-vendored = "3"
 # quinn 0.11 depends on rustls 0.23. rustls 0.24 is still a pre-release.

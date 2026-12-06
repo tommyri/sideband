@@ -6,6 +6,7 @@ import "socialspeak/v1/auth.proto";
 import "socialspeak/v1/bots.proto";
 import "socialspeak/v1/channels.proto";
 import "socialspeak/v1/common.proto";
+import "socialspeak/v1/emoji.proto";
 import "socialspeak/v1/messages.proto";
 import "socialspeak/v1/moderation.proto";
 import "socialspeak/v1/roles.proto";
@@ -78,6 +79,9 @@ message ClientEnvelope {
     SetChannelAdmin set_channel_admin = 50;
     CreatePrivateChannel create_private_channel = 51;
     SetRoomInvitation set_room_invitation = 52;
+    ListEmoji list_emoji = 53;
+    DeleteEmoji delete_emoji = 54;
+    SetEmojiLimits set_emoji_limits = 55;
   }
 }
 
@@ -119,6 +123,8 @@ message ServerEnvelope {
     SubscriberHint subscriber_hint = 31;
     SessionRevoked session_revoked = 32;
     SubscriberStats subscriber_stats = 33;
+    EmojiCreated emoji_created = 34;
+    EmojiDeleted emoji_deleted = 35;
   }
 }
 
@@ -155,6 +161,10 @@ message Ack {
     Bot bot = 14;
     // `ListBots` returned every bot account.
     BotList bots = 15;
+    // `ListEmoji` returned this page.
+    EmojiPage emoji_page = 16;
+    // `SetEmojiLimits` returned the limits now in force.
+    EmojiLimits emoji_limits = 17;
   }
 }
 

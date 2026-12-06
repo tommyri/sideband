@@ -35,6 +35,8 @@ package socialspeak.v1;
 // 17 VIEW_AUDIT_LOG
 // 18 CHANGE_NICKNAME
 // 19 CREATE_CHANNELS
+// 20 CREATE_EMOJI
+// 21 MANAGE_EMOJI
 
 // A 16-byte ULID.
 message Id {

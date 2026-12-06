@@ -244,6 +244,16 @@ Settings people usually change:
   on the next start.
 - `server.public_host`: the DNS name, needed for `acme`.
 - `limits.upload_max_bytes`: the largest attachment, 25 MiB by default.
+- `limits.emoji_image_bytes`, `emoji_frames`, `emoji_count` and
+  `emoji_adds_per_10_minutes`: the ceilings for custom emoji. Members with
+  **Manage emoji** set the server's limits in the app, from 1 up to these:
+  by default 128 KiB per image, 50 frames, 1,000 emoji and 30 adds per
+  member in any 10 minutes, under ceilings of 512 KiB, 100 frames, 5,000
+  emoji and 100 adds. Only you can change a ceiling, and none can be 0. The
+  image ceiling never exceeds `upload_max_bytes`. Lowering a ceiling below a
+  limit set in the app lowers that limit on the next restart; emoji already
+  added are kept. Emoji images are stored as attachments in the data
+  directory and are part of every backup.
 - `previews.enabled`, `allow`, `deny`: link previews fetch pages from the
   server; see [security §9](security.md#9-link-previews-ssrf) before
   loosening them.

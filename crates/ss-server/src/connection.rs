@@ -23,7 +23,8 @@ use crate::{
     auth::{self, Auth},
     events::{EventBus, ServerEvent},
     handlers::{
-        Bots, Channels, DirectMessages, Messages, Moderation, Presence, Profiles, Roles, Webhooks,
+        Bots, Channels, DirectMessages, EmojiCommands, Messages, Moderation, Presence, Profiles,
+        Roles, Webhooks,
     },
     limits::{self, KeyedLimiter, PeerSessions, quota},
     media::{self, ForwardOutcome, Forwarder},
@@ -95,6 +96,9 @@ pub struct Server {
     webhooks: Arc<Webhooks>,
     bots: Arc<Bots>,
     profiles: Profiles,
+    emoji: EmojiCommands,
+    /// The per-member custom emoji add limit, for the HTTPS add route.
+    emoji_adds: crate::emoji::AddWindow,
     presence: Presence,
     moderation: Moderation,
     voice: Arc<Voice>,
@@ -151,6 +155,8 @@ impl Server {
             messages,
             webhooks,
             profiles: Profiles::new(Arc::clone(&perms), Arc::clone(&registry)),
+            emoji: EmojiCommands::new(Arc::clone(&perms), files.clone()),
+            emoji_adds: crate::emoji::AddWindow::default(),
             presence: Presence::new(Arc::clone(&registry)),
             moderation: Moderation::new(
                 Arc::clone(&perms),
@@ -207,6 +213,8 @@ impl Server {
     pub fn public_routes(self: &Arc<Self>) -> axum::Router {
         let auth = Arc::new(Auth::new(Arc::clone(&self.pool)));
         let perms = Arc::clone(&self.perms);
+        // Attachment and emoji uploads share the upload rate and transfers.
+        let uploads = crate::http::attachments::Shared::new(&self.files);
         crate::http::messages::router(Arc::clone(&auth), Arc::clone(&perms))
             .merge(crate::http::moderation_admin::router(
                 Arc::clone(&auth),
@@ -246,13 +254,15 @@ impl Server {
                 Arc::clone(&auth),
                 Arc::clone(&perms),
             ))
-            .merge(crate::http::attachments::router(
+            .merge(crate::http::attachments::router_shared(
                 auth,
                 perms,
                 self.files.clone(),
+                uploads.clone(),
             ))
             .merge(self.webhook_routes())
             .merge(crate::http::bots::router(Arc::clone(self)))
+            .merge(crate::http::emoji::router(Arc::clone(self), uploads))
     }
 
     /// Incoming-webhook routes. `run` binds HTTP; tests call this directly.
@@ -264,6 +274,21 @@ impl Server {
     #[must_use]
     pub fn files(&self) -> storage::Store {
         self.files.clone()
+    }
+
+    /// Session-token sign-in, for HTTPS routes that take a member's bearer.
+    pub(crate) fn auth(&self) -> &Auth {
+        &self.auth
+    }
+
+    /// The per-member custom emoji add limit.
+    pub(crate) fn emoji_adds(&self) -> &crate::emoji::AddWindow {
+        &self.emoji_adds
+    }
+
+    /// Publishes an event an HTTPS route caused to every session and stream.
+    pub(crate) fn publish_event(&self, msg: server_envelope::Msg) {
+        self.bus.publish(None, msg);
     }
 
     /// Live connections, presence, and the slow-consumer timer.
@@ -791,6 +816,7 @@ fn welcome_envelope(
                     "sessions".into(),
                     "profileDevices".into(),
                     "bots".into(),
+                    "custom-emoji".into(),
                 ],
             }),
             resume_token: authed.resume_token.clone(),
@@ -1503,29 +1529,7 @@ async fn replies(
     {
         return voice_answer(request_id, result);
     }
-    let result = if let Some(result) = server.presence.dispatch(context.user_id, msg) {
-        result
-    } else if let Some(result) = server.moderation.dispatch(context.user_id, msg).await {
-        result
-    } else if let Some(result) = server.roles.dispatch(context.user_id, msg).await {
-        result
-    } else if let Some(result) = server.dms.dispatch(context.user_id, msg).await {
-        result
-    } else if let Some(result) = server.channels.dispatch(context.user_id, msg).await {
-        result
-    } else if let Some(result) = server
-        .messages
-        .dispatch(context.user_id, context.conn_id, msg)
-        .await
-    {
-        result
-    } else if let Some(result) = server.webhooks.dispatch(context.user_id, msg).await {
-        result
-    } else if let Some(result) = server.bots.dispatch(context.user_id, msg).await {
-        result
-    } else if let Some(result) = server.profiles.dispatch(context.user_id, msg).await {
-        result
-    } else {
+    let Some(result) = handle(server, context, msg).await else {
         return Answer {
             frames: vec![unsupported(request_id)],
             events: Vec::new(),
@@ -1566,6 +1570,43 @@ async fn replies(
             }
         }
     }
+}
+
+/// The handler that answers `msg`, if any does.
+async fn handle(
+    server: &Server,
+    context: &AuthedContext,
+    msg: &Msg,
+) -> Option<Result<crate::handlers::CommandReply, crate::handlers::Error>> {
+    let user = context.user_id;
+    if let Some(result) = server.presence.dispatch(user, msg) {
+        return Some(result);
+    }
+    if let Some(result) = server.moderation.dispatch(user, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.roles.dispatch(user, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.dms.dispatch(user, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.channels.dispatch(user, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.messages.dispatch(user, context.conn_id, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.webhooks.dispatch(user, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.bots.dispatch(user, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.profiles.dispatch(user, msg).await {
+        return Some(result);
+    }
+    server.emoji.dispatch(user, msg).await
 }
 
 /// Bots also spend their own budget, on every transport (T-080).

@@ -94,7 +94,8 @@ token with `RevokeBotToken`.
 Every request carries `Authorization: Bot <token>`, on the server's HTTPS
 port (the one the desktop app uses for history). A session bearer
 (`Authorization: Bearer …`) is refused on these routes, and a bot token is
-refused on the member routes. Verify the certificate as the desktop app
+refused on the member routes, except the two custom emoji routes below that
+take either. Verify the certificate as the desktop app
 does: a public certificate by hostname, or a self-signed one by its SHA-256
 fingerprint (`ss-server fingerprint`), which the Python example pins with
 `SIDEBAND_FINGERPRINT`.
@@ -115,6 +116,10 @@ with `-` and `_` for `+` and `/`).
 | POST | `/api/v1/dms` | `CreateDm`: `{"userIds": ["…"]}` | `{"dmChannel": Channel}`; post into it with the first route |
 | GET | `/api/v1/members?after=&limit=` | — | `{"members": [Member], "next"?}`, by user id, up to 1000 a page |
 | GET | `/api/v1/channels` | — | `{"channels": [Channel], "directMessages": [Channel]}`: what the bot can see, with `effectivePermissions` |
+| GET | `/api/v1/emoji?cursor=&limit=` | — | `ListEmoji` reply, an `EmojiPage`: `{"emoji": [CustomEmoji], "next"?, "revision", "limits", "ceilings", "total"}`, oldest first, up to 500 a page; pass `next` back as `cursor` |
+| DELETE | `/api/v1/emoji/{emoji_id}` | — | `204`; the bot's own emoji with an emoji scope, anyone's with `MANAGE_EMOJI` |
+| POST | `/api/v1/emoji` | `multipart/form-data`: a `name` field, then a `file` field | `EmojiCreated`: `{"emoji": CustomEmoji, "revision"}`; see Custom emoji, below |
+| GET | `/api/v1/emoji/images/{attachment_id}` | — | The image of a current emoji (`CustomEmoji.attachmentId`) |
 | GET | `/api/v1/events?prefix=` | — | Event stream, below |
 
 Actions run exactly as the same QUIC command would, with the same checks
@@ -126,6 +131,32 @@ HTTP status for the protocol error code with
 `403`, `404`, `400`, `409`, and `429` with `Retry-After` in seconds.
 
 Bots cannot upload attachments in this version.
+
+### Custom emoji
+
+A bot whose token has the `CREATE_EMOJI` scope, and whose roles grant it,
+may add emoji and remove the ones it added; `MANAGE_EMOJI` in both lets it
+remove anyone's and reuse a name removed in the last 30 days. Listing and
+images need no scope. The two emoji routes the desktop app also uses,
+`POST /api/v1/emoji` and `GET /api/v1/emoji/images/{attachment_id}`, take
+either `Authorization: Bot <token>` or a member's `Bearer` session, and
+answer a refusal as `{"error": "…", "code": "…", "field"?}` with a
+lowercase `code` such as `name_taken`, `name_held`, `image_too_large`,
+`image_dimensions` or `emoji_rate_limited` (the full list is in
+[the protocol plan](plan/02-protocol.md#custom-emoji)). Send the `name`
+field first: it is checked before any of the image is read. The image is
+PNG, JPEG or GIF, at most 128 pixels a side, and within the limits the
+`ListEmoji` reply carries.
+
+```sh
+curl -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \
+  --form-string name=partyparrot -F file=@parrot.gif \
+  https://chat.example.org/api/v1/emoji
+```
+
+The event stream carries `emojiCreated` and `emojiDeleted`, each with the
+new `revision`. `welcome.emojiRevision` holds the marker at sign-in; the
+emoji themselves are fetched with `GET /api/v1/emoji`.
 
 ### The event stream
 

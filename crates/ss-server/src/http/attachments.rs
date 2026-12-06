@@ -37,7 +37,7 @@ use tokio::{io::AsyncReadExt, sync::mpsc};
 
 use crate::{
     auth::Auth,
-    db::{self, attachments, channels, messages, settings, users},
+    db::{self, attachments, channels, custom_emoji, messages, settings, users},
     limits::{KeyedLimiter, UPLOAD_BURST, UPLOAD_PERIOD, quota},
     perms::{AccessError, PermissionService},
     storage::{Incoming, SaveError, Saved, Store},
@@ -65,10 +65,41 @@ pub struct FilesState {
     signed: Arc<TransferGate>,
 }
 
+/// The upload rate and open-transfer count one account spends on
+/// attachments and custom emoji alike.
+#[derive(Clone)]
+pub struct Shared {
+    /// Uploads per account, ahead of the daily byte quota.
+    pub(crate) uploads: Arc<KeyedLimiter<Id>>,
+    /// Open uploads and bearer downloads per account.
+    pub(crate) transfers: Arc<TransferGate>,
+}
+
+impl Shared {
+    /// A fresh limiter and gate sized by `files`' policy.
+    #[must_use]
+    pub fn new(files: &Store) -> Self {
+        Self {
+            uploads: Arc::new(KeyedLimiter::new(quota(UPLOAD_BURST, UPLOAD_PERIOD))),
+            transfers: Arc::new(TransferGate::new(files.transfers_per_account())),
+        }
+    }
+}
+
 /// Upload and download routes. Mount them on the public HTTPS listener.
 pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>, files: Store) -> Router {
+    let shared = Shared::new(&files);
+    router_shared(auth, perms, files, shared)
+}
+
+/// Like [`router`], spending `shared` with the custom emoji upload.
+pub fn router_shared(
+    auth: Arc<Auth>,
+    perms: Arc<PermissionService>,
+    files: Store,
+    shared: Shared,
+) -> Router {
     let limit = files.body_limit();
-    let transfers = Arc::new(TransferGate::new(files.transfers_per_account()));
     let signed = Arc::new(TransferGate::new(files.transfers_per_account()));
     Router::new()
         .route("/api/v1/attachments", post(upload))
@@ -81,8 +112,8 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>, files: Store) -> R
             auth,
             perms,
             files,
-            uploads: Arc::new(KeyedLimiter::new(quota(UPLOAD_BURST, UPLOAD_PERIOD))),
-            transfers,
+            uploads: shared.uploads,
+            transfers: shared.transfers,
             signed,
         })
 }
@@ -135,6 +166,7 @@ async fn download(
         if file.filename != filename {
             return Err(HttpError::NotFound);
         }
+        refuse_emoji(&state, id).await?;
         if let Some(message_id) = file.message_id {
             live_message(&state, message_id).await?;
         }
@@ -145,8 +177,28 @@ async fn download(
     if file.filename != filename {
         return Err(HttpError::NotFound);
     }
+    refuse_emoji(&state, id).await?;
     may_read(&state, user, &file).await?;
     serve(&state, &state.transfers, &file, &headers, user).await
+}
+
+/// A custom emoji image is served only by the emoji route, which takes no
+/// signed links, so this route answers as if it did not exist, to its
+/// uploader too.
+async fn refuse_emoji(state: &FilesState, id: Id) -> Result<(), HttpError> {
+    let mut conn = state
+        .perms
+        .pool()
+        .read()
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    if custom_emoji::is_image(&mut conn, id)
+        .await
+        .map_err(|_| HttpError::Internal)?
+    {
+        return Err(HttpError::NotFound);
+    }
+    Ok(())
 }
 
 /// The message a file is attached to, unless it is missing or deleted.
@@ -308,7 +360,12 @@ async fn serve(
 /// body, as with an HTTP/2 client that stopped reading. On timeout the file
 /// and slot are released at once; the body then yields an error instead of
 /// ending short.
-fn blob_body(file: tokio::fs::File, len: u64, permit: TransferPermit, timeout: Duration) -> Body {
+pub(crate) fn blob_body(
+    file: tokio::fs::File,
+    len: u64,
+    permit: TransferPermit,
+    timeout: Duration,
+) -> Body {
     let (tx, rx) = mpsc::channel(1);
     tokio::spawn(pump(file, len, permit, timeout, tx));
     Body::from_stream(futures::stream::unfold(rx, |mut rx| async move {
@@ -360,20 +417,20 @@ async fn pump(
 /// URL's signer. A key
 /// leaves the map with its last transfer, so the map is as large as the set
 /// of accounts with a transfer open.
-struct TransferGate {
+pub(crate) struct TransferGate {
     max: usize,
     open: parking_lot::Mutex<HashMap<Id, usize>>,
 }
 
 impl TransferGate {
-    fn new(max: usize) -> Self {
+    pub(crate) fn new(max: usize) -> Self {
         Self {
             max,
             open: parking_lot::Mutex::new(HashMap::new()),
         }
     }
 
-    fn enter(self: &Arc<Self>, who: Id) -> Result<TransferPermit, HttpError> {
+    pub(crate) fn enter(self: &Arc<Self>, who: Id) -> Result<TransferPermit, HttpError> {
         let mut open = self.open.lock();
         let count = open.entry(who).or_insert(0);
         if *count >= self.max {
@@ -391,7 +448,7 @@ impl TransferGate {
 }
 
 /// One open transfer. Dropping it frees the slot.
-struct TransferPermit {
+pub(crate) struct TransferPermit {
     gate: Arc<TransferGate>,
     who: Id,
 }
@@ -472,7 +529,7 @@ pub(crate) async fn read_upload<S: UploadSink>(
     file.ok_or(HttpError::BadRequest("file is required"))
 }
 
-async fn copy_limited<S: UploadSink>(
+pub(crate) async fn copy_limited<S: UploadSink>(
     field: &mut axum::extract::multipart::Field<'_>,
     max: u64,
     sink: &mut S,
@@ -505,7 +562,7 @@ async fn read_channel(
     String::from_utf8(bytes).map_err(|_| HttpError::BadRequest("channel id must be a ULID"))
 }
 
-async fn read_limited(
+pub(crate) async fn read_limited(
     field: &mut axum::extract::multipart::Field<'_>,
     max: usize,
 ) -> Result<Vec<u8>, HttpError> {
@@ -542,7 +599,7 @@ async fn caller(auth: &Auth, headers: &HeaderMap) -> Result<Id, HttpError> {
     }
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
     let token = value.strip_prefix("Bearer ")?;
     if token.is_empty() { None } else { Some(token) }
@@ -553,7 +610,7 @@ fn parse_id(text: &str) -> Result<Id, HttpError> {
         .map_err(|_| HttpError::BadRequest("id must be a ULID"))
 }
 
-fn save_error(error: SaveError) -> HttpError {
+pub(crate) fn save_error(error: SaveError) -> HttpError {
     match error {
         SaveError::Empty => HttpError::BadRequest("file is empty"),
         SaveError::TooLarge => HttpError::Payload("file is too large"),
@@ -612,14 +669,14 @@ fn content_disposition(filename: &str, inline: bool) -> String {
     format!("{kind}; filename=\"{quoted}\"; filename*=UTF-8''{star}")
 }
 
-fn etag_matches(header: &str, etag: &str) -> bool {
+pub(crate) fn etag_matches(header: &str, etag: &str) -> bool {
     header.split(',').any(|part| {
         let part = part.trim();
         part == "*" || part == etag
     })
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         let _ = write!(out, "{byte:02x}");
@@ -645,7 +702,7 @@ pub(crate) enum HttpError {
 }
 
 impl HttpError {
-    fn parts(self) -> (StatusCode, &'static str) {
+    pub(crate) fn parts(self) -> (StatusCode, &'static str) {
         match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not found"),

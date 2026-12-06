@@ -206,13 +206,16 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `ResetBotToken` | `bot_id`, `scopes(u64)` | New token, old one revoked and its connections and streams closed; also needs a role above the bot's (tag 47) |
 | `RevokeBotToken` | `bot_id` | Revokes the live token and closes what used it (tag 48) |
 | `ListBots` | — | `Ack.bots`: every bot with scopes and token state, never a token (tag 49) |
+| `ListEmoji` | `cursor?`, `limit` | The custom emoji set, oldest first, at most 500 a page; any signed-in member or bot (tag 53). `Ack.emoji_page` (section 7, Custom emoji) |
+| `DeleteEmoji` | `emoji_id` | Removes a custom emoji and its image. The member who added it, or `MANAGE_EMOJI`; a bot also needs an emoji scope (tag 54) |
+| `SetEmojiLimits` | `image_bytes?`, `frames?`, `emoji?`, `adds_per_10_minutes?` | `MANAGE_EMOJI`. Each present value from 1 to the operator's ceiling. `Ack.emoji_limits` (tag 55) |
 
 ### Server → Client
 
 | Message | Fields | Purpose |
 |---|---|---|
-| `Welcome` | `user`, `server_info{name, version, features[]}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?` | `Snapshot` = full channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, and `direct_messages_next?` when there are more. `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)) |
-| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15) |
+| `Welcome` | `user`, `server_info{name, version, features[]}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?` | `Snapshot` = full channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, `direct_messages_next?` when there are more, and `emoji_revision?`, the custom emoji set's 16-byte marker (tag 9; never the set itself). `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)) |
+| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17) |
 | `Error` | `request_id`, `code` (enum), `message`, `min_version?`, `max_version?`, `retry_after_ms?` | Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `RATE_LIMITED`, `CONFLICT`, `BANNED`, `INTERNAL`, `PROTOCOL_VERSION`. `retry_after_ms` is set on every `RATE_LIMITED`: the wait, rounded up, before the same request can succeed |
 | `Pong` | `sent_at`, `server_time` | |
 | `ChannelCreated` / `ChannelUpdated` / `ChannelDeleted` | `Channel` | |
@@ -233,6 +236,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SubscriberStats` | `track_id`, `renditions[]{index, subscribers, congested, resets, max_backlog_ms, bytes}` | Private per-rendition delivery report to the publisher, about once a second and when the low rendition gains its first or loses its last viewer (tag 33) |
 | `ServerNotice` | `text` | shutdown warnings etc. |
 | `SessionRevoked` | `reason` | This connection's session was ended elsewhere (logout, revoke, removed device, operator); sent, then closed with code 6. Do not reconnect with the token |
+| `EmojiCreated` / `EmojiDeleted` | `CustomEmoji{id, name, attachment_id, created_by, created_at, mime, size, width, height, animated}`, `revision` | A custom emoji was added or removed, with the set's new marker. To every connection and bot event stream (tags 34 and 35) |
 
 `Welcome.conn_id` (bytes, tag 5) is the receiving connection's 16-byte id: the
 `conn_id` on its own `VoiceState` and tracks. A user may be signed in on several
@@ -461,7 +465,9 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{id}/messages/around/{message_id}?limit=` | Jump to message |
 | GET | `/api/v1/search?q=&channel=&from=&before=&after=&has=&limit=` | Message search (FTS5, T-065), below |
 | POST | `/api/v1/attachments` | multipart upload → `{attachment_id, url, mime, size, width?, height?}` |
-| GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the server icon to any signed-in member |
+| GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the server icon to any signed-in member. Never a custom emoji image (`404`) |
+| POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |
+| GET | `/api/v1/emoji/images/{attachment_id}` | A custom emoji's image, to a member bearer or a `Bot` token; no signed links, no anonymous access |
 | GET | `/api/v1/channels/{channel_id}/overrides` | A server channel manager or room administrator with VIEW_CHANNEL can read role overrides. Each row contains `roleId`, `allow` and `deny`. |
 | GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
@@ -477,13 +483,17 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/members?after=&limit=` | Bot API: `{members[], next?}`, by user id, at most 1000 |
 | GET | `/api/v1/channels` | Bot API: `{channels[], directMessages[]}` the bot can see |
 | GET | `/api/v1/events?prefix=` | Bot API: `text/event-stream` of `ServerEnvelope` JSON, `Welcome` first |
+| GET | `/api/v1/emoji?cursor=&limit=` | Bot API: `ListEmoji` → `{emojiPage}`; `cursor` is the last page's `next` |
+| DELETE | `/api/v1/emoji/{emoji_id}` | Bot API: `DeleteEmoji` → `204`; the token needs an emoji scope |
 | GET | `/healthz` | internal listener only (`127.0.0.1:9101`) |
 | GET | `/metrics` | internal listener only |
 | GET | `/connections` | internal listener only: live connections for `ss-server conn list` |
 | GET | `/.well-known/acme-challenge/{token}` | ACME HTTP-01 listener on TCP 80 only; every other path there redirects to HTTPS |
 
 The bot routes take `Authorization: Bot <token>` and refuse a session bearer;
-the other routes refuse a bot token. Their bodies and replies are canonical
+the other routes refuse a bot token, except the two custom emoji routes
+(`POST /api/v1/emoji` and the image route), which take either, each under
+its own scheme. Their bodies and replies are canonical
 protobuf JSON (as below), generated from the `.proto` files by `pbjson`.
 They are described in [`docs/bots.md`](../bots.md) and in section 7.
 
@@ -634,6 +644,58 @@ ends after 9 minutes or when it falls behind the event bus, with a
 between two streams are not replayed. Each bot spends a budget of 50
 requests, then 5 a second, across both transports, and holds at most two
 streams.
+
+### Custom emoji
+
+Servers advertise `custom-emoji` in Welcome server features (#78, T-120). A
+client sends `ListEmoji` and `SetEmojiLimits`, and offers adding, only when
+it is there; an older client shows `:name:` as text. A message names a
+custom emoji as plain `:name:`; the server never rewrites it.
+
+The set does not travel in `Welcome`, whose size it would otherwise grow
+without bound: `Snapshot.emoji_revision` is a 16-byte marker, random and
+changed on every add and remove (never a counter, so a restored backup
+cannot repeat one). A client whose stored copy has another marker pages
+through `ListEmoji`; each `EmojiPage.revision` is the marker the page was
+read at, and when it changes between pages the client starts again.
+`EmojiCreated` and `EmojiDeleted` carry the new marker; events that arrive
+during a fetch apply after it. Each page also carries the limits in force and
+the operator's ceilings, so the add flow can check an image before upload.
+Changing a limit sends no event and keeps the marker.
+
+`POST /api/v1/emoji` is one multipart request: a `name` field, then a `file`
+field (`400` otherwise). It takes `Authorization: Bearer <session>` or
+`Authorization: Bot <token>`. `CREATE_EMOJI`, the name, the 30-day hold on
+removed names (`MANAGE_EMOJI` may reuse one), the per-server count and the
+per-member add rate are checked before any image byte is read; the image then
+streams to disk, capped by the current image limit, and is checked without
+decoding: PNG, JPEG or GIF by content; at most 128 pixels on each side and at
+least 32 on the longer side; a GIF with at most the frame limit; no animated
+PNG. It counts against the daily upload quota, the upload rate and the 16
+open transfers of attachments. The answer is `EmojiCreated` as JSON; a
+refusal is `{"error", "code", "field"}`:
+
+| Status | `code` | `field` |
+|---|---|---|
+| 400 | `name_length`, `name_invalid`, `name_reserved`, `name_built_in` | `name` |
+| 409 | `name_taken`, `name_held` | `name` |
+| 409 | `emoji_limit_reached` | — |
+| 403 | `forbidden` (no `CREATE_EMOJI`) | — |
+| 413 | `image_too_large` | `file` |
+| 415 | `image_type`, `image_animated_png` | `file` |
+| 400 | `image_dimensions`, `image_frames`, `image_unreadable` | `file` |
+| 429 | `emoji_rate_limited`, with `Retry-After` | — |
+
+Names are 2 to 32 characters of `a-z 0-9 _ + -`, stored lowercase, starting
+and ending with a letter or digit and holding a letter, not a JavaScript
+object property name and not a built-in shortcode (`crates/ss-core/data/emoji-catalog.json`,
+shared with the desktop app).
+
+`GET /api/v1/emoji/images/{attachment_id}` serves only images of the current
+set, to a member bearer or a bot token, with its own allowance of 16 open
+transfers per account apart from attachments. It takes no signed links. A
+removed emoji's image is `404` at once, to its uploader too; the general
+attachment route never serves an emoji image.
 
 ### Public server identity
 

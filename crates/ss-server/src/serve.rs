@@ -150,6 +150,7 @@ pub async fn run(data_dir: PathBuf) -> Result<(), Error> {
 async fn open_server(pool: &Arc<Pool>, config: &Config) -> Result<Arc<connection::Server>, Error> {
     let policy = UploadPolicy {
         max_bytes: config.limits.upload_max_bytes,
+        emoji: config.limits.emoji_ceilings(),
         ..UploadPolicy::default()
     };
     Ok(Arc::new(

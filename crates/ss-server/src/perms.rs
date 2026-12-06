@@ -387,6 +387,18 @@ impl PermissionService {
             .map(|(token, _)| token)
     }
 
+    /// A bot's live token scopes (empty with no live token), or `None` for a
+    /// member. Unlike [`Self::check`], this is the scope set itself, for a
+    /// rule that needs a scope even where no role bit is needed.
+    #[must_use]
+    pub fn bot_scopes(&self, user: Id) -> Option<Permissions> {
+        self.cache
+            .load()
+            .bots
+            .get(&user)
+            .map(|live| live.map_or(Permissions::empty(), |(_, scopes)| scopes))
+    }
+
     /// Channels `user` can see. Direct channels require membership.
     /// Soft-deleted channels are omitted.
     #[must_use]

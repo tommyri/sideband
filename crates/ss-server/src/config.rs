@@ -47,6 +47,13 @@ http_redirect = false
 
 [limits]
 upload_max_bytes = 26214400
+# Ceilings for the custom emoji limits. Members with MANAGE_EMOJI choose the
+# limits in the app, from 1 up to these. The image ceiling never exceeds
+# upload_max_bytes.
+emoji_image_bytes = 524288
+emoji_frames = 100
+emoji_count = 5000
+emoji_adds_per_10_minutes = 100
 
 [previews]
 enabled = true
@@ -74,7 +81,13 @@ const TLS_KEYS: &[&str] = &[
     "challenge",
     "http_redirect",
 ];
-const LIMIT_KEYS: &[&str] = &["upload_max_bytes"];
+const LIMIT_KEYS: &[&str] = &[
+    "upload_max_bytes",
+    "emoji_image_bytes",
+    "emoji_frames",
+    "emoji_count",
+    "emoji_adds_per_10_minutes",
+];
 const PREVIEW_KEYS: &[&str] = &["enabled", "allow", "deny"];
 const INTERNAL_KEYS: &[&str] = &["bind"];
 const LOGGING_KEYS: &[&str] = &["json"];
@@ -188,6 +201,29 @@ pub struct TlsConfig {
 pub struct LimitsConfig {
     /// Largest accepted upload, in bytes.
     pub upload_max_bytes: u64,
+    /// Ceiling for the custom emoji image size, in bytes. Capped at
+    /// `upload_max_bytes` when used.
+    pub emoji_image_bytes: u64,
+    /// Ceiling for the frames in an animated emoji.
+    pub emoji_frames: u32,
+    /// Ceiling for the number of custom emoji on the server.
+    pub emoji_count: u32,
+    /// Ceiling for the emoji one member may add in any 10 minutes.
+    pub emoji_adds_per_10_minutes: u32,
+}
+
+impl LimitsConfig {
+    /// The emoji ceilings this configuration sets, with the image ceiling
+    /// capped at the upload limit.
+    #[must_use]
+    pub fn emoji_ceilings(&self) -> crate::emoji::Limits {
+        crate::emoji::Limits {
+            image_bytes: self.emoji_image_bytes.min(self.upload_max_bytes),
+            frames: self.emoji_frames,
+            emoji: self.emoji_count,
+            adds_per_10_minutes: self.emoji_adds_per_10_minutes,
+        }
+    }
 }
 
 /// `[previews]`.
@@ -245,8 +281,13 @@ impl Default for TlsConfig {
 
 impl Default for LimitsConfig {
     fn default() -> Self {
+        let emoji = crate::emoji::Limits::CEILINGS;
         Self {
             upload_max_bytes: 25 * 1024 * 1024,
+            emoji_image_bytes: emoji.image_bytes,
+            emoji_frames: emoji.frames,
+            emoji_count: emoji.emoji,
+            emoji_adds_per_10_minutes: emoji.adds_per_10_minutes,
         }
     }
 }
@@ -329,6 +370,16 @@ pub fn parse(text: &str) -> Result<Config, Error> {
         .extract()
         .map_err(|error| Error::Figment(Box::new(error)))?;
     apply_env(&mut config)?;
+    let limits = &config.limits;
+    if limits.emoji_image_bytes == 0
+        || limits.emoji_frames == 0
+        || limits.emoji_count == 0
+        || limits.emoji_adds_per_10_minutes == 0
+    {
+        return Err(Error::Invalid(
+            "every emoji ceiling in [limits] must be at least 1",
+        ));
+    }
     Ok(config)
 }
 
@@ -452,5 +503,21 @@ mod tests {
         let typo = TEMPLATE.replace("public_host", "public_hst");
         let error = parse(&typo).unwrap_err();
         assert!(error.to_string().contains("server.public_hst"), "{error}");
+    }
+
+    #[test]
+    fn emoji_ceilings_default_and_stay_under_the_upload_limit() {
+        let config = parse(TEMPLATE).unwrap();
+        let ceilings = config.limits.emoji_ceilings();
+        assert_eq!(ceilings, crate::emoji::Limits::CEILINGS);
+        assert_eq!(
+            (ceilings.image_bytes, ceilings.frames, ceilings.emoji),
+            (512 * 1024, 100, 5000)
+        );
+        assert_eq!(ceilings.adds_per_10_minutes, 100);
+        let small = parse("[limits]\nupload_max_bytes = 1000\nemoji_image_bytes = 4000\n").unwrap();
+        assert_eq!(small.limits.emoji_ceilings().image_bytes, 1000);
+        let zero = parse("[limits]\nemoji_frames = 0\n").unwrap_err();
+        assert!(zero.to_string().contains("at least 1"), "{zero}");
     }
 }

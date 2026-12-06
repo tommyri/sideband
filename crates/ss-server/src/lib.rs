@@ -13,6 +13,7 @@ pub mod backup;
 pub mod config;
 pub mod connection;
 pub mod db;
+pub mod emoji;
 pub mod events;
 #[doc(hidden)]
 pub mod fuzzing;

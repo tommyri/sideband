@@ -491,6 +491,27 @@ const COMMANDS: &[(&str, Command)] = &[
             perms_and(&["MANAGE_SERVER"], &["is_bot(actor)"]),
         )]),
     ),
+    (
+        "ListEmoji",
+        Command::Handled(&[(
+            "handlers/emoji.rs",
+            open("every signed-in member and bot may read the server's custom emoji set"),
+        )]),
+    ),
+    (
+        "DeleteEmoji",
+        Command::Handled(&[(
+            "handlers/emoji.rs",
+            perms_and(
+                &["MANAGE_EMOJI", "CREATE_EMOJI"],
+                &["created_by != actor", "bot_scopes(actor)"],
+            ),
+        )]),
+    ),
+    (
+        "SetEmojiLimits",
+        Command::Handled(&[("handlers/emoji.rs", perms(&["MANAGE_EMOJI"]))]),
+    ),
 ];
 
 /// Bot creation: a member with `MANAGE_SERVER`, never a bot, and scopes
@@ -658,7 +679,28 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "http/attachments.rs",
         "get",
         "/api/v1/attachments/{attachment_id}/{filename}",
-        perms_and(&["VIEW_CHANNEL"], &["authorize(", "caller(", "may_read("]),
+        perms_and(
+            &["VIEW_CHANNEL"],
+            &["authorize(", "caller(", "may_read(", "refuse_emoji("],
+        ),
+    ),
+    (
+        "http/emoji.rs",
+        "post",
+        "/api/v1/emoji",
+        perms_and(
+            &["CREATE_EMOJI", "MANAGE_EMOJI"],
+            &["caller(", "admit(", "available(", "reserve("],
+        ),
+    ),
+    (
+        "http/emoji.rs",
+        "get",
+        "/api/v1/emoji/images/{attachment_id}",
+        scoped(
+            &["caller(", "by_attachment("],
+            "any signed-in member or bot; only images of the current emoji set, no signed links",
+        ),
     ),
     (
         "http/audit.rs",
@@ -730,6 +772,13 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         BOT_ACTION,
     ),
     ("http/bots.rs", "post", "/api/v1/dms", BOT_ACTION),
+    ("http/bots.rs", "get", "/api/v1/emoji", BOT_ACTION),
+    (
+        "http/bots.rs",
+        "delete",
+        "/api/v1/emoji/{emoji_id}",
+        BOT_ACTION,
+    ),
     (
         "http/bots.rs",
         "get",

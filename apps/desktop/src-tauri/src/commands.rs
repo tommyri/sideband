@@ -64,9 +64,11 @@ fn status(state: &ConnectionState) -> ConnectionStatus {
 
 fn event(event: ClientEvent) -> ClientEventPayload {
     match event {
-        // Per-second publisher reports are filtered out before forwarding.
+        // Per-second publisher reports and emoji changes are filtered out
+        // before forwarding.
         ClientEvent::MessageReceived { .. }
         | ClientEvent::SubscriberStats { .. }
+        | ClientEvent::EmojiChanged
         | ClientEvent::Resynced => ClientEventPayload::Resynced,
         ClientEvent::ChannelsChanged => ClientEventPayload::ChannelsChanged,
         ClientEvent::MessagesChanged { channel } => ClientEventPayload::MessagesChanged {
@@ -390,9 +392,12 @@ pub async fn connect(
             crate::notifications::observe(&app, &event_server_id, &notification_store, &incoming)
                 .await;
             // Per-second publisher reports stay inside the capture worker.
+            // The UI has no emoji set to update yet.
             if matches!(
                 incoming,
-                ClientEvent::MessageReceived { .. } | ClientEvent::SubscriberStats { .. }
+                ClientEvent::MessageReceived { .. }
+                    | ClientEvent::SubscriberStats { .. }
+                    | ClientEvent::EmojiChanged
             ) {
                 continue;
             }

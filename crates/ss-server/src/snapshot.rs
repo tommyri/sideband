@@ -120,6 +120,7 @@ pub async fn build_live(
         .collect();
     let mut reads = read_states_for(&mut conn, user, &guild).await?;
     reads.extend(page.read_states);
+    let emoji_revision = Some(crate::emoji::revision(&mut conn).await?.into());
     conn.commit().await?;
     let snapshot = v1::Snapshot {
         channels: tree,
@@ -130,6 +131,7 @@ pub async fn build_live(
         read_states: reads,
         direct_messages: page.channels,
         direct_messages_next: page.next,
+        emoji_revision,
     };
     Ok((snapshot, subscription))
 }
