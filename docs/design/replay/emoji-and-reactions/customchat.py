@@ -1,0 +1,69 @@
+from common import *
+from chatkit import *
+
+SUGG = [(('c', 'tapeloop'), ':tapeloop:', 'Night Shift'), ('🎉', ':tada:', None), ('🌮', ':taco:', None),
+        ('🚕', ':taxi:', None), ('🥡', ':takeout_box:', None)]
+
+
+def build(d):
+    x0, y0, x1, y1 = page_extent(d, PAGE_CHAT)
+    SX, SY = -40, y1 + 300
+    sec = d.section(PAGE_CHAT, 'Custom emoji · #78', SX, SY, 4700, 1900)
+    d.review_label(sec, 40, 40)
+    F = d.frames = getattr(d, 'frames', {})
+
+    # C1 inline rendering, desktop
+    f = desktop_shell(d, sec, 40, 120, 'Custom emoji in messages · desktop')
+    y = date_divider(d, f, d.shell['body_top'] + 20, 'Yesterday')
+    m = message(d, f, y, 'Mina', '19:42', ['Rough mix is up ', ('c', 'tapeloop'), ' and the room mics caught everything.'])
+    m = message(d, f, m['bottom'] + 24, 'Owen', '19:48', ['Type ', ('code', ':tapeloop:'), ' or pick it in the emoji picker ',
+                                                       ('c', 'tapeloop'), ('c', 'vinyl_spin'), ('c', 'nightshift')])
+    y = date_divider(d, f, m['bottom'] + 24, 'Today')
+    m = message(d, f, y, 'Jules', '18:04', ['Looks good to me ', ('c', 'lgtm')])
+    m = message(d, f, m['bottom'] + 24, 'Alex', '18:05', 'Who remembers :old_logo:? Mina removed it last week.')
+    m = message(d, f, m['bottom'] + 24, 'Mina', '18:07', ['Soundcheck moved to 20:00 ', ('c', 'soundcheck'),
+                                                       ' see you in the Green Room ', ('c', 'green_room')])
+    sx, sy = m['spots']['soundcheck']
+    d.tooltip(f, m['x'] + sx - 20, m['y'] + sy + 30, [(':soundcheck:', 'Control', 'Ink'), ('Added by Owen', 'Caption', 'Secondary')],
+              w=150, name='Custom emoji tooltip')
+    F['c_desktop'] = f
+    d.note(sec, 1520, 120, 420, 'What to look for',
+           '22 px images sit on the Body line. :lgtm: is 2:1 and stays centred in its square box. '
+           'In a code span :tapeloop: stays text. :old_logo: was removed, so Alex’s message shows the name as typed. '
+           ':vinyl_spin: is animated, and shows its first frame when reduced motion is on. Hover shows the name and who '
+           'added it; screen readers read “:soundcheck:”.')
+
+    # C2 : suggestions compact
+    f = compact_shell(d, sec, 2060, 120, 'Custom emoji · : suggestions · compact', composer_text='Rough mix sounds :ta')
+    y = date_divider(d, f, d.shell['body_top'] + 6, 'Today')
+    m = message(d, f, y, 'Jules', '18:04', ['Looks good to me ', ('c', 'lgtm')])
+    hh = 32 + len(SUGG) * 36 + 6
+    suggestions(d, f, 18, d.shell['composer_y'] - 8 - hh, 724, SUGG, query=':ta', name=': suggestions · compact')
+    F['c_sugg_compact'] = f
+
+    # C3 : suggestions desktop
+    f = desktop_shell(d, sec, 2920, 120, 'Custom emoji · : suggestions · desktop', composer_text='Rough mix sounds :ta')
+    y = date_divider(d, f, d.shell['body_top'] + 20, 'Today')
+    m = message(d, f, y, 'Jules', '18:04', ['Looks good to me ', ('c', 'lgtm')])
+    suggestions(d, f, 364, d.shell['composer_y'] - 8 - hh, 1016, SUGG, query=':ta', name=': suggestions · desktop')
+    F['c_sugg_desktop'] = f
+
+    # C4 plain-text places: reply preview
+    f = d.frame(sec, 'Custom emoji as text · reply preview', 2060, 820, 760, 150, fill='Canvas')
+    comp = d.frame(f, 'Message composer', 18, 24, 724, 106, fill='Panel', stroke='Edge', r=12)
+    d.icon(comp, 'reply', 14, 14, color='Mint')
+    d.text(comp, 'Replying to Mina', 42, 10, 'Caption', 'Mint', measure=False)
+    d.text(comp, 'Rough mix is up :tapeloop: and the room mics caught everything.', 158, 10, 'Detail', 'Secondary',
+           measure=False)
+    d.rect(comp, 'Divider', 12, 40, 700, 1, fill='Edge')
+    d.inst(C['attach'], comp, 8, 54)
+    d.inst(C['format'], comp, 48, 54)
+    d.inst(d.comp['Emoji'], comp, 88, 54)
+    d.rect(comp, 'Toolbar divider', 134, 61, 1, 26, fill='Edge')
+    d.text(comp, 'Message #general', 150, 63, 'Body', 'Muted', measure=False)
+    d.inst(C['send_empty'], comp, 627, 54)
+    d.note(sec, 2920, 1060, 420, 'Plain-text places',
+           'Reply previews, notifications and search snippets show :name: as text, like the reply bar here. '
+           'Copying a message or a selection gives :name: as well.')
+    d.sec_custom = sec
+    fit(d, sec)
