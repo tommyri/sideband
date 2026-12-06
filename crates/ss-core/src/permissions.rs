@@ -48,7 +48,7 @@ bitflags::bitflags! {
         const CHANGE_NICKNAME = 1_u64 << 18;
         /// Create text and voice rooms and administer the rooms you create.
         const CREATE_CHANNELS = 1_u64 << 19;
-        /// Add custom emoji. A member may always remove an emoji they added.
+        /// Add custom emoji, and remove the ones you added while you hold it.
         const CREATE_EMOJI = 1_u64 << 20;
         /// Remove any custom emoji and change the emoji limits. Does not by
         /// itself allow adding.

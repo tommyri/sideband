@@ -1,9 +1,9 @@
 //! Custom emoji commands: `ListEmoji`, `DeleteEmoji` and `SetEmojiLimits`.
 //!
 //! Adding is the HTTPS upload in [`crate::http::emoji`]. Any signed-in
-//! member or bot may list. The member who added an emoji may always remove
-//! it; anyone else needs `MANAGE_EMOJI`, and a bot needs `CREATE_EMOJI` or
-//! `MANAGE_EMOJI` in its token's scopes even for its own. Removing deletes
+//! member or bot may list. The member who added an emoji may remove it while
+//! they hold `CREATE_EMOJI`; `MANAGE_EMOJI` removes any. For a bot the bit
+//! must be in its token's scopes as well as its roles. Removing deletes
 //! the image with the row, holds the name for
 //! [`crate::emoji::NAME_HOLD`], and changes the revision marker.
 //! `SetEmojiLimits` needs `MANAGE_EMOJI`; each value must be from 1 to the
@@ -142,8 +142,9 @@ impl EmojiCommands {
         })
     }
 
-    /// The creator may remove their own emoji (a bot only with an emoji
-    /// scope); anyone else needs `MANAGE_EMOJI`.
+    /// `MANAGE_EMOJI` removes any emoji; `CREATE_EMOJI` removes the ones
+    /// the actor added, only while they hold it. [`PermissionService::check`]
+    /// also requires a bot's token scopes to carry the bit.
     fn may_remove(&self, actor: Id, created_by: Id) -> Result<(), Error> {
         if self
             .perms
@@ -155,17 +156,9 @@ impl EmojiCommands {
         if created_by != actor {
             return Err(Error::Forbidden("missing manage emoji"));
         }
-        match self.perms.bot_scopes(actor) {
-            None => Ok(()),
-            Some(scopes)
-                if scopes.intersects(Permissions::CREATE_EMOJI | Permissions::MANAGE_EMOJI) =>
-            {
-                Ok(())
-            }
-            Some(_) => Err(Error::Forbidden(
-                "the bot token needs the create emoji or manage emoji scope",
-            )),
-        }
+        self.perms
+            .check(actor, None, Permissions::CREATE_EMOJI)
+            .map_err(|_| Error::Forbidden("missing create emoji"))
     }
 
     async fn set_limits(

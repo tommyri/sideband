@@ -82,10 +82,10 @@ message EmojiPage {
   uint32 total = 6;
 }
 
-// Remove a custom emoji and its image. The member who added it may always
-// remove it; anyone else needs `MANAGE_EMOJI`. A bot needs `CREATE_EMOJI` or
-// `MANAGE_EMOJI` in its token's scopes even for its own. The name is then
-// held for 30 days: only `MANAGE_EMOJI` may add an emoji under it.
+// Remove a custom emoji and its image. The member who added it may remove it
+// while they hold `CREATE_EMOJI`; `MANAGE_EMOJI` removes any. A bot needs the
+// bit in its token's scopes as well as its roles. The name is then held for
+// 30 days: only `MANAGE_EMOJI` may add an emoji under it.
 message DeleteEmoji {
   // 16-byte emoji id.
   bytes emoji_id = 1;

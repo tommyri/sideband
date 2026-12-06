@@ -502,10 +502,7 @@ const COMMANDS: &[(&str, Command)] = &[
         "DeleteEmoji",
         Command::Handled(&[(
             "handlers/emoji.rs",
-            perms_and(
-                &["MANAGE_EMOJI", "CREATE_EMOJI"],
-                &["created_by != actor", "bot_scopes(actor)"],
-            ),
+            perms_and(&["MANAGE_EMOJI", "CREATE_EMOJI"], &["created_by != actor"]),
         )]),
     ),
     (

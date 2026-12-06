@@ -117,7 +117,7 @@ with `-` and `_` for `+` and `/`).
 | GET | `/api/v1/members?after=&limit=` | — | `{"members": [Member], "next"?}`, by user id, up to 1000 a page |
 | GET | `/api/v1/channels` | — | `{"channels": [Channel], "directMessages": [Channel]}`: what the bot can see, with `effectivePermissions` |
 | GET | `/api/v1/emoji?cursor=&limit=` | — | `ListEmoji` reply, an `EmojiPage`: `{"emoji": [CustomEmoji], "next"?, "revision", "limits", "ceilings", "total"}`, oldest first, up to 500 a page; pass `next` back as `cursor` |
-| DELETE | `/api/v1/emoji/{emoji_id}` | — | `204`; the bot's own emoji with an emoji scope, anyone's with `MANAGE_EMOJI` |
+| DELETE | `/api/v1/emoji/{emoji_id}` | — | `204`; the bot's own emoji with `CREATE_EMOJI`, anyone's with `MANAGE_EMOJI` |
 | POST | `/api/v1/emoji` | `multipart/form-data`: a `name` field, then a `file` field | `EmojiCreated`: `{"emoji": CustomEmoji, "revision"}`; see Custom emoji, below |
 | GET | `/api/v1/emoji/images/{attachment_id}` | — | The image of a current emoji (`CustomEmoji.attachmentId`) |
 | GET | `/api/v1/events?prefix=` | — | Event stream, below |

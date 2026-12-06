@@ -139,7 +139,7 @@ a cap keeps its rows; only additions are refused (`docs/security.md` §7).
 | 17 | `VIEW_AUDIT_LOG` | |
 | 18 | `CHANGE_NICKNAME` | Change own display name |
 | 19 | `CREATE_CHANNELS` | Create permanent text and voice rooms |
-| 20 | `CREATE_EMOJI` | Add custom emoji. A member may always remove an emoji they added |
+| 20 | `CREATE_EMOJI` | Add custom emoji, and remove the ones you added while you hold it |
 | 21 | `MANAGE_EMOJI` | Remove any custom emoji and change the emoji limits; does not allow adding |
 
 Bit 22 belongs to reactions (#79).

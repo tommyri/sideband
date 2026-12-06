@@ -957,7 +957,7 @@ async fn refusals_name_the_rule_and_the_field() {
 }
 
 #[tokio::test]
-async fn adding_needs_create_emoji_and_removing_any_needs_manage_emoji() {
+async fn removing_your_own_needs_create_emoji_and_removing_any_needs_manage_emoji() {
     let world = World::new().await;
     let ada = world.owner("ada").await;
     let bea = world.member(&ada, "bea").await;
@@ -972,6 +972,11 @@ async fn adding_needs_create_emoji_and_removing_any_needs_manage_emoji() {
             .add(&bearer(&bea), "bea1", &png_seeded(32, 32, 1))
             .await,
     );
+    let (kept, _, _) = created(
+        &world
+            .add(&bearer(&bea), "bea3", &png_seeded(32, 32, 5))
+            .await,
+    );
     let (adas, _, _) = created(
         &world
             .add(&bearer(&ada), "ada1", &png_seeded(32, 32, 2))
@@ -984,8 +989,15 @@ async fn adding_needs_create_emoji_and_removing_any_needs_manage_emoji() {
         }))
         .await;
     assert_eq!(refused.code, i32::from(v1::ErrorCode::Forbidden));
+    let forbidden = |reply: &v1::ServerEnvelope| matches!(&reply.msg, Some(Event::Error(error)) if error.code == i32::from(v1::ErrorCode::Forbidden));
 
-    // Without CREATE_EMOJI a member cannot add, but can still remove their own.
+    // CREATE_EMOJI removes your own emoji, not someone else's.
+    let others = bea_session.delete(&adas).await;
+    assert!(forbidden(&others), "{others:?}");
+    let own = bea_session.delete(&beas).await;
+    assert!(matches!(own.msg, Some(Event::Ack(_))), "{own:?}");
+
+    // Without CREATE_EMOJI a member can neither add nor remove their own.
     let everyone = Permissions::EVERYONE.difference(Permissions::CREATE_EMOJI);
     set_everyone(&mut ada_session, everyone).await;
     let blocked = world
@@ -993,8 +1005,9 @@ async fn adding_needs_create_emoji_and_removing_any_needs_manage_emoji() {
         .await;
     assert_eq!(blocked.status, StatusCode::FORBIDDEN);
     assert_eq!(blocked.code(), "forbidden");
-    let own = bea_session.delete(&beas).await;
-    assert!(matches!(own.msg, Some(Event::Ack(_))), "{own:?}");
+    let lost = bea_session.delete(&kept).await;
+    assert!(forbidden(&lost), "{lost:?}");
+    assert_eq!(bea_session.list(None, 0).await.total, 2);
 
     // MANAGE_EMOJI alone removes anyone's emoji and changes limits, but
     // does not add.
@@ -1030,8 +1043,10 @@ async fn adding_needs_create_emoji_and_removing_any_needs_manage_emoji() {
         matches!(&limits, v1::ack::Result::EmojiLimits(limits) if limits.frames == 10),
         "{limits:?}"
     );
-    let removed = cara_session.delete(&adas).await;
-    assert!(matches!(removed.msg, Some(Event::Ack(_))), "{removed:?}");
+    for emoji in [&adas, &kept] {
+        let removed = cara_session.delete(emoji).await;
+        assert!(matches!(removed.msg, Some(Event::Ack(_))), "{removed:?}");
+    }
     let unknown = cara_session.delete(&adas).await;
     assert!(
         matches!(&unknown.msg, Some(Event::Error(error)) if error.code == i32::from(v1::ErrorCode::NotFound)),

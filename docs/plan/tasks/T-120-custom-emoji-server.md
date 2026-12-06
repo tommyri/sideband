@@ -8,9 +8,10 @@ Paths: `crates/ss-proto/proto/socialspeak/v1/`, `crates/ss-core/src/emoji.rs`, `
 
 ## Goal
 A server keeps its own set of custom emoji. Members with `CREATE_EMOJI` add
-them by upload and remove their own; `MANAGE_EMOJI` removes anyone's and sets
-the server's emoji limits under the operator's ceilings. Bots list, add and
-remove them under their token's scopes.
+them by upload and remove their own while they hold the bit;
+`MANAGE_EMOJI` removes anyone's and sets the server's emoji limits under
+the operator's ceilings. Bots list, add and remove them under their token's
+scopes.
 
 Source: issue #78 (decisions of 2026-11-29 to 2026-12-06). This task is the
 server and protocol slice; the desktop app's emoji settings page, the
@@ -77,6 +78,10 @@ catalog and picker.
   one, a scan before it, a zero height left to `DNL`, or no scan; a JPEG or
   PNG with two EXIF blocks that disagree on the orientation. `TEM` and
   unknown GIF extensions are dropped rather than refused.
+- Removing your own emoji needs `CREATE_EMOJI` at the time (#78 decision 2,
+  changed on 2026-12-06): a member who loses the bit can no longer remove
+  the emoji they added. For a bot the bit must be in its token's scopes and
+  its roles, as for every bot command.
 - Outside the server the change touches `apps/desktop` and
   `crates/ss-client-core` only as far as the shared catalog and compiling
   need: `rich-model.ts` reads the built-in shortcodes from

@@ -706,10 +706,10 @@ One page of `ListEmoji`.
 
 ### `DeleteEmoji`
 
-Remove a custom emoji and its image. The member who added it may always
-remove it; anyone else needs `MANAGE_EMOJI`. A bot needs `CREATE_EMOJI` or
-`MANAGE_EMOJI` in its token's scopes even for its own. The name is then
-held for 30 days: only `MANAGE_EMOJI` may add an emoji under it.
+Remove a custom emoji and its image. The member who added it may remove it
+while they hold `CREATE_EMOJI`; `MANAGE_EMOJI` removes any. A bot needs the
+bit in its token's scopes as well as its roles. The name is then held for
+30 days: only `MANAGE_EMOJI` may add an emoji under it.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|

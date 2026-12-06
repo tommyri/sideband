@@ -207,7 +207,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `RevokeBotToken` | `bot_id` | Revokes the live token and closes what used it (tag 48) |
 | `ListBots` | — | `Ack.bots`: every bot with scopes and token state, never a token (tag 49) |
 | `ListEmoji` | `cursor?`, `limit` | The custom emoji set, oldest first, at most 500 a page; any signed-in member or bot (tag 53). `Ack.emoji_page` (section 7, Custom emoji) |
-| `DeleteEmoji` | `emoji_id` | Removes a custom emoji and its image. The member who added it, or `MANAGE_EMOJI`; a bot also needs an emoji scope (tag 54) |
+| `DeleteEmoji` | `emoji_id` | Removes a custom emoji and its image. `CREATE_EMOJI` for one the member added, `MANAGE_EMOJI` for any; a bot needs the bit in its token's scopes too (tag 54) |
 | `SetEmojiLimits` | `image_bytes?`, `frames?`, `emoji?`, `adds_per_10_minutes?` | `MANAGE_EMOJI`. Each present value from 1 to the operator's ceiling. `Ack.emoji_limits` (tag 55) |
 
 ### Server → Client
@@ -484,7 +484,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels` | Bot API: `{channels[], directMessages[]}` the bot can see |
 | GET | `/api/v1/events?prefix=` | Bot API: `text/event-stream` of `ServerEnvelope` JSON, `Welcome` first |
 | GET | `/api/v1/emoji?cursor=&limit=` | Bot API: `ListEmoji` → `{emojiPage}`; `cursor` is the last page's `next` |
-| DELETE | `/api/v1/emoji/{emoji_id}` | Bot API: `DeleteEmoji` → `204`; the token needs an emoji scope |
+| DELETE | `/api/v1/emoji/{emoji_id}` | Bot API: `DeleteEmoji` → `204`; `CREATE_EMOJI` for the bot's own emoji, `MANAGE_EMOJI` for any, in its scopes and roles |
 | GET | `/healthz` | internal listener only (`127.0.0.1:9101`) |
 | GET | `/metrics` | internal listener only |
 | GET | `/connections` | internal listener only: live connections for `ss-server conn list` |

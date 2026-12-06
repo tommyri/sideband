@@ -257,14 +257,16 @@ that reload.
 
 T-120 adds two bits for custom emoji. `CREATE_EMOJI` (bit 20, in the default
 role; migration 0017 adds it to `@everyone` only where `@everyone` already
-had `ATTACH_FILES`) lets a member add an emoji. A member may remove an emoji
-they added even after losing the bit.
+had `ATTACH_FILES`) lets a member add an emoji and remove the ones they
+added, only while they hold it: a member who loses the bit can no longer
+remove their own.
 `MANAGE_EMOJI` (bit 21, not in the default role) removes anyone's, sets the
 server's emoji limits, and may reuse a name in its 30-day hold. Adding is
 `POST /api/v1/emoji`, which checks `CREATE_EMOJI` before it reads the image
-and again under the write lock; removing is `DeleteEmoji`. A bot needs
-`CREATE_EMOJI` or `MANAGE_EMOJI` in its token's scopes for either, even for
-an emoji it added itself. `ListEmoji` and the image route need only a
+and again under the write lock; removing is `DeleteEmoji`, which checks the
+bit when it runs. A bot needs the bit in its token's scopes as well as its
+roles, so `CREATE_EMOJI` in both for an emoji it added and `MANAGE_EMOJI` in
+both for anyone's. `ListEmoji` and the image route need only a
 signed-in member or bot. An emoji image is an attachment row, but no
 message, avatar or server icon may claim it, and the attachment download
 route answers `404` for it, so only `GET /api/v1/emoji/images/{id}` serves
