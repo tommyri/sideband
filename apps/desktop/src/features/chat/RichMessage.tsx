@@ -3,7 +3,13 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
-import { canonicalId, emoji, parseMessageLink, safeLink, type ChatMember } from './rich-model'
+import {
+  canonicalId,
+  parseMessageLink,
+  safeLink,
+  shortcodeRun,
+  type ChatMember,
+} from './rich-model'
 import { openChatLink, errorText } from './api'
 import { navigateMessage } from './navigation'
 
@@ -55,7 +61,7 @@ export const RichMessage = memo(function RichMessage({
     const result: ReactNode[] = []
     let end = 0
     for (const match of value.matchAll(
-      /<@([0-9a-z]{26})>|@everyone|:([a-z0-9_+-]+):|sideband:\/\/message\/[^\s<>]+/gi,
+      /<@([0-9a-z]{26})>|@everyone|((?::[a-z0-9_+-]+:)+)|sideband:\/\/message\/[^\s<>]+/gi,
     )) {
       const index = match.index
       const raw = match[0]
@@ -77,7 +83,7 @@ export const RichMessage = memo(function RichMessage({
             {member ? `@${member.displayName || member.username}` : '@everyone'}
           </mark>,
         )
-      else if (match[2] && emoji.has(match[2])) result.push(emoji.get(match[2]))
+      else if (match[2]) result.push(...shortcodeRun(value, index, raw))
       else if (parseMessageLink(raw))
         result.push(
           <button key={index} className="chat-inline-link" onClick={() => open(raw)}>

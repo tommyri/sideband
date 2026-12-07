@@ -95,12 +95,21 @@ reaction validation (T-123) and the desktop emoji cache (T-121).
   `:ta` now lists `:tangerine:`, `:taco:`, `:tamale:`, `:takeout_box:`,
   `:taxi:`, `:tada:`, `:tanabata_tree:` and `:table_tennis_paddle_and_ball:`;
   an exact match is not ranked first.
-- Open: the renderer still matches `:name:` anywhere, so with 93 shortcodes
-  of one to three characters, colons in code-like text now turn into emoji:
-  `serde::de::Error` shows 🇩🇪, `Foo::new::<T>()` shows 🆕 and `a:b:c` shows
-  🅱️ (before, only `x` and `+1`/`-1` could). #78 already decides the fix, a
-  match only when `:name:` is not attached to other word characters; it was
-  not made here because it changes rendering, not data.
+- With 93 shortcodes of one to three characters, matching `:name:` anywhere
+  turned colons in code-like text into emoji (`serde::de::Error` showed 🇩🇪,
+  `Foo::new::<T>()` showed 🆕). The renderer now applies #78's rule:
+  `:name:` is an emoji only when the character before the opening colon and
+  the one after the closing colon are each the start or end of the text, or
+  anything but a Unicode letter (`\p{L}`), a Unicode number (`\p{N}`), `_`
+  or `:`. Whitespace, punctuation, emoji and combining marks qualify, so
+  `(:tada:)` and `nice :+1:!` render; `a:b:c`, `1:100:2`, `12:30:45` and
+  `é:tada:` stay as typed. Back-to-back shortcodes (`:tada::tada:`) are one
+  run checked at its two ends and render, as in Slack; an unknown name in a
+  run stays as typed. Code spans, code blocks and link text are never
+  decorated. No lookbehind is used, so the pattern parses on macOS 13's
+  Safari 16.0 webview. The `:` suggestions start under the same rule (after
+  the start, whitespace, punctuation or an emoji, not after a letter, number,
+  `_` or colon); `@` suggestions still start only after whitespace.
 - The catalog is 308 KB (37 KB gzipped). It is imported statically, so it is
   in the main webview chunk and not loaded lazily: the production bundle grew
   from 947.8 KB to 1,221.9 KB (285.0 KB to 323.1 KB gzipped). Vite inlines it

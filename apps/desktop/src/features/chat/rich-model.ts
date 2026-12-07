@@ -23,6 +23,33 @@ export const emoji: ReadonlyMap<string, string> = new Map(
     [entry.name, ...entry.aliases].map((name) => [name, entry.emoji] as const),
   ),
 )
+// #78: `:name:` turns into an emoji only when it is not attached to other
+// word characters. The character before the opening colon and the one after
+// the closing colon must each be the start or end of the text, or anything
+// but a Unicode letter (\p{L}), a Unicode number (\p{N}), `_` or `:`.
+// Whitespace, punctuation, emoji and combining marks all qualify, so
+// `(:tada:)` and `nice :+1:!` render while `serde::de::Error`, `a:b:c` and
+// `12:30:45` stay as typed. Shortcodes written back to back
+// (`:tada::tada:`) are one run, checked at its two ends, so they render as in
+// Slack. An unknown name inside a run stays as typed.
+const attached = /[\p{L}\p{N}_:]/u
+const shortcode = /:([a-z0-9_+-]+):/gi
+function charBefore(value: string, index: number): string | undefined {
+  const code = value.charCodeAt(index - 1)
+  return code >= 0xdc00 && code <= 0xdfff ? value.slice(index - 2, index) : value[index - 1]
+}
+function charAfter(value: string, index: number): string | undefined {
+  const point = value.codePointAt(index)
+  return point === undefined ? undefined : String.fromCodePoint(point)
+}
+// `run` is one or more back-to-back `:name:` found at `index` in `value`:
+// the emoji and text it shows as.
+export function shortcodeRun(value: string, index: number, run: string): string[] {
+  const before = charBefore(value, index)
+  const after = charAfter(value, index + run.length)
+  if ((before && attached.test(before)) || (after && attached.test(after))) return [run]
+  return Array.from(run.matchAll(shortcode), (piece) => emoji.get(piece[1]!) ?? piece[0])
+}
 export function canonicalId(value: string): string | null {
   const normalized = value.toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0')
   return /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(normalized) ? normalized : null
@@ -66,16 +93,21 @@ export function safeLink(value: string): string {
     return ''
   }
 }
+// `@` starts a suggestion after whitespace; `:` after anything that lets a
+// shortcode render (see `shortcodeRun`), so not after a letter, number, `_`
+// or another colon.
 export function completionAt(value: string, cursor: number) {
-  const match = /(?:^|\s)([@:])([^\s@:<>]*)$/.exec(value.slice(0, cursor))
-  return match
-    ? {
-        kind: match[1]!,
-        query: match[2]!.toLocaleLowerCase(),
-        start: cursor - match[2]!.length - 1,
-        end: cursor,
-      }
-    : null
+  const match = /(?:^|\s)@([^\s@:<>]*)$|(?:^|[^\p{L}\p{N}_:]):([^\s@:<>]*)$/u.exec(
+    value.slice(0, cursor),
+  )
+  if (!match) return null
+  const query = match[1] ?? match[2]!
+  return {
+    kind: match[1] === undefined ? ':' : '@',
+    query: query.toLocaleLowerCase(),
+    start: cursor - query.length - 1,
+    end: cursor,
+  }
 }
 export function completeOptions(kind: string, query: string, members: ChatMember[]) {
   return kind === '@'

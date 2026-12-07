@@ -144,6 +144,57 @@ it('renders every built-in shortcode and alias, and nothing else', () => {
   }
   for (const [name, value] of Object.entries(legacy)) expect(emoji.get(name), name).toBe(value)
 })
+it('renders :name: only where it is not attached to other word characters', () => {
+  const shown = (content: string) =>
+    render(<RichMessage content={content} members={members} own={id} />).container.textContent
+  for (const [content, expected] of [
+    [':tada:', '🎉'],
+    ['(:tada:)', '(🎉)'],
+    ['nice :+1:!', 'nice 👍!'],
+    [':tada::tada:', '🎉🎉'],
+    [':tada::+1::heart:', '🎉👍❤️'],
+    [':tada::nope:', '🎉:nope:'],
+    ['🎉:tada:', '🎉🎉'],
+    ['"x":tada:', '"x"🎉'],
+    ['serde::de::Error', 'serde::de::Error'],
+    ['a:b:c', 'a:b:c'],
+    ['1:100:2', '1:100:2'],
+    ['12:30:45', '12:30:45'],
+    ['x:us:y', 'x:us:y'],
+    ['é:tada:', 'é:tada:'],
+    [':tada:é', ':tada:é'],
+    ['::tada::', '::tada::'],
+    [':tada:_x', ':tada:_x'],
+    ['see https://example.com/a:tada:b', 'see https://example.com/a:tada:b'],
+    ['see https://example.com/:tada:/x', 'see https://example.com/:tada:/x'],
+  ] as const) {
+    expect(shown(content), content).toBe(expected)
+    cleanup()
+  }
+  const generic = shown('Foo::new::<T>()')
+  expect(generic).toContain('Foo::new::')
+  expect(generic).not.toContain('🆕')
+  cleanup()
+  const { container } = render(
+    <RichMessage
+      content={'Inline `:tada: x:us:y` here.\n\n```\n:tada:\n:+1:\n```'}
+      members={members}
+      own={id}
+    />,
+  )
+  const code = [...container.querySelectorAll('code')].map((node) => node.textContent)
+  expect(code).toEqual([':tada: x:us:y', ':tada:\n:+1:\n'])
+  expect(container.textContent).not.toContain('🎉')
+})
+it('starts emoji suggestions where a shortcode could render', () => {
+  expect(completionAt('(:ta', 4)).toEqual({ kind: ':', query: 'ta', start: 1, end: 4 })
+  expect(completionAt('nice :Ta', 8)).toEqual({ kind: ':', query: 'ta', start: 5, end: 8 })
+  expect(completionAt(':ta', 3)).toEqual({ kind: ':', query: 'ta', start: 0, end: 3 })
+  expect(completionAt('🎉:ta', 5)).toEqual({ kind: ':', query: 'ta', start: 2, end: 5 })
+  for (const draft of ['serde::d', 'a:b', '12:3', 'é:ta', ':tada::ta', 'x_:ta'])
+    expect(completionAt(draft, draft.length), draft).toBeNull()
+  expect(completionAt('(@fri', 5)).toBeNull()
+})
 it('suggests at most 8 emoji in catalog order, one row each, by any of their shortcodes', () => {
   const ta = completeOptions(':', 'ta', [])
   expect(ta).toHaveLength(8)
