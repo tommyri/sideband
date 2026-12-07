@@ -104,7 +104,7 @@ def build(d):
                active=(0, 2), tab='server',
                footer=(('c', 'mic_drop'), ':mic_drop:', 'Night Shift · Added by you'))
     lx, ly = 16 + 2 * 40 + 20, 97 + 34 + 36
-    picker_menu(d, p, lx, ly, 'Remove :mic_drop:', name='Emoji menu · your own emoji')
+    picker_menu(d, p, lx, ly, 'mic_drop', remove=True, name='Emoji menu · your own emoji')
     F['p_rightclick'] = p
     F['p_remove'] = admin.remove_dialog(d, sec, X + 2 * G, Y3, name='Remove :mic_drop:? · from the picker',
                                         emoji='mic_drop', who='You added it on 3 Dec.')
@@ -114,9 +114,19 @@ def build(d):
                           footer=(('c', 'tapeloop'), ':tapeloop:', 'Night Shift · Added by you'))
     d.text(sec, 'After Add emoji the dialog closes and the picker returns with the keyboard position on the new emoji. '
                 'Enter inserts it.', XA, Y3 + 430, 'Detail', 'Ink', w=352, measure=False)
-    for x, t in [(X, 'Without Create emoji: no Add emoji, and no Remove, even on emoji you added earlier.'),
-                 (X + G, 'With Create emoji, right-click, Shift+F10 or the menu key on an emoji you added. '
-                         'Other people’s custom emoji have no menu.'),
+    XO = XA + G
+    p = picker(d, sec, XO, Y3, 'Emoji picker · right-click someone else’s emoji', sections=SECS, focus='grid',
+               active=(0, 6), tab='server',
+               footer=(('c', 'soundcheck'), ':soundcheck:', 'Night Shift · Added by Owen'))
+    picker_menu(d, p, 352 - 8 - 220, ly, 'soundcheck', name='Emoji menu · someone else’s emoji')
+    F['p_rightclick_other'] = p
+    d.text(sec, 'Someone else’s custom emoji, or your own without Create emoji: Copy only. Copy puts :soundcheck: on the '
+                'clipboard, closes the menu and returns focus to the cell, with no toast.', XO, Y3 + 430, 'Detail',
+           'Ink', w=352, measure=False)
+    for x, t in [(X, 'Without Create emoji: no Add emoji. Right-click on any custom emoji, yours included, shows only '
+                     'Copy.'),
+                 (X + G, 'Right-click, Shift+F10 or the menu key on a custom emoji you added, with Create emoji: Copy, '
+                         'then Remove. Standard emoji have no menu.'),
                  (X + 2 * G, 'Keep emoji is focused first. Removing returns focus to the picker grid.')]:
         d.text(sec, t, x, Y3 + 430, 'Detail', 'Ink', w=352 if x != X + 2 * G else 440, measure=False)
 

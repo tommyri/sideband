@@ -363,12 +363,16 @@ def suggestions(d, parent, x, y, w, rows, active=0, query=':ta', name=': suggest
     return f
 
 
-def picker_menu(d, parent, x, y, label, name='Emoji menu'):
-    m = d.frame(parent, name, x, y, 220, 52, fill='Panel', stroke='Edge', r=12)
+def picker_menu(d, parent, x, y, emoji, remove=False, name='Emoji menu'):
+    """Right-click menu on a custom emoji: Copy always, Remove (Alert) only on your own with Create emoji.
+    Opened from the keyboard, focus is on the first item."""
+    items = [('copy', f'Copy :{emoji}:', 'Ink')] + ([('trash', f'Remove :{emoji}:', 'Alert')] if remove else [])
+    m = d.frame(parent, name, x, y, 220, 16 + 36 * len(items) + 4 * (len(items) - 1), fill='Panel', stroke='Edge', r=12)
     d.set(m, effects=[{'type': 'dropShadow', 'color': '#00000066', 'offset': [0, 8], 'radius': 24, 'spread': 0}])
-    row = d.frame(m, label, 8, 8, 204, 36, fill='Hover', r=8)
-    d.icon(row, 'trash', 10, 10, color='Alert')
-    d.text(row, label, 38, 8, 'Control', 'Alert', measure=False)
+    for i, (icon, label, color) in enumerate(items):
+        row = d.frame(m, label, 8, 8 + i * 40, 204, 36, fill='Hover' if i == 0 else None, r=8)
+        d.icon(row, icon, 10, 10, color=color)
+        d.text(row, label, 38, 8, 'Control', color, measure=False)
     d.focus_ring(m, 8, 8, 204, 36)
     return m
 

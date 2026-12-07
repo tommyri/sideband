@@ -47,10 +47,13 @@ PICKER = ('Emoji picker · #99', [
      'Search, Skin tone, category tabs as one tab stop, the grid as one tab stop, then Add emoji when you have Create '
      'emoji. Left and Right move between category tabs; choosing one scrolls the grid to that section and puts the '
      'keyboard position on its first emoji. Night Shift, the server’s own section, comes first.'),
-    ('Your own custom emoji',
-     'With Create emoji, right-click, Shift+F10 or the menu key on a custom emoji you added opens a menu with “Remove '
-     ':mic_drop:”, which asks for confirmation. Other people’s custom emoji have no menu. Without Create emoji there is '
-     'no menu and no Add emoji, even on emoji you added earlier.'),
+    ('Custom emoji menu',
+     'Right-click, Shift+F10 or the menu key on any custom emoji opens a menu. “Copy :soundcheck:” is on every custom '
+     'emoji. “Remove :mic_drop:”, in Alert, follows it only on an emoji you added and only while you have Create emoji; '
+     'it asks for confirmation. Focus starts on the first item; Up and Down move, Enter chooses, Escape closes the menu '
+     'and returns focus to the cell. Copy puts :name: on the clipboard as text, closes the menu and returns focus to the '
+     'cell. There is no toast; screen readers hear “Copied :soundcheck:”. Standard emoji have no menu: a right-click on '
+     'one with skin tones opens the skin-tone choice, as before.'),
     ('In the grid',
      'Arrow keys move one emoji at a time and continue across section headings. Home and End go to the start and end of '
      'a row. Page Up and Page Down move one section. Enter or Space chooses. Shift+Enter, or a right-click, opens other '

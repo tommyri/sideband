@@ -1,9 +1,10 @@
 # Emoji and reactions · draft design
 
 Status: **draft, pending maintainer review.** The maintainer answered the 12 design questions on 2026-12-06, and
-the second revision drew those answers. This third revision follows the maintainer's review of that draft: the frames
-moved into the workspace file, the missing states are drawn, and the toast moved to the bottom-right corner. The
-frames still carry the pending-review label until they are approved.
+the second revision drew those answers. The third revision followed the maintainer's review of that draft: the
+frames moved into the workspace file, the missing states were drawn, and the toast moved to the bottom-right corner.
+The maintainer then approved several parts as drawn, and this fourth revision adds a right-click menu with Copy on
+every custom emoji. The frames still carry the pending-review label until the whole draft is approved.
 
 This draft covers three decided specs:
 
@@ -19,7 +20,32 @@ every node already in the workspace is identical and every page keeps its node c
 **Draft · pending maintainer review** label. The rule is in [One workspace file and draft
 pages](README.md#one-workspace-file-and-draft-pages).
 
-## Changes in this revision
+## Approved as drawn
+
+On 2026-12-07 the maintainer approved these parts as drawn:
+
+- the picker at the emoji limit and the short dialog Add emoji opens there;
+- the full list of everyone who reacted, grouped by emoji, with names in three columns;
+- the toast offset: 24 px from the window's right edge and 16 px above the composer's top edge;
+- the **Keep square** checkbox under the crop;
+- the picker after adding, with the keyboard position on the new emoji;
+- the “and 14 others” link in the who-reacted popover.
+
+## Changes in the fourth revision
+
+- **A menu on every custom emoji in the picker.** Right-click, Shift+F10 or the menu key opens it. “Copy :name:” is
+  on every custom emoji. “Remove :name:”, in Alert with the trash icon, follows it only on an emoji you added and only
+  while you have Create emoji. Your own emoji with Create emoji shows Copy and Remove; someone else's emoji, and your
+  own without Create emoji, show Copy only.
+- **Copy** puts `:name:` on the clipboard as text, closes the menu and returns focus to the cell. There is no toast;
+  screen readers hear “Copied :soundcheck:”. Pasted into a message on the same server, `:name:` shows the emoji.
+- **Standard emoji have no menu.** A right-click on a standard emoji with skin tones already opens the skin-tone
+  choice, so the menu stays with custom emoji.
+- Updated frames: **Emoji picker · right-click your own emoji** (Copy, then Remove) and the label under
+  **Emoji picker · without Create emoji**. New frame: **Emoji picker · right-click someone else’s emoji** (Copy only).
+  The **Custom emoji menu** entry in the Interaction plan section replaces “Your own custom emoji”.
+
+## Changes in the third revision
 
 - **One file, one draft page.** The sections, components and Interaction plan entries are on
   **Drafts · Emoji and reactions (#78, #79, #99)** in the workspace file, not on the themed pages.
@@ -42,7 +68,7 @@ Everything is on the page **Drafts · Emoji and reactions (#78, #79, #99)**, fro
 | --- | --- | --- |
 | **→ Design system · Emoji and reactions · draft components** | Design system | New components, each defined once |
 | **→ Chat and voice · Custom emoji · #78** | Chat and voice | Inline rendering, `:` suggestions, plain-text places, the Add emoji dialog opened from the picker, validation copy, the server at its emoji limit |
-| **→ Chat and voice · Emoji picker · #99** | Chat and voice | Picker from the composer, every picker state, Add emoji, the picker after adding, right-click Remove on your own emoji |
+| **→ Chat and voice · Emoji picker · #99** | Chat and voice | Picker from the composer, every picker state, Add emoji, the picker after adding, the right-click menu with Copy, and Remove on your own emoji |
 | **→ Chat and voice · Reactions · #79** | Chat and voice | Counters, who reacted and the full list, add reaction, toast on failure, channel without Add reactions |
 | **→ Server administration · Custom emoji · #78** | Server administration | Emoji management page for Manage emoji, limits, remove, role editor |
 | **→ Server administration · Reactions · #79** | Server administration | Reaction limits in Server settings |
@@ -56,7 +82,7 @@ draft page.
 
 | # | Question | Answer | Where it is drawn |
 | --- | --- | --- | --- |
-| 1 | Where the emoji page lives | Members add emoji from the picker only: **Add emoji** in the picker, shown only with Create emoji, opens the add flow. With Create emoji, right-click an emoji you added in the picker to remove it, with confirmation. Without Create emoji there is no Remove, even on emoji you added earlier. The management page is under Server administration, for Manage emoji only: the whole set, Remove on every emoji, the limits. | Picker frames, **Add emoji · opened from the picker · compact**, **Emoji picker · right-click your own emoji**, **Remove :mic_drop:? · from the picker**, **Emoji picker · without Create emoji**, **Emoji · Manage emoji · compact / wide**. The member-facing page variants are gone. |
+| 1 | Where the emoji page lives | Members add emoji from the picker only: **Add emoji** in the picker, shown only with Create emoji, opens the add flow. With Create emoji, right-click an emoji you added in the picker to remove it, with confirmation. Without Create emoji there is no Remove, even on emoji you added earlier. Fourth revision: every custom emoji's menu has Copy, with Remove below it only on your own. The management page is under Server administration, for Manage emoji only: the whole set, Remove on every emoji, the limits. | Picker frames, **Add emoji · opened from the picker · compact**, **Emoji picker · right-click your own emoji**, **Emoji picker · right-click someone else’s emoji**, **Remove :mic_drop:? · from the picker**, **Emoji picker · without Create emoji**, **Emoji · Manage emoji · compact / wide**. The member-facing page variants are gone. |
 | 2 | Composer layout | Kept: **Emoji** is the composer's third tool, after Attach and Format. | Composer in every chat frame |
 | 3 | Your own reaction | Kept: mint highlight (Voice tint, Mint edge, Mint count). | **Reaction** components, all counters |
 | 4 | Picker naming and order | Kept, and the custom section comes first, named after the server. Its tab is now the first tab, before Recently used. | All picker frames |
@@ -84,8 +110,8 @@ These were not in the answers or the specs, so I chose them. Each needs a yes or
 2. **Add emoji in the picker** is a secondary button at the right of the picker footer, beside the emoji preview. It
    comes after the grid in tab order. It is hidden without Create emoji and on servers without the `custom-emoji`
    feature, and not shown in the no-results state.
-3. **Right-click menu.** On an emoji you added, right-click, Shift+F10 or the menu key opens one item, “Remove
-   :mic_drop:”, in Alert with the trash icon. Other people's custom emoji have no menu. The confirmation is the same
+3. **Right-click menu.** Changed in the fourth revision; see above. It is 220 px wide, with a 36 px row per item
+   and the keyboard focus on the first item when it opens from the keyboard. Remove asks for confirmation in the same
    dialog as on the management page, with “You added it on 3 Dec.”, and focus starts on **Keep emoji**.
 4. **After adding**, the dialog closes and the picker shows the new emoji under the keyboard position (drawn as
    **Emoji picker · after adding :tapeloop:**). Escape returns focus to Add emoji.
@@ -195,14 +221,16 @@ Shift is the first tab and section, then Recently used and the standard categori
 | Emoji picker · skin tone for one emoji | Popover on 👍 for this time only |
 | Emoji picker · no custom emoji yet | Night Shift empty: “Night Shift has no custom emoji yet. Add the first one with Add emoji.” |
 | Emoji picker · server without custom emoji | No Night Shift tab or section and no Add emoji when the server lacks the `custom-emoji` feature |
-| Emoji picker · without Create emoji | No Add emoji; keyboard position on `:mic_drop:`, “Added by you”, with no menu |
-| Emoji picker · right-click your own emoji | Menu with “Remove :mic_drop:” on an emoji you added |
+| Emoji picker · without Create emoji | No Add emoji; keyboard position on `:mic_drop:`, “Added by you”. The label says right-click shows only Copy here |
+| Emoji picker · right-click your own emoji | Menu with “Copy :mic_drop:” and “Remove :mic_drop:” on an emoji you added |
 | Remove :mic_drop:? · from the picker | Confirmation, “You added it on 3 Dec.” |
+| Emoji picker · right-click someone else’s emoji | Menu with only “Copy :soundcheck:” on Owen's emoji |
 | Emoji picker · after adding :tapeloop: | The picker back after Add emoji, keyboard position on the new emoji, “Night Shift · Added by you” |
 | Note · Reduced motion | First frame of animated emoji |
 
 Previews: [desktop](emoji-picker-preview.png) · [compact](emoji-picker-compact-preview.png) ·
-[right-click Remove](emoji-picker-remove-preview.png) · [without Create emoji](emoji-picker-no-create-preview.png) ·
+[right-click your own](emoji-picker-remove-preview.png) · [right-click someone else’s](emoji-picker-copy-preview.png) ·
+[without Create emoji](emoji-picker-no-create-preview.png) ·
 [after adding](emoji-picker-after-adding-preview.png)
 
 ## #79 · Reactions
@@ -259,7 +287,8 @@ Server and people names are samples: Night Shift, Mina, Owen, Jules, Alex, Sam, 
 - Remove: “Remove :tapeloop:?”, “Mina added it on 2 Dec. The image stops loading for everyone straight away.” (from
   the picker: “You added it on 3 Dec. …”), “Messages that use it will show :tapeloop: as text. Reactions with it stay
   and show as text too.”, “For 30 days only members with Manage emoji can add a new emoji named :tapeloop:.” Buttons
-  **Keep emoji**, **Remove emoji**. Picker menu item: “Remove :mic_drop:”.
+  **Keep emoji**, **Remove emoji**. Picker menu items: “Copy :mic_drop:”, “Remove :mic_drop:”; screen-reader
+  announcement after Copy: “Copied :soundcheck:”.
 - Validation messages: the full table is the **Add emoji · validation messages** frame, for example “Use 2 to 32
   letters, numbers, _, + or -.”, “:tada: is a standard emoji. Choose another name.”, “Choose a PNG, JPEG or GIF.
   WebP, SVG and animated PNG aren’t supported.”, “This GIF has 72 frames. Night Shift allows up to 50.”,
@@ -367,6 +396,7 @@ figcraft-cli export "$workspace" --node 'Add emoji · server at its emoji limit 
 figcraft-cli export "$workspace" --node 'Emoji picker · from the composer · desktop' -o docs/design/emoji-picker-preview.png
 figcraft-cli export "$workspace" --node 'Emoji picker · from the composer · compact' -o docs/design/emoji-picker-compact-preview.png
 figcraft-cli export "$workspace" --node 'Emoji picker · right-click your own emoji' -o docs/design/emoji-picker-remove-preview.png
+figcraft-cli export "$workspace" --node 'Emoji picker · right-click someone else’s emoji' -o docs/design/emoji-picker-copy-preview.png
 figcraft-cli export "$workspace" --node 'Emoji picker · without Create emoji' -o docs/design/emoji-picker-no-create-preview.png
 figcraft-cli export "$workspace" --node 'Emoji picker · after adding :tapeloop:' -o docs/design/emoji-picker-after-adding-preview.png
 figcraft-cli export "$workspace" --node 'Reactions · counters and hover · desktop' -o docs/design/reactions-preview.png
@@ -389,8 +419,7 @@ Known rough edges:
   right-click menu, the everyone list and the scrims are drawn frames.
 - The “and 14 others” link colour is a hex Mint on a text range, because FigCraft binds variables per layer, not per
   range.
-- In **Emoji picker · right-click your own emoji** both the cell (keyboard position) and the menu item show a Focus
-  ring.
+- In the two right-click frames both the cell (keyboard position) and the first menu item show a Focus ring.
 - The management pages show the first three of seven emoji; the scrolled list and its scroll bar are not drawn.
 - The replay folder `docs/design/replay/emoji-and-reactions/` is kept, because the repository keeps replay scripts
   for other designs (`replay/dm-unread-counts.py`, `replay/drag-members.py`, `replay/server-local-names.py`). It is
