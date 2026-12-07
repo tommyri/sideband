@@ -106,6 +106,10 @@ pub struct ServerView {
     pub can_view_audit_log: bool,
     pub can_create_invites: bool,
     pub can_manage_invites: bool,
+    /// `CREATE_EMOJI`: Add emoji in the picker, and Remove on emoji you added.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_create_emoji: Option<bool>,
     pub own_user_id: String,
     pub channels: Vec<ChannelView>,
     pub direct_messages: Vec<crate::dm::DmView>,
@@ -317,6 +321,7 @@ pub fn snapshot(
         can_view_audit_log: allowed(Permissions::VIEW_AUDIT_LOG),
         can_create_invites: allowed(Permissions::CREATE_INVITES),
         can_manage_invites: allowed(Permissions::MANAGE_SERVER),
+        can_create_emoji: allowed(Permissions::CREATE_EMOJI).then_some(true),
         own_user_id: authority.user().to_string(),
         own_identity: state.own_user.as_ref().map(|user| ConnectedIdentity {
             username: user.username.clone(),
