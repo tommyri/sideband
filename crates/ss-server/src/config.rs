@@ -54,6 +54,10 @@ emoji_image_bytes = 524288
 emoji_frames = 100
 emoji_count = 5000
 emoji_adds_per_10_minutes = 100
+# Ceilings for the reaction limits. Members with MANAGE_SERVER choose the
+# limits in the app, from 1 up to these. At most 100 and 50.
+reaction_emoji_per_message = 100
+reaction_per_member = 50
 
 [previews]
 enabled = true
@@ -87,6 +91,8 @@ const LIMIT_KEYS: &[&str] = &[
     "emoji_frames",
     "emoji_count",
     "emoji_adds_per_10_minutes",
+    "reaction_emoji_per_message",
+    "reaction_per_member",
 ];
 const PREVIEW_KEYS: &[&str] = &["enabled", "allow", "deny"];
 const INTERNAL_KEYS: &[&str] = &["bind"];
@@ -210,6 +216,10 @@ pub struct LimitsConfig {
     pub emoji_count: u32,
     /// Ceiling for the emoji one member may add in any 10 minutes.
     pub emoji_adds_per_10_minutes: u32,
+    /// Ceiling for the different emoji on one message, 1 to 100.
+    pub reaction_emoji_per_message: u32,
+    /// Ceiling for the reactions one member may add to one message, 1 to 50.
+    pub reaction_per_member: u32,
 }
 
 impl LimitsConfig {
@@ -222,6 +232,15 @@ impl LimitsConfig {
             frames: self.emoji_frames,
             emoji: self.emoji_count,
             adds_per_10_minutes: self.emoji_adds_per_10_minutes,
+        }
+    }
+
+    /// The reaction ceilings this configuration sets.
+    #[must_use]
+    pub fn reaction_ceilings(&self) -> crate::reactions::Limits {
+        crate::reactions::Limits {
+            emoji_per_message: self.reaction_emoji_per_message,
+            per_member: self.reaction_per_member,
         }
     }
 }
@@ -288,6 +307,8 @@ impl Default for LimitsConfig {
             emoji_frames: emoji.frames,
             emoji_count: emoji.emoji,
             emoji_adds_per_10_minutes: emoji.adds_per_10_minutes,
+            reaction_emoji_per_message: crate::reactions::Limits::MAX_CEILINGS.emoji_per_message,
+            reaction_per_member: crate::reactions::Limits::MAX_CEILINGS.per_member,
         }
     }
 }
@@ -378,6 +399,14 @@ pub fn parse(text: &str) -> Result<Config, Error> {
     {
         return Err(Error::Invalid(
             "every emoji ceiling in [limits] must be at least 1",
+        ));
+    }
+    let most = crate::reactions::Limits::MAX_CEILINGS;
+    if !(1..=most.emoji_per_message).contains(&limits.reaction_emoji_per_message)
+        || !(1..=most.per_member).contains(&limits.reaction_per_member)
+    {
+        return Err(Error::Invalid(
+            "reaction_emoji_per_message must be 1 to 100 and reaction_per_member 1 to 50",
         ));
     }
     Ok(config)
@@ -518,6 +547,20 @@ mod tests {
         let small = parse("[limits]\nupload_max_bytes = 1000\nemoji_image_bytes = 4000\n").unwrap();
         assert_eq!(small.limits.emoji_ceilings().image_bytes, 1000);
         let zero = parse("[limits]\nemoji_frames = 0\n").unwrap_err();
+        let reactions = parse("").unwrap().limits.reaction_ceilings();
+        assert_eq!(reactions, crate::reactions::Limits::MAX_CEILINGS);
+        let lowered = parse("[limits]\nreaction_emoji_per_message = 20\nreaction_per_member = 5\n")
+            .unwrap()
+            .limits
+            .reaction_ceilings();
+        assert_eq!((lowered.emoji_per_message, lowered.per_member), (20, 5));
+        for refused in [
+            "[limits]\nreaction_emoji_per_message = 0\n",
+            "[limits]\nreaction_emoji_per_message = 101\n",
+            "[limits]\nreaction_per_member = 51\n",
+        ] {
+            assert!(parse(refused).is_err(), "{refused}");
+        }
         assert!(zero.to_string().contains("at least 1"), "{zero}");
     }
 }

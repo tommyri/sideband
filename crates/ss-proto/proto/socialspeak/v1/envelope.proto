@@ -9,6 +9,7 @@ import "socialspeak/v1/common.proto";
 import "socialspeak/v1/emoji.proto";
 import "socialspeak/v1/messages.proto";
 import "socialspeak/v1/moderation.proto";
+import "socialspeak/v1/reactions.proto";
 import "socialspeak/v1/roles.proto";
 import "socialspeak/v1/voice.proto";
 
@@ -82,6 +83,11 @@ message ClientEnvelope {
     ListEmoji list_emoji = 53;
     DeleteEmoji delete_emoji = 54;
     SetEmojiLimits set_emoji_limits = 55;
+    AddReaction add_reaction = 56;
+    RemoveReaction remove_reaction = 57;
+    ListReactions list_reactions = 58;
+    GetReactionLimits get_reaction_limits = 59;
+    SetReactionLimits set_reaction_limits = 60;
   }
 }
 
@@ -126,6 +132,8 @@ message ServerEnvelope {
     EmojiCreated emoji_created = 34;
     EmojiDeleted emoji_deleted = 35;
     EmojiLimitsChanged emoji_limits_changed = 36;
+    ReactionAdded reaction_added = 37;
+    ReactionRemoved reaction_removed = 38;
   }
 }
 
@@ -166,6 +174,11 @@ message Ack {
     EmojiPage emoji_page = 16;
     // `SetEmojiLimits` returned the limits now in force.
     EmojiLimits emoji_limits = 17;
+    // `ListReactions` returned this page.
+    ReactionPage reaction_page = 18;
+    // `GetReactionLimits` or `SetReactionLimits` returned the limits now in
+    // force and the ceilings.
+    ReactionSettings reaction_limits = 19;
   }
 }
 

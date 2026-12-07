@@ -18,6 +18,7 @@ connection lifecycle, limits and REST are in the
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
 - [messages.proto](#messagesproto): [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice)
+- [reactions.proto](#reactionsproto): [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`SetChannelOverride`](#setchanneloverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
 - [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
 
@@ -511,6 +512,7 @@ Positions match docs/plan/03-data-model.md and `ss_proto::validate`:
 - 19 CREATE_CHANNELS
 - 20 CREATE_EMOJI
 - 21 MANAGE_EMOJI
+- 22 ADD_REACTIONS
 
 ### `Id`
 
@@ -555,6 +557,8 @@ Named codes match docs/plan/02-protocol.md section 3.
 | `ERROR_CODE_BANNED` | 7 |  |
 | `ERROR_CODE_INTERNAL` | 8 |  |
 | `ERROR_CODE_PROTOCOL_VERSION` | 9 |  |
+| `ERROR_CODE_MESSAGE_REACTION_LIMIT` | 10 | `AddReaction`: the emoji is new to a message that already has the most different emoji the server allows. |
+| `ERROR_CODE_MEMBER_REACTION_LIMIT` | 11 | `AddReaction`: the member already has the most reactions the server allows on that message. |
 
 ### `UserKind`
 
@@ -845,6 +849,11 @@ One client control message.
 | `list_emoji` | 53 | [`ListEmoji`](#listemoji) | `oneof msg` |  |
 | `delete_emoji` | 54 | [`DeleteEmoji`](#deleteemoji) | `oneof msg` |  |
 | `set_emoji_limits` | 55 | [`SetEmojiLimits`](#setemojilimits) | `oneof msg` |  |
+| `add_reaction` | 56 | [`AddReaction`](#addreaction) | `oneof msg` |  |
+| `remove_reaction` | 57 | [`RemoveReaction`](#removereaction) | `oneof msg` |  |
+| `list_reactions` | 58 | [`ListReactions`](#listreactions) | `oneof msg` |  |
+| `get_reaction_limits` | 59 | [`GetReactionLimits`](#getreactionlimits) | `oneof msg` |  |
+| `set_reaction_limits` | 60 | [`SetReactionLimits`](#setreactionlimits) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -890,6 +899,8 @@ One server control message.
 | `emoji_created` | 34 | [`EmojiCreated`](#emojicreated) | `oneof msg` |  |
 | `emoji_deleted` | 35 | [`EmojiDeleted`](#emojideleted) | `oneof msg` |  |
 | `emoji_limits_changed` | 36 | [`EmojiLimitsChanged`](#emojilimitschanged) | `oneof msg` |  |
+| `reaction_added` | 37 | [`ReactionAdded`](#reactionadded) | `oneof msg` |  |
+| `reaction_removed` | 38 | [`ReactionRemoved`](#reactionremoved) | `oneof msg` |  |
 
 ### `Ack`
 
@@ -915,6 +926,8 @@ Positive response to a client request.
 | `bots` | 15 | [`BotList`](#botlist) | `oneof result` | `ListBots` returned every bot account. |
 | `emoji_page` | 16 | [`EmojiPage`](#emojipage) | `oneof result` | `ListEmoji` returned this page. |
 | `emoji_limits` | 17 | [`EmojiLimits`](#emojilimits) | `oneof result` | `SetEmojiLimits` returned the limits now in force. |
+| `reaction_page` | 18 | [`ReactionPage`](#reactionpage) | `oneof result` | `ListReactions` returned this page. |
+| `reaction_limits` | 19 | [`ReactionSettings`](#reactionsettings) | `oneof result` | `GetReactionLimits` or `SetReactionLimits` returned the limits now in force and the ceilings. |
 
 ### `Error`
 
@@ -1011,6 +1024,7 @@ A text message.
 | `edited_at` | 10 | `int64` | `optional` | Last edit time. Absent when never edited. |
 | `webhook_id` | 11 | `bytes` | `optional` | Webhook id when a webhook authored the message. |
 | `webhook_name` | 12 | `string` | `optional` | Name shown for a webhook message. Absent when a user wrote it. |
+| `reactions` | 13 | [`ReactionSummary`](#reactionsummary) | `repeated` | Reactions, one per emoji, ordered by the oldest reaction each emoji still has, with `me` for the member who loaded it. Set in history pages and search results from servers advertising `reactions`; always empty in `MessageCreated`, `MessageUpdated` and `MessageDeleted`, where a client keeps the reactions it holds. |
 
 ### `CreateWebhook`
 
@@ -1269,6 +1283,166 @@ Operator notice, such as a shutdown warning.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `text` | 1 | `string` |  | Notice text. |
+
+## reactions.proto
+
+Reactions: members react to a message with an emoji.
+Spec: docs/plan/02-protocol.md sections 3, 6 and 7.
+
+A member reacts at most once per emoji on a message. `Message.reactions`
+carries, per emoji, the count and whether the receiving member reacted, in
+history pages and search results; message events leave it empty, and a
+client keeps the reactions it holds when it applies `MessageUpdated`.
+`ReactionAdded` and `ReactionRemoved` carry every later change, with the
+emoji's count after it. Who reacted is loaded on demand with
+`ListReactions`. Reactions never travel in `Welcome`. The server
+advertises `reactions` in `ServerInfo.features`.
+
+### `ReactionEmoji`
+
+A reaction's emoji: one Unicode emoji or a server custom emoji by name.
+
+`kind` (oneof): Which kind of emoji.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `unicode` | 1 | `string` | `oneof kind` | One emoji from the shared catalog (`crates/ss-core/data/emoji-catalog.json`): an entry's sequence or one of its skin-tone variants. U+FE0F is optional when sending; the server sends the catalog's spelling. |
+| `custom` | 2 | `string` | `oneof kind` | A custom emoji's name, lowercase, without colons. Adding needs an emoji of that name on the server; a reaction stays when the emoji is removed, and clients then show it as `:name:` text. |
+
+### `ReactionSummary`
+
+One emoji's reactions on a message, as the receiving member sees them.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `emoji` | 1 | [`ReactionEmoji`](#reactionemoji) |  | The emoji. |
+| `count` | 2 | `uint32` |  | How many members reacted with it. At least 1. |
+| `me` | 3 | `bool` |  | Whether the receiving member is one of them. |
+
+### `AddReaction`
+
+React to a message. Needs `VIEW_CHANNEL` and `ADD_REACTIONS` in its
+channel; a bot needs `ADD_REACTIONS` in its token's scopes as well. A
+reaction the member already has is a no-op: `Ack.empty` and no event.
+Refused with `MESSAGE_REACTION_LIMIT` when the emoji is new to a message
+that already has the most different emoji allowed, and with
+`MEMBER_REACTION_LIMIT` when the member already has the most reactions
+allowed on it. Answered with `Ack.empty`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | 16-byte id of a message the member can see. |
+| `emoji` | 2 | [`ReactionEmoji`](#reactionemoji) |  | The emoji. |
+
+### `RemoveReaction`
+
+Remove the caller's own reaction. Needs only `VIEW_CHANNEL`: a member who
+may no longer react can still take theirs back. Nobody removes anyone
+else's. Removing a reaction the member does not have is a no-op. Answered
+with `Ack.empty`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | 16-byte id of a message the member can see. |
+| `emoji` | 2 | [`ReactionEmoji`](#reactionemoji) |  | The emoji. A Unicode emoji is matched without U+FE0F, and a custom name need not exist any more. |
+
+### `ListReactions`
+
+List who reacted to a message with one emoji, oldest reaction first.
+Needs `VIEW_CHANNEL`. Answered with `Ack.reaction_page`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | 16-byte message id. |
+| `emoji` | 2 | [`ReactionEmoji`](#reactionemoji) |  | The emoji. |
+| `cursor` | 3 | `bytes` | `optional` | `ReactionPage.next`. Opaque. Absent starts from the oldest reaction. |
+| `limit` | 4 | `uint32` |  | Page size. Zero, or more than 100, means 100. |
+
+### `Reactor`
+
+One member's reaction, for the who-reacted list.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `user` | 1 | [`User`](#user) |  | The member, also when they have left or their account was deleted (`User.deleted`). |
+| `created_at` | 2 | `int64` |  | When they reacted, Unix milliseconds. |
+
+### `ReactionPage`
+
+One page of `ListReactions`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | 16-byte message id. |
+| `emoji` | 2 | [`ReactionEmoji`](#reactionemoji) |  | The emoji, as the server spells it. |
+| `reactors` | 3 | [`Reactor`](#reactor) | `repeated` | Reactions, oldest first. |
+| `next` | 4 | `bytes` | `optional` | Pass as `ListReactions.cursor` for the next page. Absent on the last page. |
+| `count` | 5 | `uint32` |  | How many members reacted with this emoji. |
+
+### `ReactionLimits`
+
+The adjustable reaction limits, or the operator's ceilings for them.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `emoji_per_message` | 1 | `uint32` |  | Most different emoji on one message. |
+| `per_member` | 2 | `uint32` |  | Most emoji one member may add to one message. |
+
+### `ReactionSettings`
+
+The limits in force and the ceilings. Answers `GetReactionLimits` and
+`SetReactionLimits`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `limits` | 1 | [`ReactionLimits`](#reactionlimits) |  | The limits in force, already clamped to `ceilings`. |
+| `ceilings` | 2 | [`ReactionLimits`](#reactionlimits) |  | The operator's ceilings from `config.toml`. |
+
+### `GetReactionLimits`
+
+Read the reaction limits and ceilings. Any signed-in member or bot.
+Answered with `Ack.reaction_limits`.
+
+No fields.
+
+### `SetReactionLimits`
+
+Change the reaction limits. Requires `MANAGE_SERVER`. An absent field
+keeps its stored value; a present one must be from 1 to its ceiling.
+Lowering a limit keeps existing reactions. Answered with
+`Ack.reaction_limits`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `emoji_per_message` | 1 | `uint32` | `optional` | Most different emoji on one message. |
+| `per_member` | 2 | `uint32` | `optional` | Most emoji one member may add to one message. |
+
+### `ReactionAdded`
+
+A member reacted. Sent to every connection and bot event stream that can
+see the message's channel, the reacting member's own included, in the
+order the server stored the changes.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | 16-byte message id. |
+| `channel_id` | 2 | `bytes` |  | 16-byte id of the message's channel. |
+| `user_id` | 3 | `bytes` |  | 16-byte id of the member who reacted. |
+| `emoji` | 4 | [`ReactionEmoji`](#reactionemoji) |  | The emoji, as the server spells it. |
+| `count` | 5 | `uint32` |  | How many members have reacted with this emoji now, this one included. An emoji whose count was 0 goes after the message's other emoji. |
+
+### `ReactionRemoved`
+
+A member removed their reaction. Sent as `ReactionAdded` is. Deleting a
+message removes its reactions without this event.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `message_id` | 1 | `bytes` |  | 16-byte message id. |
+| `channel_id` | 2 | `bytes` |  | 16-byte id of the message's channel. |
+| `user_id` | 3 | `bytes` |  | 16-byte id of the member whose reaction it was. |
+| `emoji` | 4 | [`ReactionEmoji`](#reactionemoji) |  | The emoji, as the server spells it. |
+| `count` | 5 | `uint32` |  | How many members have reacted with this emoji now. 0 removes the emoji from the message. |
 
 ## roles.proto
 

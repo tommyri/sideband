@@ -120,6 +120,9 @@ with `-` and `_` for `+` and `/`).
 | DELETE | `/api/v1/emoji/{emoji_id}` | — | `204`; the bot's own emoji with `CREATE_EMOJI`, anyone's with `MANAGE_EMOJI` |
 | POST | `/api/v1/emoji` | `multipart/form-data`: a `name` field, then a `file` field | `EmojiCreated`: `{"emoji": CustomEmoji, "revision"}`; see Custom emoji, below |
 | GET | `/api/v1/emoji/images/{attachment_id}` | — | The image of a current emoji (`CustomEmoji.attachmentId`) |
+| PUT | `/api/v1/messages/{message_id}/reactions/{emoji}` | — | `204`; adds the bot's reaction, see Reactions, below |
+| DELETE | `/api/v1/messages/{message_id}/reactions/{emoji}` | — | `204`; takes back the bot's own reaction |
+| GET | `/api/v1/messages/{message_id}/reactions/{emoji}?cursor=&limit=` | — | `ListReactions` reply: `{"reactionPage": {"messageId", "emoji", "reactors": [{"user", "createdAt"}], "next"?, "count"}}`, oldest first, up to 100 a page; pass `next` back as `cursor` |
 | GET | `/api/v1/events?prefix=` | — | Event stream, below |
 
 Actions run exactly as the same QUIC command would, with the same checks
@@ -171,6 +174,34 @@ are fetched with `GET /api/v1/emoji`. Apply an event only when its
 `previousRevision` is the marker you hold, then hold its `revision`; any
 other `previousRevision` means you missed a change (for example between two
 streams), so fetch again.
+
+### Reactions
+
+A bot whose token has the `ADD_REACTIONS` scope, and whose roles grant it
+(`@everyone` does by default), may react to messages it can see, and take
+back its own reactions; no bot or member can remove someone else's.
+Listing who reacted needs only `VIEW_CHANNEL`. `{emoji}` in the path is one
+built-in emoji, percent-encoded (`%F0%9F%91%8D` for 👍; with or without
+U+FE0F, which the server ignores), or a custom emoji's name between colons
+(`:partyparrot:`). Text, two emoji, or an emoji the server's catalog lacks is
+`400`; an unknown custom name or a message the bot cannot see is `404`.
+Adding a reaction the bot already has, or removing one it does not have,
+changes nothing and answers `204`. Past a limit the answer is `409` with
+`ERROR_CODE_MESSAGE_REACTION_LIMIT` (too many different emoji on the
+message) or `ERROR_CODE_MEMBER_REACTION_LIMIT` (too many reactions by the
+bot on it). Adds and removals share a quota of 20, then 5 a second.
+
+```sh
+curl -X PUT -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \
+  https://chat.example.org/api/v1/messages/$MESSAGE_ID/reactions/%F0%9F%91%8D
+```
+
+The event stream carries `reactionAdded` and `reactionRemoved`, each with
+`messageId`, `channelId`, `userId`, `emoji` (`{"unicode": "👍"}` or
+`{"custom": "partyparrot"}`) and `count`, the emoji's count on the message
+after the change. They come only for messages in channels the bot can see,
+in the order the changes were made. `messageCreated` and the other message
+events never carry reactions.
 
 ### The event stream
 

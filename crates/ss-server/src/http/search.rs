@@ -92,5 +92,31 @@ async fn search_messages(
         .await
         .map_err(|_| HttpError::Internal)?;
     // Revocation during the SQL query must not leave a stale readable result.
-    Ok(Json(rows.into_iter().filter(|r|state.perms.check(user,Some(r.channel_id),Permissions::VIEW_CHANNEL).is_ok()).map(|r|json!({"id":r.id.to_string(),"channelId":r.channel_id.to_string(),"authorId":r.author_id.map(|id|id.to_string()),"authorName":r.author_name,"createdAt":r.created_at.to_string(),"excerpt":r.excerpt})).collect()))
+    let rows: Vec<_> = rows
+        .into_iter()
+        .filter(|r| {
+            state
+                .perms
+                .check(user, Some(r.channel_id), Permissions::VIEW_CHANNEL)
+                .is_ok()
+        })
+        .collect();
+    // Each hit's reactions as the caller sees them; absent when it has none.
+    let ids: Vec<Id> = rows.iter().map(|r| r.id).collect();
+    let mut reactions = crate::reactions::summaries(&mut conn, &ids, user)
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|r| {
+                let mut hit = json!({"id":r.id.to_string(),"channelId":r.channel_id.to_string(),"authorId":r.author_id.map(|id|id.to_string()),"authorName":r.author_name,"createdAt":r.created_at.to_string(),"excerpt":r.excerpt});
+                if let Some(list) = reactions.remove(&r.id) {
+                    hit["reactions"] = super::messages::reactions_json(
+                        &crate::reactions::wire_summaries(&list),
+                    );
+                }
+                hit
+            })
+            .collect(),
+    ))
 }

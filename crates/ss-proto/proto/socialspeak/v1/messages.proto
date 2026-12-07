@@ -3,6 +3,7 @@ syntax = "proto3";
 package socialspeak.v1;
 
 import "socialspeak/v1/common.proto";
+import "socialspeak/v1/reactions.proto";
 
 // Text messages, typing, and read cursors.
 // Spec: docs/plan/02-protocol.md section 3.
@@ -63,6 +64,12 @@ message Message {
   optional bytes webhook_id = 11;
   // Name shown for a webhook message. Absent when a user wrote it.
   optional string webhook_name = 12;
+  // Reactions, one per emoji, ordered by the oldest reaction each emoji
+  // still has, with `me` for the member who loaded it. Set in history pages
+  // and search results from servers advertising `reactions`; always empty
+  // in `MessageCreated`, `MessageUpdated` and `MessageDeleted`, where a
+  // client keeps the reactions it holds.
+  repeated ReactionSummary reactions = 13;
 }
 
 // Create an incoming webhook. The token is returned once, on the ack.

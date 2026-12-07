@@ -151,6 +151,7 @@ async fn open_server(pool: &Arc<Pool>, config: &Config) -> Result<Arc<connection
     let policy = UploadPolicy {
         max_bytes: config.limits.upload_max_bytes,
         emoji: config.limits.emoji_ceilings(),
+        reactions: config.limits.reaction_ceilings(),
         ..UploadPolicy::default()
     };
     Ok(Arc::new(

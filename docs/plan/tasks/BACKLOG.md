@@ -15,7 +15,8 @@ Ideas and deferred items. Promote to a `T-xxx` task when scheduled.
   "muted but talking" hint (macOS 14 and newer). Not a T-052 gate source.
 
 ## Text
-- Reactions, pins, threads, message forwarding.
+- Pins, threads, message forwarding. (Reactions: T-123 for the server and
+  protocol; the desktop UI is still to come.)
 - Image thumbnails and a privacy-preserving image proxy for link previews.
 - Custom emoji and stickers.
 - Slowmode and timeouts (moderation).

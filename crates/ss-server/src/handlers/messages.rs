@@ -381,6 +381,8 @@ pub(crate) async fn to_proto(
         edited_at: message.edited_at.map(Timestamp::as_millis),
         webhook_id: message.webhook_id.map(id_to_bytes),
         webhook_name: message.webhook_name.clone(),
+        // Per viewer: filled on history and search reads only.
+        reactions: Vec::new(),
     })
 }
 

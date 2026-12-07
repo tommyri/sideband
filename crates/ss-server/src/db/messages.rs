@@ -172,19 +172,23 @@ pub async fn edit(
     get(conn, id).await?.ok_or(Error::NotFound)
 }
 
-/// Sets `deleted_at`. The row stays, and pages skip it.
+/// Sets `deleted_at` and deletes the message's reactions, in one
+/// transaction. The row stays, and pages skip it.
 pub async fn soft_delete(
     conn: &mut SqliteConnection,
     id: Id,
     deleted_at: Timestamp,
 ) -> Result<(), Error> {
+    let mut tx = db(conn.begin().await)?;
     changed(db(sqlx::query(
         "UPDATE messages SET deleted_at = ? WHERE id = ?",
     )
     .bind(deleted_at.as_millis())
     .bind(id)
-    .execute(&mut *conn)
-    .await)?)
+    .execute(&mut *tx)
+    .await)?)?;
+    super::reactions::delete_for_message(&mut tx, id).await?;
+    db(tx.commit().await)
 }
 
 /// Visible messages after `after` that `user` did not write, and how many of

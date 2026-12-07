@@ -69,6 +69,8 @@ pub struct UploadPolicy {
     /// The operator's ceilings for the custom emoji limits, from
     /// `config.toml`. The image ceiling is already capped at `max_bytes`.
     pub emoji: crate::emoji::Limits,
+    /// The operator's ceilings for the reaction limits, from `config.toml`.
+    pub reactions: crate::reactions::Limits,
 }
 
 impl Default for UploadPolicy {
@@ -82,6 +84,7 @@ impl Default for UploadPolicy {
             transfers_per_account: 16,
             transfer_timeout: crate::http::hardening::TRANSFER_TIMEOUT,
             emoji: crate::emoji::Limits::CEILINGS,
+            reactions: crate::reactions::Limits::MAX_CEILINGS,
         }
     }
 }
@@ -232,6 +235,12 @@ impl Store {
         let mut ceilings = self.inner.policy.emoji;
         ceilings.image_bytes = ceilings.image_bytes.min(self.inner.policy.max_bytes);
         ceilings
+    }
+
+    /// The operator's reaction ceilings; see [`UploadPolicy::reactions`].
+    #[must_use]
+    pub fn reaction_ceilings(&self) -> crate::reactions::Limits {
+        self.inner.policy.reactions
     }
 
     /// Starts an upload in `attachments/.incoming/`. Write the body with

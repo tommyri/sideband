@@ -54,11 +54,25 @@ impl Client {
             around,
         )
         .await?;
-        self.store.history(channel, ticket, fetch, page.clone())?;
+        self.store
+            .history(channel, ticket, fetch, page.messages.clone(), page.partial)?;
         let _ = self.events.send(ClientEvent::MessagesChanged { channel });
-        Ok(page)
+        Ok(page.messages)
     }
 }
+
+/// One history page.
+pub(crate) struct Page {
+    /// Messages in ascending id order.
+    pub(crate) messages: Vec<v1::Message>,
+    /// The server cut the page short to stay within its byte budget
+    /// (`x-sideband-partial-page`): fewer than a page of messages does not
+    /// mean the end of the channel.
+    pub(crate) partial: bool,
+}
+
+/// Response header the server sets on a page cut short by its byte budget.
+const PARTIAL: &str = "x-sideband-partial-page";
 
 pub(crate) async fn fetch_page(
     address: &ServerAddr,
@@ -68,7 +82,7 @@ pub(crate) async fn fetch_page(
     before: Option<Id>,
     after: Option<Id>,
     around: Option<Id>,
-) -> Result<Vec<v1::Message>, Error> {
+) -> Result<Page, Error> {
     History::new(address, trust, token)?
         .page(channel, before, after, around)
         .await
@@ -114,7 +128,7 @@ impl History {
         before: Option<Id>,
         after: Option<Id>,
         around: Option<Id>,
-    ) -> Result<Vec<v1::Message>, Error> {
+    ) -> Result<Page, Error> {
         let mut url = format!("{}/{channel}/messages", self.base);
         if let Some(around) = around {
             url.push_str("/around/");
@@ -136,6 +150,10 @@ impl History {
             return Err(rate_limited(response.headers()));
         }
         let mut response = response.error_for_status()?;
+        let partial = response
+            .headers()
+            .get(PARTIAL)
+            .is_some_and(|value| value.as_bytes() == b"1");
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             if body.len() + chunk.len() > MAX_PAGE_BYTES {
@@ -143,7 +161,10 @@ impl History {
             }
             body.extend_from_slice(&chunk);
         }
-        decode(&body, channel)
+        Ok(Page {
+            messages: decode(&body, channel)?,
+            partial,
+        })
     }
 }
 
@@ -218,6 +239,8 @@ struct Message {
     edited_at: Option<String>,
     webhook_id: Option<String>,
     webhook_name: Option<String>,
+    #[serde(default)]
+    reactions: Vec<Reaction>,
 }
 impl Message {
     fn into_wire(self) -> Result<v1::Message, Error> {
@@ -246,6 +269,45 @@ impl Message {
             edited_at: self.edited_at.map(|v| number(&v)).transpose()?,
             webhook_id: optional(self.webhook_id)?,
             webhook_name: self.webhook_name,
+            reactions: self
+                .reactions
+                .into_iter()
+                .map(Reaction::into_wire)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+/// `Message.reactions`: one emoji, its count and whether this member is one
+/// of them.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Reaction {
+    emoji: ReactionEmoji,
+    count: u32,
+    #[serde(default)]
+    me: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReactionEmoji {
+    unicode: Option<String>,
+    custom: Option<String>,
+}
+impl Reaction {
+    pub(crate) fn into_wire(self) -> Result<v1::ReactionSummary, Error> {
+        use v1::reaction_emoji::Kind;
+        let kind = match (self.emoji.unicode, self.emoji.custom) {
+            (Some(text), None) => Kind::Unicode(text),
+            (None, Some(name)) => Kind::Custom(name),
+            _ => return Err(Error::Protocol("invalid reaction emoji")),
+        };
+        if self.count == 0 {
+            return Err(Error::Protocol("empty reaction"));
+        }
+        Ok(v1::ReactionSummary {
+            emoji: Some(v1::ReactionEmoji { kind: Some(kind) }),
+            count: self.count,
+            me: self.me,
         })
     }
 }
@@ -324,6 +386,45 @@ impl Preview {
 mod tests {
     use super::*;
     use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+
+    #[test]
+    fn history_json_carries_reactions_and_refuses_malformed_ones() {
+        let channel = Id::generate();
+        let b64 = |id: Id| base64::engine::general_purpose::STANDARD.encode(id.as_bytes());
+        let row = |reactions: &str| {
+            format!(
+                r#"[{{"id":"{}","channelId":"{}","content":"hi","createdAt":"1"{reactions}}}]"#,
+                b64(Id::generate()),
+                b64(channel)
+            )
+        };
+        let page = decode(
+            row(r#","reactions":[{"emoji":{"unicode":"👍"},"count":2,"me":true},{"emoji":{"custom":"parrot"},"count":1}]"#)
+                .as_bytes(),
+            channel,
+        )
+        .unwrap();
+        let reactions = &page[0].reactions;
+        assert_eq!(reactions.len(), 2);
+        assert_eq!((reactions[0].count, reactions[0].me), (2, true));
+        assert_eq!(
+            reactions[1].emoji.as_ref().unwrap().kind,
+            Some(v1::reaction_emoji::Kind::Custom("parrot".into()))
+        );
+        assert!(!reactions[1].me);
+        // An older server sends none.
+        assert_eq!(
+            decode(row("").as_bytes(), channel).unwrap()[0].reactions,
+            []
+        );
+        for bad in [
+            r#","reactions":[{"emoji":{},"count":1}]"#,
+            r#","reactions":[{"emoji":{"unicode":"👍","custom":"x"},"count":1}]"#,
+            r#","reactions":[{"emoji":{"unicode":"👍"},"count":0}]"#,
+        ] {
+            assert!(decode(row(bad).as_bytes(), channel).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn a_429_carries_the_stated_wait() {

@@ -15,6 +15,7 @@ pub mod invites;
 pub mod link_previews;
 pub mod messages;
 pub mod model;
+pub mod reactions;
 pub mod read_states;
 pub mod roles;
 pub mod search;

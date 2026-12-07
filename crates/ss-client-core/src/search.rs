@@ -35,6 +35,33 @@ pub struct SearchHit {
     pub created_at: String,
     /// U+0001 and U+0002 delimit matches inside a plain-text excerpt.
     pub excerpt: String,
+    /// The message's reactions as this member sees them, from servers
+    /// advertising `reactions`; empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<SearchReaction>,
+}
+/// One emoji's reactions on a search hit (`Message.reactions` in JSON).
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchReaction {
+    /// `{unicode}` or `{custom}`, exactly one.
+    pub emoji: SearchReactionEmoji,
+    /// Members who reacted with it.
+    pub count: u32,
+    /// Whether this member is one of them.
+    #[serde(default)]
+    pub me: bool,
+}
+/// A reaction's emoji: one Unicode emoji, or a custom emoji's name.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchReactionEmoji {
+    /// The Unicode emoji.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unicode: Option<String>,
+    /// The custom emoji's name, without colons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<String>,
 }
 /// Detached search capability; networking never holds the desktop clients mutex.
 pub struct SearchSession {
@@ -96,7 +123,9 @@ impl SearchSession {
                 "Use 1 to 16 search words (at most 256 characters) and valid filters",
             ));
         }
-        let body = read_bounded(reply, 512 * 1024).await?;
+        // 1 MiB, as a history page: hits carry their reactions (up to 100
+        // summaries each), which alone may take about 380 KB of 50 hits.
+        let body = read_bounded(reply, 1024 * 1024).await?;
         let rows: Vec<SearchHit> = serde_json::from_slice(&body)?;
         if rows.len() > 50 {
             return Err(Error::Protocol("oversized search page"));

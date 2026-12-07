@@ -275,6 +275,29 @@ attachment row and, unless another row shares the blob, the file. The
 audit test lists the three commands and four routes; `tests/emoji.rs`
 covers each refusal.
 
+T-123 adds `ADD_REACTIONS` (bit 22) for reactions (#79). Migration 0018 adds
+it to `@everyone` on every server, so reacting works where it did not exist
+before; a channel override can deny it, or allow it in a channel where
+`SEND_MESSAGES` is denied. `AddReaction` and the bot `PUT` route need
+`VIEW_CHANNEL` and `ADD_REACTIONS` in the message's channel, checked under
+the write lock with the message read in the same transaction; a deleted,
+unknown or hidden message answers `NOT_FOUND`, like any channel the actor
+cannot see. `RemoveReaction` deletes only the row keyed by the actor's own
+id and needs only `VIEW_CHANNEL`: the command has no field that names
+another member, so no bit (`MANAGE_MESSAGES` included) removes someone
+else's reaction. Deleting the message removes all of them. `ListReactions`
+needs `VIEW_CHANNEL`, `GetReactionLimits` only a signed-in member or bot,
+`SetReactionLimits` `MANAGE_SERVER`. A bot needs each bit in its token's
+scopes as well. Reaction events reach only the sessions and bot streams
+that can see the message's channel (`snapshot::delivers`), so a reaction in
+a DM or a hidden room tells no one else that the message exists. The audit
+test lists the five commands and three routes; `tests/reactions.rs` covers
+each refusal and the event filter.
+
+Audit log: a `SetReactionLimits` is recorded (`reactions.limits`, with the
+values before and after). Adding and removing a reaction are not: they are
+ordinary member activity, as sending a message is, and would flood the log.
+
 ## 6. Rate limits
 
 All quotas are in-memory GCRA buckets (`governor`) for the process lifetime.
@@ -295,6 +318,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | `SendMessage` | account | burst 5, then 1 per 5 s | `RATE_LIMITED` + retry |
 | `CreateDm` that would open a new conversation | account | burst 10, then 1 per 6 s; reopening an existing 1:1 DM is free | `RATE_LIMITED` + retry |
 | `Typing` | account and channel | 1 per 5 s | `RATE_LIMITED` + retry |
+| `AddReaction` and `RemoveReaction`, together (bot `PUT` and `DELETE` included) | account | burst 20, then 5 per s, on top of the command budget; a repeat or a removal of a missing reaction counts too | `RATE_LIMITED` + retry; `429` + `Retry-After` |
 | Webhook posts | webhook | burst 30, then 1 per 2 s | `429` + `Retry-After` |
 | Bot requests: QUIC commands and HTTPS calls together | bot account | burst 50, then 5 per s, on top of the account's command budget and each command's quota | `RATE_LIMITED` + retry; `429` + `Retry-After` |
 | Bot event streams | bot token | 2 open; each ends after 9 min, or when 1024 events behind or blocked 10 s on its client | `429`; `serverNotice` and end |
@@ -367,7 +391,10 @@ channels) closed every other session. Each has a test in
 | Group DMs joined | ≤ 200 live per account; leaving frees a slot. Creating or adding fails with `FORBIDDEN` for anyone at the cap |
 | DMs in `Welcome` | the 100 most recently active, halved further if the frame would pass 1 MiB; `ListDms` pages ≤ 100 load the rest |
 | Voice user limit | 0–99 |
-| History page | ≤ 100 |
+| History page | ≤ 100 messages and ≤ 1 MiB of JSON; a page cut to fit carries `x-sideband-partial-page: 1` and keeps the messages nearest its cursor, at least one |
+| Reaction emoji | one built-in catalog emoji (an entry's `emoji` or a skin tone of it) after removing U+FE0F, ≤ 64 bytes, or the name of an existing custom emoji; anything else `INVALID` (`NOT_FOUND` for an unknown custom name) |
+| Reactions per message | ≤ 50 different emoji (`MESSAGE_REACTION_LIMIT`) and ≤ 23 per member (`MEMBER_REACTION_LIMIT`) by default; `MANAGE_SERVER` sets each from 1 to the operator ceiling, at most 100 and 50 (`config.toml` may lower, never raise them). A history message therefore carries at most 100 summaries |
+| `ListReactions` page | ≤ 100; zero means 100 |
 | Upload | ≤ 25 MiB by default (`limits.upload_max_bytes`), one file per request, file name normalized to ≤ 200 |
 | Custom emoji name | 2–32 of `a-z 0-9 _ + -` after trimming and lowercasing, starting and ending with a letter or digit, with at least one letter; not a built-in shortcode or alias or a reserved word; unique; a removed name is held 30 days except for `MANAGE_EMOJI` |
 | Custom emoji image | PNG, JPEG or GIF by magic bytes (WebP, SVG, animated PNG and everything else refused); at most 128 px on each side and at least 32 px on the longer side; ≤ 128 KiB by default and ≤ 50 GIF frames, each set per server from 1 to the operator ceiling (512 KiB and 100 frames unless `config.toml` lowers them; the byte ceiling never passes `upload_max_bytes`). Walked in memory by its chunks, segments and blocks (at most 4,096, plus two per allowed GIF frame) without decoding pixels; a PNG needs image data, the file must end at its end marker with nothing after it, and a GIF frame outside its screen is refused. A file whose size, end or orientation cannot be established or that the server cannot measure (an unknown critical PNG chunk; a JPEG frame other than 8-bit baseline, extended or progressive Huffman, a hierarchical, `JPGn` or reserved marker, more than one frame header; two EXIF blocks that disagree on the orientation) is refused, and so is a kept block of any length but the one its structure gives it (PNG colour, density and background chunks, JPEG tables and headers, GIF graphic control) or a repeat of one that may appear once that differs from the first (a kept PNG chunk, an Adobe segment, a looping extension, or a GIF loop count decoders could read differently; identical repeats and all but the last graphic control before a frame are dropped). Every member can see the image, so it is not stored byte for byte as uploaded: whatever client or bot uploads it, the server removes what could expose personal information (all of EXIF but the orientation, with location, camera, dates and the thumbnail; XMP; IPTC; FlashPix and MPF; comments; JFIF and JFXX thumbnails; PNG text, time, private and unknown chunks; GIF comments, plain text and non-looping application extensions; a colour profile's whole header but the version, classes, spaces and rendering intent, its description, copyright, lookup tables and every tag that is not matrix colour data, and a PNG profile's name, with each kept colour tag rewritten at its type's exact length and refused when its data overlaps another tag's; a profile without a matrix (tables only, CMYK, Lab) is removed and the image stored in default colours; an `iCCP` with a bad CRC and a `tRNS` decoders ignore are dropped; anything after the 12 bytes of an Adobe segment or the loop count of a looping extension) and keeps what changes how it looks (orientation, the matrix and curves of an ICC profile, JFIF density, Adobe segment, PNG colour, density and background chunks, GIF frames, timing and looping), without decoding or re-encoding pixels; the image limit holds for the stored file (`02-protocol.md`, Custom emoji) |
@@ -411,6 +438,7 @@ ASCII names of about 11 characters, no topic, avatar or activity.
 | Read state, one per channel at most | 44 B | 44 B |
 | Voice seat (state and track), one per connection at most | 138 B | 138 B |
 | Custom emoji revision marker (the emoji themselves are not sent) | 18 B | 18 B |
+| Reactions (history and search carry them, never the snapshot) | 0 | 0 |
 | User, server info, token | about 2 KB | about 2 KB |
 
 The bound that holds, with M members, R roles, G role grants, C channels
@@ -654,6 +682,16 @@ ship code inside a signed release, but it cannot use or take the key.
   `Content-Security-Policy` of every public response (section 8), and the
   general attachment route refuses them. Re-encoding every upload would
   close this, at the cost of colour and animation fidelity.
+- Search results are not cut to a byte budget as history pages are
+  (T-123). A hit carries its message's reactions, at most 100 summaries:
+  at the hard reaction ceilings with the longest custom emoji names they
+  add about 380 KB to a page of 50 hits, the page the desktop asks for
+  (`reactions_at_the_ceilings_fit_a_search_page`). The desktop reads a
+  search page up to 1 MiB (raised from 512 KiB for this). A page whose
+  excerpts are also long (an excerpt is up to 48 words, which can be a
+  whole 4,000-character message) can still pass 1 MiB, and the desktop then shows a search
+  error; a page of 100 hits, the most a request may ask for, passes it
+  sooner. Bots have no search route.
 - Members and role grants are not capped, so a guild past the bound in
   section 7 (about 1,000 members with the longest strings, 8,000 typical)
   refuses every `Hello` until it shrinks. Roles and channels are capped so

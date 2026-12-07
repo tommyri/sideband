@@ -53,6 +53,9 @@ bitflags::bitflags! {
         /// Remove any custom emoji and change the emoji limits. Does not by
         /// itself allow adding.
         const MANAGE_EMOJI = 1_u64 << 21;
+        /// React to messages in a channel. Removing your own reaction needs
+        /// only `VIEW_CHANNEL`.
+        const ADD_REACTIONS = 1_u64 << 22;
     }
 }
 
@@ -60,7 +63,8 @@ impl Permissions {
     /// Seeded `@everyone` role.
     ///
     /// `VIEW_CHANNEL`, `SEND_MESSAGES`, `ATTACH_FILES`, `CONNECT`, `SPEAK`,
-    /// `STREAM`, `CREATE_INVITES`, `CHANGE_NICKNAME`, and `CREATE_EMOJI`.
+    /// `STREAM`, `CREATE_INVITES`, `CHANGE_NICKNAME`, `CREATE_EMOJI`, and
+    /// `ADD_REACTIONS`.
     pub const EVERYONE: Self = Self::VIEW_CHANNEL
         .union(Self::SEND_MESSAGES)
         .union(Self::ATTACH_FILES)
@@ -69,18 +73,20 @@ impl Permissions {
         .union(Self::STREAM)
         .union(Self::CREATE_INVITES)
         .union(Self::CHANGE_NICKNAME)
-        .union(Self::CREATE_EMOJI);
+        .union(Self::CREATE_EMOJI)
+        .union(Self::ADD_REACTIONS);
 
     /// Seeded `Admin` role. The first user (the owner) receives this role.
     pub const ADMIN: Self = Self::ADMINISTRATOR;
 
     /// What a member of a direct or group DM may do.
     ///
-    /// `VIEW_CHANNEL`, `SEND_MESSAGES`, and `ATTACH_FILES`. Non-members get
-    /// [`Self::empty`].
+    /// `VIEW_CHANNEL`, `SEND_MESSAGES`, `ATTACH_FILES`, and `ADD_REACTIONS`.
+    /// Non-members get [`Self::empty`].
     pub const DIRECT_MESSAGE: Self = Self::VIEW_CHANNEL
         .union(Self::SEND_MESSAGES)
-        .union(Self::ATTACH_FILES);
+        .union(Self::ATTACH_FILES)
+        .union(Self::ADD_REACTIONS);
 
     /// Resolves the permissions a user has in a channel.
     ///
@@ -206,6 +212,7 @@ mod tests {
         let view = Permissions::VIEW_CHANNEL;
         let send = Permissions::SEND_MESSAGES;
         let attach = Permissions::ATTACH_FILES;
+        let react = Permissions::ADD_REACTIONS;
         vec![
             Case {
                 name: "administrator bypasses overrides",
@@ -283,6 +290,7 @@ mod tests {
                     .union(Permissions::CREATE_INVITES)
                     .union(Permissions::CHANGE_NICKNAME)
                     .union(Permissions::CREATE_EMOJI)
+                    .union(Permissions::ADD_REACTIONS)
                     .union(Permissions::MUTE_MEMBERS),
             },
             Case {
@@ -307,7 +315,7 @@ mod tests {
                 overrides: vec![ov(none, Permissions::all()), ov(none, Permissions::all())],
                 kind: ChannelKind::Dm,
                 is_member: true,
-                expected: view.union(send).union(attach),
+                expected: view.union(send).union(attach).union(react),
             },
             Case {
                 name: "group dm member gets the direct-message set",
@@ -315,7 +323,7 @@ mod tests {
                 overrides: vec![],
                 kind: ChannelKind::GroupDm,
                 is_member: true,
-                expected: view.union(send).union(attach),
+                expected: view.union(send).union(attach).union(react),
             },
             Case {
                 name: "dm non-member gets nothing",
@@ -391,15 +399,15 @@ mod tests {
             (Permissions::CREATE_CHANNELS, 19),
             (Permissions::CREATE_EMOJI, 20),
             (Permissions::MANAGE_EMOJI, 21),
+            (Permissions::ADD_REACTIONS, 22),
         ];
         for (flag, bit) in flags {
             assert_eq!(flag.bits(), 1_u64 << bit);
         }
-        let defined = (1_u64 << 22) - 1;
+        let defined = (1_u64 << 23) - 1;
         assert_eq!(Permissions::all().bits(), defined);
         assert_eq!(Permissions::from_bits(defined), Some(Permissions::all()));
-        // Bit 22 belongs to reactions (#79) and is not defined yet.
-        assert_eq!(Permissions::from_bits(1_u64 << 22), None);
+        assert_eq!(Permissions::from_bits(1_u64 << 23), None);
     }
 
     #[test]
@@ -415,6 +423,7 @@ mod tests {
                 .union(Permissions::CREATE_INVITES)
                 .union(Permissions::CHANGE_NICKNAME)
                 .union(Permissions::CREATE_EMOJI)
+                .union(Permissions::ADD_REACTIONS)
         );
         assert!(!Permissions::EVERYONE.contains(Permissions::MANAGE_EMOJI));
         assert_eq!(Permissions::ADMIN, Permissions::ADMINISTRATOR);
@@ -424,6 +433,7 @@ mod tests {
             Permissions::VIEW_CHANNEL
                 .union(Permissions::SEND_MESSAGES)
                 .union(Permissions::ATTACH_FILES)
+                .union(Permissions::ADD_REACTIONS)
         );
     }
 
