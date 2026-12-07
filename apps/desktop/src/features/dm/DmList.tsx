@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { errorText } from '../../lib/errors'
 import { loadOlderDms } from './api'
-import { dmName, dmOnline, sortedDms } from './model'
+import { dmName, dmOnline, sortedDms, unreadBadge, unreadLabel } from './model'
 import './dm.css'
 
 export function DmList({
@@ -69,11 +69,14 @@ export function DmList({
       {conversations.map((dm) => {
         const name = dmName(dm, members, view.ownUserId)
         const online = dmOnline(dm, members, view.ownUserId)
+        // Servers with `dm-unread-counts` report a count; others keep the dot.
+        const count = dm.unreadCount
+        const open = `Open ${dm.kind === 5 ? 'group' : 'direct'} message ${name}`
         return (
           <button
             key={dm.id}
             className={`live-channel dm-item ${selected === dm.id ? 'selected' : ''}`}
-            aria-label={`Open ${dm.kind === 5 ? 'group' : 'direct'} message ${name}`}
+            aria-label={count ? `${open}, ${unreadLabel(count)}` : open}
             aria-current={selected === dm.id ? 'page' : undefined}
             onClick={() => select(dm.id)}
           >
@@ -84,9 +87,14 @@ export function DmList({
               ●
             </span>
             <span className="dm-name">{name}</span>
-            {dm.unread && (
+            {count === null && dm.unread && (
               <span className="unread-marker" aria-label="Unread messages">
                 ●
+              </span>
+            )}
+            {count !== null && count > 0 && (
+              <span className="unread-count" aria-label={unreadLabel(count)}>
+                {unreadBadge(count)}
               </span>
             )}
             {dm.mentions > 0 && (

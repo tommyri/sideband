@@ -162,7 +162,8 @@ mod tests {
             "Friends"
         );
         set(&mut conn, "motd", "hello").await.unwrap();
-        assert_eq!(list(&mut conn).await.unwrap().len(), 5);
+        // The four seeded settings, five custom emoji ones (0017), and `motd`.
+        assert_eq!(list(&mut conn).await.unwrap().len(), 10);
         assert!(!take(&mut conn, "motd", "other").await.unwrap());
         assert!(take(&mut conn, "motd", "hello").await.unwrap());
         assert!(get(&mut conn, "motd").await.unwrap().is_none());

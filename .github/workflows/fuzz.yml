@@ -30,6 +30,8 @@ jobs:
           - mentions
           - preview_html
           - multipart_upload
+          - emoji_image
+          - icc_profile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +53,16 @@ jobs:
           path: fuzz/corpus/${{ matrix.target }}
           key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
           restore-keys: fuzz-corpus-${{ matrix.target }}-
+      # Committed seeds join the cached corpus, so a target whose input must
+      # pass a header check starts past it even on a cold cache.
+      - name: Add seeds
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ -d "fuzz/seeds/$TARGET" ]; then
+            mkdir -p "fuzz/corpus/$TARGET"
+            cp fuzz/seeds/"$TARGET"/* "fuzz/corpus/$TARGET/"
+          fi
       - name: Fuzz for ten minutes
         run: >
           cargo +nightly fuzz run ${{ matrix.target }} --

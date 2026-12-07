@@ -34,8 +34,8 @@ import { NoChannels, VoiceLobby } from './ServerLanding'
 import { lastConversation, rememberConversation, workspaceDestination } from './destination'
 import { shortcutLabel } from '../voice/shortcuts'
 import { refreshVoice, runVoice, useVoiceStore } from '../voice/store'
-import { memberAction } from '../voice/api'
 import { MemberRow } from './MemberRow'
+import { dropMember, dropVerdict, type MemberDrag } from './memberDrag'
 import { MemberMenu } from './MemberMenu'
 import { openSettings } from '../settings/navigation'
 import { DefaultProfileDialog } from '../onboarding/ServerProfiles'
@@ -95,6 +95,30 @@ export function ChannelWorkspace({ server }: { server: string }) {
   } | null>(null)
   const createdDestination = useRef<string | null>(null)
   const [menu, setMenu] = useState<string | null>(null)
+  const [drag, setDrag] = useState<MemberDrag | null>(null)
+  const [dropRoom, setDropRoom] = useState<string | null>(null)
+  useEffect(() => {
+    if (!drag) return
+    // dragleave fires for every child, so track the room under the pointer
+    // from the drag position instead. A drop or a cancelled drag ends it.
+    const over = (event: DragEvent) => {
+      const room =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>('[data-drop-room]')?.dataset.dropRoom
+          : undefined
+      setDropRoom(room ?? null)
+    }
+    const end = () => setDrag(null)
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', end)
+    window.addEventListener('dragend', end)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('drop', end)
+      window.removeEventListener('dragend', end)
+      setDropRoom(null)
+    }
+  }, [drag])
   const [adminTool, setAdminTool] = useState<AdminTool | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [defaultOpen, setDefaultOpen] = useState(false)
@@ -189,6 +213,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
       }
     >()
     for (const member of view?.members ?? []) {
+      // Deleted accounts stay in the view to name old messages, not in the roster.
+      if (member.deleted) continue
       const key = `${member.rolePosition}:${member.roleName}`
       if (!groups.has(key))
         groups.set(key, {
@@ -275,6 +301,13 @@ export function ChannelWorkspace({ server }: { server: string }) {
         </main>
       </section>
     )
+  // A member moved or gone mid-drag unmounts the dragged row, so its dragend
+  // never arrives. The drag is over once they are no longer where it began.
+  const liveDrag =
+    drag &&
+    view.participants.some((seat) => seat.userId === drag.user && seat.channelId === drag.from)
+      ? drag
+      : null
   const title = currentDm ? dmName(currentDm, members, view.ownUserId) : current?.name
   const chosenMember = view.members.find((m) => m.id === menu)
   const voiceRoom = current?.kind === 3 ? current : undefined
@@ -298,6 +331,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
           member={member}
           participant={participantsByUser.get(member.id)}
           onMenu={setMenu}
+          // The chat roster is a modal sheet, so nothing behind it takes a drop.
+          ownUserId={chatChannel ? undefined : view.ownUserId}
+          onDrag={chatChannel ? undefined : setDrag}
+          dragging={liveDrag?.user === member.id}
         />
       ))}
     </section>
@@ -317,7 +354,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           label={label ?? 'This server'}
           inviteOnly={managedRoom?.inviteOnly}
           manager={view.canManageChannels}
-          members={view.members}
+          members={view.members.filter((m) => !m.deleted)}
           unavailable={
             !connected
               ? 'Reconnect to manage channels.'
@@ -411,6 +448,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
         aria-label="Channel tree"
         id="channel-tree"
         ref={channelTree}
+        data-dragging={liveDrag ? '' : undefined}
         onKeyDown={(event) => {
           if (event.key === 'Escape' && showChannels && channelsButton.current?.offsetWidth) {
             event.preventDefault()
@@ -447,38 +485,31 @@ export function ChannelWorkspace({ server }: { server: string }) {
           )}
           {visibleChannels(view.channels, collapsed).map(({ channel, depth }) => {
             const participants = participantsByRoom.get(channel.id) ?? []
+            const verdict = liveDrag ? dropVerdict(liveDrag, channel, connected) : null
             return (
               <div
                 key={channel.id}
                 style={{ paddingLeft: Math.min(depth, 5) * 12 }}
+                className={
+                  verdict
+                    ? verdict.allowed
+                      ? `drop-room ${dropRoom === channel.id ? 'drop-over' : ''}`
+                      : 'drop-room drop-blocked'
+                    : undefined
+                }
+                data-drop-room={verdict ? channel.id : undefined}
                 onDragOver={(event) => {
-                  if (channel.kind === 3 && connected) event.preventDefault()
+                  if (!verdict) return
+                  // Allowing the drop is what lets it land; a refusal keeps
+                  // the room's not-allowed state.
+                  if (verdict.allowed) event.preventDefault()
+                  event.dataTransfer.dropEffect = verdict.allowed ? 'move' : 'none'
                 }}
                 onDrop={(event) => {
+                  if (!liveDrag || !verdict?.allowed) return
                   event.preventDefault()
-                  try {
-                    const data = JSON.parse(
-                      event.dataTransfer.getData('application/x-socialspeak-member'),
-                    ) as { server: string; user: string }
-                    if (
-                      data.server === server &&
-                      members.get(data.user)?.canMove &&
-                      channel.kind === 3
-                    )
-                      void runVoice(() =>
-                        memberAction({
-                          serverId: server,
-                          userId: data.user,
-                          action: 'move',
-                          channelId: channel.id,
-                          enabled: null,
-                          volume: null,
-                          reason: null,
-                        }),
-                      )
-                  } catch {
-                    /* ignore other drag formats */
-                  }
+                  setDrag(null)
+                  void dropMember(liveDrag, channel)
                 }}
               >
                 {channel.kind === 1 ? (
@@ -565,6 +596,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     )}
                   </div>
                 )}
+                {verdict &&
+                  !verdict.allowed &&
+                  dropRoom === channel.id &&
+                  channel.id !== liveDrag?.from && <p className="drop-reason">{verdict.reason}</p>}
                 {participants.map((participant) => {
                   const member = members.get(participant.userId)
                   return member ? (
@@ -574,6 +609,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
                       member={member}
                       participant={participant}
                       onMenu={setMenu}
+                      ownUserId={view.ownUserId}
+                      onDrag={setDrag}
+                      dragging={liveDrag?.user === member.id}
                     />
                   ) : null
                 })}

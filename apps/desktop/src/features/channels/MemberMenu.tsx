@@ -5,6 +5,7 @@ import type { MemberView } from '../../lib/generated/MemberView'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { memberAction, voiceControl } from '../voice/api'
 import { runVoice, useVoiceStore } from '../voice/store'
+import { moveMember } from './memberDrag'
 
 export function MemberMenu({
   server,
@@ -210,8 +211,14 @@ export function MemberMenu({
             <button
               className="button secondary"
               disabled={busy || !member.canMove || !inVoice || !destination}
-              title={!member.canMove ? 'Requires MOVE_MEMBERS and a higher role' : undefined}
-              onClick={() => act('move', { channelId: destination })}
+              title={
+                !member.canMove ? 'Requires MOVE_MEMBERS and a role at or above theirs' : undefined
+              }
+              onClick={() => {
+                const room = view.channels.find((c) => c.id === destination)
+                if (room)
+                  void moveMember(server, member.id, member.displayName || member.username, room)
+              }}
             >
               Move member
             </button>

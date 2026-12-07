@@ -1395,6 +1395,41 @@ textarea:focus-visible {
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* Dragging a member row: rooms that take the drop, the one under the
+   pointer, and rooms that refuse it (#113). */
+.drop-room {
+  border-radius: 5px;
+  outline: 1px dashed var(--focus);
+  outline-offset: -1px;
+}
+.drop-room.drop-over {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  background: var(--panel-hover);
+}
+.drop-room.drop-blocked {
+  outline: 0;
+}
+.drop-room.drop-blocked > :not(.drop-reason) {
+  opacity: 0.5;
+}
+.drop-reason {
+  margin: 0;
+  padding: 2px 12px 6px 37px;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* The dragged row fades further than the dimmed room it leaves. */
+.live-member.dragging,
+.drop-room.drop-blocked > .live-member.dragging {
+  opacity: 0.25;
+}
+/* Held only while the browser snapshots the drag image. */
+.live-member-button.drag-image {
+  background: var(--panel-raised);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px #00000080;
+}
 .live-channel-main {
   overflow: auto;
   padding: 32px;
@@ -1777,6 +1812,10 @@ textarea:focus-visible {
 .live-member:hover .member-hover-card,
 .live-member:focus-within .member-hover-card {
   display: block;
+}
+/* The card would cover the rooms while a row is dragged (#113). */
+.live-channels[data-dragging] .live-member .member-hover-card {
+  display: none;
 }
 .member-menu-body {
   padding: 20px;

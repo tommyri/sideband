@@ -192,6 +192,12 @@ The command:
 The new account is a different member. It does not get the old account's
 roles, direct messages or message history as its own.
 
+If the person still has their profile and the server saved in Sideband, the
+app keeps the old membership and the server declines it. They choose
+**Remove server**, add the server again and join with the new invite. The
+desktop app shows a deleted account's name on its old messages and leaves it
+out of the member list, mention suggestions and member pickers.
+
 Clients that are connected keep the old name in their member list until they
 reconnect. Restart the server to apply the change everywhere at once.
 
@@ -244,6 +250,20 @@ Settings people usually change:
   on the next start.
 - `server.public_host`: the DNS name, needed for `acme`.
 - `limits.upload_max_bytes`: the largest attachment, 25 MiB by default.
+- `limits.emoji_image_bytes`, `emoji_frames`, `emoji_count` and
+  `emoji_adds_per_10_minutes`: the ceilings for custom emoji. Members with
+  **Manage emoji** set the server's limits in the app, from 1 up to these:
+  by default 128 KiB per image, 50 frames, 1,000 emoji and 30 adds per
+  member in any 10 minutes, under ceilings of 512 KiB, 100 frames, 5,000
+  emoji and 100 adds. Only you can change a ceiling, and none can be 0. The
+  image ceiling never exceeds `upload_max_bytes`. The server applies each
+  limit as the lower of the value set in the app and its ceiling, from the
+  next restart, but keeps the value set in the app: lower a ceiling for a
+  while and raise it again, and the app's value is back in force. Emoji
+  already added are kept. A restart that changes the limits in force tells
+  the apps to read them again. Emoji images are stored as attachments in the data
+  directory, with the metadata that could expose personal information
+  removed, and are part of every backup.
 - `previews.enabled`, `allow`, `deny`: link previews fetch pages from the
   server; see [security §9](security.md#9-link-previews-ssrf) before
   loosening them.

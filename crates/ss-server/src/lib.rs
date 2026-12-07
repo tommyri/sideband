@@ -13,6 +13,7 @@ pub mod backup;
 pub mod config;
 pub mod connection;
 pub mod db;
+pub mod emoji;
 pub mod events;
 #[doc(hidden)]
 pub mod fuzzing;
@@ -289,6 +290,7 @@ async fn open(connection: &mut Connection) -> Result<(ServerStream, u32, v1::Use
         _ => return reject(connection, &mut stream, &failure).await,
     };
     let user = v1::User {
+        deleted: false,
         id: id_to_bytes(Id::generate()),
         display_name: username.clone(),
         username,

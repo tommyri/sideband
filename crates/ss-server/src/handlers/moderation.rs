@@ -231,7 +231,20 @@ impl Moderation {
 
     async fn move_user(&self, actor: Id, command: &v1::MoveUser) -> Result<CommandReply, Error> {
         self.require(actor, Permissions::MOVE_MEMBERS, "missing move members")?;
-        let target = self.member(actor, &command.user_id).await?;
+        let target = required_id(&command.user_id, "user id must be 16 bytes")?;
+        // Moving yourself is joining: clients send JoinVoice, which checks
+        // CONNECT and the user limit that a move bypasses.
+        if actor == target {
+            return Err(Error::Forbidden("cannot moderate yourself"));
+        }
+        if !self.perms.can_move(actor, target) {
+            return Err(Error::Forbidden(if self.perms.is_administrator(target) {
+                "cannot move an administrator"
+            } else {
+                "cannot move a higher role"
+            }));
+        }
+        self.known_user(target).await?;
         let channel = required_id(&command.channel_id, "channel id must be 16 bytes")?;
         let (outcome, conn) = self.voice.move_member(actor, target, channel).await?;
         self.write_audit(
@@ -300,11 +313,16 @@ impl Moderation {
         if !self.perms.can_act_on(actor, target) {
             return Err(Error::Forbidden("cannot act on that member"));
         }
+        self.known_user(target).await?;
+        Ok(target)
+    }
+
+    async fn known_user(&self, target: Id) -> Result<(), Error> {
         let mut conn = self.perms.pool().read().await?;
         if users::get(&mut conn, target).await?.is_none() {
             return Err(Error::NotFound("unknown user"));
         }
-        Ok(target)
+        Ok(())
     }
 
     fn require(

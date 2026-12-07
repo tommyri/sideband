@@ -10,7 +10,10 @@ use ss_proto::{
     v1::{self, server_envelope::Msg},
     validate::id_from_bytes,
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 /// A consistent view of one server. Maps use validated ULIDs; voice uses the
 /// connection id because a member can have several simultaneous sessions.
@@ -43,6 +46,10 @@ pub struct State {
     pub tracks: BTreeMap<u32, v1::Track>,
     /// Own read cursors.
     pub read_states: BTreeMap<Id, v1::ReadState>,
+    /// DMs whose `unread_count` in `read_states` starts from a server count
+    /// (`dm-unread-counts`) and has followed every live message since. Use
+    /// [`crate::unread::unread_count`] rather than reading it directly.
+    pub unread_counted: BTreeSet<Id>,
     /// Recent messages plus explicitly loaded historical pages.
     pub messages: BTreeMap<Id, MessageCache>,
     /// Invites observed since connect, for authorized users.
@@ -236,8 +243,13 @@ impl StateStore {
         for track in &snapshot.tracks {
             next.tracks.insert(track.track_id, track.clone());
         }
+        let counts = crate::unread::counts_dm_unread(&next);
         for read in &snapshot.read_states {
-            next.read_states.insert(id(&read.channel_id)?, read.clone());
+            let key = id(&read.channel_id)?;
+            if counts && next.direct_messages.contains_key(&key) {
+                next.unread_counted.insert(key);
+            }
+            next.read_states.insert(key, read.clone());
         }
         let mut state = self.0.write();
         next.messages = std::mem::take(&mut state.messages);
@@ -257,15 +269,27 @@ impl StateStore {
         if state.generation != generation {
             return Err(Error::StateChanged);
         }
+        let mut fresh = BTreeSet::new();
         for channel in &page.channels {
             let key = id(&channel.id)?;
             if !state.direct_messages.contains_key(&key) {
                 state.channel(channel.clone())?;
+                fresh.insert(key);
             }
         }
+        let counts = crate::unread::counts_dm_unread(&state);
         for read in &page.read_states {
             let key = id(&read.channel_id)?;
-            state.read_states.entry(key).or_insert_with(|| read.clone());
+            // An entry made from live messages has no server count, and one
+            // for a conversation new to this state has seen no live message.
+            let held = state.read_states.contains_key(&key);
+            if held && (state.unread_counted.contains(&key) || !fresh.contains(&key)) {
+                continue;
+            }
+            state.read_states.insert(key, read.clone());
+            if counts {
+                state.unread_counted.insert(key);
+            }
         }
         state.direct_messages_next.clone_from(&page.next);
         state.revision = state.revision.wrapping_add(1);
@@ -434,20 +458,41 @@ impl State {
             let before = previous.is_some_and(|m| mentions_user(m, &own.id));
             let after =
                 !deleted && (created || previous.is_some()) && mentions_user(&message, &own.id);
-            if before != after {
+            // DM unread counts: a new message from someone else adds one, and
+            // deleting one takes it away. Every message after the cursor
+            // that still exists is in the count, cached or not.
+            let from_other = message
+                .author
+                .as_ref()
+                .is_none_or(|author| author.id != own.id);
+            let unread = if !self.direct_messages.contains_key(&channel) || !from_other {
+                0
+            } else if deleted {
+                -1
+            } else {
+                i8::from(created && previous.is_none())
+            };
+            if before != after || unread != 0 {
                 let read = self
                     .read_states
                     .entry(channel)
                     .or_insert_with(|| v1::ReadState {
                         channel_id: message.channel_id.clone(),
                         last_read_message_id: Id::nil().as_bytes().to_vec().into(),
-                        mention_count: 0,
+                        ..Default::default()
                     });
                 if message.id > read.last_read_message_id {
-                    read.mention_count = if after {
-                        read.mention_count.saturating_add(1)
-                    } else {
-                        read.mention_count.saturating_sub(1)
+                    if before != after {
+                        read.mention_count = if after {
+                            read.mention_count.saturating_add(1)
+                        } else {
+                            read.mention_count.saturating_sub(1)
+                        };
+                    }
+                    read.unread_count = match unread {
+                        1 => read.unread_count.saturating_add(1),
+                        -1 => read.unread_count.saturating_sub(1),
+                        _ => read.unread_count,
                     };
                 }
             }
@@ -488,7 +533,16 @@ impl State {
         use ClientEvent as E;
         Ok(match message {
             Msg::ChannelCreated(event) => {
-                self.channel(event.channel.ok_or(Error::Protocol("missing channel"))?)?;
+                let channel = event.channel.ok_or(Error::Protocol("missing channel"))?;
+                let key = id(&channel.id)?;
+                // A new conversation without messages has nothing unread; one
+                // announced with history has no server count here.
+                let empty =
+                    channel.last_message_id.is_none() && !self.direct_messages.contains_key(&key);
+                self.channel(channel)?;
+                if empty && self.direct_messages.contains_key(&key) {
+                    self.unread_counted.insert(key);
+                }
                 E::ChannelsChanged
             }
             Msg::ChannelUpdated(event) => {
@@ -501,6 +555,7 @@ impl State {
                 self.direct_messages.remove(&key);
                 self.messages.remove(&key);
                 self.read_states.remove(&key);
+                self.unread_counted.remove(&key);
                 self.voice_states.retain(|_, voice| {
                     voice.channel_id.as_deref().and_then(|raw| id(raw).ok()) != Some(key)
                 });
@@ -604,14 +659,21 @@ impl State {
             Msg::MessageUpdated(event) => return self.message(event.message, false, false),
             Msg::MessageDeleted(event) => return self.message(event.message, true, false),
             Msg::ReadStateUpdated(event) => {
+                let key = id(&event.channel_id)?;
                 self.read_states.insert(
-                    id(&event.channel_id)?,
+                    key,
                     v1::ReadState {
                         channel_id: event.channel_id,
                         last_read_message_id: event.last_read_message_id,
                         mention_count: event.mention_count,
+                        unread_count: event.unread_count,
                     },
                 );
+                // The server's count, for a DM even if not yet listed here:
+                // its messages arrive only after its `ChannelCreated`.
+                if !self.channels.contains_key(&key) {
+                    self.unread_counted.insert(key);
+                }
                 E::ReadStatesChanged
             }
             Msg::TypingStarted(event) => E::Typing {
@@ -659,6 +721,9 @@ impl State {
                 max_fps: event.max_fps,
                 viewer_count: event.viewer_count,
             },
+            Msg::EmojiCreated(_) | Msg::EmojiDeleted(_) | Msg::EmojiLimitsChanged(_) => {
+                E::EmojiChanged
+            }
             Msg::Welcome(_) | Msg::Ack(_) | Msg::Pong(_) => {
                 return Err(Error::Protocol("unsolicited response"));
             }
@@ -727,6 +792,188 @@ mod tests {
             message.content = content.into();
             assert!(!mentions_user(&message, &wire(own)));
         }
+    }
+
+    fn dm(key: Id, last: Option<Id>) -> v1::Channel {
+        v1::Channel {
+            id: wire(key),
+            kind: v1::ChannelKind::Dm.into(),
+            last_message_id: last.map(wire),
+            ..Default::default()
+        }
+    }
+    fn from(author: Id, key: Id, channel: Id) -> v1::Message {
+        v1::Message {
+            author: Some(v1::User {
+                id: wire(author),
+                ..Default::default()
+            }),
+            ..message(key, channel, "hi")
+        }
+    }
+    /// A store signed in as `own` to a server that reports DM unread counts
+    /// when `counts`, with `dm` never read and holding two unread messages.
+    fn dm_store(counts: bool, own: Id, dm: Id, newest: Id) -> StateStore {
+        let store = StateStore::default();
+        store
+            .welcome(&v1::Welcome {
+                user: Some(v1::User {
+                    id: wire(own),
+                    ..Default::default()
+                }),
+                server_info: Some(v1::ServerInfo {
+                    features: if counts {
+                        vec![crate::unread::DM_UNREAD_COUNTS.into()]
+                    } else {
+                        Vec::new()
+                    },
+                    ..Default::default()
+                }),
+                snapshot: Some(v1::Snapshot {
+                    direct_messages: vec![self::dm(dm, Some(newest))],
+                    read_states: vec![v1::ReadState {
+                        channel_id: wire(dm),
+                        unread_count: 2,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .unwrap();
+        store
+    }
+
+    #[test]
+    fn dm_unread_counts_add_others_messages_once_and_follow_deletes_and_reads() {
+        use crate::unread::unread_count;
+        let (own, other, dm) = (Id::generate(), Id::generate(), Id::generate());
+        let mut keys: Vec<Id> = (0..6).map(|_| Id::generate()).collect();
+        keys.sort();
+        let store = dm_store(true, own, dm, keys[1]);
+        let count = || unread_count(&store.read(), dm);
+        assert_eq!(count(), Some(2));
+        let created = |message| {
+            store
+                .apply(Msg::MessageCreated(v1::MessageCreated {
+                    message: Some(message),
+                    nonce: None,
+                }))
+                .unwrap();
+        };
+        // A new message from someone else counts once, an echo or an edit
+        // does not, and the user's own never does.
+        created(from(other, keys[2], dm));
+        created(from(other, keys[2], dm));
+        created(from(own, keys[3], dm));
+        store
+            .apply(Msg::MessageUpdated(v1::MessageUpdated {
+                message: Some(from(other, keys[2], dm)),
+                nonce: None,
+            }))
+            .unwrap();
+        assert_eq!(count(), Some(3));
+        // Deleting an unread message, loaded here or not, takes it away.
+        let deleted = |message| {
+            store
+                .apply(Msg::MessageDeleted(v1::MessageDeleted {
+                    message: Some(message),
+                    nonce: None,
+                }))
+                .unwrap();
+        };
+        deleted(from(other, keys[2], dm));
+        deleted(from(other, keys[0], dm));
+        deleted(from(own, keys[3], dm));
+        assert_eq!(count(), Some(1));
+        // A read on any device replaces the count; read messages stay out.
+        store
+            .apply(Msg::ReadStateUpdated(v1::ReadStateUpdated {
+                channel_id: wire(dm),
+                last_read_message_id: wire(keys[4]),
+                ..Default::default()
+            }))
+            .unwrap();
+        assert_eq!(count(), Some(0));
+        deleted(from(other, keys[1], dm));
+        assert_eq!(count(), Some(0));
+        created(from(other, keys[5], dm));
+        assert_eq!(count(), Some(1));
+        // Older servers report no count.
+        let old = dm_store(false, own, dm, keys[1]);
+        assert_eq!(unread_count(&old.read(), dm), None);
+        assert!(crate::unread::is_unread(&old.read(), dm));
+    }
+
+    #[test]
+    fn a_dm_count_is_known_from_the_server_or_from_an_empty_start() {
+        use crate::unread::unread_count;
+        let (own, other) = (Id::generate(), Id::generate());
+        let (welcomed, new, announced, paged) = (
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+        );
+        let store = dm_store(true, own, welcomed, Id::generate());
+        let generation = store.read().generation;
+        let created = |channel| {
+            store
+                .apply(Msg::ChannelCreated(v1::ChannelCreated {
+                    channel: Some(channel),
+                }))
+                .unwrap();
+        };
+        let message = |channel| {
+            store
+                .apply(Msg::MessageCreated(v1::MessageCreated {
+                    message: Some(from(other, Id::generate(), channel)),
+                    nonce: None,
+                }))
+                .unwrap();
+        };
+        // A conversation created now starts at zero; one announced with
+        // history is unknown until the server counts it.
+        created(dm(new, None));
+        created(dm(announced, Some(Id::generate())));
+        message(new);
+        message(announced);
+        assert_eq!(unread_count(&store.read(), new), Some(1));
+        assert_eq!(unread_count(&store.read(), announced), None);
+        assert!(crate::unread::is_unread(&store.read(), announced));
+        // Announcing a listed conversation again changes nothing.
+        created(dm(announced, None));
+        assert_eq!(unread_count(&store.read(), announced), None);
+        // A page counts conversations new to this state and leaves the
+        // count made from live messages unknown.
+        let page = v1::DmPage {
+            channels: vec![dm(paged, Some(Id::generate())), dm(announced, None)],
+            read_states: [(paged, 4), (announced, 9)]
+                .map(|(channel, unread_count)| v1::ReadState {
+                    channel_id: wire(channel),
+                    unread_count,
+                    ..Default::default()
+                })
+                .into(),
+            next: None,
+        };
+        store.direct_page(generation, &page).unwrap();
+        assert_eq!(unread_count(&store.read(), paged), Some(4));
+        assert_eq!(unread_count(&store.read(), announced), None);
+        store
+            .apply(Msg::ReadStateUpdated(v1::ReadStateUpdated {
+                channel_id: wire(announced),
+                unread_count: 3,
+                ..Default::default()
+            }))
+            .unwrap();
+        assert_eq!(unread_count(&store.read(), announced), Some(3));
+        store
+            .apply(Msg::ChannelDeleted(v1::ChannelDeleted {
+                channel: Some(dm(announced, None)),
+            }))
+            .unwrap();
+        assert!(!store.read().unread_counted.contains(&announced));
     }
 
     #[test]
@@ -914,6 +1161,7 @@ mod tests {
                 channel_id: wire(channel),
                 last_read_message_id: wire(Id::generate()),
                 mention_count: 2,
+                ..Default::default()
             }))
             .unwrap();
         store

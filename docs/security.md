@@ -41,7 +41,7 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 | Internet → HTTPS | Anyone | Complete a TLS handshake, then send requests; the server identity document, its opt-in public logo and webhook posts need no bearer | Same server certificate as QUIC (a reverse proxy may use another valid domain certificate for public-trust clients), handshake deadline, per-address quota, header and request deadlines, body caps, strict headers, attachments streamed from and to disk with 16 open transfers per account |
 | Members → server | Authenticated accounts | Every control command and REST call | `PermissionService::check` per command, role hierarchy, per-account quotas, input limits |
 | Bots → server | Holders of a bot token | The bot API (REST actions, event stream) and native QUIC, as the bot account | The same command handlers and visibility filters, capped by the token's scopes; no voice; per-bot budget and two streams; tokens revocable at once (sections 4 to 6) |
-| Moderators and admins → server | Accounts with management bits | Kick, ban, mute, move, roles, channels, webhooks, invites | Bits plus strict hierarchy (`can_act_on`); only `ADMINISTRATOR` grants `ADMINISTRATOR`; audit log |
+| Moderators and admins → server | Accounts with management bits | Kick, ban, mute, move, roles, channels, webhooks, invites | Bits plus strict hierarchy (`can_act_on`), or equal-or-lower for moves (`can_move`); only `ADMINISTRATOR` grants `ADMINISTRATOR`; audit log |
 | Server → previewed sites | Arbitrary web servers | Return any bytes to the preview fetcher | SSRF address filter after DNS, pinned socket address, proxy variables ignored, 3 redirects re-checked, 5 s, 1 MiB, fuzzed parser |
 | Operator → server | Whoever has shell on the host | Everything | Out of scope. The data dir is the trust root |
 
@@ -255,6 +255,26 @@ request is refused if it still does not match. `tests/bots.rs` covers each
 property; the audit lists the bot commands, routes, the stream filter and
 that reload.
 
+T-120 adds two bits for custom emoji. `CREATE_EMOJI` (bit 20, in the default
+role; migration 0017 adds it to `@everyone` only where `@everyone` already
+had `ATTACH_FILES`) lets a member add an emoji and remove the ones they
+added, only while they hold it: a member who loses the bit can no longer
+remove their own.
+`MANAGE_EMOJI` (bit 21, not in the default role) removes anyone's, sets the
+server's emoji limits, and may reuse a name in its 30-day hold. Adding is
+`POST /api/v1/emoji`, which checks `CREATE_EMOJI` before it reads the image
+and again under the write lock; removing is `DeleteEmoji`, which checks the
+bit when it runs. A bot needs the bit in its token's scopes as well as its
+roles, so `CREATE_EMOJI` in both for an emoji it added and `MANAGE_EMOJI` in
+both for anyone's. `ListEmoji` and the image route need only a
+signed-in member or bot. An emoji image is an attachment row, but no
+message, avatar or server icon may claim it, and the attachment download
+route answers `404` for it, so only `GET /api/v1/emoji/images/{id}` serves
+it, and only while the emoji exists. Removing an emoji deletes its
+attachment row and, unless another row shares the blob, the file. The
+audit test lists the three commands and four routes; `tests/emoji.rs`
+covers each refusal.
+
 ## 6. Rate limits
 
 All quotas are in-memory GCRA buckets (`governor`) for the process lifetime.
@@ -280,6 +300,9 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Bot event streams | bot token | 2 open; each ends after 9 min, or when 1024 events behind or blocked 10 s on its client | `429`; `serverNotice` and end |
 | Uploads | account | burst 10, then 1 per 6 s | `429` + `Retry-After` |
 | Upload bytes | account | 500 MiB per rolling 24 h | `429` + conservative 24 h `Retry-After` |
+| Custom emoji adds | member or bot | a sliding window, not a GCRA bucket, kept in memory: 30 per rolling 10 min by default, set per server from 1 to the operator ceiling (100 unless `config.toml` lowers it); an add that passes every check made before the image (permission, name, hold, count, this add rate, open transfers) also spends the upload rate above, and a refused one spends none of it; a failed add gives its slot back | `429`, code `emoji_rate_limited` (or `upload_rate_limited`), + `Retry-After` |
+| Custom emoji count | server | 1000 by default, 1 to the ceiling (5000) | `409`, code `emoji_limit_reached` |
+| Custom emoji image downloads | account | 16 open, counted apart from attachment transfers; an add holds one of the attachment transfers | `429` + `Retry-After` |
 | Public HTTP requests | address | burst 200, then 50 per s | `429` + `Retry-After` |
 | Public HTTP connections | listener | 1024 open | accept waits |
 | Public HTTP connections | address | 64 open | closed on accept |
@@ -346,6 +369,10 @@ channels) closed every other session. Each has a test in
 | Voice user limit | 0–99 |
 | History page | ≤ 100 |
 | Upload | ≤ 25 MiB by default (`limits.upload_max_bytes`), one file per request, file name normalized to ≤ 200 |
+| Custom emoji name | 2–32 of `a-z 0-9 _ + -` after trimming and lowercasing, starting and ending with a letter or digit, with at least one letter; not a built-in shortcode or a reserved word; unique; a removed name is held 30 days except for `MANAGE_EMOJI` |
+| Custom emoji image | PNG, JPEG or GIF by magic bytes (WebP, SVG, animated PNG and everything else refused); at most 128 px on each side and at least 32 px on the longer side; ≤ 128 KiB by default and ≤ 50 GIF frames, each set per server from 1 to the operator ceiling (512 KiB and 100 frames unless `config.toml` lowers them; the byte ceiling never passes `upload_max_bytes`). Walked in memory by its chunks, segments and blocks (at most 4,096, plus two per allowed GIF frame) without decoding pixels; a PNG needs image data, the file must end at its end marker with nothing after it, and a GIF frame outside its screen is refused. A file whose size, end or orientation cannot be established or that the server cannot measure (an unknown critical PNG chunk; a JPEG frame other than 8-bit baseline, extended or progressive Huffman, a hierarchical, `JPGn` or reserved marker, more than one frame header; two EXIF blocks that disagree on the orientation) is refused, and so is a kept block of any length but the one its structure gives it (PNG colour, density and background chunks, JPEG tables and headers, GIF graphic control) or a repeat of one that may appear once that differs from the first (a kept PNG chunk, an Adobe segment, a looping extension, or a GIF loop count decoders could read differently; identical repeats and all but the last graphic control before a frame are dropped). Every member can see the image, so it is not stored byte for byte as uploaded: whatever client or bot uploads it, the server removes what could expose personal information (all of EXIF but the orientation, with location, camera, dates and the thumbnail; XMP; IPTC; FlashPix and MPF; comments; JFIF and JFXX thumbnails; PNG text, time, private and unknown chunks; GIF comments, plain text and non-looping application extensions; a colour profile's whole header but the version, classes, spaces and rendering intent, its description, copyright, lookup tables and every tag that is not matrix colour data, and a PNG profile's name, with each kept colour tag rewritten at its type's exact length and refused when its data overlaps another tag's; a profile without a matrix (tables only, CMYK, Lab) is removed and the image stored in default colours; an `iCCP` with a bad CRC and a `tRNS` decoders ignore are dropped; anything after the 12 bytes of an Adobe segment or the loop count of a looping extension) and keeps what changes how it looks (orientation, the matrix and curves of an ICC profile, JFIF density, Adobe segment, PNG colour, density and background chunks, GIF frames, timing and looping), without decoding or re-encoding pixels; the image limit holds for the stored file (`02-protocol.md`, Custom emoji) |
+| Custom emoji fields | exactly `name` (≤ 256 bytes read), then `file`; any other first field is refused without reading its body |
+| `ListEmoji` page | ≤ 500; zero or more means 500 |
 
 Lengths count Unicode scalar values after normalization. "Hidden" is decided
 by Unicode property, not a list (`ss_server::text`, data from
@@ -377,21 +404,22 @@ ASCII names of about 11 characters, no topic, avatar or activity.
 |---|---|---|
 | Member (with the `@everyone` id) | 359 B | 70 B |
 | Activity of an online member (at most 256, one per connection) | +516 B | 0 |
-| Role | 435 B | 43 B |
+| Role | 436 B | 44 B |
 | Role a member holds, besides `@everyone` | 18 B | 18 B |
 | Guild channel without a topic (voice, every setting) | 341 B | 85 B |
 | Topic, on a channel that has one | its UTF-8 bytes + 3 B (a full one: 4,099 B) | 0 |
 | Read state, one per channel at most | 44 B | 44 B |
 | Voice seat (state and track), one per connection at most | 138 B | 138 B |
+| Custom emoji revision marker (the emoji themselves are not sent) | 18 B | 18 B |
 | User, server info, token | about 2 KB | about 2 KB |
 
 The bound that holds, with M members, R roles, G role grants, C channels
 and T topic bytes: with longest strings and all 256 connections online with
 a full activity and a voice seat, a `Welcome` fits one 1 MiB frame while
-359·M + 435·R + 18·G + 388·C + T ≤ 870,000 bytes (1 MiB less 132 KB of
+359·M + 436·R + 18·G + 388·C + T ≤ 870,000 bytes (1 MiB less 132 KB of
 activities, 35 KB of seats, and the fixed part; 388 B is a channel, its read
 state and its topic's framing). With typical strings the same holds for
-70·M + 43·R + 18·G + 129·C ≤ 1,000,000.
+70·M + 44·R + 18·G + 129·C ≤ 1,000,000.
 
 No member can reach the bound by creating content. Roles are capped at 250
 (109 KB at most), channels at 500 and their topics at 64 KiB together, so
@@ -403,10 +431,10 @@ at least 501 KB: about 1,100 longest members holding five roles each, or
 even when every role and channel string is longest. Measured at both caps,
 with the topic budget spread over every channel (the worst split), a read
 state on every channel, every connection seated and online, and every
-string longest, 1,000 members holding five roles each is 986 KB
+string longest, 1,000 members holding five roles each is 987 KB
 (`a_welcome_at_the_channel_and_role_caps_leaves_member_headroom`). With
 typical strings, 200 channels and 8,000 members holding two roles each,
-at the role cap, is 883 KB. A server already past a cap (created before
+at the role cap, is 884 KB. A server already past a cap (created before
 T-112) keeps its channels and topics and can rename, move, shrink, clear and
 delete them; it only cannot add a channel, or topic bytes, until it is back
 under. Members and grants are not capped: past the bound, every `Hello` is
@@ -430,12 +458,16 @@ made. DMs never cause the refusal: they are halved until the frame fits.
   `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
   `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`,
   and `Cache-Control: no-store` unless the route sets its own (attachments
-  use `private, no-cache` with an ETag).
+  use `private, no-cache` with an ETag; custom emoji images use
+  `private, max-age=86400` with an ETag, since an image never changes and a
+  removed emoji's route answers `404`).
 - Request deadline 30 s, 300 s for attachment transfers (`408`).
 - Body cap 64 KiB on every route; uploads alone keep their own cap (the
-  upload limit plus 256 KiB of multipart framing).
+  upload limit plus 256 KiB of multipart framing), and a custom emoji add
+  has the emoji image ceiling plus 64 KiB, with the image itself cut off at
+  the server's current image limit.
 - `Content-Type`: webhook posts must be `application/json` (`415`); uploads
-  must be `multipart/form-data`.
+  and custom emoji adds must be `multipart/form-data`.
 - No static file serving, so no directory listing: unknown paths are `404`.
   Attachments are read only by database id through a path that cannot leave
   the data directory.
@@ -486,6 +518,8 @@ reveal their own address to that site.
 | `mentions` | message bodies | mention parser and preview URL extractor invariants |
 | `preview_html` | fetched HTML plus oEmbed JSON | terminates, clipped fields, http(s)-only URLs |
 | `multipart_upload` | upload request bodies | size cap, file-name normalization |
+| `emoji_image` | a custom emoji upload | `ss_server::emoji::image::prepare`: no panic; whatever passes is PNG, JPEG or GIF within the size box and frame limit, and passes again unchanged |
+| `icc_profile` | a colour profile | `ss_server::emoji::icc::sanitize`: no panic; a kept profile is within the size its kept tags allow and passes again unchanged |
 
 Until T-101, `control_frames` read its chunks through `ss_proto::read_frame`,
 which only tests call; the production readers had no target. Both stream
@@ -573,6 +607,23 @@ ship code inside a signed release, but it cannot use or take the key.
   at their next 30 s recheck (a ban from the app ends them at once). Events
   between two of a bot's streams are not replayed (T-080).
 - Bots cannot upload attachments (T-080).
+- Custom emoji images keep their pixel data as uploaded (T-120): the server
+  removes metadata blocks but never decodes or re-encodes pixels, so
+  arbitrary bytes can still ride inside compressed image data (bytes after
+  the end of the zlib stream in `IDAT`, LZW codes a GIF decoder ignores,
+  bytes inside a JPEG scan), and so can values that are part of how the
+  image is coded (JPEG quantization and Huffman tables, the points of a
+  kept colour profile's tone curves, up to 4096 per curve). Colour profile
+  lookup tables, whose contents could carry anything, are never kept: a
+  profile that needs them is removed. Any member can
+  download them. They cannot run or be rendered as anything but the image:
+  the image route serves only
+  emoji images to signed-in members and bots, with the media type fixed by
+  the sniffed format (`image/png`, `image/jpeg` or `image/gif`),
+  `X-Content-Type-Options: nosniff`, and the sandboxing
+  `Content-Security-Policy` of every public response (section 8), and the
+  general attachment route refuses them. Re-encoding every upload would
+  close this, at the cost of colour and animation fidelity.
 - Members and role grants are not capped, so a guild past the bound in
   section 7 (about 1,000 members with the longest strings, 8,000 typical)
   refuses every `Hello` until it shrinks. Roles and channels are capped so

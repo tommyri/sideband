@@ -370,6 +370,34 @@ mod tests {
         );
     }
 
+    /// An operator can delete a member (`ss-server user delete`). The same
+    /// profile then joins again as a new member, once the saved server and
+    /// its old membership are removed from this computer.
+    #[test]
+    fn a_profile_rejoins_as_a_new_member_after_the_saved_server_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.json");
+        std::fs::write(&path, r#"{"name":"Sam","key_id":"local-item"}"#).unwrap();
+        let old = member();
+        let id = old.server_id().unwrap();
+        remember(&path, old.clone()).unwrap();
+        let rejoined = Membership {
+            user_id: ss_core::Id::generate().to_string(),
+            ..old.clone()
+        };
+        // While the old membership is saved, a different member is refused.
+        assert_eq!(
+            remember(&path, rejoined.clone()).unwrap_err().code,
+            "membership_changed"
+        );
+        forget(&path, &id).unwrap();
+        remember(&path, rejoined.clone()).unwrap();
+        assert_eq!(
+            snapshot(&path).unwrap().memberships.as_slice(),
+            std::slice::from_ref(&rejoined)
+        );
+    }
+
     #[test]
     fn portable_memberships_require_unique_valid_server_addresses() {
         let m = member();

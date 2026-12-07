@@ -3,6 +3,7 @@ import { memo, useId } from 'react'
 import type { MemberView } from '../../lib/generated/MemberView'
 import type { ParticipantView } from '../../lib/generated/ParticipantView'
 import { useVoiceStore } from '../voice/store'
+import { MEMBER_DRAG_TYPE, memberDrag, type MemberDrag } from './memberDrag'
 
 export const MemberRow = memo(function MemberRow({
   server,
@@ -10,14 +11,26 @@ export const MemberRow = memo(function MemberRow({
   participant,
   inChatRoster = false,
   onMenu,
+  ownUserId,
+  onDrag,
+  dragging = false,
 }: {
   server: string
   member: MemberView
   participant?: ParticipantView
   inChatRoster?: boolean
   onMenu: (id: string) => void
+  /** Set in the channel list, where rows can be dragged onto voice rooms. */
+  ownUserId?: string
+  onDrag?: (drag: MemberDrag | null) => void
+  dragging?: boolean
 }) {
   const speaking = useVoiceStore((s) => s.speaking[server]?.includes(member.id) ?? false)
+  const seat = useVoiceStore((s) => (s.active?.serverId === server ? s.active.channelId : null))
+  const drag =
+    onDrag && ownUserId !== undefined
+      ? memberDrag(server, member, participant, ownUserId, seat)
+      : null
   const tooltip = useId()
   const talking =
     speaking && !participant?.muted && !participant?.deafened && !participant?.serverMuted
@@ -33,15 +46,24 @@ export const MemberRow = memo(function MemberRow({
   )
   return (
     <div
-      className="live-member"
-      draggable={member.canMove && !!participant}
+      className={`live-member ${dragging ? 'dragging' : ''}`}
+      draggable={!!drag}
       onDragStart={(event) => {
-        event.dataTransfer.setData(
-          'application/x-socialspeak-member',
-          JSON.stringify({ server, user: member.id }),
-        )
+        if (!drag) return
+        event.dataTransfer.setData(MEMBER_DRAG_TYPE, JSON.stringify({ server, user: member.id }))
         event.dataTransfer.effectAllowed = 'move'
+        // The whole row would carry its hover card into the drag image.
+        // The image is a raised copy of the row; the class lasts one frame.
+        const button = event.currentTarget.querySelector('.live-member-button')
+        if (button) {
+          const box = button.getBoundingClientRect()
+          button.classList.add('drag-image')
+          event.dataTransfer.setDragImage(button, event.clientX - box.left, event.clientY - box.top)
+          requestAnimationFrame(() => button.classList.remove('drag-image'))
+        }
+        onDrag?.(drag)
       }}
+      onDragEnd={() => onDrag?.(null)}
     >
       <button
         className="live-member-button"

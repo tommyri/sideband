@@ -184,7 +184,9 @@ async fn update(
                 "Upload your own server icon",
             ));
         }
-        if !settings::valid_icon(&file) {
+        // A custom emoji's image goes with its emoji; it is never the icon.
+        let emoji = db::custom_emoji::is_image(&mut tx, id).await;
+        if emoji.map_err(internal)? || !settings::valid_icon(&file) {
             return Err(invalid("Choose a PNG, JPEG or WebP icon up to 2 MiB"));
         }
     }

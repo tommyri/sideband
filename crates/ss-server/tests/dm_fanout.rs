@@ -733,6 +733,7 @@ async fn a_client_whose_queue_overflowed_is_complete_after_it_reconnects() {
             msg: Some(Event::MemberUpdated(v1::MemberUpdated {
                 member: Some(v1::Member {
                     user: Some(v1::User {
+                        deleted: false,
                         id: id_to_bytes(bea),
                         username: renamed.username.clone(),
                         display_name: renamed.display_name.clone(),

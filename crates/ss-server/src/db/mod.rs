@@ -10,6 +10,7 @@ pub mod bans;
 pub mod bots;
 pub mod channels;
 mod convert;
+pub mod custom_emoji;
 pub mod invites;
 pub mod link_previews;
 pub mod messages;

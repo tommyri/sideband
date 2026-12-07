@@ -14,6 +14,7 @@ connection lifecycle, limits and REST are in the
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo)
+- [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
 - [messages.proto](#messagesproto): [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice)
@@ -117,6 +118,7 @@ Full state pushed on a successful `Hello`.
 | `read_states` | 6 | [`ReadState`](#readstate) | `repeated` | Read cursors for the connecting user. |
 | `direct_messages` | 7 | [`Channel`](#channel) | `repeated` | DM and group-DM channels this user belongs to, most recently active first. Only the newest page when `direct_messages_next` is set. |
 | `direct_messages_next` | 8 | `bytes` | `optional` | Present when `direct_messages` was cut short. Pass it as `ListDms.cursor` to load older conversations. Read cursors for those come with each `DmPage`, not in `read_states`. |
+| `emoji_revision` | 9 | `bytes` | `optional` | The custom emoji set's revision marker: 16 opaque bytes that change on every add and remove and whenever the emoji limits in force or their ceilings change. A client whose stored set has this marker skips `ListEmoji`. Absent from servers without `custom-emoji`. |
 
 ### `ListDms`
 
@@ -507,6 +509,8 @@ Positions match docs/plan/03-data-model.md and `ss_proto::validate`:
 - 17 VIEW_AUDIT_LOG
 - 18 CHANGE_NICKNAME
 - 19 CREATE_CHANNELS
+- 20 CREATE_EMOJI
+- 21 MANAGE_EMOJI
 
 ### `Id`
 
@@ -580,6 +584,7 @@ Session secrets and profile keys stay off this message.
 | `display_name` | 3 | `string` |  | Name shown in the member list and on messages. |
 | `avatar_attachment_id` | 4 | `bytes` | `optional` | 16-byte attachment id, absent when the user has no avatar. |
 | `kind` | 5 | [`UserKind`](#userkind) |  | User or bot. |
+| `deleted` | 6 | `bool` |  | True once an operator deleted the account. Its messages keep this author. Clients leave a deleted account out of member lists and pickers. |
 
 ### `PresenceStatus`
 
@@ -632,6 +637,138 @@ Public server description carried on `Welcome`.
 | `name` | 1 | `string` |  | Display name from server settings. |
 | `version` | 2 | `string` |  | Server build version string. |
 | `features` | 3 | `string` | `repeated` | Feature flags the server wants clients to know about. |
+
+## emoji.proto
+
+A server's custom emoji.
+Spec: docs/plan/02-protocol.md sections 3, 6 and 7.
+
+A message names a custom emoji as plain `:name:` in its text; the server
+never rewrites it, and clients resolve the name against the set at render
+time. The set does not travel in `Welcome`: `Snapshot.emoji_revision`
+carries a marker, and a client whose stored copy has another marker pages
+through `ListEmoji`, which also carries the limits and ceilings; the
+marker changes when those do too. Every change after that comes as an
+event carrying the marker before it (`previous_revision`) and after it
+(`revision`): a client applies the event only when `previous_revision` is
+the marker it holds, and otherwise missed something and pages through
+`ListEmoji` again. Adding an emoji is an HTTPS upload
+(`POST /api/v1/emoji`); its image is served only by
+`GET /api/v1/emoji/images/{attachment_id}` to a signed-in member or bot.
+The server advertises `custom-emoji` in `ServerInfo.features`.
+
+### `CustomEmoji`
+
+One custom emoji, with what a client needs to lay it out before the image
+loads.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `id` | 1 | `bytes` |  | 16-byte ULID of the emoji. |
+| `name` | 2 | `string` |  | 2 to 32 characters of a-z, 0-9, `_`, `+` and `-`, lowercase, starting and ending with a letter or digit and holding at least one letter. Unique on the server; clients match it without regard to case. |
+| `attachment_id` | 3 | `bytes` |  | 16-byte attachment id of the image. Fetch it from the emoji image route; the general attachment route refuses it. It never changes for an emoji. |
+| `created_by` | 4 | `bytes` |  | 16-byte user id of the member or bot who added it. |
+| `created_at` | 5 | `int64` |  | When it was added, Unix milliseconds. |
+| `mime` | 6 | `string` |  | `image/png`, `image/jpeg` or `image/gif`, sniffed from the content. |
+| `size` | 7 | `uint64` |  | Image size in bytes. |
+| `width` | 8 | `uint32` |  | Pixel width, at most 128. |
+| `height` | 9 | `uint32` |  | Pixel height, at most 128. The longer side is at least 32. |
+| `animated` | 10 | `bool` |  | A GIF with more than one frame. |
+
+### `EmojiLimits`
+
+The adjustable emoji limits, or the operator's ceilings for them.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `image_bytes` | 1 | `uint64` |  | Largest image, in bytes. |
+| `frames` | 2 | `uint32` |  | Most frames in an animated GIF. |
+| `emoji` | 3 | `uint32` |  | Most custom emoji on the server. |
+| `adds_per_10_minutes` | 4 | `uint32` |  | Emoji one member may add in any 10 minutes. |
+
+### `ListEmoji`
+
+List the server's custom emoji, oldest first. Any signed-in member or bot.
+Answered with `Ack.emoji_page`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `cursor` | 1 | `bytes` | `optional` | `EmojiPage.next`. Opaque. Absent starts from the oldest emoji. |
+| `limit` | 2 | `uint32` |  | Page size. Zero, or more than 500, means 500. |
+
+### `EmojiPage`
+
+One page of `ListEmoji`.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `emoji` | 1 | [`CustomEmoji`](#customemoji) | `repeated` | Emoji, oldest first. |
+| `next` | 2 | `bytes` | `optional` | Pass as `ListEmoji.cursor` for the next page. Absent on the last page. |
+| `revision` | 3 | `bytes` |  | The set's revision marker when this page was read. When it differs from the marker of an earlier page, the set changed meanwhile: start again. |
+| `limits` | 4 | [`EmojiLimits`](#emojilimits) |  | The limits in force, already clamped to `ceilings`. |
+| `ceilings` | 5 | [`EmojiLimits`](#emojilimits) |  | The operator's ceilings from `config.toml`. `SetEmojiLimits` refuses a value above them. |
+| `total` | 6 | `uint32` |  | How many custom emoji the server holds. |
+
+### `DeleteEmoji`
+
+Remove a custom emoji and its image. The member who added it may remove it
+while they hold `CREATE_EMOJI`; `MANAGE_EMOJI` removes any. A bot needs the
+bit in its token's scopes as well as its roles. The name is then held for
+30 days: only `MANAGE_EMOJI` may add an emoji under it.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `emoji_id` | 1 | `bytes` |  | 16-byte emoji id. |
+
+### `SetEmojiLimits`
+
+Change the adjustable limits. Requires `MANAGE_EMOJI`. An absent field
+keeps its stored value; a present one must be from 1 to its ceiling and is
+the only one written. Lowering a limit keeps existing emoji. A change of
+the limits in force changes the revision marker and sends
+`EmojiLimitsChanged`. Answered with `Ack.emoji_limits`, the limits now in
+force.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `image_bytes` | 1 | `uint64` | `optional` | Largest image, in bytes. |
+| `frames` | 2 | `uint32` | `optional` | Most frames in an animated GIF. |
+| `emoji` | 3 | `uint32` | `optional` | Most custom emoji on the server. |
+| `adds_per_10_minutes` | 4 | `uint32` | `optional` | Emoji one member may add in any 10 minutes. |
+
+### `EmojiCreated`
+
+An emoji was added. Sent to every connection and bot event stream.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `emoji` | 1 | [`CustomEmoji`](#customemoji) |  | The new emoji. |
+| `revision` | 2 | `bytes` |  | The set's new revision marker. |
+| `previous_revision` | 3 | `bytes` |  | The marker just before this change. A client holding another marker missed a change and pages through `ListEmoji` instead of applying this. |
+
+### `EmojiDeleted`
+
+An emoji was removed and its image deleted. Sent to every connection and
+bot event stream. Past messages show its `:name:` as text again.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `emoji` | 1 | [`CustomEmoji`](#customemoji) |  | The emoji as it was. |
+| `revision` | 2 | `bytes` |  | The set's new revision marker. |
+| `previous_revision` | 3 | `bytes` |  | The marker just before this change, as in `EmojiCreated`. |
+
+### `EmojiLimitsChanged`
+
+The limits in force changed (`SetEmojiLimits`). Sent to every connection
+and bot event stream. A change of the operator's ceilings takes a restart,
+which ends every connection; the marker in the next `Snapshot` differs.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `limits` | 1 | [`EmojiLimits`](#emojilimits) |  | The limits now in force, already clamped to `ceilings`. |
+| `ceilings` | 2 | [`EmojiLimits`](#emojilimits) |  | The operator's ceilings, unchanged. |
+| `revision` | 3 | `bytes` |  | The set's new revision marker. |
+| `previous_revision` | 4 | `bytes` |  | The marker just before this change, as in `EmojiCreated`. |
 
 ## envelope.proto
 
@@ -705,6 +842,9 @@ One client control message.
 | `set_channel_admin` | 50 | [`SetChannelAdmin`](#setchanneladmin) | `oneof msg` |  |
 | `create_private_channel` | 51 | [`CreatePrivateChannel`](#createprivatechannel) | `oneof msg` |  |
 | `set_room_invitation` | 52 | [`SetRoomInvitation`](#setroominvitation) | `oneof msg` |  |
+| `list_emoji` | 53 | [`ListEmoji`](#listemoji) | `oneof msg` |  |
+| `delete_emoji` | 54 | [`DeleteEmoji`](#deleteemoji) | `oneof msg` |  |
+| `set_emoji_limits` | 55 | [`SetEmojiLimits`](#setemojilimits) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -747,6 +887,9 @@ One server control message.
 | `subscriber_hint` | 31 | [`SubscriberHint`](#subscriberhint) | `oneof msg` |  |
 | `session_revoked` | 32 | [`SessionRevoked`](#sessionrevoked) | `oneof msg` |  |
 | `subscriber_stats` | 33 | [`SubscriberStats`](#subscriberstats) | `oneof msg` |  |
+| `emoji_created` | 34 | [`EmojiCreated`](#emojicreated) | `oneof msg` |  |
+| `emoji_deleted` | 35 | [`EmojiDeleted`](#emojideleted) | `oneof msg` |  |
+| `emoji_limits_changed` | 36 | [`EmojiLimitsChanged`](#emojilimitschanged) | `oneof msg` |  |
 
 ### `Ack`
 
@@ -770,6 +913,8 @@ Positive response to a client request.
 | `dm_page` | 13 | [`DmPage`](#dmpage) | `oneof result` | `ListDms` returned this page. |
 | `bot` | 14 | [`Bot`](#bot) | `oneof result` | `CreateBot` or `ResetBotToken` returned this bot. The token is only here. |
 | `bots` | 15 | [`BotList`](#botlist) | `oneof result` | `ListBots` returned every bot account. |
+| `emoji_page` | 16 | [`EmojiPage`](#emojipage) | `oneof result` | `ListEmoji` returned this page. |
+| `emoji_limits` | 17 | [`EmojiLimits`](#emojilimits) | `oneof result` | `SetEmojiLimits` returned the limits now in force. |
 
 ### `Error`
 
@@ -986,8 +1131,9 @@ Read cursor for one user in one channel.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `channel_id` | 1 | `bytes` |  | Channel. |
-| `last_read_message_id` | 2 | `bytes` |  | Last message the user has read. |
+| `last_read_message_id` | 2 | `bytes` |  | Last message the user has read. Empty for a DM or group DM the user has never marked read, from servers advertising `dm-unread-counts`. |
 | `mention_count` | 3 | `uint32` |  | Unread mentions at this cursor. |
+| `unread_count` | 4 | `uint32` |  | DMs and group DMs only, from servers advertising `dm-unread-counts`: messages newer than the cursor that someone else wrote. Zero otherwise. |
 
 ### `ReadStateUpdated`
 
@@ -998,6 +1144,7 @@ The connecting user's read cursor changed.
 | `channel_id` | 1 | `bytes` |  | Channel. |
 | `last_read_message_id` | 2 | `bytes` |  | Last message read. |
 | `mention_count` | 3 | `uint32` |  | Unread mentions at this cursor. |
+| `unread_count` | 4 | `uint32` |  | As `ReadState.unread_count`: DMs and group DMs only. |
 
 ## moderation.proto
 

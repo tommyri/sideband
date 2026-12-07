@@ -551,14 +551,14 @@ export function Chat({
         key={`${draftId}:${target?.kind === 'edit' ? target.message.id : 'new'}`}
         canAttach={connected && (view?.canAttach ?? false)}
         draftIdentity={draftId}
-        members={serverView?.members ?? []}
+        members={(serverView?.members ?? []).filter((m) => !m.deleted)}
         editLast={() => {
           const last = [...messages].reverse().find((m) => !m.deleted && canEdit(m, own))
           if (last) setEditing(last)
         }}
         server={server}
         channel={channel}
-        disabled={sending || (view ? !view.canSend : acceptingSends)}
+        disabled={view ? !view.canSend : acceptingSends}
         offline={!view?.canSend || (target?.kind === 'edit' ? !connected : !acceptingSends)}
         target={target}
         cancel={() => {

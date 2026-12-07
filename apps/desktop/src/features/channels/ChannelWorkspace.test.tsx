@@ -55,6 +55,7 @@ const member = {
   volume: 100,
   localMuted: false,
   bot: false,
+  deleted: false,
 }
 const channel = {
   id: 'voice',
@@ -235,6 +236,26 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('button', { name: 'New direct message' })).toBeVisible()
   })
 
+  it('leaves a deleted account out of the roster', async () => {
+    const view = fixture()
+    view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general' })
+    view.members.push({
+      ...member,
+      id: 'gone',
+      username: 'deleted-01',
+      displayName: 'Deleted member',
+      deleted: true,
+    })
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: {}, selected: {} })
+    render(<ChannelWorkspace server="server" />)
+    await screen.findByRole('heading', { name: 'general' })
+    fireEvent.click(screen.getByRole('button', { name: 'Members' }))
+    const roster = within(screen.getByRole('dialog', { name: 'Members' }))
+    expect(roster.getByRole('button', { name: /@real_account/ })).toBeVisible()
+    expect(roster.queryByRole('button', { name: /deleted-01/ })).toBeNull()
+    expect(roster.queryByText('Deleted member')).toBeNull()
+  })
   it('returns to the same roster member after a live role change remounts their row', async () => {
     const view = fixture()
     view.channels.push({ ...channel, kind: 2, id: 'text', name: 'general' })
@@ -283,6 +304,7 @@ describe('live channels and voice', () => {
         lastActivity: 0,
         mentions: 0,
         unread: false,
+        unreadCount: null,
       },
     ]
     vi.mocked(getServerView).mockResolvedValue(view)
@@ -346,6 +368,7 @@ describe('live channels and voice', () => {
       lastActivity: 0,
       mentions: 0,
       unread: false,
+      unreadCount: null,
     }
     const view = { ...fixture(), moreDirectMessages: true, activeVoice: null }
     rememberConversation('server', 'own', { id: dm.id, kind: 'dm' })
@@ -372,6 +395,7 @@ describe('live channels and voice', () => {
       lastActivity: 0,
       mentions: 0,
       unread: false,
+      unreadCount: null,
     }
     const view = { ...fixture(), activeVoice: null }
     vi.mocked(getServerView)
@@ -420,6 +444,7 @@ describe('live channels and voice', () => {
           lastActivity: 1,
           unread: true,
           mentions: 0,
+          unreadCount: null,
         },
       ],
     }
@@ -864,4 +889,207 @@ describe('live channels and voice', () => {
     expect(rendered.container.querySelectorAll('.live-avatar.speaking')).toHaveLength(2)
     expect(profile).toHaveBeenCalledTimes(1)
   }, 20000)
+})
+describe('dragging members between voice rooms (#113)', () => {
+  // Studio holds Same nickname and you; Backstage and Locked are empty.
+  const dragView = (overrides: { canMove?: boolean; lockedJoin?: boolean } = {}) => {
+    const view = fixture()
+    if (useVoiceStore.getState().active === null) view.activeVoice = null
+    view.channels.push(
+      { ...channel, id: 'backstage', name: 'Backstage' },
+      { ...channel, id: 'locked', name: 'Locked', canJoin: overrides.lockedJoin ?? false },
+      { ...channel, id: 'general', name: 'general', kind: 2 },
+    )
+    view.members = view.members.map((m) =>
+      m.id === 'remote' ? { ...m, canMove: overrides.canMove ?? true } : m,
+    )
+    view.participants.push({
+      userId: 'own',
+      connectionId: 'mine',
+      channelId: 'voice',
+      muted: false,
+      deafened: false,
+      serverMuted: false,
+    })
+    useVoiceStore.setState({ views: { server: view } })
+    vi.mocked(getServerView).mockResolvedValue(view)
+    return view
+  }
+  const tree = () => within(document.getElementById('channel-tree')!)
+  const row = (name: RegExp) => tree().getByRole('button', { name }).closest('.live-member')!
+  const room = (name: string) =>
+    tree()
+      .getByRole('button', { name: `Preview voice room ${name}` })
+      .closest('.room-channel-row')!.parentElement!
+  const transfer = () => ({
+    setData: vi.fn(),
+    setDragImage: vi.fn(),
+    getData: vi.fn(() => ''),
+    effectAllowed: 'uninitialized',
+    dropEffect: 'none',
+    types: ['application/x-socialspeak-member'],
+  })
+
+  it('makes rows draggable only for members you may move, and your own seat', async () => {
+    dragView({ canMove: false })
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    expect(row(/@real_account/)).toHaveAttribute('draggable', 'false')
+    expect(row(/@me/)).toHaveAttribute('draggable', 'true')
+    cleanup()
+    // Your seat on another device cannot be dragged from here.
+    useVoiceStore.setState({ active: null })
+    dragView({ canMove: true })
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    expect(row(/@real_account/)).toHaveAttribute('draggable', 'true')
+    expect(row(/@me/)).toHaveAttribute('draggable', 'false')
+  })
+
+  it('highlights rooms that take the drop, refuses the current room, and moves on drop', async () => {
+    dragView()
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    const data = transfer()
+    fireEvent.dragStart(row(/@real_account/), { dataTransfer: data })
+    expect(data.setData).toHaveBeenCalledWith(
+      'application/x-socialspeak-member',
+      JSON.stringify({ server: 'server', user: 'remote' }),
+    )
+    expect(row(/@real_account/)).toHaveClass('dragging')
+    // A move bypasses Connect, so Locked takes Same nickname too.
+    expect(room('Backstage')).toHaveClass('drop-room')
+    expect(room('Backstage')).not.toHaveClass('drop-blocked')
+    expect(room('Locked')).not.toHaveClass('drop-blocked')
+    expect(room('Studio')).toHaveClass('drop-blocked')
+    expect(
+      tree().getByRole('button', { name: 'Open text channel general' }).closest('.drop-room'),
+    ).toBeNull()
+
+    const over = transfer()
+    fireEvent.dragOver(room('Backstage'), { dataTransfer: over })
+    expect(over.dropEffect).toBe('move')
+    expect(room('Backstage')).toHaveClass('drop-over')
+    const refused = transfer()
+    fireEvent.dragOver(room('Studio'), { dataTransfer: refused })
+    expect(refused.dropEffect).toBe('none')
+    expect(room('Backstage')).not.toHaveClass('drop-over')
+
+    fireEvent.dragOver(room('Backstage'), { dataTransfer: transfer() })
+    fireEvent.drop(room('Backstage'), { dataTransfer: transfer() })
+    await waitFor(() =>
+      expect(memberAction).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'remote', action: 'move', channelId: 'backstage' }),
+      ),
+    )
+    expect(room('Backstage')).not.toHaveClass('drop-room')
+    expect(joinVoice).not.toHaveBeenCalled()
+  })
+
+  it('joins a room when you drag your own row, and refuses rooms you cannot join', async () => {
+    dragView()
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    fireEvent.dragStart(row(/@me/), { dataTransfer: transfer() })
+    expect(room('Locked')).toHaveClass('drop-blocked')
+    const refused = transfer()
+    fireEvent.dragOver(room('Locked'), { dataTransfer: refused })
+    expect(refused.dropEffect).toBe('none')
+    expect(room('Locked')).toHaveTextContent('You can’t join this room')
+    fireEvent.dragOver(room('Backstage'), { dataTransfer: transfer() })
+    expect(tree().queryByText('You can’t join this room')).toBeNull()
+    fireEvent.drop(room('Backstage'), { dataTransfer: transfer() })
+    await waitFor(() => expect(joinVoice).toHaveBeenCalledWith('server', 'backstage'))
+    expect(joinVoice).toHaveBeenCalledTimes(1)
+    expect(memberAction).not.toHaveBeenCalled()
+  })
+
+  it('ends the drag states when the drag is cancelled', async () => {
+    dragView()
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    fireEvent.dragStart(row(/@real_account/), { dataTransfer: transfer() })
+    expect(room('Backstage')).toHaveClass('drop-room')
+    fireEvent.dragEnd(row(/@real_account/), { dataTransfer: transfer() })
+    expect(room('Backstage')).not.toHaveClass('drop-room')
+    expect(row(/@real_account/)).not.toHaveClass('dragging')
+  })
+
+  it('ends the drag states when the dragged member leaves the room mid-drag', async () => {
+    const view = dragView()
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    fireEvent.dragStart(row(/@real_account/), { dataTransfer: transfer() })
+    expect(room('Backstage')).toHaveClass('drop-room')
+    // Someone else moves them; their row unmounts and its dragend is lost.
+    const moved = {
+      ...view,
+      participants: view.participants.map((seat) =>
+        seat.userId === 'remote' ? { ...seat, channelId: 'backstage' } : seat,
+      ),
+    }
+    act(() => useVoiceStore.setState({ views: { server: moved } }))
+    expect(room('Backstage')).not.toHaveClass('drop-room')
+    expect(document.getElementById('channel-tree')).not.toHaveAttribute('data-dragging')
+    fireEvent.drop(room('Studio'), { dataTransfer: transfer() })
+    expect(memberAction).not.toHaveBeenCalled()
+  })
+
+  it('shows the server’s reason when it refuses a move', async () => {
+    dragView()
+    vi.mocked(memberAction).mockRejectedValue({
+      code: 'server_2',
+      message: 'cannot move a higher role',
+    })
+    render(
+      <>
+        <ChannelWorkspace server="server" />
+        <VoiceDock />
+      </>,
+    )
+    await act(async () => {})
+    fireEvent.dragStart(row(/@real_account/), { dataTransfer: transfer() })
+    fireEvent.dragOver(room('Backstage'), { dataTransfer: transfer() })
+    fireEvent.drop(room('Backstage'), { dataTransfer: transfer() })
+    // The dock shows it; the preview bridge adds an unrelated alert here.
+    expect(
+      await screen.findByText(
+        'Could not move Same nickname to Backstage. Same nickname has a higher role than yours. You can move members whose highest role is at your level or below.',
+      ),
+    ).toHaveAttribute('role', 'alert')
+  })
+
+  it('keeps Move to in the member menu with the same rule and reasons', async () => {
+    dragView({ canMove: false })
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    fireEvent.click(tree().getByRole('button', { name: /@real_account/ }))
+    expect(screen.getByRole('button', { name: 'Move member' })).toHaveAttribute(
+      'title',
+      'Requires MOVE_MEMBERS and a role at or above theirs',
+    )
+    cleanup()
+    dragView()
+    vi.mocked(memberAction).mockRejectedValue({
+      code: 'server_4',
+      message: 'not in a voice channel',
+    })
+    render(
+      <>
+        <ChannelWorkspace server="server" />
+        <VoiceDock />
+      </>,
+    )
+    await act(async () => {})
+    fireEvent.click(tree().getByRole('button', { name: /@real_account/ }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Move to channel' }), {
+      target: { value: 'backstage' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Move member' }))
+    expect(
+      await screen.findByText(
+        'Could not move Same nickname to Backstage. Same nickname is no longer in a voice room.',
+      ),
+    ).toHaveAttribute('role', 'alert')
+  })
 })

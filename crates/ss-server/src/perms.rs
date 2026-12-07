@@ -354,6 +354,25 @@ impl PermissionService {
         Permissions::hierarchy_allows(snapshot.highest(actor), snapshot.highest(target))
     }
 
+    /// Whether `actor` may move `target` between voice channels.
+    ///
+    /// Looser than [`Self::can_act_on`]: a mover reaches members whose
+    /// highest role is at their own level or below, so moderators with the
+    /// same role can sort each other's rooms. The administrator rules are the
+    /// same: an administrator moves anyone, and nobody else moves an
+    /// administrator. Moving yourself is a join, not a move.
+    #[must_use]
+    pub fn can_move(&self, actor: Id, target: Id) -> bool {
+        let snapshot = self.cache.load();
+        if snapshot.is_administrator(actor) {
+            return true;
+        }
+        if snapshot.is_administrator(target) {
+            return false;
+        }
+        Permissions::hierarchy_reaches(snapshot.highest(actor), snapshot.highest(target))
+    }
+
     /// Whether `user` holds every bit of `permissions` on the server, or in
     /// `channel` after overrides. An empty set always holds.
     #[must_use]
@@ -385,6 +404,18 @@ impl PermissionService {
             .copied()
             .flatten()
             .map(|(token, _)| token)
+    }
+
+    /// A bot's live token scopes (empty with no live token), or `None` for a
+    /// member. Unlike [`Self::check`], this is the scope set itself, for a
+    /// rule that needs a scope even where no role bit is needed.
+    #[must_use]
+    pub fn bot_scopes(&self, user: Id) -> Option<Permissions> {
+        self.cache
+            .load()
+            .bots
+            .get(&user)
+            .map(|live| live.map_or(Permissions::empty(), |(_, scopes)| scopes))
     }
 
     /// Channels `user` can see. Direct channels require membership.

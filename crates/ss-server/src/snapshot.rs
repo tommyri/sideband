@@ -8,7 +8,8 @@
 //!
 //! The snapshot is read in one read transaction. [`build_live`] subscribes to
 //! the event bus at that transaction's read point, so a new message is either
-//! in the read states' `mention_count` or arrives live, never both.
+//! in the read states' `mention_count` and `unread_count` or arrives live,
+//! never both.
 
 use std::collections::{HashMap, HashSet};
 
@@ -118,8 +119,9 @@ pub async fn build_live(
         .iter()
         .filter_map(|channel| id_from_bytes(&channel.id).ok())
         .collect();
-    let mut reads = read_states_for(&mut conn, user, &guild).await?;
+    let mut reads = read_states_for(&mut conn, user, &guild, false).await?;
     reads.extend(page.read_states);
+    let emoji_revision = Some(crate::emoji::revision(&mut conn).await?.into());
     conn.commit().await?;
     let snapshot = v1::Snapshot {
         channels: tree,
@@ -130,6 +132,7 @@ pub async fn build_live(
         read_states: reads,
         direct_messages: page.channels,
         direct_messages_next: page.next,
+        emoji_revision,
     };
     Ok((snapshot, subscription))
 }
@@ -178,7 +181,7 @@ pub(crate) async fn direct_page(
         wires.push(direct_wire(perms, user, channel, *last)?);
         ids.insert(channel.id);
     }
-    let read_states = read_states_for(conn, user, &ids).await?;
+    let read_states = read_states_for(conn, user, &ids, true).await?;
     Ok(DirectPage {
         channels: wires,
         read_states,
@@ -253,29 +256,49 @@ pub(crate) fn keep_direct(snapshot: &mut v1::Snapshot, keep: usize) {
     ));
 }
 
+/// `user`'s read states for `channels`. Guild channels have one only once
+/// read. With `direct`, `channels` are DMs: each gets one, with an empty
+/// cursor when never read, and its `unread_count` (`dm-unread-counts`).
 async fn read_states_for(
     conn: &mut sqlx::SqliteConnection,
     user: Id,
     channels: &HashSet<Id>,
+    direct: bool,
 ) -> Result<Vec<v1::ReadState>, db::Error> {
     let mut reads = Vec::new();
     if channels.is_empty() {
         return Ok(reads);
     }
+    let mut never_read: HashSet<Id> = if direct {
+        channels.clone()
+    } else {
+        HashSet::new()
+    };
     for state in read_states::list_for_user(conn, user).await? {
         if !channels.contains(&state.channel_id) {
             continue;
         }
+        never_read.remove(&state.channel_id);
+        let (unread_count, mention_count) =
+            messages::unread(conn, state.channel_id, user, state.last_read_message_id).await?;
         reads.push(v1::ReadState {
             channel_id: id_to_bytes(state.channel_id),
             last_read_message_id: id_to_bytes(state.last_read_message_id),
-            mention_count: messages::unread_mentions(
-                conn,
-                state.channel_id,
-                user,
-                state.last_read_message_id,
-            )
-            .await?,
+            mention_count,
+            unread_count: if direct { unread_count } else { 0 },
+        });
+    }
+    // Never-read DMs, in a stable order.
+    let mut never_read: Vec<Id> = never_read.into_iter().collect();
+    never_read.sort_unstable();
+    for channel in never_read {
+        let (unread_count, mention_count) =
+            messages::unread(conn, channel, user, Id::nil()).await?;
+        reads.push(v1::ReadState {
+            channel_id: id_to_bytes(channel),
+            last_read_message_id: bytes::Bytes::new(),
+            mention_count,
+            unread_count,
         });
     }
     Ok(reads)
@@ -497,6 +520,7 @@ fn wire_user(user: &db::User) -> v1::User {
         _ => v1::UserKind::User,
     };
     v1::User {
+        deleted: user.deleted_at.is_some(),
         id: id_to_bytes(user.id),
         username: user.username.clone(),
         display_name: user.display_name.clone(),

@@ -84,6 +84,7 @@ fn opt_blob(sample: &Sample) -> Option<Bytes> {
 
 fn user(sample: &Sample) -> User {
     User {
+        deleted: false,
         id: sample.blob.clone(),
         username: sample.text.clone(),
         display_name: sample.text2.clone(),
@@ -253,6 +254,7 @@ fn read_state(sample: &Sample) -> ReadState {
         channel_id: sample.blob.clone(),
         last_read_message_id: sample.blob2.clone(),
         mention_count: sample.pick,
+        unread_count: sample.pick.rotate_left(7),
     }
 }
 
@@ -285,7 +287,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 43;
+    let which = selector % 46;
     if which == 0 {
         return None;
     }
@@ -486,6 +488,19 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             user_id: sample.blob2.clone(),
             invited: sample.flag,
         }),
+        42 => client_envelope::Msg::ListEmoji(ss_proto::v1::ListEmoji {
+            cursor: opt_blob(sample),
+            limit: sample.pick,
+        }),
+        43 => client_envelope::Msg::DeleteEmoji(ss_proto::v1::DeleteEmoji {
+            emoji_id: sample.blob.clone(),
+        }),
+        44 => client_envelope::Msg::SetEmojiLimits(ss_proto::v1::SetEmojiLimits {
+            image_bytes: sample.flag.then_some(sample.bits),
+            frames: sample.flag.then_some(sample.pick),
+            emoji: Some(sample.extra),
+            adds_per_10_minutes: None,
+        }),
         _ => client_envelope::Msg::SetPreferredQuality(SetPreferredQuality {
             track_id: sample.pick,
             max_height: sample.extra,
@@ -521,7 +536,7 @@ fn server_envelope(selector: u32, sample: &Sample) -> ServerEnvelope {
 }
 
 fn server_msg(selector: u32, sample: &Sample) -> Option<server_envelope::Msg> {
-    let which = selector % 30;
+    let which = selector % 33;
     if which == 0 {
         return None;
     }
@@ -635,6 +650,7 @@ fn server_msg_high(which: u32, sample: &Sample) -> server_envelope::Msg {
             channel_id: sample.blob.clone(),
             last_read_message_id: sample.blob2.clone(),
             mention_count: sample.pick,
+            unread_count: sample.pick.rotate_left(7),
         }),
         20 => server_envelope::Msg::RoleCreated(RoleCreated {
             role: Some(role(sample)),
@@ -676,9 +692,45 @@ fn server_msg_high(which: u32, sample: &Sample) -> server_envelope::Msg {
                 })
                 .collect(),
         }),
+        29 => server_envelope::Msg::EmojiCreated(ss_proto::v1::EmojiCreated {
+            emoji: Some(custom_emoji(sample)),
+            revision: sample.blob2.clone(),
+            previous_revision: sample.blob.clone(),
+        }),
+        30 => server_envelope::Msg::EmojiDeleted(ss_proto::v1::EmojiDeleted {
+            emoji: Some(custom_emoji(sample)),
+            revision: sample.blob.clone(),
+            previous_revision: sample.blob2.clone(),
+        }),
+        31 => server_envelope::Msg::EmojiLimitsChanged(ss_proto::v1::EmojiLimitsChanged {
+            limits: Some(ss_proto::v1::EmojiLimits {
+                image_bytes: u64::from(sample.pick),
+                frames: sample.extra,
+                emoji: sample.pick,
+                adds_per_10_minutes: sample.extra,
+            }),
+            ceilings: None,
+            revision: sample.blob2.clone(),
+            previous_revision: sample.blob.clone(),
+        }),
         _ => server_envelope::Msg::ServerNotice(ServerNotice {
             text: sample.text.clone(),
         }),
+    }
+}
+
+fn custom_emoji(sample: &Sample) -> ss_proto::v1::CustomEmoji {
+    ss_proto::v1::CustomEmoji {
+        id: sample.blob.clone(),
+        name: sample.text.clone(),
+        attachment_id: sample.blob2.clone(),
+        created_by: sample.blob.clone(),
+        created_at: sample.time,
+        mime: sample.text2.clone(),
+        size: sample.bits,
+        width: sample.pick,
+        height: sample.extra,
+        animated: sample.flag,
     }
 }
 
@@ -717,6 +769,7 @@ fn snapshot(sample: &Sample) -> Snapshot {
         },
         direct_messages: channels,
         direct_messages_next: sample.flag.then(|| sample.blob2.clone()),
+        emoji_revision: sample.flag.then(|| sample.blob.clone()),
     }
 }
 

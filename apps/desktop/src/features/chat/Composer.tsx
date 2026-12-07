@@ -6,6 +6,7 @@ import {
   draftNonce,
   clearDraftNonce,
   markReplyUnavailable,
+  readDraftText,
   updateDraft,
   useChatDraft,
   type ReplyDraft,
@@ -134,8 +135,13 @@ export function Composer({
     unavailable ||
     (!draft.trim() && !uploads.items.length) ||
     (target?.kind !== 'edit' && (!uploads.ready || (uploads.items.length > 0 && !canAttach)))
+  // The box stays editable while a send is in flight, so guard against a second
+  // Enter before React re-renders with `busy`.
+  const inFlight = useRef(false)
   const submit = async () => {
-    if (cannotSend) return
+    if (cannotSend || inFlight.current) return
+    inFlight.current = true
+    const sentText = draft
     updateDraft(draftIdentity, { sending: true })
     setError('')
     try {
@@ -156,12 +162,17 @@ export function Composer({
           nonce: draftNonce(draftIdentity, identity),
         })
       }
-      setCursor(0)
       setDismissed(true)
       if (target?.kind !== 'edit') {
-        updateDraft(draftIdentity, { text: '', reply: null })
+        // Keep anything typed after the sent text while the send was in flight.
+        const now = readDraftText(draftIdentity)
+        const rest = now.startsWith(sentText)
+          ? now.slice(sentText.length).replace(/^\r?\n/, '')
+          : now
+        updateDraft(draftIdentity, { text: rest, reply: null })
+        setCursor(rest.length)
         uploads.clear()
-      }
+      } else setCursor(0)
       clearDraftNonce(draftIdentity)
       cancel()
       sent()
@@ -181,6 +192,7 @@ export function Composer({
       }
       setError(errorText(e))
     } finally {
+      inFlight.current = false
       updateDraft(draftIdentity, { sending: false })
     }
   }
@@ -367,7 +379,9 @@ export function Composer({
         rows={1}
         aria-describedby={unavailable ? `reply-notice-${channel}` : `compose-hint-${channel}`}
         maxLength={4000}
-        disabled={disabled || busy}
+        // Not disabled while sending: a disabled field loses focus and drops keystrokes.
+        disabled={disabled}
+        aria-busy={busy}
         placeholder={disabled ? 'You cannot send messages right now' : 'Write a message…'}
         onChange={(e) => change(e.target.value, e.target.selectionStart)}
         onKeyDown={(e) => {

@@ -51,6 +51,11 @@ already have one, choose **I already have a profile** on the first step to link
 this computer or restore a backup. You can save the backup later from
 **Personal settings → Profile and devices → Manage backup**.
 
+If a host deletes your account on their server, Sideband reports that the
+server declined your profile. Choose **Remove server**, add the server again
+and join with a new invite. You join as a new member and can pick the same
+username.
+
 Next time, select the saved server. **Connect as** followed by your username
 signs in with your profile. **Connect to server** uses a saved session.
 Both use the saved voice and HTTPS ports. **Sign-in options** opens the profile
@@ -162,6 +167,9 @@ rail.
 Select a voice room to see who’s there and how your saved talking mode will work.
 Choose **Join voice** when you’re ready. You can browse other rooms and text
 channels during a call. Choosing **Join voice** in another room switches the call there.
+You can also drag your own name in the channel list onto another voice room to
+switch to it. While you drag, rooms you can enter are outlined; the room you
+are in and rooms you can’t join are dimmed, with the reason under the room.
 
 Open **Personal settings** at the bottom of the channel list or in the compact
 channel header. During a call, **Audio** in the dock opens the same preferences.
@@ -351,6 +359,12 @@ Text channels and direct messages support Markdown, mentions, replies, edits,
 attachments and link previews. **Search messages** in the channel header
 searches text channels and your DMs; see [message search](message-search.md).
 
+Each direct message and group conversation with messages you have not read
+shows how many there are, up to **99+**. Your own messages do not count, and
+the number clears when you read the conversation on any of your devices. On
+servers running an older Sideband version, an unread conversation shows a dot
+instead.
+
 Hover over a message or focus it in the history to reveal **Reply**. Open **More actions** (the
 three dots beside **Reply**) to copy its text, link, or ID. **Edit** and
 **Delete** appear there when available.
@@ -390,6 +404,17 @@ Open **Settings → Server administration** or select the server name above the 
 Moderation of a person in voice (server mute, move to another channel,
 disconnect, ban) is also in that member's menu.
 
+### Move members between voice rooms
+
+With **Move members**, drag a person’s name in the channel list onto another
+voice room. Only names you may move can be dragged: people whose highest role
+is at your level or below, and never an administrator unless you are one.
+Rooms that take the drop are outlined, and the one under the pointer is
+highlighted; the room they are already in is dimmed. A move skips the room’s
+**Connect** permission and user limit, but the person must be able to see the
+room. If the server refuses, the reason appears at the bottom of the window.
+Without a mouse, select the person and use **Move to** in their menu.
+
 ### Create a channel from the list
 
 With **Create channels** or **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select **Create channel** for a top-level channel, or the **+** beside a category to create one inside it. Enter a name and choose **Text** or **Voice**. On servers with private rooms, **Access** defaults to **Open**. Choose **Invite only** to create a private room, then select **Create**.
@@ -421,6 +446,8 @@ Choose **Ban members** separately to prevent someone from returning. **Manage ch
   above them.
 - Roles are ordered. You can act on, and assign, only members and roles below
   your highest role, and you can grant only permissions you hold yourself.
+  Moving is the exception: you can move members whose highest role is at your
+  own level, too.
 - **Channel overrides** allow or deny a permission for a role in one channel,
   for example a private channel that @everyone cannot view.
 - Several permissions depend on others: speaking needs Connect and View

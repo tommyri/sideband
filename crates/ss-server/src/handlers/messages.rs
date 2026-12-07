@@ -12,7 +12,10 @@ use ss_proto::{
 };
 
 use crate::{
-    db::{self, NewMessage, attachments, channels, link_previews, messages, read_states, users},
+    db::{
+        self, NewMessage, attachments, channels, custom_emoji, link_previews, messages,
+        read_states, users,
+    },
     events::EventBus,
     limits::{KeyedLimiter, quota},
     perms::{AccessError, PermissionService},
@@ -308,8 +311,12 @@ impl Messages {
             return Err(Error::Invalid("message is in another channel"));
         }
         read_states::upsert(&mut conn, actor, channel_id, message_id).await?;
-        let mention_count =
-            messages::unread_mentions(&mut conn, channel_id, actor, message_id).await?;
+        let (unread_count, mention_count) =
+            messages::unread(&mut conn, channel_id, actor, message_id).await?;
+        // Unread message counts are for DMs and group DMs (`dm-unread-counts`).
+        let direct = channels::get(&mut conn, channel_id)
+            .await?
+            .is_some_and(|channel| matches!(channel.kind, ChannelKind::Dm | ChannelKind::GroupDm));
         Ok(CommandReply {
             ack: ack::Result::Empty(v1::Empty::default()),
             events: vec![server_envelope::Msg::ReadStateUpdated(
@@ -317,6 +324,7 @@ impl Messages {
                     channel_id: id_to_bytes(channel_id),
                     last_read_message_id: id_to_bytes(message_id),
                     mention_count,
+                    unread_count: if direct { unread_count } else { 0 },
                 },
             )],
         })
@@ -345,6 +353,7 @@ pub(crate) async fn to_proto(
 ) -> Result<v1::Message, db::Error> {
     let author = match message.author_id {
         Some(author_id) => users::get(conn, author_id).await?.map(|user| v1::User {
+            deleted: user.deleted_at.is_some(),
             id: id_to_bytes(user.id),
             username: user.username,
             display_name: user.display_name,
@@ -466,7 +475,7 @@ async fn claimable_files(
         if file.uploader_id != actor {
             return Err(Error::Forbidden("attachment belongs to someone else"));
         }
-        if file.message_id.is_some() {
+        if file.message_id.is_some() || custom_emoji::is_image(conn, id).await? {
             return Err(Error::Invalid("attachment is already used"));
         }
         files.push(file);

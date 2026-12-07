@@ -182,6 +182,8 @@ fn snapshot(state: &ss_client_core::State, room: Option<Id>) -> Result<RoleSnaps
         .members
         .iter()
         .filter_map(|(id, m)| m.user.as_ref().map(|u| (id, m, u)))
+        // A deleted account holds no roles and cannot be given any.
+        .filter(|(_, _, u)| !u.deleted)
         .map(|(id, m, u)| {
             Ok(RoleMember {
                 id: id.to_string(),

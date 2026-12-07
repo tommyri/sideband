@@ -498,7 +498,9 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       } else if (!returningProfile && failure.code === 'server_6') {
         reportErrors({ username: friendlyError(e) })
       } else if (failure.code === 'server_1') {
-        setError('This server declined your profile. Check with the server admin.')
+        setError(
+          'This server declined your profile. Check with the server admin. If your account there was deleted, remove this server and join again.',
+        )
       } else setError(friendlyError(e))
     } finally {
       if (mounted.current) setPending(false)
@@ -832,7 +834,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                 <p className="join-intro">
                   {recovery === 'missing'
                     ? `This computer can’t open ${choices?.unavailableName ?? failureName ?? 'your remembered profile'}. Link that profile from another device, or choose another profile.`
-                    : `The server declined @${failureName}. Check with the server admin${alternatives?.length ? ' or choose another profile' : ''}.`}
+                    : `The server declined @${failureName}. Check with the server admin${alternatives?.length ? ' or choose another profile' : ''}. If your account there was deleted, remove this server and join again.`}
                 </p>
                 <div className="join-actions">
                   {recovery === 'missing' && (

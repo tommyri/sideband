@@ -1,0 +1,129 @@
+{
+  "source": "Built-in emoji shortcodes, shared by ss-server (a custom emoji may not take one of these names) and the desktop app (rendering and the `:` suggestions). These are the 31 entries the desktop app had before T-120; #99 replaces this file with one generated from the full standard emoji set.",
+  "emoji": [
+    {
+      "name": "smile",
+      "emoji": "😄"
+    },
+    {
+      "name": "grin",
+      "emoji": "😁"
+    },
+    {
+      "name": "joy",
+      "emoji": "😂"
+    },
+    {
+      "name": "slightly_smiling_face",
+      "emoji": "🙂"
+    },
+    {
+      "name": "wink",
+      "emoji": "😉"
+    },
+    {
+      "name": "heart",
+      "emoji": "❤️"
+    },
+    {
+      "name": "heart_eyes",
+      "emoji": "😍"
+    },
+    {
+      "name": "thinking",
+      "emoji": "🤔"
+    },
+    {
+      "name": "eyes",
+      "emoji": "👀"
+    },
+    {
+      "name": "cry",
+      "emoji": "😢"
+    },
+    {
+      "name": "sob",
+      "emoji": "😭"
+    },
+    {
+      "name": "angry",
+      "emoji": "😠"
+    },
+    {
+      "name": "scream",
+      "emoji": "😱"
+    },
+    {
+      "name": "sunglasses",
+      "emoji": "😎"
+    },
+    {
+      "name": "tada",
+      "emoji": "🎉"
+    },
+    {
+      "name": "party",
+      "emoji": "🥳"
+    },
+    {
+      "name": "thumbsup",
+      "emoji": "👍"
+    },
+    {
+      "name": "thumbsdown",
+      "emoji": "👎"
+    },
+    {
+      "name": "wave",
+      "emoji": "👋"
+    },
+    {
+      "name": "clap",
+      "emoji": "👏"
+    },
+    {
+      "name": "pray",
+      "emoji": "🙏"
+    },
+    {
+      "name": "fire",
+      "emoji": "🔥"
+    },
+    {
+      "name": "rocket",
+      "emoji": "🚀"
+    },
+    {
+      "name": "check",
+      "emoji": "✅"
+    },
+    {
+      "name": "x",
+      "emoji": "❌"
+    },
+    {
+      "name": "warning",
+      "emoji": "⚠️"
+    },
+    {
+      "name": "gaming",
+      "emoji": "🎮"
+    },
+    {
+      "name": "headphones",
+      "emoji": "🎧"
+    },
+    {
+      "name": "coffee",
+      "emoji": "☕"
+    },
+    {
+      "name": "+1",
+      "emoji": "👍"
+    },
+    {
+      "name": "-1",
+      "emoji": "👎"
+    }
+  ]
+}

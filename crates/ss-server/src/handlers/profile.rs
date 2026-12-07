@@ -14,7 +14,7 @@ use ss_proto::{
 
 use super::{CommandReply, Error};
 use crate::{
-    db::{self, EVERYONE_ROLE_ID, UserProfile, attachments, roles, users},
+    db::{self, EVERYONE_ROLE_ID, UserProfile, attachments, custom_emoji, roles, users},
     perms::PermissionService,
     registry::ConnectionRegistry,
 };
@@ -115,6 +115,10 @@ async fn owned_avatar(conn: &mut sqlx::SqliteConnection, actor: Id, id: Id) -> R
     if file.uploader_id != actor {
         return Err(Error::Forbidden("attachment belongs to someone else"));
     }
+    // A custom emoji's image goes with its emoji; it is never an avatar.
+    if custom_emoji::is_image(conn, id).await? {
+        return Err(Error::Invalid("attachment is a custom emoji image"));
+    }
     Ok(id)
 }
 
@@ -138,6 +142,7 @@ fn wire_user(user: &db::User) -> v1::User {
         _ => v1::UserKind::User,
     };
     v1::User {
+        deleted: user.deleted_at.is_some(),
         id: id_to_bytes(user.id),
         username: user.username.clone(),
         display_name: user.display_name.clone(),

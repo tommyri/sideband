@@ -205,6 +205,29 @@ for (const viewport of [
   })
 }
 
+test('the message box keeps focus and typed text while a message sends', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, { roomName, startInVoice: false, sendDelay: 600 })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.getByRole('button', { name: 'Open text channel general', exact: true }).click()
+  const input = page.getByRole('textbox', { name: 'Message', exact: true })
+  await input.fill('first')
+  await input.press('Enter')
+  await page.getByRole('button', { name: 'Sending…' }).waitFor()
+  assert.ok(await input.isEnabled(), 'The message box stays enabled while sending')
+  assert.ok(await input.evaluate((el) => document.activeElement === el), 'It keeps focus')
+  await input.press('Enter')
+  await input.press('Shift+Enter')
+  await page.keyboard.insertText('second')
+  await page.getByRole('button', { name: 'Send', exact: true }).waitFor()
+  assert.equal(await input.inputValue(), 'second')
+  assert.ok(await input.evaluate((el) => document.activeElement === el))
+  const sent = await page.evaluate(() => window.compactCall.messagesSent.map((m) => m.content))
+  assert.deepEqual(sent, ['first'])
+})
+
 test('browse channels, preview voice, and join from compact and wide Windows layouts', async (t) => {
   for (const width of [760, 900, 1024, 1440]) {
     const page = await browser.newPage({
@@ -2391,4 +2414,95 @@ test('chat and sidebar headings use the FigCraft text styles at both window size
     assert.equal(await font(empty), '400 13px/20px')
     await page.close()
   }
+})
+
+test('drag members between voice rooms: drop states, a refused move and your own seat', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  const member = (id, name, canMove) => ({
+    id,
+    username: id,
+    displayName: name,
+    roleName: 'Members',
+    roleColor: null,
+    rolePosition: 0,
+    presence: 'online',
+    activity: '',
+    canKick: false,
+    canBan: false,
+    canMute: false,
+    canMove,
+    volume: 100,
+    localMuted: false,
+    bot: false,
+    deleted: false,
+    otherRoles: [],
+  })
+  await page.addInitScript(connectRoom, {
+    roomName: 'Lobby',
+    members: [
+      member('jules', 'Jules', false),
+      member('mina', 'Mina', true),
+      member('owen', 'Owen', false),
+    ],
+    extraRooms: [
+      { id: 'lounge', name: 'Lounge' },
+      { id: 'locked', name: 'Locked', canJoin: false },
+    ],
+    occupants: [
+      { userId: 'mina', channelId: 'voice' },
+      { userId: 'owen', channelId: 'lounge' },
+    ],
+    refuseMove: 'cannot move a higher role',
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const tree = page.locator('#channel-tree')
+  const row = (username) => tree.locator('.live-member', { hasText: `@${username}` })
+  const room = (id) => page.locator(`#room-row-${id}`).locator('xpath=../..')
+  await row('mina').waitFor()
+  assert.equal(await row('mina').getAttribute('draggable'), 'true')
+  assert.equal(await row('owen').getAttribute('draggable'), 'false', 'Owen outranks you')
+  assert.equal(await row('jules').getAttribute('draggable'), 'true', 'Your own seat')
+
+  const drag = async (username, id) => {
+    await row(username).locator('.member-names').hover()
+    await page.mouse.down()
+    await page.locator(`#room-row-${id}`).hover({ position: { x: 40, y: 10 } })
+    await page.locator(`#room-row-${id}`).hover({ position: { x: 60, y: 12 } })
+  }
+  await drag('mina', 'lounge')
+  assert.match(await room('lounge').getAttribute('class'), /drop-room drop-over/)
+  assert.match(await room('locked').getAttribute('class'), /drop-room/)
+  assert.match(await room('voice').getAttribute('class'), /drop-blocked/, 'Mina is already here')
+  assert.equal(await page.locator('#channel-tree .drop-room').count(), 3, 'Only voice rooms')
+  await page.mouse.up()
+  await page
+    .getByText(
+      'Could not move Mina to Lounge. Mina has a higher role than yours. You can move members whose highest role is at your level or below.',
+    )
+    .waitFor()
+  assert.equal(await page.locator('#channel-tree .drop-room').count(), 0, 'The drag ended')
+
+  await drag('mina', 'lounge')
+  await page.mouse.up()
+  await page.waitForFunction(() => window.memberActions.length === 2)
+  assert.deepEqual(
+    await page.evaluate(() => window.memberActions.map((a) => [a.userId, a.action, a.channelId])),
+    [
+      ['mina', 'move', 'lounge'],
+      ['mina', 'move', 'lounge'],
+    ],
+  )
+  await room('lounge').locator('.live-member', { hasText: '@mina' }).waitFor()
+
+  await drag('jules', 'locked')
+  assert.match(await room('locked').getAttribute('class'), /drop-blocked/)
+  await room('locked').getByText('You can’t join this room').waitFor()
+  await page.locator('#room-row-lounge').hover({ position: { x: 50, y: 10 } })
+  await page.locator('#room-row-lounge').hover({ position: { x: 70, y: 12 } })
+  await page.mouse.up()
+  await page.waitForFunction(() => window.rejoinRequest?.channelId === 'lounge')
+  await room('lounge').locator('.live-member', { hasText: '@jules' }).waitFor()
+  assert.equal(await page.evaluate(() => window.memberActions.length), 2, 'Joining is not a move')
 })

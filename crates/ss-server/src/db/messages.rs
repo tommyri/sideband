@@ -187,27 +187,30 @@ pub async fn soft_delete(
     .await)?)
 }
 
-/// Visible messages after `after` that ping `user`, excluding ones `user` wrote.
-pub async fn unread_mentions(
+/// Visible messages after `after` that `user` did not write, and how many of
+/// them ping `user`: `(messages, mentions)`. `Id::nil()` counts from the
+/// channel's first message.
+pub async fn unread(
     conn: &mut SqliteConnection,
     channel_id: Id,
     user_id: Id,
     after: Id,
-) -> Result<u32, Error> {
-    let count: i64 = db(sqlx::query_scalar(
-        "SELECT COUNT(*) FROM messages
+) -> Result<(u32, u32), Error> {
+    let (messages, mentions): (i64, i64) = db(sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(mentions_everyone != 0 OR id IN (
+                SELECT message_id FROM message_mentions WHERE user_id = ?)), 0)
+         FROM messages
          WHERE channel_id = ? AND deleted_at IS NULL AND id > ?
-           AND (author_id IS NULL OR author_id != ?)
-           AND (mentions_everyone != 0 OR id IN (
-                SELECT message_id FROM message_mentions WHERE user_id = ?))",
+           AND (author_id IS NULL OR author_id != ?)",
     )
+    .bind(user_id)
     .bind(channel_id)
     .bind(after)
     .bind(user_id)
-    .bind(user_id)
     .fetch_one(&mut *conn)
     .await)?;
-    Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
+    Ok((count(messages), count(mentions)))
 }
 
 /// Mentioned users, ordered by id.

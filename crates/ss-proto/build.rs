@@ -13,6 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "proto/socialspeak/v1/auth.proto",
         "proto/socialspeak/v1/bots.proto",
         "proto/socialspeak/v1/channels.proto",
+        "proto/socialspeak/v1/emoji.proto",
         "proto/socialspeak/v1/messages.proto",
         "proto/socialspeak/v1/roles.proto",
         "proto/socialspeak/v1/moderation.proto",

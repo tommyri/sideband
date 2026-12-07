@@ -4,4 +4,9 @@ export type MemberView = { id: string, username: string, displayName: string, ro
 /**
  * A bot account (`User.kind`), shown with a BOT tag.
  */
-bot: boolean, otherRoles: Array<string>, };
+bot: boolean, 
+/**
+ * An account an operator deleted. Kept so old messages, invites and
+ * direct messages can still name it; left out of lists and pickers.
+ */
+deleted: boolean, otherRoles: Array<string>, };

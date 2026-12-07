@@ -66,6 +66,9 @@ pub struct UploadPolicy {
     /// [`crate::http::hardening::TRANSFER_TIMEOUT`], which also bounds an
     /// upload request.
     pub transfer_timeout: Duration,
+    /// The operator's ceilings for the custom emoji limits, from
+    /// `config.toml`. The image ceiling is already capped at `max_bytes`.
+    pub emoji: crate::emoji::Limits,
 }
 
 impl Default for UploadPolicy {
@@ -78,6 +81,7 @@ impl Default for UploadPolicy {
             executable_allow: Vec::new(),
             transfers_per_account: 16,
             transfer_timeout: crate::http::hardening::TRANSFER_TIMEOUT,
+            emoji: crate::emoji::Limits::CEILINGS,
         }
     }
 }
@@ -222,9 +226,23 @@ impl Store {
         self.save_incoming(user, filename, incoming).await
     }
 
+    /// The operator's custom emoji ceilings; see [`UploadPolicy::emoji`].
+    #[must_use]
+    pub fn emoji_ceilings(&self) -> crate::emoji::Limits {
+        let mut ceilings = self.inner.policy.emoji;
+        ceilings.image_bytes = ceilings.image_bytes.min(self.inner.policy.max_bytes);
+        ceilings
+    }
+
     /// Starts an upload in `attachments/.incoming/`. Write the body with
     /// [`Incoming::write`], then pass it to [`Self::save_incoming`].
     pub async fn incoming(&self) -> Result<Incoming, SaveError> {
+        self.incoming_capped(self.inner.policy.max_bytes).await
+    }
+
+    /// Like [`Self::incoming`], refusing more than `max` bytes (and never
+    /// more than [`UploadPolicy::max_bytes`]).
+    pub async fn incoming_capped(&self, max: u64) -> Result<Incoming, SaveError> {
         let id = Id::generate();
         let path = incoming_path(&self.inner.data_dir, id);
         if let Some(parent) = path.parent() {
@@ -238,7 +256,7 @@ impl Store {
             hasher: Sha256::new(),
             head: Vec::new(),
             size: 0,
-            max: self.inner.policy.max_bytes,
+            max: max.min(self.inner.policy.max_bytes),
         })
     }
 
@@ -311,6 +329,12 @@ impl Store {
         let file = tokio::fs::File::open(path).await?;
         let len = file.metadata().await?.len();
         Ok((file, len))
+    }
+
+    /// Deletes the blob at `storage_path` from disk. Call it once the last
+    /// row that names the path is gone.
+    pub async fn remove_stored(&self, storage_path: &str) {
+        remove_blob(&self.inner.data_dir, storage_path).await;
     }
 
     /// Deletes unlinked uploads older than the policy window and every file
@@ -445,6 +469,19 @@ impl Incoming {
     }
 }
 
+impl Incoming {
+    /// Flushes what was written and returns the temporary file's path, to
+    /// inspect the upload before [`Store::save_incoming`].
+    pub async fn written(&mut self) -> Result<PathBuf, SaveError> {
+        if let Some(file) = self.file.as_mut() {
+            file.flush().await?;
+        }
+        self.path
+            .clone()
+            .ok_or_else(|| SaveError::Io(std::io::Error::other("upload already saved")))
+    }
+}
+
 impl Drop for Incoming {
     fn drop(&mut self) {
         // Close before unlinking (Windows refuses to delete an open file).
@@ -575,7 +612,9 @@ async fn measured(path: &Path, mime: &str) -> Option<(u32, u32)> {
     .flatten()
 }
 
-fn decode_image_size(source: impl std::io::BufRead + std::io::Seek) -> Option<(u32, u32)> {
+pub(crate) fn decode_image_size(
+    source: impl std::io::BufRead + std::io::Seek,
+) -> Option<(u32, u32)> {
     let reader = image::ImageReader::new(source).with_guessed_format().ok()?;
     let mut decoder = reader.into_decoder().ok()?;
     let (mut width, mut height) = decoder.dimensions();

@@ -105,7 +105,7 @@ async fn members(
          u.disabled_at IS NOT NULL AS disabled,
          EXISTS(SELECT 1 FROM bans WHERE user_id = u.id AND lifted_at IS NULL
                 AND (expires_at IS NULL OR expires_at > ?)) AS banned
-         FROM users u WHERE (? IS NULL OR u.id < ?)
+         FROM users u WHERE u.deleted_at IS NULL AND (? IS NULL OR u.id < ?)
          AND (instr(lower(u.username),lower(?)) > 0 OR instr(lower(u.display_name),lower(?)) > 0)
          ORDER BY u.id DESC LIMIT 51",
     )

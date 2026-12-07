@@ -43,7 +43,9 @@ Timeouts/slowmode (backlog), word filters.
   the process restarts. CLI `user ban` writes the row without closing a live
   session; the next `Hello` is rejected.
 - Equal or higher roles cannot be kicked, banned, unbanned, or moved. An
-  administrator can. Nobody can moderate themselves. A move still requires the
+  administrator can. (Since #113 a move reaches members whose highest role is
+  at the mover's own level; only higher roles and administrators are out of
+  reach.) Nobody can moderate themselves. A move still requires the
   target to be in voice and to be able to view the destination. Connect and
   the user limit are bypassed.
 - `CreateInvite` needs `CREATE_INVITES`. Revoking someone else's invite needs

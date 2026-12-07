@@ -61,7 +61,16 @@ bot_tokens       (id PK, bot_id FK users, token_hash UNIQUE /*SHA-256 hex*/,
                   /*NULL: operator CLI*/, created_at, revoked_at NULL)
                   -- 0008 (T-080): at most one live token per bot
 server_settings  (key PK, value TEXT)  -- name, description, icon, registration_mode,
-                                         -- owner_invite until the first account
+                                         -- owner_invite until the first account,
+                                         -- emoji_max_bytes, emoji_max_frames,
+                                         -- emoji_max_count, emoji_adds_per_window,
+                                         -- emoji_revision (0017),
+                                         -- emoji_advertised (written at start)
+custom_emoji     (id PK, name UNIQUE /*lowercase*/, attachment_id FK UNIQUE,
+                  created_by FK users, created_at, animated INTEGER)
+                  -- 0017 (#78, T-120)
+custom_emoji_removed (name PK, removed_at, removed_by FK users NULL)
+                  -- 0017: removed names, held 30 days for MANAGE_EMOJI
 ```
 
 Indexes: `messages(channel_id, id DESC)`, `messages(author_id)`,
@@ -75,6 +84,21 @@ NULL` (migration 0008).
 A bot (`users.kind = 1`, T-080) has no usable password (`password_hash` is
 not a PHC string, and login skips bot accounts) and never a `sessions` row.
 It signs in with its live `bot_tokens` row.
+
+A custom emoji's image is an `attachments` row with no message that no
+avatar, icon or message may use, and that the general download route never
+serves; removing the emoji deletes both rows in one transaction, and the
+blob when no other row shares it. The unlinked-upload cleanup skips these
+rows. The image is stored with the metadata that could expose personal
+information removed (`02-protocol.md`, Custom emoji), so its size and
+SHA-256 are those of that file, and its width and height are as shown after
+the EXIF orientation it keeps. The
+adjustable emoji limits are stored as plain values and clamped, when read,
+to the ceilings in `config.toml`; a `SetEmojiLimits` writes only the values
+it names. `emoji_revision` is 32 hex digits of random bytes that change on
+every add and remove and whenever the limits in force or the ceilings
+change; `emoji_advertised` records the limits and ceilings last advertised,
+so a start after a `config.toml` edit can tell.
 
 Nonces are kept 5 minutes after the message was stored (`02-protocol.md`
 §1.2). Message search (T-065, migration 0006) is an FTS5 external-content
@@ -115,11 +139,18 @@ a cap keeps its rows; only additions are refused (`docs/security.md` §7).
 | 17 | `VIEW_AUDIT_LOG` | |
 | 18 | `CHANGE_NICKNAME` | Change own display name |
 | 19 | `CREATE_CHANNELS` | Create permanent text and voice rooms |
+| 20 | `CREATE_EMOJI` | Add custom emoji, and remove the ones you added while you hold it |
+| 21 | `MANAGE_EMOJI` | Remove any custom emoji and change the emoji limits; does not allow adding |
+
+Bit 22 belongs to reactions (#79).
 
 `channel_admins(channel_id, user_id)` records explicit room administrators. Creating a text or voice room and assigning its human creator share a transaction. Managers can revoke that grant independently of the historical `created_by` field. Upgrading leaves existing rooms and role grants intact.
 
 Default `@everyone` role: `VIEW_CHANNEL | SEND_MESSAGES | ATTACH_FILES |
-CONNECT | SPEAK | STREAM | CREATE_INVITES | CHANGE_NICKNAME`. Default `Admin`
+CONNECT | SPEAK | STREAM | CREATE_INVITES | CHANGE_NICKNAME | CREATE_EMOJI`.
+Migration 0017 adds `CREATE_EMOJI` to an existing `@everyone` only when it
+holds `ATTACH_FILES`, so a server that stopped members posting images does
+not start publishing emoji images. Default `Admin`
 role: `ADMINISTRATOR`. The owner (first user) gets `Admin`. The seeded `Admin`
 role cannot be deleted and cannot lose `ADMINISTRATOR`, so `role grant-admin`
 always has a role to grant.
@@ -141,10 +172,13 @@ it. Without a live token its scopes are empty. A token's scopes may only hold
 bits its issuer holds on the server (the operator CLI may issue any). Role
 positions, and so the hierarchy rule, are unchanged.
 
-Hierarchy rule: an actor may kick/ban/mute/move/edit-roles-of a target only if
-`actor.highest_role.position > target.highest_role.position`. An administrator
-may act on anyone, including another administrator, and a non-administrator may
-never act on an administrator, whatever the positions. Roles can only be
+Hierarchy rule: an actor may kick/ban/mute/edit-roles-of a target only if
+`actor.highest_role.position > target.highest_role.position`. Moving a member
+between voice channels is looser (#113): `actor.highest_role.position >=
+target.highest_role.position`, so members with the same top role can move each
+other. An administrator may act on anyone, including another administrator,
+and a non-administrator may never act on an administrator, whatever the
+positions. Nobody moves themselves; that is a join. Roles can only be
 granted/edited if positioned below the actor's highest role.
 
 There is no owner above the administrators. The first user is an administrator

@@ -145,7 +145,8 @@ pub async fn path_count(conn: &mut SqliteConnection, storage_path: &str) -> Resu
     )
 }
 
-/// Uploads with no message that are older than `before` and are not avatars.
+/// Uploads with no message that are older than `before` and are neither
+/// avatars nor custom emoji images.
 pub async fn unlinked_before(
     conn: &mut SqliteConnection,
     before: i64,
@@ -158,6 +159,7 @@ pub async fn unlinked_before(
            AND id NOT IN (
                SELECT avatar_attachment_id FROM users WHERE avatar_attachment_id IS NOT NULL
            )
+           AND id NOT IN (SELECT attachment_id FROM custom_emoji)
          ORDER BY created_at, id",
     )
     .bind(before)

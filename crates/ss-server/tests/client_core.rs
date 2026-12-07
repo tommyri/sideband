@@ -5,7 +5,7 @@ use ss_client_core::{
     AudioConfig, AudioSource, Client, ClientEvent, ConnectionState, Credentials, Error, ServerAddr,
     State, TalkGate, VoiceSession,
     storage::{MemoryStorage, Storage},
-    v1,
+    unread, v1,
     voice::Membership,
 };
 use ss_core::{Id, Permissions};
@@ -1628,6 +1628,109 @@ async fn mentions_stored_while_a_session_signs_in_are_counted_once() {
     );
 }
 
+/// DM unread counts (`dm-unread-counts`) follow the same rule as mentions:
+/// each message from someone else counts once, in the snapshot or live, and
+/// the user's own messages never count. A read on one device clears the
+/// count on every other one.
+#[tokio::test]
+async fn dm_unread_counts_add_each_message_once_and_clear_from_another_device() {
+    // An account may send five messages per five seconds.
+    const EACH: u32 = 5;
+    const SESSIONS: u64 = 6;
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let invite = owner
+        .create_invite(v1::CreateInvite {
+            max_uses: Some(1),
+            expires_at: None,
+        })
+        .await
+        .unwrap();
+    let sender = Client::connect(
+        world.address.clone(),
+        common::credentials(&world.address, "sender", &invite.code),
+        world.pins.clone(),
+    )
+    .await
+    .unwrap();
+    let dm = id_from_bytes(
+        &sender
+            .create_dm(v1::CreateDm {
+                user_ids: vec![wire(own_id(&owner))],
+            })
+            .await
+            .unwrap()
+            .id,
+    )
+    .unwrap();
+    let _ = owner.send_message(post(dm, "own")).await.unwrap();
+    let saved = || {
+        Client::connect_with_storage(
+            world.address.clone(),
+            Credentials::Saved,
+            world.pins.clone(),
+            world.storage.clone(),
+        )
+    };
+    let flood = async {
+        for index in 0..EACH {
+            let _ = sender
+                .send_message(post(dm, &format!("ping {index}")))
+                .await
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+    };
+    let sign_ins = futures::future::join_all((0..SESSIONS).map(|index| async move {
+        tokio::time::sleep(Duration::from_millis(4 * index)).await;
+        saved().await.unwrap()
+    }));
+    let ((), sessions) = tokio::join!(flood, sign_ins);
+    // The owner's own marker gives every session a live event to wait for
+    // and must not count.
+    let marker = owner.send_message(post(dm, "after sign-in")).await.unwrap();
+    for session in &sessions {
+        let mut events = session.subscribe();
+        until(session, &mut events, |s| {
+            s.messages
+                .get(&dm)
+                .is_some_and(|cache| cache.ordered().iter().any(|m| m.id == wire(marker)))
+        })
+        .await;
+    }
+    let counts: Vec<_> = sessions
+        .iter()
+        .map(|session| unread::unread_count(&session.state().read(), dm))
+        .collect();
+    assert!(
+        counts.iter().all(|count| *count == Some(EACH)),
+        "{counts:?}"
+    );
+    let fresh = saved().await.unwrap();
+    assert_eq!(unread::unread_count(&fresh.state().read(), dm), Some(EACH));
+    // The DM's creator counts the owner's two messages from zero.
+    let mut events = sender.subscribe();
+    until(&sender, &mut events, |s| {
+        unread::unread_count(s, dm) == Some(2)
+    })
+    .await;
+    owner
+        .mark_read(v1::MarkRead {
+            channel_id: wire(dm),
+            message_id: wire(marker),
+        })
+        .await
+        .unwrap();
+    for session in sessions.iter().chain([&fresh, &owner]) {
+        let mut events = session.subscribe();
+        until(session, &mut events, |s| {
+            unread::unread_count(s, dm) == Some(0)
+        })
+        .await;
+        assert!(!unread::is_unread(&session.state().read(), dm));
+    }
+}
+
 /// The connection of `user` that `before` did not list, once registered.
 async fn registered(world: &World, user: Id, before: &[Id]) -> Id {
     timeout(WAIT, async {
@@ -1680,7 +1783,7 @@ async fn a_sign_in_behind_hundreds_of_addressed_frames_still_succeeds() {
                     v1::ReadStateUpdated {
                         channel_id: wire(general),
                         last_read_message_id: wire(first),
-                        mention_count: 0,
+                        ..Default::default()
                     },
                 )),
             },

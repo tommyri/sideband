@@ -257,10 +257,13 @@ struct User {
     display_name: String,
     avatar_attachment_id: Option<String>,
     kind: String,
+    #[serde(default)]
+    deleted: bool,
 }
 impl User {
     fn into_wire(self) -> Result<v1::User, Error> {
         Ok(v1::User {
+            deleted: self.deleted,
             id: bytes(&self.id)?,
             username: self.username,
             display_name: self.display_name,
