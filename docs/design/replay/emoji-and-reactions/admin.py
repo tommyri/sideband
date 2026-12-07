@@ -332,8 +332,6 @@ def role_editor(d, parent, x, y):
         d.rect(f, 'Unchecked', px + 8, py + 2, 16, 16, fill='Canvas', stroke='Edge', r=3)
         d.text(f, title, px + 34, py, 'Control', 'Ink', measure=False)
         d.text(f, desc, px + 34, py + 21, 'Detail', 'Secondary', w=286, measure=False)
-        if new:
-            d.rect(f, 'New permission', px - 4, py - 6, 318, 70, stroke='Coral', r=8, sw=1)
     perm(24, 782, 'Create emoji', 'Add custom emoji and remove the ones you added.')
     perm(360, 782, 'Manage emoji', 'Remove any custom emoji and change emoji limits.')
     perm(360, 1276 + 65, 'Add reactions', 'React to messages; also requires View channel.')
@@ -390,7 +388,7 @@ def build(d):
     F['a_roles'] = role_editor(d, sec, X[0], Y4)
     d.note(sec, X[1], Y4, 440, 'Role editor',
            'Create emoji and Manage emoji join the Server group as a fifth row. Add reactions fills the free place '
-           'after Stream in Text and voice. The coral outlines mark the new rows for review only. A member who loses '
+           'after Stream in Text and voice. A member who loses '
            'Create emoji can no longer remove the emoji they added.')
     d.sec_admin_emoji = sec
     fit(d, sec)

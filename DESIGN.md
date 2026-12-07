@@ -50,6 +50,10 @@ components:
   send-empty: { height: "40px", backgroundColor: "{colors.raised}", textColor: "{colors.muted}", rounded: "{rounded.control}" }
   leave-voice: { height: "36px", backgroundColor: "{colors.rose-tint}", textColor: "{colors.alert}", rounded: "{rounded.control}" }
   onboarding-field: { height: "42px", backgroundColor: "{colors.canvas}", rounded: "{rounded.control}", typography: "{typography.control}" }
+  emoji-cell: { size: "40px", rounded: "{rounded.control}" }
+  reaction-counter: { height: "28px", backgroundColor: "{colors.panel}", textColor: "{colors.secondary}", rounded: "{rounded.control}", typography: "{typography.caption}" }
+  reaction-counter-own: { height: "28px", backgroundColor: "{colors.voice-tint}", textColor: "{colors.mint}", rounded: "{rounded.control}", typography: "{typography.caption}" }
+  toast: { width: "440px", backgroundColor: "{colors.raised}", textColor: "{colors.ink}", rounded: "10px", typography: "{typography.detail}" }
 ---
 
 # Sideband desktop design system
@@ -110,6 +114,10 @@ Use the control radius on buttons, fields and selected rows. Use the panel radiu
 | Onboarding fields | Use persistent labels and the empty, filled, focused and invalid field states. Explain a validation error beside its field and focus the first invalid input on submit. Show the invite field only when the server requires one. Chat is available before microphone setup. |
 | Menus and sheets | Keep keyboard order aligned with reading order. Escape dismisses the surface and returns focus to its opener. Opening members or audio settings preserves the current channel and draft. |
 | Help menu | **Get help** comes first: **Join a server**, **Fix my microphone**, **Link another computer** and **User guide**. A divider and the **Testing** heading set **Guided voice tests** apart. Section headings use the Muted 12/18 label in capitals. They are not focusable, and arrow keys skip them. Each entry opens an existing destination and returns focus to Help when it closes. |
+| Emoji picker | Opens above the composer's Emoji tool at 352 × 420. The server's own section and tab come first, then Recently used and the standard categories. Search, Skin tone, the category tabs and the grid are one tab stop each, followed by **Add emoji** for members with Create emoji. Right-click, Shift+F10 or the menu key on a custom emoji opens **Copy**, and **Remove** in Alert on your own emoji while you have Create emoji. Standard emoji have no menu. [Picker preview](docs/design/emoji-picker-preview.png) · [Emoji and reactions notes](docs/design/emoji-and-reactions.md) |
+| Emoji cell and custom emoji | Cells are 40 × 40 with an 8 px radius. Standard emoji are 24 px and custom emoji 28 px, centred without stretching. Hover uses Hover; the keyboard position adds the Focus ring. A loading cell is a Raised square; a failed one shows the image icon in Muted. Custom emoji are 18 px in reaction counters, 22 px in message text, 28 px in the picker and suggestions, 32 px in settings lists and tooltips, and 48 px in the Add emoji preview. |
+| Reaction counter | 28 px high with the control radius, an 18 px emoji and a Caption count 6 px apart, and 9 px side padding. Default is Panel with an Edge stroke and a Secondary count. Your own reaction uses Voice tint, a Mint stroke and a Mint count. A removed custom emoji shows `:name:` in Caption. Counters wrap with 6 px between them and between rows. Keyboard focus is the standard Focus ring. [Reactions preview](docs/design/reactions-preview.png) |
+| Toast | 440 px wide, Raised with an Edge stroke, a 10 px radius and the popover shadow, with the Alert icon, a Detail message in Ink and Close. It sits in the bottom-right corner of the window, 24 px from the right edge and 16 px above the composer's top edge, so it never covers Send. It is announced as a status, does not take focus, and leaves after 8 seconds, longer while hovered or focused. [Toast preview](docs/design/reaction-toast-desktop-preview.png) |
 
 For an implementation review, exercise an empty composer, a draft and an active reply at both reference sizes, with and without a call. For onboarding, follow the address-to-first-message flow and the trust or recovery path affected by the change. The **Interaction plan** page records the acceptance checks. [Design walkthroughs](docs/design/README.md)
 

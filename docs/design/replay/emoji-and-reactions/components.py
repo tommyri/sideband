@@ -6,18 +6,19 @@ SIZE_USE = {18: 'Reaction counter', 22: 'Inline in a message', 28: 'Picker and :
 
 
 def build_components(d: D):
-    d.page(PAGE_DS)   # the drafts page; see D.page
-    BX, BY = 0, 0
-    board = d.frame(None, 'Emoji and reactions · draft components', BX, BY, 1200, 1500, fill='Canvas', clip=False)
+    d.page(PAGE_DS)
+    BX, BY = 4820, 0   # after Settings controls, 130 px apart like the other boards
+    board = d.frame(None, 'Emoji and reactions · components', BX, BY, 1200, 1500, fill='Canvas', clip=False)
     d.board = board
     for i, (x, y, h) in enumerate([(40, 44.5, 9), (45, 40, 18), (50, 37, 24), (55, 42.5, 13)]):
         d.rect(board, 'Signal', x, y, 3, h, fill='Mint', r=1.5)
     d.text(board, 'Sideband', 70, 36, 'Control', 'Ink', measure=False)
     d.text(board, 'DESIGN SYSTEM', 173, 36, 'Caption', 'Muted', measure=False)
     d.text(board, 'Emoji and reactions', 40, 86, 'Display', 'Ink', measure=False)
-    d.text(board, 'Draft masters for custom emoji (#78), the emoji picker (#99) and reactions (#79), built from the Sideband colours, radii and text styles.',
+    d.text(board, 'Masters for custom emoji (#78), the emoji picker (#99) and reactions (#79), built from the Sideband colours, radii and text styles.',
            40, 144, 'Detail', 'Secondary', w=1100, measure=False)
-    d.review_label(board, 40, 178)
+    d.text(board, 'Approved 2026-12-07 as drawn. Decisions, copy and what is not drawn: docs/design/emoji-and-reactions.md',
+           40, 188, 'Detail', 'Secondary', w=1100, measure=False)
     d.rect(board, 'Divider', 40, 236, 1120, 1, fill='Edge')
 
     # ---- custom emoji samples --------------------------------------------------
@@ -188,5 +189,4 @@ def build_components(d: D):
     d.text(board, 'Toast · reaction not added', 40, y + th + 12, 'Caption', 'Secondary', measure=False)
     y += th + 60
     d.set(board, height=y + 20)
-    d.rc('object.wrapInSection', {'ids': [board], 'name': '→ Design system · Emoji and reactions · draft components'})
     return board

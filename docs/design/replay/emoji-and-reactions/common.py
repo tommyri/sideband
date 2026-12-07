@@ -1,27 +1,25 @@
-"""Shared helpers for the emoji, picker and reactions draft (#78, #99, #79).
+"""Shared helpers for the emoji, picker and reactions designs (#78, #99, #79), approved 2026-12-07.
 
-Run through run.py, which adds the draft to the Sideband FigCraft workspace:
+Run through run.py, which adds them to the Sideband FigCraft workspace:
     python3 docs/design/replay/emoji-and-reactions/run.py IN.figcraft OUT.figcraft
 
 Node ids such as 224 or 13329 are existing workspace nodes; run.py checks their names before it builds.
-Check exports go to $EMOJI_DRAFT_CHECKS (default: a folder in the system temp directory).
+Check exports go to $EMOJI_CHECKS (default: a folder in the system temp directory).
 """
 import sys, os, json, base64, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from b import B
 
-BASE = os.path.abspath(os.environ['EMOJI_DRAFT_IN'])
-OUT = os.path.abspath(os.environ['EMOJI_DRAFT_OUT'])
-S = os.environ.get('EMOJI_DRAFT_CHECKS', os.path.join(tempfile.gettempdir(), 'emoji-draft-checks'))
+BASE = os.path.abspath(os.environ['EMOJI_IN'])
+OUT = os.path.abspath(os.environ['EMOJI_OUT'])
+S = os.environ.get('EMOJI_CHECKS', os.path.join(tempfile.gettempdir(), 'emoji-checks'))
 os.makedirs(S, exist_ok=True)
 
 PAGE_CHAT, PAGE_ADMIN, PAGE_DS, PAGE_PLAN = 1, 8798, 2, 1849
-# Everything is drawn on one temporary page, last in the page list. Each section is named for the themed page it
-# moves to once approved, so the move is mechanical. The themed pages themselves are not touched.
-DRAFT_PAGE = 'Drafts · Emoji and reactions (#78, #79, #99)'
-PAGE_NAMES = {PAGE_CHAT: 'Chat and voice', PAGE_ADMIN: 'Server administration', PAGE_DS: 'Design system',
-              PAGE_PLAN: 'Interaction plan'}
+# New sections go below each themed page's existing content.
+APPROVED = ('Approved 2026-12-07 as drawn. Decisions, copy and what is not drawn: '
+            'docs/design/emoji-and-reactions.md')
 
 # existing components
 C = dict(send=99, send_empty=102, members=105, find=108, account=111, attach=191, format=194,
@@ -183,30 +181,16 @@ class D(B):
             self.text(f, suffix, xx + vw + 2, ty, 'Control', 'Muted', measure=False)
         return f
 
-    def make_draft_page(self):
-        """Add the drafts page last in the page list. A new page already has the themed pages' background."""
-        listed = lambda: (lambda r: r['pages'] if isinstance(r, dict) else r)(self.rc('page.list', {}))
-        before = {p['id'] for p in listed()}
-        self.rc('page.add', {'name': DRAFT_PAGE})
-        pages = listed()
-        self.draft = [p['id'] for p in pages if p['id'] not in before][0]
-        self.rc('page.move', {'id': self.draft, 'index': len(pages) - 1})
-        return self.draft
-
-    def page(self, pid):
-        """Themed pages are only read from; drawing on them goes to the drafts page."""
-        super().page(self.draft if pid in PAGE_NAMES and getattr(self, 'draft', None) else pid)
-
     def section(self, page, name, x, y, w, h):
         self.page(page)
         return self.rc('node.create', {'type': 'section', 'x': x, 'y': y, 'width': w, 'height': h,
-                                       'name': f'→ {PAGE_NAMES[page]} · {name}', 'select': False})['id']
+                                       'name': name, 'select': False})['id']
 
-    def review_label(self, parent, x, y, text='Draft · pending maintainer review. See docs/design/emoji-and-reactions-draft.md'):
-        f = self.frame(parent, 'Pending review', x, y, 10, 10, fill='Panel', stroke='Coral', r=8)
-        self.text(f, text, 16, 10, 'Control', 'Ink', measure=False)
-        self.set(f, layout='horizontal', padding=[10, 16, 10, 16], sizingH='hug', sizingV='hug')
-        return f
+    def review_label(self, parent, x, y):
+        """Approval note at the top of a section, in the style of the other approved sections' notes."""
+        t, _, _ = self.text(parent, APPROVED, x, y, style=None, color='On coral', name='Notes · approval', size=16,
+                            measure=False)
+        return t
 
     def note(self, parent, x, y, w, title, body, name=None):
         """Annotation card beside a frame (Panel, Detail text)."""
@@ -236,9 +220,9 @@ class D(B):
 
 
 def page_extent(d, page):
-    """Bounding box of the top-level layers on the page that drawing for `page` goes to (the drafts page)."""
+    """Bounding box of the page's top-level layers."""
     d.page(page)
-    pid = d.draft if page in PAGE_NAMES and getattr(d, 'draft', None) else page
+    pid = page
     xs = []
     for k in d.children(pid):
         g = d.get(k['id'], ['x', 'y', 'width', 'height'])
