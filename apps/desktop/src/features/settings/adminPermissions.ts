@@ -20,6 +20,13 @@ const destinations = [
     permissions: ['canManageRoles', 'canManageChannels'],
   },
   {
+    // A page inside Settings, not a dialog: see `ServerAdministration`.
+    tool: 'emoji',
+    label: 'Emoji',
+    description: 'Remove custom emoji and change emoji limits.',
+    permissions: ['canManageEmoji'],
+  },
+  {
     tool: 'channels',
     label: 'Manage channels',
     description: 'Organize channels and categories.',

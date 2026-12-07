@@ -8,6 +8,7 @@ export const roleAction = (serverId: string, action: RoleAction) =>
   invokeBridge<void>('role_admin_action', { serverId, action })
 export const roleOverrides = (serverId: string, channel: string) =>
   invokeBridge<Override[]>('role_overrides', { serverId, channel })
+// Each row's index is its permission bit (`crates/ss-core/src/permissions.rs`).
 export const permissions = [
   ['Administrator', 'Server', 'Bypasses all permissions, channel overrides and role hierarchy.'],
   ['Manage server', 'Server', 'Manage server settings and webhooks.'],
@@ -33,6 +34,9 @@ export const permissions = [
   ['View audit log', 'Server', 'Read administrative activity.'],
   ['Change nickname', 'Server', 'Edit your own profile.'],
   ['Create channels', 'Server', 'Create text and voice rooms and manage the rooms you create.'],
+  ['Create emoji', 'Server', 'Add custom emoji and remove the ones you added.'],
+  ['Manage emoji', 'Server', 'Remove any custom emoji and change emoji limits.'],
+  ['Add reactions', 'Text and voice', 'React to messages; also requires View channel.'],
 ] as const
 export const channelBits = [4, 9, 10, 11, 12, 13, 14, 15] as const
 export const has = (mask: string, bit: number) => (BigInt(mask) & (1n << BigInt(bit))) !== 0n

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { RoleManager } from './RoleManager'
 import { has, toggle, setOverride, overrideValue, permissions } from './roles'
@@ -274,4 +274,41 @@ it('discards editors on disconnect and disables mutation entry points', async ()
   rendered.rerender(<RoleManager server="server" view={view} connected={false} close={() => {}} />)
   expect(screen.queryByRole('button', { name: 'Save role' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+})
+it('offers Create emoji and Manage emoji under Server and Add reactions under Text and voice', async () => {
+  current.administrator = true
+  mount()
+  await ready()
+  fireEvent.click(screen.getByRole('button', { name: 'Create role' }))
+  const names = (group: string) =>
+    within(screen.getByRole('group', { name: group }))
+      .getAllByRole('checkbox')
+      .map((box) => box.closest('label')!.querySelector('span')!.firstChild!.textContent)
+  expect(names('Server').slice(-2)).toEqual(['Create emoji', 'Manage emoji'])
+  expect(names('Text and voice').slice(-2)).toEqual(['Stream', 'Add reactions'])
+  expect(screen.getByRole('checkbox', { name: /^Create emoji/ })).toHaveAccessibleName(
+    'Create emojiAdd custom emoji and remove the ones you added.',
+  )
+  expect(screen.getByRole('checkbox', { name: /^Manage emoji/ })).toHaveAccessibleName(
+    'Manage emojiRemove any custom emoji and change emoji limits.',
+  )
+  expect(screen.getByRole('checkbox', { name: /^Add reactions/ })).toHaveAccessibleName(
+    'Add reactionsReact to messages; also requires View channel.',
+  )
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Emoji crew' } })
+  for (const name of [/^Create emoji/, /^Manage emoji/, /^Add reactions/])
+    fireEvent.click(screen.getByRole('checkbox', { name }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save role' }))
+  await screen.findByText('Permissions saved.')
+  expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
+    serverId: 'server',
+    action: {
+      kind: 'create',
+      fields: {
+        name: 'Emoji crew',
+        color: null,
+        permissions: ((1n << 20n) | (1n << 21n) | (1n << 22n)).toString(),
+      },
+    },
+  })
 })

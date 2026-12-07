@@ -403,6 +403,7 @@ Open **Settings → Server administration** or select the server name above the 
 | **Invites** | Create invites; Manage server to see and revoke everyone's | Create invites with a use limit and expiry; revoke them |
 | **Members** | Kick members or Ban members | Search members, kick, ban for a time or permanently, unban |
 | **Roles and permissions** | Manage roles or Manage channels | Create, edit, reorder and delete roles; assign roles to members; set per-channel overrides |
+| **Emoji** | Manage emoji | See every custom emoji on the server, remove any of them and change the emoji limits. Only in Settings |
 | **Manage channels** | Manage channels | Create, edit, move and delete channels and categories |
 | **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, and registration (invite only or closed) |
 | **Webhooks** | Manage server | Incoming webhooks that let another service post into a channel |
@@ -410,6 +411,26 @@ Open **Settings → Server administration** or select the server name above the 
 
 Moderation of a person in voice (server mute, move to another channel,
 disconnect, ban) is also in that member's menu.
+
+### Manage custom emoji
+
+With **Manage emoji**, open **Settings → Server administration → Emoji**.
+The page lists every custom emoji on the server with who added it and when,
+and how many the server holds out of its limit. Members with **Create emoji**
+add emoji from the emoji picker, not here. When the server is at its limit,
+the page says so; members can't add more until you remove some or raise the
+limit.
+
+**Remove** asks first. Messages that use a removed emoji show `:name:` as
+text, and for 30 days only members with Manage emoji can add a new emoji
+with that name.
+
+**Limits** opens **Emoji limits**: the largest image in KiB, the most frames
+in an animated GIF, the most emoji on the server and how many emoji one
+member can add in 10 minutes. Each takes a whole number from 1 up to the
+maximum the server operator set, shown under the field. The limits apply to
+new emoji; lowering one keeps the emoji the server already has. Changes are
+recorded in the audit log.
 
 ### Move members between voice rooms
 
@@ -445,8 +466,8 @@ Choose **Ban members** separately to prevent someone from returning. **Manage ch
 ### How roles work
 
 - Every member has the **@everyone** role. By default it can view channels,
-  send messages, attach files, join voice, speak, share video, create invites
-  and change their own nickname.
+  send messages, attach files, join voice, speak, share video, create invites,
+  change their own nickname, add custom emoji and react to messages.
 - The first account on a server gets the seeded **Admin** role, which holds
   **Administrator**: it bypasses every permission, channel override and role
   order. Admin cannot be deleted. Administrators are peers; there is no owner

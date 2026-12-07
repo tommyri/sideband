@@ -1,0 +1,205 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { errorText } from '../../../lib/errors'
+import { serverName } from '../../../lib/serverName'
+import type { ServerSummary } from '../../../lib/generated/ServerSummary'
+import type { ServerView } from '../../../lib/generated/ServerView'
+import { removeEmoji, type EmojiError, type EmojiView } from '../../emoji/api'
+import { EmojiImage } from './EmojiImage'
+import { EmojiLimits } from './EmojiLimits'
+import { RemoveEmojiDialog } from './RemoveEmojiDialog'
+import { addedOn, count, limitsSummary } from './model'
+import { useServerEmoji } from './useServerEmoji'
+import './emoji-admin.css'
+
+type Focus = { kind: 'heading' } | { kind: 'limits' } | { kind: 'remove'; id: string }
+type Pending = { emoji: EmojiView; busy: boolean; error: string }
+
+/**
+ * Server administration → Emoji, for Manage emoji (#78): the whole set with
+ * Remove on every emoji, the count and the limits. Members add emoji from the
+ * picker, so there is no Add emoji here.
+ */
+export function EmojiAdmin({
+  server,
+  view,
+  back,
+}: {
+  server: ServerSummary
+  view: ServerView
+  back: () => void
+}) {
+  const emoji = useServerEmoji(server.id)
+  const name = serverName(server)
+  const [page, setPage] = useState<'emoji' | 'limits'>('emoji')
+  const [pending, setPending] = useState<Pending | null>(null)
+  // Removed here and not yet gone from the set: the set changes only when
+  // its `ss://emoji` event arrives.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set())
+  const [announcement, setAnnouncement] = useState('')
+  // Where focus goes after the next render: the heading on arrival, the
+  // Limits row back from Emoji limits, a Remove button after the dialog.
+  const focus = useRef<Focus | null>({ kind: 'heading' })
+  const setFocus = (target: Focus) => (focus.current = target)
+  const root = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const wanted = focus.current
+    const element = root.current
+    if (!wanted || !element || (wanted.kind !== 'heading' && emoji.state === 'loading')) return
+    const heading = element.querySelector<HTMLElement>('h2')
+    const target =
+      wanted.kind === 'heading'
+        ? heading
+        : wanted.kind === 'limits'
+          ? element.querySelector<HTMLElement>('.emoji-admin-limits')
+          : [...element.querySelectorAll<HTMLElement>('[data-emoji]')].find(
+              (button) => button.dataset.emoji === wanted.id,
+            )
+    ;(target ?? heading)?.focus()
+    focus.current = null
+  })
+
+  const set = emoji.state === 'ready' ? emoji.set : null
+  const limits = set?.limits ?? null
+  const ceilings = set?.ceilings ?? null
+  const list = set ? set.emoji.filter((e) => !removed.has(e.id)) : []
+  const member = (id: string) => {
+    if (id === view.ownUserId) return null
+    const found = view.members.find((m) => m.id === id)
+    return found?.displayName || found?.username || 'Unknown member'
+  }
+
+  if (page === 'limits' && limits && ceilings)
+    return (
+      <EmojiLimits
+        serverId={server.id}
+        server={name}
+        limits={limits}
+        ceilings={ceilings}
+        back={() => {
+          setPage('emoji')
+          setFocus({ kind: 'limits' })
+        }}
+      />
+    )
+
+  async function confirmRemove() {
+    if (!pending || pending.busy) return
+    const target = pending.emoji
+    const index = list.findIndex((e) => e.id === target.id)
+    const next = list[index + 1] ?? list[index - 1]
+    setPending({ ...pending, busy: true, error: '' })
+    try {
+      await removeEmoji(server.id, target.id)
+    } catch (error) {
+      // Someone else removed it first: it is gone either way.
+      if ((error as Partial<EmojiError> | null)?.code !== 'not_found') {
+        setPending({ emoji: target, busy: false, error: errorText(error) })
+        return
+      }
+    }
+    setRemoved((old) => new Set(old).add(target.id))
+    setPending(null)
+    setAnnouncement(`:${target.name}: removed`)
+    setFocus(next ? { kind: 'remove', id: next.id } : { kind: 'limits' })
+  }
+
+  return (
+    <div className="emoji-admin" ref={root}>
+      <button
+        type="button"
+        className="emoji-admin-back"
+        aria-label="Back to Server administration"
+        onClick={back}
+      >
+        <ChevronLeft size={16} aria-hidden="true" />
+        Server administration
+      </button>
+      <h2 className="settings-page-title" tabIndex={-1}>
+        Emoji
+      </h2>
+      <p className="emoji-admin-description">
+        All custom emoji on {name}. Members with Create emoji add them from the emoji picker; only
+        members with Manage emoji see this page.
+      </p>
+      {emoji.state === 'failed' ? (
+        <p role="alert">{emoji.error}</p>
+      ) : !set?.supported || !limits || !ceilings ? (
+        <p role="status">Loading emoji…</p>
+      ) : (
+        <>
+          <p className="emoji-admin-count">
+            {count(list.length)} of {count(limits.emoji)} emoji
+          </p>
+          {list.length >= limits.emoji && (
+            <p className="emoji-admin-full">
+              {name} has {count(limits.emoji)} emoji, the most it allows. Members can’t add more
+              until you remove some or raise the limit.
+            </p>
+          )}
+          <div className="admin-destinations">
+            <button
+              type="button"
+              className="emoji-admin-limits"
+              aria-labelledby="emoji-admin-limits-label"
+              aria-describedby="emoji-admin-limits-description"
+              onClick={() => setPage('limits')}
+            >
+              <span>
+                <strong id="emoji-admin-limits-label">Limits</strong>
+                <small id="emoji-admin-limits-description">{limitsSummary(limits)}</small>
+              </span>
+              <ChevronRight size={17} aria-hidden="true" />
+            </button>
+          </div>
+          {list.length === 0 ? (
+            <p className="emoji-admin-empty">{name} has no custom emoji yet.</p>
+          ) : (
+            <ul className="emoji-admin-list">
+              {list.map((e) => {
+                const who = member(e.createdBy)
+                const shown = `Added by ${who ?? 'you'} · ${addedOn(e.createdAt)}${e.animated ? ' · Animated' : ''}`
+                const spoken = `:${e.name}:, added by ${who ?? 'you'}, ${addedOn(e.createdAt, true)}${e.animated ? ', animated' : ''}`
+                return (
+                  <li key={e.id}>
+                    <EmojiImage emoji={e} />
+                    <span className="emoji-admin-text" aria-hidden="true">
+                      <strong>:{e.name}:</strong>
+                      <small>{shown}</small>
+                    </span>
+                    <span className="emoji-admin-hidden">{spoken}</span>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      data-emoji={e.id}
+                      aria-label={`Remove :${e.name}:`}
+                      onClick={() => setPending({ emoji: e, busy: false, error: '' })}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </>
+      )}
+      <p className="emoji-admin-hidden" role="status">
+        {announcement}
+      </p>
+      {pending && (
+        <RemoveEmojiDialog
+          emoji={pending.emoji}
+          addedBy={member(pending.emoji.createdBy) ?? 'You'}
+          busy={pending.busy}
+          error={pending.error}
+          keep={() => {
+            setFocus({ kind: 'remove', id: pending.emoji.id })
+            setPending(null)
+          }}
+          remove={() => void confirmRemove()}
+        />
+      )}
+    </div>
+  )
+}

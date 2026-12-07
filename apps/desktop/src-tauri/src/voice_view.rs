@@ -118,6 +118,11 @@ pub struct ServerView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub supports_private_rooms: Option<bool>,
+    /// Manage emoji on a server with custom emoji: the Emoji page in
+    /// Server administration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_manage_emoji: Option<bool>,
     pub members: Vec<MemberView>,
     pub participants: Vec<ParticipantView>,
     pub active_voice: Option<ActiveVoiceView>,
@@ -312,6 +317,13 @@ pub fn snapshot(
             .then_some(true),
         can_create_channels: (supports_room_admin(state) && allowed(Permissions::CREATE_CHANNELS))
             .then_some(true),
+        can_manage_emoji: (state.server.as_ref().is_some_and(|server| {
+            server
+                .features
+                .iter()
+                .any(|feature| feature == ss_client_core::emoji::FEATURE)
+        }) && allowed(Permissions::MANAGE_EMOJI))
+        .then_some(true),
         can_manage_channels: authority.can_manage_channels(),
         can_manage_webhooks: allowed(Permissions::MANAGE_SERVER),
         can_view_audit_log: allowed(Permissions::VIEW_AUDIT_LOG),
