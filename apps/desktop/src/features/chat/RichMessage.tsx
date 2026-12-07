@@ -77,7 +77,7 @@ export const RichMessage = memo(function RichMessage({
             {member ? `@${member.displayName || member.username}` : '@everyone'}
           </mark>,
         )
-      else if (match[2] && emoji[match[2]]) result.push(emoji[match[2]])
+      else if (match[2] && emoji.has(match[2])) result.push(emoji.get(match[2]))
       else if (parseMessageLink(raw))
         result.push(
           <button key={index} className="chat-inline-link" onClick={() => open(raw)}>

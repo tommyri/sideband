@@ -13,8 +13,10 @@ import { RichMessage } from './RichMessage'
 import { Composer } from './Composer'
 import {
   canonicalId,
+  catalog,
   completionAt,
   completeOptions,
+  emoji,
   messageLink,
   parseMessageLink,
   safeLink,
@@ -91,6 +93,67 @@ it('rejects overflow/invalid ids and dangerous links, retaining server scope in 
   expect(parseMessageLink(link + '?redirect=https://evil.test')).toBeNull()
   expect(completionAt('Hi @fri', 7)).toEqual({ kind: '@', query: 'fri', start: 3, end: 7 })
   expect(completeOptions('@', 'immutable', [member])[0]?.value).toBe(`<@${id}> `)
+})
+it('renders every built-in shortcode and alias, and nothing else', () => {
+  const names = catalog.emoji.flatMap((entry) => [entry.name, ...entry.aliases])
+  expect(names.length).toBe(emoji.size)
+  expect(new Set(catalog.emoji.map((entry) => entry.emoji)).size).toBe(catalog.emoji.length)
+  const { container } = render(
+    <RichMessage
+      content={`${names.map((name) => `:${name}:`).join(' ')} :constructor: :hasOwnProperty:`}
+      members={members}
+      own={id}
+    />,
+  )
+  expect(container.textContent).toBe(
+    `${names.map((name) => emoji.get(name)).join(' ')} :constructor: :hasOwnProperty:`,
+  )
+  // The 31 names from before the full catalog, Slack's or kept as aliases.
+  const legacy = {
+    smile: '😄',
+    grin: '😁',
+    joy: '😂',
+    slightly_smiling_face: '🙂',
+    wink: '😉',
+    heart: '❤️',
+    heart_eyes: '😍',
+    thinking: '🤔',
+    eyes: '👀',
+    cry: '😢',
+    sob: '😭',
+    angry: '😠',
+    scream: '😱',
+    sunglasses: '😎',
+    tada: '🎉',
+    party: '🥳',
+    thumbsup: '👍',
+    thumbsdown: '👎',
+    wave: '👋',
+    clap: '👏',
+    pray: '🙏',
+    fire: '🔥',
+    rocket: '🚀',
+    check: '✅',
+    x: '❌',
+    warning: '⚠️',
+    gaming: '🎮',
+    headphones: '🎧',
+    coffee: '☕',
+    '+1': '👍',
+    '-1': '👎',
+  }
+  for (const [name, value] of Object.entries(legacy)) expect(emoji.get(name), name).toBe(value)
+})
+it('suggests at most 8 emoji in catalog order, one row each, by any of their shortcodes', () => {
+  const ta = completeOptions(':', 'ta', [])
+  expect(ta).toHaveLength(8)
+  expect(ta.every((option) => / :ta[a-z0-9_+-]*:$/.test(option.label))).toBe(true)
+  expect(completeOptions(':', '', [])).toHaveLength(8)
+  expect(completeOptions(':', '', [])[0]).toEqual({ label: '😀 :grinning:', value: '😀 ' })
+  expect(completeOptions(':', 'thumbsu', [])).toEqual([{ label: '👍 :thumbsup:', value: '👍 ' }])
+  expect(completeOptions(':', '+1', [])).toEqual([{ label: '👍 :+1:', value: '👍 ' }])
+  expect(completeOptions(':', 'gaming', [])).toEqual([{ label: '🎮 :gaming:', value: '🎮 ' }])
+  expect(completeOptions(':', 'constructor', [])).toEqual([])
 })
 it('completes mentions with the keyboard without sending and supports edit-last and formatting', async () => {
   const editLast = vi.fn()
