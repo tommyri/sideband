@@ -12,8 +12,6 @@ use std::time::Duration;
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(20);
 /// One upload, at most.
 const ADD_TIMEOUT: Duration = Duration::from_secs(60);
-/// Longest `Retry-After` honoured as given.
-const MAX_WAIT: Duration = Duration::from_mins(10);
 /// Wait assumed for a `429` without `Retry-After`.
 const DEFAULT_WAIT: Duration = Duration::from_secs(1);
 /// Largest JSON answer read from the add route.
@@ -49,12 +47,13 @@ pub enum ImageError {
 }
 
 /// Why an add failed.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum AddEmojiError {
     /// The server refused the add. `code` is the route's stable code (for
     /// example `name_taken`), absent from the listener's own refusals
     /// (`429` and `408` before the route); `field` is `name` or `file` when
     /// one field is at fault.
+    #[error("emoji upload refused (HTTP {status}): {message}")]
     Refused {
         /// HTTP status.
         status: u16,
@@ -68,6 +67,7 @@ pub enum AddEmojiError {
         retry_after: Option<Duration>,
     },
     /// No answer, or an answer that could not be read.
+    #[error("emoji upload failed")]
     Failed,
 }
 
@@ -91,7 +91,7 @@ impl EmojiHttp {
             200 => {}
             400 | 404 => return Err(ImageError::NotFound),
             401 | 403 => return Err(ImageError::Unauthorized),
-            429 => return Err(ImageError::RetryAfter(retry_after(&response))),
+            429 => return Err(ImageError::RetryAfter(retry_after(response.headers()))),
             _ => return Err(ImageError::Unavailable),
         }
         if response
@@ -146,7 +146,7 @@ impl EmojiHttp {
             .await
             .map_err(|_| AddEmojiError::Failed)?;
         let status = response.status().as_u16();
-        let wait = (status == 429).then(|| retry_after(&response));
+        let wait = (status == 429).then(|| retry_after(response.headers()));
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| AddEmojiError::Failed)? {
             if body.len().saturating_add(chunk.len()) > MAX_ANSWER {
@@ -170,15 +170,12 @@ impl EmojiHttp {
     }
 }
 
-fn retry_after(response: &reqwest::Response) -> Duration {
-    response
-        .headers()
+fn retry_after(headers: &reqwest::header::HeaderMap) -> Duration {
+    headers
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.trim().parse::<u64>().ok())
-        .map_or(DEFAULT_WAIT, |seconds| {
-            Duration::from_secs(seconds).clamp(Duration::from_millis(100), MAX_WAIT)
-        })
+        .map_or(DEFAULT_WAIT, Duration::from_secs)
 }
 
 /// `{"error", "code", "field"}`.
@@ -262,6 +259,13 @@ impl JsonEmoji {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_daily_upload_quota_reports_the_full_wait() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(reqwest::header::RETRY_AFTER, "86400".parse().unwrap());
+        assert_eq!(retry_after(&headers), Duration::from_hours(24));
+    }
 
     #[test]
     fn reads_the_add_answer_in_protobuf_json() {

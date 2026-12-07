@@ -161,15 +161,16 @@ fn the_cache_misses_then_hits_and_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let server = server_id();
     let store = Store::new(dir.path().to_path_buf(), store::CAP);
-    let id = Id::generate();
+    let wave = emoji("wave", "image/png", 5, false);
+    let id = wave.attachment_id;
+    let set = set_of(&[&wave]);
+    store.save_set(&server, set.clone()).unwrap();
     assert_eq!(store.image(&server, key(id)), None);
     store.put_image(&server, key(id), b"image").unwrap();
     assert_eq!(
         store.image(&server, key(id)).as_deref(),
         Some(&b"image"[..])
     );
-    let set = set_of(&[&emoji("wave", "image/png", 5, false)]);
-    store.save_set(&server, set.clone()).unwrap();
     // A stray file from an interrupted write is cleared on the next start.
     let folder = store.folder(&server);
     std::fs::write(folder.join("images").join(".tmpXYZ"), b"partial").unwrap();
@@ -193,13 +194,14 @@ fn the_cache_evicts_the_least_recently_used_past_its_cap() {
     let dir = tempfile::tempdir().unwrap();
     let server = server_id();
     let store = Store::new(dir.path().to_path_buf(), 30);
-    let [a, b, c] = [Id::generate(), Id::generate(), Id::generate()];
+    let items = ["aa", "bb", "cc", "dd", "large"].map(|name| emoji(name, "image/png", 10, false));
+    store.save_set(&server, set_of(&items.each_ref())).unwrap();
+    let [a, b, c, d, large] = items.map(|item| item.attachment_id);
     store.put_image(&server, key(a), &[1; 10]).unwrap();
     store.put_image(&server, key(b), &[2; 10]).unwrap();
     store.put_image(&server, key(c), &[3; 10]).unwrap();
     // Using `a` makes `b` the least recently used.
     assert!(store.image(&server, key(a)).is_some());
-    let d = Id::generate();
     store.put_image(&server, key(d), &[4; 10]).unwrap();
     assert!(store.cached_bytes(&server) <= 30);
     assert!(
@@ -210,16 +212,18 @@ fn the_cache_evicts_the_least_recently_used_past_its_cap() {
         assert!(store.has_image(&server, key(kept)));
     }
     // An image larger than the whole cap is never kept.
-    store
-        .put_image(&server, key(Id::generate()), &[5; 31])
-        .unwrap();
+    store.put_image(&server, key(large), &[5; 31]).unwrap();
     assert!(store.cached_bytes(&server) <= 30);
     assert!(store.has_image(&server, key(a)));
     // Another server has its own cap.
     let other = ServerId::new("other.example.com", 5781).unwrap();
-    store
-        .put_image(&other, key(Id::generate()), &[6; 30])
-        .unwrap();
+    let other_emoji = emoji("elsewhere", "image/png", 30, false);
+    store.save_set(&other, set_of(&[&other_emoji])).unwrap();
+    assert!(
+        store
+            .put_image(&other, key(other_emoji.attachment_id), &[6; 30])
+            .unwrap()
+    );
     assert!(store.has_image(&server, key(a)));
 }
 
@@ -228,29 +232,139 @@ fn removed_emoji_and_removed_servers_lose_their_files() {
     let dir = tempfile::tempdir().unwrap();
     let server = server_id();
     let store = Store::new(dir.path().to_path_buf(), store::CAP);
-    let (kept, removed, gone) = (Id::generate(), Id::generate(), Id::generate());
+    let items = ["kept", "removed", "gone"].map(|name| emoji(name, "image/gif", 1, true));
+    store.save_set(&server, set_of(&items.each_ref())).unwrap();
+    let [kept, removed, gone] = items.each_ref().map(|item| item.attachment_id);
     for id in [kept, removed, gone] {
-        store.put_image(&server, key(id), b"x").unwrap();
+        assert!(store.put_image(&server, key(id), b"x").unwrap());
     }
     let still = Key {
         attachment: removed,
         still: true,
     };
-    store.put_image(&server, still, b"still").unwrap();
-    store.drop_images(&server, removed);
+    assert!(store.put_image(&server, still, b"still").unwrap());
+    store.save_set(&server, set_of(&[&items[0]])).unwrap();
     assert!(!store.has_image(&server, key(removed)));
     assert!(!store.has_image(&server, still));
-    let mut held = emoji("kept", "image/png", 1, false);
-    held.attachment_id = kept;
-    store.retain_images(&server, &set_of(&[&held]));
     assert!(store.has_image(&server, key(kept)));
     assert!(!store.has_image(&server, key(gone)));
-
-    store.save_set(&server, set_of(&[&held])).unwrap();
     store.forget(&server).unwrap();
     assert!(!store.folder(&server).exists());
     assert_eq!(store.set(&server), None);
     assert!(store.image(&server, key(kept)).is_none());
+}
+
+#[test]
+fn long_server_names_can_cache_images_and_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::new(dir.path().into(), store::CAP);
+    let host = format!("{}.{}.example.com", "a".repeat(60), "b".repeat(60));
+    let server = ServerId::new(&host, 5781).unwrap();
+    let other_port = ServerId::new(&host, 5782).unwrap();
+    assert!(server.as_str().len() >= 128);
+    assert_ne!(store.folder(&server), store.folder(&other_port));
+    let wave = emoji("wave", "image/png", 4, false);
+    store.save_set(&server, set_of(&[&wave])).unwrap();
+    assert!(
+        store
+            .put_image(&server, key(wave.attachment_id), b"wave")
+            .unwrap()
+    );
+    let restarted = Store::new(dir.path().into(), store::CAP);
+    assert_eq!(
+        restarted.image(&server, key(wave.attachment_id)).unwrap(),
+        b"wave"
+    );
+    assert!(restarted.set(&other_port).is_none());
+}
+
+#[test]
+fn failed_save_updates_membership_prunes_files_and_retries_the_latest_set() {
+    let (old, new) = (
+        emoji("old", "image/png", 3, false),
+        emoji("new", "image/png", 3, false),
+    );
+    let rig = Rig::new(&[&old]);
+    let store = &rig.store;
+    let server = &rig.server;
+    assert!(
+        store
+            .put_image(server, key(old.attachment_id), b"old")
+            .unwrap()
+    );
+    // Make only the atomic replacement fail, including when run as root.
+    let json = store.folder(server).join("set.json");
+    std::fs::remove_file(&json).unwrap();
+    std::fs::create_dir(&json).unwrap();
+    assert!(store.save_set(server, set_of(&[])).is_err());
+    let latest = set_of(&[&new]);
+    assert!(store.save_set(server, latest.clone()).is_err());
+    assert_eq!(store.set(server), Some(latest.clone()));
+    assert!(!store.has_image(server, key(old.attachment_id)));
+    assert!(
+        !store
+            .put_image(server, key(old.attachment_id), b"old")
+            .unwrap()
+    );
+    assert!(
+        store
+            .put_image(server, key(new.attachment_id), b"new")
+            .unwrap()
+    );
+
+    std::fs::remove_dir(&json).unwrap();
+    store.flush(server).unwrap();
+    let restarted = Store::new(rig.dir.path().into(), store::CAP);
+    assert_eq!(restarted.set(server), Some(latest));
+}
+
+#[tokio::test]
+async fn a_still_finishing_after_invalidation_cannot_restore_files_or_serve_bytes() {
+    let animated = gif(2);
+    let item = emoji("party", "image/gif", animated.len(), true);
+    for forget_server in [false, true] {
+        let rig = Rig::new(&[&item]);
+        let original = rig
+            .images(&Scripted::new(animated.clone()))
+            .serve(&address(&rig.server, item.attachment_id, false))
+            .await
+            .unwrap();
+        // Removal wins between the original download and the blocking
+        // first-frame job. Run the same completion path as a /still request.
+        if forget_server {
+            rig.store.forget(&rig.server).unwrap();
+        } else {
+            rig.store.save_set(&rig.server, set_of(&[])).unwrap();
+        }
+        let still = Key {
+            attachment: item.attachment_id,
+            still: true,
+        };
+        assert_eq!(
+            scheme::cache_still(&rig.store, &rig.server, still, &original.bytes),
+            Err(Refusal::NotFound)
+        );
+        assert!(!rig.store.has_image(&rig.server, still));
+        assert!(!rig.store.has_image(&rig.server, key(item.attachment_id)));
+        rig.store.flush(&rig.server).unwrap();
+        assert_eq!(rig.store.folder(&rig.server).exists(), !forget_server);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn unrelated_events_do_not_postpone_a_sync_retry() {
+    let (sender, mut events) = broadcast::channel(8);
+    let deadline = Instant::now() + Duration::from_secs(4);
+    for _ in 0..4 {
+        sender.send(ClientEvent::ChannelsChanged).unwrap();
+        assert!(matches!(
+            next_event(&mut events, Some(deadline)).await,
+            Some(Ok(ClientEvent::ChannelsChanged))
+        ));
+        tokio::time::advance(Duration::from_secs(1)).await;
+    }
+    sender.send(ClientEvent::ChannelsChanged).unwrap();
+    assert!(next_event(&mut events, Some(deadline)).await.is_none());
 }
 
 // --- The handler ---
@@ -300,7 +414,7 @@ impl Source for Scripted {
 }
 
 struct Rig {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     store: Arc<Store>,
     queues: Queues,
     server: ServerId,
@@ -313,7 +427,7 @@ impl Rig {
         let server = server_id();
         store.save_set(&server, set_of(emoji)).unwrap();
         Self {
-            _dir: dir,
+            dir,
             store,
             queues: Queues::default(),
             server,
@@ -435,11 +549,9 @@ async fn bytes_that_are_not_the_emojis_image_are_refused_and_not_kept() {
 #[tokio::test]
 async fn a_429_pauses_the_servers_queue_for_the_stated_time() {
     let bytes = png(32, 32, 3);
-    let (a, b) = (
-        emoji("aa", "image/png", bytes.len(), false),
-        emoji("bb", "image/png", bytes.len(), false),
-    );
-    let rig = Rig::new(&[&a, &b]);
+    let [a, b, c, d] =
+        ["aa", "bb", "cc", "dd"].map(|name| emoji(name, "image/png", bytes.len(), false));
+    let rig = Rig::new(&[&a, &b, &c, &d]);
     let source = Scripted::new(bytes.clone());
     *lock(&source.answers) = vec![Err(ImageError::RetryAfter(Duration::from_millis(400)))];
     let images = rig.images(&source);
@@ -458,10 +570,9 @@ async fn a_429_pauses_the_servers_queue_for_the_stated_time() {
     // A second image asked for during a pause waits for the same pause.
     *lock(&source.answers) = vec![Err(ImageError::RetryAfter(Duration::from_millis(300)))];
     let started = tokio::time::Instant::now();
-    rig.store.drop_images(&rig.server, a.attachment_id);
     let (first_at, second_at) = (
-        address(&rig.server, a.attachment_id, false),
         address(&rig.server, b.attachment_id, false),
+        address(&rig.server, c.attachment_id, false),
     );
     let (one, two) = tokio::join!(images.serve(&first_at), images.serve(&second_at));
     assert!(one.is_ok() && two.is_ok());
@@ -469,13 +580,12 @@ async fn a_429_pauses_the_servers_queue_for_the_stated_time() {
     assert_eq!(source.calls(), 5, "one refused, then one each");
 
     // A server that keeps refusing fails the image after a few tries.
-    rig.store.drop_images(&rig.server, a.attachment_id);
     *lock(&source.answers) = (0..10)
         .map(|_| Err(ImageError::RetryAfter(Duration::from_millis(50))))
         .collect();
     assert_eq!(
         images
-            .serve(&address(&rig.server, a.attachment_id, false))
+            .serve(&address(&rig.server, d.attachment_id, false))
             .await,
         Err(Refusal::Unavailable)
     );
@@ -740,7 +850,10 @@ mod live {
             .await
             .unwrap();
             let events = client.subscribe();
-            self.state.clients().insert(client).unwrap();
+            {
+                let _publication = self.state.emoji.store.publication(&self.key()).await;
+                self.state.clients().insert(client).unwrap();
+            }
             let client = self.state.client(&self.key()).unwrap();
             let (state, key, weak, notify) = (
                 self.state.clone(),
@@ -826,6 +939,82 @@ mod live {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_watcher_retries_a_failed_write_without_another_emoji_change() {
+        let mut world = World::new().await;
+        let key = world.key();
+        let _owner = world.sign_in().await;
+        world.next_change("replaced").await;
+        let json = world.state.emoji.store.folder(&key).join("set.json");
+        std::fs::remove_file(&json).unwrap();
+        std::fs::create_dir(&json).unwrap();
+        let wave = world.add("retrywave", &png(32, 32, 1)).await.unwrap();
+        world.next_change("created").await;
+        let id = wave.attachment_id.parse().unwrap();
+        assert_eq!(world.serve(id, false).await.unwrap().mime, "image/png");
+
+        std::fs::remove_dir(&json).unwrap();
+        tokio::time::timeout(SAVE_RETRY * 3, async {
+            loop {
+                if let Ok(bytes) = std::fs::read(&json) {
+                    let set: EmojiSet = serde_json::from_slice(&bytes).unwrap();
+                    assert!(set.by_attachment(id).is_some());
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_superseded_watcher_cannot_publish_after_replacement_or_removal() {
+        let mut world = World::new().await;
+        let key = world.key();
+        let old = world.sign_in().await;
+        world.next_change("replaced").await;
+        world.sign_out().await;
+        let current = world.sign_in().await;
+        settled(&current).await;
+        world.add("newwave", &png(32, 32, 1)).await.unwrap();
+        world.next_change("created").await;
+        let expected = world.state.emoji.store.set(&key).unwrap();
+        assert_ne!(old.state().read().emoji.set(), Some(&expected));
+        let unexpected = |_| panic!("notification from a superseded watcher");
+        publish(
+            &world.state,
+            &key,
+            &Arc::downgrade(&old),
+            EmojiChange::Replaced,
+            &unexpected,
+        )
+        .await;
+        assert_eq!(world.state.emoji.store.set(&key), Some(expected));
+
+        // Queue a publish from the current client while removal owns the gate.
+        let publication = world.state.emoji.store.publication(&key).await;
+        let owner = Arc::downgrade(&current);
+        let pending = publish(
+            &world.state,
+            &key,
+            &owner,
+            EmojiChange::Replaced,
+            &unexpected,
+        );
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            _ = &mut pending => panic!("publication should wait for removal"),
+            () = std::future::ready(()) => {}
+        }
+        world.sign_out().await;
+        drop(world.state.emoji.clear(&key, publication).await);
+        pending.await;
+        assert!(world.state.emoji.store.set(&key).is_none());
+        assert!(!world.state.emoji.store.folder(&key).exists());
     }
 
     #[allow(

@@ -35,7 +35,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use ss_core::Id;
 use ss_proto::v1::{self, ack, client_envelope::Msg};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 /// `ServerInfo.features` entry of a server with custom emoji.
 pub const FEATURE: &str = "custom-emoji";
@@ -339,31 +339,48 @@ impl EmojiState {
         change
     }
 
-    /// Checks the held events against a set just installed. Events up to the
-    /// last one that produced its marker are already in it, unless one of
-    /// them follows the marker (published out of order); the rest must
-    /// chain. Anything else makes the set stale for another fetch.
+    /// Walk both sides of the installed marker. Only its proven ancestors
+    /// are already included. Apply descendants in revision order even when
+    /// the server published them out of order. A fork or gap needs a fetch.
     fn replay(&mut self) {
         let events = std::mem::take(&mut self.buffered);
-        if std::mem::take(&mut self.overflowed) {
-            self.stale = true;
-        }
-        let Some(marker) = self.set.as_ref().map(|set| set.revision.clone()) else {
+        self.stale |= std::mem::take(&mut self.overflowed);
+        let Some(set) = self.set.as_ref() else {
             return;
         };
-        let included = events
-            .iter()
-            .rposition(|event| event.revision() == marker.as_slice());
-        for (index, event) in events.into_iter().enumerate() {
-            let follows = self
-                .set
-                .as_ref()
-                .is_some_and(|set| event.previous() == set.revision.as_slice());
-            if included.is_some_and(|last| index <= last) && !follows {
-                continue;
+        let marker = set.revision.clone();
+        let mut by_revision = HashMap::new();
+        let mut by_previous = HashMap::new();
+        for event in &events {
+            if event.revision().is_empty()
+                || event.previous() == event.revision()
+                || by_revision.insert(event.revision(), event).is_some()
+                || by_previous.insert(event.previous(), event).is_some()
+            {
+                self.stale = true;
+                return;
             }
-            self.chain(&event);
         }
+
+        let mut accounted = 0;
+        let mut ancestor = marker.as_slice();
+        while let Some(event) = by_revision.remove(ancestor) {
+            ancestor = event.previous();
+            if ancestor == marker {
+                self.stale = true;
+                return;
+            }
+            accounted += 1;
+        }
+        let mut next = marker.as_slice();
+        while let Some(event) = by_previous.remove(next) {
+            if self.chain(event) == EmojiChange::Stale {
+                return;
+            }
+            next = event.revision();
+            accounted += 1;
+        }
+        self.stale |= accounted != events.len();
     }
 
     /// Starts a fetch when the set is stale and none is running.

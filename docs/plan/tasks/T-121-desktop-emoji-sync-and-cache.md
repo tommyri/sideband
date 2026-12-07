@@ -65,12 +65,11 @@ of 2026-12-07); reactions (#79).
   inside `State::apply`; a fetch's pages come back through `Client::command`
   on another select branch, so the state holds events from the moment a
   fetch begins (and while no set is held at all) and checks them after it.
-  Held events up to the last one that produced the fetched marker are taken
-  as already in the set unless one follows the marker (the server publishes
-  after releasing its write lock, so two events can arrive in either order);
-  any other held event makes the set stale for one more fetch. The shell
-  waits with growing delays (1 s to 1 min) after a failed fetch or after
-  three fetches in a row that ended stale.
+  Replay follows revision links back from the fetched marker to identify
+  events already included, then applies later events in revision order.
+  A gap or ambiguous chain triggers another fetch. After a failed fetch or
+  three fetches in a row that end stale, the shell sets a retry deadline
+  (1 s to 1 min). Unrelated client events leave that deadline in place.
 - `ClientEvent::EmojiChanged` now carries an `EmojiChange` (`Created`,
   `Deleted`, `LimitsChanged`, `Replaced`, `Stale`, `Unchanged`). The replies
   to adds, removals and limit changes never change the set; their events do.
@@ -93,7 +92,11 @@ of 2026-12-07); reactions (#79).
   id the set no longer holds is refused, and a download that finishes after
   its emoji was removed is not kept. The original of an animated emoji is
   cached alongside its still frame. Least-recently-used order survives a
-  restart through file modification times.
+  restart through file modification times. Server removal and membership
+  checks share a lock with original and still-image writes. Session
+  replacement waits for an in-flight catalog publication. If saving fails,
+  the image handler uses the latest membership and the watcher retries
+  writing the current set after five seconds.
 - Downloads reuse one `EmojiHttp` (one connection pool) per server and
   client snapshot. Four at a time per server leaves most of the server's 16
   image transfers per account to the member's other devices. The webview's
@@ -114,9 +117,9 @@ of 2026-12-07); reactions (#79).
   with the server segment still percent-encoded (the parser reads only the
   path, so either host works); that the CSP lets the image load; that
   `prefers-reduced-motion` follows the OS setting in WebView2 and WebKitGTK;
-  and that the folder names (hex of the server id) and atomic renames
-  behave on NTFS.
-- The real-server test is in the desktop crate (`emoji/tests.rs`, `live`),
+  and that the folder names (hex of the server id, hashed for long ids) and
+  atomic renames behave on NTFS.
+- The real-server tests are in the desktop crate (`emoji/tests.rs`, `live`),
   because `crates/ss-server/tests` belongs to the reactions work running at
-  the same time. Tokio's paused clock is not enabled in this workspace, so
-  the `429` test waits a few hundred milliseconds of real time.
+  the same time. Deadline and overlapping `429` tests use Tokio's paused
+  clock. The real-server tests also cover watcher replacement and removal.

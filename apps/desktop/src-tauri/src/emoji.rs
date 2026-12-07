@@ -33,7 +33,10 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
-use tokio::sync::broadcast;
+use tokio::{
+    sync::{OwnedMutexGuard, broadcast},
+    time::Instant,
+};
 use ts_rs::TS;
 
 /// Event name for [`EmojiEvent`].
@@ -42,6 +45,8 @@ pub const EVENT: &str = "ss://emoji";
 const MAX_UPLOAD: usize = ss_client_core::attachments::MAX_FILE_BYTES;
 /// Longest wait between failed fetches of a stale set.
 const MAX_RETRY: Duration = Duration::from_mins(1);
+/// Retry a failed catalog write even when the server sends no more events.
+const SAVE_RETRY: Duration = Duration::from_secs(5);
 
 /// An HTTPS handle with the client and snapshot generation it was made for.
 type Session = (Weak<Client>, u64, Arc<EmojiHttp>);
@@ -66,11 +71,29 @@ impl Emoji {
 
     /// Forget a removed server: its set, cached images and queue.
     pub async fn forget(&self, server: &ServerId) {
+        let publication = self.store.publication(server).await;
+        drop(self.clear(server, publication).await);
+    }
+
+    /// Remove the cache and return the lock if a set was removed, so its
+    /// replacement notification is ordered with the next session.
+    async fn clear(
+        &self,
+        server: &ServerId,
+        publication: OwnedMutexGuard<()>,
+    ) -> Option<OwnedMutexGuard<()>> {
         self.queues.forget(server);
         lock(&self.http).remove(server.as_str());
         let store = self.store.clone();
         let server = server.clone();
-        let _ = tokio::task::spawn_blocking(move || store.forget(&server)).await;
+        tokio::task::spawn_blocking(move || {
+            let had_set = store.set(&server).is_some();
+            let _ = store.forget(&server);
+            had_set.then_some(publication)
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     fn http_for(&self, client: &Arc<Client>) -> Option<Arc<EmojiHttp>> {
@@ -683,45 +706,18 @@ pub(crate) async fn follow(
     notify: impl Fn(EmojiChangeView),
 ) {
     let store = state.emoji.store.clone();
-    let saved = {
-        let store = store.clone();
-        let server = server.clone();
-        tokio::task::spawn_blocking(move || store.set(&server))
-            .await
-            .ok()
-            .flatten()
-    };
-    if let (Some(saved), Some(live)) = (saved, client.upgrade()) {
-        // Events held since Welcome are chained onto the saved copy as it is
-        // taken; save and announce the result when they moved it on.
-        let moved = live.seed_emoji((*saved).clone())
-            && live
-                .state()
-                .read()
-                .emoji
-                .set()
-                .is_some_and(|held| **held != *saved);
-        drop(live);
-        if moved {
-            publish(state, server, client, EmojiChange::Replaced, &notify).await;
-        }
-    }
+    let seeded = seed_saved(state, server, client, &notify).await;
+    let mut save_after = (!seeded).then(|| Instant::now() + SAVE_RETRY);
     let mut retry = Duration::ZERO;
-    let mut wait: Option<Duration> = None;
+    let mut fetch_after: Option<Instant> = None;
     // Fetches in a row that ended stale again (an event held meanwhile did
     // not chain). A few are normal under churn; more wait like failures.
     let mut unsettled = 0_u32;
+    let mut cleared = false;
     loop {
-        let Some(live) = client.upgrade() else {
+        let Some(live) = current_client(state, server, client) else {
             return;
         };
-        // A superseded client's changes belong to its old session.
-        if !state
-            .client(server)
-            .is_some_and(|current| Arc::ptr_eq(&current, &live))
-        {
-            return;
-        }
         let (connected, supported, behind) = {
             let view = live.state();
             let view = view.read();
@@ -731,14 +727,31 @@ pub(crate) async fn follow(
                 view.emoji.stale(),
             )
         };
-        if connected && !supported {
-            // The server has no custom emoji (any more).
-            let had = store.set(server).is_some();
-            if had {
-                state.emoji.forget(server).await;
+        let now = Instant::now();
+        if save_after.is_some_and(|at| at <= now) {
+            let store = store.clone();
+            let key = server.clone();
+            let saved = tokio::task::spawn_blocking(move || store.flush(&key)).await;
+            save_after = (!matches!(saved, Ok(Ok(())))).then(|| Instant::now() + SAVE_RETRY);
+        }
+        if fetch_after.is_some_and(|at| at <= now) {
+            fetch_after = None;
+        }
+        if supported {
+            cleared = false;
+        }
+        if connected && !supported && !cleared {
+            let publication = store.publication(server).await;
+            if current_client(state, server, client).is_none() {
+                return;
+            }
+            if let Some(_publication) = state.emoji.clear(server, publication).await
+                && current_client(state, server, client).is_some()
+            {
                 notify(EmojiChangeView::Replaced);
             }
-        } else if connected && behind && wait.is_none() {
+            cleared = true;
+        } else if connected && behind && fetch_after.is_none() {
             let settled = match live.sync_emoji().await {
                 Ok(_) if !live.state().read().emoji.stale() => {
                     unsettled = 0;
@@ -754,32 +767,87 @@ pub(crate) async fn follow(
                 retry = Duration::ZERO;
             } else {
                 retry = (retry * 2).clamp(Duration::from_secs(1), MAX_RETRY);
-                wait = Some(retry);
+                fetch_after = Some(Instant::now() + retry);
             }
         }
         drop(live);
-        let event = match wait {
-            Some(delay) => tokio::select! {
-                event = events.recv() => event,
-                () = tokio::time::sleep(delay) => { wait = None; continue; }
-            },
-            None => events.recv().await,
+        let deadline = fetch_after.into_iter().chain(save_after).min();
+        let Some(event) = next_event(&mut events, deadline).await else {
+            continue;
         };
-        match event {
-            Ok(ClientEvent::EmojiChanged(change)) => {
-                publish(state, server, client, change, &notify).await;
-            }
+        let change = match event {
+            Ok(ClientEvent::EmojiChanged(change)) => change,
             Ok(ClientEvent::Resynced | ClientEvent::Connection(ConnectionState::Connected)) => {
-                wait = None;
+                fetch_after = None;
+                continue;
             }
-            Ok(_) => {}
+            Ok(_) => continue,
             // Missed events: save whatever the client now holds.
-            Err(broadcast::error::RecvError::Lagged(_)) => {
-                publish(state, server, client, EmojiChange::Replaced, &notify).await;
-            }
+            Err(broadcast::error::RecvError::Lagged(_)) => EmojiChange::Replaced,
             Err(broadcast::error::RecvError::Closed) => return,
+        };
+        if !publish(state, server, client, change, &notify).await {
+            save_after.get_or_insert_with(|| Instant::now() + SAVE_RETRY);
         }
     }
+}
+
+/// Restore the saved set, retry pending persistence, and publish any events
+/// that arrived between Welcome and seeding. False schedules another write.
+async fn seed_saved(
+    state: &AppState,
+    server: &ServerId,
+    client: &Weak<Client>,
+    notify: &impl Fn(EmojiChangeView),
+) -> bool {
+    let (saved, persisted) = {
+        let store = state.emoji.store.clone();
+        let server = server.clone();
+        tokio::task::spawn_blocking(move || (store.set(&server), store.flush(&server).is_ok()))
+            .await
+            .unwrap_or_default()
+    };
+    if let (Some(saved), Some(live)) = (saved, client.upgrade()) {
+        // Events held since Welcome are chained onto the saved copy as it is
+        // taken; save and announce the result when they moved it on.
+        let moved = live.seed_emoji((*saved).clone())
+            && live
+                .state()
+                .read()
+                .emoji
+                .set()
+                .is_some_and(|held| **held != *saved);
+        drop(live);
+        if moved && !publish(state, server, client, EmojiChange::Replaced, notify).await {
+            return false;
+        }
+    }
+    persisted
+}
+
+async fn next_event(
+    events: &mut broadcast::Receiver<ClientEvent>,
+    deadline: Option<Instant>,
+) -> Option<Result<ClientEvent, broadcast::error::RecvError>> {
+    if let Some(at) = deadline {
+        tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(at) => None,
+            event = events.recv() => Some(event),
+        }
+    } else {
+        Some(events.recv().await)
+    }
+}
+
+fn current_client(
+    state: &AppState,
+    server: &ServerId,
+    owner: &Weak<Client>,
+) -> Option<Arc<Client>> {
+    state
+        .client(server)
+        .filter(|live| owner.ptr_eq(&Arc::downgrade(live)))
 }
 
 /// Saves the client's set after `change` and updates the image cache.
@@ -789,7 +857,13 @@ async fn publish(
     client: &Weak<Client>,
     change: EmojiChange,
     notify: &impl Fn(EmojiChangeView),
-) {
+) -> bool {
+    let publication = state.emoji.store.publication(server).await;
+    let Some(set) = current_client(state, server, client)
+        .and_then(|live| live.state().read().emoji.set().cloned())
+    else {
+        return true;
+    };
     let view = match &change {
         EmojiChange::Created(emoji) => EmojiChangeView::Created {
             emoji: EmojiView::new(server, emoji),
@@ -797,41 +871,26 @@ async fn publish(
         EmojiChange::Deleted(emoji) => EmojiChangeView::Deleted {
             emoji: EmojiView::new(server, emoji),
         },
-        EmojiChange::LimitsChanged | EmojiChange::Replaced => EmojiChangeView::Replaced,
-        EmojiChange::Stale | EmojiChange::Unchanged => return,
-    };
-    let Some(set) = client
-        .upgrade()
-        .and_then(|client| client.state().read().emoji.set().cloned())
-    else {
-        return;
-    };
-    let view = match view {
-        EmojiChangeView::Replaced if change == EmojiChange::LimitsChanged => {
-            EmojiChangeView::Limits {
-                limits: set.limits.into(),
-                ceilings: set.ceilings.into(),
-            }
-        }
-        other => other,
+        EmojiChange::LimitsChanged => EmojiChangeView::Limits {
+            limits: set.limits.into(),
+            ceilings: set.ceilings.into(),
+        },
+        EmojiChange::Replaced => EmojiChangeView::Replaced,
+        EmojiChange::Stale | EmojiChange::Unchanged => return true,
     };
     let store = state.emoji.store.clone();
     let owner = server.clone();
-    let saved = tokio::task::spawn_blocking(move || {
-        let unchanged = store.set(&owner).is_some_and(|held| *held == *set);
-        if !unchanged {
-            store.save_set(&owner, set.clone())?;
-        }
-        match &change {
-            EmojiChange::Deleted(emoji) => store.drop_images(&owner, emoji.attachment_id),
-            EmojiChange::Replaced => store.retain_images(&owner, &set),
-            _ => {}
-        }
-        Ok::<_, std::io::Error>(())
+    // The disk job keeps the lock if the awaiting watcher is cancelled.
+    let Ok((_publication, saved)) = tokio::task::spawn_blocking(move || {
+        let saved = store.save_set(&owner, set);
+        (publication, saved)
     })
-    .await;
-    // A set that could not be saved still serves from memory; the next
-    // start fetches it again, since the copy on disk is older.
-    drop(saved);
-    notify(view);
+    .await
+    else {
+        return false;
+    };
+    if current_client(state, server, client).is_some() {
+        notify(view);
+    }
+    saved.is_ok()
 }

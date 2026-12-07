@@ -29,6 +29,6 @@ export const removeEmoji = (serverId: string, emojiId: string) =>
 export const setEmojiLimits = (input: SetEmojiLimitsInput) =>
   invokeBridge<EmojiLimitsView>('set_emoji_limits', { input })
 
-/** Called after a server's set or limits changed and were saved. */
+/** Called when the shell has applied a change to the server's emoji set or limits. */
 export const listenForEmoji = (changed: (event: EmojiEvent) => void): Promise<UnlistenFn> =>
   listen<EmojiEvent>('ss://emoji', ({ payload }) => changed(payload))

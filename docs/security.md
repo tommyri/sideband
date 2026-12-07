@@ -508,7 +508,8 @@ writes it and the attachment id only in its canonical spelling, refuses
 every other host, query or segment, and serves only images of that server's
 current emoji set, as PNG, JPEG or GIF by content with `nosniff`. Images come
 from a disk cache under the app's data folder (one folder per server, named
-by the server id in hex, files named by parsed ids), at most 256 MiB per
+by the hex-encoded server id or its SHA-256 hash when the id exceeds 127
+bytes, files named by parsed ids), at most 256 MiB per
 server, least recently used out; a miss is downloaded over the server's
 pinned HTTPS with the session bearer, four at a time per server, waiting out
 a `429`'s `Retry-After`. Removing an emoji drops its files and removing a

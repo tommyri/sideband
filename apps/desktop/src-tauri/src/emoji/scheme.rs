@@ -138,7 +138,7 @@ pub trait Source: Send + Sync {
 /// server's stated wait runs, one download per image however many ask.
 pub struct Queue {
     permits: Semaphore,
-    paused_until: Mutex<Option<Instant>>,
+    pause: Mutex<Option<(Instant, Duration)>>,
     loading: Mutex<HashMap<Id, Arc<tokio::sync::Mutex<()>>>>,
 }
 
@@ -146,23 +146,35 @@ impl Queue {
     fn new() -> Self {
         Self {
             permits: Semaphore::new(CONCURRENT),
-            paused_until: Mutex::default(),
+            pause: Mutex::default(),
             loading: Mutex::default(),
         }
     }
 
-    async fn wait(&self) {
-        let until = *lock(&self.paused_until);
-        if let Some(until) = until {
-            tokio::time::sleep_until(until).await;
+    fn remaining(pause: Option<(Instant, Duration)>) -> Duration {
+        pause.map_or(Duration::ZERO, |(start, duration)| {
+            duration.saturating_sub(start.elapsed())
+        })
+    }
+
+    async fn wait(&self) -> Result<(), ImageError> {
+        loop {
+            let remaining = Self::remaining(*lock(&self.pause));
+            if remaining.is_zero() {
+                return Ok(());
+            }
+            if remaining > MAX_PAUSE {
+                return Err(ImageError::Unavailable);
+            }
+            tokio::time::sleep(remaining).await;
+            // Another in-flight download may have extended the pause.
         }
     }
 
     fn pause(&self, wait: Duration) {
-        let until = Instant::now() + wait.min(MAX_PAUSE);
-        let mut paused = lock(&self.paused_until);
-        if paused.is_none_or(|current| current < until) {
-            *paused = Some(until);
+        let mut pause = lock(&self.pause);
+        if wait > Self::remaining(*pause) {
+            *pause = Some((Instant::now(), wait));
         }
     }
 
@@ -174,14 +186,14 @@ impl Queue {
         limit: usize,
     ) -> Result<Vec<u8>, ImageError> {
         for _ in 0..ATTEMPTS {
-            self.wait().await;
+            self.wait().await?;
             let _permit = self
                 .permits
                 .acquire()
                 .await
                 .map_err(|_| ImageError::Unavailable)?;
             // A pause may have begun while this waited for a permit.
-            self.wait().await;
+            self.wait().await?;
             match source.fetch(server, attachment, limit).await {
                 Err(ImageError::RetryAfter(wait)) => self.pause(wait),
                 other => return other,
@@ -318,14 +330,10 @@ impl Images<'_> {
             let store = self.store.clone();
             let owner = server.clone();
             let still = tokio::task::spawn_blocking(move || {
-                let still = first_frame(&original.bytes)?;
-                let _ = store.put_image(&owner, key, &still);
-                Some(still)
+                cache_still(&store, &owner, key, &original.bytes)
             })
             .await
-            .ok()
-            .flatten()
-            .ok_or(Refusal::BadImage)?;
+            .map_err(|_| Refusal::Unavailable)??;
             return Ok(Image {
                 mime: "image/png",
                 bytes: still,
@@ -393,19 +401,41 @@ impl Images<'_> {
             if image.mime != emoji.mime {
                 return Err(Refusal::BadImage);
             }
-            // The emoji may have been removed while this downloaded.
-            self.current(server, key.attachment).await?;
             let store = self.store.clone();
             let owner = server.clone();
-            let bytes = image.bytes.clone();
-            let _ = tokio::task::spawn_blocking(move || store.put_image(&owner, key, &bytes)).await;
-            Ok(image)
+            tokio::task::spawn_blocking(move || {
+                cache_image(&store, &owner, key, &image.bytes)?;
+                Ok(image)
+            })
+            .await
+            .map_err(|_| Refusal::Unavailable)?
         }
         .await;
         drop(slot);
         queue.release(key.attachment);
         result
     }
+}
+
+/// Finish a still request after the original image was loaded.
+pub(super) fn cache_still(
+    store: &Store,
+    server: &ServerId,
+    key: Key,
+    gif: &[u8],
+) -> Result<Vec<u8>, Refusal> {
+    let still = first_frame(gif).ok_or(Refusal::BadImage)?;
+    cache_image(store, server, key, &still)?;
+    Ok(still)
+}
+
+/// An unavailable disk cache can still serve the downloaded bytes. Membership
+/// is checked under the cache lock before any fallible write.
+fn cache_image(store: &Store, server: &ServerId, key: Key, bytes: &[u8]) -> Result<(), Refusal> {
+    if matches!(store.put_image(server, key, bytes), Ok(false)) {
+        return Err(Refusal::NotFound);
+    }
+    Ok(())
 }
 
 fn response(result: Result<Image, Refusal>) -> Response<Vec<u8>> {
@@ -430,4 +460,40 @@ fn response(result: Result<Image, Refusal>) -> Response<Vec<u8>> {
         *fallback.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
         fallback
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiter_observes_a_second_transfers_longer_pause() {
+        let queue = Queue::new();
+        queue.pause(Duration::from_secs(1));
+        let wait = queue.wait();
+        tokio::pin!(wait);
+        tokio::select! {
+            biased;
+            _ = &mut wait => panic!("the first transfer paused the queue"),
+            () = std::future::ready(()) => {}
+        }
+        tokio::time::advance(Duration::from_millis(500)).await;
+        let extended = Instant::now() + Duration::from_secs(3);
+        queue.pause(Duration::from_secs(3));
+        wait.await.unwrap();
+        assert!(Instant::now() >= extended);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pause_over_budget_refuses_all_requests_until_it_can_be_honoured() {
+        let queue = Queue::new();
+        queue.pause(Duration::from_hours(24));
+        assert_eq!(queue.wait().await, Err(ImageError::Unavailable));
+        tokio::time::advance(MAX_PAUSE).await;
+        assert_eq!(queue.wait().await, Err(ImageError::Unavailable));
+        tokio::time::advance(Duration::from_hours(24)).await;
+        assert!(queue.wait().await.is_ok());
+        queue.pause(Duration::MAX);
+        assert_eq!(queue.wait().await, Err(ImageError::Unavailable));
+    }
 }

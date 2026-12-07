@@ -1,8 +1,8 @@
 //! Emoji on disk, one folder per server under `<app data>/emoji/`:
 //! `set.json` (the set, limits, ceilings and marker) and `images/`, the
 //! image cache keyed by attachment id, with a still variant per animated
-//! emoji. The folder name is the server id in hex, so no host or port
-//! character reaches a path; file names come from parsed ids only.
+//! emoji. The folder name encodes the server id, hashing long ids to fit one
+//! path component. File names come from parsed attachment ids.
 //!
 //! Every method blocks on the disk. Async callers use `spawn_blocking`.
 use crate::state::lock;
@@ -10,8 +10,9 @@ use ss_client_core::emoji::EmojiSet;
 use ss_core::Id;
 use ss_net::pins::ServerId;
 use std::{
-    collections::{HashMap, HashSet},
-    fmt::Write as _,
+    cell::OnceCell,
+    collections::{BTreeMap, HashMap, HashSet},
+    io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
@@ -97,12 +98,54 @@ impl Index {
     }
 }
 
+/// One lock per server orders membership, disk writes and cache invalidation.
+#[derive(Default)]
+struct Cache {
+    set: OnceCell<Option<Arc<EmojiSet>>>,
+    dirty: bool,
+    index: Option<Index>,
+}
+
+impl Cache {
+    fn set(&mut self, folder: &Path) -> Option<Arc<EmojiSet>> {
+        self.set
+            .get_or_init(|| {
+                let bytes = std::fs::read(folder.join(SET_FILE)).ok()?;
+                serde_json::from_slice(&bytes).ok().map(Arc::new)
+            })
+            .clone()
+    }
+
+    fn index(&mut self, folder: &Path) -> &mut Index {
+        self.index.get_or_insert_with(|| scan(folder))
+    }
+
+    /// Leave the current set dirty on any failure, including rename.
+    fn persist(&mut self, folder: &Path) -> io::Result<()> {
+        if let Some(Some(set)) = self.set.get().filter(|_| self.dirty) {
+            std::fs::create_dir_all(folder)?;
+            let mut file = tempfile::NamedTempFile::new_in(folder)?;
+            serde_json::to_writer(file.as_file_mut(), &**set)?;
+            file.as_file().sync_all()?;
+            file.persist(folder.join(SET_FILE)).map_err(|e| e.error)?;
+            self.dirty = false;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct ServerCache {
+    data: Mutex<Cache>,
+    /// Orders watcher commits and notifications with session replacement and removal.
+    publication: Arc<tokio::sync::Mutex<()>>,
+}
+
 /// Sets and cached images of every server.
 pub struct Store {
     root: PathBuf,
     cap: u64,
-    sets: Mutex<HashMap<String, Option<Arc<EmojiSet>>>>,
-    indexes: Mutex<HashMap<String, Index>>,
+    servers: Mutex<BTreeMap<ServerId, Arc<ServerCache>>>,
 }
 
 impl Store {
@@ -110,137 +153,53 @@ impl Store {
         Self {
             root,
             cap,
-            sets: Mutex::default(),
-            indexes: Mutex::default(),
+            servers: Mutex::default(),
         }
     }
 
-    /// The folder of one server.
-    pub fn folder(&self, server: &ServerId) -> PathBuf {
-        let mut name = String::with_capacity(server.as_str().len() * 2);
-        for byte in server.as_str().bytes() {
-            let _ = write!(name, "{byte:02x}");
-        }
-        self.root.join(name)
-    }
-
-    /// The saved set, from memory or `set.json`. A file that cannot be read
-    /// counts as none: the next fetch replaces it.
-    pub fn set(&self, server: &ServerId) -> Option<Arc<EmojiSet>> {
-        if let Some(held) = lock(&self.sets).get(server.as_str()) {
-            return held.clone();
-        }
-        let loaded = std::fs::read(self.folder(server).join(SET_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<EmojiSet>(&bytes).ok())
-            .map(Arc::new);
-        lock(&self.sets)
-            .entry(server.as_str().to_owned())
-            .or_insert(loaded)
+    fn cache(&self, server: &ServerId) -> Arc<ServerCache> {
+        lock(&self.servers)
+            .entry(server.clone())
+            .or_default()
             .clone()
     }
 
-    /// Save `set` whole (written aside, then renamed over the old file) and
-    /// serve from it at once.
-    pub fn save_set(&self, server: &ServerId, set: Arc<EmojiSet>) -> std::io::Result<()> {
+    /// Serialize ownership changes and publication for one server.
+    pub async fn publication(&self, server: &ServerId) -> tokio::sync::OwnedMutexGuard<()> {
+        self.cache(server).publication.clone().lock_owned().await
+    }
+
+    /// Preserve existing cache folders where their hex name fits the
+    /// 255-byte component limit. Longer identities use a separate namespace.
+    pub fn folder(&self, server: &ServerId) -> PathBuf {
+        use data_encoding::HEXLOWER;
+        let id = server.as_str().as_bytes();
+        let name = if id.len() <= 127 {
+            HEXLOWER.encode(id)
+        } else {
+            let hash = ring::digest::digest(&ring::digest::SHA256, id);
+            format!("sha256-{}", HEXLOWER.encode(hash.as_ref()))
+        };
+        self.root.join(name)
+    }
+
+    /// Current membership, loaded from disk on first use.
+    pub fn set(&self, server: &ServerId) -> Option<Arc<EmojiSet>> {
+        lock(&self.cache(server).data).set(&self.folder(server))
+    }
+
+    /// Apply membership and prune removed images even when persistence fails.
+    pub fn save_set(&self, server: &ServerId, set: Arc<EmojiSet>) -> io::Result<()> {
+        let server_cache = self.cache(server);
+        let mut cache = lock(&server_cache.data);
         let folder = self.folder(server);
-        std::fs::create_dir_all(&folder)?;
-        let mut file = tempfile::NamedTempFile::new_in(&folder)?;
-        serde_json::to_writer(file.as_file_mut(), &*set)?;
-        file.as_file().sync_all()?;
-        file.persist(folder.join(SET_FILE))
-            .map_err(|error| error.error)?;
-        lock(&self.sets).insert(server.as_str().to_owned(), Some(set));
-        Ok(())
-    }
-
-    /// Forget a server: its set and every cached image.
-    pub fn forget(&self, server: &ServerId) -> std::io::Result<()> {
-        lock(&self.sets).insert(server.as_str().to_owned(), None);
-        lock(&self.indexes).remove(server.as_str());
-        match std::fs::remove_dir_all(self.folder(server)) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        }
-    }
-
-    fn images(&self, server: &ServerId) -> PathBuf {
-        self.folder(server).join(IMAGES)
-    }
-
-    /// Runs `work` on the server's index, reading the folder first when this
-    /// run has not yet. Unknown files there (an interrupted write) go.
-    fn with_index<T>(&self, server: &ServerId, work: impl FnOnce(&mut Index, &Path) -> T) -> T {
-        let folder = self.images(server);
-        let mut indexes = lock(&self.indexes);
-        let index = indexes
-            .entry(server.as_str().to_owned())
-            .or_insert_with(|| scan(&folder));
-        work(index, &folder)
-    }
-
-    /// A cached image, marked as just used.
-    pub fn image(&self, server: &ServerId, key: Key) -> Option<Vec<u8>> {
-        self.with_index(server, |index, folder| {
-            index.entries.get(&key)?;
-            let path = folder.join(key.file());
-            let Ok(bytes) = std::fs::read(&path) else {
-                index.remove(key);
-                return None;
-            };
-            let used = index.tick();
-            index.insert(key, bytes.len() as u64, used);
-            // The order survives a restart through the file time.
-            let _ = std::fs::File::options()
-                .write(true)
-                .open(&path)
-                .and_then(|file| file.set_modified(SystemTime::now()));
-            Some(bytes)
-        })
-    }
-
-    /// Cache an image, then evict the least recently used ones until the
-    /// server's images fit the cap. An image larger than the cap is not kept.
-    pub fn put_image(&self, server: &ServerId, key: Key, bytes: &[u8]) -> std::io::Result<()> {
-        let size = bytes.len() as u64;
-        if size > self.cap {
-            return Ok(());
-        }
-        self.with_index(server, |index, folder| {
-            std::fs::create_dir_all(folder)?;
-            let mut file = tempfile::NamedTempFile::new_in(folder)?;
-            std::io::Write::write_all(file.as_file_mut(), bytes)?;
-            file.persist(folder.join(key.file()))
-                .map_err(|error| error.error)?;
-            let used = index.tick();
-            index.insert(key, size, used);
-            while index.total > self.cap {
-                let Some(oldest) = index.oldest(key) else {
-                    break;
-                };
-                let _ = std::fs::remove_file(folder.join(oldest.file()));
-                index.remove(oldest);
-            }
-            Ok(())
-        })
-    }
-
-    /// Drop an emoji's cached files, still variant included.
-    pub fn drop_images(&self, server: &ServerId, attachment: Id) {
-        self.with_index(server, |index, folder| {
-            for still in [false, true] {
-                let key = Key { attachment, still };
-                index.remove(key);
-                let _ = std::fs::remove_file(folder.join(key.file()));
-            }
-        });
-    }
-
-    /// Drop every cached file whose emoji is not in `set`.
-    pub fn retain_images(&self, server: &ServerId, set: &EmojiSet) {
-        let keep: HashSet<Id> = set.emoji.iter().map(|e| e.attachment_id).collect();
-        self.with_index(server, |index, folder| {
-            let gone: Vec<Key> = index
+        if cache.set(&folder).as_ref() != Some(&set) {
+            let keep: HashSet<_> = set.emoji.iter().map(|e| e.attachment_id).collect();
+            cache.set = OnceCell::from(Some(set));
+            cache.dirty = true;
+            let images = folder.join(IMAGES);
+            let index = cache.index(&images);
+            let gone: Vec<_> = index
                 .entries
                 .keys()
                 .filter(|key| !keep.contains(&key.attachment))
@@ -248,21 +207,99 @@ impl Store {
                 .collect();
             for key in gone {
                 index.remove(key);
-                let _ = std::fs::remove_file(folder.join(key.file()));
+                let _ = std::fs::remove_file(images.join(key.file()));
             }
-        });
+        }
+        cache.persist(&folder)
     }
 
-    /// Bytes cached for a server.
+    /// Retry the latest dirty set. Forgetting a server clears pending writes.
+    pub fn flush(&self, server: &ServerId) -> io::Result<()> {
+        lock(&self.cache(server).data).persist(&self.folder(server))
+    }
+
+    /// Forget a server under the same lock as image installation.
+    pub fn forget(&self, server: &ServerId) -> io::Result<()> {
+        let server_cache = self.cache(server);
+        let mut cache = lock(&server_cache.data);
+        *cache = Cache {
+            set: OnceCell::from(None),
+            ..Default::default()
+        };
+        match std::fs::remove_dir_all(self.folder(server)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// A cached image of the current set, marked as just used.
+    pub fn image(&self, server: &ServerId, key: Key) -> Option<Vec<u8>> {
+        let server_cache = self.cache(server);
+        let mut cache = lock(&server_cache.data);
+        let folder = self.folder(server);
+        cache.set(&folder)?.by_attachment(key.attachment)?;
+        let images = folder.join(IMAGES);
+        let index = cache.index(&images);
+        index.entries.get(&key)?;
+        let path = images.join(key.file());
+        let Ok(bytes) = std::fs::read(&path) else {
+            index.remove(key);
+            return None;
+        };
+        let used = index.tick();
+        index.insert(key, bytes.len() as u64, used);
+        let _ = std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(SystemTime::now()));
+        Some(bytes)
+    }
+
+    /// Commit an image only while its attachment belongs to this server.
+    /// False means the request must be refused. An I/O error only prevents caching.
+    pub fn put_image(&self, server: &ServerId, key: Key, bytes: &[u8]) -> io::Result<bool> {
+        let server_cache = self.cache(server);
+        let mut cache = lock(&server_cache.data);
+        let folder = self.folder(server);
+        if cache
+            .set(&folder)
+            .is_none_or(|set| set.by_attachment(key.attachment).is_none())
+        {
+            return Ok(false);
+        }
+        let size = bytes.len() as u64;
+        if size > self.cap {
+            return Ok(true);
+        }
+        let images = folder.join(IMAGES);
+        let index = cache.index(&images);
+        std::fs::create_dir_all(&images)?;
+        let mut file = tempfile::NamedTempFile::new_in(&images)?;
+        std::io::Write::write_all(file.as_file_mut(), bytes)?;
+        file.persist(images.join(key.file()))
+            .map_err(|error| error.error)?;
+        let used = index.tick();
+        index.insert(key, size, used);
+        while index.total > self.cap {
+            let Some(oldest) = index.oldest(key) else {
+                break;
+            };
+            let _ = std::fs::remove_file(images.join(oldest.file()));
+            index.remove(oldest);
+        }
+        Ok(true)
+    }
+
     #[cfg(test)]
     pub fn cached_bytes(&self, server: &ServerId) -> u64 {
-        self.with_index(server, |index, _| index.total)
+        lock(&self.cache(server).data)
+            .index(&self.folder(server).join(IMAGES))
+            .total
     }
 
-    /// Whether a file is cached, without marking it used.
     #[cfg(test)]
     pub fn has_image(&self, server: &ServerId, key: Key) -> bool {
-        self.images(server).join(key.file()).exists()
+        self.folder(server).join(IMAGES).join(key.file()).exists()
     }
 }
 

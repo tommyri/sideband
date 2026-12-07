@@ -354,6 +354,47 @@ fn held_events_in_either_order_end_with_the_server_set() {
 }
 
 #[test]
+fn replay_accounts_for_every_revision_in_any_publication_order() {
+    let (old, new) = (emoji("old"), emoji("new"));
+    let events = [
+        created(&old, 1, 2),
+        created(&new, 2, 3),
+        deleted(&old, 3, 4),
+    ];
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let store = StateStore::default();
+        welcome(&store, true, Some(marker(1)));
+        let ticket = store.begin_emoji().unwrap();
+        for index in order {
+            change(&store, events[index].clone());
+        }
+        store.finish_emoji(ticket, set_at(2, &[&old])).unwrap();
+        assert_eq!(held(&store), Some(marker(4).to_vec()), "{order:?}");
+        assert_eq!(names(&store), ["new"], "{order:?}");
+        assert!(!store.read().emoji.stale());
+    }
+}
+
+#[test]
+fn a_disconnected_revision_before_an_included_event_requires_a_refetch() {
+    let store = StateStore::default();
+    welcome(&store, true, Some(marker(1)));
+    let ticket = store.begin_emoji().unwrap();
+    change(&store, limits_changed(9, 3, 4));
+    change(&store, limits_changed(7, 1, 2));
+    store.finish_emoji(ticket, set_at(2, &[])).unwrap();
+    assert!(store.read().emoji.stale());
+    assert!(store.begin_emoji().is_some());
+}
+
+#[test]
 fn events_before_the_saved_copy_is_given_back_are_held_for_it() {
     let (wave, cat) = (emoji("wave"), emoji("cat"));
     let store = StateStore::default();

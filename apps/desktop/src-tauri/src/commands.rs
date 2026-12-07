@@ -363,6 +363,7 @@ pub async fn connect(
     let notification_store = client.state();
     let key = address.id().map_err(api_error)?;
     let (previous, source) = {
+        let _publication = state.emoji.store.publication(&key).await;
         let mut clients = state.clients();
         let previous = clients
             .insert_session(client, profile_id)
@@ -394,7 +395,7 @@ pub async fn connect(
             crate::notifications::observe(&app, &event_server_id, &notification_store, &incoming)
                 .await;
             // Per-second publisher reports stay inside the capture worker.
-            // Emoji changes reach the webview as `ss://emoji`, once saved.
+            // The emoji watcher sends catalog changes through `ss://emoji`.
             if matches!(
                 incoming,
                 ClientEvent::MessageReceived { .. }
