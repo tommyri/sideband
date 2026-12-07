@@ -170,3 +170,44 @@ it('keeps Reply direct and returns focus to the originating row after Escape or 
     Reflect.deleteProperty(navigator, 'clipboard')
   }
 })
+
+it('copies a message with custom emoji as its :name: text from the message menu', async () => {
+  messages = [{ ...run('01')[0]!, content: 'Mix :tapeloop: is up' }]
+  const emoji = {
+    id: 'e1',
+    name: 'tapeloop',
+    attachmentId: 'a1',
+    createdBy: 'owner',
+    createdAt: 0,
+    mime: 'image/png',
+    size: 1,
+    width: 64,
+    height: 64,
+    animated: false,
+    src: 'sideband-emoji://localhost/s/a1',
+    stillSrc: 'sideband-emoji://localhost/s/a1',
+  }
+  const snapshot = vi.mocked(invokeBridge).getMockImplementation()!
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) =>
+    command === 'get_emoji'
+      ? { supported: true, current: true, emoji: [emoji], limits: null, ceilings: null }
+      : snapshot(command, args),
+  )
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  try {
+    render(<Chat server="s" channel="c" name="general" connected />)
+    await waitFor(() =>
+      expect(document.querySelector('.chat-emoji img')).toHaveAttribute(
+        'src',
+        'sideband-emoji://localhost/s/a1',
+      ),
+    )
+    const [row] = screen.getAllByRole('listitem')
+    fireEvent.click(within(row!).getByRole('button', { name: 'More actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith('Mix :tapeloop: is up')
+  } finally {
+    Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})

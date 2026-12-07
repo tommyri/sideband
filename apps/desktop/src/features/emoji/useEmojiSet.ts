@@ -78,9 +78,15 @@ function listenOnce() {
   if (listening) return
   listening = true
   try {
-    void Promise.resolve(listenForEmoji(apply)).catch(() => {
-      listening = false
-    })
+    void Promise.resolve(listenForEmoji(apply)).then(
+      // A change made before the listener was in place would be missed.
+      () => {
+        for (const server of watchers.keys()) fetchSet(server)
+      },
+      () => {
+        listening = false
+      },
+    )
   } catch {
     // Outside the shell (tests, a plain browser) there are no events.
     listening = false

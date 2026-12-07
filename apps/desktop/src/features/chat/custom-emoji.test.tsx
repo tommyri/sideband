@@ -104,23 +104,26 @@ it('renders a known custom emoji as an image named :name:, and unknown, removed 
 })
 
 it('renders custom emoji in headings, tables and lists but not in link text or code', () => {
+  // :old_logo: is unknown or removed, :constructor: a reserved word.
+  const others = ':old_logo: :constructor:'
   const container = show(
     [
-      '# Mix :tapeloop:',
-      '| a | b |\n|---|---|\n| :tapeloop: | x |',
+      `# Mix :tapeloop: ${others}`,
+      `| a | b |\n|---|---|\n| :tapeloop: | ${others} |`,
       '- item :tapeloop:',
-      '[:tapeloop: link](https://example.com)',
-      'Type `:tapeloop:` here',
-      '```\n:tapeloop:\n```',
+      `[:tapeloop: ${others} link](https://example.com)`,
+      `Type \`:tapeloop: ${others}\` here`,
+      `\`\`\`\n:tapeloop: ${others}\n\`\`\``,
     ].join('\n\n'),
   )
   expect(container.querySelectorAll('.chat-emoji')).toHaveLength(3)
+  expect(container.textContent!.match(/:old_logo: :constructor:/g)).toHaveLength(5)
   expect(container.querySelector('li .chat-emoji')).not.toBeNull()
-  expect(screen.getByRole('link')).toHaveTextContent(':tapeloop: link')
+  expect(screen.getByRole('link')).toHaveTextContent(`:tapeloop: ${others} link`)
   expect(screen.getByRole('link').querySelector('img')).toBeNull()
   expect([...container.querySelectorAll('code')].map((code) => code.textContent)).toEqual([
-    ':tapeloop:',
-    ':tapeloop:\n',
+    `:tapeloop: ${others}`,
+    `:tapeloop: ${others}\n`,
   ])
 })
 
@@ -295,12 +298,14 @@ it('drops an older reply and reads again when a change arrives during a read', a
       }),
   )
   const { result } = renderHook(() => useEmojiSet('s'))
-  await waitFor(() => expect(replies).toHaveLength(1))
-  await waitFor(() => expect(events.handler).not.toBeNull())
+  // One read on the first reader, one more once the listener is in place.
+  await waitFor(() => expect(replies).toHaveLength(2))
+  expect(events.handler).not.toBeNull()
   emit({ serverId: 's', change: { kind: 'created', emoji: view('tapeloop') } })
-  expect(replies).toHaveLength(2)
-  await act(async () => replies[1]!(setView(view('tapeloop'))))
+  expect(replies).toHaveLength(3)
+  await act(async () => replies[2]!(setView(view('tapeloop'))))
   await act(async () => replies[0]!(setView()))
+  await act(async () => replies[1]!(setView()))
   expect([...result.current.byName.keys()]).toEqual(['tapeloop'])
 })
 

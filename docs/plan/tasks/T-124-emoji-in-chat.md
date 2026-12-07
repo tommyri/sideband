@@ -75,12 +75,19 @@ emoji page and role editor rows (T-126); reactions (#79).
   there; tests pin the reply bar.
 - **Skin tone**: the app has no default skin tone yet (the picker task adds
   it), so the suggestions do not apply one.
-- **Verification in WebKit**: a `WKWebView` harness served a page from a
-  custom `tauri:` scheme with the production CSP as a header and images from a
-  `sideband-emoji:` handler with bytes downloaded from a local `ss-server`.
-  `sideband-emoji://localhost/127.0.0.1%3A17124/<id>` and its `/still` form
-  loaded (natural width 64), another custom scheme was refused by `img-src`,
-  and WebKit passed the path to the handler with `%3A` still encoded. The
-  copy handler gave `Mix :tapeloop: is up\n\n:TapeLoop: and :old_logo:` where
-  WebKit's own selection text dropped the images. The full app, signed in to
-  that server, was not driven: see the task report.
+- **In the running app (macOS)**: a debug build under its own identifier,
+  signed in to a local `ss-server` by a scratch entry that was not committed,
+  showed three emoji a bot added over the API in a bot's message. Under the
+  app's CSP each image reported `complete` with natural width 64 (128 for a
+  2:1 image), from `sideband-emoji://localhost/%5B127.0.0.1%5D%3A17124/<id>`,
+  and the three images were in the app's emoji cache. Removing one over the
+  API turned it back into `:name:` text at once. On a selection across two
+  messages, the copy handler's text differed from WebKit's own selection
+  text only by the `:name:` of each emoji. A real Cmd+C and the reduced-motion
+  setting were not exercised there.
+- **WebKit harness**: a `WKWebView` serving a page from a custom `tauri:`
+  scheme with the production CSP as a header loaded `sideband-emoji:` images
+  and their `/still` form, refused another custom scheme under `img-src`,
+  and passed the path to the handler with `%3A` still encoded.
+- The set is read again once the `ss://emoji` listener is in place, so a
+  change made before then is not missed.
