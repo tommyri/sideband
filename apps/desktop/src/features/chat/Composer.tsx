@@ -16,6 +16,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { sendMessage } from '../../lib/api'
 import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
+import { ComposerEmojiTool } from '../emoji/picker/ComposerEmojiTool'
+import { insertAt, type EmojiChoice } from '../emoji/picker/model'
 
 export function Composer({
   server,
@@ -97,6 +99,18 @@ export function Composer({
     requestAnimationFrame(() => {
       input.current?.focus()
       input.current?.setSelectionRange(start + token.length, start + token.length)
+    })
+  }
+  // The picker's choice replaces the selection the field kept while it was open.
+  const insertEmoji = (choice: EmojiChoice) => {
+    const start = input.current?.selectionStart ?? cursor
+    const end = input.current?.selectionEnd ?? cursor
+    const next = insertAt(draft, start, end, choice)
+    if (next.value.length <= 4000) change(next.value, next.caret)
+    const caret = next.value.length <= 4000 ? next.caret : end
+    requestAnimationFrame(() => {
+      input.current?.focus()
+      input.current?.setSelectionRange(caret, caret)
     })
   }
 
@@ -341,6 +355,7 @@ export function Composer({
         >
           <CaseSensitive size={20} />
         </ActionMenu>
+        <ComposerEmojiTool server={server} disabled={disabled || busy} onChoose={insertEmoji} />
       </div>
       {options.length > 0 && (
         <div

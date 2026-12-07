@@ -345,6 +345,10 @@ The desktop-by-desktop details are in
 | Up | Empty message box | Edit your last message |
 | Escape | Message box | Cancel the reply or edit, or close suggestions |
 | Up / Down, then Enter or Tab | Mention and emoji suggestions | Choose a suggestion |
+| Arrow keys, Home / End, Page Up / Page Down | Emoji picker | Move between emoji |
+| Enter or Space / Shift+Enter | Emoji picker | Choose / choose with another skin tone |
+| Shift+F10 or the menu key | A server emoji in the picker | Copy or remove it |
+| Escape | Emoji picker | Close the skin tone menu, then the picker |
 | Up / Down, Page Up / Page Down, Home / End | Message history | Move between messages |
 | Enter | A message in the history | Focus its actions |
 | Up / Down, Home / End | Server or message menu | Move between available actions |
@@ -365,6 +369,34 @@ standard emoji up to Emoji 16.0 by Slack's names, such as `:thumbsup:` or
 work. Emoji are drawn with your operating system's font, so the newest ones
 can show as empty boxes on an older operating system, in the suggestions and
 in other people's messages.
+
+Choose **Emoji** (the smiley beside **Format** in the message box) to open
+the emoji picker. The server's own emoji come first, then **Recently used**
+on that server, then the standard emoji by category. Type to search by name
+or keyword; Down moves into the grid and Enter chooses the first match. In
+the grid, the arrow keys, Home / End and Page Up / Page Down move, Enter or
+Space chooses, and typing a letter returns to Search. The choice goes where
+the cursor was: a standard emoji as itself, a server emoji as `:name:`.
+Escape closes the picker.
+
+The hand beside Search sets your **default skin tone**, kept on this computer
+for each server; it applies to every emoji that has skin tones. For one
+emoji, press Shift+Enter or right-click it to pick another tone just this
+once.
+
+With the **Create emoji** permission, **Add emoji** in the picker adds one to
+the server: choose a PNG, JPEG or GIF, crop it (**Keep square** starts on;
+turn it off to keep another shape, centred in a square), check the preview
+and give it a name. Images larger than 128 × 128 are scaled to fit; the
+longer side must be at least 32 px. Animated GIFs are added as they are, so
+they must already be at most 128 × 128. When the server has as many emoji as
+it allows, the picker says so and someone with **Manage emoji** must make
+room.
+
+Right-click a server emoji, or press Shift+F10 or the menu key on it, for
+**Copy :name:**. On emoji you added, while you have Create emoji, the menu
+also has **Remove**. Messages that used a removed emoji show its name as
+text, and for 30 days only members with Manage emoji can reuse the name.
 
 Each direct message and group conversation with messages you have not read
 shows how many there are, up to **99+**. Your own messages do not count, and

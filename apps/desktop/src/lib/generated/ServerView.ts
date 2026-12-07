@@ -6,7 +6,11 @@ import type { DmView } from "./DmView";
 import type { MemberView } from "./MemberView";
 import type { ParticipantView } from "./ParticipantView";
 
-export type ServerView = { canModerateMembers: boolean, canManageServer: boolean, canManageRoles: boolean, canManageChannels: boolean, canManageWebhooks: boolean, canViewAuditLog: boolean, canCreateInvites: boolean, canManageInvites: boolean, ownUserId: string, channels: Array<ChannelView>, directMessages: Array<DmView>, 
+export type ServerView = { canModerateMembers: boolean, canManageServer: boolean, canManageRoles: boolean, canManageChannels: boolean, canManageWebhooks: boolean, canViewAuditLog: boolean, canCreateInvites: boolean, canManageInvites: boolean, 
+/**
+ * `CREATE_EMOJI`: Add emoji in the picker, and Remove on emoji you added.
+ */
+canCreateEmoji?: boolean, ownUserId: string, channels: Array<ChannelView>, directMessages: Array<DmView>, 
 /**
  * The server has older conversations than `direct_messages`
  * (`Snapshot.direct_messages_next`); `load_dms` loads the next page.

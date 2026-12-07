@@ -1,0 +1,105 @@
+# T-125 — The emoji picker, with adding and removing custom emoji
+
+Status: in-progress
+Phase: 3
+Size: L
+Depends on: T-121, T-122
+Paths: `apps/desktop/src/features/emoji/picker/`, `apps/desktop/src/features/chat/Composer.tsx`, `apps/desktop/src-tauri/src/voice_view.rs`, `apps/desktop/src/lib/generated/ServerView.ts`, `docs/`
+
+## Goal
+The desktop emoji picker from #99, opened from the composer's Emoji tool,
+with adding a custom emoji (#78) and removing your own from its right-click
+menu. Reactions (#79) open the same picker and get the choice back.
+
+Source: issues #99 and #78 and the approved FigCraft frames under **Chat and
+voice → Emoji picker · #99** and **Custom emoji · #78**, with
+[the design notes](../../design/emoji-and-reactions.md).
+
+## Scope
+- `EmojiPicker` in `features/emoji/picker/`: the server's custom emoji first,
+  named after the server; Recently used (per server and member, 16 emoji);
+  the standard emoji by category in the catalog's order; search by name,
+  alias and keyword; no-results, loading and failed-image states; keyboard
+  navigation in the grid; screen reader names and announcements as the
+  interaction plan gives them. Standard emoji only without `custom-emoji`.
+- The default skin tone button beside Search, kept on this device per server
+  and member; Shift+Enter or right-click picks a tone for one use.
+- **Add emoji** with Create emoji: image choice, the crop (Keep square on at
+  first, free crop when off), the live preview, and every message on the
+  validation board, before upload and from the server's refusals. At the
+  emoji limit, the footer line and the short dialog.
+- The right-click menu (also Shift+F10 and the menu key): **Copy :name:** on
+  every custom emoji, **Remove :name:** on your own while you have Create
+  emoji, and the confirmation that starts on **Keep emoji**.
+- The composer's Emoji tool, third after Attach and Format.
+- `ServerView.canCreateEmoji` (optional, present when true), so the app knows
+  whether the member holds `CREATE_EMOJI`.
+
+## Out of scope
+Inline rendering, the `:` suggestions and copy handling (T-124), the Manage
+emoji page and role-editor rows (T-126), reactions (#79).
+
+## Public interface
+```tsx
+import { EmojiPicker, type EmojiChoice } from 'features/emoji/picker/EmojiPicker'
+
+<EmojiPicker server={serverId} onChoose={(choice: EmojiChoice) => …} onClose={() => …} label="Add reaction" />
+```
+`EmojiChoice` is `{ kind: 'standard', text, name, tone }` or
+`{ kind: 'custom', text, name, emoji }`. `text` is what a message holds: the
+emoji's characters, with the tone applied, or `:name:`. The picker reads the
+server name, the member and Create emoji from the stores, loads the set,
+records Recently used, and stops its key events from reaching the voice
+shortcuts. The opener places it and returns focus after `onClose`.
+`defaultSkinTone(server, user)` in `preferences.ts` gives the default tone to
+other surfaces, such as the `:` suggestions.
+
+## Decisions
+1. **What a standard emoji inserts:** its characters, with the tone applied,
+   as #78 says messages hold them. A custom emoji inserts `:name:`, with a
+   space added where a letter, digit, `_` or `:` touches it, so it renders.
+2. **Category order:** the catalog's. The frames draw Activities before
+   Travel and places; the catalog (and Unicode) has Travel first. Swapping
+   them is one line in `model.ts` if the design wins.
+3. **People and body** is a second section under the smileys tab, as drawn.
+4. **GIFs:** an animated GIF is uploaded as it is, without a crop; the
+   dialog shows its size and frame count, and checks 128 × 128, frames and
+   bytes before upload. A one-frame GIF is a still image: it can be cropped
+   and becomes a PNG when redrawn.
+5. **Still images** that fit and are not cropped upload their original bytes;
+   otherwise the crop is drawn on a canvas scaled to fit 128 × 128 and
+   encoded as PNG, or JPEG for a JPEG.
+6. **Native `<dialog>`** for Add emoji, the limit and the remove
+   confirmation, so push-to-talk ignores keys while they are open.
+
+## Gaps (the design is silent; nothing new was drawn)
+- `name_held` gives no removal date, so the message has no dates, and the
+  app cannot know whether a held name is usable by someone with Manage emoji.
+- A failed copy to the clipboard shows nothing.
+- A failed removal shows the server's message above the buttons.
+- An emoji whose creator is not in the member list shows only the server
+  name in the footer.
+- Spoken names come from the shortcodes (`thumbsup, medium skin tone`), not
+  Unicode names.
+- `upload_rate_limited`, `too_many_transfers` and `rate_limited` use the
+  generic “Couldn’t add” message.
+- Recently used and its tab are hidden while empty; the custom section and
+  its tab are hidden when the server has none and the member cannot add one.
+- The no-results line leaves out the shorter-word sentence when no shorter
+  word matches.
+- The search clear button is not a Tab stop, to keep the drawn tab order.
+- `useServerEmoji` duplicates T-124's `useEmojiSet`; they can be merged.
+
+## Acceptance criteria
+- The picker matches the frames apart from the differences above, stays
+  responsive with the full catalog and 1,000 custom emoji, loads images
+  lazily and uses the still image under reduced motion.
+- Vitest covers search, sections and order, keyboard navigation, recents,
+  skin tones, permission gating, the menu, validation messages, the limit
+  state and insertion at the cursor.
+
+## Notes from implementation
+- The grid renders only the rows in view (fixed heights), so 1,000 custom
+  emoji and the 1,906 catalog emoji cost a few dozen cells.
+- `src-tauri` changed in one place: the optional `can_create_emoji` field in
+  `voice_view.rs`, regenerated into `ServerView.ts`.
