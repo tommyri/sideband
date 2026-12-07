@@ -484,7 +484,12 @@ export function EmojiPicker({
                         aria-selected={index === current}
                         aria-label={cellLabel(item, status)}
                         className="emoji-cell"
-                        data-active={index === current && focus === 'grid' ? '' : undefined}
+                        data-active={
+                          index === current &&
+                          (focus === 'grid' || menu?.index === index || tonePopover === index)
+                            ? ''
+                            : undefined
+                        }
                         data-current={index === current ? '' : undefined}
                         onMouseEnter={() => setHovered(index)}
                         onMouseDown={(event) => event.preventDefault()}

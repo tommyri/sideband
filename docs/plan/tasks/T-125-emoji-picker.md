@@ -88,6 +88,10 @@ other surfaces, such as the `:` suggestions.
 - The no-results line leaves out the shorter-word sentence when no shorter
   word matches.
 - The search clear button is not a Tab stop, to keep the drawn tab order.
+- “Page Up and Page Down move one section”: from inside a section, Page Up
+  first goes to that section's first emoji, then to the previous section.
+- An emoji that would take the message past 4,000 characters is not
+  inserted, and nothing says so.
 - `useServerEmoji` duplicates T-124's `useEmojiSet`; they can be merged.
 
 ## Acceptance criteria
@@ -101,5 +105,13 @@ other surfaces, such as the `:` suggestions.
 ## Notes from implementation
 - The grid renders only the rows in view (fixed heights), so 1,000 custom
   emoji and the 1,906 catalog emoji cost a few dozen cells.
+- The picker is portaled out of the composer's form; a file pasted or
+  dropped on it is kept from the form's attachment handlers.
+- Checked visually in a throwaway Vite page (not the Tauri app) against the
+  frames for the picker, the composer placement, the right-click menu, the
+  default tone menu, Add emoji and the remove confirmation: the sizes match
+  (picker 352 × 420, list 267 px, 40 px cells, 28 px custom emoji). The Add
+  emoji dialog is 573 px tall empty against the frame's 560. The running
+  app, with a server, was not compared.
 - `src-tauri` changed in one place: the optional `can_create_emoji` field in
   `voice_view.rs`, regenerated into `ServerView.ts`.

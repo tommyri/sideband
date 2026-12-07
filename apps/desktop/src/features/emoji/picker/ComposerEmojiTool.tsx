@@ -66,6 +66,20 @@ export function ComposerEmojiTool({
             ref={panel}
             className="emoji-picker-anchor"
             style={place ? { left: place.left, bottom: place.bottom } : { visibility: 'hidden' }}
+            // React events bubble through the portal to the composer's form,
+            // which would attach a pasted or dropped file to the message.
+            onPaste={(event) => event.stopPropagation()}
+            onDragOver={(event) => {
+              event.stopPropagation()
+              if (event.dataTransfer.types.includes('Files')) {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'none'
+              }
+            }}
+            onDrop={(event) => {
+              event.stopPropagation()
+              event.preventDefault()
+            }}
           >
             <EmojiPicker
               server={server}

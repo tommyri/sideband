@@ -371,6 +371,33 @@ describe('insertion at the cursor', () => {
     expect(input).toHaveFocus()
     expect(input.selectionStart).toBe('Soundcheck :tapeloop:'.length)
   })
+
+  it('keeps a file pasted or dropped on the picker out of the message', async () => {
+    render(
+      <Composer
+        server="s"
+        channel="c"
+        disabled={false}
+        canAttach
+        target={null}
+        cancel={vi.fn()}
+        sent={vi.fn()}
+      />,
+    )
+    const file = new File(['x'], 'notes.txt', { type: 'text/plain' })
+    // The composer takes a pasted file as an attachment…
+    expect(fireEvent.paste(screen.getByRole('textbox'), { clipboardData: { files: [file] } })).toBe(
+      false,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Emoji' }))
+    const search = await screen.findByPlaceholderText('Search emoji')
+    // …but not one pasted into the picker's Search.
+    expect(fireEvent.paste(search, { clipboardData: { files: [file] } })).toBe(true)
+    expect(fireEvent.drop(search, { dataTransfer: { files: [file], types: ['Files'] } })).toBe(
+      false,
+    )
+    expect(screen.queryAllByText(/notes\.txt/)).toHaveLength(1)
+  })
 })
 
 describe('Add emoji', () => {

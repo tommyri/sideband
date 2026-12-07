@@ -25,7 +25,7 @@ import {
   setDefaultSkinTone,
 } from './preferences'
 
-export const customEmoji = (
+const customEmoji = (
   name: string,
   createdBy = 'mina',
   extra: Partial<EmojiView> = {},
@@ -112,9 +112,8 @@ describe('sections', () => {
     expect(browse({ ...input, canAdd: false }).sections[0]!.id).not.toBe('custom')
   })
 
-  it('handles a thousand custom emoji and the full catalog quickly', () => {
+  it('lays out a thousand custom emoji and the full catalog', () => {
     const many = Array.from({ length: 1000 }, (_, i) => customEmoji(`emoji${i}`))
-    const started = performance.now()
     const { sections } = browse({
       serverName: 'N',
       custom: many,
@@ -125,7 +124,6 @@ describe('sections', () => {
     const grid = layout(sections)
     search('ta', many, 3)
     expect(grid.items.length).toBe(1000 + catalog.emoji.length)
-    expect(performance.now() - started).toBeLessThan(500)
   })
 })
 

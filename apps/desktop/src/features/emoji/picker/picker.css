@@ -739,13 +739,18 @@
   content: attr(data-value);
 }
 .emoji-name-size input {
-  width: 100%;
-  min-width: 1ch;
+  /* No width of its own: the hidden copy of the text sizes the column. */
+  width: 0;
+  min-width: 100%;
   padding: 0;
   color: var(--text);
   background: transparent;
   border: 0;
   outline: 0;
+}
+/* The field's border shows focus. */
+.emoji-name-size input:focus-visible {
+  outline: none;
 }
 .emoji-name-size input::placeholder {
   color: var(--muted);
