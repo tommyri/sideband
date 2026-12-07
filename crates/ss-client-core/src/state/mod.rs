@@ -333,6 +333,7 @@ impl StateStore {
         ticket: Ticket,
         fetch: Fetch,
         page: Vec<v1::Message>,
+        partial: bool,
     ) -> Result<(), Error> {
         let mut state = self.0.write();
         if state.generation != ticket.generation
@@ -350,7 +351,7 @@ impl StateStore {
             .messages
             .entry(channel)
             .or_default()
-            .load(page, fetch)?;
+            .load(page, fetch, partial)?;
         state.revision = state.revision.wrapping_add(1);
         Ok(())
     }
@@ -439,13 +440,21 @@ impl State {
         deleted: bool,
         created: bool,
     ) -> Result<ClientEvent, Error> {
-        let message = message.ok_or(Error::Protocol("missing message"))?;
+        let mut message = message.ok_or(Error::Protocol("missing message"))?;
         let channel = id(&message.channel_id)?;
         let key = id(&message.id)?;
         if !self.channels.contains_key(&channel) && !self.direct_messages.contains_key(&channel) {
             return Ok(ClientEvent::MessagesChanged { channel });
         }
         let cache = self.messages.entry(channel).or_default();
+        // Message events carry no reactions (`Message.reactions`): an edit or
+        // a late link preview keeps the ones already held.
+        if !created
+            && message.reactions.is_empty()
+            && let Some(held) = cache.get(key)
+        {
+            message.reactions.clone_from(&held.reactions);
+        }
         // Message events do not carry a refreshed read state. Maintain the live
         // delta over the server's snapshot count, deduplicating cached echoes.
         // ReadStateUpdated remains authoritative and replaces this count.
@@ -524,6 +533,32 @@ impl State {
             {
                 dm.last_message_id = Some(message.id);
             }
+        }
+        Ok(ClientEvent::MessagesChanged { channel })
+    }
+
+    /// A `ReactionAdded` (`added`) or `ReactionRemoved`: the emoji's count
+    /// becomes the event's, and the member's own flag follows their own
+    /// changes. Events arrive in the order the server stored them, so the
+    /// last count is the server's.
+    fn reaction(
+        &mut self,
+        message: &[u8],
+        channel: &[u8],
+        user: &[u8],
+        emoji: &v1::ReactionEmoji,
+        count: u32,
+        added: bool,
+    ) -> Result<ClientEvent, Error> {
+        let channel = id(channel)?;
+        let key = id(message)?;
+        let mine = self
+            .own_user
+            .as_ref()
+            .is_some_and(|own| own.id.as_ref() == user)
+            .then_some(added);
+        if let Some(cache) = self.messages.get_mut(&channel) {
+            cache.react(key, emoji, count, mine);
         }
         Ok(ClientEvent::MessagesChanged { channel })
     }
@@ -723,6 +758,28 @@ impl State {
             },
             Msg::EmojiCreated(_) | Msg::EmojiDeleted(_) | Msg::EmojiLimitsChanged(_) => {
                 E::EmojiChanged
+            }
+            Msg::ReactionAdded(event) => {
+                let emoji = event.emoji.ok_or(Error::Protocol("missing emoji"))?;
+                return self.reaction(
+                    &event.message_id,
+                    &event.channel_id,
+                    &event.user_id,
+                    &emoji,
+                    event.count,
+                    true,
+                );
+            }
+            Msg::ReactionRemoved(event) => {
+                let emoji = event.emoji.ok_or(Error::Protocol("missing emoji"))?;
+                return self.reaction(
+                    &event.message_id,
+                    &event.channel_id,
+                    &event.user_id,
+                    &emoji,
+                    event.count,
+                    false,
+                );
             }
             Msg::Welcome(_) | Msg::Ack(_) | Msg::Pong(_) => {
                 return Err(Error::Protocol("unsolicited response"));
@@ -1008,7 +1065,7 @@ mod tests {
         assert_eq!(cache.deleted().len(), 1);
         assert_eq!(cache.deleted()[0].content, "");
         cache
-            .load(vec![message.clone()], Fetch::Before(None))
+            .load(vec![message.clone()], Fetch::Before(None), false)
             .unwrap();
         assert_eq!(cache.ordered().len(), 0);
         let mut other = message;
@@ -1062,6 +1119,180 @@ mod tests {
             .unwrap();
         (store, key, user)
     }
+    fn unicode(text: &str) -> v1::ReactionEmoji {
+        v1::ReactionEmoji {
+            kind: Some(v1::reaction_emoji::Kind::Unicode(text.into())),
+        }
+    }
+    fn reacted(user: Id, message: Id, channel: Id, emoji: &str, count: u32, added: bool) -> Msg {
+        let (message_id, channel_id, user_id, emoji) = (
+            wire(message),
+            wire(channel),
+            wire(user),
+            Some(unicode(emoji)),
+        );
+        if added {
+            Msg::ReactionAdded(v1::ReactionAdded {
+                message_id,
+                channel_id,
+                user_id,
+                emoji,
+                count,
+            })
+        } else {
+            Msg::ReactionRemoved(v1::ReactionRemoved {
+                message_id,
+                channel_id,
+                user_id,
+                emoji,
+                count,
+            })
+        }
+    }
+    fn reactions(store: &StateStore, channel: Id, key: Id) -> Vec<(String, u32, bool)> {
+        let state = store.read();
+        let message = state.messages[&channel].get(key).unwrap();
+        message
+            .reactions
+            .iter()
+            .map(|summary| {
+                let text = match summary.emoji.as_ref().and_then(|e| e.kind.as_ref()) {
+                    Some(v1::reaction_emoji::Kind::Unicode(text)) => text.clone(),
+                    Some(v1::reaction_emoji::Kind::Custom(name)) => format!(":{name}:"),
+                    None => String::new(),
+                };
+                (text, summary.count, summary.me)
+            })
+            .collect()
+    }
+    #[test]
+    fn reaction_events_set_counts_own_flags_and_order() {
+        let (store, channel, own) = store();
+        let key = Id::generate();
+        let other = Id::generate();
+        store
+            .apply(Msg::MessageCreated(v1::MessageCreated {
+                message: Some(message(key, channel, "hi")),
+                nonce: None,
+            }))
+            .unwrap();
+        let event = store
+            .apply(reacted(other, key, channel, "👍", 1, true))
+            .unwrap();
+        assert!(matches!(event, ClientEvent::MessagesChanged { channel: c } if c == channel));
+        store
+            .apply(reacted(own, key, channel, "🎉", 1, true))
+            .unwrap();
+        // Typed without U+FE0F, the catalog's heart is the same emoji.
+        store
+            .apply(reacted(own, key, channel, "\u{2764}\u{FE0F}", 1, true))
+            .unwrap();
+        store
+            .apply(reacted(own, key, channel, "👍", 2, true))
+            .unwrap();
+        assert_eq!(
+            reactions(&store, channel, key),
+            [
+                ("👍".into(), 2, true),
+                ("🎉".into(), 1, true),
+                ("\u{2764}\u{FE0F}".into(), 1, true)
+            ]
+        );
+        // Another member's change leaves this member's own flag alone.
+        store
+            .apply(reacted(other, key, channel, "🎉", 2, true))
+            .unwrap();
+        store
+            .apply(reacted(other, key, channel, "👍", 1, false))
+            .unwrap();
+        store
+            .apply(reacted(own, key, channel, "\u{2764}", 0, false))
+            .unwrap();
+        assert_eq!(
+            reactions(&store, channel, key),
+            [("👍".into(), 1, true), ("🎉".into(), 2, true)]
+        );
+        // An edit carries no reactions; the held ones stay.
+        store
+            .apply(Msg::MessageUpdated(v1::MessageUpdated {
+                message: Some(message(key, channel, "edited")),
+                nonce: None,
+            }))
+            .unwrap();
+        assert_eq!(reactions(&store, channel, key).len(), 2);
+        // An event for a message that is not cached changes nothing.
+        store
+            .apply(reacted(other, Id::generate(), channel, "👍", 1, true))
+            .unwrap();
+    }
+    #[test]
+    fn concurrent_adds_and_removes_end_at_the_last_stored_count() {
+        // The server stores changes one at a time and publishes each with the
+        // count after it, in that order. Interleaved adds and removes from
+        // many members, applied in that order, end at the server's count
+        // whatever the interleaving; this member's flag follows only its own.
+        let (store, channel, own) = store();
+        let key = Id::generate();
+        store
+            .apply(Msg::MessageCreated(v1::MessageCreated {
+                message: Some(message(key, channel, "hi")),
+                nonce: None,
+            }))
+            .unwrap();
+        let members: Vec<Id> = std::iter::once(own)
+            .chain((0..7).map(|_| Id::generate()))
+            .collect();
+        let mut held = std::collections::BTreeSet::new();
+        let mut seed = 0x9e37_79b9_u32;
+        for _ in 0..500 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let member = members[usize::try_from(seed >> 16).unwrap() % members.len()];
+            let added = held.insert(member);
+            if !added {
+                held.remove(&member);
+            }
+            let count = u32::try_from(held.len()).unwrap();
+            store
+                .apply(reacted(member, key, channel, "🔥", count, added))
+                .unwrap();
+            let now = reactions(&store, channel, key);
+            if count == 0 {
+                assert_eq!(now, []);
+            } else {
+                assert_eq!(now, [("🔥".into(), count, held.contains(&own))]);
+            }
+        }
+    }
+    #[test]
+    fn history_pages_bring_reactions_and_a_partial_page_is_not_the_start() {
+        let (store, channel, _) = store();
+        let keys = {
+            let mut keys: Vec<Id> = (0..3).map(|_| Id::generate()).collect();
+            keys.sort();
+            keys
+        };
+        let page: Vec<v1::Message> = keys
+            .iter()
+            .map(|key| {
+                let mut wire_message = message(*key, channel, "old");
+                wire_message.reactions = vec![v1::ReactionSummary {
+                    emoji: Some(unicode("👍")),
+                    count: 3,
+                    me: true,
+                }];
+                wire_message
+            })
+            .collect();
+        let ticket = store.ticket().unwrap();
+        store
+            .history(channel, ticket, Fetch::Before(None), page, true)
+            .unwrap();
+        let state = store.read();
+        let cache = &state.messages[&channel];
+        assert_eq!(cache.get(keys[0]).unwrap().reactions[0].count, 3);
+        // Three messages, but cut short by the server: older ones remain.
+        assert!(!cache.segment(None).start);
+    }
     #[test]
     fn recent_ring_history_edits_deletes_and_echoes_share_identity() {
         let (store, channel, _) = store();
@@ -1088,6 +1319,7 @@ mod tests {
                     .iter()
                     .map(|key| message(*key, channel, "history"))
                     .collect(),
+                false,
             )
             .unwrap();
         assert_eq!(store.read().messages[&channel].ordered().len(), 205);
@@ -1124,7 +1356,8 @@ mod tests {
                 channel,
                 ticket,
                 Fetch::Before(None),
-                vec![message(first, channel, "stale")]
+                vec![message(first, channel, "stale")],
+                false
             ),
             Err(Error::StateChanged)
         ));
@@ -1421,7 +1654,7 @@ mod tests {
             }
             let page = page.iter().map(|k| message(*k, channel, "old")).collect();
             store
-                .history(channel, ticket, Fetch::Before(before), page)
+                .history(channel, ticket, Fetch::Before(before), page, false)
                 .unwrap();
             before = store.read().messages[&channel]
                 .ordered()
@@ -1448,7 +1681,8 @@ mod tests {
                 channel,
                 ticket,
                 Fetch::Around(keys[0]),
-                vec![message(keys[0], channel, "deleted meanwhile")]
+                vec![message(keys[0], channel, "deleted meanwhile")],
+                false
             ),
             Err(Error::StateChanged)
         ));
@@ -1464,7 +1698,7 @@ mod tests {
         };
         store.welcome(&welcome).unwrap();
         assert!(matches!(
-            store.history(channel, ticket, Fetch::Before(None), Vec::new()),
+            store.history(channel, ticket, Fetch::Before(None), Vec::new(), false),
             Err(Error::StateChanged)
         ));
     }
@@ -1498,7 +1732,7 @@ mod tests {
         let ticket = store.ticket().unwrap();
         let page = serve(all, channel, fetch);
         let len = page.len();
-        store.history(channel, ticket, fetch, page).unwrap();
+        store.history(channel, ticket, fetch, page, false).unwrap();
         len
     }
     fn shown(store: &StateStore, channel: Id, anchor: Option<Id>) -> (Vec<Id>, bool, bool) {

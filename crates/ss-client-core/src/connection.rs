@@ -1396,8 +1396,8 @@ impl Resync {
             for (channel, floor) in floors {
                 let mut before = None;
                 for fetched in 1..=RESYNC_PAGES {
-                    let messages = match resync_page(&history, channel, before).await {
-                        Ok(page) => page,
+                    let (messages, partial) = match resync_page(&history, channel, before).await {
+                        Ok(page) => (page.messages, page.partial),
                         Err(error) => {
                             deferred(error);
                             break;
@@ -1406,7 +1406,7 @@ impl Resync {
                     let oldest = messages
                         .first()
                         .and_then(|first| crate::state::id(&first.id).ok());
-                    let start = messages.len() < 50;
+                    let start = messages.len() < 50 && !partial;
                     let covered = oldest.is_none_or(|oldest| oldest <= floor);
                     let budget = fetched == RESYNC_PAGES;
                     let span = crate::state::Span {
@@ -1488,7 +1488,7 @@ async fn resync_page(
     history: &crate::history::History,
     channel: ss_core::Id,
     before: Option<ss_core::Id>,
-) -> Result<Vec<v1::Message>, Error> {
+) -> Result<crate::history::Page, Error> {
     let mut refused = 0;
     loop {
         match history.page(channel, before, None, None).await {

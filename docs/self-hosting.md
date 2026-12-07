@@ -264,6 +264,14 @@ Settings people usually change:
   the apps to read them again. Emoji images are stored as attachments in the data
   directory, with the metadata that could expose personal information
   removed, and are part of every backup.
+- `limits.reaction_emoji_per_message` and `reaction_per_member`: the
+  ceilings for reactions. Members with **Manage server** set the server's
+  limits in the app, from 1 up to these: by default 50 different emoji on a
+  message and 23 reactions by one member on a message, under ceilings of
+  100 and 50, which are also the most you can set (a ceiling bounds the
+  size of history pages). As with the emoji limits, the lower of the app's
+  value and the ceiling applies from the next restart, and lowering one
+  removes no reaction.
 - `previews.enabled`, `allow`, `deny`: link previews fetch pages from the
   server; see [security §9](security.md#9-link-previews-ssrf) before
   loosening them.

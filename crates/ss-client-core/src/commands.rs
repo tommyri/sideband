@@ -26,6 +26,7 @@ empty_commands! {
     subscribe_track: SubscribeTrack, unsubscribe_track: UnsubscribeTrack, stop_stream: StopStream,
     request_keyframe: RequestKeyframe, set_preferred_quality: SetPreferredQuality,
     set_presence: SetPresence, delete_webhook: DeleteWebhook, revoke_bot_token: RevokeBotToken,
+    add_reaction: AddReaction, remove_reaction: RemoveReaction,
 }
 macro_rules! resource_commands {
     ($($name:ident: $wire:ident => $variant:ident, $result:ty),* $(,)?) => { impl Client { $(
@@ -48,6 +49,9 @@ resource_commands! {
     create_bot: CreateBot => Bot, v1::Bot,
     reset_bot_token: ResetBotToken => Bot, v1::Bot,
     list_bots: ListBots => Bots, v1::BotList,
+    list_reactions: ListReactions => ReactionPage, v1::ReactionPage,
+    get_reaction_limits: GetReactionLimits => ReactionLimits, v1::ReactionSettings,
+    set_reaction_limits: SetReactionLimits => ReactionLimits, v1::ReactionSettings,
 }
 impl Client {
     /// Load the next page of older conversations into the state, from

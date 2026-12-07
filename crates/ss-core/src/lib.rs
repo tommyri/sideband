@@ -1,7 +1,8 @@
 //! Shared domain primitives for Sideband.
 //!
 //! Ids, permissions, channel and user kinds, voice profiles, timestamps, and
-//! custom emoji name rules with the built-in emoji catalog live here.
+//! custom emoji name rules with the built-in emoji catalog, and reaction emoji
+//! validation live here.
 //! Parsing failures are [`CoreError`]. This crate does not perform network
 //! or storage I/O. The optional `sqlx` feature maps [`Id`] to a
 //! 16-byte SQLite `BLOB`.
@@ -15,6 +16,7 @@ mod id;
 pub mod pairing;
 mod permissions;
 pub mod profile_devices;
+pub mod reaction;
 mod timestamp;
 mod user;
 mod voice;

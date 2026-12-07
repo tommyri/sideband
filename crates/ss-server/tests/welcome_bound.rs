@@ -461,3 +461,59 @@ async fn the_custom_emoji_set_costs_the_welcome_only_its_marker() {
     assert_ne!(after.emoji_revision, before.emoji_revision);
     assert_eq!(after.encoded_len(), before.encoded_len());
 }
+
+/// Reactions add nothing to a `Welcome` (#79): history and search carry
+/// them, never the snapshot, so the bound above holds with every message
+/// reacted to at the ceilings.
+#[tokio::test]
+async fn reactions_leave_the_welcome_unchanged() {
+    let seeded = seed(Guild {
+        strings: Strings::Typical,
+        members: 3,
+        roles: 1,
+        held: 1,
+        channels: 2,
+        topics: Topics::Absent,
+    })
+    .await;
+    let mut conn = seeded.pool.write().await;
+    let channel: Id = sqlx::query_scalar(
+        "SELECT id FROM channels WHERE parent_id IS NOT NULL ORDER BY position LIMIT 1",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let message = Id::generate();
+    db::messages::insert(
+        &mut conn,
+        db::NewMessage {
+            id: message,
+            channel_id: channel,
+            author_id: Some(seeded.viewer),
+            webhook_id: None,
+            webhook_name: None,
+            content: "hello".into(),
+            reply_to: None,
+            mentions: Vec::new(),
+            mentions_everyone: false,
+        },
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    let len = async || {
+        snapshot::build(&seeded.perms, seeded.viewer)
+            .await
+            .unwrap()
+            .encoded_len()
+    };
+    let before = len().await;
+    let mut conn = seeded.pool.write().await;
+    for n in 0..100 {
+        db::reactions::insert(&mut conn, message, seeded.viewer, &format!(":{n:a>32}:"), 1)
+            .await
+            .unwrap();
+    }
+    drop(conn);
+    assert_eq!(len().await, before);
+}

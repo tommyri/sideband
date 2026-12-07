@@ -37,6 +37,7 @@ package socialspeak.v1;
 // 19 CREATE_CHANNELS
 // 20 CREATE_EMOJI
 // 21 MANAGE_EMOJI
+// 22 ADD_REACTIONS
 
 // A 16-byte ULID.
 message Id {
@@ -68,6 +69,12 @@ enum ErrorCode {
   ERROR_CODE_BANNED = 7;
   ERROR_CODE_INTERNAL = 8;
   ERROR_CODE_PROTOCOL_VERSION = 9;
+  // `AddReaction`: the emoji is new to a message that already has the most
+  // different emoji the server allows.
+  ERROR_CODE_MESSAGE_REACTION_LIMIT = 10;
+  // `AddReaction`: the member already has the most reactions the server
+  // allows on that message.
+  ERROR_CODE_MEMBER_REACTION_LIMIT = 11;
 }
 
 // Account kind.

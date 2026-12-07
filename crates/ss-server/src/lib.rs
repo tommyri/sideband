@@ -24,6 +24,7 @@ pub mod media;
 pub mod observe;
 pub mod perms;
 pub mod previews;
+pub mod reactions;
 pub mod registry;
 pub mod serve;
 pub mod snapshot;

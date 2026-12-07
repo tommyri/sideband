@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package socialspeak.v1;
+
+import "socialspeak/v1/common.proto";
+
+// Reactions: members react to a message with an emoji.
+// Spec: docs/plan/02-protocol.md sections 3, 6 and 7.
+//
+// A member reacts at most once per emoji on a message. `Message.reactions`
+// carries, per emoji, the count and whether the receiving member reacted, in
+// history pages and search results; message events leave it empty, and a
+// client keeps the reactions it holds when it applies `MessageUpdated`.
+// `ReactionAdded` and `ReactionRemoved` carry every later change, with the
+// emoji's count after it. Who reacted is loaded on demand with
+// `ListReactions`. Reactions never travel in `Welcome`. The server
+// advertises `reactions` in `ServerInfo.features`.
+
+// A reaction's emoji: one Unicode emoji or a server custom emoji by name.
+message ReactionEmoji {
+  // Which kind of emoji.
+  oneof kind {
+    // One emoji from the shared catalog
+    // (`crates/ss-core/data/emoji-catalog.json`): an entry's sequence or one
+    // of its skin-tone variants. U+FE0F is optional when sending; the server
+    // sends the catalog's spelling.
+    string unicode = 1;
+    // A custom emoji's name, lowercase, without colons. Adding needs an
+    // emoji of that name on the server; a reaction stays when the emoji is
+    // removed, and clients then show it as `:name:` text.
+    string custom = 2;
+  }
+}
+
+// One emoji's reactions on a message, as the receiving member sees them.
+message ReactionSummary {
+  // The emoji.
+  ReactionEmoji emoji = 1;
+  // How many members reacted with it. At least 1.
+  uint32 count = 2;
+  // Whether the receiving member is one of them.
+  bool me = 3;
+}
+
+// React to a message. Needs `VIEW_CHANNEL` and `ADD_REACTIONS` in its
+// channel; a bot needs `ADD_REACTIONS` in its token's scopes as well. A
+// reaction the member already has is a no-op: `Ack.empty` and no event.
+// Refused with `MESSAGE_REACTION_LIMIT` when the emoji is new to a message
+// that already has the most different emoji allowed, and with
+// `MEMBER_REACTION_LIMIT` when the member already has the most reactions
+// allowed on it. Answered with `Ack.empty`.
+message AddReaction {
+  // 16-byte id of a message the member can see.
+  bytes message_id = 1;
+  // The emoji.
+  ReactionEmoji emoji = 2;
+}
+
+// Remove the caller's own reaction. Needs only `VIEW_CHANNEL`: a member who
+// may no longer react can still take theirs back. Nobody removes anyone
+// else's. Removing a reaction the member does not have is a no-op. Answered
+// with `Ack.empty`.
+message RemoveReaction {
+  // 16-byte id of a message the member can see.
+  bytes message_id = 1;
+  // The emoji. A Unicode emoji is matched without U+FE0F, and a custom name
+  // need not exist any more.
+  ReactionEmoji emoji = 2;
+}
+
+// List who reacted to a message with one emoji, oldest reaction first.
+// Needs `VIEW_CHANNEL`. Answered with `Ack.reaction_page`.
+message ListReactions {
+  // 16-byte message id.
+  bytes message_id = 1;
+  // The emoji.
+  ReactionEmoji emoji = 2;
+  // `ReactionPage.next`. Opaque. Absent starts from the oldest reaction.
+  optional bytes cursor = 3;
+  // Page size. Zero, or more than 100, means 100.
+  uint32 limit = 4;
+}
+
+// One member's reaction, for the who-reacted list.
+message Reactor {
+  // The member, also when they have left or their account was deleted
+  // (`User.deleted`).
+  User user = 1;
+  // When they reacted, Unix milliseconds.
+  int64 created_at = 2;
+}
+
+// One page of `ListReactions`.
+message ReactionPage {
+  // 16-byte message id.
+  bytes message_id = 1;
+  // The emoji, as the server spells it.
+  ReactionEmoji emoji = 2;
+  // Reactions, oldest first.
+  repeated Reactor reactors = 3;
+  // Pass as `ListReactions.cursor` for the next page. Absent on the last
+  // page.
+  optional bytes next = 4;
+  // How many members reacted with this emoji.
+  uint32 count = 5;
+}
+
+// The adjustable reaction limits, or the operator's ceilings for them.
+message ReactionLimits {
+  // Most different emoji on one message.
+  uint32 emoji_per_message = 1;
+  // Most emoji one member may add to one message.
+  uint32 per_member = 2;
+}
+
+// The limits in force and the ceilings. Answers `GetReactionLimits` and
+// `SetReactionLimits`.
+message ReactionSettings {
+  // The limits in force, already clamped to `ceilings`.
+  ReactionLimits limits = 1;
+  // The operator's ceilings from `config.toml`.
+  ReactionLimits ceilings = 2;
+}
+
+// Read the reaction limits and ceilings. Any signed-in member or bot.
+// Answered with `Ack.reaction_limits`.
+message GetReactionLimits {}
+
+// Change the reaction limits. Requires `MANAGE_SERVER`. An absent field
+// keeps its stored value; a present one must be from 1 to its ceiling.
+// Lowering a limit keeps existing reactions. Answered with
+// `Ack.reaction_limits`.
+message SetReactionLimits {
+  // Most different emoji on one message.
+  optional uint32 emoji_per_message = 1;
+  // Most emoji one member may add to one message.
+  optional uint32 per_member = 2;
+}
+
+// A member reacted. Sent to every connection and bot event stream that can
+// see the message's channel, the reacting member's own included, in the
+// order the server stored the changes.
+message ReactionAdded {
+  // 16-byte message id.
+  bytes message_id = 1;
+  // 16-byte id of the message's channel.
+  bytes channel_id = 2;
+  // 16-byte id of the member who reacted.
+  bytes user_id = 3;
+  // The emoji, as the server spells it.
+  ReactionEmoji emoji = 4;
+  // How many members have reacted with this emoji now, this one included.
+  // An emoji whose count was 0 goes after the message's other emoji.
+  uint32 count = 5;
+}
+
+// A member removed their reaction. Sent as `ReactionAdded` is. Deleting a
+// message removes its reactions without this event.
+message ReactionRemoved {
+  // 16-byte message id.
+  bytes message_id = 1;
+  // 16-byte id of the message's channel.
+  bytes channel_id = 2;
+  // 16-byte id of the member whose reaction it was.
+  bytes user_id = 3;
+  // The emoji, as the server spells it.
+  ReactionEmoji emoji = 4;
+  // How many members have reacted with this emoji now. 0 removes the emoji
+  // from the message.
+  uint32 count = 5;
+}

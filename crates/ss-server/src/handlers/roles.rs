@@ -54,6 +54,10 @@ pub enum Error {
     /// until the next one would be accepted.
     #[error("{0}")]
     RateLimited(&'static str, std::time::Duration),
+    /// A limit with a code of its own, such as
+    /// `ERROR_CODE_MESSAGE_REACTION_LIMIT`, so clients can say which.
+    #[error("{1}")]
+    Limit(ErrorCode, &'static str),
     /// SQLite failed. The wire message stays generic.
     #[error(transparent)]
     Database(#[from] db::Error),
@@ -67,6 +71,7 @@ impl Error {
             Self::NotFound(_) => ErrorCode::NotFound,
             Self::Invalid(_) => ErrorCode::Invalid,
             Self::RateLimited(..) => ErrorCode::RateLimited,
+            Self::Limit(code, _) => *code,
             Self::Database(_) => ErrorCode::Internal,
         }
     }

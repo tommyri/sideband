@@ -44,7 +44,9 @@ async fn execute(
         Err(Error::NotFound(_)) => Err(HttpError::NotFound),
         Err(Error::Invalid(_)) => Err(HttpError::BadRequest),
         Err(Error::RateLimited(_, wait)) => Err(HttpError::RateLimited(wait)),
-        Err(Error::Forbidden(_) | Error::Database(_)) => Err(HttpError::Internal),
+        Err(Error::Forbidden(_) | Error::Limit(..) | Error::Database(_)) => {
+            Err(HttpError::Internal)
+        }
     }
 }
 

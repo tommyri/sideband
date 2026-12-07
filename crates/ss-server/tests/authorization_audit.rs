@@ -510,6 +510,46 @@ const COMMANDS: &[(&str, Command)] = &[
         "SetEmojiLimits",
         Command::Handled(&[("handlers/emoji.rs", perms(&["MANAGE_EMOJI"]))]),
     ),
+    (
+        "AddReaction",
+        Command::Handled(&[(
+            "handlers/reactions.rs",
+            perms_and(&["VIEW_CHANNEL", "ADD_REACTIONS"], &["visible_message("]),
+        )]),
+    ),
+    (
+        "RemoveReaction",
+        // Own reactions only: the row is named by the actor's id, so no
+        // permission can reach another member's reaction.
+        Command::Handled(&[(
+            "handlers/reactions.rs",
+            perms_and(
+                &["VIEW_CHANNEL"],
+                &[
+                    "visible_message(",
+                    "reactions::delete(&mut tx, message_id, actor, &stored)",
+                ],
+            ),
+        )]),
+    ),
+    (
+        "ListReactions",
+        Command::Handled(&[(
+            "handlers/reactions.rs",
+            perms_and(&["VIEW_CHANNEL"], &["visible_message("]),
+        )]),
+    ),
+    (
+        "GetReactionLimits",
+        Command::Handled(&[(
+            "handlers/reactions.rs",
+            open("every signed-in member and bot may read the reaction limits"),
+        )]),
+    ),
+    (
+        "SetReactionLimits",
+        Command::Handled(&[("handlers/reactions.rs", perms(&["MANAGE_SERVER"]))]),
+    ),
 ];
 
 /// Bot creation: a member with `MANAGE_SERVER`, never a bot, and scopes
@@ -775,6 +815,24 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "http/bots.rs",
         "delete",
         "/api/v1/emoji/{emoji_id}",
+        BOT_ACTION,
+    ),
+    (
+        "http/bots.rs",
+        "put",
+        "/api/v1/messages/{message_id}/reactions/{emoji}",
+        BOT_ACTION,
+    ),
+    (
+        "http/bots.rs",
+        "delete",
+        "/api/v1/messages/{message_id}/reactions/{emoji}",
+        BOT_ACTION,
+    ),
+    (
+        "http/bots.rs",
+        "get",
+        "/api/v1/messages/{message_id}/reactions/{emoji}",
         BOT_ACTION,
     ),
     (

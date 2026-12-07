@@ -65,12 +65,18 @@ server_settings  (key PK, value TEXT)  -- name, description, icon, registration_
                                          -- emoji_max_bytes, emoji_max_frames,
                                          -- emoji_max_count, emoji_adds_per_window,
                                          -- emoji_revision (0017),
-                                         -- emoji_advertised (written at start)
+                                         -- emoji_advertised (written at start),
+                                         -- reaction_max_emoji,
+                                         -- reaction_max_per_member (0018)
 custom_emoji     (id PK, name UNIQUE /*lowercase*/, attachment_id FK UNIQUE,
                   created_by FK users, created_at, animated INTEGER)
                   -- 0017 (#78, T-120)
 custom_emoji_removed (name PK, removed_at, removed_by FK users NULL)
                   -- 0017: removed names, held 30 days for MANAGE_EMOJI
+message_reactions (message_id FK messages ON DELETE CASCADE, user_id FK users,
+                  emoji TEXT /*1-64 bytes*/, created_at,
+                  PRIMARY KEY(message_id, user_id, emoji)) WITHOUT ROWID
+                  -- 0018 (#79, T-123)
 ```
 
 Indexes: `messages(channel_id, id DESC)`, `messages(author_id)`,
@@ -79,7 +85,9 @@ Indexes: `messages(channel_id, id DESC)`, `messages(author_id)`,
 `message_nonces(created_at)`, `channel_members(user_id, channel_id)`
 (migration 0007, T-109: the DM page and the group-DM count look members up
 by user), and the partial unique `bot_tokens(bot_id) WHERE revoked_at IS
-NULL` (migration 0008).
+NULL` (migration 0008), and `message_reactions(message_id, emoji,
+created_at, user_id)` (migration 0018: per-emoji counts, the first-added
+order and the who-reacted pages).
 
 A bot (`users.kind = 1`, T-080) has no usable password (`password_hash` is
 not a PHC string, and login skips bot accounts) and never a `sessions` row.
@@ -99,6 +107,17 @@ it names. `emoji_revision` is 32 hex digits of random bytes that change on
 every add and remove and whenever the limits in force or the ceilings
 change; `emoji_advertised` records the limits and ceilings last advertised,
 so a start after a `config.toml` edit can tell.
+
+A `message_reactions` row is one member's reaction to one message. `emoji` is
+a built-in catalog emoji with every U+FE0F removed (the protocol sends the
+catalog's spelling back), or a custom emoji's lowercase name as `:name:`,
+which keeps the row meaningful after the emoji is removed. Deleting a message
+(a soft delete) deletes its rows in the same transaction; the cascade covers
+a hard delete. A member who leaves keeps their rows. The two limits
+(`reaction_max_emoji`, default 50, and `reaction_max_per_member`, default
+23) are plain values clamped, when read, to the `config.toml` ceilings, and
+checked in the write transaction that adds a row; lowering one deletes
+nothing.
 
 Nonces are kept 5 minutes after the message was stored (`02-protocol.md`
 §1.2). Message search (T-065, migration 0006) is an FTS5 external-content
@@ -141,14 +160,14 @@ a cap keeps its rows; only additions are refused (`docs/security.md` §7).
 | 19 | `CREATE_CHANNELS` | Create permanent text and voice rooms |
 | 20 | `CREATE_EMOJI` | Add custom emoji, and remove the ones you added while you hold it |
 | 21 | `MANAGE_EMOJI` | Remove any custom emoji and change the emoji limits; does not allow adding |
-
-Bit 22 belongs to reactions (#79).
+| 22 | `ADD_REACTIONS` | React to messages you can see. Taking your own reaction back needs no bit; nobody removes another member's |
 
 `channel_admins(channel_id, user_id)` records explicit room administrators. Creating a text or voice room and assigning its human creator share a transaction. Managers can revoke that grant independently of the historical `created_by` field. Upgrading leaves existing rooms and role grants intact.
 
 Default `@everyone` role: `VIEW_CHANNEL | SEND_MESSAGES | ATTACH_FILES |
-CONNECT | SPEAK | STREAM | CREATE_INVITES | CHANGE_NICKNAME | CREATE_EMOJI`.
-Migration 0017 adds `CREATE_EMOJI` to an existing `@everyone` only when it
+CONNECT | SPEAK | STREAM | CREATE_INVITES | CHANGE_NICKNAME | CREATE_EMOJI |
+ADD_REACTIONS`. Migration 0018 adds `ADD_REACTIONS` to every existing
+`@everyone`; a channel override can still deny it. Migration 0017 adds `CREATE_EMOJI` to an existing `@everyone` only when it
 holds `ATTACH_FILES`, so a server that stopped members posting images does
 not start publishing emoji images. Default `Admin`
 role: `ADMINISTRATOR`. The owner (first user) gets `Admin`. The seeded `Admin`
@@ -162,7 +181,7 @@ base   = OR(permissions of u's roles) | @everyone.permissions
 if base has ADMINISTRATOR → allow all
 for each role r of u (plus @everyone), override = channel_overrides[c][r]:
     base = (base & ~override.deny) | override.allow
-DM channels: VIEW_CHANNEL|SEND_MESSAGES|ATTACH_FILES iff u ∈ channel_members
+DM channels: VIEW_CHANNEL|SEND_MESSAGES|ATTACH_FILES|ADD_REACTIONS iff u ∈ channel_members
 ```
 
 Bots: a bot account holds only the bits that its roles grant (as above,

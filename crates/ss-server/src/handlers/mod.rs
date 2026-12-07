@@ -3,7 +3,8 @@
 //! [`roles`] answers role and override commands. [`presence`] answers
 //! `SetPresence`. [`profile`] answers `UpdateProfile`. [`dm`] answers
 //! direct messages. [`bots`] answers bot account commands. `emoji` answers
-//! the custom emoji list, removal and limits. The connection sends
+//! the custom emoji list, removal and limits. `reactions` answers message
+//! reactions and their limits, and publishes its own events. The connection sends
 //! the ack, then the event, and publishes the event for other sessions.
 
 pub mod bots;
@@ -14,6 +15,7 @@ pub(crate) mod messages;
 mod moderation;
 mod presence;
 mod profile;
+pub(crate) mod reactions;
 mod roles;
 mod webhooks;
 
@@ -26,5 +28,6 @@ pub(crate) use moderation::Moderation;
 pub use moderation::{DeletedAccount, ban_account, delete_account, grant_admin, unban_account};
 pub use presence::Presence;
 pub(crate) use profile::{Profiles, member};
+pub use reactions::Reactions;
 pub use roles::{CommandReply, Error, Roles};
 pub use webhooks::Webhooks;

@@ -1,7 +1,15 @@
 //! `GET /api/v1/channels/{id}/messages` and `.../around/{message_id}`.
 //!
 //! Bearer auth is the session token from `Welcome`. A channel the caller
-//! cannot view is a 404. Pages are ascending id order, at most 100 messages.
+//! cannot view is a 404. Pages are ascending id order, at most 100 messages,
+//! each with its reactions as the caller sees them.
+//!
+//! A page's JSON body stays within [`PAGE_BYTES`]: when the messages asked
+//! for would pass it, the page holds fewer, dropping those farthest from the
+//! cursor (the oldest of a `before` page, the newest of an `after` page, the
+//! farther end of an `around` page), never the last one, and the response
+//! carries [`PARTIAL`] so a client knows the page did not reach the end of
+//! the channel and pages on from the message at its edge.
 
 use std::sync::Arc;
 
@@ -9,7 +17,7 @@ use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::get,
 };
 use base64::Engine;
@@ -24,6 +32,23 @@ use crate::{
     handlers::messages::to_proto,
     perms::{AccessError, PermissionService},
 };
+
+/// The most bytes of JSON one history page carries: the 1 MiB of a control
+/// frame, so a page stays as small as anything else a client reads.
+pub const PAGE_BYTES: usize = 1024 * 1024;
+/// Response header set to `1` on a page cut short by [`PAGE_BYTES`].
+pub const PARTIAL: &str = "x-sideband-partial-page";
+
+/// Which messages a page cut short keeps: the edge nearest its cursor.
+#[derive(Clone, Copy)]
+enum Keep {
+    /// A `before` page (or the newest): its newest messages.
+    Newest,
+    /// An `after` page: its oldest messages.
+    Oldest,
+    /// An `around` page: the messages nearest this one.
+    Around(Id),
+}
 
 /// Shared auth and permission snapshot.
 #[derive(Clone)]
@@ -62,7 +87,7 @@ async fn page(
     Path(channel_id): Path<String>,
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
-) -> Result<Json<Vec<Value>>, HttpError> {
+) -> Result<Response, HttpError> {
     let user = caller(&state, &headers).await?;
     let channel_id = parse_id(&channel_id)?;
     visible(&state, user, channel_id)?;
@@ -86,7 +111,12 @@ async fn page(
         messages::page_before(&mut conn, channel_id, before, limit).await
     }
     .map_err(|_| HttpError::Internal)?;
-    wires(&mut conn, &page).await
+    let keep = if after.is_some() {
+        Keep::Oldest
+    } else {
+        Keep::Newest
+    };
+    wires(&mut conn, &page, user, keep).await
 }
 
 async fn around(
@@ -94,7 +124,7 @@ async fn around(
     Path((channel_id, message_id)): Path<(String, String)>,
     Query(query): Query<LimitQuery>,
     headers: HeaderMap,
-) -> Result<Json<Vec<Value>>, HttpError> {
+) -> Result<Response, HttpError> {
     let user = caller(&state, &headers).await?;
     let channel_id = parse_id(&channel_id)?;
     let message_id = parse_id(&message_id)?;
@@ -109,21 +139,95 @@ async fn around(
     let page = messages::page_around(&mut conn, channel_id, message_id, limit)
         .await
         .map_err(|_| HttpError::Internal)?;
-    wires(&mut conn, &page).await
+    wires(&mut conn, &page, user, Keep::Around(message_id)).await
 }
 
 async fn wires(
     conn: &mut sqlx::SqliteConnection,
     page: &[db::Message],
-) -> Result<Json<Vec<Value>>, HttpError> {
-    let mut values = Vec::with_capacity(page.len());
+    viewer: Id,
+    keep: Keep,
+) -> Result<Response, HttpError> {
+    let mut wires = Vec::with_capacity(page.len());
     for message in page {
-        let wire = to_proto(conn, message)
-            .await
-            .map_err(|_| HttpError::Internal)?;
-        values.push(message_json(&wire));
+        wires.push(
+            to_proto(conn, message)
+                .await
+                .map_err(|_| HttpError::Internal)?,
+        );
     }
-    Ok(Json(values))
+    crate::reactions::attach(conn, &mut wires, viewer)
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    let values: Vec<Value> = wires.iter().map(message_json).collect();
+    let (values, partial) = within_budget(values, keep, PAGE_BYTES);
+    let mut response = Json(values).into_response();
+    if partial {
+        response
+            .headers_mut()
+            .insert(PARTIAL, axum::http::HeaderValue::from_static("1"));
+    }
+    Ok(response)
+}
+
+/// The messages of `values` (ascending) that fit `budget` bytes as a JSON
+/// array, chosen by `keep`, and whether any were left out. One message is
+/// always kept.
+fn within_budget(values: Vec<Value>, keep: Keep, budget: usize) -> (Vec<Value>, bool) {
+    let sizes: Vec<usize> = values
+        .iter()
+        .map(|value| serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len()))
+        .collect();
+    // Brackets, then each message and its comma.
+    let total = sizes.iter().fold(2_usize, |sum, size| {
+        sum.saturating_add(size.saturating_add(1))
+    });
+    if total <= budget || values.len() <= 1 {
+        return (values, false);
+    }
+    let start = match keep {
+        Keep::Newest => values.len() - 1,
+        Keep::Oldest => 0,
+        Keep::Around(target) => values
+            .iter()
+            .position(|value| value["id"] == json!(b64(&target.as_bytes())))
+            .unwrap_or(values.len() / 2),
+    };
+    let (mut from, mut to) = (start, start);
+    let mut used = 2_usize.saturating_add(sizes[start].saturating_add(1));
+    loop {
+        // Grow toward older messages for `Newest`, newer for `Oldest`, and
+        // alternately both ways around a target.
+        let older = from.checked_sub(1);
+        let newer = (to + 1 < values.len()).then_some(to + 1);
+        let next = match keep {
+            Keep::Newest => older.map(|at| (at, true)),
+            Keep::Oldest => newer.map(|at| (at, false)),
+            Keep::Around(_) => {
+                let before = start - from;
+                let after = to - start;
+                match (older, newer) {
+                    (Some(at), Some(_)) if before <= after => Some((at, true)),
+                    (_, Some(at)) => Some((at, false)),
+                    (Some(at), None) => Some((at, true)),
+                    (None, None) => None,
+                }
+            }
+        };
+        let Some((at, is_older)) = next else { break };
+        let grown = used.saturating_add(sizes[at].saturating_add(1));
+        if grown > budget {
+            break;
+        }
+        used = grown;
+        if is_older {
+            from = at;
+        } else {
+            to = at;
+        }
+    }
+    let kept: Vec<Value> = values.into_iter().skip(from).take(to - from + 1).collect();
+    (kept, true)
 }
 
 async fn caller(state: &HistoryState, headers: &HeaderMap) -> Result<Id, HttpError> {
@@ -226,7 +330,34 @@ fn message_json(message: &v1::Message) -> Value {
     if let Some(name) = &message.webhook_name {
         value.insert("webhookName".into(), json!(name));
     }
+    if !message.reactions.is_empty() {
+        value.insert("reactions".into(), reactions_json(&message.reactions));
+    }
     Value::Object(value)
+}
+
+/// `Message.reactions` as protobuf JSON: `[{emoji: {unicode | custom},
+/// count, me}]`, `me` left out when false.
+pub(crate) fn reactions_json(reactions: &[v1::ReactionSummary]) -> Value {
+    Value::Array(
+        reactions
+            .iter()
+            .map(|summary| {
+                let mut value = Map::new();
+                let emoji = match summary.emoji.as_ref().and_then(|emoji| emoji.kind.as_ref()) {
+                    Some(v1::reaction_emoji::Kind::Unicode(text)) => json!({ "unicode": text }),
+                    Some(v1::reaction_emoji::Kind::Custom(name)) => json!({ "custom": name }),
+                    None => json!({}),
+                };
+                value.insert("emoji".into(), emoji);
+                value.insert("count".into(), json!(summary.count));
+                if summary.me {
+                    value.insert("me".into(), json!(true));
+                }
+                Value::Object(value)
+            })
+            .collect(),
+    )
 }
 
 fn user_json(user: &v1::User) -> Value {

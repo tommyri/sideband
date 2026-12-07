@@ -17,12 +17,10 @@ sqlx = ["dep:sqlx"]
 [dependencies]
 bitflags.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sqlx = { workspace = true, optional = true }
 thiserror.workspace = true
 ulid.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
 
 [lints]
 workspace = true

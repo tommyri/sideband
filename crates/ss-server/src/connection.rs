@@ -97,6 +97,7 @@ pub struct Server {
     bots: Arc<Bots>,
     profiles: Profiles,
     emoji: EmojiCommands,
+    reactions: crate::handlers::Reactions,
     /// The per-member custom emoji add limit, for the HTTPS add route.
     emoji_adds: crate::emoji::AddWindow,
     presence: Presence,
@@ -159,6 +160,11 @@ impl Server {
             webhooks,
             profiles: Profiles::new(Arc::clone(&perms), Arc::clone(&registry)),
             emoji: EmojiCommands::new(Arc::clone(&perms), files.clone()),
+            reactions: crate::handlers::Reactions::new(
+                Arc::clone(&perms),
+                bus.clone(),
+                files.clone(),
+            ),
             emoji_adds: crate::emoji::AddWindow::default(),
             presence: Presence::new(Arc::clone(&registry)),
             moderation: Moderation::new(
@@ -821,6 +827,7 @@ fn welcome_envelope(
                     "profileDevices".into(),
                     "bots".into(),
                     "custom-emoji".into(),
+                    "reactions".into(),
                 ],
             }),
             resume_token: authed.resume_token.clone(),
@@ -1611,7 +1618,10 @@ async fn handle(
     if let Some(result) = server.profiles.dispatch(user, msg).await {
         return Some(result);
     }
-    server.emoji.dispatch(user, msg).await
+    if let Some(result) = server.emoji.dispatch(user, msg).await {
+        return Some(result);
+    }
+    server.reactions.dispatch(user, msg).await
 }
 
 /// Bots also spend their own budget, on every transport (T-080).

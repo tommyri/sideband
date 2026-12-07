@@ -42,7 +42,7 @@ proptest! {
     }
 
     #[test]
-    fn permissions_round_trip_through_role_scalar(bits in 0_u64..(1 << 22)) {
+    fn permissions_round_trip_through_role_scalar(bits in 0_u64..(1 << 23)) {
         let permissions = permissions_from_bits(bits).unwrap();
         prop_assert_eq!(permissions.bits(), bits);
         let role = v1::Role { permissions: permissions.bits(), ..Default::default() };
@@ -55,7 +55,7 @@ proptest! {
 
 #[test]
 fn unknown_bits_are_rejected_even_with_administrator() {
-    for bit in 22..64 {
+    for bit in 23..64 {
         let bits = (1_u64 << bit) | Permissions::ADMINISTRATOR.bits();
         let error = PermissionError::UnknownBits { bits };
         assert_eq!(permissions_from_bits(bits), Err(error));

@@ -24,7 +24,7 @@ use axum::{
         IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
     },
-    routing::{delete, get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 use base64::Engine;
 use serde::Deserialize;
@@ -62,6 +62,18 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/api/v1/events", get(events))
         .route("/api/v1/emoji", get(list_emoji))
         .route("/api/v1/emoji/{emoji_id}", delete(remove_emoji))
+        .route(
+            "/api/v1/messages/{message_id}/reactions/{emoji}",
+            put(add_reaction),
+        )
+        .route(
+            "/api/v1/messages/{message_id}/reactions/{emoji}",
+            delete(remove_reaction),
+        )
+        .route(
+            "/api/v1/messages/{message_id}/reactions/{emoji}",
+            get(list_reactions),
+        )
         .with_state(server)
 }
 
@@ -199,6 +211,101 @@ async fn remove_emoji(
         emoji_id: id_to_bytes(emoji_id),
     };
     answer(server.bot_command(&bot, Msg::DeleteEmoji(command)).await)
+}
+
+/// A reaction emoji from its path segment: `:name:` for a custom emoji,
+/// otherwise the Unicode emoji itself, percent-encoded.
+fn path_emoji(segment: &str) -> v1::ReactionEmoji {
+    let kind = match segment
+        .strip_prefix(':')
+        .and_then(|rest| rest.strip_suffix(':'))
+    {
+        Some(name) => v1::reaction_emoji::Kind::Custom(name.to_owned()),
+        None => v1::reaction_emoji::Kind::Unicode(segment.to_owned()),
+    };
+    v1::ReactionEmoji { kind: Some(kind) }
+}
+
+/// `AddReaction` → `204`. The token needs the add reactions scope.
+async fn add_reaction(
+    State(server): State<Arc<Server>>,
+    Path((message_id, emoji)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let bot = match caller(&server, &headers).await {
+        Ok(bot) => bot,
+        Err(response) => return *response,
+    };
+    let Ok(message_id) = parse_id(&message_id) else {
+        return bad_request("message id must be a ULID or base64url");
+    };
+    let command = v1::AddReaction {
+        message_id: id_to_bytes(message_id),
+        emoji: Some(path_emoji(&emoji)),
+    };
+    answer(server.bot_command(&bot, Msg::AddReaction(command)).await)
+}
+
+/// `RemoveReaction` of the bot's own reaction → `204`.
+async fn remove_reaction(
+    State(server): State<Arc<Server>>,
+    Path((message_id, emoji)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let bot = match caller(&server, &headers).await {
+        Ok(bot) => bot,
+        Err(response) => return *response,
+    };
+    let Ok(message_id) = parse_id(&message_id) else {
+        return bad_request("message id must be a ULID or base64url");
+    };
+    let command = v1::RemoveReaction {
+        message_id: id_to_bytes(message_id),
+        emoji: Some(path_emoji(&emoji)),
+    };
+    answer(server.bot_command(&bot, Msg::RemoveReaction(command)).await)
+}
+
+#[derive(Deserialize)]
+struct ReactionQuery {
+    cursor: Option<String>,
+    limit: Option<u32>,
+}
+
+/// `ListReactions`, answered as `{"reactionPage": ...}`. `cursor` is the
+/// previous page's `next`, base64 or base64url.
+async fn list_reactions(
+    State(server): State<Arc<Server>>,
+    Path((message_id, emoji)): Path<(String, String)>,
+    Query(query): Query<ReactionQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let bot = match caller(&server, &headers).await {
+        Ok(bot) => bot,
+        Err(response) => return *response,
+    };
+    let Ok(message_id) = parse_id(&message_id) else {
+        return bad_request("message id must be a ULID or base64url");
+    };
+    let Ok(cursor) = query.cursor.as_deref().map(decode_base64).transpose() else {
+        return bad_request("cursor is not valid");
+    };
+    let command = v1::ListReactions {
+        message_id: id_to_bytes(message_id),
+        emoji: Some(path_emoji(&emoji)),
+        cursor: cursor.map(Into::into),
+        limit: query.limit.unwrap_or(0),
+    };
+    answer(server.bot_command(&bot, Msg::ListReactions(command)).await)
+}
+
+/// Standard or URL-safe base64, padded or not.
+fn decode_base64(text: &str) -> Result<Vec<u8>, ()> {
+    use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+    STANDARD
+        .decode(text)
+        .or_else(|_| URL_SAFE_NO_PAD.decode(text.trim_end_matches('=')))
+        .map_err(|_| ())
 }
 
 /// Members, as in `Snapshot.members`, ascending by user id. Every signed-in
@@ -462,7 +569,9 @@ fn failure(error: &v1::Error) -> Response {
         v1::ErrorCode::NotFound => StatusCode::NOT_FOUND,
         v1::ErrorCode::Invalid | v1::ErrorCode::ProtocolVersion => StatusCode::BAD_REQUEST,
         v1::ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
-        v1::ErrorCode::Conflict => StatusCode::CONFLICT,
+        v1::ErrorCode::Conflict
+        | v1::ErrorCode::MessageReactionLimit
+        | v1::ErrorCode::MemberReactionLimit => StatusCode::CONFLICT,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let mut response = (

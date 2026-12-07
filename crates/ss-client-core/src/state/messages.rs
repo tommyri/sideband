@@ -10,6 +10,53 @@ const PAGE: usize = 50;
 /// Above every message id: a range ending here is complete up to now.
 const LATEST: Id = Id::from_bytes([0xff; 16]);
 
+/// Sets one emoji's count on `message`. An emoji new to it goes last; a
+/// count of 0 removes it.
+pub(crate) fn react(
+    message: &mut v1::Message,
+    emoji: &v1::ReactionEmoji,
+    count: u32,
+    mine: Option<bool>,
+) {
+    let at = message.reactions.iter().position(|summary| {
+        summary
+            .emoji
+            .as_ref()
+            .is_some_and(|held| same_emoji(held, emoji))
+    });
+    match at {
+        Some(at) if count == 0 => {
+            message.reactions.remove(at);
+        }
+        Some(at) => {
+            let summary = &mut message.reactions[at];
+            summary.count = count;
+            if let Some(mine) = mine {
+                summary.me = mine;
+            }
+        }
+        None if count > 0 => message.reactions.push(v1::ReactionSummary {
+            emoji: Some(emoji.clone()),
+            count,
+            me: mine.unwrap_or(false),
+        }),
+        None => {}
+    }
+}
+
+/// One reaction emoji: Unicode compared without U+FE0F, custom names
+/// without regard to case.
+pub(crate) fn same_emoji(a: &v1::ReactionEmoji, b: &v1::ReactionEmoji) -> bool {
+    use v1::reaction_emoji::Kind;
+    match (&a.kind, &b.kind) {
+        (Some(Kind::Unicode(a)), Some(Kind::Unicode(b))) => {
+            ss_core::reaction::key(a) == ss_core::reaction::key(b)
+        }
+        (Some(Kind::Custom(a)), Some(Kind::Custom(b))) => a.eq_ignore_ascii_case(b),
+        _ => false,
+    }
+}
+
 fn next(key: Id) -> Option<Id> {
     u128::from_be_bytes(key.as_bytes())
         .checked_add(1)
@@ -101,6 +148,23 @@ impl MessageCache {
     pub(super) fn get(&self, key: Id) -> Option<&v1::Message> {
         self.recent.get(&key).or_else(|| self.history.get(&key))
     }
+    /// Applies a reaction event to the cached copies of message `key`:
+    /// `count` is the emoji's count after the change, and `mine` is set when
+    /// the change was this member's own. Not cached: nothing to change.
+    pub(super) fn react(
+        &mut self,
+        key: Id,
+        emoji: &v1::ReactionEmoji,
+        count: u32,
+        mine: Option<bool>,
+    ) {
+        for message in [self.recent.get_mut(&key), self.history.get_mut(&key)]
+            .into_iter()
+            .flatten()
+        {
+            react(message, emoji, count, mine);
+        }
+    }
     pub(super) fn newest(&self) -> Option<&v1::Message> {
         self.ordered().last().copied()
     }
@@ -158,13 +222,21 @@ impl MessageCache {
         }
         Ok(())
     }
-    pub(super) fn load(&mut self, page: Vec<v1::Message>, fetch: Fetch) -> Result<(), Error> {
+    /// Merges a history page. `partial` says the server cut the page short
+    /// to stay within its byte budget, so it did not reach the end of the
+    /// channel even if it holds fewer than a page of messages.
+    pub(super) fn load(
+        &mut self,
+        page: Vec<v1::Message>,
+        fetch: Fetch,
+        partial: bool,
+    ) -> Result<(), Error> {
         // Validate the complete page before changing anything.
         let page: Vec<_> = page
             .into_iter()
             .map(|message| Ok((id(&message.id)?, message)))
             .collect::<Result<_, Error>>()?;
-        let full = page.len() >= PAGE;
+        let full = partial || page.len() >= PAGE;
         let first = page.first().map(|(key, _)| *key);
         let last = page.last().map(|(key, _)| *key);
         // A short page reached the end of the channel in its direction.
@@ -375,8 +447,12 @@ mod tests {
     #[test]
     fn a_resync_that_drops_older_messages_forgets_their_coverage() {
         let mut cache = MessageCache::default();
-        cache.load(page(1000..1050), Fetch::Before(None)).unwrap();
-        cache.load(page(100..150), Fetch::Around(key(120))).unwrap();
+        cache
+            .load(page(1000..1050), Fetch::Before(None), false)
+            .unwrap();
+        cache
+            .load(page(100..150), Fetch::Around(key(120)), false)
+            .unwrap();
         // Out of resync pages: everything older than the page goes.
         let span = Span {
             from: None,
@@ -386,9 +462,11 @@ mod tests {
         assert_eq!(run(&cache, 1000), (950..1050).collect::<Vec<_>>());
         assert!(!cache.segment(None).start);
         // Pages around the dropped run must not be joined through it.
-        cache.load(page(140..190), Fetch::Around(key(160))).unwrap();
         cache
-            .load(page(50..100), Fetch::Before(Some(key(100))))
+            .load(page(140..190), Fetch::Around(key(160)), false)
+            .unwrap();
+        cache
+            .load(page(50..100), Fetch::Before(Some(key(100))), false)
             .unwrap();
         assert_eq!(run(&cache, 160), (140..190).collect::<Vec<_>>());
         assert_eq!(run(&cache, 60), (50..100).collect::<Vec<_>>());
@@ -396,18 +474,24 @@ mod tests {
     #[test]
     fn short_pages_mark_the_ends_of_the_channel() {
         let mut cache = MessageCache::default();
-        cache.load(page(10..20), Fetch::Around(key(15))).unwrap();
+        cache
+            .load(page(10..20), Fetch::Around(key(15)), false)
+            .unwrap();
         let segment = cache.segment(None);
         assert!(segment.start && segment.latest);
         let mut cache = MessageCache::default();
-        cache.load(page(10..60), Fetch::Around(key(30))).unwrap();
-        cache.load(page(60..70), Fetch::After(key(59))).unwrap();
+        cache
+            .load(page(10..60), Fetch::Around(key(30)), false)
+            .unwrap();
+        cache
+            .load(page(60..70), Fetch::After(key(59)), false)
+            .unwrap();
         let segment = cache.segment(Some(key(30)));
         assert!(!segment.start && segment.latest);
         assert_eq!(segment.messages.len(), 60);
         // An empty channel is one complete, empty run.
         let mut cache = MessageCache::default();
-        cache.load(Vec::new(), Fetch::Before(None)).unwrap();
+        cache.load(Vec::new(), Fetch::Before(None), false).unwrap();
         let segment = cache.segment(None);
         assert!(segment.start && segment.latest && segment.messages.is_empty());
     }
