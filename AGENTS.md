@@ -10,3 +10,13 @@ the revised design. Compare the running UI with the approved frame before
 calling the work complete. When implementation lands, clean up the affected
 FigCraft flows and update their entry points, previews, and design guide.
 Preserve approved states and decision history. [FigCraft workflow](docs/design/README.md#implementing-a-design)
+
+Keep all design work in `docs/design/Sideband workspace.figcraft`; never add
+a second `.figcraft` file or a copy. Work in progress goes on a temporary page
+named `Drafts · <topic> (#issues)`, whose sections move to the themed pages
+when the maintainer approves; then the draft page is deleted. Build each draft
+page with a replay script, and when the workspace file changed on `main`, take
+that file and re-run the script instead of merging. For a review, open
+the branch's workspace file in FigCraft for the maintainer and give the page,
+section and frame name of each state.
+[Draft pages](docs/design/README.md#one-workspace-file-and-draft-pages)
