@@ -1,13 +1,15 @@
 //! Shared domain primitives for Sideband.
 //!
-//! Ids, permissions, channel and user kinds, voice profiles, and timestamps
-//! live here. Parsing failures are [`CoreError`]. This crate does not perform
-//! network or storage I/O. The optional `sqlx` feature maps [`Id`] to a
+//! Ids, permissions, channel and user kinds, voice profiles, timestamps, and
+//! custom emoji name rules with the built-in emoji catalog live here.
+//! Parsing failures are [`CoreError`]. This crate does not perform network
+//! or storage I/O. The optional `sqlx` feature maps [`Id`] to a
 //! 16-byte SQLite `BLOB`.
 
 #![deny(missing_docs)]
 
 mod channel;
+pub mod emoji;
 mod error;
 mod id;
 pub mod pairing;

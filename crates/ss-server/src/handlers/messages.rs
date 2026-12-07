@@ -12,7 +12,10 @@ use ss_proto::{
 };
 
 use crate::{
-    db::{self, NewMessage, attachments, channels, link_previews, messages, read_states, users},
+    db::{
+        self, NewMessage, attachments, channels, custom_emoji, link_previews, messages,
+        read_states, users,
+    },
     events::EventBus,
     limits::{KeyedLimiter, quota},
     perms::{AccessError, PermissionService},
@@ -472,7 +475,7 @@ async fn claimable_files(
         if file.uploader_id != actor {
             return Err(Error::Forbidden("attachment belongs to someone else"));
         }
-        if file.message_id.is_some() {
+        if file.message_id.is_some() || custom_emoji::is_image(conn, id).await? {
             return Err(Error::Invalid("attachment is already used"));
         }
         files.push(file);

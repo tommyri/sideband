@@ -91,6 +91,7 @@ struct Guild {
 
 struct Seeded {
     viewer: Id,
+    pool: Arc<db::Pool>,
     perms: PermissionService,
     _dir: tempfile::TempDir,
 }
@@ -150,6 +151,7 @@ async fn seed(guild: Guild) -> Seeded {
     drop(guard);
     Seeded {
         viewer: creator,
+        pool: Arc::clone(&pool),
         perms: PermissionService::open(pool).await.unwrap(),
         _dir: dir,
     }
@@ -398,4 +400,64 @@ async fn a_welcome_at_the_channel_and_role_caps_leaves_member_headroom() {
     let spare = ss_proto::MAX_FRAME_LEN.saturating_sub(total);
     eprintln!("at the caps: {total} B with {HEADROOM_MEMBERS} longest members, {spare} B spare");
     assert!(total <= ss_proto::MAX_FRAME_LEN, "{total} B");
+}
+
+/// The custom emoji set never travels in `Welcome`: only its 16-byte
+/// revision marker does, so the bound holds whatever the size of the set.
+#[tokio::test]
+async fn the_custom_emoji_set_costs_the_welcome_only_its_marker() {
+    let seeded = seed(Guild {
+        strings: Strings::Typical,
+        members: 1,
+        roles: 0,
+        held: 0,
+        channels: 0,
+        topics: Topics::Absent,
+    })
+    .await;
+    let before = snapshot::build(&seeded.perms, seeded.viewer).await.unwrap();
+    let marker = before.emoji_revision.clone().expect("a revision marker");
+    assert_eq!(marker.len(), 16);
+    let mut without = before.clone();
+    without.emoji_revision = None;
+    // Field header, length and the 16 bytes.
+    assert_eq!(before.encoded_len() - without.encoded_len(), 18);
+    {
+        let mut guard = seeded.pool.write().await;
+        for n in 0..300_u32 {
+            let attachment = db::attachments::insert(
+                &mut guard,
+                db::NewAttachment {
+                    id: Id::generate(),
+                    uploader_id: seeded.viewer,
+                    message_id: None,
+                    filename: format!("emoji{n}.png"),
+                    mime: "image/png".into(),
+                    size: 4096,
+                    sha256: [0; 32],
+                    width: Some(128),
+                    height: Some(128),
+                    storage_path: format!("attachments/26/12/emoji{n}"),
+                },
+            )
+            .await
+            .unwrap();
+            db::custom_emoji::insert(
+                &mut guard,
+                db::custom_emoji::NewEmoji {
+                    id: Id::generate(),
+                    name: format!("emoji{n}"),
+                    attachment_id: attachment.id,
+                    created_by: seeded.viewer,
+                    animated: false,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        ss_server::emoji::bump_revision(&mut guard).await.unwrap();
+    }
+    let after = snapshot::build(&seeded.perms, seeded.viewer).await.unwrap();
+    assert_ne!(after.emoji_revision, before.emoji_revision);
+    assert_eq!(after.encoded_len(), before.encoded_len());
 }

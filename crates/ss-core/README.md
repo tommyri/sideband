@@ -1,7 +1,9 @@
 # ss-core
 
 Ids, permission bitflags, channel and user enums, voice profiles, timestamps,
-and the error types shared by every other crate.
+custom emoji name rules, and the error types shared by every other crate.
+`data/emoji-catalog.json` is the built-in emoji catalog; the desktop app
+reads the same file.
 
 ## May depend on
 

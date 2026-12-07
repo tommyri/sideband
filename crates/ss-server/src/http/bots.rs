@@ -60,6 +60,8 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/api/v1/members", get(members))
         .route("/api/v1/channels", get(channels))
         .route("/api/v1/events", get(events))
+        .route("/api/v1/emoji", get(list_emoji))
+        .route("/api/v1/emoji/{emoji_id}", delete(remove_emoji))
         .with_state(server)
 }
 
@@ -139,6 +141,64 @@ async fn open_dm(State(server): State<Arc<Server>>, headers: HeaderMap, body: By
 struct MemberQuery {
     after: Option<String>,
     limit: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct EmojiQuery {
+    cursor: Option<String>,
+    limit: Option<u32>,
+}
+
+/// One page of the custom emoji set: `ListEmoji`, answered as
+/// `{"emojiPage": ...}`. `cursor` is the previous page's `next`.
+async fn list_emoji(
+    State(server): State<Arc<Server>>,
+    Query(query): Query<EmojiQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let bot = match caller(&server, &headers).await {
+        Ok(bot) => bot,
+        Err(response) => return *response,
+    };
+    let Ok(cursor) = query.cursor.as_deref().map(parse_cursor).transpose() else {
+        return bad_request("cursor is not valid");
+    };
+    let command = v1::ListEmoji {
+        cursor: cursor.map(id_to_bytes),
+        limit: query.limit.unwrap_or(0),
+    };
+    answer(server.bot_command(&bot, Msg::ListEmoji(command)).await)
+}
+
+/// A page cursor: the id form [`parse_id`] takes, or the standard base64 a
+/// JSON `next` carries.
+fn parse_cursor(text: &str) -> Result<Id, ()> {
+    if let Ok(id) = parse_id(text) {
+        return Ok(id);
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .map_err(|_| ())?;
+    Id::try_from(bytes.as_slice()).map_err(|_| ())
+}
+
+/// `DeleteEmoji`. The token needs the create emoji or manage emoji scope.
+async fn remove_emoji(
+    State(server): State<Arc<Server>>,
+    Path(emoji_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let bot = match caller(&server, &headers).await {
+        Ok(bot) => bot,
+        Err(response) => return *response,
+    };
+    let Ok(emoji_id) = parse_id(&emoji_id) else {
+        return bad_request("emoji id must be a ULID or base64url");
+    };
+    let command = v1::DeleteEmoji {
+        emoji_id: id_to_bytes(emoji_id),
+    };
+    answer(server.bot_command(&bot, Msg::DeleteEmoji(command)).await)
 }
 
 /// Members, as in `Snapshot.members`, ascending by user id. Every signed-in

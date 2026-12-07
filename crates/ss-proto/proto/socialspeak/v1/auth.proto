@@ -120,6 +120,11 @@ message Snapshot {
   // `ListDms.cursor` to load older conversations. Read cursors for those
   // come with each `DmPage`, not in `read_states`.
   optional bytes direct_messages_next = 8;
+  // The custom emoji set's revision marker: 16 opaque bytes that change on
+  // every add and remove and whenever the emoji limits in force or their
+  // ceilings change. A client whose stored set has this marker skips
+  // `ListEmoji`. Absent from servers without `custom-emoji`.
+  optional bytes emoji_revision = 9;
 }
 
 // Load older DMs than a `Welcome` carried, most recently active first.

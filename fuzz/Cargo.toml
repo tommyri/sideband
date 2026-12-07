@@ -69,3 +69,17 @@ path = "fuzz_targets/video_group.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "emoji_image"
+path = "fuzz_targets/emoji_image.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "icc_profile"
+path = "fuzz_targets/icc_profile.rs"
+test = false
+doc = false
+bench = false

@@ -206,13 +206,16 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `ResetBotToken` | `bot_id`, `scopes(u64)` | New token, old one revoked and its connections and streams closed; also needs a role above the bot's (tag 47) |
 | `RevokeBotToken` | `bot_id` | Revokes the live token and closes what used it (tag 48) |
 | `ListBots` | — | `Ack.bots`: every bot with scopes and token state, never a token (tag 49) |
+| `ListEmoji` | `cursor?`, `limit` | The custom emoji set, oldest first, at most 500 a page; any signed-in member or bot (tag 53). `Ack.emoji_page` (section 7, Custom emoji) |
+| `DeleteEmoji` | `emoji_id` | Removes a custom emoji and its image. `CREATE_EMOJI` for one the member added, `MANAGE_EMOJI` for any; a bot needs the bit in its token's scopes too (tag 54) |
+| `SetEmojiLimits` | `image_bytes?`, `frames?`, `emoji?`, `adds_per_10_minutes?` | `MANAGE_EMOJI`. Each present value from 1 to the operator's ceiling. `Ack.emoji_limits` (tag 55) |
 
 ### Server → Client
 
 | Message | Fields | Purpose |
 |---|---|---|
-| `Welcome` | `user`, `server_info{name, version, features[]}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?` | `Snapshot` = full channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, and `direct_messages_next?` when there are more. `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)) |
-| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15) |
+| `Welcome` | `user`, `server_info{name, version, features[]}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?` | `Snapshot` = full channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, `direct_messages_next?` when there are more, and `emoji_revision?`, the custom emoji set's 16-byte marker (tag 9; never the set itself). `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)) |
+| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17) |
 | `Error` | `request_id`, `code` (enum), `message`, `min_version?`, `max_version?`, `retry_after_ms?` | Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `RATE_LIMITED`, `CONFLICT`, `BANNED`, `INTERNAL`, `PROTOCOL_VERSION`. `retry_after_ms` is set on every `RATE_LIMITED`: the wait, rounded up, before the same request can succeed |
 | `Pong` | `sent_at`, `server_time` | |
 | `ChannelCreated` / `ChannelUpdated` / `ChannelDeleted` | `Channel` | |
@@ -233,6 +236,8 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SubscriberStats` | `track_id`, `renditions[]{index, subscribers, congested, resets, max_backlog_ms, bytes}` | Private per-rendition delivery report to the publisher, about once a second and when the low rendition gains its first or loses its last viewer (tag 33) |
 | `ServerNotice` | `text` | shutdown warnings etc. |
 | `SessionRevoked` | `reason` | This connection's session was ended elsewhere (logout, revoke, removed device, operator); sent, then closed with code 6. Do not reconnect with the token |
+| `EmojiCreated` / `EmojiDeleted` | `CustomEmoji{id, name, attachment_id, created_by, created_at, mime, size, width, height, animated}`, `revision`, `previous_revision` | A custom emoji was added or removed, with the set's new marker and the one before it. To every connection and bot event stream (tags 34 and 35) |
+| `EmojiLimitsChanged` | `limits`, `ceilings` (`EmojiLimits{image_bytes, frames, emoji, adds_per_10_minutes}`), `revision`, `previous_revision` | A `SetEmojiLimits` changed the limits in force, with the set's new marker and the one before it. To every connection and bot event stream (tag 36) |
 
 `Welcome.conn_id` (bytes, tag 5) is the receiving connection's 16-byte id: the
 `conn_id` on its own `VoiceState` and tracks. A user may be signed in on several
@@ -464,7 +469,9 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{id}/messages/around/{message_id}?limit=` | Jump to message |
 | GET | `/api/v1/search?q=&channel=&from=&before=&after=&has=&limit=` | Message search (FTS5, T-065), below |
 | POST | `/api/v1/attachments` | multipart upload → `{attachment_id, url, mime, size, width?, height?}` |
-| GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the server icon to any signed-in member |
+| GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the server icon to any signed-in member. Never a custom emoji image (`404`) |
+| POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |
+| GET | `/api/v1/emoji/images/{attachment_id}` | A custom emoji's image, to a member bearer or a `Bot` token; no signed links, no anonymous access |
 | GET | `/api/v1/channels/{channel_id}/overrides` | A server channel manager or room administrator with VIEW_CHANNEL can read role overrides. Each row contains `roleId`, `allow` and `deny`. |
 | GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
@@ -480,13 +487,17 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/members?after=&limit=` | Bot API: `{members[], next?}`, by user id, at most 1000 |
 | GET | `/api/v1/channels` | Bot API: `{channels[], directMessages[]}` the bot can see |
 | GET | `/api/v1/events?prefix=` | Bot API: `text/event-stream` of `ServerEnvelope` JSON, `Welcome` first |
+| GET | `/api/v1/emoji?cursor=&limit=` | Bot API: `ListEmoji` → `{emojiPage}`; `cursor` is the last page's `next` |
+| DELETE | `/api/v1/emoji/{emoji_id}` | Bot API: `DeleteEmoji` → `204`; `CREATE_EMOJI` for the bot's own emoji, `MANAGE_EMOJI` for any, in its scopes and roles |
 | GET | `/healthz` | internal listener only (`127.0.0.1:9101`) |
 | GET | `/metrics` | internal listener only |
 | GET | `/connections` | internal listener only: live connections for `ss-server conn list` |
 | GET | `/.well-known/acme-challenge/{token}` | ACME HTTP-01 listener on TCP 80 only; every other path there redirects to HTTPS |
 
 The bot routes take `Authorization: Bot <token>` and refuse a session bearer;
-the other routes refuse a bot token. Their bodies and replies are canonical
+the other routes refuse a bot token, except the two custom emoji routes
+(`POST /api/v1/emoji` and the image route), which take either, each under
+its own scheme. Their bodies and replies are canonical
 protobuf JSON (as below), generated from the `.proto` files by `pbjson`.
 They are described in [`docs/bots.md`](../bots.md) and in section 7.
 
@@ -652,6 +663,204 @@ ends after 9 minutes or when it falls behind the event bus, with a
 between two streams are not replayed. Each bot spends a budget of 50
 requests, then 5 a second, across both transports, and holds at most two
 streams.
+
+### Custom emoji
+
+Servers advertise `custom-emoji` in Welcome server features (#78, T-120). A
+client sends `ListEmoji` and `SetEmojiLimits`, and offers adding, only when
+it is there; an older client shows `:name:` as text. A message names a
+custom emoji as plain `:name:`; the server never rewrites it.
+
+The set does not travel in `Welcome`, whose size it would otherwise grow
+without bound: `Snapshot.emoji_revision` is a 16-byte marker, random and
+changed on every add and remove, and whenever the limits in force or the
+operator's ceilings change: a `SetEmojiLimits` that changes a value, or a
+start after the operator edited `config.toml` (never a counter, so a
+restored backup cannot repeat one). A client whose stored copy has another marker pages
+through `ListEmoji`; each `EmojiPage.revision` is the marker the page was
+read at, and when it changes between pages the client starts again.
+Each page also carries the limits in force and the operator's ceilings, so
+the add flow can check an image before upload.
+
+Every later change comes as an event that carries the new marker
+(`revision`) and the marker just before the change (`previous_revision`):
+`EmojiCreated`, `EmojiDeleted`, and `EmojiLimitsChanged` with the new limits
+and the ceilings when a `SetEmojiLimits` changes a value. A client applies
+an event only when its `previous_revision` is the marker it holds, then
+holds the event's `revision`. Any other `previous_revision` means it missed
+a change (a dropped event, a limits change it did not see, events out of
+order), so it pages through `ListEmoji` again instead; events that arrive
+during that fetch are checked the same way against the marker it ends with.
+A client never adopts a marker from an event it did not chain, so it cannot
+skip the fetch on reconnect while holding stale emoji or limits. A change of
+the ceilings takes a restart, which ends every connection, and the next
+`Snapshot.emoji_revision` differs. `SetEmojiLimits` stores only the values
+it names.
+
+`POST /api/v1/emoji` is one multipart request of exactly two fields: a
+`name` field, then a `file` field. A first field that is not `name` is
+refused without its body being read. It takes `Authorization: Bearer
+<session>` or `Authorization: Bot <token>`. `CREATE_EMOJI`, the name, the
+30-day hold on removed names (`MANAGE_EMOJI` may reuse one), the per-server
+count, the per-member add rate and the 16 open transfers it shares with
+attachments are checked first, before any image byte is read; only an add
+that passes them all spends the upload rate it shares with attachments.
+The image then streams to disk, capped by the current image limit; the
+limit holds for the stored file too, which removing metadata can grow by a
+few bytes (`image_too_large`). It is checked without decoding: PNG, JPEG or GIF by content; at most 128 pixels on
+each side and at least 32 on the longer side, as shown after its EXIF
+orientation; a GIF with at most the frame limit; no animated PNG; a PNG with
+image data; the file ending exactly at its end marker, with nothing after it
+(see `crates/ss-server/src/emoji/image.rs`).
+
+Emoji images are not stored byte for byte as uploaded. Every member sees and
+can download them, so the server removes the metadata that could expose
+personal information and keeps everything that changes how the image looks,
+for every client and bot alike. Pixel data is never decoded or re-encoded:
+chunks, segments and blocks are dropped, kept whole, or rewritten without
+the parts that do not affect how the image looks, so the stored file
+decodes to the same pixels, orientation, colours and animation as the
+upload.
+
+- Removed: in a JPEG, all of EXIF except the orientation (location, make,
+  model and serial numbers, lens, dates and times, software, artist,
+  copyright, user comments, maker notes and the `IFD1` thumbnail, which can
+  show the uncropped original), XMP, IPTC and Photoshop `APP13`, FlashPix,
+  MPF and every other `APPn` segment not kept, `COM` comments, a JFIF
+  thumbnail and JFXX thumbnails. In a PNG, `tEXt`, `zTXt`, `iTXt`, `tIME`,
+  all of `eXIf` except the orientation, and private or unknown ancillary
+  chunks, and an `iCCP` or `eXIf` with a bad CRC or a `tRNS` in an image
+  with an alpha channel, which decoders ignore. In a GIF, comment
+  extensions, plain text extensions (no decoder
+  the apps use draws them, so they are a hidden text field), application
+  extensions other than looping, and unknown extensions.
+- Kept: in a JPEG, the orientation, the first JFIF header with its density,
+  a matrix colour profile (below), the `APP14` Adobe segment, and the frame, table,
+  `DNL`, restart and scan segments. In a PNG, `IHDR`, `PLTE`, `IDAT`,
+  `IEND`, `tRNS`, `gAMA`, `cHRM`, `sRGB`, `iCCP`, `sBIT`, `cICP`, `mDCv`,
+  `cLLi`, `pHYs`, `bKGD` and the orientation. In a GIF, the header, logical
+  screen, colour tables, frames, graphic control extensions and the
+  `NETSCAPE2.0` and `ANIMEXTS1.0` looping extensions.
+- Each kept block must have the length its own structure gives it, or the
+  file is refused as malformed (`image_unreadable`): in a PNG, `gAMA` 4
+  bytes, `cHRM` 32, `sRGB` 1, `cICP` 4, `mDCv` 24, `cLLi` 8, `pHYs` 9,
+  `PLTE` 3 to 768 in steps of 3 and only in a colour or palette image,
+  `tRNS`, `sBIT` and `bKGD` the length their colour type gives (a palette's
+  `tRNS` at most one byte per entry); in a JPEG, `DQT` and `DHT` exactly the
+  tables their fields announce, `DRI` and `DNL` 2 bytes, the frame and scan
+  headers exactly their components; in a GIF, a graphic control extension of
+  one 4-byte sub-block. Two blocks are cut back to what decoders read
+  instead: the Adobe segment to its 12 bytes (one shorter is dropped), and a
+  looping extension to the one 3-byte sub-block holding its loop count (one
+  without a count is dropped).
+- Kept blocks may not repeat to carry data: a second PNG chunk of a kept
+  kind other than `IDAT` (the PNG specification allows one), a second Adobe
+  segment or a second looping extension is dropped when it says the same
+  and refused when it differs, since decoders disagree on which they
+  honour; of several graphic control extensions before a frame only the
+  last, which decoders apply, is written, just before the frame, and one
+  after the last frame is dropped. A looping extension where decoders
+  could read different loop counts (WebKit takes the last sub-block whose
+  first byte has 1 in its low three bits, the `gif` crate one whose first
+  byte is 1) is refused. An application extension with an empty identifier
+  block ends there, as decoders read it, and is dropped.
+- A colour profile (`iCCP` with a good CRC, or the `ICC_PROFILE` `APP2`
+  segments of a JPEG, reassembled across segments) is kept only when a few
+  simple tags describe it whole: a display, input or colour space profile,
+  version 2 or 4, RGB through a colourant matrix and three tone curves or
+  grey through one tone curve, to the XYZ connection space. It is rewritten
+  from those tags alone: the white and black point, colourants and
+  luminance (one `XYZ ` number each), chromatic adaptation (an `sf32`
+  matrix), `cicp`, and the tone curves (a `curv` of at most 4096 points or
+  a `para`), each of exactly its type's length with its reserved bytes
+  zeroed, plus a fixed neutral description and copyright. Of the header
+  only the version, device class, colour and connection spaces and the
+  rendering intent (0 to 3) are kept and the illuminant set to D50; the
+  preferred CMM, platform, flags, date, device manufacturer, model and
+  attributes, creator, profile ID and reserved bytes are zero. Every other
+  tag goes: lookup tables (`A2B`/`B2A`/`D2B`/`B2D`, whose contents could
+  carry anything), device and measurement descriptions, calibration date,
+  viewing conditions, private and unknown tags. A matrix profile converts
+  the same after this. A profile with lookup tables beside its matrix keeps
+  the matrix and loses the tables, so a CMM that preferred the tables
+  converts by the matrix. A profile without a complete matrix (tables only,
+  CMYK, Lab, a device link, a curve past 4096 points) is removed and the
+  image stored without it, so it shows in default colours; the upload is
+  not refused. A PNG profile's name becomes `ICC profile`. A profile that
+  cannot be read (bad size, signature or tag table, a kept tag of another
+  type or shorter than its type, a kept tag given twice with different
+  data, a kept tag whose data overlaps any other tag's except another kept
+  tag's whole, a missing, repeated or misnumbered JPEG segment, more than
+  1 MiB inflated or reassembled) refuses the file; one after the image data
+  is dropped, as decoders ignore it there.
+- An orientation other than the default is written as a minimal EXIF block
+  holding one `IFD0` entry, Orientation, and nothing else, where the
+  original EXIF stood (an `APP1` segment, or an `eXIf` chunk with its CRC).
+  The orientation is read as decoders read it: the first EXIF segment before
+  the first scan in a JPEG, an `eXIf` chunk with a good CRC before the image
+  data in a PNG. EXIF that cannot be read is dropped and the orientation
+  taken as absent. The listed width and height are as shown: swapped when
+  the orientation turns the image a quarter turn.
+
+The stored size, SHA-256 and ETag are those of the file after this.
+
+Refused as unreadable, because the size, end or orientation cannot be
+established or the server cannot measure the file: an unknown critical PNG
+chunk or a second `IHDR`; a JPEG with no frame header or more than one, a
+scan before it, a second `SOI`, a restart marker outside a scan, a frame
+other than baseline, extended or progressive Huffman with 8-bit samples
+(lossless, differential, arithmetic and its `DAC`, hierarchical `DHP` and
+`EXP`, `JPG` and `JPGn`, 12-bit), a reserved marker, or no scan; a JPEG or
+PNG with two EXIF blocks that disagree on the orientation; a kept block of
+the wrong length or a colour profile that cannot be read, as above. A JPEG
+frame header with a height of 0, left to a later `DNL`, is refused as
+`image_dimensions`: its size cannot be checked before the scan.
+
+The permission, name, hold and count are checked again before the emoji is
+stored. The add counts against the daily upload quota. The answer is
+`EmojiCreated` as JSON, with `revision` and `previousRevision`. Every refusal the route makes is `{"error", "code",
+"field"}`, with `field` `null` when no one field is at fault, and a `429`
+carries `Retry-After` in seconds. The listener's own limits in front of
+every route, the per-address request rate (`429`) and the request deadline
+(`408`), answer `{"error"}` without a code, as everywhere:
+
+| Status | `code` | `field` | When |
+|---|---|---|---|
+| 400 | `upload_invalid` | `null` | Not `multipart/form-data`, or a broken or unterminated body |
+| 400 | `name_missing` | `name` | No field at all |
+| 400 | `field_order` | `name` | The first field is not `name` |
+| 400 | `field_order` | `file` | The second field is not `file` |
+| 400 | `file_missing` | `file` | Nothing after the name |
+| 400 | `field_unexpected` | `null` | A field after the file |
+| 400 | `name_length`, `name_invalid`, `name_reserved`, `name_built_in` | `name` | The name rules |
+| 409 | `name_taken`, `name_held` | `name` | Another emoji has the name, or it is held |
+| 409 | `emoji_limit_reached` | `null` | The server is at its emoji count |
+| 401 | `unauthorized` | `null` | No credential, or an unknown, expired or revoked session or token, or a banned or disabled account |
+| 403 | `forbidden` | `null` | No `CREATE_EMOJI`, also when it is lost while the image streams |
+| 413 | `image_too_large` | `file` | Over the image limit as uploaded or as stored, or a body over the route's cap |
+| 415 | `image_type`, `image_animated_png` | `file` | Not PNG, JPEG or GIF; an animated PNG |
+| 400 | `image_dimensions`, `image_frames`, `image_unreadable` | `file` | The image rules above; `image_unreadable` is also an empty, truncated or trailing-byte file, a PNG without image data and a file whose size, end or orientation cannot be established |
+| 429 | `emoji_rate_limited` | `null` | The member's add rate |
+| 429 | `upload_rate_limited` | `null` | The upload rate shared with attachments |
+| 429 | `too_many_transfers` | `null` | 16 open transfers |
+| 429 | `upload_quota` | `null` | The daily upload quota |
+| 429 | `rate_limited` | `null` | A bot's request budget |
+| 500 | `internal` | `null` | A server fault |
+
+The image route answers in the same shape, with `401 unauthorized`,
+`400 invalid_id`, `404 not_found`, `429 too_many_transfers`, `429
+rate_limited` (bots) and `500 internal`.
+
+Names are 2 to 32 characters of `a-z 0-9 _ + -`, stored lowercase, starting
+and ending with a letter or digit and holding a letter, not a JavaScript
+object property name and not a built-in shortcode (`crates/ss-core/data/emoji-catalog.json`,
+shared with the desktop app).
+
+`GET /api/v1/emoji/images/{attachment_id}` serves only images of the current
+set, to a member bearer or a bot token, with its own allowance of 16 open
+transfers per account apart from attachments. It takes no signed links. A
+removed emoji's image is `404` at once, to its uploader too; the general
+attachment route never serves an emoji image.
 
 ### Public server identity
 

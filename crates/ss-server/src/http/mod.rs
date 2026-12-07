@@ -8,6 +8,7 @@
 pub mod attachments;
 pub mod audit;
 pub mod bots;
+pub mod emoji;
 pub mod hardening;
 pub mod info;
 pub mod internal;

@@ -1,37 +1,12 @@
+import catalog from '../../../../../crates/ss-core/data/emoji-catalog.json'
+
 export type ChatMember = { id: string; username: string; displayName: string }
-export const emoji: Record<string, string> = {
-  smile: '😄',
-  grin: '😁',
-  joy: '😂',
-  slightly_smiling_face: '🙂',
-  wink: '😉',
-  heart: '❤️',
-  heart_eyes: '😍',
-  thinking: '🤔',
-  eyes: '👀',
-  cry: '😢',
-  sob: '😭',
-  angry: '😠',
-  scream: '😱',
-  sunglasses: '😎',
-  tada: '🎉',
-  party: '🥳',
-  thumbsup: '👍',
-  thumbsdown: '👎',
-  wave: '👋',
-  clap: '👏',
-  pray: '🙏',
-  fire: '🔥',
-  rocket: '🚀',
-  check: '✅',
-  x: '❌',
-  warning: '⚠️',
-  gaming: '🎮',
-  headphones: '🎧',
-  coffee: '☕',
-  '+1': '👍',
-  '-1': '👎',
-}
+
+// Built-in shortcodes, in suggestion order. The catalog file is shared with
+// the server, which refuses these names for custom emoji.
+export const emoji: Record<string, string> = Object.fromEntries(
+  catalog.emoji.map((entry) => [entry.name, entry.emoji]),
+)
 export function canonicalId(value: string): string | null {
   const normalized = value.toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0')
   return /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(normalized) ? normalized : null

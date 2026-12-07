@@ -62,6 +62,9 @@ figment = { version = "0.10", features = ["toml", "env"] }
 futures = { version = "0.3", default-features = false, features = ["std"] }
 crossterm = "0.29.0"
 getrandom = "0.4.3"
+# Custom emoji tests: build GIF fixtures. The same version `image` already
+# uses.
+gif = "0.14.2"
 # Per-IP login limits. Keyed quotas live in memory for the process lifetime.
 governor = "0.10"
 # Signed download tokens. HMAC-SHA256 over the attachment id and expiry.
@@ -87,6 +90,12 @@ moq-net = "=0.3.21"
 moq-video = { version = "=0.1.21", default-features = false }
 # Content sniffing for uploads. The client-supplied type is ignored.
 infer = "0.22.0"
+# Custom emoji: inflate and deflate a PNG colour profile (`iCCP`). The same
+# version `png` already uses.
+miniz_oxide = "0.8.9"
+# Custom emoji tests: apply colour profiles before and after removing their
+# metadata. The same version `image` already uses.
+moxcms = "0.8.1"
 # Certificate file changes. The QUIC socket stays open across a reload.
 notify = "8"
 # Hosts are selected by the target. Linux adds PipeWire and the realtime
@@ -132,6 +141,9 @@ pbjson-build = "0.9"
 prost = "0.14"
 prost-build = "0.14"
 proptest = "1"
+# Custom emoji: read a PNG's IHDR without inflating it. The same version
+# `image` already uses.
+png = "0.18.1"
 # Vendored protoc so ss-proto builds without a system protobuf compiler.
 protoc-bin-vendored = "3"
 # quinn 0.11 depends on rustls 0.23. rustls 0.24 is still a pre-release.
