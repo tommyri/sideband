@@ -107,10 +107,9 @@ pub enum ClientEvent {
     },
     /// An unsolicited server error.
     ServerError(v1::Error),
-    /// A custom emoji was added or removed, or the emoji limits changed
-    /// (`EmojiCreated`, `EmojiDeleted`, `EmojiLimitsChanged`). The client
-    /// does not keep the emoji set yet; the desktop emoji work (#78) will,
-    /// applying an event only when its `previous_revision` is the marker it
-    /// holds.
-    EmojiChanged,
+    /// The custom emoji set or its limits changed, or must be fetched
+    /// (`EmojiCreated`, `EmojiDeleted`, `EmojiLimitsChanged`, or a fetch by
+    /// [`crate::Client::sync_emoji`]). Read the set from
+    /// [`crate::State::emoji`].
+    EmojiChanged(crate::emoji::EmojiChange),
 }

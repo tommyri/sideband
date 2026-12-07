@@ -59,6 +59,9 @@ pub struct State {
     pub profile_grant_generation: Option<u64>,
     /// Session generation, advanced only when a Welcome snapshot is installed.
     pub generation: u64,
+    /// The custom emoji set and whether it is current ([`crate::emoji`]).
+    /// Kept across snapshots and checked against each one's marker.
+    pub emoji: crate::emoji::EmojiState,
     /// Monotonic local revision, advanced by every change. A history page
     /// fetched at one revision is refused only when a live event changed
     /// that channel's messages since (see [`MessageCache`]).
@@ -258,8 +261,49 @@ impl StateStore {
         });
         next.revision = state.revision.wrapping_add(1);
         next.generation = state.generation.wrapping_add(1);
+        next.emoji = std::mem::take(&mut state.emoji);
+        let supported = next
+            .server
+            .as_ref()
+            .is_some_and(|server| server.features.iter().any(|f| f == crate::emoji::FEATURE));
+        next.emoji
+            .install(supported, snapshot.emoji_revision.as_deref());
         *state = next;
         Ok(())
+    }
+
+    /// See [`crate::Client::seed_emoji`].
+    pub(crate) fn seed_emoji(&self, set: crate::emoji::EmojiSet) -> bool {
+        let mut state = self.0.write();
+        let seeded = state.emoji.seed(set);
+        if seeded {
+            state.revision = state.revision.wrapping_add(1);
+        }
+        seeded
+    }
+
+    /// Start an emoji fetch for the current snapshot, if one is needed.
+    pub(crate) fn begin_emoji(&self) -> Option<u64> {
+        let mut state = self.0.write();
+        if state.connection != ConnectionState::Connected {
+            return None;
+        }
+        state.emoji.begin()
+    }
+
+    pub(crate) fn finish_emoji(
+        &self,
+        fetch: u64,
+        set: crate::emoji::EmojiSet,
+    ) -> Result<crate::emoji::EmojiChange, Error> {
+        let mut state = self.0.write();
+        let change = state.emoji.finish(fetch, set)?;
+        state.revision = state.revision.wrapping_add(1);
+        Ok(change)
+    }
+
+    pub(crate) fn abandon_emoji(&self, fetch: u64) {
+        self.0.write().emoji.abandon(fetch);
     }
 
     /// Merges a `ListDms` page fetched for snapshot `generation`. Live
@@ -721,8 +765,14 @@ impl State {
                 max_fps: event.max_fps,
                 viewer_count: event.viewer_count,
             },
-            Msg::EmojiCreated(_) | Msg::EmojiDeleted(_) | Msg::EmojiLimitsChanged(_) => {
-                E::EmojiChanged
+            Msg::EmojiCreated(event) => {
+                E::EmojiChanged(self.emoji.event(crate::emoji::EmojiEvent::Created(event)))
+            }
+            Msg::EmojiDeleted(event) => {
+                E::EmojiChanged(self.emoji.event(crate::emoji::EmojiEvent::Deleted(event)))
+            }
+            Msg::EmojiLimitsChanged(event) => {
+                E::EmojiChanged(self.emoji.event(crate::emoji::EmojiEvent::Limits(event)))
             }
             Msg::Welcome(_) | Msg::Ack(_) | Msg::Pong(_) => {
                 return Err(Error::Protocol("unsolicited response"));

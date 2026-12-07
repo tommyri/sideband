@@ -37,6 +37,7 @@ mod audit;
 pub mod authority;
 mod commands;
 pub mod connection;
+pub mod emoji;
 mod error;
 pub mod events;
 mod history;

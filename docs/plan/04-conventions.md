@@ -80,8 +80,9 @@ These apply to every task. Sub-agents: read before writing code.
   imports in non-test `.tsx` files.
 - No network access from the webview: no `fetch`, XHR, WebSocket,
   EventSource or `sendBeacon` (ESLint rejects them). History, attachments,
-  previews and uploads are Rust commands, which keep certificate pins and
-  bearer tokens out of script.
+  previews and uploads are Rust commands, and custom emoji images load from
+  the shell's `sideband-emoji:` scheme ([`security.md`](../security.md)
+  section 8.2), which keep certificate pins and bearer tokens out of script.
 - The webview capability (`src-tauri/capabilities/default.json`) grants only
   what the frontend imports; `config_tests.rs` fails when an import needs a
   permission the file does not grant, or the file grants one nothing uses.
