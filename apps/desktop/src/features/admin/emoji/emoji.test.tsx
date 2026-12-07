@@ -208,6 +208,24 @@ describe('Manage emoji page', () => {
     )
   })
 
+  it('says how far over the limit the server is after the limit was lowered', async () => {
+    set.limits = { ...limits, emoji: 2 }
+    mountPage()
+    await screen.findByText('3 of 2 emoji')
+    expect(
+      screen.getByText(
+        'Night Shift has 3 emoji, more than its limit of 2. Members can’t add more until you remove some or raise the limit.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('writes dates as drawn, with the year when it is not this year', () => {
+    const year = new Date().getFullYear()
+    expect(addedOn(day)).toBe('15 Jan')
+    expect(addedOn(day, true)).toBe('15 January')
+    expect(addedOn(Date.UTC(year - 1, 11, 2, 12))).toBe(`2 Dec ${year - 1}`)
+  })
+
   it('says when the server has no custom emoji yet', async () => {
     set.emoji = []
     mountPage()

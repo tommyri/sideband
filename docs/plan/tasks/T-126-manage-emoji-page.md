@@ -63,6 +63,13 @@ and a channel override for Add reactions (not drawn).
   is kept when a limits event arrives. Only edited fields that differ are
   sent; Save with nothing to send reports “Emoji limits saved.” A refusal
   from the server replaces the note beside Save.
+- Dates and numbers use English formats (“2 Dec”, “1,000”), as drawn,
+  because the copy around them is English.
+- After a limit is lowered below the number of emoji, the line reads
+  “Night Shift has 7 emoji, more than its limit of 4. Members can’t add
+  more …” (not drawn).
+- `voice_view` has a Rust test for the flag: the permission (or
+  Administrator) and the feature are both needed.
 - Compared in a browser with the e2e bridge fixture (`e2e/connected-room.mjs`
   plus emoji commands) at 760 × 600 and 900 × 600: Server administration,
   the Emoji page, at the limit, focus on Remove, the remove dialog, Emoji

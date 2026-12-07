@@ -1,15 +1,16 @@
 // Formatting and validation for the Manage emoji page and Emoji limits (#78).
 import type { EmojiLimitsView } from '../../emoji/api'
 
-const number = new Intl.NumberFormat(undefined)
-const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
-const dayWithYear = new Intl.DateTimeFormat(undefined, {
+// The copy is English, drawn as “2 Dec” and “1,000”, so the formats are too.
+const number = new Intl.NumberFormat('en')
+const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const dayWithYear = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
 })
-const spokenDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' })
-const spokenDayWithYear = new Intl.DateTimeFormat(undefined, {
+const spokenDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
+const spokenDayWithYear = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'long',
   year: 'numeric',
@@ -68,11 +69,9 @@ export const fieldValue = (field: LimitField, limits: EmojiLimitsView) =>
 export const fieldRange = (field: LimitField, ceilings: EmojiLimitsView) =>
   `1 to ${count(fieldMaximum(field, ceilings))}${field.key === 'imageBytes' ? ' KiB' : ''}`
 
-const group = number.formatToParts(10000).find((part) => part.type === 'group')?.value ?? ','
-
-/** The whole number typed, ignoring spaces and this locale's digit grouping, or null. */
+/** The whole number typed, ignoring spaces and commas between digits, or null. */
 export function parseWhole(text: string) {
-  const digits = text.replace(/\s/g, '').replaceAll(group, '')
+  const digits = text.replace(/[\s,]/g, '')
   return /^\d{1,9}$/.test(digits) ? Number(digits) : null
 }
 

@@ -133,8 +133,10 @@ export function EmojiAdmin({
           </p>
           {list.length >= limits.emoji && (
             <p className="emoji-admin-full">
-              {name} has {count(limits.emoji)} emoji, the most it allows. Members can’t add more
-              until you remove some or raise the limit.
+              {list.length === limits.emoji
+                ? `${name} has ${count(limits.emoji)} emoji, the most it allows.`
+                : `${name} has ${count(list.length)} emoji, more than its limit of ${count(limits.emoji)}.`}{' '}
+              Members can’t add more until you remove some or raise the limit.
             </p>
           )}
           <div className="admin-destinations">
@@ -167,7 +169,7 @@ export function EmojiAdmin({
                       <strong>:{e.name}:</strong>
                       <small>{shown}</small>
                     </span>
-                    <span className="emoji-admin-hidden">{spoken}</span>
+                    <span className="sr-only">{spoken}</span>
                     <button
                       type="button"
                       className="button secondary"
@@ -184,7 +186,7 @@ export function EmojiAdmin({
           )}
         </>
       )}
-      <p className="emoji-admin-hidden" role="status">
+      <p className="sr-only" role="status">
         {announcement}
       </p>
       {pending && (

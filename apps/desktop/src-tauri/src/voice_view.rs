@@ -398,6 +398,56 @@ mod tests {
     }
 
     #[test]
+    fn manage_emoji_needs_the_permission_and_the_custom_emoji_feature() {
+        let server = ServerId::new("localhost", 5781).unwrap();
+        let storage = MemoryStorage::default();
+        let own = Id::generate();
+        let role = Id::generate();
+        let bytes = |id: Id| bytes::Bytes::copy_from_slice(&id.as_bytes());
+        let user = v1::User {
+            id: bytes(own),
+            username: "mina".into(),
+            ..Default::default()
+        };
+        let view = |permissions: Permissions, features: &[&str]| {
+            let mut state = State {
+                own_user: Some(user.clone()),
+                server: Some(v1::ServerInfo {
+                    features: features.iter().map(|f| (*f).into()).collect(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            state.members.insert(
+                own,
+                v1::Member {
+                    user: Some(user.clone()),
+                    roles: vec![bytes(role)],
+                    ..Default::default()
+                },
+            );
+            state.roles.insert(
+                role,
+                v1::Role {
+                    id: bytes(role),
+                    name: "Emoji crew".into(),
+                    position: 1,
+                    permissions: permissions.bits(),
+                    ..Default::default()
+                },
+            );
+            snapshot(&state, &server, &storage, None, None)
+                .unwrap()
+                .can_manage_emoji
+        };
+        let feature = ss_client_core::emoji::FEATURE;
+        assert_eq!(view(Permissions::MANAGE_EMOJI, &[feature]), Some(true));
+        assert_eq!(view(Permissions::ADMINISTRATOR, &[feature]), Some(true));
+        assert_eq!(view(Permissions::MANAGE_EMOJI, &[]), None);
+        assert_eq!(view(Permissions::CREATE_EMOJI, &[feature]), None);
+    }
+
+    #[test]
     fn snapshots_preserve_usernames_and_fail_closed_without_channel_permissions() {
         let server = ServerId::new("localhost", 5781).unwrap();
         let storage = MemoryStorage::default();
