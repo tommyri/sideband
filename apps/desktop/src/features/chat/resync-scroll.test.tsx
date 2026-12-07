@@ -40,6 +40,7 @@ vi.mock('../../lib/api', () => ({ sendMessage: vi.fn() }))
 import { invokeBridge } from '../../lib/tauri'
 import { Chat } from './Chat'
 import { receiveChatEvent } from './api'
+import { resetEmojiSets } from '../emoji/useEmojiSet'
 
 const run = (...ids: string[]): BridgeMessage[] =>
   ids.map((id) => ({
@@ -210,4 +211,51 @@ it('copies a message with custom emoji as its :name: text from the message menu'
   } finally {
     Reflect.deleteProperty(navigator, 'clipboard')
   }
+})
+
+it('shows each server’s own custom emoji when the conversation moves to another server', async () => {
+  resetEmojiSets()
+  messages = [{ ...run('01')[0]!, content: 'Mix :tapeloop: and :nightshift:' }]
+  const emoji = (name: string, server: string) => ({
+    id: `e-${name}`,
+    name,
+    attachmentId: `a-${name}`,
+    createdBy: 'owner',
+    createdAt: 0,
+    mime: 'image/png',
+    size: 1,
+    width: 64,
+    height: 64,
+    animated: false,
+    src: `sideband-emoji://localhost/${server}/a-${name}`,
+    stillSrc: `sideband-emoji://localhost/${server}/a-${name}`,
+  })
+  const sets: Record<string, unknown[]> = {
+    s: [emoji('tapeloop', 's')],
+    t: [emoji('nightshift', 't')],
+  }
+  const snapshot = vi.mocked(invokeBridge).getMockImplementation()!
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) =>
+    command === 'get_emoji'
+      ? {
+          supported: true,
+          current: true,
+          emoji: sets[(args as { serverId: string }).serverId],
+          limits: null,
+          ceilings: null,
+        }
+      : snapshot(command, args),
+  )
+  const emojiIn = () =>
+    [...document.querySelectorAll<HTMLElement>('.chat-emoji')].map((e) => e.dataset.emoji)
+  const { rerender } = render(<Chat server="s" channel="c" name="general" connected />)
+  await waitFor(() => expect(emojiIn()).toEqual([':tapeloop:']))
+  expect(screen.getByText(/:nightshift:/)).toBeInTheDocument()
+  rerender(<Chat server="t" channel="c" name="general" connected />)
+  await waitFor(() => expect(emojiIn()).toEqual([':nightshift:']))
+  expect(document.querySelector('.chat-emoji img')).toHaveAttribute(
+    'src',
+    'sideband-emoji://localhost/t/a-nightshift',
+  )
+  expect(screen.getByText(/:tapeloop:/)).toBeInTheDocument()
 })

@@ -2506,3 +2506,221 @@ test('drag members between voice rooms: drop states, a refused move and your own
   await room('lounge').locator('.live-member', { hasText: '@jules' }).waitFor()
   assert.equal(await page.evaluate(() => window.memberActions.length), 2, 'Joining is not a move')
 })
+
+// Custom emoji (#78) in place of the shell's emoji set and a few messages.
+function withCustomEmoji() {
+  const base = window.__TAURI_INTERNALS__.invoke
+  // A 1 × 1 PNG; the browser test has no `sideband-emoji:` scheme.
+  const src =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  const emoji = ['tapeloop', 'lgtm'].map((name) => ({
+    id: `e-${name}`,
+    name,
+    attachmentId: `a-${name}`,
+    createdBy: 'owen',
+    createdAt: 0,
+    mime: 'image/png',
+    size: 1,
+    width: 64,
+    height: 64,
+    animated: false,
+    src,
+    stillSrc: src,
+  }))
+  const at = Date.now() - 3_600_000
+  const row = (id, author, content) => ({
+    id,
+    content,
+    channelId: 'general',
+    authorId: author,
+    username: author,
+    authorName: author[0].toUpperCase() + author.slice(1),
+    createdAt: at + Number(id) * 60_000,
+    editedAt: null,
+    deleted: false,
+    replyTo: null,
+    attachmentCount: 0,
+    attachments: [],
+    previews: [],
+  })
+  const messages = [
+    row('01', 'mina', 'line one\nline two :tapeloop: end'),
+    row(
+      '02',
+      'owen',
+      'para one :tapeloop:\n\npara two <@01ARZ3NDEKTSV4RRFFQ69G5FAV> and [the site](https://example.com) :lgtm:',
+    ),
+    row('03', 'mina', 'Before the code :tapeloop:\n\n```\nlet a = 1\n```\n\nafter the code'),
+    row('04', 'owen', ':lgtm:'),
+    row('05', 'mina', 'no emoji here\nsecond line'),
+  ]
+  const owen = {
+    id: 'owen',
+    username: 'owen',
+    displayName: 'Owen',
+    presence: 'online',
+    roleName: 'Member',
+    activity: null,
+  }
+  window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
+    if (command === 'get_emoji')
+      return { supported: true, current: true, emoji, limits: null, ceilings: null }
+    const value = await base(command, args, options)
+    if (command === 'chat_snapshot') return { ...value, messages, lastRead: '05' }
+    if (command === 'get_server_view')
+      return {
+        ...value,
+        members: [
+          ...(value.members ?? []),
+          owen,
+          { ...owen, id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', username: 'sam', displayName: 'Sam' },
+        ],
+      }
+    return value
+  }
+}
+
+// Runs in the page: copies each selection through the message list's copy
+// handler and reports it next to the page's own text for that selection.
+function copyCases() {
+  const rows = [...document.querySelectorAll('.chat-scroll [role="listitem"]')]
+  const rich = (n) => rows.find((row) => row.textContent.includes(n)).querySelector('.chat-rich')
+  const [m1, m2, m3, m4, m5] = [
+    'line one',
+    'para one',
+    'Before the code',
+    'Owen',
+    'no emoji here',
+  ].map((text, i) =>
+    i === 3
+      ? rows
+          .filter((r) => r.querySelector('.chat-rich')?.textContent === '')[0]
+          .querySelector('.chat-rich')
+      : rich(text),
+  )
+  const first = (el) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    return walk.nextNode()
+  }
+  const between = (from, to) => {
+    const range = document.createRange()
+    range.setStart(first(from), 0)
+    range.setEnd(to, to.childNodes.length)
+    return range
+  }
+  const whole = (el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return range
+  }
+  const atPoints = () => {
+    // Both ends on screen, as when dragging.
+    const list = document.querySelector('.chat-scroll')
+    list.scrollTop += m2.getBoundingClientRect().top - list.getBoundingClientRect().top - 8
+    const p = m2.querySelector('p').getBoundingClientRect()
+    const e = m4.querySelector('.chat-emoji').getBoundingClientRect()
+    const start = document.caretRangeFromPoint(p.left + 1, p.top + p.height / 2)
+    const end = document.caretRangeFromPoint(e.right + 4, e.top + e.height / 2)
+    const range = document.createRange()
+    range.setStart(start.startContainer, start.startOffset)
+    range.setEnd(end.startContainer, end.startOffset)
+    return range
+  }
+  const cases = {
+    'one paragraph with typed line breaks': () =>
+      between(m1.querySelector('p'), m1.querySelector('p')),
+    'across paragraphs': () => between(m2.querySelector('p'), m2.querySelectorAll('p')[1]),
+    'with a mention and a link': () =>
+      between(m2.querySelectorAll('p')[1], m2.querySelectorAll('p')[1]),
+    'across a code block': () => between(m3, m3),
+    'across messages': () => between(m1, m3),
+    'through an emoji-only message': () => between(m3, m5.querySelector('p')),
+    'an emoji-only message': () => whole(m4),
+    'by pointer from one message to past an emoji in another': atPoints,
+    'by keyboard, three lines from the first message': () => {
+      const range = document.createRange()
+      range.setStart(first(m1), 0)
+      return range
+    },
+    'no custom emoji': () => between(m5.querySelector('p'), m5.querySelector('p')),
+  }
+  const scroll = document.querySelector('.chat-scroll')
+  const results = {}
+  for (const [name, make] of Object.entries(cases)) {
+    const selection = getSelection()
+    selection.removeAllRanges()
+    selection.addRange(make())
+    if (name.startsWith('by keyboard'))
+      for (let i = 0; i < 3; i++) selection.modify('extend', 'forward', 'line')
+    const native = selection.toString()
+    const page = scroll.innerHTML
+    const top = scroll.scrollTop
+    const images = [...scroll.querySelectorAll('.chat-emoji img')].filter((img) =>
+      selection.getRangeAt(0).intersectsNode(img),
+    ).length
+    const data = new DataTransfer()
+    const event = new ClipboardEvent('copy', {
+      clipboardData: data,
+      bubbles: true,
+      cancelable: true,
+    })
+    selection.anchorNode.parentElement.dispatchEvent(event)
+    results[name] = {
+      native,
+      copied: event.defaultPrevented ? data.getData('text/plain') : null,
+      html: event.defaultPrevented ? data.getData('text/html') : null,
+      images,
+      mentions: [...scroll.querySelectorAll('.chat-mention')].filter((m) =>
+        selection.getRangeAt(0).intersectsNode(m),
+      ).length,
+      unchanged:
+        scroll.innerHTML === page && scroll.scrollTop === top && selection.toString() === native,
+    }
+  }
+  return results
+}
+
+test('copying custom emoji gives :name: with the page’s own line breaks and spacing', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  await page.addInitScript(connectRoom, { roomName, startInVoice: false })
+  await page.addInitScript(withCustomEmoji)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.getByText('line two').waitFor()
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('.chat-emoji[data-state="loaded"]').length === 5 &&
+      getComputedStyle(document.querySelector('.chat-rich p')).whiteSpace === 'pre-wrap',
+  )
+  const results = await page.evaluate(copyCases)
+  const names = /:(tapeloop|lgtm):/g
+  assert.equal(
+    results['one paragraph with typed line breaks'].copied,
+    'line one\nline two :tapeloop: end',
+  )
+  assert.equal(results['with a mention and a link'].mentions, 1)
+  for (const [name, result] of Object.entries(results)) {
+    assert.ok(result.unchanged, `${name}: the page and selection are as they were`)
+    if (name === 'no custom emoji') {
+      assert.equal(result.copied, null, 'A selection without custom emoji copies as the page does')
+      continue
+    }
+    assert.ok(result.images > 0, `${name}: the selection takes in an emoji`)
+    assert.equal(result.copied?.match(names)?.length, result.images, `${name}: one name per emoji`)
+    assert.equal(result.copied.replace(names, ''), result.native, `${name}: the page's own text`)
+    assert.doesNotMatch(result.html, /<img/, name)
+  }
+  // The hover card stays 8 px inside the window at its right edge.
+  const emoji = page.locator('.chat-emoji').last()
+  await emoji.evaluate((el) => {
+    el.closest('p').style.textAlign = 'right'
+  })
+  await emoji.hover()
+  const card = page.locator('.chat-emoji-tooltip')
+  await card.waitFor()
+  const { right, width } = await card.evaluate((el) => ({
+    right: el.getBoundingClientRect().right,
+    width: document.documentElement.clientWidth,
+  }))
+  assert.equal(right, width - 8)
+})

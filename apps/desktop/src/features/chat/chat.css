@@ -567,29 +567,41 @@
   right: 0;
   z-index: 4;
   display: grid;
-  /* A heading and 8 rows of 36 px fit without scrolling. */
-  max-height: 340px;
+  max-height: 240px;
   overflow: auto;
-  background: var(--panel);
+  background: var(--panel-raised, #252530);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 6px;
   padding: 6px;
-  box-shadow: 0 8px 24px #0006;
-}
-.chat-completions [role='listbox'] {
-  display: grid;
+  box-shadow: 0 8px 24px #0008;
 }
 .chat-completions button {
   text-align: left;
   padding: 8px;
-  border-radius: 6px;
   cursor: pointer;
 }
 .chat-completions [aria-selected='true'] {
-  background: var(--panel-hover);
+  background: #ffffff15;
 }
 /* #78 · : suggestions: a heading, then the emoji, its :name: and, for a
-   custom emoji, the server's name on the right. */
+   custom emoji, the server's name on the right. The @ list keeps the look
+   above. */
+.chat-emoji-completions {
+  /* A heading and 8 rows of 36 px fit without scrolling. */
+  max-height: 340px;
+  background: var(--panel);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0006;
+}
+.chat-emoji-completions [role='listbox'] {
+  display: grid;
+}
+.chat-emoji-completions button {
+  border-radius: 6px;
+}
+.chat-emoji-completions [aria-selected='true'] {
+  background: var(--panel-hover);
+}
 .chat-completions-heading {
   padding: 2px 8px 6px;
   color: var(--muted);
@@ -598,7 +610,7 @@
   line-height: 18px;
   text-transform: uppercase;
 }
-.chat-completions .completion-emoji-row {
+.chat-emoji-completions .completion-emoji-row {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -810,11 +822,9 @@
   }
 }
 
-/* #78 · A custom emoji on the text line: 22 px on a 24 px line, 2 px apart,
-   `:name:` as text until its image loads or if it fails. */
-.chat-emoji {
-  position: relative;
-}
+/* #78 · A custom emoji on the text line: 22 px on a 24 px line, 2 px apart.
+   Its place is kept while the image loads; `:name:` shows as text only if
+   it fails. */
 .chat-emoji img {
   display: inline-block;
   width: 22px;
@@ -824,16 +834,14 @@
   vertical-align: -5px;
 }
 .chat-emoji[data-state='loading'] img {
-  position: absolute;
-  left: 0;
-  top: 0;
   opacity: 0;
-  pointer-events: none;
 }
 .chat-emoji-tooltip {
   position: fixed;
   z-index: 30;
   display: grid;
+  /* Its own width wherever it sits, so it can be kept inside the window. */
+  width: max-content;
   max-width: 280px;
   padding: 9px 12px;
   background: var(--panel-raised);

@@ -19,6 +19,7 @@ import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
 import { useEmojiSet } from '../emoji/useEmojiSet'
 import { useAppStore } from '../../store/app-store'
 import { serverName } from '../../lib/serverName'
+import { EmojiCompletions } from './EmojiCompletions'
 
 export function Composer({
   server,
@@ -348,64 +349,37 @@ export function Composer({
           <CaseSensitive size={20} />
         </ActionMenu>
       </div>
-      {options.length > 0 && (
-        <div className="chat-completions">
-          {emojiList && (
-            <span className="chat-completions-heading" id={`completion-${channel}-heading`}>
-              Emoji matching :{draft.slice(completion.start + 1, completion.end)}
-            </span>
-          )}
-          <div
-            role="listbox"
-            id={`completion-${channel}`}
-            aria-label={emojiList ? undefined : 'Message completions'}
-            aria-labelledby={emojiList ? `completion-${channel}-heading` : undefined}
-          >
-            {options.map((option, index) => (
-              <button
-                type="button"
-                role="option"
-                className={option.name === undefined ? undefined : 'completion-emoji-row'}
-                aria-selected={index === activeOption}
-                aria-label={
-                  option.custom && summary
-                    ? `:${option.name}:, ${serverName(summary)}`
-                    : option.name !== undefined
-                      ? `:${option.name}:`
-                      : undefined
-                }
-                id={`completion-${channel}-${index}`}
-                tabIndex={-1}
-                key={option.value}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => selectOption(index)}
-              >
-                {option.name === undefined ? (
-                  option.label
-                ) : (
-                  <>
-                    {option.custom ? (
-                      <img
-                        className="completion-emoji"
-                        src={option.custom.image}
-                        alt=""
-                        width={22}
-                        height={22}
-                      />
-                    ) : (
-                      <span className="completion-emoji" aria-hidden="true">
-                        {option.glyph}
-                      </span>
-                    )}
-                    <span className="completion-name">:{option.name}:</span>
-                    {option.custom && summary && (
-                      <span className="completion-server">{serverName(summary)}</span>
-                    )}
-                  </>
-                )}
-              </button>
-            ))}
-          </div>
+      {options.length > 0 && emojiList && (
+        <EmojiCompletions
+          id={`completion-${channel}`}
+          typed={draft.slice(completion.start + 1, completion.end)}
+          options={options}
+          active={activeOption}
+          server={summary ? serverName(summary) : null}
+          onSelect={selectOption}
+        />
+      )}
+      {options.length > 0 && !emojiList && (
+        <div
+          role="listbox"
+          id={`completion-${channel}`}
+          aria-label="Message completions"
+          className="chat-completions"
+        >
+          {options.map((option, index) => (
+            <button
+              type="button"
+              role="option"
+              aria-selected={index === activeOption}
+              id={`completion-${channel}-${index}`}
+              tabIndex={-1}
+              key={option.value}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => selectOption(index)}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
       )}
       <label className="sr-only" htmlFor={`compose-${channel}`}>

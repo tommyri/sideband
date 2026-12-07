@@ -25,10 +25,43 @@ const requests = new Map<string, number>()
 let request = 0
 const changed = new Set<() => void>()
 let listening = false
+// A failed read is tried again after 1, 2, 4… seconds, at most a minute
+// apart, while the set is still shown.
+const retries = new Map<string, { attempt: number; timer?: ReturnType<typeof setTimeout> }>()
+const RETRY_FIRST_MS = 1000
+const RETRY_MAX_MS = 60_000
+
+function same(a: Held, b: Held) {
+  return (
+    a.supported === b.supported &&
+    a.emoji.length === b.emoji.length &&
+    a.emoji.every((e, i) => JSON.stringify(e) === JSON.stringify(b.emoji[i]))
+  )
+}
 
 function publish(server: string, next: Held) {
+  // An unchanged set keeps its objects, so messages are not drawn again.
+  if (same(held.get(server) ?? none, next)) return
   held.set(server, next)
   for (const notify of changed) notify()
+}
+
+function stopRetry(server: string) {
+  clearTimeout(retries.get(server)?.timer)
+  retries.delete(server)
+}
+
+function retryLater(server: string) {
+  if (!watchers.get(server)) return
+  const retry = retries.get(server) ?? { attempt: 0 }
+  clearTimeout(retry.timer)
+  const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** retry.attempt)
+  retry.attempt += 1
+  retry.timer = setTimeout(() => {
+    retry.timer = undefined
+    if (watchers.get(server)) fetchSet(server)
+  }, delay)
+  retries.set(server, retry)
 }
 
 function fetchSet(server: string) {
@@ -38,16 +71,21 @@ function fetchSet(server: string) {
   try {
     reply = Promise.resolve(getEmoji(server))
   } catch {
+    // Outside the shell there is nothing to ask.
+    requests.delete(server)
     return
   }
   reply.then(
     (view) => {
       if (requests.get(server) !== id) return
       requests.delete(server)
+      stopRetry(server)
       publish(server, { supported: !!view?.supported, emoji: view?.emoji ?? [] })
     },
     () => {
-      if (requests.get(server) === id) requests.delete(server)
+      if (requests.get(server) !== id) return
+      requests.delete(server)
+      retryLater(server)
     },
   )
 }
@@ -107,7 +145,10 @@ function watch(server: string, notify: () => void) {
     changed.delete(notify)
     const left = (watchers.get(server) ?? 1) - 1
     if (left > 0) watchers.set(server, left)
-    else watchers.delete(server)
+    else {
+      watchers.delete(server)
+      stopRetry(server)
+    }
   }
 }
 
@@ -141,6 +182,7 @@ export function useEmojiSet(server: string): EmojiSet {
 
 /** Forget every held set. For tests. */
 export function resetEmojiSets() {
+  for (const server of [...retries.keys()]) stopRetry(server)
   held.clear()
   requests.clear()
   watchers.clear()

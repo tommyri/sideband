@@ -151,25 +151,97 @@ it('follows the standard boundary rule, matches any case and wins over a standar
   )
 })
 
-it('shows :name: as text until the image loads and when it fails', () => {
-  const container = show(
-    'A :tapeloop: B',
-    set(custom('tapeloop', { src: 'sideband-emoji://localhost/s/failing' })),
+it('keeps the image’s place while it loads and shows :name: as text only when it fails', () => {
+  vi.useFakeTimers()
+  const failing = custom('tapeloop', { src: 'sideband-emoji://localhost/s/failing' })
+  const { container, rerender } = render(
+    <RichMessage content="A :tapeloop: B" members={members} own={ME} emoji={set(failing)} />,
   )
-  expect(container.textContent).toBe('A :tapeloop: B')
+  // Loading: the 22 px image holds its place, named :tapeloop:, no text.
   const image = container.querySelector('img')!
-  expect(image).toHaveAttribute('alt', '')
+  expect(container.textContent).toBe('A  B')
+  expect(image).toHaveAttribute('alt', ':tapeloop:')
+  expect(image).toHaveAttribute('width', '22')
   expect(image).toHaveAttribute('loading', 'lazy')
+  expect(container.querySelector('.chat-emoji')).toHaveAttribute('data-state', 'loading')
   fireEvent.error(image)
   expect(container.querySelector('img')).toBeNull()
   expect(container.textContent).toBe('A :tapeloop: B')
+  // Tried again after 2 s, then 4 s.
+  act(() => vi.advanceTimersByTime(1999))
+  expect(container.querySelector('img')).toBeNull()
+  act(() => vi.advanceTimersByTime(1))
+  expect(container.querySelector('img')).toHaveAttribute('src', failing.src)
+  expect(container.textContent).toBe('A  B')
+  fireEvent.error(container.querySelector('img')!)
+  act(() => vi.advanceTimersByTime(3999))
+  expect(container.querySelector('img')).toBeNull()
+  act(() => vi.advanceTimersByTime(1))
+  fireEvent.error(container.querySelector('img')!)
+  expect(container.textContent).toBe('A :tapeloop: B')
+  // A change to the set tries again at once.
+  rerender(
+    <RichMessage content="A :tapeloop: B" members={members} own={ME} emoji={set({ ...failing })} />,
+  )
+  const retried = container.querySelector('img')!
+  expect(retried).toHaveAttribute('src', failing.src)
+  fireEvent.load(retried)
+  expect(container.querySelector('.chat-emoji')).toHaveAttribute('data-state', 'loaded')
+  expect(container.textContent).toBe('A  B')
+  cleanup()
+  // So does showing the row again.
+  const again = show('A :tapeloop: B', set(custom('tapeloop', { src: 'sideband-emoji://x/other' })))
+  fireEvent.error(again.querySelector('img')!)
+  expect(again.querySelector('img')).toBeNull()
+  cleanup()
+  expect(
+    show(
+      'A :tapeloop: B',
+      set(custom('tapeloop', { src: 'sideband-emoji://x/other' })),
+    ).querySelector('img'),
+  ).not.toBeNull()
   cleanup()
   // Once loaded, a row mounted again shows the image straight away.
   const first = show(':tapeloop:')
   fireEvent.load(first.querySelector('img')!)
-  expect(first.textContent).toBe('')
   cleanup()
-  expect(show(':tapeloop:').querySelector('img')).toHaveAttribute('alt', ':tapeloop:')
+  expect(show(':tapeloop:').querySelector('.chat-emoji')).toHaveAttribute('data-state', 'loaded')
+})
+
+it('keeps the hover card inside the window at its right edge', () => {
+  vi.useFakeTimers()
+  const container = show('Mix :tapeloop:')
+  const emoji = container.querySelector<HTMLElement>('.chat-emoji')!
+  const width = 760
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: width,
+  })
+  emoji.getBoundingClientRect = () => ({ left: width - 10, bottom: 100 }) as DOMRect
+  const measure = Element.prototype.getBoundingClientRect
+  const cardWidth = vi
+    .spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: Element) {
+      return this.classList.contains('chat-emoji-tooltip')
+        ? ({ width: 120 } as DOMRect)
+        : measure.call(this)
+    })
+  try {
+    fireEvent.mouseEnter(emoji)
+    act(() => vi.advanceTimersByTime(500))
+    const tip = document.querySelector<HTMLElement>('.chat-emoji-tooltip')!
+    expect(tip.style.left).toBe(`${width - 8 - 120}px`)
+    expect(tip.style.top).toBe('108px')
+    fireEvent.mouseLeave(emoji)
+    // Near the left edge it stays 8 px in.
+    emoji.getBoundingClientRect = () => ({ left: 10, bottom: 100 }) as DOMRect
+    fireEvent.mouseEnter(emoji)
+    act(() => vi.advanceTimersByTime(500))
+    expect(document.querySelector<HTMLElement>('.chat-emoji-tooltip')!.style.left).toBe('8px')
+  } finally {
+    cardWidth.mockRestore()
+    Reflect.deleteProperty(document.documentElement, 'clientWidth')
+  }
 })
 
 it('shows the name and who added it on hover, outside the message text', () => {
@@ -245,7 +317,11 @@ it('lists custom emoji under the heading with their image and server name, and i
   const input = screen.getByRole('textbox') as HTMLTextAreaElement
   fireEvent.change(input, { target: { value: 'Rough mix sounds :Ta', selectionStart: 20 } })
   const list = await screen.findByRole('listbox', { name: 'Emoji matching :Ta' })
-  expect(screen.getByText('Emoji matching :Ta')).toHaveClass('chat-completions-heading')
+  // The heading is drawn in capitals and hidden; the list's name keeps the case.
+  const heading = screen.getByText('Emoji matching :Ta')
+  expect(heading).toHaveClass('chat-completions-heading')
+  expect(heading).toHaveAttribute('aria-hidden', 'true')
+  expect(list.parentElement).toHaveClass('chat-completions', 'chat-emoji-completions')
   const options = screen.getAllByRole('option')
   expect(options).toHaveLength(8)
   expect(options[0]).toHaveAccessibleName(':tapeloop:, Night Shift')
@@ -255,10 +331,41 @@ it('lists custom emoji under the heading with their image and server name, and i
     'sideband-emoji://localhost/s/att-tapeloop',
   )
   expect(options[1]).toHaveAccessibleName(`:${options[1]!.textContent!.split(':')[1]}:`)
-  expect(list).toBeInTheDocument()
+  // An image that fails leaves its place empty; the row still names the emoji.
+  fireEvent.error(options[0]!.querySelector('img')!)
+  expect(options[0]!.querySelector('img')).toBeNull()
+  expect(options[0]!.querySelector('.completion-emoji')).toHaveAttribute('data-state', 'failed')
+  expect(options[0]).toHaveAccessibleName(':tapeloop:, Night Shift')
+  expect(options[0]).toHaveTextContent(':tapeloop:Night Shift')
   fireEvent.keyDown(input, { key: 'Enter' })
   expect(input.value).toBe('Rough mix sounds :tapeloop: ')
+  // Shown again, the list tries the image again.
+  fireEvent.change(input, { target: { value: ':tape', selectionStart: 5 } })
+  expect(
+    (await screen.findByRole('option', { name: ':tapeloop:, Night Shift' })).querySelector('img'),
+  ).not.toBeNull()
   await act(async () => {})
+})
+
+it('keeps the @ list as it was, without the emoji heading', () => {
+  render(
+    <Composer
+      server="s"
+      channel="c"
+      disabled={false}
+      target={null}
+      cancel={vi.fn()}
+      sent={vi.fn()}
+      members={[{ id: OWEN, username: 'owen', displayName: 'Owen' }]}
+    />,
+  )
+  const input = screen.getByRole('textbox') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: '@ow', selectionStart: 3 } })
+  const list = screen.getByRole('listbox', { name: 'Message completions' })
+  expect(list).toHaveClass('chat-completions')
+  expect(list).not.toHaveClass('chat-emoji-completions')
+  expect(document.querySelector('.chat-completions-heading')).toBeNull()
+  expect(screen.getByRole('option').className).toBe('')
 })
 
 it('keeps each server’s set apart and applies created, deleted and replaced events', async () => {
@@ -321,12 +428,99 @@ it('uses the still image while the operating system asks for reduced motion', as
   )
 })
 
+it('swaps a message’s image for the still one when reduced motion is turned on', async () => {
+  vi.mocked(invokeBridge).mockResolvedValue(setView(view('vinyl_spin', { animated: true })))
+  function Message() {
+    const { byName } = useEmojiSet('s')
+    return <RichMessage content="Spin :vinyl_spin:" members={members} own={ME} emoji={byName} />
+  }
+  const { container } = render(<Message />)
+  await waitFor(() =>
+    expect(container.querySelector('img')).toHaveAttribute(
+      'src',
+      'sideband-emoji://localhost/s/att-vinyl_spin',
+    ),
+  )
+  fireEvent.load(container.querySelector('img')!)
+  reduced = true
+  act(() => motionListeners.forEach((listener) => listener()))
+  const still = container.querySelector('img')!
+  expect(still).toHaveAttribute('src', 'sideband-emoji://localhost/s/att-vinyl_spin/still')
+  expect(still).toHaveAttribute('alt', ':vinyl_spin:')
+  expect(container.querySelector('.chat-emoji')).toHaveAttribute('data-state', 'loading')
+  fireEvent.load(still)
+  reduced = false
+  act(() => motionListeners.forEach((listener) => listener()))
+  // The animated image loaded before, so it shows at once.
+  expect(container.querySelector('img')).toHaveAttribute(
+    'src',
+    'sideband-emoji://localhost/s/att-vinyl_spin',
+  )
+  expect(container.querySelector('.chat-emoji')).toHaveAttribute('data-state', 'loaded')
+})
+
+it('keeps the same set when a read gives back what is already held', async () => {
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'get_emoji' ? setView(view('tapeloop'), view('lgtm')) : undefined,
+  )
+  const { result } = renderHook(() => useEmojiSet('s'))
+  await waitFor(() => expect(result.current.list).toHaveLength(2))
+  await waitFor(() => expect(invokeBridge).toHaveBeenCalledTimes(2))
+  const before = result.current
+  emit({ serverId: 's', change: { kind: 'replaced' } })
+  await act(async () => {})
+  expect(invokeBridge).toHaveBeenCalledTimes(3)
+  expect(result.current).toBe(before)
+  expect(result.current.byName).toBe(before.byName)
+})
+
 it('survives a shell that answers nothing or fails', async () => {
   vi.mocked(invokeBridge).mockRejectedValue(new Error('The native bridge is unavailable'))
   const { result } = renderHook(() => useEmojiSet('s'))
   await act(async () => {})
   expect(result.current).toMatchObject({ supported: false, list: [] })
 })
+
+it('reads a set again after 1 s, then 2 s, when the shell fails, while it is shown', async () => {
+  vi.useFakeTimers()
+  let fail = true
+  vi.mocked(invokeBridge).mockImplementation(async (command) => {
+    if (command !== 'get_emoji') return undefined
+    if (fail) throw new Error('offline')
+    return setView(view('tapeloop'))
+  })
+  const reads = () => vi.mocked(invokeBridge).mock.calls.filter(([c]) => c === 'get_emoji').length
+  const { result, unmount } = renderHook(() => useEmojiSet('s'))
+  // The first read and the one after the listener is in place.
+  await act(async () => {})
+  expect(reads()).toBe(2)
+  await act(async () => vi.advanceTimersByTime(999))
+  expect(reads()).toBe(2)
+  await act(async () => vi.advanceTimersByTime(1))
+  expect(reads()).toBe(3)
+  await act(async () => vi.advanceTimersByTime(1999))
+  expect(reads()).toBe(3)
+  fail = false
+  await act(async () => vi.advanceTimersByTime(1))
+  expect(reads()).toBe(4)
+  expect(result.current.list.map((e) => e.name)).toEqual(['tapeloop'])
+  // Not shown any more: no more tries.
+  fail = true
+  emit({ serverId: 's', change: { kind: 'replaced' } })
+  await act(async () => {})
+  unmount()
+  await act(async () => vi.advanceTimersByTime(120_000))
+  expect(reads()).toBe(5)
+})
+
+const copyEvent = () => {
+  const data = new Map<string, string>()
+  const event = new Event('copy', { bubbles: true, cancelable: true })
+  Object.assign(event, {
+    clipboardData: { setData: (type: string, value: string) => data.set(type, value) },
+  })
+  return { event, data }
+}
 
 it('copies a selection with custom emoji as :name: text', () => {
   const emoji = set(custom('tapeloop'), custom('lgtm'))
@@ -338,16 +532,17 @@ it('copies a selection with custom emoji as :name: text', () => {
   )
   for (const image of container.querySelectorAll('img')) fireEvent.load(image)
   expect(container.textContent).not.toContain(':tapeloop:')
+  const page = container.innerHTML
   window.getSelection()!.selectAllChildren(container)
-  const data = new Map<string, string>()
-  const event = new Event('copy', { bubbles: true, cancelable: true })
-  Object.assign(event, {
-    clipboardData: { setData: (type: string, value: string) => data.set(type, value) },
-  })
+  const { event, data } = copyEvent()
   container.firstElementChild!.dispatchEvent(event)
   expect(event.defaultPrevented).toBe(true)
   expect(data.get('text/plain')).toBe('Mix :tapeloop: is up:lgtm: and :old_logo:')
+  expect(data.get('text/html')).toContain(':tapeloop:')
   expect(data.get('text/html')).not.toContain('sideband-emoji:')
+  // The page is as it was, selection included.
+  expect(container.innerHTML).toBe(page)
+  expect(window.getSelection()!.toString()).toBe('Mix  is up and :old_logo:')
   // A selection without custom emoji copies as the webview does.
   cleanup()
   const plain = render(<div onCopy={copyWithEmojiNames}>No emoji here</div>).container
@@ -356,6 +551,60 @@ it('copies a selection with custom emoji as :name: text', () => {
   Object.assign(other, { clipboardData: { setData: vi.fn() } })
   plain.firstElementChild!.dispatchEvent(other)
   expect(other.defaultPrevented).toBe(false)
+})
+
+it('keeps the line breaks typed in a message when copying part of it', () => {
+  const { container } = render(
+    <div onCopy={copyWithEmojiNames}>
+      <RichMessage
+        content={'line one\nline two :tapeloop: end'}
+        members={members}
+        own={ME}
+        emoji={set(custom('tapeloop'))}
+      />
+    </div>,
+  )
+  fireEvent.load(container.querySelector('img')!)
+  // From inside the paragraph, so its element is not part of the selection.
+  const paragraph = container.querySelector('p')!
+  const range = document.createRange()
+  range.setStart(paragraph.firstChild!, 0)
+  range.setEnd(paragraph.lastChild!, paragraph.lastChild!.textContent!.length)
+  window.getSelection()!.removeAllRanges()
+  window.getSelection()!.addRange(range)
+  const { event, data } = copyEvent()
+  paragraph.dispatchEvent(event)
+  expect(data.get('text/plain')).toBe('line one\nline two :tapeloop: end')
+})
+
+it('copies the name of an emoji the selection starts or ends on, and not of one beside it', () => {
+  const { container } = render(
+    <div onCopy={copyWithEmojiNames}>
+      <RichMessage
+        content=":tapeloop: mix :lgtm:"
+        members={members}
+        own={ME}
+        emoji={set(custom('tapeloop'), custom('lgtm'))}
+      />
+    </div>,
+  )
+  for (const image of container.querySelectorAll('img')) fireEvent.load(image)
+  const [first, last] = container.querySelectorAll<HTMLElement>('.chat-emoji')
+  const copy = (start: [Node, number], end: [Node, number]) => {
+    const range = document.createRange()
+    range.setStart(...start)
+    range.setEnd(...end)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    const { event, data } = copyEvent()
+    container.firstElementChild!.dispatchEvent(event)
+    return data.get('text/plain') ?? null
+  }
+  // Selected from inside each emoji's own element.
+  expect(copy([first!, 0], [last!, 1])).toBe(':tapeloop: mix :lgtm:')
+  // Starting after the first image and ending before the last one.
+  expect(copy([first!, 1], [last!, 0])).toBeNull()
+  expect(copy([first!, 1], [last!, 1])).toBe(' mix :lgtm:')
 })
 
 it('shows :name: as text in the reply bar', () => {
