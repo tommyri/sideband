@@ -76,7 +76,10 @@ it('rejects invalid files and enforces upload permission for paste/drop', () => 
   )
   expect(screen.getByRole('button', { name: 'Attach' })).toBeDisabled()
   fireEvent.paste(screen.getByRole('textbox'), { clipboardData: { files: [file()] } })
-  expect(invokeBridge).not.toHaveBeenCalled()
+  // The composer reads the server's custom emoji for the : suggestions.
+  expect(vi.mocked(invokeBridge).mock.calls.filter(([command]) => command !== 'get_emoji')).toEqual(
+    [],
+  )
 })
 it('cancels uploads, ignores late completion and allows failed transfers to retry', async () => {
   let finish!: (id: string) => void

@@ -3,7 +3,7 @@
 [Issue #78](https://github.com/tommyri/sideband/issues/78) adds custom emoji for each server,
 [#99](https://github.com/tommyri/sideband/issues/99) the emoji picker and catalog, and
 [#79](https://github.com/tommyri/sideband/issues/79) reactions on messages. The maintainer approved the designs as
-drawn on 2026-12-07. The desktop app does not implement them yet; the server side of custom emoji is in place. This page records where the frames are, the decisions behind
+drawn on 2026-12-07. The desktop app implements #78's inline emoji, `:` suggestions and plain-text places so far; the server side of custom emoji is in place. This page records where the frames are, the decisions behind
 them, the copy, and what the frames do not show.
 
 The Sideband design system has one colour mode, Dark, so there are no light frames. Compact frames are 760 × 600 and

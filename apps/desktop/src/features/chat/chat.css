@@ -567,21 +567,70 @@
   right: 0;
   z-index: 4;
   display: grid;
-  max-height: 240px;
+  /* A heading and 8 rows of 36 px fit without scrolling. */
+  max-height: 340px;
   overflow: auto;
-  background: var(--panel-raised, #252530);
+  background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 6px;
-  box-shadow: 0 8px 24px #0008;
+  box-shadow: 0 8px 24px #0006;
+}
+.chat-completions [role='listbox'] {
+  display: grid;
 }
 .chat-completions button {
   text-align: left;
   padding: 8px;
+  border-radius: 6px;
   cursor: pointer;
 }
 .chat-completions [aria-selected='true'] {
-  background: #ffffff15;
+  background: var(--panel-hover);
+}
+/* #78 · : suggestions: a heading, then the emoji, its :name: and, for a
+   custom emoji, the server's name on the right. */
+.chat-completions-heading {
+  padding: 2px 8px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+.chat-completions .completion-emoji-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 12px 0 10px;
+}
+.completion-emoji {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  font-size: 19px;
+  line-height: 22px;
+  text-align: center;
+}
+.completion-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.completion-server {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
 }
 .chat-typing,
 .chat-deleted {
@@ -759,4 +808,51 @@
   .chat-composer textarea {
     max-height: 100px;
   }
+}
+
+/* #78 · A custom emoji on the text line: 22 px on a 24 px line, 2 px apart,
+   `:name:` as text until its image loads or if it fails. */
+.chat-emoji {
+  position: relative;
+}
+.chat-emoji img {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  margin: 0 1px;
+  object-fit: contain;
+  vertical-align: -5px;
+}
+.chat-emoji[data-state='loading'] img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.chat-emoji-tooltip {
+  position: fixed;
+  z-index: 30;
+  display: grid;
+  max-width: 280px;
+  padding: 9px 12px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  pointer-events: none;
+  user-select: none;
+  overflow-wrap: anywhere;
+}
+.chat-emoji-tooltip strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.chat-emoji-tooltip span {
+  margin-top: 2px;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
 }

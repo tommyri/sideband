@@ -1,0 +1,86 @@
+# T-124 — Custom emoji in chat messages and the `:` suggestions
+
+Status: in-progress
+Phase: 3
+Size: M
+Depends on: T-121, T-122
+Paths: `apps/desktop/src/features/chat/`, `apps/desktop/src/features/emoji/useEmojiSet.ts`, `docs/`
+
+## Goal
+Members see a server's custom emoji inline in messages and can pick them from
+the `:` suggestions, as drawn in the approved #78 frames (Chat and voice →
+**Custom emoji · #78**: “Custom emoji in messages · desktop”, “Custom emoji ·
+: suggestions · compact / desktop”, “Custom emoji as text · reply preview”).
+
+Source: issue #78, Desktop section and acceptance criteria; built on T-121's
+`get_emoji`, `ss://emoji` and `sideband-emoji:` images, and T-122's `:name:`
+boundary rule.
+
+## Scope
+- `useEmojiSet(server)` in `features/emoji/`: the server's set from
+  `get_emoji`, kept current by `ss://emoji`, one copy per server for every
+  reader, with `image` set to `stillSrc` while the operating system asks for
+  reduced motion.
+- Messages: `:name:` of the conversation's server's set renders as a 22 px
+  image on the text line, named `:name:`, with a hover tooltip “:name: /
+  Added by …”. Unknown and removed names stay as typed; a custom emoji wins
+  over a standard one of the same name. Same boundary rule and exclusions
+  (code, link text) as standard emoji.
+- Copying a selection that includes custom emoji gives `:name:` for each.
+- `:` suggestions: heading “Emoji matching :ta”, custom emoji with their image
+  and the server's name, ranked with the standard ones.
+- Plain-text places (reply bar, reply quote, notifications, search snippets,
+  the message menu's Copy) keep showing `:name:`.
+
+## Out of scope
+The picker, Add emoji, right-click menu and recently used (T-125); the Manage
+emoji page and role editor rows (T-126); reactions (#79).
+
+## Acceptance criteria
+- Tests cover known, unknown, removed and reserved names in plain text, link
+  text, tables, headings and code; ranking; copy; server switching; reduced
+  motion; image loading and failure.
+- In a running app on macOS, an emoji added over the API shows in a message
+  under the app's content security policy.
+
+## Notes from implementation
+- **Ranking** (maintainer default in the brief): the emoji named exactly as
+  typed first, then custom emoji whose name starts with the text, by name,
+  then standard emoji whose name or alias starts with it, in catalog order;
+  8 rows. A standard shortcode a custom emoji has taken is skipped (another
+  alias of that emoji may still match). Custom emoji insert `:name: `,
+  standard ones the emoji. Names match regardless of case.
+- **Loading and failure**: not drawn for messages, so an emoji shows its
+  `:name:` as text until its image loads and if it fails. The image is laid
+  out invisibly meanwhile so `loading="lazy"` still fetches it; images that
+  loaded once show at once when a row mounts again.
+- **Tooltip**: drawn as a card (Raised, Edge, 8 px radius, name and “Added by
+  Owen” in Secondary), 20 px left of the emoji and 8 px below it. It appears
+  after 500 ms of hover, is not a tab stop, is hidden from screen readers and
+  lives outside the message, so copying and the accessible name stay
+  `:name:`. “Added by you” for your own emoji; when the creator is not in
+  the roster (a member who left), only the name shows.
+- **Headings and table cells** were left as plain text before this task and
+  their text was not decorated, for standard emoji and mentions too. They are
+  now decorated like paragraphs, still shown as plain text; the separators
+  between cells and rows are kept. **Link text** stays undecorated, as for
+  standard emoji (T-122), although #78's text lists link text among the
+  places emoji render.
+- **Copy**: a `copy` handler on the message list replaces each custom emoji
+  in a cloned selection with the name as typed and reads `innerText` off
+  screen, so paragraph breaks survive; selections without custom emoji copy
+  as the webview does. The message menu's Copy already copied the raw text.
+- **Plain-text places** already used the raw text (`replyPreview`, the reply
+  quote, `notifications::body`, the search excerpt), so nothing changed
+  there; tests pin the reply bar.
+- **Skin tone**: the app has no default skin tone yet (the picker task adds
+  it), so the suggestions do not apply one.
+- **Verification in WebKit**: a `WKWebView` harness served a page from a
+  custom `tauri:` scheme with the production CSP as a header and images from a
+  `sideband-emoji:` handler with bytes downloaded from a local `ss-server`.
+  `sideband-emoji://localhost/127.0.0.1%3A17124/<id>` and its `/still` form
+  loaded (natural width 64), another custom scheme was refused by `img-src`,
+  and WebKit passed the path to the handler with `%3A` still encoded. The
+  copy handler gave `Mix :tapeloop: is up\n\n:TapeLoop: and :old_logo:` where
+  WebKit's own selection text dropped the images. The full app, signed in to
+  that server, was not driven: see the task report.

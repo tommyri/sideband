@@ -1,4 +1,6 @@
 import { Children, memo, useState, type ReactNode } from 'react'
+import { InlineEmoji } from './InlineEmoji'
+import type { CustomEmoji } from '../emoji/useEmojiSet'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
@@ -37,14 +39,22 @@ function Spoiler({ children }: { children: ReactNode }) {
     </span>
   )
 }
+const noEmoji: ReadonlyMap<string, CustomEmoji> = new Map()
+// Headings and tables keep showing as plain text, but their text is
+// decorated like a paragraph's.
+const headings = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const
+const tableParts = ['table', 'thead', 'tbody'] as const
 export const RichMessage = memo(function RichMessage({
   content,
   members,
   own,
+  emoji = noEmoji,
 }: {
   content: string
   members: Map<string, ChatMember>
   own: string | null
+  /** The custom emoji of the conversation's server, by lowercase name. */
+  emoji?: ReadonlyMap<string, CustomEmoji>
 }) {
   const [error, setError] = useState('')
   const open = (url: string) => {
@@ -83,7 +93,20 @@ export const RichMessage = memo(function RichMessage({
             {member ? `@${member.displayName || member.username}` : '@everyone'}
           </mark>,
         )
-      else if (match[2]) result.push(...shortcodeRun(value, index, raw))
+      else if (match[2])
+        for (const [n, piece] of shortcodeRun(value, index, raw, emoji).entries())
+          result.push(
+            typeof piece === 'string' ? (
+              piece
+            ) : (
+              <InlineEmoji
+                key={`${index}-${n}`}
+                emoji={piece.custom}
+                text={piece.text}
+                addedBy={addedBy(piece.custom.createdBy)}
+              />
+            ),
+          )
       else if (parseMessageLink(raw))
         result.push(
           <button key={index} className="chat-inline-link" onClick={() => open(raw)}>
@@ -94,6 +117,12 @@ export const RichMessage = memo(function RichMessage({
     }
     result.push(value.slice(end))
     return result
+  }
+  const addedBy = (user: string) => {
+    const id = canonicalId(user) ?? user
+    if (own && id === (canonicalId(own) ?? own)) return 'Added by you'
+    const member = members.get(id)
+    return member ? `Added by ${member.displayName || member.username}` : null
   }
   const decorate = (children: ReactNode) => {
     const out: ReactNode[] = []
@@ -139,6 +168,11 @@ export const RichMessage = memo(function RichMessage({
           'hr',
           'span',
           'img',
+          ...headings,
+          ...tableParts,
+          'tr',
+          'th',
+          'td',
         ]}
         unwrapDisallowed
         urlTransform={safeLink}
@@ -164,6 +198,38 @@ export const RichMessage = memo(function RichMessage({
               <span>{children}</span>
             ),
           img: ({ alt }) => <span>[Image: {alt || 'image'}]</span>,
+          ...Object.fromEntries(
+            headings.map((tag) => [
+              tag,
+              ({ children }: { children?: ReactNode }) => <>{decorate(children)}</>,
+            ]),
+          ),
+          // Whitespace between cells and rows is dropped inside table parts,
+          // so each cell and row ends with the line break it had before.
+          ...Object.fromEntries(
+            tableParts.map((tag) => [
+              tag,
+              ({ children }: { children?: ReactNode }) => <>{children}</>,
+            ]),
+          ),
+          tr: ({ children }) => (
+            <>
+              {children}
+              {'\n'}
+            </>
+          ),
+          th: ({ children }) => (
+            <>
+              {decorate(children)}
+              {'\n'}
+            </>
+          ),
+          td: ({ children }) => (
+            <>
+              {decorate(children)}
+              {'\n'}
+            </>
+          ),
         }}
       >
         {content}

@@ -43,12 +43,24 @@ function charAfter(value: string, index: number): string | undefined {
   return point === undefined ? undefined : String.fromCodePoint(point)
 }
 // `run` is one or more back-to-back `:name:` found at `index` in `value`:
-// the emoji and text it shows as.
-export function shortcodeRun(value: string, index: number, run: string): string[] {
+// the emoji and text it shows as. A custom emoji of the conversation's
+// server (#78), keyed by lowercase name, wins over a standard one of the
+// same name and comes back as `{ custom, text }`, `text` being `:name:` as
+// typed.
+export type ShortcodePiece<C> = string | { custom: C; text: string }
+export function shortcodeRun<C = never>(
+  value: string,
+  index: number,
+  run: string,
+  custom?: ReadonlyMap<string, C>,
+): ShortcodePiece<C>[] {
   const before = charBefore(value, index)
   const after = charAfter(value, index + run.length)
   if ((before && attached.test(before)) || (after && attached.test(after))) return [run]
-  return Array.from(run.matchAll(shortcode), (piece) => emoji.get(piece[1]!) ?? piece[0])
+  return Array.from(run.matchAll(shortcode), (piece) => {
+    const own = custom?.get(piece[1]!.toLowerCase())
+    return own !== undefined ? { custom: own, text: piece[0] } : (emoji.get(piece[1]!) ?? piece[0])
+  })
 }
 export function canonicalId(value: string): string | null {
   const normalized = value.toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0')
@@ -109,7 +121,22 @@ export function completionAt(value: string, cursor: number) {
     end: cursor,
   }
 }
-export function completeOptions(kind: string, query: string, members: ChatMember[]) {
+// A row in the composer's completions. Emoji rows also carry the shortcode
+// shown (`name`) and either the standard emoji (`glyph`) or the server's
+// custom emoji (`custom`).
+export type Completion<C = never> = {
+  label: string
+  value: string
+  name?: string
+  glyph?: string
+  custom?: C
+}
+export function completeOptions<C extends { name: string } = never>(
+  kind: string,
+  query: string,
+  members: ChatMember[],
+  custom: readonly C[] = [],
+): Completion<C>[] {
   return kind === '@'
     ? members
         .filter((m) => `${m.username} ${m.displayName}`.toLocaleLowerCase().includes(query))
@@ -118,19 +145,54 @@ export function completeOptions(kind: string, query: string, members: ChatMember
           label: `${m.displayName || m.username} @${m.username}`,
           value: `<@${m.id}> `,
         }))
-    : emojiOptions(query)
+    : emojiOptions(query, custom)
 }
-// The first 8 catalog emoji, in catalog order, with a shortcode that starts
-// with `query`; each shows the first of its shortcodes that matched.
-function emojiOptions(query: string) {
-  const options: { label: string; value: string }[] = []
+const catalogEntry: ReadonlyMap<string, CatalogEmoji> = new Map(
+  catalog.emoji.flatMap((entry) =>
+    [entry.name, ...entry.aliases].map((name) => [name, entry] as const),
+  ),
+)
+// Up to 8 emoji whose shortcode starts with `query`: the one named exactly
+// `query` first, then the server's custom emoji by name, then standard
+// emoji in catalog order. A standard emoji shows the first of its
+// shortcodes that matched and that no custom emoji has taken (#78: the
+// custom emoji wins on its server). Custom emoji insert `:name: `,
+// standard ones the emoji itself.
+function emojiOptions<C extends { name: string }>(query: string, custom: readonly C[]) {
+  const options: Completion<C>[] = []
+  const customNamed = new Map(custom.map((item) => [item.name.toLowerCase(), item]))
+  const ownOption = (item: C, name: string) =>
+    options.push({ label: `:${name}:`, value: `:${name}: `, name, custom: item })
+  const exactCustom = customNamed.get(query)
+  const exactEntry = exactCustom ? undefined : catalogEntry.get(query)
+  if (exactCustom) ownOption(exactCustom, query)
+  if (exactEntry)
+    options.push({
+      label: `${exactEntry.emoji} :${query}:`,
+      value: `${exactEntry.emoji} `,
+      name: query,
+      glyph: exactEntry.emoji,
+    })
+  const ownMatches = [...customNamed]
+    .filter(([name]) => name !== query && name.startsWith(query))
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+  for (const [name, item] of ownMatches) {
+    if (options.length === 8) return options
+    ownOption(item, name)
+  }
   for (const entry of catalog.emoji) {
-    const name = entry.name.startsWith(query)
-      ? entry.name
-      : entry.aliases.find((alias) => alias.startsWith(query))
-    if (name === undefined) continue
-    options.push({ label: `${entry.emoji} :${name}:`, value: `${entry.emoji} ` })
     if (options.length === 8) break
+    if (entry === exactEntry) continue
+    const name = [entry.name, ...entry.aliases].find(
+      (shortcode) => shortcode.startsWith(query) && !customNamed.has(shortcode),
+    )
+    if (name === undefined) continue
+    options.push({
+      label: `${entry.emoji} :${name}:`,
+      value: `${entry.emoji} `,
+      name,
+      glyph: entry.emoji,
+    })
   }
   return options
 }

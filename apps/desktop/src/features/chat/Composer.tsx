@@ -16,6 +16,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { sendMessage } from '../../lib/api'
 import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
+import { useEmojiSet } from '../emoji/useEmojiSet'
+import { useAppStore } from '../../store/app-store'
+import { serverName } from '../../lib/serverName'
 
 export function Composer({
   server,
@@ -75,10 +78,13 @@ export function Composer({
   const [activeOption, setActiveOption] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const completion = completionAt(draft, cursor)
+  const customEmoji = useEmojiSet(server).list
+  const summary = useAppStore((s) => s.servers.find((item) => item.id === server))
   const options =
     !dismissed && !disabled && !busy && completion
-      ? completeOptions(completion.kind, completion.query, members)
+      ? completeOptions(completion.kind, completion.query, members, customEmoji)
       : []
+  const emojiList = completion?.kind === ':'
   const change = (value: string, position: number) => {
     if (target?.kind === 'edit') setEditText(value)
     else updateDraft(draftIdentity, { text: value })
@@ -343,26 +349,63 @@ export function Composer({
         </ActionMenu>
       </div>
       {options.length > 0 && (
-        <div
-          role="listbox"
-          id={`completion-${channel}`}
-          aria-label="Message completions"
-          className="chat-completions"
-        >
-          {options.map((option, index) => (
-            <button
-              type="button"
-              role="option"
-              aria-selected={index === activeOption}
-              id={`completion-${channel}-${index}`}
-              tabIndex={-1}
-              key={option.value}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => selectOption(index)}
-            >
-              {option.label}
-            </button>
-          ))}
+        <div className="chat-completions">
+          {emojiList && (
+            <span className="chat-completions-heading" id={`completion-${channel}-heading`}>
+              Emoji matching :{draft.slice(completion.start + 1, completion.end)}
+            </span>
+          )}
+          <div
+            role="listbox"
+            id={`completion-${channel}`}
+            aria-label={emojiList ? undefined : 'Message completions'}
+            aria-labelledby={emojiList ? `completion-${channel}-heading` : undefined}
+          >
+            {options.map((option, index) => (
+              <button
+                type="button"
+                role="option"
+                className={option.name === undefined ? undefined : 'completion-emoji-row'}
+                aria-selected={index === activeOption}
+                aria-label={
+                  option.custom && summary
+                    ? `:${option.name}:, ${serverName(summary)}`
+                    : option.name !== undefined
+                      ? `:${option.name}:`
+                      : undefined
+                }
+                id={`completion-${channel}-${index}`}
+                tabIndex={-1}
+                key={option.value}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => selectOption(index)}
+              >
+                {option.name === undefined ? (
+                  option.label
+                ) : (
+                  <>
+                    {option.custom ? (
+                      <img
+                        className="completion-emoji"
+                        src={option.custom.image}
+                        alt=""
+                        width={22}
+                        height={22}
+                      />
+                    ) : (
+                      <span className="completion-emoji" aria-hidden="true">
+                        {option.glyph}
+                      </span>
+                    )}
+                    <span className="completion-name">:{option.name}:</span>
+                    {option.custom && summary && (
+                      <span className="completion-server">{serverName(summary)}</span>
+                    )}
+                  </>
+                )}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <label className="sr-only" htmlFor={`compose-${channel}`}>
