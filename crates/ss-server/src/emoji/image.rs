@@ -7,9 +7,9 @@
 //! its container structure (PNG chunks, JPEG marker segments, GIF blocks),
 //! each step a bounds-checked slice, so the time is proportional to the
 //! file; only a PNG colour profile is inflated, up to a fixed bound. The
-//! pixel size comes from the
-//! header (`IHDR`, the JPEG frame header, the GIF logical screen), so an
-//! image that declares a huge bitmap is refused before anything else. At
+//! pixel size comes from the header (`IHDR`, the JPEG frame header, the GIF
+//! logical screen), so an image that declares a huge bitmap is refused
+//! before anything else. At
 //! most [`MAX_PARTS`] chunks, segments or extension blocks are walked (plus
 //! two per allowed GIF frame).
 //!
@@ -25,7 +25,9 @@
 //!   `sRGB`, `sBIT`, `cICP`, `mDCv`, `cLLi`, `pHYs` and `bKGD` byte for
 //!   byte, `iCCP` rewritten (below), and an `eXIf` orientation. Every other
 //!   ancillary chunk goes (`tEXt`, `zTXt`, `iTXt`, `tIME`, the rest of
-//!   `eXIf`, private and unknown chunks).
+//!   `eXIf`, private and unknown chunks), and so do an `iCCP` or `eXIf`
+//!   with a bad CRC and a `tRNS` in an image with an alpha channel, which
+//!   decoders ignore.
 //! - JPEG keeps the frame, table, `DNL`, restart and scan segments byte for
 //!   byte, the first `APP0` JFIF header with its density (its thumbnail
 //!   cut), the `APP2` ICC profile rewritten (below), the first 12 bytes of
@@ -48,18 +50,20 @@
 //! control extension one 4-byte sub-block. The Adobe segment and a looping
 //! extension are cut back to what decoders read of them instead. Nor may
 //! kept blocks repeat to carry data: a second kept PNG chunk other than
-//! `IDAT` is refused; a second Adobe segment or looping extension is
-//! dropped when it says the same and refused when it differs; of the
-//! graphic controls before a frame only the last, which decoders apply, is
-//! written, just before it, and one after the last frame goes.
+//! `IDAT`, a second Adobe segment or looping extension is dropped when it
+//! says the same and refused when it differs; of the graphic controls
+//! before a frame only the last, which decoders apply, is written, just
+//! before it, and one after the last frame goes. A looping extension in
+//! which decoders could read different loop counts is refused.
 //!
-//! A colour profile is kept with its colour data and nothing else
-//! ([`icc::sanitize`]): a PNG `iCCP` is inflated (at most
+//! A colour profile is kept only as a matrix profile with its colour data
+//! and nothing else ([`icc::sanitize`]): a PNG `iCCP` is inflated (at most
 //! [`icc::MAX_PROFILE`]), rewritten, given a fixed neutral name and
 //! compressed again; a JPEG profile is put together from its `APP2`
-//! segments, rewritten and split again where the first one stood. A
-//! profile that cannot be read refuses the file; one after the image data
-//! is ignored by decoders and dropped.
+//! segments, rewritten and split again where the first one stood. A profile
+//! built on lookup tables alone is removed and the image kept, in default
+//! colours. A profile that cannot be read refuses the file; one after the
+//! image data is ignored by decoders and dropped.
 //!
 //! An orientation other than the default is written back as a minimal EXIF
 //! block of one `IFD0` entry, Orientation, where the original EXIF stood (an
@@ -403,7 +407,8 @@ fn png_length_fits(kind: [u8; 4], length: usize, colour: u8, palette: Option<usi
             0 => length == 2,
             2 => length == 6,
             3 => palette.is_some_and(|entries| length <= entries),
-            _ => false,
+            // Colour types with alpha: dropped before this.
+            _ => true,
         },
         b"gAMA" | b"cICP" => length == 4,
         b"cHRM" => length == 32,
@@ -433,6 +438,24 @@ fn png_length_fits(kind: [u8; 4], length: usize, colour: u8, palette: Option<usi
     }
 }
 
+/// Whether a chunk of `kind` came before: `true` when it said the same, so
+/// this one goes; a refusal when it said something else, as decoders
+/// disagree on which they honour. Records a first one.
+fn repeat<'a>(
+    seen: &mut Vec<([u8; 4], &'a [u8])>,
+    kind: [u8; 4],
+    body: &'a [u8],
+) -> Result<bool, ImageError> {
+    match seen.iter().find(|(earlier, _)| *earlier == kind) {
+        Some((_, first)) if *first == body => Ok(true),
+        Some(_) => Err(ImageError::Unreadable),
+        None => {
+            seen.push((kind, body));
+            Ok(false)
+        }
+    }
+}
+
 /// One PNG chunk with its CRC.
 fn png_chunk(kind: [u8; 4], body: &[u8]) -> Result<Vec<u8>, ImageError> {
     let mut out = u32::try_from(body.len())
@@ -447,9 +470,9 @@ fn png_chunk(kind: [u8; 4], body: &[u8]) -> Result<Vec<u8>, ImageError> {
 }
 
 /// An `iCCP` chunk's body with a neutral name and the profile sanitized
-/// ([`icc::sanitize`]). The profile is inflated to at most
-/// [`icc::MAX_PROFILE`] bytes.
-fn png_profile(body: &[u8]) -> Result<Vec<u8>, ImageError> {
+/// ([`icc::sanitize`]), or `None` when the profile is removed. The profile
+/// is inflated to at most [`icc::MAX_PROFILE`] bytes.
+fn png_profile(body: &[u8]) -> Result<Option<Vec<u8>>, ImageError> {
     let name_end = body
         .iter()
         .take(80)
@@ -462,11 +485,13 @@ fn png_profile(body: &[u8]) -> Result<Vec<u8>, ImageError> {
     let profile =
         miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(compressed, icc::MAX_PROFILE)
             .map_err(|_| ImageError::Unreadable)?;
-    let profile = icc::sanitize(&profile)?;
+    let Some(profile) = icc::sanitize(&profile)? else {
+        return Ok(None);
+    };
     let mut out = PNG_PROFILE_NAME.to_vec();
     out.extend_from_slice(&[0, 0]);
     out.extend(miniz_oxide::deflate::compress_to_vec_zlib(&profile, 9));
-    Ok(out)
+    Ok(Some(out))
 }
 
 fn png(data: &[u8]) -> Result<Prepared, ImageError> {
@@ -494,10 +519,10 @@ fn png(data: &[u8]) -> Result<Prepared, ImageError> {
     let mut header = false;
     let mut image_data = false;
     let mut palette = None;
-    let mut profile = false;
     let mut exif = Exif::default();
-    // Kept chunks seen: each but `IDAT` may appear once.
-    let mut seen: Vec<[u8; 4]> = Vec::new();
+    // Kept chunks seen, with their data: each but `IDAT` may appear once.
+    // A repeat that says the same goes; one that differs is refused.
+    let mut seen: Vec<([u8; 4], &[u8])> = Vec::new();
     loop {
         walk.part()?;
         let start = walk.at;
@@ -534,27 +559,32 @@ fn png(data: &[u8]) -> Result<Prepared, ImageError> {
                 }
                 continue;
             }
-            // The colour profile, before the image data as decoders read
-            // it; only one may be given.
-            b"iCCP" if !image_data => {
-                if profile {
-                    return Err(ImageError::Unreadable);
+            // The colour profile, as decoders read it: before the image
+            // data, with a good CRC. Anything else is dropped, never
+            // honoured. A profile that is not kept leaves the image
+            // without one.
+            b"iCCP" if !image_data && crc32(typed) == crc => {
+                if !repeat(&mut seen, kind, body)?
+                    && let Some(profile) = png_profile(body)?
+                {
+                    out.extend(png_chunk(*b"iCCP", &profile)?);
                 }
-                profile = true;
-                out.extend(png_chunk(*b"iCCP", &png_profile(body)?)?);
                 continue;
             }
+            // Transparency in an image with an alpha channel: decoders
+            // ignore it.
+            b"tRNS" if matches!(colour, 4 | 6) => continue,
             b"PLTE" => palette = Some(length / 3),
             _ => {}
         }
         let [first, ..] = kind;
         if PNG_KEPT.contains(&&kind) {
-            if !png_length_fits(kind, length, colour, palette)
-                || (&kind != b"IDAT" && seen.contains(&kind))
-            {
+            if !png_length_fits(kind, length, colour, palette) {
                 return Err(ImageError::Unreadable);
             }
-            seen.push(kind);
+            if &kind != b"IDAT" && repeat(&mut seen, kind, body)? {
+                continue;
+            }
             out.extend_from_slice(walk.since(start));
         } else if first & 0x20 == 0 {
             // An unknown critical chunk: no decoder would show the image.
@@ -776,7 +806,9 @@ impl JpegProfile {
         for chunk in self.chunks {
             profile.extend(chunk.ok_or(ImageError::Unreadable)?);
         }
-        let profile = icc::sanitize(&profile)?;
+        let Some(profile) = icc::sanitize(&profile)? else {
+            return Ok(());
+        };
         let pieces: Vec<&[u8]> = profile.chunks(Self::CHUNK).collect();
         let count = u8::try_from(pieces.len()).map_err(|_| ImageError::Unreadable)?;
         let mut segments = Vec::with_capacity(profile.len() + 18 * pieces.len());
@@ -983,8 +1015,19 @@ fn gif(data: &[u8], max_frames: u32) -> Result<Prepared, ImageError> {
 /// identifier and the one 3-byte sub-block with the loop count, which is all
 /// a decoder reads of it; extra sub-blocks go. Any other application
 /// extension, or a looping one without a loop count, comes back as `None`.
+/// An extension whose identifier block is empty ends there, as decoders read
+/// it.
+///
+/// Decoders disagree on which sub-block holds the count: the `gif` crate
+/// takes one whose first byte is 1, WebKit the last whose first byte has 1
+/// in its low three bits. A looping extension where they could read
+/// different counts (such a sub-block with another first byte or under 3
+/// bytes, or two that differ) is refused.
 fn gif_looping(walk: &mut Walk<'_>) -> Result<Option<Vec<u8>>, ImageError> {
     let size = usize::from(walk.byte()?);
+    if size == 0 {
+        return Ok(None);
+    }
     let identifier = walk.take(size)?;
     let looping = GIF_LOOPING.iter().any(|name| identifier == &name[..]);
     let mut count = None;
@@ -994,11 +1037,18 @@ fn gif_looping(walk: &mut Walk<'_>) -> Result<Option<Vec<u8>>, ImageError> {
             break;
         }
         let block = walk.take(length)?;
-        if let [1, low, high, ..] = block {
-            count.get_or_insert([*low, *high]);
+        if !looping || block[0] & 0x07 != 1 {
+            continue;
         }
+        let [1, low, high, ..] = block else {
+            return Err(ImageError::Unreadable);
+        };
+        if count.is_some_and(|earlier| earlier != [*low, *high]) {
+            return Err(ImageError::Unreadable);
+        }
+        count = Some([*low, *high]);
     }
-    Ok(count.filter(|_| looping).map(|[low, high]| {
+    Ok(count.map(|[low, high]| {
         let mut out = vec![0x21, 0xFF, 11];
         out.extend_from_slice(identifier);
         out.extend_from_slice(&[3, 1, low, high, 0]);
@@ -1031,7 +1081,10 @@ mod tests {
     use super::{Checked, Format, ImageError, prepare};
     use crate::emoji::icc::{
         self,
-        tests::{PERSONAL as PROFILE_PERSONAL, contains as icc_contains, personal_profile},
+        tests::{
+            PERSONAL as PROFILE_PERSONAL, assemble, contains as icc_contains, personal_profile,
+            tags_of,
+        },
     };
 
     fn png(width: u32, height: u32) -> Vec<u8> {
@@ -1501,7 +1554,7 @@ mod tests {
             }
             // The profile, sanitized, in one segment where it began.
             let decoded = read_profile(out).unwrap();
-            assert_eq!(decoded, icc::sanitize(&profile).unwrap());
+            assert_eq!(Some(decoded), icc::sanitize(&profile).unwrap());
             assert_eq!(
                 out.windows(12).filter(|w| *w == b"ICC_PROFILE\0").count(),
                 1
@@ -1660,7 +1713,7 @@ mod tests {
         // device and text.
         assert!(!contains(out, b"Ada's camera") && contains(out, b"ICC profile\0\0"));
         let kept = read_profile(out).unwrap();
-        assert_eq!(kept, icc::sanitize(&profile).unwrap());
+        assert_eq!(Some(kept.clone()), icc::sanitize(&profile).unwrap());
         for personal in PROFILE_PERSONAL {
             assert!(!icc_contains(&kept, personal));
         }
@@ -1830,6 +1883,70 @@ mod tests {
         assert_eq!(run(&bomb), Err(ImageError::Unreadable));
     }
 
+    /// A profile of lookup tables, alone or beside the matrix of
+    /// `personal_profile(4)`, with text inside its table.
+    fn table_profile(with_matrix: bool) -> Vec<u8> {
+        let profile = personal_profile(4);
+        let mut table = b"mft2\0\0\0\0".to_vec();
+        table.extend_from_slice(&[3, 3, 2, 0]);
+        table.extend(std::iter::repeat_n(b"Ada Lovelace ", 2000).flatten());
+        let mut tags: Vec<_> = tags_of(&profile)
+            .into_iter()
+            .filter(|(tag, _)| {
+                with_matrix
+                    || !matches!(
+                        tag,
+                        b"rXYZ" | b"gXYZ" | b"bXYZ" | b"rTRC" | b"gTRC" | b"bTRC"
+                    )
+            })
+            .collect();
+        tags.push((*b"A2B0", table.clone()));
+        tags.push((*b"B2A0", table));
+        assemble(&profile[..128], &tags)
+    }
+
+    /// A profile without a matrix (lookup tables only) is removed and the
+    /// image kept, showing in default colours; one with a matrix beside its
+    /// tables keeps the matrix only.
+    #[test]
+    fn colour_profiles_without_a_matrix_are_removed_and_the_image_kept() {
+        let plain_png = png(64, 40);
+        let plain_jpeg = jpeg(48, 32);
+        for with_matrix in [false, true] {
+            let profile = table_profile(with_matrix);
+            let expected = icc::sanitize(&profile).unwrap();
+            assert_eq!(expected.is_some(), with_matrix);
+            let uploads = [
+                png_with(&plain_png, &[chunk(*b"iCCP", &iccp(b"camera", &profile))]),
+                jpeg_with(&plain_jpeg, &icc_segments(&profile, 2)),
+            ];
+            for upload in uploads {
+                let prepared = prepare(&upload, 50).unwrap();
+                let out = &prepared.bytes;
+                assert!(!icc_contains(out, b"Ada Lovelace"));
+                assert_eq!(read_profile(out), expected, "{with_matrix}");
+                if !with_matrix {
+                    assert!(!contains(out, b"iCCP") && !contains(out, b"ICC_PROFILE"));
+                }
+                assert_eq!(prepare(out, 50).unwrap(), prepared);
+            }
+        }
+    }
+
+    /// An `iCCP` chunk with a bad CRC, which decoders ignore, is dropped
+    /// rather than written back with a good one.
+    #[test]
+    fn a_png_profile_with_a_bad_crc_is_dropped() {
+        let plain = png(64, 40);
+        let mut bad = chunk(*b"iCCP", &iccp(b"camera", &personal_profile(4)));
+        let last = bad.len() - 1;
+        bad[last] ^= 1;
+        let upload = png_with(&plain, &[bad]);
+        let prepared = prepare(&upload, 50).unwrap();
+        assert_eq!(prepared.bytes, plain);
+        assert_eq!(read_profile(&prepared.bytes), None);
+    }
+
     /// A 32x32 PNG of `colour` with `chunks` just before its image data.
     fn png_of(colour: png::ColorType, chunks: &[Vec<u8>]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -1870,7 +1987,6 @@ mod tests {
             (Rgba, chunk(*b"cLLi", &[0; 9])),
             (Rgba, chunk(*b"sBIT", &[8, 8, 8])),
             (Rgba, chunk(*b"bKGD", &[0, 0])),
-            (Rgba, chunk(*b"tRNS", &[0, 0, 0, 0, 0, 0])),
             (Rgb, chunk(*b"tRNS", &[0; 8])),
             (Rgb, chunk(*b"sBIT", &[8, 8, 8, 8])),
             (Grayscale, chunk(*b"tRNS", &[0, 0, 0])),
@@ -1903,10 +2019,22 @@ mod tests {
             let bytes = png_of(colour, std::slice::from_ref(&good));
             let prepared = prepare(&bytes, 50).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
             assert!(contains(&prepared.bytes, &good), "{kind} in {colour:?}");
-            // Each may appear once: thousands of repeats would carry data
-            // in values no decoder reads twice.
+            // Each is written once: a repeat that says the same goes, and
+            // one that differs is refused, so repeats cannot carry data.
             let twice = png_of(colour, &[good.clone(), good.clone()]);
-            assert_eq!(run(&twice), Err(ImageError::Unreadable), "{kind} twice");
+            assert_eq!(prepare(&twice, 50).unwrap(), prepared, "{kind} twice");
+            let mut other = good.clone();
+            let last_data = other.len() - 5;
+            other[last_data] ^= 1;
+            let other = chunk(other[4..8].try_into().unwrap(), &other[8..other.len() - 4]);
+            let differ = png_of(colour, &[good.clone(), other]);
+            assert_eq!(run(&differ), Err(ImageError::Unreadable), "{kind} differs");
+        }
+        // Transparency in an image with an alpha channel, which decoders
+        // ignore, is dropped and the image accepted.
+        for colour in [Rgba, png::ColorType::GrayscaleAlpha] {
+            let with = png_of(colour, &[chunk(*b"tRNS", &[0, 0, 0, 0, 0, 0])]);
+            assert_eq!(prepare(&with, 50).unwrap().bytes, png_of(colour, &[]));
         }
         // Image data may come in several chunks.
         let plain = png_of(Rgba, &[]);
@@ -2033,6 +2161,39 @@ mod tests {
         // One without a loop count says nothing and goes.
         let countless = [&[0x21, 0xFF, 11][..], b"NETSCAPE2.0", &[3, 2, 0, 0, 0]].concat();
         assert_eq!(prepare(&with(&countless), 50).unwrap().bytes, gif);
+        // An application extension with an empty identifier block ends
+        // there, as decoders read it, and goes.
+        assert_eq!(prepare(&with(&[0x21, 0xFF, 0]), 50).unwrap().bytes, gif);
+        // Where decoders could read different loop counts the file is
+        // refused: a count sub-block whose first byte is 1 only in its low
+        // bits, one too short, or two that differ.
+        for ambiguous in [
+            [&[0x21, 0xFF, 11][..], b"NETSCAPE2.0", &[3, 9, 7, 0, 0]].concat(),
+            [&[0x21, 0xFF, 11][..], b"NETSCAPE2.0", &[1, 1, 0]].concat(),
+            [
+                &[0x21, 0xFF, 11][..],
+                b"NETSCAPE2.0",
+                &[3, 1, 7, 0, 3, 1, 8, 0, 0],
+            ]
+            .concat(),
+        ] {
+            assert_eq!(
+                run(&with(&ambiguous)),
+                Err(ImageError::Unreadable),
+                "{ambiguous:?}"
+            );
+        }
+        // Two that agree are one.
+        let agreeing = [
+            &[0x21, 0xFF, 11][..],
+            b"NETSCAPE2.0",
+            &[3, 1, 7, 0, 3, 1, 7, 0, 0],
+        ]
+        .concat();
+        assert_eq!(
+            prepare(&with(&agreeing), 50).unwrap().bytes,
+            with(&canonical)
+        );
         // A repeat with the same count goes; one with another is refused.
         let again = [&[0x21, 0xFF, 11][..], b"ANIMEXTS1.0", &[3, 1, 7, 0, 0]].concat();
         let twice = with(&[&netscape[..], &again].concat());

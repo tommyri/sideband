@@ -152,7 +152,9 @@ the server does not store it byte for byte as uploaded: it removes metadata
 that could expose personal information (EXIF location, camera and dates,
 embedded thumbnails, XMP, comments, PNG text chunks, GIF plain text, a
 colour profile's device, date and text fields) and keeps what changes how
-it looks, the EXIF orientation and colour profile included. The stored size
+it looks, the EXIF orientation and a matrix colour profile included (a
+profile built on lookup tables is removed, and the image shows in default
+colours). The stored size
 and hash are those of the result, and the image limit applies to it.
 
 ```sh

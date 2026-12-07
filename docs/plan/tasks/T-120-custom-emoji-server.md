@@ -102,6 +102,43 @@ catalog and picker.
   and unregistered tags (Apple's `aarg`, `aagg`, `aabg`, `vcgt`, for
   example) are dropped by choice, as not colour data the ICC specification
   defines; whether ColorSync reads them when drawing was not checked.
+- After a second review (maintainer decision): table-based colour profiles
+  are removed. A profile is kept only as a display, input or colour space
+  profile, version 2 or 4, RGB with `wtpt`, `rXYZ`/`gXYZ`/`bXYZ` and
+  `rTRC`/`gTRC`/`bTRC`, or grey with `wtpt` and `kTRC`, to the XYZ
+  connection space, with `bkpt`, `chad`, `cicp` and `lumi` kept when
+  present. Each kept tag is rewritten at its type's exact length with
+  reserved bytes zeroed; tone curves may have at most 4096 points. A
+  profile with tables beside a complete matrix keeps the matrix (chosen
+  because every CMM reads a matrix profile; a CMM that preferred the tables
+  now converts by the matrix); one without a complete matrix (tables only,
+  CMYK, Lab, device link, a longer curve) is removed and the image accepted
+  in default colours. The header keeps only the version, classes, spaces
+  and rendering intent (0 to 3), with the D50 illuminant; everything else
+  is zero. A kept tag whose data overlaps any other tag's, unless it is
+  another kept tag's whole range, is refused (a curve over a removed
+  description would bring its text back as points), as is a kept tag given
+  twice with different data. The rebuilt profile holds only the kept tags'
+  own bytes, so its size is bounded by construction and the earlier growth
+  guard is gone. Of the 14 macOS system profiles, 11 matrix and grey ones
+  convert the same in `moxcms` and 3 (CMYK, Lab, XYZ, all table-based) are
+  removed; none has both a matrix and tables.
+- Also after that review: an `iCCP` with a bad CRC is dropped instead of
+  rewritten with a good one; `tRNS` in colour types 4 and 6 and identical
+  repeats of kept PNG chunks are dropped instead of refused (repeats that
+  differ are still refused); a GIF application extension with an empty
+  identifier block is dropped as before; a looping extension where WebKit
+  and the `gif` crate could read different counts is refused. Events are
+  still published after the write lock is released; the concurrent-add
+  test shows a client following the `previous_revision` rule ends with the
+  server's set in either arrival order. The `icc_profile` fuzz target runs
+  `icc::sanitize` directly from six committed made-up seed profiles in
+  `fuzz/seeds/icc_profile/` (from an empty corpus it never passed the
+  header in three minutes). Beyond the system profiles in the tests, 16
+  display profiles and 91 other profiles found on a Mac were run through
+  `sanitize` by hand: none was refused, every matrix and grey one converted
+  the same in `moxcms`, and the 26 removed were abstract, named-colour,
+  CMYK, Lab and XYZ profiles.
 - Dependencies: `png` reads `IHDR`, `miniz_oxide` (the version `png`
   already uses) inflates and deflates `iCCP`. `gif` and `moxcms` are
   dev-dependencies only, to build GIF fixtures and apply colour profiles in

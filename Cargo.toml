@@ -90,13 +90,13 @@ moq-net = "=0.3.21"
 moq-video = { version = "=0.1.21", default-features = false }
 # Content sniffing for uploads. The client-supplied type is ignored.
 infer = "0.22.0"
-# Certificate file changes. The QUIC socket stays open across a reload.
 # Custom emoji: inflate and deflate a PNG colour profile (`iCCP`). The same
 # version `png` already uses.
 miniz_oxide = "0.8.9"
 # Custom emoji tests: apply colour profiles before and after removing their
 # metadata. The same version `image` already uses.
 moxcms = "0.8.1"
+# Certificate file changes. The QUIC socket stays open across a reload.
 notify = "8"
 # Hosts are selected by the target. Linux adds PipeWire and the realtime
 # thread feature in ss-audio; those pull ALSA/PipeWire and must not build

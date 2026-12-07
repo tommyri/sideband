@@ -1195,6 +1195,7 @@ async fn the_image_limit_holds_for_the_stored_file() {
     // under a one-letter name: storing it adds ten bytes of name.
     let profile =
         ss_server::emoji::icc::sanitize(&moxcms::ColorProfile::new_display_p3().encode().unwrap())
+            .unwrap()
             .unwrap();
     let mut iccp = b"a\0\0".to_vec();
     iccp.extend(miniz_oxide::deflate::compress_to_vec_zlib(&profile, 9));
@@ -1960,6 +1961,79 @@ async fn a_missed_limits_change_shows_as_a_gap_at_the_next_add() {
     drop(bea_session);
     let again = world.sign_in(&bea).await;
     assert_eq!(welcome_marker(&again), revision);
+}
+
+/// Two adds at once: their events are published after the write lock is
+/// released, so they can arrive in either order. A client that applies an
+/// event only when it follows on from the marker it holds, and refetches
+/// otherwise, ends with the server's set and marker in both orders.
+#[tokio::test]
+async fn concurrent_adds_leave_every_client_with_the_servers_set() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let mut bea_session = world.sign_in(&bea).await;
+    let held = bea_session
+        .welcome
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .emoji_revision
+        .clone()
+        .unwrap();
+    let (ada_bearer, bea_bearer) = (bearer(&ada), bearer(&bea));
+    let (one, two) = (png_seeded(32, 32, 1), png_seeded(32, 32, 2));
+    let (first, second) = tokio::join!(
+        world.add(&ada_bearer, "first", &one),
+        world.add(&bea_bearer, "second", &two),
+    );
+    created(&first);
+    created(&second);
+    let mut heard = Vec::new();
+    while heard.len() < 2 {
+        heard.push(
+            bea_session
+                .event(|event| match event {
+                    Event::EmojiCreated(created) => Some(created),
+                    _ => None,
+                })
+                .await,
+        );
+    }
+    // The two events chain: one follows the sign-in marker, the other the
+    // first one's.
+    let starts = heard
+        .iter()
+        .filter(|event| event.previous_revision == held)
+        .count();
+    assert_eq!(starts, 1);
+    assert!(
+        heard
+            .iter()
+            .any(|a| heard.iter().any(|b| a.revision == b.previous_revision))
+    );
+
+    let page = bea_session.list(None, 0).await;
+    let mut server: Vec<String> = page.emoji.iter().map(|emoji| emoji.name.clone()).collect();
+    server.sort();
+    for order in [[0, 1], [1, 0]] {
+        let mut marker = held.clone();
+        let mut names: Vec<String> = Vec::new();
+        for index in order {
+            let event = &heard[index];
+            if event.previous_revision == marker {
+                names.push(event.emoji.as_ref().unwrap().name.clone());
+                marker = event.revision.clone();
+            } else {
+                // A gap: refetch, as a client does.
+                names = page.emoji.iter().map(|emoji| emoji.name.clone()).collect();
+                marker = page.revision.clone();
+            }
+        }
+        names.sort();
+        assert_eq!(names, server, "{order:?}");
+        assert_eq!(marker, page.revision, "{order:?}");
+    }
 }
 
 #[tokio::test]

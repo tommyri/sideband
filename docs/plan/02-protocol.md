@@ -711,11 +711,13 @@ upload.
   MPF and every other `APPn` segment not kept, `COM` comments, a JFIF
   thumbnail and JFXX thumbnails. In a PNG, `tEXt`, `zTXt`, `iTXt`, `tIME`,
   all of `eXIf` except the orientation, and private or unknown ancillary
-  chunks. In a GIF, comment extensions, plain text extensions (no decoder
+  chunks, and an `iCCP` or `eXIf` with a bad CRC or a `tRNS` in an image
+  with an alpha channel, which decoders ignore. In a GIF, comment
+  extensions, plain text extensions (no decoder
   the apps use draws them, so they are a hidden text field), application
   extensions other than looping, and unknown extensions.
 - Kept: in a JPEG, the orientation, the first JFIF header with its density,
-  the ICC colour profile, the `APP14` Adobe segment, and the frame, table,
+  a matrix colour profile (below), the `APP14` Adobe segment, and the frame, table,
   `DNL`, restart and scan segments. In a PNG, `IHDR`, `PLTE`, `IDAT`,
   `IEND`, `tRNS`, `gAMA`, `cHRM`, `sRGB`, `iCCP`, `sBIT`, `cICP`, `mDCv`,
   `cLLi`, `pHYs`, `bKGD` and the orientation. In a GIF, the header, logical
@@ -734,33 +736,45 @@ upload.
   looping extension to the one 3-byte sub-block holding its loop count (one
   without a count is dropped).
 - Kept blocks may not repeat to carry data: a second PNG chunk of a kept
-  kind other than `IDAT` is refused (the PNG specification allows one); a
-  second Adobe segment or looping extension that says the same is dropped
-  and one that differs is refused, since decoders disagree on which they
+  kind other than `IDAT` (the PNG specification allows one), a second Adobe
+  segment or a second looping extension is dropped when it says the same
+  and refused when it differs, since decoders disagree on which they
   honour; of several graphic control extensions before a frame only the
   last, which decoders apply, is written, just before the frame, and one
-  after the last frame is dropped.
-- A colour profile (`iCCP`, or the `ICC_PROFILE` `APP2` segments of a JPEG,
-  reassembled across segments) is rewritten with its colour data only: the
-  header's date, device manufacturer, model and attributes, creator and
-  profile ID are zeroed; the description and copyright become fixed neutral
-  text; every other tag that is not colour data (device and measurement
-  descriptions, calibration date, viewing conditions, private and unknown
-  tags) is removed, and so are the header's reserved bytes. The colour tags
-  (white and black point, colourant and tone curves, chromatic adaptation,
-  the `A2B`/`B2A`/`D2B`/`B2D` tables, `cicp`, luminance) are copied byte for
-  byte, so a colour-managed decoder converts the same. Each must be of a
-  type its tag takes, at that type's length: one `XYZ ` number for the
-  points, colourants and luminance, an `sf32` matrix for `chad`, a `cicp`
-  for `cicp`, a `curv` or `para` for the curves (padding after them is
-  cut), an `mft1`, `mft2`, `mAB `, `mBA ` or `mpet` table for the rest.
-  Kept tags may share data only whole; data that overlaps in part is
-  refused, and the rebuilt profile may not exceed the original by more than
-  the replaced text and padding. A PNG profile's name becomes `ICC profile`.
-  A profile that cannot be read (bad size, signature or tag table, a kept
-  tag of another type or length, a missing, repeated or misnumbered JPEG
-  segment, more than 1 MiB inflated or reassembled) refuses the file; one
-  after the image data is dropped, as decoders ignore it there.
+  after the last frame is dropped. A looping extension where decoders
+  could read different loop counts (WebKit takes the last sub-block whose
+  first byte has 1 in its low three bits, the `gif` crate one whose first
+  byte is 1) is refused. An application extension with an empty identifier
+  block ends there, as decoders read it, and is dropped.
+- A colour profile (`iCCP` with a good CRC, or the `ICC_PROFILE` `APP2`
+  segments of a JPEG, reassembled across segments) is kept only when a few
+  simple tags describe it whole: a display, input or colour space profile,
+  version 2 or 4, RGB through a colourant matrix and three tone curves or
+  grey through one tone curve, to the XYZ connection space. It is rewritten
+  from those tags alone: the white and black point, colourants and
+  luminance (one `XYZ ` number each), chromatic adaptation (an `sf32`
+  matrix), `cicp`, and the tone curves (a `curv` of at most 4096 points or
+  a `para`), each of exactly its type's length with its reserved bytes
+  zeroed, plus a fixed neutral description and copyright. Of the header
+  only the version, device class, colour and connection spaces and the
+  rendering intent (0 to 3) are kept and the illuminant set to D50; the
+  preferred CMM, platform, flags, date, device manufacturer, model and
+  attributes, creator, profile ID and reserved bytes are zero. Every other
+  tag goes: lookup tables (`A2B`/`B2A`/`D2B`/`B2D`, whose contents could
+  carry anything), device and measurement descriptions, calibration date,
+  viewing conditions, private and unknown tags. A matrix profile converts
+  the same after this. A profile with lookup tables beside its matrix keeps
+  the matrix and loses the tables, so a CMM that preferred the tables
+  converts by the matrix. A profile without a complete matrix (tables only,
+  CMYK, Lab, a device link, a curve past 4096 points) is removed and the
+  image stored without it, so it shows in default colours; the upload is
+  not refused. A PNG profile's name becomes `ICC profile`. A profile that
+  cannot be read (bad size, signature or tag table, a kept tag of another
+  type or shorter than its type, a kept tag given twice with different
+  data, a kept tag whose data overlaps any other tag's except another kept
+  tag's whole, a missing, repeated or misnumbered JPEG segment, more than
+  1 MiB inflated or reassembled) refuses the file; one after the image data
+  is dropped, as decoders ignore it there.
 - An orientation other than the default is written as a minimal EXIF block
   holding one `IFD0` entry, Orientation, and nothing else, where the
   original EXIF stood (an `APP1` segment, or an `eXIf` chunk with its CRC).
