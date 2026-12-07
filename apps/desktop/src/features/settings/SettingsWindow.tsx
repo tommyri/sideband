@@ -267,14 +267,20 @@ function ServerAdministration({ server, view }: { server: ServerSummary; view: S
   // Emoji is a page in place of this list, below the way back to it.
   const [page, setPage] = useState<'emoji' | null>(null)
   const emojiRow = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const returning = useRef(false)
+  const wasNested = useRef(false)
   const tools = adminTools(view)
   const connected = server.status.kind === 'connected'
-  const nested = page === 'emoji' && tools.some((item) => item.tool === 'emoji')
+  const emojiAllowed = tools.some((item) => item.tool === 'emoji')
+  // Manage emoji was lost while the page was open: back to the list, for good.
+  if (page === 'emoji' && !emojiAllowed) setPage(null)
+  const nested = page === 'emoji' && emojiAllowed
   useLayoutEffect(() => {
-    if (nested || !returning.current) return
+    // Back returns to the Emoji row; losing the page moves focus to the heading.
+    if (wasNested.current && !nested) (returning.current ? emojiRow : heading).current?.focus()
     returning.current = false
-    emojiRow.current?.focus()
+    wasNested.current = nested
   }, [nested])
   if (nested)
     return (
@@ -289,7 +295,9 @@ function ServerAdministration({ server, view }: { server: ServerSummary; view: S
     )
   return (
     <>
-      <h2 tabIndex={-1}>{sections.admin}</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        {sections.admin}
+      </h2>
       <section className="settings-page admin-settings">
         <h3>{serverName(server)}</h3>
         <p>

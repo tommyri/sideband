@@ -29,7 +29,7 @@ export function EmojiAdmin({
   view: ServerView
   back: () => void
 }) {
-  const emoji = useServerEmoji(server.id)
+  const { emoji, retry } = useServerEmoji(server.id)
   const name = serverName(server)
   const [page, setPage] = useState<'emoji' | 'limits'>('emoji')
   const [pending, setPending] = useState<Pending | null>(null)
@@ -123,8 +123,25 @@ export function EmojiAdmin({
         members with Manage emoji see this page.
       </p>
       {emoji.state === 'failed' ? (
-        <p role="alert">{emoji.error}</p>
-      ) : !set?.supported || !limits || !ceilings ? (
+        <div className="emoji-admin-failed">
+          <p role="alert">
+            {emoji.error ??
+              (server.status.kind === 'connected'
+                ? `Couldn’t load emoji from ${name}.`
+                : 'Reconnect to manage this server.')}
+          </p>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => {
+              setFocus({ kind: 'heading' })
+              retry()
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      ) : !set || !limits || !ceilings ? (
         <p role="status">Loading emoji…</p>
       ) : (
         <>

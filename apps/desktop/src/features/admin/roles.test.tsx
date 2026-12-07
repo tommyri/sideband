@@ -275,8 +275,23 @@ it('discards editors on disconnect and disables mutation entry points', async ()
   expect(screen.queryByRole('button', { name: 'Save role' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
 })
+it('leaves out the emoji and reaction rows on a server without those features', async () => {
+  current.administrator = true
+  mount()
+  await ready()
+  fireEvent.click(screen.getByRole('button', { name: 'Create role' }))
+  expect(screen.getByRole('checkbox', { name: /^Stream/ })).toBeInTheDocument()
+  for (const name of [/^Create emoji/, /^Manage emoji/, /^Add reactions/])
+    expect(screen.queryByRole('checkbox', { name })).toBeNull()
+  current.supportsCustomEmoji = true
+  act(() => receiveChatEvent({ serverId: 'server', occurredAtMs: 1, event: { kind: 'resynced' } }))
+  await screen.findByRole('checkbox', { name: /^Manage emoji/ })
+  expect(screen.queryByRole('checkbox', { name: /^Add reactions/ })).toBeNull()
+})
 it('offers Create emoji and Manage emoji under Server and Add reactions under Text and voice', async () => {
   current.administrator = true
+  current.supportsCustomEmoji = true
+  current.supportsReactions = true
   mount()
   await ready()
   fireEvent.click(screen.getByRole('button', { name: 'Create role' }))

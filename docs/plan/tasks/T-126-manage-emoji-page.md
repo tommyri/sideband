@@ -61,18 +61,53 @@ and a channel override for Add reactions (not drawn).
   `not_found` refusal counts as removed.
 - Emoji limits fields show the limit in force until edited; an edited field
   is kept when a limits event arrives. Only edited fields that differ are
-  sent; Save with nothing to send reports “Emoji limits saved.” A refusal
-  from the server replaces the note beside Save.
-- Dates and numbers use English formats (“2 Dec”, “1,000”), as drawn,
-  because the copy around them is English.
-- After a limit is lowered below the number of emoji, the line reads
-  “Night Shift has 7 emoji, more than its limit of 4. Members can’t add
-  more …” (not drawn).
-- `voice_view` has a Rust test for the flag: the permission (or
-  Administrator) and the feature are both needed.
+  sent. After a save the sent fields follow the server again, so a later
+  save never resends them over another admin's change. Save with nothing
+  to send says nothing. A refusal from the server replaces the note beside
+  Save. Leaving with unsaved edits (Back, Escape, another section) asks
+  first through the shared Settings leave guard.
+- An image size that is not a whole number of KiB shows exactly (100,000
+  bytes as 97.65625 KiB, in the field and the Limits row); a typed fraction
+  of a KiB is accepted only when it is a whole number of bytes, so the
+  value shown and the value sent never disagree.
+- Dates and numbers use the system's formats, like DeviceList and the audit
+  log; the frames' “2 Dec” and “1,000” are the English forms.
+- The set loads from the shell. A failed read, or no set fetched from the
+  server within 10 seconds, shows the error (or the line below) with
+  **Retry**; the shell keeps fetching on its own, and its event shows the
+  set when it arrives.
+- Losing Manage emoji while the page is open returns to the Server
+  administration list, focus on its heading; the page does not reopen if
+  the permission comes back.
+- The role editor shows Create emoji and Manage emoji only on servers with
+  `custom-emoji`, and Add reactions only with `reactions`, like Create
+  channels with room administration: an older server refuses unknown bits.
+  `RoleSnapshot` gains `supportsCustomEmoji` and `supportsReactions`
+  (optional, only `true`; regenerated `RoleSnapshot.ts`).
+- Bots are members, so an emoji a bot added reads “Added by Dice”.
+  “Unknown member” is for a creator no longer in the member list.
+- Rust tests: `voice_view` for `canManageEmoji` (the permission or
+  Administrator, and the feature), and `role_admin` for the two feature
+  flags.
 - Compared in a browser with the e2e bridge fixture (`e2e/connected-room.mjs`
   plus emoji commands) at 760 × 600 and 900 × 600: Server administration,
   the Emoji page, at the limit, focus on Remove, the remove dialog, Emoji
   limits with an invalid value, and the role editor. Not yet run against a
   real server in the native app, so `sideband-emoji://` images in this page
   are unverified here (T-124 checks them in chat).
+
+## Copy for the maintainer to approve
+Not in the approved frames or the copy list in
+[emoji-and-reactions.md](../../design/emoji-and-reactions.md); kept until
+approved or changed.
+
+| Where | When | Copy |
+|---|---|---|
+| Emoji page, Alert line above Limits | More emoji than a lowered limit | “Night Shift has 7 emoji, more than its limit of 4. Members can’t add more until you remove some or raise the limit.” |
+| Emoji page, below Limits | No custom emoji | “Night Shift has no custom emoji yet.” |
+| Emoji page, below the count | Before the set arrives | “Loading emoji…” |
+| Emoji page, in place of the list, with **Retry** | No set fetched from the server within 10 s | “Couldn’t load emoji from Night Shift.” (while disconnected: the existing “Reconnect to manage this server.”) |
+| Emoji page row, and the remove dialog | The creator is no longer a member | “Added by Unknown member · 2 Dec”, “Unknown member added it on 2 Dec. …” |
+| Emoji page row, for screen readers | An animated emoji | “:vinyl_spin:, added by Mina, 4 December, animated” |
+| Emoji limits, in place of the note beside Save | After a save that sent changes | “Emoji limits saved.” |
+| Leave guard over Settings | Leaving Emoji limits with unsaved edits | “Discard the emoji limit changes?”, “Your emoji limits have unsaved changes. Return to Emoji limits to save them, or discard them.”, **Keep editing**, **Discard changes** |

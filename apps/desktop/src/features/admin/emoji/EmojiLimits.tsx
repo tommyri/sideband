@@ -3,13 +3,16 @@ import { ChevronLeft } from 'lucide-react'
 import { errorText } from '../../../lib/errors'
 import { setEmojiLimits, type EmojiLimitsView } from '../../emoji/api'
 import type { SetEmojiLimitsInput } from '../../../lib/generated/SetEmojiLimitsInput'
-import { fieldError, fieldRange, fieldValue, limitFields, parseWhole, type LimitKey } from './model'
+import { requestSettingsLeave } from '../../settings/navigation'
+import { SettingsLeaveGuard } from '../../settings/SettingsLeaveGuard'
+import { fieldError, fieldRange, fieldValue, limitFields, parseLimit, type LimitKey } from './model'
 
 type Drafts = Partial<Record<LimitKey, string>>
 
 /**
  * Emoji limits, below the Emoji page. A field shows the limit in force until
- * it is edited; only edited fields that differ are sent.
+ * it is edited; only edited fields that differ are sent, and a saved field
+ * follows the server again. Leaving with unsaved edits asks first.
  */
 export function EmojiLimits({
   serverId,
@@ -31,11 +34,32 @@ export function EmojiLimits({
   const [checked, setChecked] = useState<Partial<Record<LimitKey, boolean>>>({})
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<{ saved: true } | { error: string } | null>(null)
+  // The reply to a save, shown until the set's own update arrives: the
+  // `limits` prop is a new object after every read of the set.
+  const [applied, setApplied] = useState<{ after: EmojiLimitsView; saved: EmojiLimitsView }>()
+  const shown = applied?.after === limits ? applied.saved : limits
   useLayoutEffect(() => heading.current?.focus(), [])
+  const fieldOf = (key: LimitKey) => limitFields.find((f) => f.key === key)!
   const errorFor = (key: LimitKey) => {
-    const field = limitFields.find((f) => f.key === key)!
     const text = drafts[key]
-    return text === undefined ? '' : fieldError(field, text, ceilings)
+    return text === undefined ? '' : fieldError(fieldOf(key), text, ceilings)
+  }
+  const edited = limitFields.filter(
+    (field) => drafts[field.key] !== undefined && drafts[field.key] !== fieldValue(field, shown),
+  )
+  /** Forget the edits that were sent (or matched), so those fields follow the server. */
+  const settle = (sent: Drafts) => {
+    const keys = Object.keys(sent) as LimitKey[]
+    setDrafts((old) => {
+      const next = { ...old }
+      for (const key of keys) if (next[key] === sent[key]) delete next[key]
+      return next
+    })
+    setChecked((old) => {
+      const next = { ...old }
+      for (const key of keys) delete next[key]
+      return next
+    })
   }
   async function save() {
     if (busy) return
@@ -45,21 +69,25 @@ export function EmojiLimits({
       inputs.current[invalid[0]!.key]?.focus()
       return
     }
+    const sent: Drafts = { ...drafts }
     const input: SetEmojiLimitsInput = { serverId }
     for (const field of limitFields) {
       const text = drafts[field.key]
       if (text === undefined) continue
-      const value = parseWhole(text)! * field.scale
-      if (value !== limits[field.key]) input[field.key] = value
+      const value = parseLimit(field, text)!
+      if (value !== shown[field.key]) input[field.key] = value
     }
     setOutcome(null)
     if (Object.keys(input).length === 1) {
-      setOutcome({ saved: true })
+      // Nothing differs from the limits in force: nothing to save or report.
+      settle(sent)
       return
     }
     setBusy(true)
     try {
-      await setEmojiLimits(input)
+      const saved = await setEmojiLimits(input)
+      setApplied({ after: limits, saved })
+      settle(sent)
       setOutcome({ saved: true })
     } catch (error) {
       setOutcome({ error: errorText(error) })
@@ -69,7 +97,12 @@ export function EmojiLimits({
   }
   return (
     <div className="emoji-admin">
-      <button type="button" className="emoji-admin-back" aria-label="Back to Emoji" onClick={back}>
+      <button
+        type="button"
+        className="emoji-admin-back"
+        aria-label="Back to Emoji"
+        onClick={() => requestSettingsLeave(back)}
+      >
         <ChevronLeft size={16} aria-hidden="true" />
         Emoji
       </button>
@@ -104,7 +137,7 @@ export function EmojiLimits({
                     }}
                     inputMode="numeric"
                     autoComplete="off"
-                    value={drafts[field.key] ?? fieldValue(field, limits)}
+                    value={drafts[field.key] ?? fieldValue(field, shown)}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={`${id}-unit ${id}-help`}
                     onChange={(event) => {
@@ -143,6 +176,13 @@ export function EmojiLimits({
           )}
         </div>
       </form>
+      {edited.length > 0 && (
+        <SettingsLeaveGuard
+          kind="emojiLimits"
+          locked={busy}
+          onReturn={() => inputs.current[edited[0]!.key]?.focus()}
+        />
+      )}
     </div>
   )
 }

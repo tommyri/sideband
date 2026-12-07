@@ -13,7 +13,8 @@ import type { MemberView } from '../../../lib/generated/MemberView'
 import type { ServerSummary } from '../../../lib/generated/ServerSummary'
 import type { ServerView } from '../../../lib/generated/ServerView'
 import { EmojiAdmin } from './EmojiAdmin'
-import { addedOn } from './model'
+import { addedOn, limitFields, parseLimit } from './model'
+import { LOAD_TIMEOUT_MS } from './useServerEmoji'
 
 vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
@@ -115,7 +116,9 @@ const mountPage = (back = vi.fn()) => {
   render(<EmojiAdmin server={summary} view={view} back={back} />)
   return back
 }
-const loaded = () => screen.findByText('3 of 1,000 emoji')
+// The page uses the system's number format, like the rest of the app.
+const n = (value: number) => new Intl.NumberFormat().format(value)
+const loaded = () => screen.findByText(`3 of ${n(1000)} emoji`)
 
 describe('Server administration entry', () => {
   it('lists Emoji only with Manage emoji', () => {
@@ -151,6 +154,24 @@ describe('Server administration entry', () => {
   })
 })
 
+describe('Losing Manage emoji', () => {
+  it('returns to the list, moves focus to its heading and does not reopen the page', async () => {
+    useAppStore.setState({ servers: [summary], selectedServerId: 'a' })
+    useVoiceStore.setState({ views: { a: view } })
+    openSettings('admin')
+    render(<SettingsWindow />)
+    fireEvent.click(screen.getByRole('button', { name: 'Emoji' }))
+    await loaded()
+    screen.getByRole('button', { name: 'Remove :tapeloop:' }).focus()
+    act(() => useVoiceStore.setState({ views: { a: { ...view, canManageEmoji: undefined } } }))
+    expect(screen.getByRole('heading', { name: 'Server administration' })).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Emoji' })).toBeNull()
+    act(() => useVoiceStore.setState({ views: { a: view } }))
+    expect(screen.getByRole('button', { name: 'Emoji' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Emoji' })).toBeNull()
+  })
+})
+
 describe('Manage emoji page', () => {
   it('shows the whole set with who added each, the count and the limits', async () => {
     mountPage()
@@ -161,7 +182,7 @@ describe('Manage emoji page', () => {
     ).toBeInTheDocument()
     const limitsRow = screen.getByRole('button', { name: 'Limits' })
     expect(limitsRow).toHaveAccessibleDescription(
-      '128 KiB · 50 frames · 1,000 emoji · 30 adds per 10 min',
+      `128 KiB · 50 frames · ${n(1000)} emoji · 30 adds per 10 min`,
     )
     const items = screen.getAllByRole('listitem')
     expect(items).toHaveLength(3)
@@ -193,7 +214,7 @@ describe('Manage emoji page', () => {
     set.emoji.push(emoji('green_room', 'mina'))
     emit({ serverId: 'other', change: { kind: 'replaced' } })
     emit({ serverId: 'a', change: { kind: 'created', emoji: set.emoji[3]! } })
-    await screen.findByText('4 of 1,000 emoji')
+    await screen.findByText(`4 of ${n(1000)} emoji`)
     expect(screen.getByRole('button', { name: 'Remove :green_room:' })).toBeInTheDocument()
     set.limits = { ...limits, emoji: 4 }
     emit({ serverId: 'a', change: { kind: 'limits', limits: set.limits, ceilings } })
@@ -219,17 +240,76 @@ describe('Manage emoji page', () => {
     ).toBeInTheDocument()
   })
 
-  it('writes dates as drawn, with the year when it is not this year', () => {
+  it('writes dates in the system format, with the year when it is not this year', () => {
     const year = new Date().getFullYear()
-    expect(addedOn(day)).toBe('15 Jan')
-    expect(addedOn(day, true)).toBe('15 January')
-    expect(addedOn(Date.UTC(year - 1, 11, 2, 12))).toBe(`2 Dec ${year - 1}`)
+    const format = (at: number, options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat(undefined, options).format(new Date(at))
+    expect(addedOn(day)).toBe(format(day, { day: 'numeric', month: 'short' }))
+    expect(addedOn(day, true)).toBe(format(day, { day: 'numeric', month: 'long' }))
+    const lastYear = Date.UTC(year - 1, 11, 2, 12)
+    expect(addedOn(lastYear)).toBe(
+      format(lastYear, { day: 'numeric', month: 'short', year: 'numeric' }),
+    )
+  })
+
+  it('names a bot that added an emoji like any member', async () => {
+    set.emoji = [emoji('dice', 'dice-bot')]
+    render(
+      <EmojiAdmin
+        server={summary}
+        view={{ ...view, members: [...view.members, { ...member('dice-bot', 'Dice'), bot: true }] }}
+        back={vi.fn()}
+      />,
+    )
+    await screen.findByText(`1 of ${n(1000)} emoji`)
+    expect(screen.getByRole('listitem')).toHaveTextContent(`Added by Dice · ${addedOn(day)}`)
+  })
+
+  it('offers Retry when the set cannot be read', async () => {
+    let fail = true
+    vi.mocked(invokeBridge).mockImplementation(async (command) => {
+      if (command === 'get_emoji') {
+        if (fail) throw { code: 'invalid_server', message: 'Unknown server.', field: null }
+        return structuredClone(set)
+      }
+    })
+    mountPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unknown server.')
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(screen.getByRole('heading', { name: 'Emoji' })).toHaveFocus()
+    await loaded()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('offers Retry when no set arrives from the server in time', async () => {
+    vi.useFakeTimers()
+    try {
+      const unfetched = { ...set, current: false, limits: null, ceilings: null }
+      vi.mocked(invokeBridge).mockImplementation(async (command) =>
+        command === 'get_emoji' ? structuredClone(unfetched) : undefined,
+      )
+      mountPage()
+      await act(() => vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS - 1))
+      expect(screen.getByText('Loading emoji…')).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t load emoji from Night Shift.')
+      // The shell's own fetch succeeds later; its event shows the set.
+      vi.mocked(invokeBridge).mockImplementation(async (command) =>
+        command === 'get_emoji' ? structuredClone(set) : undefined,
+      )
+      emit({ serverId: 'a', change: { kind: 'replaced' } })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(screen.getByText(`3 of ${n(1000)} emoji`)).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('says when the server has no custom emoji yet', async () => {
     set.emoji = []
     mountPage()
-    await screen.findByText('0 of 1,000 emoji')
+    await screen.findByText(`0 of ${n(1000)} emoji`)
     expect(screen.getByText('Night Shift has no custom emoji yet.')).toBeInTheDocument()
   })
 })
@@ -276,13 +356,13 @@ describe('Remove', () => {
     // The event that follows changes nothing on screen.
     const [gone] = set.emoji.splice(1, 1)
     emit({ serverId: 'a', change: { kind: 'deleted', emoji: gone! } })
-    await screen.findByText('2 of 1,000 emoji')
+    await screen.findByText(`2 of ${n(1000)} emoji`)
   })
 
   it('moves focus to the previous Remove, then to Limits, when the last is removed', async () => {
     set.emoji = set.emoji.slice(0, 2)
     mountPage()
-    await screen.findByText('2 of 1,000 emoji')
+    await screen.findByText(`2 of ${n(1000)} emoji`)
     fireEvent.click(screen.getByRole('button', { name: 'Remove :vinyl_spin:' }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove emoji' }))
     await waitFor(() =>
@@ -350,7 +430,7 @@ describe('Emoji limits', () => {
     const fields = [
       ['Image size', '128', 'KiB 1 to 512 KiB'],
       ['Animation frames', '50', 'frames 1 to 100'],
-      ['Emoji on Night Shift', '1,000', 'emoji 1 to 5,000'],
+      ['Emoji on Night Shift', n(1000), `emoji 1 to ${n(5000)}`],
       ['Adds per member', '30', 'per 10 min 1 to 100'],
     ]
     for (const [label, value, description] of fields) {
@@ -381,7 +461,7 @@ describe('Emoji limits', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
     expect(screen.getByLabelText('Emoji on Night Shift')).toHaveAccessibleDescription(
-      'emoji Enter a number from 1 to 5,000.',
+      `emoji Enter a number from 1 to ${n(5000)}.`,
     )
     expect(invokeBridge).not.toHaveBeenCalledWith('set_emoji_limits', expect.anything())
   })
@@ -390,7 +470,7 @@ describe('Emoji limits', () => {
     await openLimits()
     fireEvent.change(screen.getByLabelText('Image size'), { target: { value: '256' } })
     fireEvent.change(screen.getByLabelText('Emoji on Night Shift'), {
-      target: { value: '2,000' },
+      target: { value: n(2000) },
     })
     // Edited back to the limit in force: not sent.
     fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '49' } })
@@ -421,7 +501,88 @@ describe('Emoji limits', () => {
     fireEvent.change(screen.getByLabelText('Adds per member'), { target: { value: '10' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Not connected.')
+    // The edit is still unsaved, so leaving asks first.
     fireEvent.click(screen.getByRole('button', { name: 'Back to Emoji' }))
+    const guard = screen.getByRole('dialog', { name: 'Discard the emoji limit changes?' })
+    expect(within(guard).getByRole('button', { name: 'Keep editing' })).toHaveFocus()
+    fireEvent.click(within(guard).getByRole('button', { name: 'Keep editing' }))
+    expect(screen.getByLabelText('Adds per member')).toHaveFocus()
+    expect(screen.getByLabelText('Adds per member')).toHaveValue('10')
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Emoji' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
     expect(screen.getByRole('button', { name: 'Limits' })).toHaveFocus()
+  })
+
+  it('leaves without asking when nothing is unsaved', async () => {
+    await openLimits()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Emoji' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Limits' })).toHaveFocus()
+  })
+
+  it('sends only what changed since the last save, so another admin’s change stays', async () => {
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+      if (command === 'get_emoji') return structuredClone(set)
+      if (command === 'set_emoji_limits') {
+        const changes = { ...(args as { input: Record<string, unknown> }).input }
+        delete changes.serverId
+        set.limits = { ...set.limits!, ...changes }
+        return { ...set.limits }
+      }
+    })
+    await openLimits()
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '40' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
+    await screen.findByText('Emoji limits saved.')
+    expect(screen.getByLabelText('Animation frames')).toHaveValue('40')
+    emit({ serverId: 'a', change: { kind: 'limits', limits: set.limits!, ceilings } })
+    // Another admin sets 30.
+    set.limits = { ...set.limits!, frames: 30 }
+    emit({ serverId: 'a', change: { kind: 'limits', limits: set.limits, ceilings } })
+    await waitFor(() => expect(screen.getByLabelText('Animation frames')).toHaveValue('30'))
+    fireEvent.change(screen.getByLabelText('Adds per member'), { target: { value: '20' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
+    await waitFor(() =>
+      expect(invokeBridge).toHaveBeenLastCalledWith('set_emoji_limits', {
+        input: { serverId: 'a', addsPer10Minutes: 20 },
+      }),
+    )
+  })
+
+  it('reports nothing when Save has nothing to send', async () => {
+    await openLimits()
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '49' } })
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '50' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
+    expect(screen.queryByText('Emoji limits saved.')).toBeNull()
+    expect(
+      screen.getByText('Changes apply to the next upload and are recorded in the audit log.'),
+    ).toBeInTheDocument()
+    expect(invokeBridge).not.toHaveBeenCalledWith('set_emoji_limits', expect.anything())
+  })
+
+  it('shows an image size that is not whole KiB exactly and sends it back unchanged', async () => {
+    const exact = new Intl.NumberFormat(undefined, { maximumFractionDigits: 10 }).format(
+      100_000 / 1024,
+    )
+    set.limits = { ...limits, imageBytes: 100_000 }
+    await openLimits()
+    const size = screen.getByLabelText('Image size')
+    expect(size).toHaveValue(exact)
+    expect(parseLimit(limitFields[0], exact)).toBe(100_000)
+    expect(parseLimit(limitFields[0], n(97.6))).toBeNull()
+    // Typed back exactly: not a change.
+    fireEvent.change(size, { target: { value: '97' } })
+    fireEvent.change(size, { target: { value: exact } })
+    fireEvent.change(screen.getByLabelText('Adds per member'), { target: { value: '10' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
+    await screen.findByText('Emoji limits saved.')
+    expect(invokeBridge).toHaveBeenCalledWith('set_emoji_limits', {
+      input: { serverId: 'a', addsPer10Minutes: 10 },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Emoji' }))
+    expect(screen.getByRole('button', { name: 'Limits' })).toHaveAccessibleDescription(
+      `${exact} KiB · 50 frames · ${n(1000)} emoji · 30 adds per 10 min`,
+    )
   })
 })

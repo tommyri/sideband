@@ -165,6 +165,14 @@ fn percent(gain: f32) -> u16 {
     (gain.clamp(0.0, 2.0) * 100.0).round() as u16
 }
 
+/// Whether the connected server lists `feature` in its Welcome.
+pub(crate) fn has_feature(state: &State, feature: &str) -> bool {
+    state
+        .server
+        .as_ref()
+        .is_some_and(|server| server.features.iter().any(|f| f == feature))
+}
+
 pub(crate) fn supports_room_admin(state: &State) -> bool {
     state.server.as_ref().is_some_and(|server| {
         server
@@ -317,12 +325,8 @@ pub fn snapshot(
             .then_some(true),
         can_create_channels: (supports_room_admin(state) && allowed(Permissions::CREATE_CHANNELS))
             .then_some(true),
-        can_manage_emoji: (state.server.as_ref().is_some_and(|server| {
-            server
-                .features
-                .iter()
-                .any(|feature| feature == ss_client_core::emoji::FEATURE)
-        }) && allowed(Permissions::MANAGE_EMOJI))
+        can_manage_emoji: (has_feature(state, ss_client_core::emoji::FEATURE)
+            && allowed(Permissions::MANAGE_EMOJI))
         .then_some(true),
         can_manage_channels: authority.can_manage_channels(),
         can_manage_webhooks: allowed(Permissions::MANAGE_SERVER),

@@ -2,4 +2,12 @@
 import type { AdminRole } from "./AdminRole";
 import type { RoleMember } from "./RoleMember";
 
-export type RoleSnapshot = { roles: Array<AdminRole>, members: Array<RoleMember>, administrator: boolean, manageRoles: boolean, manageChannels: boolean, supportsRoomAdmin?: boolean, supportsV2: boolean, createPosition: number | null, };
+export type RoleSnapshot = { roles: Array<AdminRole>, members: Array<RoleMember>, administrator: boolean, manageRoles: boolean, manageChannels: boolean, supportsRoomAdmin?: boolean, 
+/**
+ * The server has custom emoji: Create emoji and Manage emoji apply.
+ */
+supportsCustomEmoji?: boolean, 
+/**
+ * The server has reactions: Add reactions applies.
+ */
+supportsReactions?: boolean, supportsV2: boolean, createPosition: number | null, };

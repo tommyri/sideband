@@ -8,6 +8,7 @@ type Props = {
 } & (
   | { kind: 'backup'; filename: string; onDiscard: () => void }
   | { kind: 'microphone'; onDiscard: () => void }
+  | { kind: 'emojiLimits'; onDiscard?: never }
   | { kind: 'profile'; onDiscard?: never }
 )
 
@@ -25,6 +26,13 @@ const confirmations = {
       'The microphone is still using its active mode. Return to Audio to apply your selection, or leave it as it is.',
     keep: 'Keep editing',
     discard: 'Discard change',
+  },
+  emojiLimits: {
+    title: 'Discard the emoji limit changes?',
+    detail:
+      'Your emoji limits have unsaved changes. Return to Emoji limits to save them, or discard them.',
+    keep: 'Keep editing',
+    discard: 'Discard changes',
   },
 }
 

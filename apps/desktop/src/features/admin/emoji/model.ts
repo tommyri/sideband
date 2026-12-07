@@ -1,16 +1,20 @@
 // Formatting and validation for the Manage emoji page and Emoji limits (#78).
 import type { EmojiLimitsView } from '../../emoji/api'
 
-// The copy is English, drawn as “2 Dec” and “1,000”, so the formats are too.
-const number = new Intl.NumberFormat('en')
-const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
-const dayWithYear = new Intl.DateTimeFormat('en-GB', {
+// The system's formats, as elsewhere in the app (DeviceList, AuditLog).
+// 10 fraction digits show any number of bytes in KiB exactly.
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 10 })
+const parts = number.formatToParts(12345.5)
+const group = parts.find((part) => part.type === 'group')?.value ?? ','
+const decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.'
+const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
+const dayWithYear = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
 })
-const spokenDay = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' })
-const spokenDayWithYear = new Intl.DateTimeFormat('en-GB', {
+const spokenDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' })
+const spokenDayWithYear = new Intl.DateTimeFormat(undefined, {
   day: 'numeric',
   month: 'long',
   year: 'numeric',
@@ -28,8 +32,9 @@ export function addedOn(at: number, spoken = false, now = new Date()) {
 }
 
 const KIB = 1024
-const kib = (bytes: number) =>
-  number.format(bytes % KIB === 0 ? bytes / KIB : Math.round((bytes / KIB) * 10) / 10)
+// Exact: bytes / 1024 never needs more than 10 fraction digits, so a size that
+// is not a whole number of KiB shows as, say, 97.65625 and reads back the same.
+const kib = (bytes: number) => number.format(bytes / KIB)
 
 /** “128 KiB · 50 frames · 1,000 emoji · 30 adds per 10 min” */
 export const limitsSummary = (limits: EmojiLimitsView) =>
@@ -57,29 +62,34 @@ export const limitFields = [
 
 export type LimitField = (typeof limitFields)[number]
 
-/** The largest value the field accepts, in its own unit. */
-export const fieldMaximum = (field: LimitField, ceilings: EmojiLimitsView) =>
-  Math.floor(ceilings[field.key] / field.scale)
+/** A value of the field in its own unit, exactly: “128”, “1,000”, “97.65625”. */
+const amount = (field: LimitField, value: number) => (field.scale === 1 ? count(value) : kib(value))
 
 /** The value shown in the field before it is edited. */
 export const fieldValue = (field: LimitField, limits: EmojiLimitsView) =>
-  field.scale === 1 ? count(limits[field.key]) : kib(limits[field.key])
+  amount(field, limits[field.key])
 
 /** “1 to 512 KiB” under Image size; “1 to 5,000” under the others. */
 export const fieldRange = (field: LimitField, ceilings: EmojiLimitsView) =>
-  `1 to ${count(fieldMaximum(field, ceilings))}${field.key === 'imageBytes' ? ' KiB' : ''}`
+  `1 to ${amount(field, ceilings[field.key])}${field.key === 'imageBytes' ? ' KiB' : ''}`
 
-/** The whole number typed, ignoring spaces and commas between digits, or null. */
-export function parseWhole(text: string) {
-  const digits = text.replace(/[\s,]/g, '')
-  return /^\d{1,9}$/.test(digits) ? Number(digits) : null
+/**
+ * The value typed, in the unit sent (bytes for Image size), or null unless
+ * it is a whole number there. Spaces and this locale's digit grouping are
+ * ignored; a fraction of a KiB is accepted when it is a whole number of bytes.
+ */
+export function parseLimit(field: LimitField, text: string) {
+  const plain = text.replace(/\s/g, '').replaceAll(group, '').replace(decimal, '.')
+  if (!/^\d{1,9}(\.\d{1,10})?$/.test(plain)) return null
+  const value = Number(plain) * field.scale
+  return Number.isInteger(value) ? value : null
 }
 
 /** The field's error, or '' when the typed value is in range. */
 export function fieldError(field: LimitField, text: string, ceilings: EmojiLimitsView) {
-  const value = parseWhole(text)
-  const maximum = fieldMaximum(field, ceilings)
-  return value !== null && value >= 1 && value <= maximum
+  const value = parseLimit(field, text)
+  const maximum = ceilings[field.key]
+  return value !== null && value >= field.scale && value <= maximum
     ? ''
-    : `Enter a number from 1 to ${count(maximum)}.`
+    : `Enter a number from 1 to ${amount(field, maximum)}.`
 }
