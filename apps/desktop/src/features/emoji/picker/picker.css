@@ -490,6 +490,11 @@
   opacity: 1;
   cursor: default;
 }
+/* While the server has the upload: the buttons keep focus but do nothing. */
+.emoji-dialog [aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: wait;
+}
 .emoji-help,
 .emoji-error {
   font-size: 13px;

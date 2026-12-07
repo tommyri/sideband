@@ -23,6 +23,7 @@ import {
   spokenName,
   withTone,
   HEADING,
+  SEARCH_MAX_LENGTH,
   type EmojiChoice,
   type PickerItem,
   type SkinTone,
@@ -61,7 +62,11 @@ const wave = (tone: SkinTone) => waveSkins[tone]!
 const VIEWPORT = 267
 const OVERSCAN = 160
 
-type Menu = { index: number }
+// Overlays and the keyboard position hold an emoji by its key (and a menu
+// by the custom emoji's id), never by its index: a set change moves items.
+type Menu = { key: string; emojiId: string }
+/** The keyboard position: an item by key, or by index until one is known. */
+type Position = { key: string | null; index: number }
 type Dialog = { kind: 'add' } | { kind: 'limit' } | { kind: 'remove'; emoji: EmojiView }
 
 export function EmojiPicker({
@@ -95,12 +100,12 @@ export function EmojiPicker({
   const grid = useMemo(() => layout(sections), [sections])
   const empty = searching && !grid.items.length
 
-  const [active, setActive] = useState<number | null>(null)
-  const [hovered, setHovered] = useState<number | null>(null)
+  const [active, setActivePosition] = useState<Position | null>(null)
+  const [hoveredKey, setHovered] = useState<string | null>(null)
   const [focus, setFocus] = useState<'search' | 'grid' | 'other'>('search')
   const [scrollTop, setScrollTop] = useState(0)
   const [toneMenu, setToneMenu] = useState(false)
-  const [tonePopover, setTonePopover] = useState<number | null>(null)
+  const [toneKey, setTonePopover] = useState<string | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [pendingNew, setPendingNew] = useState<string | null>(null)
@@ -122,8 +127,38 @@ export function EmojiPicker({
     searchRef.current?.focus({ preventScroll: true })
   }, [])
 
-  // Keep the keyboard position inside the grid when it shrinks.
-  const current = active !== null && active < grid.items.length ? active : null
+  const keyIndex = useMemo(
+    () => new Map(grid.items.map((item, index) => [item.key, index])),
+    [grid],
+  )
+  const setActive = (index: number | null, items = grid.items) =>
+    setActivePosition(index === null ? null : { key: items[index]?.key ?? null, index })
+  // The same emoji after a set change; if it went, the one now in its place,
+  // which the position then follows.
+  const keyed = active?.key != null ? keyIndex.get(active.key) : undefined
+  const current =
+    !active || !grid.items.length ? null : (keyed ?? Math.min(active.index, grid.items.length - 1))
+  if (active?.key != null && current !== null && (keyed === undefined || keyed !== active.index))
+    setActivePosition({ key: grid.items[current]!.key, index: current })
+  const hovered = hoveredKey !== null ? (keyIndex.get(hoveredKey) ?? null) : null
+  const menuIndex = menu ? keyIndex.get(menu.key) : undefined
+  const menuItem = menuIndex !== undefined ? grid.items[menuIndex] : undefined
+  const menuEmoji =
+    menuItem?.kind === 'custom' && menuItem.emoji.id === menu?.emojiId ? menuItem.emoji : null
+  const toneIndex = toneKey !== null ? keyIndex.get(toneKey) : undefined
+  const toneItem = toneIndex !== undefined ? grid.items[toneIndex] : undefined
+
+  // A menu or tone choice whose emoji went away (removed, or the set
+  // reloaded) closes, and focus returns to the grid so keys stay in the picker.
+  const [refocus, setRefocus] = useState(0)
+  if ((menu && !menuEmoji) || (toneKey !== null && toneItem?.kind !== 'standard')) {
+    setMenu(null)
+    setTonePopover(null)
+    setRefocus((count) => count + 1)
+  }
+  useEffect(() => {
+    if (refocus) gridRef.current?.focus({ preventScroll: true })
+  }, [refocus])
 
   // After Add emoji, the new emoji is under the keyboard position once the
   // set holds it (the event may arrive before or after the reply).
@@ -132,7 +167,7 @@ export function EmojiPicker({
     const index = grid.items.findIndex((item) => item.kind === 'custom' && item.name === pendingNew)
     if (index >= 0) {
       setPendingNew(null)
-      setActive(index)
+      setActivePosition({ key: grid.items[index]!.key, index })
       setRevealNew((count) => count + 1)
     }
   }
@@ -147,9 +182,9 @@ export function EmojiPicker({
   // A new search starts at the top with the first result under the keyboard
   // position; the live region says how many emoji match.
   const search = (value: string) => {
-    setQuery(value)
+    setQuery(value.slice(0, SEARCH_MAX_LENGTH))
     setNotice('')
-    setActive(0)
+    setActivePosition({ key: null, index: 0 })
     setHovered(null)
     setScrollTop(0)
     if (gridRef.current) gridRef.current.scrollTop = 0
@@ -204,7 +239,10 @@ export function EmojiPicker({
     })
     setScrollTop(heading.top)
     const first = target.sectionStarts[index]!
-    setActive(first < target.items.length && browsed[index]!.items.length ? first : null)
+    setActive(
+      first < target.items.length && browsed[index]!.items.length ? first : null,
+      target.items,
+    )
   }
 
   const footerIndex =
@@ -226,9 +264,17 @@ export function EmojiPicker({
 
   const cellId = (index: number) => `${id}-cell-${index}`
 
+  // The rows in view, and always the keyboard position's row, so the
+  // active descendant exists after the list is scrolled away from it.
+  const currentRow = current !== null ? rowOf(grid, current) : undefined
   const visible = grid.rows.filter(
     (row) =>
-      row.top + row.height >= scrollTop - OVERSCAN && row.top <= scrollTop + VIEWPORT + OVERSCAN,
+      row === currentRow ||
+      (row.top + row.height >= scrollTop - OVERSCAN && row.top <= scrollTop + VIEWPORT + OVERSCAN),
+  )
+  const noResultsText = useMemo(
+    () => (empty ? noResults(query, custom) : ''),
+    [empty, query, custom],
   )
 
   function onGridKey(event: React.KeyboardEvent) {
@@ -236,7 +282,7 @@ export function EmojiPicker({
     const item = grid.items[index]
     if (event.key === 'Enter' && event.shiftKey) {
       event.preventDefault()
-      if (item?.kind === 'standard' && item.entry.skins) setTonePopover(index)
+      if (item?.kind === 'standard' && item.entry.skins) setTonePopover(item.key)
       return
     }
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
@@ -276,8 +322,8 @@ export function EmojiPicker({
     if (!item) return
     setActive(index)
     reveal(index)
-    if (item.kind === 'custom') setMenu({ index })
-    else if (item.entry.skins) setTonePopover(index)
+    if (item.kind === 'custom') setMenu({ key: item.key, emojiId: item.emoji.id })
+    else if (item.entry.skins) setTonePopover(item.key)
   }
 
   const cellPosition = (index: number) => {
@@ -294,9 +340,6 @@ export function EmojiPicker({
     setNotice('')
     requestAnimationFrame(() => setNotice(text))
   }
-
-  const menuItem = menu ? grid.items[menu.index] : undefined
-  const toneItem = tonePopover !== null ? grid.items[tonePopover] : undefined
 
   return (
     <div
@@ -325,6 +368,7 @@ export function EmojiPicker({
             autoComplete="off"
             spellCheck={false}
             value={query}
+            maxLength={SEARCH_MAX_LENGTH}
             aria-controls={`${id}-grid`}
             aria-activedescendant={searching && current !== null ? cellId(current) : undefined}
             onFocus={() => setFocus('search')}
@@ -441,7 +485,7 @@ export function EmojiPicker({
         onMouseLeave={() => setHovered(null)}
       >
         {empty ? (
-          <p className="emoji-no-results">{noResults(query, custom)}</p>
+          <p className="emoji-no-results">{noResultsText}</p>
         ) : (
           <div className="emoji-grid-body" style={{ height: grid.height }} role="presentation">
             {visible.map((row) =>
@@ -486,12 +530,12 @@ export function EmojiPicker({
                         className="emoji-cell"
                         data-active={
                           index === current &&
-                          (focus === 'grid' || menu?.index === index || tonePopover === index)
+                          (focus === 'grid' || menuIndex === index || toneIndex === index)
                             ? ''
                             : undefined
                         }
                         data-current={index === current ? '' : undefined}
-                        onMouseEnter={() => setHovered(index)}
+                        onMouseEnter={() => setHovered(item.key)}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => {
                           setActive(index)
@@ -574,11 +618,11 @@ export function EmojiPicker({
           anchor={toneButton.current}
         />
       )}
-      {toneItem?.kind === 'standard' && tonePopover !== null && (
+      {toneItem?.kind === 'standard' && toneIndex !== undefined && (
         <OneTimeTone
           item={toneItem}
           tone={tone}
-          position={cellPosition(tonePopover)}
+          position={cellPosition(toneIndex)}
           onChoose={(chosen) => {
             setTonePopover(null)
             choose(toneItem, chosen)
@@ -589,15 +633,15 @@ export function EmojiPicker({
           }}
         />
       )}
-      {menuItem?.kind === 'custom' && menu && (
+      {menuEmoji && menuIndex !== undefined && (
         <EmojiMenu
-          emoji={menuItem.emoji}
-          position={cellPosition(menu.index)}
-          canRemove={canCreate && !!user && menuItem.emoji.createdBy === user}
+          emoji={menuEmoji}
+          position={cellPosition(menuIndex)}
+          canRemove={canCreate && !!user && menuEmoji.createdBy === user}
           onCopy={() => {
             setMenu(null)
             backToGrid()
-            const text = `:${menuItem.name}:`
+            const text = `:${menuEmoji.name}:`
             // The design has no feedback for a failed copy (see the task notes).
             void navigator.clipboard?.writeText(text).then(
               () => announce(`Copied ${text}`),
@@ -606,7 +650,7 @@ export function EmojiPicker({
           }}
           onRemove={() => {
             setMenu(null)
-            setDialog({ kind: 'remove', emoji: menuItem.emoji })
+            setDialog({ kind: 'remove', emoji: menuEmoji })
           }}
           onClose={() => {
             setMenu(null)

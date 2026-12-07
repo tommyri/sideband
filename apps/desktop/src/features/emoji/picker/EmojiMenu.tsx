@@ -24,9 +24,12 @@ export function EmojiMenu({
   onClose: () => void
 }) {
   const menu = useRef<HTMLDivElement>(null)
+  // Focus starts on the first item, and goes back to it if Remove goes away
+  // under it (Create emoji taken away while the menu is open).
   useLayoutEffect(() => {
-    menu.current?.querySelector('button')?.focus()
-  }, [])
+    if (!menu.current?.contains(document.activeElement))
+      menu.current?.querySelector('button')?.focus()
+  }, [canRemove])
   useDismiss(menu, onClose)
   const height = canRemove ? 92 : 52
   // Below the cell and 20 px in, as drawn; above it near the footer.

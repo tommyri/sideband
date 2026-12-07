@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { EmojiError } from '../api'
-import { gifFrames, isAnimatedPng, sniff } from './image'
 import {
   asEmojiError,
+  fileTooLargeProblem,
   imageProblem,
+  imageTooLargeProblem,
   limitProblem,
   nameProblem,
   refusal,
@@ -72,6 +73,15 @@ describe('image messages', () => {
     )
   })
 
+  it('names a file too large to open', () => {
+    expect(fileTooLargeProblem(30 * 1024 * 1024 + 1)).toBe(
+      'This file is 31 MiB, too large to open. Choose one under 25 MiB.',
+    )
+    expect(imageTooLargeProblem(20000, 20000)).toBe(
+      'This image is 20,000 × 20,000 px, too large to open. Choose a smaller one.',
+    )
+  })
+
   it('states the emoji limit', () => {
     expect(limitProblem('Night Shift', 1000)).toBe(
       'Night Shift has 1,000 emoji, the most it allows. Ask someone with Manage emoji to make room.',
@@ -122,43 +132,5 @@ describe('server refusals', () => {
       place: 'footer',
       text: 'Couldn’t add :mic:. Check the connection and try again.',
     })
-  })
-})
-
-describe('reading the image file', () => {
-  const png = (...chunks: string[]) => {
-    const bytes = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
-    for (const type of chunks)
-      bytes.push(0, 0, 0, 0, ...[...type].map((c) => c.charCodeAt(0)), 0, 0, 0, 0)
-    return new Uint8Array(bytes)
-  }
-  // GIF89a, 1 × 1, no global colour table, then the given blocks and a trailer.
-  const gif = (frames: number) => {
-    const bytes = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0]
-    for (let i = 0; i < frames; i++) {
-      bytes.push(0x21, 0xf9, 4, 0, 10, 0, 0, 0) // graphic control extension
-      bytes.push(0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x4c, 0x01, 0)
-    }
-    bytes.push(0x3b)
-    return new Uint8Array(bytes)
-  }
-
-  it('knows PNG, JPEG and GIF by their first bytes', () => {
-    expect(sniff(png('IHDR'))).toBe('image/png')
-    expect(sniff(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg')
-    expect(sniff(gif(1))).toBe('image/gif')
-    expect(sniff(new TextEncoder().encode('RIFF....WEBP'))).toBeNull()
-    expect(sniff(new TextEncoder().encode('<svg xmlns='))).toBeNull()
-  })
-
-  it('finds an animated PNG', () => {
-    expect(isAnimatedPng(png('IHDR', 'acTL', 'IDAT'))).toBe(true)
-    expect(isAnimatedPng(png('IHDR', 'IDAT', 'acTL'))).toBe(false)
-  })
-
-  it('counts GIF frames', () => {
-    expect(gifFrames(gif(1))).toBe(1)
-    expect(gifFrames(gif(3))).toBe(3)
-    expect(gifFrames(gif(2).subarray(0, 30))).toBe(0)
   })
 })

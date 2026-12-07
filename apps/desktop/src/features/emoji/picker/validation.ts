@@ -50,6 +50,11 @@ export function nameProblem(raw: string, { serverName, taken }: Context): string
 }
 
 export const typeProblem = 'Choose a PNG, JPEG or GIF. WebP, SVG and animated PNG aren’t supported.'
+/** Not drawn: a file or image too large to open at all (see the task notes). */
+export const fileTooLargeProblem = (bytes: number) =>
+  `This file is ${Math.ceil(bytes / (1024 * 1024))} MiB, too large to open. Choose one under 25 MiB.`
+export const imageTooLargeProblem = (width: number, height: number) =>
+  `This image is ${count(width)} × ${count(height)} px, too large to open. Choose a smaller one.`
 export const sizeProblem = (bytes: number, limit: number, serverName: string) =>
   `This image is ${kib(bytes)} KiB. ${serverName} allows up to ${kib(limit)} KiB.`
 export const smallProblem = (width: number, height: number) =>

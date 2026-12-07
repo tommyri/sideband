@@ -401,19 +401,43 @@ describe('insertion at the cursor', () => {
 })
 
 describe('Add emoji', () => {
-  const still = (width = 256, height = 200): image.PickResult => ({
+  const still = (width = 256, height = 200, url = 'blob:tape', frames = 1): image.PickResult => ({
     ok: true,
     picked: {
       file: new File(['x'], 'tape.png', { type: 'image/png' }),
       bytes: new Uint8Array(4000),
-      type: 'image/png',
+      type: frames > 1 ? 'image/gif' : 'image/png',
       width,
       height,
-      frames: 1,
-      url: 'blob:tape',
+      frames,
+      clean: true,
+      url,
       image: new Image(),
     },
   })
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((done) => {
+      resolve = done
+    })
+    return { promise, resolve }
+  }
+  const selectFile = () =>
+    fireEvent.change(screen.getByLabelText('Emoji image'), {
+      target: { files: [new File(['x'], 'tape.png', { type: 'image/png' })] },
+    })
+  const readyToAdd = async (dialog: HTMLElement) => {
+    vi.mocked(image.prepare).mockResolvedValue({
+      bytes: new Uint8Array(3000),
+      type: 'image/png',
+      width: 128,
+      height: 100,
+    })
+    await chooseFile(still())
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), {
+      target: { value: 'bassline' },
+    })
+  }
   const addDialog = async () => {
     await open()
     fireEvent.click(screen.getByRole('button', { name: 'Add emoji' }))
@@ -431,7 +455,7 @@ describe('Add emoji', () => {
 
   it('refuses other file types under the image', async () => {
     await addDialog()
-    await chooseFile({ ok: false })
+    await chooseFile({ ok: false, reason: 'type' })
     expect(
       screen.getByText('Choose a PNG, JPEG or GIF. WebP, SVG and animated PNG aren’t supported.'),
     ).toBeVisible()
@@ -508,5 +532,190 @@ describe('Add emoji', () => {
     await act(async () => changed?.({ serverId: 's' }))
     await waitFor(() => expect(activeCell()).toHaveAccessibleName(/^:bassline:/))
     expect(grid()).toHaveFocus()
+  })
+
+  it('refuses a file too large to open', async () => {
+    const dialog = await addDialog()
+    await chooseFile({ ok: false, reason: 'dimensions', width: 20000, height: 20000 })
+    expect(dialog).toHaveTextContent(
+      'This image is 20,000 × 20,000 px, too large to open. Choose a smaller one.',
+    )
+    await chooseFile({ ok: false, reason: 'file-size', bytes: 40 * 1024 * 1024 })
+    expect(dialog).toHaveTextContent('This file is 40 MiB, too large to open.')
+  })
+
+  it.each([
+    ['disconnected', 'Couldn’t add :bassline:. Check the connection and try again.'],
+    ['emoji_rate_limited', 'You’ve added 30 emoji in the last 10 minutes.'],
+    ['upload_quota', 'You’ve reached today’s upload limit on Night Shift. Try again tomorrow.'],
+  ] as const)('can try again after %s', async (code, message) => {
+    vi.mocked(api.addEmoji)
+      .mockRejectedValueOnce({ code, message: 'x', field: null, retryAfterMs: null })
+      .mockResolvedValueOnce(emoji('bassline', 'me'))
+    const dialog = await addDialog()
+    await readyToAdd(dialog)
+    const add = within(dialog).getByRole('button', { name: 'Add emoji' })
+    fireEvent.click(add)
+    await waitFor(() => expect(dialog).toHaveTextContent(message))
+    expect(add).toBeEnabled()
+    fireEvent.click(add)
+    await waitFor(() => expect(api.addEmoji).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add emoji' })).toBeNull())
+  })
+
+  it('stays open while the server has the upload', async () => {
+    const reply = deferred<EmojiView>()
+    vi.mocked(api.addEmoji).mockReturnValue(reply.promise)
+    const dialog = await addDialog()
+    await readyToAdd(dialog)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add emoji' }))
+    await waitFor(() => expect(api.addEmoji).toHaveBeenCalledOnce())
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' })
+    expect(cancel).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(cancel)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: 'Add emoji' })).toBeInTheDocument()
+    await act(async () => reply.resolve(emoji('bassline', 'me')))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add emoji' })).toBeNull())
+  })
+
+  it('stays open, with what was typed, when the set fails to reload', async () => {
+    const dialog = await addDialog()
+    await readyToAdd(dialog)
+    vi.mocked(api.getEmoji).mockRejectedValue({ code: 'disconnected', message: 'offline' })
+    await act(async () => changed?.({ serverId: 's' }))
+    await act(async () => {})
+    expect(screen.getByRole('dialog', { name: 'Add emoji' })).toBe(dialog)
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveValue('bassline')
+    // The picker keeps the last set too.
+    expect(screen.getByRole('gridcell', { name: /^:tapeloop:/ })).toBeInTheDocument()
+  })
+
+  it('keeps the image chosen last when an earlier one finishes reading later', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const first = deferred<image.PickResult>()
+    const second = deferred<image.PickResult>()
+    vi.mocked(image.pick).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const dialog = await addDialog()
+    selectFile()
+    selectFile()
+    await act(async () => second.resolve(still(64, 64, 'blob:second', 3)))
+    await act(async () => first.resolve(still(256, 200, 'blob:first')))
+    expect(dialog).toHaveTextContent('GIF · 64 × 64 · 3 frames')
+    expect(revoke).toHaveBeenCalledWith('blob:first')
+    expect(revoke).not.toHaveBeenCalledWith('blob:second')
+  })
+
+  it('frees an image that finishes reading after the dialog closed', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const reading = deferred<image.PickResult>()
+    vi.mocked(image.pick).mockReturnValueOnce(reading.promise)
+    const dialog = await addDialog()
+    selectFile()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await act(async () => reading.resolve(still(256, 200, 'blob:late')))
+    expect(revoke).toHaveBeenCalledWith('blob:late')
+  })
+})
+
+describe('when the set changes', () => {
+  const update = async (items: EmojiView[]) => {
+    vi.mocked(api.getEmoji).mockResolvedValue(emojiSet(items))
+    await act(async () => changed?.({ serverId: 's' }))
+    await act(async () => {})
+  }
+
+  it('keeps an open menu on its emoji when others arrive before it', async () => {
+    await open()
+    fireEvent.contextMenu(screen.getByRole('gridcell', { name: /^:tapeloop:/ }))
+    await update([emoji('aaa', 'me'), emoji('tapeloop', 'me'), emoji('nightshift')])
+    const menu = screen.getByRole('menu', { name: ':tapeloop:' })
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Copy :tapeloop:', 'Remove :tapeloop:'])
+  })
+
+  it('closes the menu when its emoji goes, and keeps keys in the picker', async () => {
+    const outside = vi.fn()
+    window.addEventListener('keydown', outside)
+    const { onClose } = await open()
+    fireEvent.contextMenu(screen.getByRole('gridcell', { name: /^:mic_drop:/ }))
+    expect(screen.getByRole('menuitem', { name: 'Copy :mic_drop:' })).toHaveFocus()
+    await update([emoji('tapeloop', 'me'), emoji('nightshift')])
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(grid()).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(outside).not.toHaveBeenCalled()
+    window.removeEventListener('keydown', outside)
+  })
+
+  it('moves focus to Copy when Remove goes away under it', async () => {
+    await open()
+    fireEvent.contextMenu(screen.getByRole('gridcell', { name: /^:tapeloop:/ }))
+    screen.getByRole('menuitem', { name: 'Remove :tapeloop:' }).focus()
+    act(() => member(false))
+    expect(screen.getByRole('menuitem', { name: 'Copy :tapeloop:' })).toHaveFocus()
+  })
+
+  it('keeps the one-time skin tone on its emoji', async () => {
+    const { onChoose, search } = await open()
+    fireEvent.change(search, { target: { value: 'thumbsup' } })
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    fireEvent.keyDown(grid(), { key: 'Enter', shiftKey: true })
+    await update([emoji('thumbsup_party'), emoji('tapeloop', 'me')])
+    const popover = screen.getByRole('menu', { name: 'Skin tone for :thumbsup:' })
+    fireEvent.click(within(popover).getByRole('menuitem', { name: 'thumbsup, dark skin tone' }))
+    expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ text: '👍🏿' }))
+  })
+
+  it('keeps the keyboard position on its emoji, or the one in its place', async () => {
+    const { search } = await open()
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    fireEvent.keyDown(grid(), { key: 'ArrowRight' })
+    expect(activeCell()).toHaveAccessibleName(/^:nightshift:/)
+    await update([emoji('aaa'), emoji('tapeloop', 'me'), emoji('nightshift'), emoji('mic_drop')])
+    expect(activeCell()).toHaveAccessibleName(/^:nightshift:/)
+    await update([emoji('aaa'), emoji('tapeloop', 'me'), emoji('mic_drop')])
+    expect(activeCell()).toHaveAccessibleName(/^:mic_drop:/)
+  })
+
+  it('treats an emoji someone else removed first as removed', async () => {
+    vi.mocked(api.removeEmoji).mockRejectedValue({
+      code: 'not_found',
+      message: 'not found',
+      field: null,
+      retryAfterMs: null,
+    })
+    await open()
+    fireEvent.contextMenu(screen.getByRole('gridcell', { name: /^:tapeloop:/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove :tapeloop:' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove emoji' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Remove/ })).toBeNull())
+    expect(grid()).toHaveFocus()
+  })
+})
+
+describe('a long list', () => {
+  it('keeps the keyboard position’s row in the page after scrolling away', async () => {
+    const { search } = await open()
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    act(() => {
+      grid().scrollTop = 4000
+      fireEvent.scroll(grid())
+    })
+    expect(activeCell()).toHaveAccessibleName(/^:tapeloop:/)
+    expect(screen.queryByRole('gridcell', { name: /^:nightshift:/ })).toBeInTheDocument()
+  })
+
+  it('caps what Search takes', async () => {
+    const { search } = await open()
+    expect(search).toHaveAttribute('maxLength', '64')
+    fireEvent.change(search, { target: { value: 'q'.repeat(1000) } })
+    expect((search as HTMLInputElement).value).toHaveLength(64)
+    expect(within(grid()).getByText(/^No emoji match/)).toBeVisible()
   })
 })

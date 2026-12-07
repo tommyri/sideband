@@ -269,11 +269,27 @@ export function searchSections(
  * The longest start of the query, at least two letters, that finds
  * something: “bassline” suggests “bass”. Null when none does.
  */
+/** Longest text Search can type: past any shortcode or keyword. */
+export const SEARCH_MAX_LENGTH = 64
+
+/** The longest shortcode or keyword; a longer word matches nothing. */
+const longestTerm = searchable.reduce(
+  (longest, { names, keywords }) =>
+    Math.max(longest, ...names.map((n) => n.length), ...keywords.map((k) => k.length)),
+  32, // the longest custom emoji name
+)
+
+/**
+ * The longest shorter form of `query` that finds something, for the
+ * no-results line. Forms with a word longer than any shortcode or keyword
+ * are skipped without searching, so a long query costs a few searches.
+ */
 export function shorterQuery(query: string, custom: EmojiView[] | null): string | null {
-  const word = searchWords(query).join(' ')
+  const word = searchWords(query).join(' ').slice(0, SEARCH_MAX_LENGTH)
   for (let length = word.length - 1; length >= 2; length--) {
     const candidate = word.slice(0, length).trim()
     if (candidate.length < 2) break
+    if (candidate.split(' ').some((part) => part.length > longestTerm)) continue
     const found = search(candidate, custom, 0)
     if (found.custom.length || found.standard.length) return candidate
   }

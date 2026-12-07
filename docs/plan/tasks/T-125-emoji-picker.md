@@ -66,11 +66,32 @@ other surfaces, such as the `:` suggestions.
    dialog shows its size and frame count, and checks 128 × 128, frames and
    bytes before upload. A one-frame GIF is a still image: it can be cropped
    and becomes a PNG when redrawn.
-5. **Still images** that fit and are not cropped upload their original bytes;
+5. **Still images** that fit, are not cropped and end at their end marker
+   upload their original bytes (the server keeps a JPEG's rotation tag);
    otherwise the crop is drawn on a canvas scaled to fit 128 × 128 and
-   encoded as PNG, or JPEG for a JPEG.
+   encoded as PNG, or JPEG for a JPEG. A redrawn image comes out in sRGB
+   without its colour profile.
 6. **Native `<dialog>`** for Add emoji, the limit and the remove
    confirmation, so push-to-talk ignores keys while they are open.
+7. **Reading an image:** a file over 25 MiB (the attachment limit) is not
+   read, and a header declaring more than 50 megapixels or 16,384 px on a
+   side is refused before decoding. 50 megapixels is about 200 MB decoded
+   and takes a 48-megapixel camera photo; 16,384 px is the largest canvas
+   side WebKit draws. A file that cannot be read or decoded gets the
+   “Choose a PNG, JPEG or GIF” message. The checks on files uploaded as they
+   are follow `ss-server`: an animation chunk anywhere marks an animated
+   PNG, and a GIF must end exactly at its trailer.
+8. **During an upload** Add emoji cannot be dismissed: Cancel, Close and
+   Escape do nothing and the buttons are marked unavailable until the server
+   answers, since an upload cannot be taken back. The frames draw no upload
+   state, so there is no other progress display. Add emoji stays available
+   after a connection, rate limit or quota error, to try again.
+9. **Set changes:** the keyboard position, the menu and the one-time tone
+   hold their emoji by key (the menu also by id), so a new set never moves
+   them to another emoji. A menu whose emoji goes closes and focus returns
+   to the grid; the keyboard position moves to the emoji in its place. A
+   failed reload keeps the last set, so no dialog closes. Removing an emoji
+   someone else removed first counts as done.
 
 ## Gaps (the design is silent; nothing new was drawn)
 - `name_held` gives no removal date, so the message has no dates, and the
@@ -92,6 +113,10 @@ other surfaces, such as the `:` suggestions.
   first goes to that section's first emoji, then to the previous section.
 - An emoji that would take the message past 4,000 characters is not
   inserted, and nothing says so.
+- A file or image too large to open has new copy: “This file is N MiB, too
+  large to open. Choose one under 25 MiB.” and “This image is W × H px, too
+  large to open. Choose a smaller one.”
+- Search takes at most 64 characters.
 - `useServerEmoji` duplicates T-124's `useEmojiSet`; they can be merged.
 
 ## Acceptance criteria
@@ -113,5 +138,10 @@ other surfaces, such as the `:` suggestions.
   (picker 352 × 420, list 267 px, 40 px cells, 28 px custom emoji). The Add
   emoji dialog is 573 px tall empty against the frame's 560. The running
   app, with a server, was not compared.
+- EXIF rotation was checked in an offscreen WKWebView (macOS 27 WebKit)
+  with the real `image.ts`, on JPEGs carrying orientation 6: the size read
+  is the rotated one, the crop box, the preview and the redrawn upload all
+  come out the right way up, and an uncropped small JPEG uploaded as it is
+  shows the right way up from its tag.
 - `src-tauri` changed in one place: the optional `can_create_emoji` field in
   `voice_view.rs`, regenerated into `ServerView.ts`.

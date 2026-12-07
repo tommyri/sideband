@@ -5,14 +5,16 @@
 import { AlertCircle, ImageIcon, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { addEmoji, type EmojiSetView, type EmojiView } from '../api'
-import { base64, pick, prepare, type Picked, type Rect } from './image'
+import { base64, pick, prepare, type Picked, type PickResult, type Rect } from './image'
 import { Crop, CropPreview } from './Crop'
 import { squareIn } from './crop-model'
 import { Modal } from './Modal'
 import {
   NAME_HELP,
   asEmojiError,
+  fileTooLargeProblem,
   imageProblem,
+  imageTooLargeProblem,
   kib,
   limitProblem,
   nameProblem,
@@ -26,6 +28,13 @@ const EMPTY_HELP =
   'Square images work best. A larger image is scaled to fit 128 × 128. Location and camera details are removed.'
 const SQUARE_HELP = 'Drag the square to crop. The crop is scaled to fit 128 × 128.'
 const FREE_HELP = 'Drag any edge. The emoji keeps this shape, centred in a square.'
+
+const pickProblem = (result: Exclude<PickResult, { ok: true }>) =>
+  result.reason === 'file-size'
+    ? fileTooLargeProblem(result.bytes)
+    : result.reason === 'dimensions'
+      ? imageTooLargeProblem(result.width, result.height)
+      : typeProblem
 
 export function AddEmojiDialog({
   server,
@@ -56,6 +65,15 @@ export function AddEmojiDialog({
   const [serverNameError, setServerNameError] = useState('')
   const [footerError, setFooterError] = useState('')
   const [busy, setBusy] = useState(false)
+  // The latest image being read; an older read that finishes later is dropped.
+  const reading = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const context: Context = useMemo(
     () => ({
@@ -90,10 +108,21 @@ export function AddEmojiDialog({
 
   async function choose(file: File) {
     setFooterError('')
-    const result = await pick(file)
+    const mine = ++reading.current
+    let result: PickResult
+    try {
+      result = await pick(file)
+    } catch {
+      result = { ok: false, reason: 'type' }
+    }
+    // Another image was chosen meanwhile, or the dialog closed: drop this one.
+    if (mine !== reading.current || !mounted.current) {
+      if (result.ok) URL.revokeObjectURL(result.picked.url)
+      return
+    }
     if (!result.ok) {
       setPicked(null)
-      setFileError(typeProblem)
+      setFileError(pickProblem(result))
       return
     }
     const next = result.picked
@@ -166,7 +195,13 @@ export function AddEmojiDialog({
     }
   }
 
-  const blocked = !picked || !!fileError || !name || !!nameError || !!clientNameError || busy
+  // A footer error (connection, rate limit, quota) leaves Add emoji available
+  // to try again. While the server has the upload, nothing closes the dialog:
+  // the emoji would be added after all.
+  const blocked = !picked || !!fileError || !name || !!nameError || !!clientNameError
+  const close = () => {
+    if (!busy) onClose()
+  }
   const src = picked?.url ?? ''
 
   const preview = (size: number) =>
@@ -182,7 +217,7 @@ export function AddEmojiDialog({
       className="emoji-dialog emoji-add-dialog"
       labelledBy={`${id}-title`}
       initialFocus={chooseButton}
-      onClose={() => onClose()}
+      onClose={close}
     >
       <header className="emoji-dialog-header">
         <h2 id={`${id}-title`}>Add emoji</h2>
@@ -352,13 +387,19 @@ export function AddEmojiDialog({
         ) : (
           <span />
         )}
-        <button type="button" className="button secondary" onClick={() => onClose()}>
+        <button
+          type="button"
+          className="button secondary"
+          aria-disabled={busy || undefined}
+          onClick={close}
+        >
           Cancel
         </button>
         <button
           type="button"
           className="button primary"
-          disabled={blocked || !!footerError}
+          disabled={blocked}
+          aria-disabled={busy || undefined}
           onClick={() => void submit()}
         >
           Add emoji
@@ -368,7 +409,8 @@ export function AddEmojiDialog({
         type="button"
         className="emoji-dialog-close icon-button"
         aria-label="Close"
-        onClick={() => onClose()}
+        aria-disabled={busy || undefined}
+        onClick={close}
       >
         <X size={16} aria-hidden="true" />
       </button>

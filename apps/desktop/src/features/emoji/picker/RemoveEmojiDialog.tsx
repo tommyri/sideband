@@ -70,9 +70,15 @@ export function RemoveEmojiDialog({
               await removeEmoji(server, emoji.id)
               onClose(true)
             } catch (caught) {
+              const error = asEmojiError(caught)
+              // Someone else removed it first: it is gone, as asked.
+              if (error.code === 'not_found') {
+                onClose(true)
+                return
+              }
               // Not drawn: the server's own explanation, so the emoji is not
               // silently kept.
-              setError(asEmojiError(caught).message || `Couldn’t remove ${name}.`)
+              setError(error.message || `Couldn’t remove ${name}.`)
               setBusy(false)
             }
           }}
