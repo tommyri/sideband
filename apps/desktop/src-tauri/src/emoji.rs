@@ -500,23 +500,29 @@ fn emoji_client(state: &AppState, server: &ServerId) -> Result<Arc<Client>, Emoj
 
 /// The set of a server: the connected client's, or the one saved on disk.
 pub(crate) async fn emoji_set(state: &AppState, server: &ServerId) -> EmojiSetView {
+    // A live client knows whether the server has custom emoji even before
+    // it holds a set; its set wins over the saved copy once it holds one.
+    let mut live_supported = None;
     if let Some(client) = state.client(server) {
         let view = client.state();
         let view = view.read();
         if !matches!(
             view.connection,
             ConnectionState::Disconnected | ConnectionState::Failed(_)
-        ) && (view.emoji.set().is_some() || !view.emoji.supported())
-        {
-            let current = view.connection == ConnectionState::Connected
-                && !view.emoji.stale()
-                && !view.emoji.fetching();
-            return set_view(
-                server,
-                view.emoji.set().map(|set| &**set),
-                view.emoji.supported(),
-                current,
-            );
+        ) {
+            let supported = view.emoji.supported();
+            if view.emoji.set().is_some() || !supported {
+                let current = view.connection == ConnectionState::Connected
+                    && !view.emoji.stale()
+                    && !view.emoji.fetching();
+                return set_view(
+                    server,
+                    view.emoji.set().map(|set| &**set),
+                    supported,
+                    current,
+                );
+            }
+            live_supported = Some(supported);
         }
     }
     let store = state.emoji.store.clone();
@@ -525,7 +531,8 @@ pub(crate) async fn emoji_set(state: &AppState, server: &ServerId) -> EmojiSetVi
         .await
         .ok()
         .flatten();
-    set_view(server, saved.as_deref(), saved.is_some(), false)
+    let supported = live_supported.unwrap_or(saved.is_some());
+    set_view(server, saved.as_deref(), supported, false)
 }
 
 #[tauri::command]
@@ -684,8 +691,20 @@ pub(crate) async fn follow(
             .ok()
             .flatten()
     };
-    if let (Some(saved), Some(client)) = (saved, client.upgrade()) {
-        client.seed_emoji((*saved).clone());
+    if let (Some(saved), Some(live)) = (saved, client.upgrade()) {
+        // Events held since Welcome are chained onto the saved copy as it is
+        // taken; save and announce the result when they moved it on.
+        let moved = live.seed_emoji((*saved).clone())
+            && live
+                .state()
+                .read()
+                .emoji
+                .set()
+                .is_some_and(|held| **held != *saved);
+        drop(live);
+        if moved {
+            publish(state, server, client, EmojiChange::Replaced, &notify).await;
+        }
     }
     let mut retry = Duration::ZERO;
     let mut wait: Option<Duration> = None;
