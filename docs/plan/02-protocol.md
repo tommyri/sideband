@@ -853,8 +853,11 @@ rate_limited` (bots) and `500 internal`.
 
 Names are 2 to 32 characters of `a-z 0-9 _ + -`, stored lowercase, starting
 and ending with a letter or digit and holding a letter, not a JavaScript
-object property name and not a built-in shortcode (`crates/ss-core/data/emoji-catalog.json`,
-shared with the desktop app).
+object property name and not a built-in shortcode or alias
+(`crates/ss-core/data/emoji-catalog.json`, generated from the emoji data
+Slack's names come from and shared with the desktop app). A custom emoji that
+already has a name a later catalog adds keeps it on that server; only new adds
+under the name are refused.
 
 `GET /api/v1/emoji/images/{attachment_id}` serves only images of the current
 set, to a member bearer or a bot token, with its own allowance of 16 open

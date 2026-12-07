@@ -13,8 +13,10 @@ import { RichMessage } from './RichMessage'
 import { Composer } from './Composer'
 import {
   canonicalId,
+  catalog,
   completionAt,
   completeOptions,
+  emoji,
   messageLink,
   parseMessageLink,
   safeLink,
@@ -91,6 +93,118 @@ it('rejects overflow/invalid ids and dangerous links, retaining server scope in 
   expect(parseMessageLink(link + '?redirect=https://evil.test')).toBeNull()
   expect(completionAt('Hi @fri', 7)).toEqual({ kind: '@', query: 'fri', start: 3, end: 7 })
   expect(completeOptions('@', 'immutable', [member])[0]?.value).toBe(`<@${id}> `)
+})
+it('renders every built-in shortcode and alias, and nothing else', () => {
+  const names = catalog.emoji.flatMap((entry) => [entry.name, ...entry.aliases])
+  expect(names.length).toBe(emoji.size)
+  expect(new Set(catalog.emoji.map((entry) => entry.emoji)).size).toBe(catalog.emoji.length)
+  const { container } = render(
+    <RichMessage
+      content={`${names.map((name) => `:${name}:`).join(' ')} :constructor: :hasOwnProperty:`}
+      members={members}
+      own={id}
+    />,
+  )
+  expect(container.textContent).toBe(
+    `${names.map((name) => emoji.get(name)).join(' ')} :constructor: :hasOwnProperty:`,
+  )
+  // The 31 names from before the full catalog, Slack's or kept as aliases.
+  const legacy = {
+    smile: '😄',
+    grin: '😁',
+    joy: '😂',
+    slightly_smiling_face: '🙂',
+    wink: '😉',
+    heart: '❤️',
+    heart_eyes: '😍',
+    thinking: '🤔',
+    eyes: '👀',
+    cry: '😢',
+    sob: '😭',
+    angry: '😠',
+    scream: '😱',
+    sunglasses: '😎',
+    tada: '🎉',
+    party: '🥳',
+    thumbsup: '👍',
+    thumbsdown: '👎',
+    wave: '👋',
+    clap: '👏',
+    pray: '🙏',
+    fire: '🔥',
+    rocket: '🚀',
+    check: '✅',
+    x: '❌',
+    warning: '⚠️',
+    gaming: '🎮',
+    headphones: '🎧',
+    coffee: '☕',
+    '+1': '👍',
+    '-1': '👎',
+  }
+  for (const [name, value] of Object.entries(legacy)) expect(emoji.get(name), name).toBe(value)
+})
+it('renders :name: only where it is not attached to other word characters', () => {
+  const shown = (content: string) =>
+    render(<RichMessage content={content} members={members} own={id} />).container.textContent
+  for (const [content, expected] of [
+    [':tada:', '🎉'],
+    ['(:tada:)', '(🎉)'],
+    ['nice :+1:!', 'nice 👍!'],
+    [':tada::tada:', '🎉🎉'],
+    [':tada::+1::heart:', '🎉👍❤️'],
+    [':tada::nope:', '🎉:nope:'],
+    ['🎉:tada:', '🎉🎉'],
+    ['"x":tada:', '"x"🎉'],
+    ['serde::de::Error', 'serde::de::Error'],
+    ['a:b:c', 'a:b:c'],
+    ['1:100:2', '1:100:2'],
+    ['12:30:45', '12:30:45'],
+    ['x:us:y', 'x:us:y'],
+    ['é:tada:', 'é:tada:'],
+    [':tada:é', ':tada:é'],
+    ['::tada::', '::tada::'],
+    [':tada:_x', ':tada:_x'],
+    ['see https://example.com/a:tada:b', 'see https://example.com/a:tada:b'],
+    ['see https://example.com/:tada:/x', 'see https://example.com/:tada:/x'],
+  ] as const) {
+    expect(shown(content), content).toBe(expected)
+    cleanup()
+  }
+  const generic = shown('Foo::new::<T>()')
+  expect(generic).toContain('Foo::new::')
+  expect(generic).not.toContain('🆕')
+  cleanup()
+  const { container } = render(
+    <RichMessage
+      content={'Inline `:tada: x:us:y` here.\n\n```\n:tada:\n:+1:\n```'}
+      members={members}
+      own={id}
+    />,
+  )
+  const code = [...container.querySelectorAll('code')].map((node) => node.textContent)
+  expect(code).toEqual([':tada: x:us:y', ':tada:\n:+1:\n'])
+  expect(container.textContent).not.toContain('🎉')
+})
+it('starts emoji suggestions where a shortcode could render', () => {
+  expect(completionAt('(:ta', 4)).toEqual({ kind: ':', query: 'ta', start: 1, end: 4 })
+  expect(completionAt('nice :Ta', 8)).toEqual({ kind: ':', query: 'ta', start: 5, end: 8 })
+  expect(completionAt(':ta', 3)).toEqual({ kind: ':', query: 'ta', start: 0, end: 3 })
+  expect(completionAt('🎉:ta', 5)).toEqual({ kind: ':', query: 'ta', start: 2, end: 5 })
+  for (const draft of ['serde::d', 'a:b', '12:3', 'é:ta', ':tada::ta', 'x_:ta'])
+    expect(completionAt(draft, draft.length), draft).toBeNull()
+  expect(completionAt('(@fri', 5)).toBeNull()
+})
+it('suggests at most 8 emoji in catalog order, one row each, by any of their shortcodes', () => {
+  const ta = completeOptions(':', 'ta', [])
+  expect(ta).toHaveLength(8)
+  expect(ta.every((option) => / :ta[a-z0-9_+-]*:$/.test(option.label))).toBe(true)
+  expect(completeOptions(':', '', [])).toHaveLength(8)
+  expect(completeOptions(':', '', [])[0]).toEqual({ label: '😀 :grinning:', value: '😀 ' })
+  expect(completeOptions(':', 'thumbsu', [])).toEqual([{ label: '👍 :thumbsup:', value: '👍 ' }])
+  expect(completeOptions(':', '+1', [])).toEqual([{ label: '👍 :+1:', value: '👍 ' }])
+  expect(completeOptions(':', 'gaming', [])).toEqual([{ label: '🎮 :gaming:', value: '🎮 ' }])
+  expect(completeOptions(':', 'constructor', [])).toEqual([])
 })
 it('completes mentions with the keyboard without sending and supports edit-last and formatting', async () => {
   const editLast = vi.fn()

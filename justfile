@@ -72,13 +72,24 @@ proto-doc:
 proto-doc-check:
     python3 scripts/proto-doc.py --check
 
+# Rewrite crates/ss-core/data/emoji-catalog.json from the pinned emoji data
+# in scripts/emoji-data/.
+emoji-catalog:
+    python3 scripts/emoji-catalog.py
+
+# Fails when the emoji catalog is stale or the pinned source was changed.
+emoji-catalog-check:
+    python3 scripts/emoji-catalog.py --check
+
 # Script tests plus the plan and documentation checks. Part of `just check`.
 plan-check:
     python3 scripts/plan-index.test.py
+    python3 scripts/emoji-catalog.test.py
     python3 scripts/check-protocol-doc.test.py
     python3 scripts/check-doc-links.test.py
     python3 scripts/proto-doc.test.py
     python3 scripts/plan-index.py --check
     python3 scripts/check-protocol-doc.py
     python3 scripts/proto-doc.py --check
+    python3 scripts/emoji-catalog.py --check
     python3 scripts/check-doc-links.py

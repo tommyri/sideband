@@ -118,6 +118,12 @@ jobs:
           python3 scripts/proto-doc.test.py
           python3 scripts/proto-doc.py --check
           python3 scripts/check-doc-links.py
+      # Offline: the pinned source is vendored in scripts/emoji-data/.
+      - name: Emoji catalog
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/emoji-catalog.test.py
+          python3 scripts/emoji-catalog.py --check
       - name: Dependency graph
         if: runner.os == 'Linux'
         run: |

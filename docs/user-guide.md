@@ -359,6 +359,13 @@ Text channels and direct messages support Markdown, mentions, replies, edits,
 attachments and link previews. **Search messages** in the channel header
 searches text channels and your DMs; see [message search](message-search.md).
 
+Type `:` and the start of a name for emoji suggestions. Sideband knows the
+standard emoji up to Emoji 16.0 by Slack's names, such as `:thumbsup:` or
+`:+1:`, and the names it used before, such as `:check:` and `:gaming:`, still
+work. Emoji are drawn with your operating system's font, so the newest ones
+can show as empty boxes on an older operating system, in the suggestions and
+in other people's messages.
+
 Each direct message and group conversation with messages you have not read
 shows how many there are, up to **99+**. Your own messages do not count, and
 the number clears when you read the conversation on any of your devices. On

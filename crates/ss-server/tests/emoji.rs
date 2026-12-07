@@ -876,6 +876,11 @@ async fn refusals_name_the_rule_and_the_field() {
         ("a b", png(32, 32), StatusCode::BAD_REQUEST, "name_invalid", "name"),
         ("Constructor", png(32, 32), StatusCode::BAD_REQUEST, "name_reserved", "name"),
         ("smile", png(32, 32), StatusCode::BAD_REQUEST, "name_built_in", "name"),
+        // Every catalog alias counts: Slack's, and names kept from before #99.
+        ("Thumbsup", png(32, 32), StatusCode::BAD_REQUEST, "name_built_in", "name"),
+        ("thinking_face", png(32, 32), StatusCode::BAD_REQUEST, "name_built_in", "name"),
+        ("thinking", png(32, 32), StatusCode::BAD_REQUEST, "name_built_in", "name"),
+        ("shovel", png(32, 32), StatusCode::BAD_REQUEST, "name_built_in", "name"),
         ("+1", png(32, 32), StatusCode::BAD_REQUEST, "name_invalid", "name"),
         ("TAKEN", png(32, 32), StatusCode::CONFLICT, "name_taken", "name"),
         (
@@ -953,6 +958,48 @@ async fn refusals_name_the_rule_and_the_field() {
 
     let anonymous = world.add("", "nobody", &png(32, 32)).await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+}
+
+/// #78's collision rule: when the catalog grows to take a name a server's
+/// custom emoji already has, that custom emoji wins on the server. It stays
+/// listed, served and removable; only a new add under the name is refused.
+#[tokio::test]
+async fn a_custom_emoji_keeps_a_name_the_catalog_takes_later() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let mut session = world.sign_in(&ada).await;
+    let image = png(48, 48);
+    let (emoji_id, attachment, _) = created(&world.add(&bearer(&ada), "myshovel", &image).await);
+    // `shovel` came with Emoji 16.0: rename the row as if it had been added
+    // under that name before the catalog listed it.
+    {
+        let mut conn = world.pool.write().await;
+        sqlx::query("UPDATE custom_emoji SET name = 'shovel' WHERE name = 'myshovel'")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+
+    let page = session.list(None, 0).await;
+    assert_eq!(page.total, 1);
+    assert_eq!(page.emoji[0].name, "shovel");
+    assert_eq!(page.emoji[0].id, emoji_id);
+    let served = world
+        .get(Some(&bearer(&ada)), &image_path(&attachment))
+        .await;
+    assert_eq!(served.status, StatusCode::OK);
+    assert_eq!(served.body.as_ref(), image.as_slice());
+    let again = world.add(&bearer(&ada), "shovel", &png(32, 32)).await;
+    assert_eq!(
+        (again.status, again.code().as_str()),
+        (StatusCode::BAD_REQUEST, "name_built_in")
+    );
+
+    let removed = session.delete(&emoji_id).await;
+    assert!(matches!(removed.msg, Some(Event::Ack(_))), "{removed:?}");
+    assert_eq!(session.list(None, 0).await.total, 0);
+    let after = world.add(&bearer(&ada), "shovel", &png(32, 32)).await;
+    assert_eq!(after.code(), "name_built_in");
 }
 
 #[tokio::test]

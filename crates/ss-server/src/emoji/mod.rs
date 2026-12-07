@@ -268,6 +268,8 @@ static BUILT_IN: LazyLock<HashSet<String>> = LazyLock::new(|| {
     #[derive(serde::Deserialize)]
     struct Entry {
         name: String,
+        #[serde(default)]
+        aliases: Vec<String>,
     }
     // The file is checked by ss-core's tests; a broken one refuses nothing
     // rather than taking the server down.
@@ -276,13 +278,15 @@ static BUILT_IN: LazyLock<HashSet<String>> = LazyLock::new(|| {
             catalog
                 .emoji
                 .into_iter()
-                .map(|entry| entry.name.to_ascii_lowercase())
+                .flat_map(|entry| std::iter::once(entry.name).chain(entry.aliases))
+                .map(|name| name.to_ascii_lowercase())
                 .collect()
         })
         .unwrap_or_default()
 });
 
-/// Whether `name` (lowercase) is a shortcode in the built-in catalog.
+/// Whether `name` (lowercase) is a shortcode, primary or alias, in the
+/// built-in catalog.
 #[must_use]
 pub fn is_built_in(name: &str) -> bool {
     BUILT_IN.contains(name)
@@ -384,7 +388,7 @@ impl Drop for AddSlot<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ADD_WINDOW, AddWindow, Limits, hex, is_built_in, unhex};
+    use super::{ADD_WINDOW, AddWindow, BUILT_IN, Limits, hex, is_built_in, unhex};
     use ss_core::Id;
 
     #[test]
@@ -427,6 +431,26 @@ mod tests {
         assert!(is_built_in("smile"));
         assert!(is_built_in("+1"));
         assert!(!is_built_in("partyparrot"));
+        // Aliases count, Slack's and the names kept from before #99 alike.
+        assert!(is_built_in("thumbsup"));
+        assert!(is_built_in("thinking_face"));
+        assert!(is_built_in("thinking"));
+        assert!(is_built_in("taco"));
+    }
+
+    #[test]
+    fn every_catalog_name_and_alias_is_built_in() {
+        let catalog: serde_json::Value =
+            serde_json::from_str(ss_core::emoji::CATALOG_JSON).unwrap();
+        let mut count = 0;
+        for entry in catalog["emoji"].as_array().unwrap() {
+            let aliases = entry["aliases"].as_array().unwrap();
+            for name in std::iter::once(&entry["name"]).chain(aliases) {
+                assert!(is_built_in(name.as_str().unwrap()), "{name}");
+                count += 1;
+            }
+        }
+        assert_eq!(count, BUILT_IN.len());
     }
 
     #[test]
