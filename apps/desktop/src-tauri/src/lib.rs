@@ -10,6 +10,7 @@ mod commands;
 mod config_tests;
 mod diagnostics;
 mod dm;
+mod emoji;
 mod input;
 mod moderation_admin;
 mod notifications;
@@ -52,6 +53,7 @@ pub fn run() {
     if updates::enabled() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
+    builder = emoji::register(builder);
     builder
         .manage(updates::Pending::default())
         .manage(profile::backup::PendingBackup::default())
@@ -150,6 +152,10 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         attachments::cancel_attachment,
         dm::dm_action,
         dm::load_dms,
+        emoji::get_emoji,
+        emoji::add_emoji,
+        emoji::remove_emoji,
+        emoji::set_emoji_limits,
         onboarding::probe_server,
         onboarding::get_public_server_icon,
         onboarding::use_public_certificate,

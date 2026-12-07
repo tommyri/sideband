@@ -489,6 +489,33 @@ listener with the same per-address cap and 10 s handshake deadline. Either
 closes a connection that negotiated `acme-tls/1` after its handshake, before
 any HTTP is read. `tls/acme/`, which holds the issued key, is created `0700`.
 
+### 8.2 Desktop webview
+
+The webview gets no bearer or bot token, no server URL and no network
+access. Its content security policy (`apps/desktop/src-tauri/tauri.conf.json`)
+is `default-src 'self'`, with images also from `asset:`, `data:`, `blob:`
+and, for custom emoji (T-121), `sideband-emoji:` and
+`http://sideband-emoji.localhost` (the form WebView2 uses on Windows);
+`connect-src` allows only `'self'` and Tauri's IPC. History, attachments,
+previews, uploads and emoji images go through Rust, which keeps the pinned
+certificate and the token.
+
+The `sideband-emoji:` handler serves
+`sideband-emoji://localhost/<url-encoded server id>/<attachment id>` (and a
+`/still` variant, the first frame of an animated emoji, for reduced motion).
+It splits the raw path before decoding, takes the server id only as the app
+writes it and the attachment id only in its canonical spelling, refuses
+every other host, query or segment, and serves only images of that server's
+current emoji set, as PNG, JPEG or GIF by content with `nosniff`. Images come
+from a disk cache under the app's data folder (one folder per server, named
+by the hex-encoded server id or its SHA-256 hash when the id exceeds 127
+bytes, files named by parsed ids), at most 256 MiB per
+server, least recently used out; a miss is downloaded over the server's
+pinned HTTPS with the session bearer, four at a time per server, waiting out
+a `429`'s `Retry-After`. Removing an emoji drops its files and removing a
+server drops its folder. A cached image of a removed emoji is never served,
+even while the app is offline.
+
 ## 9. Link previews (SSRF)
 
 The fetcher resolves the host, drops every non-public address, and pins the
@@ -607,6 +634,9 @@ ship code inside a signed release, but it cannot use or take the key.
   at their next 30 s recheck (a ban from the app ends them at once). Events
   between two of a bot's streams are not replayed (T-080).
 - Bots cannot upload attachments (T-080).
+- The desktop app's `sideband-emoji:` handler and the CSP that allows it
+  are covered by tests only (T-121): no running webview has loaded an emoji
+  image yet, on macOS (WKWebView), Windows (WebView2) or Linux (WebKitGTK).
 - Custom emoji images keep their pixel data as uploaded (T-120): the server
   removes metadata blocks but never decodes or re-encodes pixels, so
   arbitrary bytes can still ride inside compressed image data (bytes after

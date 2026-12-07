@@ -154,13 +154,19 @@ only on `ss-core`; `ss-video` is transport-independent and optionally feeds
 - With its optional `screen-share` feature, `ss-client-core` owns a pull-driven
   `ScreenShareSession`: `ss-video` captures/scales/encodes and the session maps
   each IDR-led GOP onto the T-070 QUIC stream transport.
+- A server's custom emoji set lives in `State::emoji` with its revision
+  marker. The client never fetches it on its own: the host gives back a
+  saved copy (`seed_emoji`) and calls `sync_emoji` while the set is stale,
+  so `ss-cli` pays nothing for emoji. The desktop shell saves each set,
+  caches images on disk and serves them to the webview through the
+  `sideband-emoji:` scheme (T-121).
 - Tauri shell exposes a thin command surface (`connect`, `join_voice`,
   `send_message`, …) and forwards `ClientEvent`s as Tauri events. No business
   logic in `src-tauri` beyond marshalling.
 - The React UI holds a mirror of `StateStore` (Zustand) fed by events, and
-  calls commands. It never talks to the network: history, attachments and
-  previews are Rust commands, so the pinned certificate and bearer token
-  stay in Rust.
+  calls commands. It never talks to the network: history, attachments,
+  previews and emoji images are Rust commands or the `sideband-emoji:`
+  scheme, so the pinned certificate and bearer token stay in Rust.
 
 ## Audio graph (client, per voice session)
 

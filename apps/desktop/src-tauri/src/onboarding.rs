@@ -320,6 +320,7 @@ pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Res
         crate::profile::catalog::forget(&path, &id)?;
     }
     state.profile_sync.nudge();
+    state.emoji.forget(&id).await;
     // Keep the certificate pin: removing a server must not erase protection
     // against an unexpected certificate when it is added again.
     state
@@ -362,6 +363,7 @@ pub(crate) async fn forget_removed_server(state: &AppState, id: &ServerId) -> Re
         ));
     }
     while pending.join_next().await.is_some() {}
+    state.emoji.forget(id).await;
     state
         .storage
         .write(move |storage| storage.remove(&saved.id))

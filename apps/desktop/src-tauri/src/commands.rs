@@ -68,7 +68,7 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         // before forwarding.
         ClientEvent::MessageReceived { .. }
         | ClientEvent::SubscriberStats { .. }
-        | ClientEvent::EmojiChanged
+        | ClientEvent::EmojiChanged(_)
         | ClientEvent::Resynced => ClientEventPayload::Resynced,
         ClientEvent::ChannelsChanged => ClientEventPayload::ChannelsChanged,
         ClientEvent::MessagesChanged { channel } => ClientEventPayload::MessagesChanged {
@@ -358,10 +358,12 @@ pub async fn connect(
             .map_err(api_error)?;
     }
     let mut receiver = client.subscribe();
+    let emoji_events = client.subscribe();
     let event_server_id = server_id.clone();
     let notification_store = client.state();
     let key = address.id().map_err(api_error)?;
     let (previous, source) = {
+        let _publication = state.emoji.store.publication(&key).await;
         let mut clients = state.clients();
         let previous = clients
             .insert_session(client, profile_id)
@@ -371,6 +373,7 @@ pub async fn connect(
             std::sync::Arc::downgrade(clients.get(&key).expect("just inserted")),
         )
     };
+    crate::emoji::watch(app.clone(), key.clone(), source.clone(), emoji_events);
     tauri::async_runtime::spawn(async move {
         while let Some(incoming) = next_event(&mut receiver).await {
             // A superseded client's queued events belong to its old membership.
@@ -392,12 +395,12 @@ pub async fn connect(
             crate::notifications::observe(&app, &event_server_id, &notification_store, &incoming)
                 .await;
             // Per-second publisher reports stay inside the capture worker.
-            // The UI has no emoji set to update yet.
+            // The emoji watcher sends catalog changes through `ss://emoji`.
             if matches!(
                 incoming,
                 ClientEvent::MessageReceived { .. }
                     | ClientEvent::SubscriberStats { .. }
-                    | ClientEvent::EmojiChanged
+                    | ClientEvent::EmojiChanged(_)
             ) {
                 continue;
             }
