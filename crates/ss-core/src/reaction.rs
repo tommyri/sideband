@@ -254,7 +254,8 @@ mod tests {
             "👍x",
             "\u{FE0F}",
             "❤\u{FE0E}",
-            "🦩",
+            // A lone skin-tone modifier is a component, not an emoji.
+            "\u{1F3FD}",
         ] {
             assert_eq!(
                 ReactionEmoji::unicode(sequence),

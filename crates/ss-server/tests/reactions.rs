@@ -864,7 +864,7 @@ async fn anything_but_one_catalog_emoji_or_a_known_custom_emoji_is_refused() {
         unicode("ok"),
         unicode("👍 "),
         unicode(":smile:"),
-        unicode("🦩"),
+        unicode("\u{1F3FD}"),
         custom("a"),
         custom(":partyparrot:"),
         custom("has space"),
@@ -904,12 +904,12 @@ async fn a_removed_custom_emojis_reactions_stay_as_its_name() {
     let mut bea_session = world.sign_in(&bea).await;
     let general = ada_session.general();
     let message = ada_session.send(general, "hello").await;
-    add_custom(&world, &ada, "parrot", 1).await;
+    add_custom(&world, &ada, "partyparrot", 1).await;
     // The name matches without regard to case.
-    acked(&bea_session.add(message, custom("Parrot")).await);
+    acked(&bea_session.add(message, custom("Partyparrot")).await);
     assert_eq!(
         parts(&ada_session.reaction().await),
-        (bea.id, Kind::Custom("parrot".into()), 1, true)
+        (bea.id, Kind::Custom("partyparrot".into()), 1, true)
     );
     let page = match ada_session
         .ack(Msg::ListEmoji(v1::ListEmoji::default()))
@@ -923,25 +923,25 @@ async fn a_removed_custom_emojis_reactions_stay_as_its_name() {
             emoji_id: page.emoji[0].id.clone(),
         }))
         .await;
-    // The reaction stays, named; clients show `:parrot:` as text.
+    // The reaction stays, named; clients show `:partyparrot:` as text.
     assert_eq!(
         world.reactions(&ada, general, message).await,
-        [(":parrot:".to_owned(), 1, false)]
+        [(":partyparrot:".to_owned(), 1, false)]
     );
     // Nobody can add it while no emoji has the name...
     assert_eq!(
-        error_code(&ada_session.add(message, custom("parrot")).await),
+        error_code(&ada_session.add(message, custom("partyparrot")).await),
         v1::ErrorCode::NotFound
     );
     // ...and an emoji added under the name again brings it back.
-    add_custom(&world, &ada, "parrot", 2).await;
-    acked(&ada_session.add(message, custom("parrot")).await);
+    add_custom(&world, &ada, "partyparrot", 2).await;
+    acked(&ada_session.add(message, custom("partyparrot")).await);
     assert_eq!(
         world.reactions(&bea, general, message).await,
-        [(":parrot:".to_owned(), 2, true)]
+        [(":partyparrot:".to_owned(), 2, true)]
     );
     // A removed emoji's reaction can still be taken back.
-    acked(&bea_session.remove(message, custom("parrot")).await);
+    acked(&bea_session.remove(message, custom("partyparrot")).await);
     assert_eq!(world.rows().await, 1);
 }
 
