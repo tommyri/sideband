@@ -14,10 +14,22 @@
 //! conditions, calibration dates, characterisation targets, vendor tags and
 //! any tag not recognised.
 //!
+//! Each kept tag must be of a type that tag takes and, where the type fixes
+//! it, of that type's length, so a kept signature cannot carry text or
+//! other free data: the matrix and point tags one `XYZ ` number, `chad` an
+//! `sf32` matrix, `cicp` its four code points, the tone curves a `curv` or
+//! `para` of their own length (padding after it is cut), the table tags an
+//! `mft1`, `mft2`, `mAB `, `mBA ` or `mpet` (whose interiors are copied as
+//! they are).
+//!
 //! The profile is rebuilt with its tags in their table order and each tag's
-//! data 4-byte aligned; tags that shared data still share it. Rebuilding a
-//! rebuilt profile gives the same bytes. A profile that cannot be read with
-//! every offset in bounds is refused, as is one over [`MAX_PROFILE`].
+//! data 4-byte aligned; tags that shared data still share it. Kept tags
+//! whose data overlaps without being the same range are refused (a
+//! well-formed profile shares only whole elements), so the rebuilt profile
+//! is never larger than the original by more than the replaced text and
+//! padding; that bound is checked too. Rebuilding a rebuilt profile gives
+//! the same bytes. A profile that cannot be read with every offset in bounds
+//! is refused, as is one over [`MAX_PROFILE`].
 
 use super::image::ImageError;
 
@@ -40,8 +52,12 @@ pub const KEPT_TAGS: [&[u8; 4]; 26] = [
 ];
 
 /// Header ranges zeroed: creation date and time, device manufacturer, model
-/// and attributes, creator, profile ID.
-const BLANKED: [std::ops::Range<usize>; 3] = [24..36, 48..64, 80..100];
+/// and attributes, creator, profile ID, and the reserved bytes after it.
+const BLANKED: [std::ops::Range<usize>; 3] = [24..36, 48..64, 80..128];
+
+/// Most the rebuilt profile may exceed the original by: the replacement
+/// description and copyright and each kept tag's alignment.
+const GROWTH: usize = 1024;
 
 /// Text written in place of the profile description.
 const DESCRIPTION: &str = "Colour profile";
@@ -88,7 +104,8 @@ pub fn sanitize(profile: &[u8]) -> Result<Vec<u8>, ImageError> {
             return Err(ImageError::Unreadable);
         }
         let content = if KEPT_TAGS.contains(&&signature) {
-            Content::Copied(offset, &profile[offset..end])
+            let data = &profile[offset..end];
+            Content::Copied(offset, &data[..colour_tag_length(signature, data)?])
         } else if &signature == b"desc" {
             Content::Written(text(major, signature, DESCRIPTION))
         } else if &signature == b"cprt" {
@@ -97,6 +114,21 @@ pub fn sanitize(profile: &[u8]) -> Result<Vec<u8>, ImageError> {
             continue;
         };
         kept.push((signature, content));
+    }
+
+    // Kept data may be shared whole, never in part: overlapping ranges
+    // would let one small profile rebuild into many copies of itself.
+    let mut ranges: Vec<(usize, usize)> = kept
+        .iter()
+        .filter_map(|(_, content)| match content {
+            Content::Copied(offset, bytes) => Some((*offset, offset + bytes.len())),
+            Content::Written(_) => None,
+        })
+        .collect();
+    ranges.sort_unstable();
+    ranges.dedup();
+    if ranges.windows(2).any(|pair| pair[1].0 < pair[0].1) {
+        return Err(ImageError::Unreadable);
     }
 
     let data_start = HEADER + 4 + 12 * kept.len();
@@ -118,6 +150,11 @@ pub fn sanitize(profile: &[u8]) -> Result<Vec<u8>, ImageError> {
             at
         } else {
             let at = data_start + data.len();
+            // A second guard on the output: stop as soon as it would grow
+            // past the original by more than the replaced text and padding.
+            if at + bytes.len().next_multiple_of(4) > declared + GROWTH {
+                return Err(ImageError::Unreadable);
+            }
             data.extend_from_slice(bytes);
             data.resize(data.len().next_multiple_of(4), 0);
             if let Content::Copied(offset, bytes) = content {
@@ -139,6 +176,48 @@ pub fn sanitize(profile: &[u8]) -> Result<Vec<u8>, ImageError> {
     out.extend_from_slice(&table);
     out.extend_from_slice(&data);
     Ok(out)
+}
+
+/// The length of a kept tag's data, or a refusal when the type is not one
+/// the tag takes or the data is shorter than the type needs. Bytes after a
+/// fixed or self-described length are padding, cut.
+fn colour_tag_length(signature: [u8; 4], data: &[u8]) -> Result<usize, ImageError> {
+    let kind = data.get(..4).ok_or(ImageError::Unreadable)?;
+    let u32_at = |at: usize| {
+        data.get(at..at + 4)
+            .and_then(|bytes| bytes.try_into().ok())
+            .and_then(|bytes: [u8; 4]| usize::try_from(u32::from_be_bytes(bytes)).ok())
+    };
+    let needed = match (&signature, kind) {
+        (b"wtpt" | b"bkpt" | b"rXYZ" | b"gXYZ" | b"bXYZ" | b"lumi", b"XYZ ") => Some(20),
+        (b"chad", b"sf32") => Some(44),
+        (b"cicp", b"cicp") => Some(12),
+        (b"rTRC" | b"gTRC" | b"bTRC" | b"kTRC", b"curv") => {
+            u32_at(8).and_then(|count| count.checked_mul(2)?.checked_add(12))
+        }
+        (b"rTRC" | b"gTRC" | b"bTRC" | b"kTRC", b"para") => {
+            let function = data
+                .get(8..10)
+                .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]));
+            match function {
+                Some(0) => Some(16),
+                Some(1) => Some(24),
+                Some(2) => Some(28),
+                Some(3) => Some(32),
+                Some(4) => Some(40),
+                _ => None,
+            }
+        }
+        // The device and PCS tables (`A2Bn`, `B2An`, `D2Bn`, `B2Dn`).
+        (
+            [b'A' | b'B' | b'D', b'2', b'A' | b'B' | b'D', _],
+            b"mft1" | b"mft2" | b"mAB " | b"mBA " | b"mpet",
+        ) => Some(data.len()),
+        _ => None,
+    };
+    needed
+        .filter(|needed| *needed <= data.len())
+        .ok_or(ImageError::Unreadable)
 }
 
 enum Content<'a> {
@@ -256,6 +335,7 @@ pub(crate) mod tests {
 
     /// A Display P3 profile, as version 4 or 2, carrying a creation date,
     /// device manufacturer, model and attributes, a creator and profile ID,
+    /// text in the reserved header bytes,
     /// text in `desc` and `cprt`, device descriptions, `mmod`, a
     /// measurement, a calibration date and an unknown vendor tag.
     pub(crate) fn personal_profile(major: u8) -> Vec<u8> {
@@ -268,6 +348,8 @@ pub(crate) mod tests {
         header[56..64].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
         header[80..84].copy_from_slice(b"adaL");
         header[84..100].copy_from_slice(&[0xAB; 16]);
+        // The reserved bytes after the profile ID, which nothing reads.
+        header[100..113].copy_from_slice(b"Ada's MacBook");
         // Its colour tags; the text tags are written below.
         let mut tags: Vec<_> = tags_of(&base)
             .into_iter()
@@ -353,13 +435,14 @@ pub(crate) mod tests {
                 );
             }
             assert!(!contains(&clean, b"Ada"));
-            // Date, device fields, creator and profile ID are zero; the rest
-            // of the header is as it was, its size apart.
+            // Date, device fields, creator, profile ID and the reserved
+            // bytes are zero; the rest of the header is as it was, its size
+            // apart.
             assert!(
                 clean[24..36]
                     .iter()
                     .chain(&clean[48..64])
-                    .chain(&clean[80..100])
+                    .chain(&clean[80..128])
                     .all(|byte| *byte == 0)
             );
             assert_eq!(clean[4..24], profile[4..24]);
@@ -443,6 +526,118 @@ pub(crate) mod tests {
         cases.push(huge);
         for case in cases {
             assert_eq!(sanitize(&case), Err(ImageError::Unreadable));
+        }
+    }
+
+    /// A colour tag must be of a type that tag takes, and of that type's
+    /// length: a kept signature cannot carry text, and bytes after the
+    /// data a type gives are cut.
+    #[test]
+    fn colour_tags_carry_only_their_own_data() {
+        let profile = personal_profile(4);
+        let header = &profile[..128];
+        let tags = tags_of(&profile);
+        let replaced = |signature: &[u8; 4], data: Vec<u8>| {
+            let mut tags = tags.clone();
+            match tags.iter_mut().find(|(tag, _)| tag == signature) {
+                Some(tag) => tag.1 = data,
+                None => tags.push((*signature, data)),
+            }
+            assemble(header, &tags)
+        };
+        let text = |value: &[u8]| [&b"text\0\0\0\0"[..], value, b"\0"].concat();
+        for (signature, data) in [
+            (b"lumi", text(b"Ada Lovelace")),
+            (b"wtpt", text(b"Ada Lovelace")),
+            (b"rTRC", [&b"XYZ \0\0\0\0"[..], &[0; 12]].concat()),
+            (b"A2B0", text(b"Ada Lovelace")),
+            (b"chad", [&b"sf32\0\0\0\0"[..], &[0; 20]].concat()),
+            // A curve longer than its data, and a parametric curve of an
+            // unknown function type.
+            (
+                b"gTRC",
+                [&b"curv\0\0\0\0"[..], &[0, 0, 1, 0], &[0; 8]].concat(),
+            ),
+            (
+                b"bTRC",
+                [&b"para\0\0\0\0"[..], &[0, 9, 0, 0], &[0; 4]].concat(),
+            ),
+            (b"wtpt", b"XYZ".to_vec()),
+        ] {
+            let bad = replaced(signature, data);
+            assert_eq!(
+                sanitize(&bad),
+                Err(ImageError::Unreadable),
+                "{}",
+                String::from_utf8_lossy(signature)
+            );
+        }
+        // A white point with text after its one XYZ number keeps the number.
+        let (_, white) = tags.iter().find(|(tag, _)| tag == b"wtpt").unwrap();
+        let padded = replaced(b"wtpt", [&white[..], b"Ada Lovelace"].concat());
+        let clean = sanitize(&padded).unwrap();
+        assert!(!contains(&clean, b"Ada Lovelace"));
+        let kept = tags_of(&clean);
+        assert_eq!(
+            &kept.iter().find(|(tag, _)| tag == b"wtpt").unwrap().1,
+            white
+        );
+        assert_eq!(converted(&padded), converted(&clean));
+    }
+
+    /// Kept tags that share data in part are refused before anything is
+    /// copied: 256 tags over one 64 KiB table would otherwise rebuild into
+    /// 16 MiB.
+    #[test]
+    fn overlapping_tag_data_is_refused() {
+        let profile = personal_profile(4);
+        let tags = 256_usize;
+        let start = 132 + 12 * tags;
+        let size = 64 * 1024;
+        let mut out = profile[..128].to_vec();
+        out[0..4].copy_from_slice(&u32::try_from(start + size).unwrap().to_be_bytes());
+        out.extend_from_slice(&u32::try_from(tags).unwrap().to_be_bytes());
+        for index in 0..tags {
+            out.extend_from_slice(b"A2B0");
+            out.extend_from_slice(&u32::try_from(start).unwrap().to_be_bytes());
+            out.extend_from_slice(&u32::try_from(size - 4 * index).unwrap().to_be_bytes());
+        }
+        out.extend_from_slice(b"mft2");
+        out.resize(start + size, 7);
+        assert_eq!(sanitize(&out), Err(ImageError::Unreadable));
+        // Tags that share one range whole are kept, once.
+        for index in 0..tags {
+            let length = 132 + 12 * index + 8;
+            out[length..length + 4].copy_from_slice(&u32::try_from(size).unwrap().to_be_bytes());
+        }
+        let shared = sanitize(&out).unwrap();
+        assert!(shared.len() <= out.len(), "{}", shared.len());
+    }
+
+    /// Mutated profiles never panic, never grow past the bound, and come out
+    /// in a form that passes again unchanged.
+    #[test]
+    fn mutated_profiles_never_panic_and_rebuilding_is_stable() {
+        let mut state = 0x2545_F491_4F6C_DD1D_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let seeds = [personal_profile(4), personal_profile(2)];
+        for seed in &seeds {
+            for _ in 0..3000 {
+                let mut bytes = seed.clone();
+                for _ in 0..=(next() % 4) {
+                    let at = usize::try_from(next() % u64::try_from(bytes.len()).unwrap()).unwrap();
+                    bytes[at] = u8::try_from(next() % 256).unwrap();
+                }
+                if let Ok(clean) = sanitize(&bytes) {
+                    assert!(clean.len() <= bytes.len() + super::GROWTH);
+                    assert_eq!(sanitize(&clean).unwrap(), clean);
+                }
+            }
         }
     }
 }

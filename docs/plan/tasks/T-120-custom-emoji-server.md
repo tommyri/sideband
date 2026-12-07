@@ -90,6 +90,18 @@ catalog and picker.
   that 11 macOS system profiles and two made-up ones with personal fields
   convert the same before and after. The image limit holds for the stored
   file, which rewriting can grow by a few bytes.
+- After a security review of that change: each kept colour tag must be of
+  a type its tag takes, at that type's length (so a kept signature cannot
+  carry text), the header's reserved bytes are zeroed, kept tags whose data
+  overlaps in part are refused and the rebuilt profile may grow by at most
+  1 KiB (256 overlapping tags would otherwise rebuild a 1 MiB profile into
+  256 MiB). A second kept PNG chunk other than `IDAT` is refused; a
+  repeated Adobe segment or looping extension is dropped when it says the
+  same and refused when it differs; only the last graphic control before a
+  frame is written. Colour equality is checked with `moxcms` only. Private
+  and unregistered tags (Apple's `aarg`, `aagg`, `aabg`, `vcgt`, for
+  example) are dropped by choice, as not colour data the ICC specification
+  defines; whether ColorSync reads them when drawing was not checked.
 - Dependencies: `png` reads `IHDR`, `miniz_oxide` (the version `png`
   already uses) inflates and deflates `iCCP`. `gif` and `moxcms` are
   dev-dependencies only, to build GIF fixtures and apply colour profiles in
@@ -107,7 +119,8 @@ catalog and picker.
   are dropped rather than refused.
 - Pixel data is never re-encoded, so bytes can still hide inside compressed
   image data; `docs/security.md` section 12 records this residual risk and
-  its mitigations. The `emoji_image` fuzz target covers `prepare`.
+  its mitigations. The `emoji_image` fuzz target covers `prepare` and runs
+  in `fuzz.yml`.
 - Removing your own emoji needs `CREATE_EMOJI` at the time (#78 decision 2,
   changed on 2026-12-06): a member who loses the bit can no longer remove
   the emoji they added. For a bot the bit must be in its token's scopes and

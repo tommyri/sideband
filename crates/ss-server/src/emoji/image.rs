@@ -46,7 +46,12 @@
 //! palette allow, `DQT` and `DHT` exactly their tables, `DRI` and `DNL` two
 //! bytes, the frame and scan headers exactly their components, a graphic
 //! control extension one 4-byte sub-block. The Adobe segment and a looping
-//! extension are cut back to what decoders read of them instead.
+//! extension are cut back to what decoders read of them instead. Nor may
+//! kept blocks repeat to carry data: a second kept PNG chunk other than
+//! `IDAT` is refused; a second Adobe segment or looping extension is
+//! dropped when it says the same and refused when it differs; of the
+//! graphic controls before a frame only the last, which decoders apply, is
+//! written, just before it, and one after the last frame goes.
 //!
 //! A colour profile is kept with its colour data and nothing else
 //! ([`icc::sanitize`]): a PNG `iCCP` is inflated (at most
@@ -491,6 +496,8 @@ fn png(data: &[u8]) -> Result<Prepared, ImageError> {
     let mut palette = None;
     let mut profile = false;
     let mut exif = Exif::default();
+    // Kept chunks seen: each but `IDAT` may appear once.
+    let mut seen: Vec<[u8; 4]> = Vec::new();
     loop {
         walk.part()?;
         let start = walk.at;
@@ -542,9 +549,12 @@ fn png(data: &[u8]) -> Result<Prepared, ImageError> {
         }
         let [first, ..] = kind;
         if PNG_KEPT.contains(&&kind) {
-            if !png_length_fits(kind, length, colour, palette) {
+            if !png_length_fits(kind, length, colour, palette)
+                || (&kind != b"IDAT" && seen.contains(&kind))
+            {
                 return Err(ImageError::Unreadable);
             }
+            seen.push(kind);
             out.extend_from_slice(walk.since(start));
         } else if first & 0x20 == 0 {
             // An unknown critical chunk: no decoder would show the image.
@@ -711,6 +721,8 @@ fn jpeg_table_fits(code: u8, body: &[u8]) -> bool {
 #[derive(Default)]
 struct JpegKept {
     jfif: bool,
+    /// The 12 bytes of the Adobe segment kept.
+    adobe: Option<[u8; 12]>,
     exif: Exif,
     profile: JpegProfile,
 }
@@ -817,11 +829,23 @@ impl JpegKept {
                 self.profile.add(body, out.len())?;
             }
             // The Adobe segment's 12 bytes, all a decoder reads of it; one
-            // shorter is not read, and goes.
+            // shorter is not read, and goes. A repeat that says the same
+            // goes; one that differs is refused, as decoders disagree on
+            // which they honour.
             0xEE if body.starts_with(b"Adobe") => {
-                if let Some(adobe) = body.get(..12) {
-                    out.extend_from_slice(&[0xFF, 0xEE, 0, 14]);
-                    out.extend_from_slice(adobe);
+                if let Some(adobe) = body
+                    .get(..12)
+                    .and_then(|bytes| <[u8; 12]>::try_from(bytes).ok())
+                {
+                    match self.adobe {
+                        None => {
+                            self.adobe = Some(adobe);
+                            out.extend_from_slice(&[0xFF, 0xEE, 0, 14]);
+                            out.extend_from_slice(&adobe);
+                        }
+                        Some(first) if first == adobe => {}
+                        Some(_) => return Err(ImageError::Unreadable),
+                    }
                 }
             }
             // Every other application segment and comments: metadata.
@@ -870,6 +894,11 @@ fn gif(data: &[u8], max_frames: u32) -> Result<Prepared, ImageError> {
     let mut out = Vec::with_capacity(data.len());
     out.extend_from_slice(walk.since(0));
     let mut frames = 0_u32;
+    // The graphic control extension for the next frame: decoders apply the
+    // last one before it, so only that one is written, just before it.
+    let mut control: Option<&[u8]> = None;
+    // The looping extension kept, written once.
+    let mut looping: Option<Vec<u8>> = None;
     loop {
         walk.part()?;
         let start = walk.at;
@@ -901,6 +930,9 @@ fn gif(data: &[u8], max_frames: u32) -> Result<Prepared, ImageError> {
                 if frames > max_frames {
                     return Err(ImageError::Frames);
                 }
+                if let Some(control) = control.take() {
+                    out.extend_from_slice(control);
+                }
                 out.extend_from_slice(walk.since(start));
             }
             0x21 => match walk.byte()? {
@@ -911,13 +943,22 @@ fn gif(data: &[u8], max_frames: u32) -> Result<Prepared, ImageError> {
                     if size != 4 || end != 0 {
                         return Err(ImageError::Unreadable);
                     }
-                    out.extend_from_slice(walk.since(start));
+                    control = Some(walk.since(start));
                 }
-                0xFF => {
-                    if let Some(looping) = gif_looping(&mut walk)? {
-                        out.extend_from_slice(&looping);
+                // One looping extension; a repeat with the same loop count
+                // goes, one with another count is refused.
+                0xFF => match (gif_looping(&mut walk)?, &looping) {
+                    (Some(found), None) => {
+                        out.extend_from_slice(&found);
+                        looping = Some(found);
                     }
-                }
+                    // Both are `21 FF 0B`, the identifier, `03 01`, the
+                    // count and `00`: compare the counts.
+                    (Some(found), Some(first)) if found.get(16..18) != first.get(16..18) => {
+                        return Err(ImageError::Unreadable);
+                    }
+                    _ => {}
+                },
                 // Comments, plain text (which no decoder the app uses
                 // draws, so a hidden text field) and unknown extensions.
                 _ => sub_blocks(&mut walk)?,
@@ -1675,8 +1716,8 @@ mod tests {
         let text = [
             0x21, 0x01, 12, 0, 0, 0, 0, 8, 0, 8, 0, 8, 8, 0, 1, 2, b'h', b'i', 0,
         ];
-        let looping = [&[0x21, 0xFF, 11][..], b"ANIMEXTS1.0", &[3, 1, 0, 0, 0]].concat();
-        // The same, with an XMP packet in sub-blocks after the loop count.
+        // A second looping extension with the same count as the encoder's,
+        // and an XMP packet in sub-blocks after the count.
         let padded = [
             &[0x21, 0xFF, 11][..],
             b"ANIMEXTS1.0",
@@ -1703,14 +1744,14 @@ mod tests {
         let out = &prepared.bytes;
         assert!(!contains(out, b"a comment") && !contains(out, b"XMP"));
         assert!(!contains(out, &[0x21, 0x77]) && !contains(out, b"<xmp>"));
-        assert!(contains(out, b"NETSCAPE2.0") && contains(out, &looping));
+        // The first looping extension stays; the repeat says the same, and
+        // goes.
+        assert!(contains(out, b"NETSCAPE2.0") && !contains(out, b"ANIMEXTS1.0"));
         // Plain text is a hidden text field: no decoder the app uses draws it.
         assert!(!contains(out, &text));
-        // Exactly the comment, XMP, unknown and plain text blocks are gone.
-        let mut expected = plain[..first].to_vec();
-        expected.extend_from_slice(&looping);
-        expected.extend_from_slice(&plain[first..]);
-        assert_eq!(out, &expected);
+        // Exactly the comment, XMP, unknown, repeated looping and plain text
+        // blocks are gone.
+        assert_eq!(out, &plain);
         let frames = |bytes: &[u8]| {
             let mut options = gif::DecodeOptions::new();
             options.set_color_output(gif::ColorOutput::RGBA);
@@ -1727,6 +1768,66 @@ mod tests {
         readable.drain(unknown..unknown + 7);
         assert_eq!(frames(&readable), frames(out));
         assert_eq!(prepare(out, 50).unwrap(), prepared);
+    }
+
+    /// A colour profile is rebuilt only from a whole, consistent set of
+    /// parts, and never inflated or reassembled past the profile bound.
+    #[test]
+    fn colour_profiles_are_rebuilt_only_within_bounds() {
+        let profile = personal_profile(4);
+        let plain = jpeg(48, 32);
+        let pieces = icc_segments(&profile, 3);
+        let renumbered = |sequence: u8, count: u8| {
+            let mut piece = pieces[1].clone();
+            piece[16] = sequence;
+            piece[17] = count;
+            piece
+        };
+        for (name, segments) in [
+            ("missing", vec![pieces[0].clone(), pieces[2].clone()]),
+            (
+                "repeated",
+                vec![
+                    pieces[0].clone(),
+                    pieces[1].clone(),
+                    pieces[1].clone(),
+                    pieces[2].clone(),
+                ],
+            ),
+            (
+                "zero",
+                vec![pieces[0].clone(), renumbered(0, 3), pieces[2].clone()],
+            ),
+            (
+                "past the count",
+                vec![pieces[0].clone(), renumbered(4, 3), pieces[2].clone()],
+            ),
+            (
+                "another count",
+                vec![pieces[0].clone(), renumbered(2, 4), pieces[2].clone()],
+            ),
+            ("count zero", vec![renumbered(1, 0)]),
+        ] {
+            assert_eq!(
+                run(&jpeg_with(&plain, &segments)),
+                Err(ImageError::Unreadable),
+                "{name}"
+            );
+        }
+        assert!(run(&jpeg_with(&plain, &pieces)).is_ok());
+        // Past the bound, reassembled or inflated: 255 segments of 64 KiB,
+        // and a zlib stream of 2 MiB of zeros.
+        let filler = vec![0_u8; 65_000];
+        let big: Vec<Vec<u8>> = (1..=255_u8)
+            .map(|sequence| {
+                let body = [&b"ICC_PROFILE\0"[..], &[sequence, 255], &filler].concat();
+                segment(0xE2, &body)
+            })
+            .collect();
+        assert_eq!(run(&jpeg_with(&plain, &big)), Err(ImageError::Unreadable));
+        let zeros = vec![0_u8; 2 * 1024 * 1024];
+        let bomb = png_with(&png(64, 40), &[chunk(*b"iCCP", &iccp(b"big", &zeros))]);
+        assert_eq!(run(&bomb), Err(ImageError::Unreadable));
     }
 
     /// A 32x32 PNG of `colour` with `chunks` just before its image data.
@@ -1802,7 +1903,16 @@ mod tests {
             let bytes = png_of(colour, std::slice::from_ref(&good));
             let prepared = prepare(&bytes, 50).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
             assert!(contains(&prepared.bytes, &good), "{kind} in {colour:?}");
+            // Each may appear once: thousands of repeats would carry data
+            // in values no decoder reads twice.
+            let twice = png_of(colour, &[good.clone(), good.clone()]);
+            assert_eq!(run(&twice), Err(ImageError::Unreadable), "{kind} twice");
         }
+        // Image data may come in several chunks.
+        let plain = png_of(Rgba, &[]);
+        let data = plain.windows(4).position(|w| w == b"IDAT").unwrap() - 4;
+        let split = [&plain[..data], &chunk(*b"IDAT", &[])[..], &plain[data..]].concat();
+        assert!(run(&split).is_ok());
     }
 
     /// The Adobe segment is cut back to the 12 bytes decoders read; tables
@@ -1819,6 +1929,16 @@ mod tests {
         assert!(contains(&prepared.bytes, &segment(0xEE, &adobe[..12])));
         assert!(!contains(&prepared.bytes, b"xxxx"));
         same_pixels(&plain, &prepared.bytes);
+        // A repeat that says the same goes; one that differs is refused.
+        let same = jpeg_with(
+            &plain,
+            &[segment(0xEE, &adobe), segment(0xEE, &adobe[..12])],
+        );
+        assert_eq!(prepare(&same, 50).unwrap(), prepared);
+        let mut other = adobe[..12].to_vec();
+        other[11] = 2;
+        let differ = jpeg_with(&plain, &[segment(0xEE, &adobe), segment(0xEE, &other)]);
+        assert_eq!(run(&differ), Err(ImageError::Unreadable));
         // Tables and headers whose length is not what their own fields add
         // up to are refused.
         let frame = |extra: &[u8]| {
@@ -1913,6 +2033,24 @@ mod tests {
         // One without a loop count says nothing and goes.
         let countless = [&[0x21, 0xFF, 11][..], b"NETSCAPE2.0", &[3, 2, 0, 0, 0]].concat();
         assert_eq!(prepare(&with(&countless), 50).unwrap().bytes, gif);
+        // A repeat with the same count goes; one with another is refused.
+        let again = [&[0x21, 0xFF, 11][..], b"ANIMEXTS1.0", &[3, 1, 7, 0, 0]].concat();
+        let twice = with(&[&netscape[..], &again].concat());
+        assert_eq!(prepare(&twice, 50).unwrap().bytes, with(&canonical));
+        let other = [&[0x21, 0xFF, 11][..], b"ANIMEXTS1.0", &[3, 1, 8, 0, 0]].concat();
+        let differ = with(&[&netscape[..], &other].concat());
+        assert_eq!(run(&differ), Err(ImageError::Unreadable));
+        // Of graphic controls before one frame, decoders apply the last (here
+        // the frame's own, which the encoder wrote); it alone is written,
+        // and one after the last frame goes.
+        assert!(contains(&gif[19..], &[0x21, 0xF9]));
+        let early = [0x21, 0xF9, 4, 0, 9, 0, 0, 0];
+        let late = [0x21, 0xF9, 4, 0, 3, 0, 0, 0];
+        let controls = with(&[&early[..], &late].concat());
+        assert_eq!(prepare(&controls, 50).unwrap().bytes, gif);
+        let trailer = gif.len() - 1;
+        let dangling = [&gif[..trailer], &late[..], &gif[trailer..]].concat();
+        assert_eq!(prepare(&dangling, 50).unwrap().bytes, gif);
     }
 
     #[test]
@@ -2020,6 +2158,9 @@ mod tests {
             &png(40, 40),
             &[chunk(*b"eXIf", &camera_tiff(Some(5), true))],
         );
+        let profile = personal_profile(4);
+        let jpeg_icc = jpeg_with(&jpeg(48, 32), &icc_segments(&profile, 2));
+        let png_icc = png_with(&png(40, 40), &[chunk(*b"iCCP", &iccp(b"camera", &profile))]);
         let seeds = [
             png(40, 40),
             jpeg(48, 32),
@@ -2027,6 +2168,8 @@ mod tests {
             apng(2),
             jpeg_exif,
             png_exif,
+            jpeg_icc,
+            png_icc,
         ];
         let mut passed = 0;
         for seed in &seeds {

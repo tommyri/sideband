@@ -733,18 +733,33 @@ upload.
   instead: the Adobe segment to its 12 bytes (one shorter is dropped), and a
   looping extension to the one 3-byte sub-block holding its loop count (one
   without a count is dropped).
+- Kept blocks may not repeat to carry data: a second PNG chunk of a kept
+  kind other than `IDAT` is refused (the PNG specification allows one); a
+  second Adobe segment or looping extension that says the same is dropped
+  and one that differs is refused, since decoders disagree on which they
+  honour; of several graphic control extensions before a frame only the
+  last, which decoders apply, is written, just before the frame, and one
+  after the last frame is dropped.
 - A colour profile (`iCCP`, or the `ICC_PROFILE` `APP2` segments of a JPEG,
   reassembled across segments) is rewritten with its colour data only: the
   header's date, device manufacturer, model and attributes, creator and
   profile ID are zeroed; the description and copyright become fixed neutral
   text; every other tag that is not colour data (device and measurement
   descriptions, calibration date, viewing conditions, private and unknown
-  tags) is removed. The colour tags (white and black point, colourant and
-  tone curves, chromatic adaptation, the `A2B`/`B2A`/`D2B`/`B2D` tables,
-  `cicp`, luminance) are copied byte for byte, so a colour-managed decoder
-  converts the same. A PNG profile's name becomes `ICC profile`. A profile
-  that cannot be read (bad size, signature or tag table, a missing or
-  repeated JPEG segment, more than 1 MiB inflated) refuses the file; one
+  tags) is removed, and so are the header's reserved bytes. The colour tags
+  (white and black point, colourant and tone curves, chromatic adaptation,
+  the `A2B`/`B2A`/`D2B`/`B2D` tables, `cicp`, luminance) are copied byte for
+  byte, so a colour-managed decoder converts the same. Each must be of a
+  type its tag takes, at that type's length: one `XYZ ` number for the
+  points, colourants and luminance, an `sf32` matrix for `chad`, a `cicp`
+  for `cicp`, a `curv` or `para` for the curves (padding after them is
+  cut), an `mft1`, `mft2`, `mAB `, `mBA ` or `mpet` table for the rest.
+  Kept tags may share data only whole; data that overlaps in part is
+  refused, and the rebuilt profile may not exceed the original by more than
+  the replaced text and padding. A PNG profile's name becomes `ICC profile`.
+  A profile that cannot be read (bad size, signature or tag table, a kept
+  tag of another type or length, a missing, repeated or misnumbered JPEG
+  segment, more than 1 MiB inflated or reassembled) refuses the file; one
   after the image data is dropped, as decoders ignore it there.
 - An orientation other than the default is written as a minimal EXIF block
   holding one `IFD0` entry, Orientation, and nothing else, where the
