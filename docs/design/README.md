@@ -183,7 +183,7 @@ When the maintainer approves, move the sections to their themed pages, the compo
 
 Agents draw the drafts and the maintainer reviews them. Each draft page is built by a replay script in `docs/design/replay/`, which adds its page to whatever the workspace file currently holds. Git cannot merge two versions of the workspace file, even when they changed different pages. When a design branch meets a workspace file that changed on `main`, take the file from `main` and run the branch's replay script on it; never resolve the conflict by keeping one side. Afterwards, check with `figcraft-cli info` that every other page has the same node counts as on `main`. A change made by hand in FigCraft is lost on the next replay, so put it in the script first.
 
-When asking the maintainer to review, give the full path of the workspace file to open (the one in the branch's worktree, not the main checkout) and the page, section and frame name of each state. Ask about a state only once it is drawn.
+When asking the maintainer to review, open the branch's workspace file for them (`open -a FigCraft "<worktree>/docs/design/Sideband workspace.figcraft"`); the copy in the main checkout has the same name and no draft page. Also give its full path and the page, section and frame name of each state. Ask about a state only once it is drawn.
 
 ### Connect FigCraft to Codex over MCP
 
