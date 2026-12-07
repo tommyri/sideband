@@ -946,28 +946,31 @@ async fn a_removed_custom_emojis_reactions_stay_as_its_name() {
 }
 
 #[tokio::test]
-async fn members_who_leave_keep_their_reactions_and_their_names() {
+async fn reactions_outlive_a_kick_and_a_deleted_account() {
     let world = World::new().await;
     let ada = world.owner("ada").await;
     let bea = world.member(&ada, "bea").await;
+    let cyd = world.member(&ada, "cyd").await;
     let mut ada_session = world.sign_in(&ada).await;
+    let general = ada_session.general();
+    let message = ada_session.send(general, "hello").await;
     {
         let mut bea_session = world.sign_in(&bea).await;
-        let message = ada_session.send(ada_session.general(), "hello").await;
         acked(&bea_session.add(message, unicode("👍")).await);
+        let mut cyd_session = world.sign_in(&cyd).await;
+        acked(&cyd_session.add(message, unicode("👍")).await);
     }
+    // Bea deletes her account (it is anonymised); cyd is kicked.
     delete_account(&world.pool, "bea").await.unwrap();
-    let general = ada_session.general();
-    let page = world.history(&ada, general, "").await;
-    let message = id_from_bytes(
-        &base64::engine::general_purpose::STANDARD
-            .decode(page[0]["id"].as_str().unwrap())
-            .unwrap(),
-    )
-    .unwrap();
+    ada_session
+        .ack(Msg::KickUser(v1::KickUser {
+            user_id: id_to_bytes(cyd.id),
+            reason: String::new(),
+        }))
+        .await;
     assert_eq!(
         world.reactions(&ada, general, message).await,
-        [("👍".to_owned(), 1, false)]
+        [("👍".to_owned(), 2, false)]
     );
     let listed = match ada_session
         .ack(Msg::ListReactions(v1::ListReactions {
@@ -980,11 +983,20 @@ async fn members_who_leave_keep_their_reactions_and_their_names() {
         v1::ack::Result::ReactionPage(page) => page,
         other => panic!("{other:?}"),
     };
-    assert_eq!(listed.count, 1);
-    let user = listed.reactors[0].user.as_ref().unwrap();
-    assert_eq!(user.id, id_to_bytes(bea.id));
-    // The account is anonymised; the reaction stays, marked as a leaver's.
-    assert!(user.deleted);
+    assert_eq!(listed.count, 2);
+    let users: Vec<&v1::User> = listed
+        .reactors
+        .iter()
+        .map(|reactor| reactor.user.as_ref().unwrap())
+        .collect();
+    // The deleted account is listed under its anonymised name, marked deleted.
+    assert_eq!(users[0].id, id_to_bytes(bea.id));
+    assert!(users[0].deleted);
+    assert_ne!(users[0].username, "bea");
+    // The kicked member is listed by name.
+    assert_eq!(users[1].id, id_to_bytes(cyd.id));
+    assert_eq!(users[1].username, "cyd");
+    assert!(!users[1].deleted);
 }
 
 #[tokio::test]
@@ -1455,4 +1467,73 @@ async fn a_history_page_stays_within_its_budget_and_paging_reaches_every_message
     // A page that fits is not marked.
     let (_, headers, _) = world.history_raw(&ada, general, "?limit=2").await;
     assert!(headers.get(ss_server::http::messages::PARTIAL).is_none());
+}
+
+/// What reactions add to a page of search hits at the hard ceilings: 100
+/// different emoji with the longest custom names on each of 50 hits (the
+/// page the desktop asks for, which it reads up to 1 MiB).
+#[tokio::test]
+async fn reactions_at_the_ceilings_fit_a_search_page() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let ada_session = world.sign_in(&ada).await;
+    let general = ada_session.general();
+    let mut conn = world.pool.write().await;
+    let mut ids = Vec::new();
+    for _ in 0..50 {
+        let id = Id::generate();
+        messages::insert(
+            &mut conn,
+            NewMessage {
+                id,
+                channel_id: general,
+                author_id: Some(ada.id),
+                webhook_id: None,
+                webhook_name: None,
+                content: "needle".into(),
+                reply_to: None,
+                mentions: Vec::new(),
+                mentions_everyone: false,
+            },
+        )
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    drop(conn);
+    let search = async || {
+        let (status, _, body) = world
+            .request(
+                Request::builder()
+                    .uri("/api/v1/search?q=needle&limit=50")
+                    .header(header::AUTHORIZATION, format!("Bearer {}", ada.bearer))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        body
+    };
+    let bare = search().await.len();
+    let mut conn = world.pool.write().await;
+    for id in &ids {
+        for n in 0..100 {
+            db::reactions::insert(&mut conn, *id, ada.id, &format!(":{n:a>32}:"), 1)
+                .await
+                .unwrap();
+        }
+    }
+    drop(conn);
+    let body = search().await;
+    let hits: Vec<Value> = serde_json::from_slice(&body).unwrap();
+    assert_eq!(hits.len(), 50);
+    assert_eq!(hits[0]["reactions"].as_array().unwrap().len(), 100);
+    let added = body.len() - bare;
+    eprintln!(
+        "50 hits: {bare} B bare, {} B with reactions (+{added} B)",
+        body.len()
+    );
+    // About 380 KB: under 400 KiB of the 1 MiB the desktop reads, leaving
+    // over 600 KiB for the hits themselves.
+    assert!(added <= 400 * 1024, "{added}");
 }

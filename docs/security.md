@@ -653,10 +653,15 @@ ship code inside a signed release, but it cannot use or take the key.
   general attachment route refuses them. Re-encoding every upload would
   close this, at the cost of colour and animation fidelity.
 - Search results are not cut to a byte budget as history pages are
-  (T-123): a hit carries its message's reactions, at most 100 summaries.
-  At the hard reaction ceilings a page of 50 hits (what the desktop asks
-  for) stays under the 512 KiB the desktop reads; a page of 100, the most
-  a request may ask for, can exceed it.
+  (T-123). A hit carries its message's reactions, at most 100 summaries:
+  at the hard reaction ceilings with the longest custom emoji names they
+  add about 380 KB to a page of 50 hits, the page the desktop asks for
+  (`reactions_at_the_ceilings_fit_a_search_page`). The desktop reads a
+  search page up to 1 MiB (raised from 512 KiB for this). A page whose
+  excerpts are also long (an excerpt is up to 48 words, which can be a
+  whole 4,000-character message) can still pass 1 MiB, and the desktop then shows a search
+  error; a page of 100 hits, the most a request may ask for, passes it
+  sooner. Bots have no search route.
 - Members and role grants are not capped, so a guild past the bound in
   section 7 (about 1,000 members with the longest strings, 8,000 typical)
   refuses every `Hello` until it shrinks. Roles and channels are capped so

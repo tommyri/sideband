@@ -447,10 +447,10 @@ impl State {
             return Ok(ClientEvent::MessagesChanged { channel });
         }
         let cache = self.messages.entry(channel).or_default();
-        // Message events carry no reactions (`Message.reactions`): an edit or
-        // a late link preview keeps the ones already held.
-        if !created
-            && message.reactions.is_empty()
+        // Message events carry no reactions (`Message.reactions`): an edit, a
+        // late link preview, or a creation a resync page overtook keeps the
+        // ones already held.
+        if message.reactions.is_empty()
             && let Some(held) = cache.get(key)
         {
             message.reactions.clone_from(&held.reactions);

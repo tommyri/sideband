@@ -123,7 +123,9 @@ impl SearchSession {
                 "Use 1 to 16 search words (at most 256 characters) and valid filters",
             ));
         }
-        let body = read_bounded(reply, 512 * 1024).await?;
+        // 1 MiB, as a history page: hits carry their reactions (up to 100
+        // summaries each), which alone may take about 380 KB of 50 hits.
+        let body = read_bounded(reply, 1024 * 1024).await?;
         let rows: Vec<SearchHit> = serde_json::from_slice(&body)?;
         if rows.len() > 50 {
             return Err(Error::Protocol("oversized search page"));

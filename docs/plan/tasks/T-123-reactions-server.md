@@ -55,6 +55,20 @@ other members' reactions (decided: nobody can).
 - `tests/welcome_bound.rs`: reactions leave the `Welcome` unchanged.
 - `authorization_audit.rs` lists the five commands and three routes.
 
+## Decisions (#79, 2026-11-29 to 2026-12-06)
+1. `ADD_REACTIONS` is bit 22, seeded into `@everyone` and migrated onto
+   existing servers.
+2. Members remove only their own reactions; `MANAGE_MESSAGES` does not
+   remove others'.
+3. Reactions of members who leave are kept.
+4. A removed custom emoji's reactions are kept and shown as `:name:`.
+5. Defaults of 50 different emoji per message and 23 per member per
+   message, adjustable by `MANAGE_SERVER` up to `config.toml` ceilings of
+   100 and 50.
+6. (Desktop) errors as a toast, 10 names then a full list, "Add reaction"
+   first in the message menu, own reactions removable without the bit,
+   limits in Server settings: for the desktop task.
+
 ## Notes from implementation
 - U+FE0F: the stored key is the sequence with every U+FE0F removed, and the
   server sends the catalog's spelling, so `❤` and `❤️` are one reaction.
@@ -72,7 +86,9 @@ other members' reactions (decided: nobody can).
   removals together), on top of the command budget.
 - The config ceilings are hard-capped at 100 and 50 so a message's summary
   stays bounded. History pages are cut at 1 MiB and marked with
-  `x-sideband-partial-page: 1`; search is not cut (security §12).
+  `x-sideband-partial-page: 1`. Search is not cut: reactions at the
+  ceilings add about 380 KB to 50 hits, so the client now reads a search
+  page up to 1 MiB instead of 512 KiB (security §12).
 - Summaries are ordered by the oldest reaction each emoji still has, so an
   emoji can move when its first reactor takes theirs back.
 - Removal does not check the catalog or that a custom emoji still exists,
