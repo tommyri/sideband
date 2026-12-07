@@ -20,6 +20,8 @@ import { chatAction, errorText, messageContext, replyIsMissing } from './api'
 import { useChat } from './useChat'
 import { afterTrim, atBottom, canEdit, day, dayLabel, grouped } from './model'
 import { Composer } from './Composer'
+import { copyWithEmojiNames } from './copy'
+import { useEmojiSet } from '../emoji/useEmojiSet'
 import './chat.css'
 
 const empty: BridgeMessage[] = []
@@ -50,6 +52,8 @@ export function Chat({
     () => new Map((serverView?.members ?? []).map((m) => [canonicalId(m.id) ?? m.id, m])),
     [serverView?.members],
   )
+  // Emoji belong to the server the conversation is on (#78).
+  const customEmoji = useEmojiSet(server).byName
   const draftId = draftKey(server, own ?? '', channel)
   const typing = useTyping(server, channel, own)
   const navigation = useChatNavigation((s) => s.request)
@@ -312,6 +316,7 @@ export function Chat({
         ref={scroll}
         tabIndex={0}
         aria-label="Message history"
+        onCopy={copyWithEmojiNames}
         onKeyDown={(e) => {
           const element = e.target as HTMLElement
           if (e.key === 'Escape') {
@@ -435,7 +440,12 @@ export function Chat({
                     <p className="chat-deleted">Message deleted</p>
                   ) : (
                     <div className="chat-body">
-                      <RichMessage content={message.content} members={members} own={own} />
+                      <RichMessage
+                        content={message.content}
+                        members={members}
+                        own={own}
+                        emoji={customEmoji}
+                      />
                       {message.editedAt !== null && <small> (edited)</small>}
                     </div>
                   )}

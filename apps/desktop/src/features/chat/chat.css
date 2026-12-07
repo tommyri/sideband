@@ -583,6 +583,67 @@
 .chat-completions [aria-selected='true'] {
   background: #ffffff15;
 }
+/* #78 · : suggestions: a heading, then the emoji, its :name: and, for a
+   custom emoji, the server's name on the right. The @ list keeps the look
+   above. */
+.chat-emoji-completions {
+  /* A heading and 8 rows of 36 px fit without scrolling. */
+  max-height: 340px;
+  background: var(--panel);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0006;
+}
+.chat-emoji-completions [role='listbox'] {
+  display: grid;
+}
+.chat-emoji-completions button {
+  border-radius: 6px;
+}
+.chat-emoji-completions [aria-selected='true'] {
+  background: var(--panel-hover);
+}
+.chat-completions-heading {
+  padding: 2px 8px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+.chat-emoji-completions .completion-emoji-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 12px 0 10px;
+}
+.completion-emoji {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  font-size: 19px;
+  line-height: 22px;
+  text-align: center;
+}
+.completion-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.completion-server {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
 .chat-typing,
 .chat-deleted {
   font-size: 12px;
@@ -759,4 +820,47 @@
   .chat-composer textarea {
     max-height: 100px;
   }
+}
+
+/* #78 · A custom emoji on the text line: 22 px on a 24 px line, 2 px apart.
+   Its place is kept while the image loads; `:name:` shows as text only if
+   it fails. */
+.chat-emoji img {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  margin: 0 1px;
+  object-fit: contain;
+  vertical-align: -5px;
+}
+.chat-emoji[data-state='loading'] img {
+  opacity: 0;
+}
+.chat-emoji-tooltip {
+  position: fixed;
+  z-index: 30;
+  display: grid;
+  /* Its own width wherever it sits, so it can be kept inside the window. */
+  width: max-content;
+  max-width: 280px;
+  padding: 9px 12px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  pointer-events: none;
+  user-select: none;
+  overflow-wrap: anywhere;
+}
+.chat-emoji-tooltip strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.chat-emoji-tooltip span {
+  margin-top: 2px;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
 }

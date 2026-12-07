@@ -16,6 +16,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { sendMessage } from '../../lib/api'
 import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
+import { useEmojiSet } from '../emoji/useEmojiSet'
+import { useAppStore } from '../../store/app-store'
+import { serverName } from '../../lib/serverName'
+import { EmojiCompletions } from './EmojiCompletions'
 
 export function Composer({
   server,
@@ -75,10 +79,13 @@ export function Composer({
   const [activeOption, setActiveOption] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const completion = completionAt(draft, cursor)
+  const customEmoji = useEmojiSet(server).list
+  const summary = useAppStore((s) => s.servers.find((item) => item.id === server))
   const options =
     !dismissed && !disabled && !busy && completion
-      ? completeOptions(completion.kind, completion.query, members)
+      ? completeOptions(completion.kind, completion.query, members, customEmoji)
       : []
+  const emojiList = completion?.kind === ':'
   const change = (value: string, position: number) => {
     if (target?.kind === 'edit') setEditText(value)
     else updateDraft(draftIdentity, { text: value })
@@ -342,7 +349,17 @@ export function Composer({
           <CaseSensitive size={20} />
         </ActionMenu>
       </div>
-      {options.length > 0 && (
+      {options.length > 0 && emojiList && (
+        <EmojiCompletions
+          id={`completion-${channel}`}
+          typed={draft.slice(completion.start + 1, completion.end)}
+          options={options}
+          active={activeOption}
+          server={summary ? serverName(summary) : null}
+          onSelect={selectOption}
+        />
+      )}
+      {options.length > 0 && !emojiList && (
         <div
           role="listbox"
           id={`completion-${channel}`}

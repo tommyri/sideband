@@ -200,10 +200,16 @@ it('suggests at most 8 emoji in catalog order, one row each, by any of their sho
   expect(ta).toHaveLength(8)
   expect(ta.every((option) => / :ta[a-z0-9_+-]*:$/.test(option.label))).toBe(true)
   expect(completeOptions(':', '', [])).toHaveLength(8)
-  expect(completeOptions(':', '', [])[0]).toEqual({ label: '😀 :grinning:', value: '😀 ' })
-  expect(completeOptions(':', 'thumbsu', [])).toEqual([{ label: '👍 :thumbsup:', value: '👍 ' }])
-  expect(completeOptions(':', '+1', [])).toEqual([{ label: '👍 :+1:', value: '👍 ' }])
-  expect(completeOptions(':', 'gaming', [])).toEqual([{ label: '🎮 :gaming:', value: '🎮 ' }])
+  const row = (glyph: string, name: string) => ({
+    label: `${glyph} :${name}:`,
+    value: `${glyph} `,
+    name,
+    glyph,
+  })
+  expect(completeOptions(':', '', [])[0]).toEqual(row('😀', 'grinning'))
+  expect(completeOptions(':', 'thumbsu', [])).toEqual([row('👍', 'thumbsup')])
+  expect(completeOptions(':', '+1', [])).toEqual([row('👍', '+1')])
+  expect(completeOptions(':', 'gaming', [])).toEqual([row('🎮', 'gaming')])
   expect(completeOptions(':', 'constructor', [])).toEqual([])
 })
 it('completes mentions with the keyboard without sending and supports edit-last and formatting', async () => {

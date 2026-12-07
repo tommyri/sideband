@@ -247,6 +247,7 @@ follow-ups of T-106's answers:
 | [T-121](T-121-desktop-emoji-sync-and-cache.md) | Custom emoji in the desktop app: set sync and image cache | L | T-120 | in-progress |
 | [T-122](T-122-emoji-catalog.md) | The full standard emoji catalog, generated from a pinned source | M | T-120 | in-progress |
 | [T-123](T-123-reactions-server.md) | React to messages: server and protocol | L | — | in-progress |
+| [T-124](T-124-emoji-in-chat.md) | Custom emoji in chat messages and the `:` suggestions | M | T-121, T-122 | in-progress |
 
 Tasks that edit the same files are chained through "Depends on" so they do
 not run at once: T-082 → T-083 → T-084 share the voice worker; T-081 →
@@ -378,6 +379,7 @@ flowchart TD
     T120 --> T121
     T120 --> T122
     T123
+    T121 & T122 --> T124
 ```
 <!-- plan-index:graph:end -->
 
@@ -394,7 +396,7 @@ Generated from the tables above, so it ignores status and the priority in
 |---|---|
 | 1 | T-001, T-099, T-106, T-119, T-120, T-123 |
 | 2 | T-002, T-003, T-121, T-122 |
-| 3 | T-004, T-010, T-014, T-020, T-047 |
+| 3 | T-004, T-010, T-014, T-020, T-047, T-124 |
 | 4 | T-011, T-012, T-013, T-015, T-016, T-021, T-022, T-048, T-049, T-050, T-052, T-053 |
 | 5 | T-017, T-023, T-024, T-032, T-054, T-059, T-087 |
 | 6 | T-019, T-025, T-026, T-033, T-034, T-088 |

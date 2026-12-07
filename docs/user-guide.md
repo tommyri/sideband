@@ -366,6 +366,18 @@ work. Emoji are drawn with your operating system's font, so the newest ones
 can show as empty boxes on an older operating system, in the suggestions and
 in other people's messages.
 
+A server can also have its own **custom emoji**. Type its name between colons,
+such as `:tapeloop:`, or pick it from the `:` suggestions. There an emoji whose
+name matches exactly what you typed comes first; then come the server's emoji,
+with the server's name beside them, and then the standard ones. Custom emoji
+show as small images in messages; hover over one to see its name and who added
+it; if an image cannot load, its `:name:` shows as text until it can. Custom
+emoji belong to the server: the same name shows as plain text on another
+server, and an emoji that was removed shows as its `:name:`. Copying a message
+or a selection gives `:name:`, and reply previews, notifications and search
+results show the name as text. With your operating system's reduced-motion
+setting on, animated emoji show as still images.
+
 Each direct message and group conversation with messages you have not read
 shows how many there are, up to **99+**. Your own messages do not count, and
 the number clears when you read the conversation on any of your devices. On
