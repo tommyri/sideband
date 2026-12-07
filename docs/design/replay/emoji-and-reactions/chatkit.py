@@ -380,5 +380,13 @@ def toast(d, parent, x, y, text, name='Toast'):
     return i
 
 
+def corner_toast(d, f, W, text, name='Toast · reaction not added'):
+    """Toast in the window's bottom-right corner: 24 px from the right edge, 16 px above the composer."""
+    t = toast(d, f, W - 24 - 440, 0, text, name=name)
+    th = d.get(t, ['height'])['height']
+    d.set(t, y=d.shell['composer_y'] - 16 - th)
+    return t
+
+
 def scrim(d, f, w, h):
     return d.rect(f, 'Scrim', 0, 0, w, h, fill='#000000', extra={'opacity': 0.55})

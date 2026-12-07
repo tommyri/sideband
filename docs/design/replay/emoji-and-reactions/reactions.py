@@ -173,13 +173,17 @@ def build(d):
     y = date_divider(d, f, d.shell['body_top'] + 6, 'Today')
     m = message(d, f, y, 'Mina', '18:07', 'Friday set list is up in #setlists. React with the opener you want.',
                 reactions=MANY[:12])
-    t = toast(d, f, 160, 0, FAIL[0][1], name='Toast · reaction not added')
-    th = d.get(t, ['height'])['height']
-    d.set(t, y=d.shell['composer_y'] - 12 - th)
+    corner_toast(d, f, 760, FAIL[0][1])
     F['r_fail_toast'] = f
+    f = desktop_shell(d, sec, 2440, 2000, 'Reaction not added · toast · desktop')
+    y = date_divider(d, f, d.shell['body_top'] + 20, 'Today')
+    m = message(d, f, y, 'Mina', '18:07', 'Friday set list is up in #setlists. React with the opener you want.',
+                reactions=MANY[:12])
+    corner_toast(d, f, 1440, FAIL[0][1])
+    F['r_fail_toast_desktop'] = f
     b = d.frame(sec, 'Reaction not added · toast messages', 1580, 1460, 760, 100, fill='Canvas')
     d.text(b, 'Reaction not added · toast messages', 24, 20, 'Heading', 'Ink', measure=False)
-    _, _, dh = d.text(b, 'The counter goes back to how it was and a toast says why. The toast is announced as a status '
+    _, _, dh = d.text(b, 'The counter goes back to how it was and a toast in the bottom-right corner says why. It is announced as a status '
                       'and leaves after 8 seconds, or at once with Close or Escape while it has focus.',
                       24, 52, 'Detail', 'Secondary', w=712)
     yy = 52 + dh + 20
@@ -235,4 +239,12 @@ def build(d):
     scrim(d, f, 760, 600)
     everyone_dialog(d, f, 120, 20, h=560)
     F['r_everyone'] = f
+
+    # R13 everyone who reacted, desktop
+    f = desktop_shell(d, sec, 40, 3000, 'Who reacted · everyone, grouped by emoji · desktop')
+    y = date_divider(d, f, d.shell['body_top'] + 20, 'Today')
+    message(d, f, y, 'Owen', '12:30', DOORS, reactions=DOORS_R)
+    scrim(d, f, 1440, 900)
+    everyone_dialog(d, f, 460, 130, h=640)
+    F['r_everyone_desktop'] = f
     fit(d, sec)

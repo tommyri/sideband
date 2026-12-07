@@ -25,6 +25,7 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 | Design system | Foundations, component library, onboarding forms and settings controls. [Design system reference](../../DESIGN.md) |
 | Interaction plan | Expected transitions, keyboard behavior and acceptance checks. |
 | Walkthrough index | Starting points for clickable presentations, including the Settings directory. |
+| Drafts · Emoji and reactions (#78, #79, #99) | Temporary page for custom emoji, the emoji picker and reactions, pending maintainer review. Each section is named for the page it moves to. [Draft guide](emoji-and-reactions-draft.md) |
 
 ### Alpha 2 follow-up designs
 
@@ -173,6 +174,12 @@ figcraft-cli export "$workspace" --node 'Settings · Windows global shortcuts' -
 figcraft-cli export "$workspace" --node 'Clipboard unavailable · Stable' -o docs/design/settings-build-fallback-preview.png
 figcraft-cli export "$workspace" --node 'Windows · connect a linked membership' -o docs/design/windows-saved-server-preview.png
 ```
+
+### One workspace file and draft pages
+
+Keep every design in `Sideband workspace.figcraft`. Do not add a second `.figcraft` file or a copy of the workspace. Work the maintainer has not approved yet goes on a temporary page at the end of the page list, named `Drafts · <topic> (#issues)`. Name each section on it after the page it will move to, such as **→ Chat and voice · Emoji picker · #99**, and define new components on the draft page itself, so the themed pages stay unchanged until approval.
+
+When the maintainer approves, move the sections to their themed pages, the components to **Design system** and the entries to **Interaction plan**. Then update the previews and this guide, and delete the draft page. Delete a draft page that is abandoned too. While a draft page exists, list it in the **Editor page** table above.
 
 ### Connect FigCraft to Codex over MCP
 

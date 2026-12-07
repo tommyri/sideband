@@ -22,6 +22,10 @@ CUSTOM = ('Custom emoji · #78', [
      'After adding, the picker shows the new emoji under the keyboard position. An error appears under its field, the '
      'field is marked invalid and describes the message, and focus moves to the first field with an error. Errors only '
      'the server can report appear above the buttons and are announced.'),
+    ('At the emoji limit',
+     'Add emoji stays in the picker, and the footer says “Night Shift is at its limit of 1,000 emoji.” Add emoji opens a '
+     'short dialog with the limit message and OK, which has focus. OK or Escape returns focus to Add emoji. The message '
+     'is the dialog’s description, so it is read when the dialog opens.'),
     ('Remove dialog',
      'From the emoji page, or from Remove in the picker’s menu on an emoji you added (Create emoji only). Focus starts '
      'on Keep emoji. Escape keeps it. Remove emoji removes it and returns focus to the next Remove in the list, or to '
@@ -94,7 +98,8 @@ REACT = ('Reactions · #79', [
      'Your own change is announced politely: “Added fire” or “Removed fire”. Changes by others update the counters '
      'without an announcement.'),
     ('When adding fails',
-     'The counter rolls back and a toast above the composer says why. It is announced as a status, does not take '
+     'The counter rolls back and a toast in the bottom-right corner of the window says why: 24 px from the right '
+     'edge and 16 px above the composer’s top edge, so it never covers Send. It is announced as a status, does not take '
      'focus, and leaves after 8 seconds, longer while hovered or focused. Close or Escape (while it has focus) '
      'dismisses it.'),
     ('Without Add reactions',

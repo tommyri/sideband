@@ -1,8 +1,9 @@
 # Emoji and reactions · draft design
 
-Status: **draft, pending maintainer review.** The maintainer answered the 12 design questions on 2026-12-06 and this
-revision draws those answers. The frames still carry the pending-review label until the revised drawings are
-approved.
+Status: **draft, pending maintainer review.** The maintainer answered the 12 design questions on 2026-12-06, and
+the second revision drew those answers. This third revision follows the maintainer's review of that draft: the frames
+moved into the workspace file, the missing states are drawn, and the toast moved to the bottom-right corner. The
+frames still carry the pending-review label until they are approved.
 
 This draft covers three decided specs:
 
@@ -10,9 +11,24 @@ This draft covers three decided specs:
 - [#99 · Emoji picker and catalog](https://github.com/tommyri/sideband/issues/99)
 - [#79 · Reactions](https://github.com/tommyri/sideband/issues/79)
 
-The frames are in a copy of the workspace, [Emoji and reactions draft.figcraft](Emoji%20and%20reactions%20draft.figcraft).
-[Sideband workspace.figcraft](Sideband%20workspace.figcraft) is unchanged. The copy only adds nodes: no existing
-frame, text or component was edited. Every new section carries a coral **Draft · pending maintainer review** label.
+The frames are in [Sideband workspace.figcraft](Sideband%20workspace.figcraft), on one temporary page,
+**Drafts · Emoji and reactions (#78, #79, #99)**, last in the page list. The separate
+`Emoji and reactions draft.figcraft` is gone. Each section on the draft page is named for the themed page it moves to
+once approved, for example **→ Chat and voice · Emoji picker · #99**, so the move is mechanical. The new components are defined on the draft page too. The themed pages are unchanged:
+every node already in the workspace is identical and every page keeps its node count. Every section carries a coral
+**Draft · pending maintainer review** label. The rule is in [One workspace file and draft
+pages](README.md#one-workspace-file-and-draft-pages).
+
+## Changes in this revision
+
+- **One file, one draft page.** The sections, components and Interaction plan entries are on
+  **Drafts · Emoji and reactions (#78, #79, #99)** in the workspace file, not on the themed pages.
+- **At the emoji limit** is drawn at compact and desktop width: the picker with Add emoji, and the dialog it opens.
+- **The picker after adding** is drawn: the keyboard position on the new emoji.
+- **Desktop frames** for the toast and for the list of everyone who reacted.
+- **Toast position.** The maintainer chose the bottom-right corner of the window instead of centred above the
+  composer. The toast sits 24 px from the window's right edge and 16 px above the composer's top edge, so it never
+  covers Send.
 
 The Sideband design system has one colour mode, Dark, so there are no light frames. Compact frames are 760 × 600 and
 desktop frames 1440 × 900, as elsewhere in the workspace. Settings sheets reuse the existing 720 × 556 compact and
@@ -20,18 +36,21 @@ desktop frames 1440 × 900, as elsewhere in the workspace. Settings sheets reuse
 
 ## Where to look
 
-| Page | Section | What it holds |
+Everything is on the page **Drafts · Emoji and reactions (#78, #79, #99)**, from top to bottom:
+
+| Section | Moves to | What it holds |
 | --- | --- | --- |
-| Design system | **Emoji and reactions · draft components** (board below the existing foundations) | New components, each defined once |
-| Chat and voice | **Custom emoji · #78** | Inline rendering, `:` suggestions, plain-text places, the Add emoji dialog opened from the picker, validation copy |
-| Chat and voice | **Emoji picker · #99** | Picker from the composer, every picker state, Add emoji, right-click Remove on your own emoji |
-| Chat and voice | **Reactions · #79** | Counters, who reacted and the full list, add reaction, toast on failure, channel without Add reactions |
-| Server administration | **Custom emoji · #78** | Emoji management page for Manage emoji, limits, remove, role editor |
-| Server administration | **Reactions · #79** | Reaction limits in Server settings |
-| Interaction plan | **Emoji and reactions · #78 #99 #79** | Focus order, keys, Enter and Escape, screen-reader names, announcements, reduced motion |
+| **→ Design system · Emoji and reactions · draft components** | Design system | New components, each defined once |
+| **→ Chat and voice · Custom emoji · #78** | Chat and voice | Inline rendering, `:` suggestions, plain-text places, the Add emoji dialog opened from the picker, validation copy, the server at its emoji limit |
+| **→ Chat and voice · Emoji picker · #99** | Chat and voice | Picker from the composer, every picker state, Add emoji, the picker after adding, right-click Remove on your own emoji |
+| **→ Chat and voice · Reactions · #79** | Chat and voice | Counters, who reacted and the full list, add reaction, toast on failure, channel without Add reactions |
+| **→ Server administration · Custom emoji · #78** | Server administration | Emoji management page for Manage emoji, limits, remove, role editor |
+| **→ Server administration · Reactions · #79** | Server administration | Reaction limits in Server settings |
+| **→ Interaction plan · Emoji and reactions · #78 #99 #79** | Interaction plan | Focus order, keys, Enter and Escape, screen-reader names, announcements, reduced motion |
 
 In FigCraft, open the page under **File → Pages**, expand the section under **Layers**, select a frame and press
-**Shift+2**.
+**Shift+2**. To approve, move each section to the page in its name, drop the “→ page ·” prefix, and delete the
+draft page.
 
 ## The maintainer's answers
 
@@ -42,8 +61,8 @@ In FigCraft, open the page under **File → Pages**, expand the section under **
 | 3 | Your own reaction | Kept: mint highlight (Voice tint, Mint edge, Mint count). | **Reaction** components, all counters |
 | 4 | Picker naming and order | Kept, and the custom section comes first, named after the server. Its tab is now the first tab, before Recently used. | All picker frames |
 | 5 | Skin tones | Kept: default from the button beside Search; Shift+Enter or right-click for one emoji. | **Emoji picker · default skin tone**, **· skin tone for one emoji** |
-| 6 | Reaction errors | Changed: a toast, not the inline line. | **Reaction not added · toast · compact**, **Reaction not added · toast messages**, new **Toast** component |
-| 7 | Who reacted | Changed: the hover and focus popover shows up to 10 names, then “and N others”, which opens a list of everyone, grouped by emoji. | **Who reacted · more than 10 names · desktop**, **Who reacted · everyone, grouped by emoji · compact**, **Who reacted · variants** |
+| 6 | Reaction errors | Changed: a toast, not the inline line. In review: the toast goes in the bottom-right corner of the window. | **Reaction not added · toast · compact / desktop**, **Reaction not added · toast messages**, new **Toast** component |
+| 7 | Who reacted | Changed: the hover and focus popover shows up to 10 names, then “and N others”, which opens a list of everyone, grouped by emoji. | **Who reacted · more than 10 names · desktop**, **Who reacted · everyone, grouped by emoji · compact / desktop**, **Who reacted · variants** |
 | 8 | Own reactions without Add reactions | Kept: your own counters can still be clicked to remove them. | **Reactions · channel without Add reactions · compact**, Interaction plan |
 | 9 | Crop | Changed: the crop starts square, and **Keep square** can be turned off to keep the image's own shape. | **Add emoji · crop kept square**, **Add emoji · crop unlocked, image keeps its shape** (2:1 `:lgtm:` art, centred in square boxes in the preview) |
 | 10 | Suggestions header | Kept: “EMOJI MATCHING :TA” above the `:` list. | **Custom emoji · : suggestions** frames |
@@ -56,8 +75,10 @@ These were not in the answers or the specs, so I chose them. Each needs a yes or
 
 1. **Toast.** The workspace and the app have no toast, so there was no existing pattern to reuse. The draft defines a
    **Toast** component once: Raised, Edge stroke, 10 px radius, the popover shadow, 440 px wide, Alert icon, a
-   Detail message and Close. It sits centred above the composer, is announced as a status without taking focus,
-   and leaves after 8 seconds (longer while hovered or focused). Close or Escape (while it has focus) dismisses it.
+   Detail message and Close. The maintainer placed it in the bottom-right corner of the window; I chose the offset:
+   24 px from the window's right edge and 16 px above the composer's top edge, so it never covers Send at any
+   width. It is announced as a status without taking focus, and leaves after 8 seconds (longer while hovered or
+   focused). Close or Escape (while it has focus) dismisses it.
    The 50-reaction message lost its second sentence (“You can still add one of the reactions already here.”) to fit
    two lines.
 2. **Add emoji in the picker** is a secondary button at the right of the picker footer, beside the emoji preview. It
@@ -66,11 +87,17 @@ These were not in the answers or the specs, so I chose them. Each needs a yes or
 3. **Right-click menu.** On an emoji you added, right-click, Shift+F10 or the menu key opens one item, “Remove
    :mic_drop:”, in Alert with the trash icon. Other people's custom emoji have no menu. The confirmation is the same
    dialog as on the management page, with “You added it on 3 Dec.”, and focus starts on **Keep emoji**.
-4. **After adding**, the dialog closes and the picker shows the new emoji under the keyboard position. Escape returns
-   focus to Add emoji.
-5. **At the emoji limit**, Add emoji stays in the picker and the dialog shows “Night Shift has 1,000 emoji, the most
-   it allows. Ask someone with Manage emoji to make room.” The management page shows “Members can’t add more until
-   you remove some or raise the limit.”
+4. **After adding**, the dialog closes and the picker shows the new emoji under the keyboard position (drawn as
+   **Emoji picker · after adding :tapeloop:**). Escape returns focus to Add emoji.
+5. **At the emoji limit**, Add emoji stays in the picker and opens a short dialog instead of the add flow: title
+   “Add emoji”, subtitle “Night Shift · 1,000 of 1,000 emoji”, the Alert icon and “Night Shift has 1,000 emoji, the
+   most it allows. Ask someone with Manage emoji to make room.”, and **OK**, which has focus. OK, Close or Escape
+   returns focus to Add emoji. Two parts of this are my choice: the dedicated short dialog (rather than the full
+   add dialog with the message in its footer), and the picker footer line “Night Shift is at its limit of 1,000
+   emoji.” beside Add emoji, so the limit shows before anyone presses it. If the server reaches the limit while the
+   add dialog is already open, the same message shows in the dialog's footer when Add emoji is pressed; that row is
+   in **Add emoji · validation messages**. The management page shows “Members can’t
+   add more until you remove some or raise the limit.”
 6. **The Emoji row in Server administration** shows only with Manage emoji, matching how `adminTools` lists tools by
    permission. Its description is “Remove custom emoji and change emoji limits.”
 7. **Keep square** is a checkbox under the crop, on at first. With it off, all eight handles move independently.
@@ -85,7 +112,7 @@ These were not in the answers or the specs, so I chose them. Each needs a yes or
 
 ## New components
 
-All on **Design system → Emoji and reactions · draft components**. Custom emoji, picker cells, reaction counters,
+All in **→ Design system · Emoji and reactions · draft components** on the draft page. Custom emoji, picker cells, reaction counters,
 the add chip, the toolbar and toasts in the chat and settings frames are instances of these. Buttons and a few
 overlays are still drawn frames; see Known rough edges.
 [Components preview](emoji-reactions-components-preview.png)
@@ -101,11 +128,11 @@ overlays are still drawn frames; see Known rough edges.
   custom emoji · yours, removed custom emoji; **Reaction / add** chip.
 - **Message actions · add reaction**: the existing hover toolbar with Add reaction before Reply.
 - **Emoji** composer tool and **Emoji · picker open**.
-- **Toast** (new in this revision, defined once): see decision 1 above.
+- **Toast** (new in the second revision, defined once): see decision 1 above.
 
 ## #78 · Custom emoji
 
-On **Chat and voice → Custom emoji · #78**:
+In **→ Chat and voice · Custom emoji · #78**:
 
 | Frame | Shows |
 | --- | --- |
@@ -122,9 +149,13 @@ On **Chat and voice → Custom emoji · #78**:
 | Add emoji · too many frames | 72 frames refused |
 | Add emoji · added too many recently | Rate limit with retry time |
 | Add emoji · validation messages | Every error: where it shows, when, and its copy |
-| Notes · What to look for, Plain-text places, Where Add emoji lives | Reduced motion, screen-reader text, copy behaviour, the picker as the only place to add |
+| Emoji picker · server at its emoji limit · compact | Picker with Add emoji focused and the footer “Night Shift is at its limit of 1,000 emoji.” |
+| Add emoji · server at its emoji limit · compact | The short dialog Add emoji opens at the limit, OK focused |
+| Emoji picker · server at its emoji limit · desktop | The same picker at 1440 × 900 |
+| Add emoji · server at its emoji limit · desktop | The same dialog at 1440 × 900 |
+| Notes · What to look for, Plain-text places, Where Add emoji lives, At the emoji limit | Reduced motion, screen-reader text, copy behaviour, the picker as the only place to add, the limit |
 
-On **Server administration → Custom emoji · #78** (Manage emoji only):
+In **→ Server administration · Custom emoji · #78** (Manage emoji only):
 
 | Frame | Shows |
 | --- | --- |
@@ -137,17 +168,19 @@ On **Server administration → Custom emoji · #78** (Manage emoji only):
 | Remove :tapeloop:? · compact | Confirmation, Keep emoji focused |
 | Create role · emoji and reaction permissions | Role editor with **Create emoji**, **Manage emoji** (Server) and **Add reactions** (Text and voice), outlined in coral for review only |
 
-Removed in this revision: **Emoji · Create emoji and Manage emoji** (compact and wide), **Emoji · Create emoji only**,
+Removed in the second revision: **Emoji · Create emoji and Manage emoji** (compact and wide), **Emoji · Create emoji only**,
 **Emoji · Manage emoji only** and **Emoji · no emoji permissions**.
 
 Previews: [inline](custom-emoji-inline-preview.png) · [suggestions](custom-emoji-suggestions-preview.png) ·
 [management page](custom-emoji-settings-preview.png) · [crop kept square](custom-emoji-add-preview.png) ·
 [crop unlocked](custom-emoji-crop-unlocked-preview.png) · [validation copy](custom-emoji-validation-preview.png) ·
-[role editor](emoji-permissions-preview.png)
+[role editor](emoji-permissions-preview.png) · [picker at the limit](emoji-limit-picker-preview.png) ·
+[picker at the limit, compact](emoji-limit-picker-compact-preview.png) · [limit dialog](emoji-limit-dialog-preview.png) ·
+[limit dialog, compact](emoji-limit-dialog-compact-preview.png)
 
 ## #99 · Emoji picker
 
-On **Chat and voice → Emoji picker · #99**. The picker is 352 × 420 and opens above the composer's Emoji tool. Night
+In **→ Chat and voice · Emoji picker · #99**. The picker is 352 × 420 and opens above the composer's Emoji tool. Night
 Shift is the first tab and section, then Recently used and the standard categories.
 
 | Frame | Shows |
@@ -165,14 +198,16 @@ Shift is the first tab and section, then Recently used and the standard categori
 | Emoji picker · without Create emoji | No Add emoji; keyboard position on `:mic_drop:`, “Added by you”, with no menu |
 | Emoji picker · right-click your own emoji | Menu with “Remove :mic_drop:” on an emoji you added |
 | Remove :mic_drop:? · from the picker | Confirmation, “You added it on 3 Dec.” |
+| Emoji picker · after adding :tapeloop: | The picker back after Add emoji, keyboard position on the new emoji, “Night Shift · Added by you” |
 | Note · Reduced motion | First frame of animated emoji |
 
 Previews: [desktop](emoji-picker-preview.png) · [compact](emoji-picker-compact-preview.png) ·
-[right-click Remove](emoji-picker-remove-preview.png) · [without Create emoji](emoji-picker-no-create-preview.png)
+[right-click Remove](emoji-picker-remove-preview.png) · [without Create emoji](emoji-picker-no-create-preview.png) ·
+[after adding](emoji-picker-after-adding-preview.png)
 
 ## #79 · Reactions
 
-On **Chat and voice → Reactions · #79**:
+In **→ Chat and voice · Reactions · #79**:
 
 | Frame | Shows |
 | --- | --- |
@@ -181,20 +216,24 @@ On **Chat and voice → Reactions · #79**:
 | Add reaction · picker from the message · desktop / compact | The shared picker opened under the message |
 | Message menu · Add reaction | Existing message menu with Add reaction first |
 | Message menu · no Add reaction | The menu where you can't react |
-| Reaction not added · toast · compact | Counter rolled back, toast above the composer |
+| Reaction not added · toast · compact | Counter rolled back, toast in the bottom-right corner above the composer |
+| Reaction not added · toast · desktop | The same at 1440 × 900: 24 px from the right edge, 16 px above the composer, clear of Send |
 | Reaction not added · toast messages | The three toasts: 50 different emoji, 23 from you, no permission |
 | Reactions · channel without Add reactions · compact | #announcements: others' counters without hover, plain toolbar, popover “You can’t add reactions in #announcements.” |
 | Who reacted · variants | Up to 10 names, more than 10 with the link, someone who left, loading, names unavailable |
 | Who reacted · more than 10 names · desktop | Keyboard focus on 🎉 24 with “… Theo and 14 others reacted with 🎉”, the link in Mint |
 | Who reacted · everyone, grouped by emoji · compact | The full list: 🎉 24, 👍 6, `:green_room:` 3 with a member who left, `:old_logo:` 2 |
+| Who reacted · everyone, grouped by emoji · desktop | The same list centred over the conversation at 1440 × 900 |
 
-On **Server administration → Reactions · #79**: **Server settings · reaction limits · compact**,
+In **→ Server administration · Reactions · #79**: **Server settings · reaction limits · compact**,
 **· reaction limit above the maximum · compact** (120 refused with “Enter a number from 1 to 100.”) and
 **· reaction limits · wide**.
 
 Previews: [desktop](reactions-preview.png) · [compact wrapping and focus](reactions-compact-preview.png) ·
 [add reaction](add-reaction-preview.png) · [toast](reaction-toast-preview.png) ·
-[who reacted, more than 10](who-reacted-preview.png) · [everyone who reacted](who-reacted-everyone-preview.png) ·
+[toast, desktop](reaction-toast-desktop-preview.png) · [who reacted, more than 10](who-reacted-preview.png) ·
+[everyone who reacted](who-reacted-everyone-preview.png) ·
+[everyone who reacted, desktop](who-reacted-everyone-desktop-preview.png) ·
 [reaction limits](reaction-limits-preview.png)
 
 ## Copy used
@@ -229,7 +268,9 @@ Server and people names are samples: Night Shift, Mina, Owen, Jules, Alex, Sam, 
 - Picker: “Search emoji”, tabs Night Shift, Recently used, Smileys and people, Animals and nature, Food and drink,
   Activities, Travel and places, Objects, Symbols, Flags. Footer “Type to search. Arrow keys move through the grid.”
   and **Add emoji**. Skin tone menu “DEFAULT SKIN TONE” with No skin tone, Light, Medium-light, Medium, Medium-dark,
-  Dark.
+  Dark. At the limit: footer “Night Shift is at its limit of 1,000 emoji.”; dialog “Add emoji”, “Night Shift ·
+  1,000 of 1,000 emoji”, “Night Shift has 1,000 emoji, the most it allows. Ask someone with Manage emoji to make
+  room.”, **OK**.
 - Suggestions header: “EMOJI MATCHING :TA”.
 - Reactions: popover “Mina, Owen and you reacted with :tapeloop:”, “Mina, Owen, Jules, Sam, Riley, Kai, Noor, Lee,
   Ada, Theo and 14 others reacted with 🎉” (link: “and 14 others”), “Mina and Riley (left Night Shift) reacted with
@@ -242,23 +283,30 @@ Server and people names are samples: Night Shift, Mina, Owen, Jules, Alex, Sam, 
 
 ## Not drawn, or in tension with the specs
 
-- **Animation and reduced motion** cannot be shown in still frames. They are notes on Chat and voice and in the
-  Interaction plan.
-- **Direct and group messages.** #79 includes them. The workspace has no DM screens, so reactions there are not drawn;
-  they would use the same counters, toast and list.
+I checked the note for states it describes in words but does not draw. These remain:
+
+- **Animation and reduced motion** cannot be shown in still frames. They are notes in the Chat and voice sections and in the
+  Interaction plan section.
+- **Reactions in direct and group messages.** #79 includes them. The workspace now has the DM list
+  (**DM unread counts · #108**) but still no DM conversation screen, so reactions there are not drawn; they would use
+  the same counters, toast and list.
+- **Validation errors drawn only as copy.** The **Add emoji · validation messages** board gives every error's place
+  and wording; three of them are also drawn in the dialog (name held, too many frames, added too many recently). The
+  rest, including the daily upload quota, Create emoji removed while the dialog is open, and a network failure,
+  are not drawn as dialog states. They show in the same places the drawn ones do.
+- **Timing and focus rules.** The toast staying while hovered or focused, Escape returning focus to Add emoji or to
+  the counter, and focus moving to the grid after Remove are behaviour, described in the Interaction plan.
 - **Link text, tables and headings** with custom emoji (#78) are not drawn; only plain text and a code span are.
 - **Performance** with the full catalog and 1,000 custom emoji, the 256 MiB cache and newest emoji showing as empty
   boxes on older systems (#99) are not visual and are not drawn.
 - **Light theme.** The design system has only a Dark mode.
-- **A toast at desktop width** is not drawn; it uses the same component, centred over the conversation above the
-  composer.
-- **The picker at the emoji limit** is not drawn separately; see decision 5 above.
 - #78's acceptance criteria still say “A FigCraft design for … the emoji settings page”. In this draft that page is
   the Manage emoji page under Server administration, and adding lives in the picker.
 
 ## Proposed edits to README.md and DESIGN.md
 
-Not applied; for after approval.
+Not applied; for after approval, when the sections have moved to their themed pages and the draft page and its
+row in the Editor page table are gone.
 
 `docs/design/README.md`, Chat and voice row, append:
 
@@ -286,41 +334,51 @@ figcraft-cli export "$workspace" --node 'Server settings · reaction limits · c
 >
 > **Custom emoji sizes.** 18 px in counters, 22 px in message text, 28 px in the picker and suggestions, 32 px in settings lists and tooltips, 48 px in the Add emoji preview.
 >
-> **Toast.** 440 px wide, Raised with an Edge stroke, 10 px radius and the popover shadow. Alert icon, Detail message in Ink, Close. Centred above the composer, announced as a status, 8 seconds.
+> **Toast.** 440 px wide, Raised with an Edge stroke, 10 px radius and the popover shadow. Alert icon, Detail message in Ink, Close. In the bottom-right corner of the window, 24 px from the right edge and 16 px above the composer's top edge, so it never covers Send. Announced as a status, 8 seconds.
 
 ## How it was made
 
-The copy was built by a script that drives the FigCraft CLI (0.18) through its MCP server, so it can be rebuilt from
-the workspace file:
+The sections were added to the workspace by a script that drives the FigCraft CLI (0.18) through its MCP server:
 
 ```sh
-python3 docs/design/replay/emoji-and-reactions/run.py customchat pickerframes reactions admin plan
+python3 docs/design/replay/emoji-and-reactions/run.py BASE.figcraft "docs/design/Sideband workspace.figcraft"
 ```
 
-It reads `Sideband workspace.figcraft`, writes `Emoji and reactions draft.figcraft` and exports check images to a
-temporary folder. Source node ids refer to the workspace at this branch's base commit. The previews were exported with:
+`BASE.figcraft` is the workspace without these sections, for example
+`git show main:"docs/design/Sideband workspace.figcraft" > /tmp/base.figcraft` while main does not have them. The
+script checks that every source node it copies from (pages, shells, avatars, components) still has the expected name,
+refuses a base that already has a `#78` section, adds the draft page last in the page list, draws every section on
+it (the themed pages are only read from), restores the open page and writes the output.
+Check images go to a temporary folder (`EMOJI_DRAFT_CHECKS` to choose one). The previews were exported with:
 
 ```sh
-draft="docs/design/Emoji and reactions draft.figcraft"
-figcraft-cli export "$draft" --node 'Custom emoji in messages · desktop' -o docs/design/custom-emoji-inline-preview.png
-figcraft-cli export "$draft" --node 'Custom emoji · : suggestions · compact' -o docs/design/custom-emoji-suggestions-preview.png
-figcraft-cli export "$draft" --node 'Emoji · Manage emoji · compact' -o docs/design/custom-emoji-settings-preview.png
-figcraft-cli export "$draft" --node 'Add emoji · crop kept square' -o docs/design/custom-emoji-add-preview.png
-figcraft-cli export "$draft" --node 'Add emoji · crop unlocked, image keeps its shape' -o docs/design/custom-emoji-crop-unlocked-preview.png
-figcraft-cli export "$draft" --node 'Add emoji · validation messages' -o docs/design/custom-emoji-validation-preview.png
-figcraft-cli export "$draft" --node 'Create role · emoji and reaction permissions' -o docs/design/emoji-permissions-preview.png
-figcraft-cli export "$draft" --node 'Emoji picker · from the composer · desktop' -o docs/design/emoji-picker-preview.png
-figcraft-cli export "$draft" --node 'Emoji picker · from the composer · compact' -o docs/design/emoji-picker-compact-preview.png
-figcraft-cli export "$draft" --node 'Emoji picker · right-click your own emoji' -o docs/design/emoji-picker-remove-preview.png
-figcraft-cli export "$draft" --node 'Emoji picker · without Create emoji' -o docs/design/emoji-picker-no-create-preview.png
-figcraft-cli export "$draft" --node 'Reactions · counters and hover · desktop' -o docs/design/reactions-preview.png
-figcraft-cli export "$draft" --node 'Reactions · wrapping and keyboard focus · compact' -o docs/design/reactions-compact-preview.png
-figcraft-cli export "$draft" --node 'Add reaction · picker from the message · desktop' -o docs/design/add-reaction-preview.png
-figcraft-cli export "$draft" --node 'Reaction not added · toast · compact' -o docs/design/reaction-toast-preview.png
-figcraft-cli export "$draft" --node 'Who reacted · more than 10 names · desktop' -o docs/design/who-reacted-preview.png
-figcraft-cli export "$draft" --node 'Who reacted · everyone, grouped by emoji · compact' -o docs/design/who-reacted-everyone-preview.png
-figcraft-cli export "$draft" --node 'Server settings · reaction limits · compact' -o docs/design/reaction-limits-preview.png
-figcraft-cli export "$draft" --node 'Emoji and reactions · draft components' -o docs/design/emoji-reactions-components-preview.png
+workspace="docs/design/Sideband workspace.figcraft"
+figcraft-cli export "$workspace" --node 'Custom emoji in messages · desktop' -o docs/design/custom-emoji-inline-preview.png
+figcraft-cli export "$workspace" --node 'Custom emoji · : suggestions · compact' -o docs/design/custom-emoji-suggestions-preview.png
+figcraft-cli export "$workspace" --node 'Emoji · Manage emoji · compact' -o docs/design/custom-emoji-settings-preview.png
+figcraft-cli export "$workspace" --node 'Add emoji · crop kept square' -o docs/design/custom-emoji-add-preview.png
+figcraft-cli export "$workspace" --node 'Add emoji · crop unlocked, image keeps its shape' -o docs/design/custom-emoji-crop-unlocked-preview.png
+figcraft-cli export "$workspace" --node 'Add emoji · validation messages' -o docs/design/custom-emoji-validation-preview.png
+figcraft-cli export "$workspace" --node 'Create role · emoji and reaction permissions' -o docs/design/emoji-permissions-preview.png
+figcraft-cli export "$workspace" --node 'Emoji picker · server at its emoji limit · desktop' -o docs/design/emoji-limit-picker-preview.png
+figcraft-cli export "$workspace" --node 'Emoji picker · server at its emoji limit · compact' -o docs/design/emoji-limit-picker-compact-preview.png
+figcraft-cli export "$workspace" --node 'Add emoji · server at its emoji limit · desktop' -o docs/design/emoji-limit-dialog-preview.png
+figcraft-cli export "$workspace" --node 'Add emoji · server at its emoji limit · compact' -o docs/design/emoji-limit-dialog-compact-preview.png
+figcraft-cli export "$workspace" --node 'Emoji picker · from the composer · desktop' -o docs/design/emoji-picker-preview.png
+figcraft-cli export "$workspace" --node 'Emoji picker · from the composer · compact' -o docs/design/emoji-picker-compact-preview.png
+figcraft-cli export "$workspace" --node 'Emoji picker · right-click your own emoji' -o docs/design/emoji-picker-remove-preview.png
+figcraft-cli export "$workspace" --node 'Emoji picker · without Create emoji' -o docs/design/emoji-picker-no-create-preview.png
+figcraft-cli export "$workspace" --node 'Emoji picker · after adding :tapeloop:' -o docs/design/emoji-picker-after-adding-preview.png
+figcraft-cli export "$workspace" --node 'Reactions · counters and hover · desktop' -o docs/design/reactions-preview.png
+figcraft-cli export "$workspace" --node 'Reactions · wrapping and keyboard focus · compact' -o docs/design/reactions-compact-preview.png
+figcraft-cli export "$workspace" --node 'Add reaction · picker from the message · desktop' -o docs/design/add-reaction-preview.png
+figcraft-cli export "$workspace" --node 'Reaction not added · toast · compact' -o docs/design/reaction-toast-preview.png
+figcraft-cli export "$workspace" --node 'Reaction not added · toast · desktop' -o docs/design/reaction-toast-desktop-preview.png
+figcraft-cli export "$workspace" --node 'Who reacted · more than 10 names · desktop' -o docs/design/who-reacted-preview.png
+figcraft-cli export "$workspace" --node 'Who reacted · everyone, grouped by emoji · compact' -o docs/design/who-reacted-everyone-preview.png
+figcraft-cli export "$workspace" --node 'Who reacted · everyone, grouped by emoji · desktop' -o docs/design/who-reacted-everyone-desktop-preview.png
+figcraft-cli export "$workspace" --node 'Server settings · reaction limits · compact' -o docs/design/reaction-limits-preview.png
+figcraft-cli export "$workspace" --node 'Emoji and reactions · draft components' -o docs/design/emoji-reactions-components-preview.png
 ```
 
 Known rough edges:
@@ -334,8 +392,9 @@ Known rough edges:
 - In **Emoji picker · right-click your own emoji** both the cell (keyboard position) and the menu item show a Focus
   ring.
 - The management pages show the first three of seven emoji; the scrolled list and its scroll bar are not drawn.
-- The replay folder `docs/design/replay/emoji-and-reactions/` follows the `replay/server-local-names.py` example. It
-  is not needed to review the draft and can be dropped.
+- The replay folder `docs/design/replay/emoji-and-reactions/` is kept, because the repository keeps replay scripts
+  for other designs (`replay/dm-unread-counts.py`, `replay/drag-members.py`, `replay/server-local-names.py`). It is
+  not needed to review the draft.
 - The frames are absolutely positioned like the rest of the workspace; only the reaction counter, the toast and the
   review label use auto layout.
 - FigCraft draws standard emoji with the system emoji font. Text-style emoji (✋, ✅, 🎙 and similar) drew badly, so

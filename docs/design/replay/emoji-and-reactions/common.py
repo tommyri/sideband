@@ -1,10 +1,9 @@
-"""Rebuild docs/design/Emoji and reactions draft.figcraft from Sideband workspace.figcraft.
+"""Shared helpers for the emoji, picker and reactions draft (#78, #99, #79).
 
-Usage, from the repository root (needs figcraft-cli 0.18 on PATH):
-    python3 docs/design/replay/emoji-and-reactions/run.py customchat pickerframes reactions admin plan
+Run through run.py, which adds the draft to the Sideband FigCraft workspace:
+    python3 docs/design/replay/emoji-and-reactions/run.py IN.figcraft OUT.figcraft
 
-The script opens the workspace file read-only, adds the draft components and sections, and saves the
-copy. Node ids such as 224 or 13329 refer to the workspace at the commit this draft was made from.
+Node ids such as 224 or 13329 are existing workspace nodes; run.py checks their names before it builds.
 Check exports go to $EMOJI_DRAFT_CHECKS (default: a folder in the system temp directory).
 """
 import sys, os, json, base64, tempfile
@@ -12,13 +11,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from b import B
 
-DD = os.path.abspath(os.path.join(HERE, '..', '..'))
+BASE = os.path.abspath(os.environ['EMOJI_DRAFT_IN'])
+OUT = os.path.abspath(os.environ['EMOJI_DRAFT_OUT'])
 S = os.environ.get('EMOJI_DRAFT_CHECKS', os.path.join(tempfile.gettempdir(), 'emoji-draft-checks'))
 os.makedirs(S, exist_ok=True)
-BASE = DD + '/Sideband workspace.figcraft'
-OUT = DD + '/Emoji and reactions draft.figcraft'
 
 PAGE_CHAT, PAGE_ADMIN, PAGE_DS, PAGE_PLAN = 1, 8798, 2, 1849
+# Everything is drawn on one temporary page, last in the page list. Each section is named for the themed page it
+# moves to once approved, so the move is mechanical. The themed pages themselves are not touched.
+DRAFT_PAGE = 'Drafts · Emoji and reactions (#78, #79, #99)'
+PAGE_NAMES = {PAGE_CHAT: 'Chat and voice', PAGE_ADMIN: 'Server administration', PAGE_DS: 'Design system',
+              PAGE_PLAN: 'Interaction plan'}
 
 # existing components
 C = dict(send=99, send_empty=102, members=105, find=108, account=111, attach=191, format=194,
@@ -96,7 +99,7 @@ ANIMATED = {'vinyl_spin'}
 class D(B):
     """Design helpers on top of the raw builder."""
     def __init__(self):
-        super().__init__([S, DD], BASE)
+        super().__init__(sorted({S, os.path.dirname(BASE), os.path.dirname(OUT)}), BASE)
         self.art = {}
         self.wrap = {}   # (size, name) -> component id
         self.comp = {}
@@ -179,10 +182,24 @@ class D(B):
             self.text(f, suffix, xx + vw + 2, ty, 'Control', 'Muted', measure=False)
         return f
 
+    def make_draft_page(self):
+        """Add the drafts page last in the page list. A new page already has the themed pages' background."""
+        listed = lambda: (lambda r: r['pages'] if isinstance(r, dict) else r)(self.rc('page.list', {}))
+        before = {p['id'] for p in listed()}
+        self.rc('page.add', {'name': DRAFT_PAGE})
+        pages = listed()
+        self.draft = [p['id'] for p in pages if p['id'] not in before][0]
+        self.rc('page.move', {'id': self.draft, 'index': len(pages) - 1})
+        return self.draft
+
+    def page(self, pid):
+        """Themed pages are only read from; drawing on them goes to the drafts page."""
+        super().page(self.draft if pid in PAGE_NAMES and getattr(self, 'draft', None) else pid)
+
     def section(self, page, name, x, y, w, h):
         self.page(page)
         return self.rc('node.create', {'type': 'section', 'x': x, 'y': y, 'width': w, 'height': h,
-                                       'name': name, 'select': False})['id']
+                                       'name': f'→ {PAGE_NAMES[page]} · {name}', 'select': False})['id']
 
     def review_label(self, parent, x, y, text='Draft · pending maintainer review. See docs/design/emoji-and-reactions-draft.md'):
         f = self.frame(parent, 'Pending review', x, y, 10, 10, fill='Panel', stroke='Coral', r=8)
@@ -218,15 +235,13 @@ class D(B):
 
 
 def page_extent(d, page):
+    """Bounding box of the top-level layers on the page that drawing for `page` goes to (the drafts page)."""
     d.page(page)
-    doc = d.f.tool('inspect_document', {'depth': 1, 'fields': ['name', 'x', 'y', 'width', 'height']})
-    kids = doc.get('children') or doc.get('page', {}).get('children') or []
-    if not kids:
-        # fall back: look for the current page in pages
-        for pg in doc.get('pages', []):
-            if pg.get('id') == page:
-                kids = pg.get('children', [])
-    xs = [(k['x'], k['y'], k['x'] + k['width'], k['y'] + k['height']) for k in kids if 'x' in k]
+    pid = d.draft if page in PAGE_NAMES and getattr(d, 'draft', None) else page
+    xs = []
+    for k in d.children(pid):
+        g = d.get(k['id'], ['x', 'y', 'width', 'height'])
+        xs.append((g['x'], g['y'], g['x'] + g['width'], g['y'] + g['height']))
     return (min(a for a, _, _, _ in xs), min(b for _, b, _, _ in xs),
             max(c for _, _, c, _ in xs), max(e for _, _, _, e in xs)) if xs else (0, 0, 0, 0)
 

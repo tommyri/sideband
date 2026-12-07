@@ -108,6 +108,12 @@ def build(d):
     F['p_rightclick'] = p
     F['p_remove'] = admin.remove_dialog(d, sec, X + 2 * G, Y3, name='Remove :mic_drop:? · from the picker',
                                         emoji='mic_drop', who='You added it on 3 Dec.')
+    XA = X + 3 * G + 80   # clear of the 440 px Remove dialog
+    F['p_added'] = picker(d, sec, XA, Y3, 'Emoji picker · after adding :tapeloop:', sections=SECS, focus='grid',
+                          active=(0, 0), tab='server',
+                          footer=(('c', 'tapeloop'), ':tapeloop:', 'Night Shift · Added by you'))
+    d.text(sec, 'After Add emoji the dialog closes and the picker returns with the keyboard position on the new emoji. '
+                'Enter inserts it.', XA, Y3 + 430, 'Detail', 'Ink', w=352, measure=False)
     for x, t in [(X, 'Without Create emoji: no Add emoji, and no Remove, even on emoji you added earlier.'),
                  (X + G, 'With Create emoji, right-click, Shift+F10 or the menu key on an emoji you added. '
                          'Other people’s custom emoji have no menu.'),

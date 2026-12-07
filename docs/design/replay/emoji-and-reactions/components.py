@@ -6,8 +6,8 @@ SIZE_USE = {18: 'Reaction counter', 22: 'Inline in a message', 28: 'Picker and :
 
 
 def build_components(d: D):
-    d.page(PAGE_DS)
-    BX, BY = 0, 1200
+    d.page(PAGE_DS)   # the drafts page; see D.page
+    BX, BY = 0, 0
     board = d.frame(None, 'Emoji and reactions · draft components', BX, BY, 1200, 1500, fill='Canvas', clip=False)
     d.board = board
     for i, (x, y, h) in enumerate([(40, 44.5, 9), (45, 40, 18), (50, 37, 24), (55, 42.5, 13)]):
@@ -169,8 +169,9 @@ def build_components(d: D):
     y += 28
     d.text(board, 'Toast', 40, y, 'Heading', 'Ink', measure=False)
     _, _, dh = d.text(board, 'New: the workspace and the app have no toast yet. Raised, Edge stroke, 10 px radius and the '
-                      'popover shadow, 440 px wide, with the Alert icon, a Detail message and Close. It sits centred '
-                      'above the composer, stays 8 seconds (longer while hovered or focused) and is announced as a status.',
+                      'popover shadow, 440 px wide, with the Alert icon, a Detail message and Close. It sits in the bottom-right '
+                      'corner of the window: 24 px from the right edge and 16 px above the composer’s top edge, so it '
+                      'never covers Send. It stays 8 seconds (longer while hovered or focused) and is announced as a status.',
                       40, y + 34, 'Detail', 'Secondary', w=1100)
     y += 34 + dh + 24
     t = d.frame(board, 'Toast', 40, y, 440, 48, fill='Raised', stroke='Edge', r=10)
@@ -187,4 +188,5 @@ def build_components(d: D):
     d.text(board, 'Toast · reaction not added', 40, y + th + 12, 'Caption', 'Secondary', measure=False)
     y += th + 60
     d.set(board, height=y + 20)
+    d.rc('object.wrapInSection', {'ids': [board], 'name': '→ Design system · Emoji and reactions · draft components'})
     return board

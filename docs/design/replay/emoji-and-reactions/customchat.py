@@ -78,5 +78,41 @@ def build(d):
            'conversation; adding returns to the picker with the new emoji under the keyboard position. The emoji page '
            'under Server administration is for Manage emoji and has no Add emoji.')
     F.update(admin.add_flow(d, sec, 900, 1160))
+
+    # C6 the server is at its emoji limit: the picker still offers Add emoji, which explains the limit
+    LIMIT_FOOT = (None, 'Night Shift is at its limit of 1,000 emoji.', None)
+    f = compact_shell(d, sec, 40, 3400, 'Emoji picker · server at its emoji limit · compact',
+                      composer_text='Soundcheck at 8 ', emoji_open=True)
+    y = date_divider(d, f, d.shell['body_top'] + 6, 'Today')
+    message(d, f, y, 'Jules', '18:04', 'Count me in.')
+    picker(d, f, d.shell['emoji_x'] - 8, d.shell['composer_y'] - 8 - 420, 'Emoji picker · at the limit',
+           sections=[('Night Shift', CUSTOM), ('Recently used', RECENT), ('Smileys and people', SMILEYS)],
+           focus='none', footer=LIMIT_FOOT, add_focus=True)
+    F['c_limit_picker'] = f
+    f = compact_shell(d, sec, 900, 3400, 'Add emoji · server at its emoji limit · compact',
+                      composer_text='Soundcheck at 8 ')
+    y = date_divider(d, f, d.shell['body_top'] + 6, 'Today')
+    message(d, f, y, 'Jules', '18:04', 'Count me in.')
+    scrim(d, f, 760, 600)
+    admin.limit_dialog(d, f, 120, 182, name='Add emoji · at the limit')
+    F['c_limit_dialog'] = f
+    f = desktop_shell(d, sec, 40, 4100, 'Emoji picker · server at its emoji limit · desktop',
+                      composer_text='Soundcheck at 8 ', emoji_open=True)
+    y = date_divider(d, f, d.shell['body_top'] + 20, 'Today')
+    message(d, f, y, 'Jules', '18:04', 'Count me in.')
+    picker(d, f, d.shell['emoji_x'] - 8, d.shell['composer_y'] - 8 - 420, 'Emoji picker · at the limit',
+           sections=[('Night Shift', CUSTOM), ('Recently used', RECENT), ('Smileys and people', SMILEYS)],
+           focus='none', footer=LIMIT_FOOT, add_focus=True)
+    F['c_limit_picker_desktop'] = f
+    f = desktop_shell(d, sec, 1580, 4100, 'Add emoji · server at its emoji limit · desktop',
+                      composer_text='Soundcheck at 8 ')
+    y = date_divider(d, f, d.shell['body_top'] + 20, 'Today')
+    message(d, f, y, 'Jules', '18:04', 'Count me in.')
+    scrim(d, f, 1440, 900)
+    admin.limit_dialog(d, f, 460, 332, name='Add emoji · at the limit')
+    F['c_limit_dialog_desktop'] = f
+    d.note(sec, 1700, 3400, 600, 'At the emoji limit',
+           'Add emoji stays in the picker so members learn why they can’t add one. It opens this short dialog instead '
+           'of the add flow. The management page for Manage emoji shows the same limit with Remove and Limits.')
     d.sec_custom = sec
     fit(d, sec)

@@ -250,6 +250,17 @@ def add_dialog(d, parent, x, y, name, mode='crop', emoji='tapeloop', name_value=
     return f
 
 
+def limit_dialog(d, parent, x, y, name='Add emoji · server at its emoji limit'):
+    f = dialog(d, parent, x, y, name, 'Add emoji', 'Night Shift · 1,000 of 1,000 emoji', 236)
+    d.icon(f, 'alert', 21, 110, color='Alert', size=18)
+    d.text(f, 'Night Shift has 1,000 emoji, the most it allows. Ask someone with Manage emoji to make room.',
+           51, 107, 'Detail', 'Ink', w=448, measure=False, name='Limit message')
+    d.rect(f, 'Divider', 0, 236 - 62, 520, 1, fill='Edge')
+    d.button(f, 'OK', 416, 236 - 50, w=84, kind='primary', h=38)
+    d.focus_ring(f, 416, 236 - 50, 84, 38)
+    return f
+
+
 def remove_dialog(d, parent, x, y, name='Remove :tapeloop:? · compact', emoji='tapeloop',
                   who='Mina added it on 2 Dec.'):
     f = d.frame(parent, name, x, y, 440, 316, fill='Canvas', stroke='Edge', r=12)
@@ -280,7 +291,7 @@ def validation_board(d, parent, x, y):
         ('Image', 'Under 32 px on its longer side', 'This image is 24 × 20 px. Use one at least 32 px on its longer side.'),
         ('Image', 'Animated GIF over 128 px on a side', 'Animated GIFs must be at most 128 × 128 px. This one is 240 × 240.'),
         ('Image', 'More frames than the limit', 'This GIF has 72 frames. Night Shift allows up to 50.'),
-        ('Add emoji', 'Server already at its emoji limit', 'Night Shift has 1,000 emoji, the most it allows. Ask someone with Manage emoji to make room.'),
+        ('Add emoji', 'The server reached its emoji limit while the dialog was open', 'Night Shift has 1,000 emoji, the most it allows. Ask someone with Manage emoji to make room.'),
         ('Add emoji', 'Add rate limit reached', 'You’ve added 30 emoji in the last 10 minutes. Try again at 18:52.'),
         ('Add emoji', 'Daily upload quota reached', 'You’ve reached today’s upload limit on Night Shift. Try again tomorrow.'),
         ('Add emoji', 'Permission removed while the dialog was open', 'You can no longer add emoji on Night Shift.'),
