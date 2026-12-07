@@ -14,5 +14,8 @@ Preserve approved states and decision history. [FigCraft workflow](docs/design/R
 Keep all design work in `docs/design/Sideband workspace.figcraft`; never add
 a second `.figcraft` file or a copy. Work in progress goes on a temporary page
 named `Drafts · <topic> (#issues)`, whose sections move to the themed pages
-when the maintainer approves; then the draft page is deleted.
+when the maintainer approves; then the draft page is deleted. Build each draft
+page with a replay script, and when the workspace file changed on `main`, take
+that file and re-run the script instead of merging. For a review, give the
+file path and the page, section and frame name of each state.
 [Draft pages](docs/design/README.md#one-workspace-file-and-draft-pages)

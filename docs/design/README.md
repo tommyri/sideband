@@ -181,6 +181,10 @@ Keep every design in `Sideband workspace.figcraft`. Do not add a second `.figcra
 
 When the maintainer approves, move the sections to their themed pages, the components to **Design system** and the entries to **Interaction plan**. Then update the previews and this guide, and delete the draft page. Delete a draft page that is abandoned too. While a draft page exists, list it in the **Editor page** table above.
 
+Agents draw the drafts and the maintainer reviews them. Each draft page is built by a replay script in `docs/design/replay/`, which adds its page to whatever the workspace file currently holds. Git cannot merge two versions of the workspace file, even when they changed different pages. When a design branch meets a workspace file that changed on `main`, take the file from `main` and run the branch's replay script on it; never resolve the conflict by keeping one side. Afterwards, check with `figcraft-cli info` that every other page has the same node counts as on `main`. A change made by hand in FigCraft is lost on the next replay, so put it in the script first.
+
+When asking the maintainer to review, give the full path of the workspace file to open (the one in the branch's worktree, not the main checkout) and the page, section and frame name of each state. Ask about a state only once it is drawn.
+
 ### Connect FigCraft to Codex over MCP
 
 FigCraft CLI 0.18.1 includes a headless MCP server. On macOS, unzip the `figcraft-cli-0.18.1-macos-universal.zip` release asset and put `figcraft-cli` in a permanent directory on your `PATH`. You can also build the CLI from the tagged FigCraft source with `cargo build --release -p figcraft-cli`. [FigCraft 0.18.1 release](https://github.com/storytold/figcraft/releases/tag/v0.18.1) · [Upstream MCP guide](https://github.com/storytold/figcraft/blob/v0.18.1/docs/mcp.md)
