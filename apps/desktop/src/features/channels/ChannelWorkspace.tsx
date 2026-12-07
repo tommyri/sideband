@@ -252,11 +252,14 @@ export function ChannelWorkspace({ server }: { server: string }) {
             { label: 'Rename…', onSelect: () => setRenameOpen(true) },
             { label: 'Default profile…', onSelect: () => setDefaultOpen(true) },
             { label: 'Server details', onSelect: () => setDetails(true) },
-            ...adminTools(view).map(({ tool, label }) => ({
-              label,
-              disabled: !connected,
-              onSelect: () => setAdminTool(tool),
-            })),
+            // Emoji is a page in Settings → Server administration only.
+            ...adminTools(view)
+              .filter(({ tool }) => tool !== 'emoji')
+              .map(({ tool, label }) => ({
+                label,
+                disabled: !connected,
+                onSelect: () => setAdminTool(tool),
+              })),
             {
               label: 'Disconnect from server',
               divider: true,

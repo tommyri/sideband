@@ -122,6 +122,11 @@ pub struct ServerView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub supports_private_rooms: Option<bool>,
+    /// Manage emoji on a server with custom emoji: the Emoji page in
+    /// Server administration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub can_manage_emoji: Option<bool>,
     pub members: Vec<MemberView>,
     pub participants: Vec<ParticipantView>,
     pub active_voice: Option<ActiveVoiceView>,
@@ -162,6 +167,14 @@ fn id(bytes: &[u8]) -> Result<Id, ApiError> {
 )]
 fn percent(gain: f32) -> u16 {
     (gain.clamp(0.0, 2.0) * 100.0).round() as u16
+}
+
+/// Whether the connected server lists `feature` in its Welcome.
+pub(crate) fn has_feature(state: &State, feature: &str) -> bool {
+    state
+        .server
+        .as_ref()
+        .is_some_and(|server| server.features.iter().any(|f| f == feature))
 }
 
 pub(crate) fn supports_room_admin(state: &State) -> bool {
@@ -316,6 +329,9 @@ pub fn snapshot(
             .then_some(true),
         can_create_channels: (supports_room_admin(state) && allowed(Permissions::CREATE_CHANNELS))
             .then_some(true),
+        can_manage_emoji: (has_feature(state, ss_client_core::emoji::FEATURE)
+            && allowed(Permissions::MANAGE_EMOJI))
+        .then_some(true),
         can_manage_channels: authority.can_manage_channels(),
         can_manage_webhooks: allowed(Permissions::MANAGE_SERVER),
         can_view_audit_log: allowed(Permissions::VIEW_AUDIT_LOG),
@@ -388,6 +404,56 @@ mod tests {
         assert_eq!(mina.presence, "offline");
         assert_eq!(mina.role_name, "Moderator");
         assert_eq!(mina.other_roles, ["Audio crew"]);
+    }
+
+    #[test]
+    fn manage_emoji_needs_the_permission_and_the_custom_emoji_feature() {
+        let server = ServerId::new("localhost", 5781).unwrap();
+        let storage = MemoryStorage::default();
+        let own = Id::generate();
+        let role = Id::generate();
+        let bytes = |id: Id| bytes::Bytes::copy_from_slice(&id.as_bytes());
+        let user = v1::User {
+            id: bytes(own),
+            username: "mina".into(),
+            ..Default::default()
+        };
+        let view = |permissions: Permissions, features: &[&str]| {
+            let mut state = State {
+                own_user: Some(user.clone()),
+                server: Some(v1::ServerInfo {
+                    features: features.iter().map(|f| (*f).into()).collect(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            state.members.insert(
+                own,
+                v1::Member {
+                    user: Some(user.clone()),
+                    roles: vec![bytes(role)],
+                    ..Default::default()
+                },
+            );
+            state.roles.insert(
+                role,
+                v1::Role {
+                    id: bytes(role),
+                    name: "Emoji crew".into(),
+                    position: 1,
+                    permissions: permissions.bits(),
+                    ..Default::default()
+                },
+            );
+            snapshot(&state, &server, &storage, None, None)
+                .unwrap()
+                .can_manage_emoji
+        };
+        let feature = ss_client_core::emoji::FEATURE;
+        assert_eq!(view(Permissions::MANAGE_EMOJI, &[feature]), Some(true));
+        assert_eq!(view(Permissions::ADMINISTRATOR, &[feature]), Some(true));
+        assert_eq!(view(Permissions::MANAGE_EMOJI, &[]), None);
+        assert_eq!(view(Permissions::CREATE_EMOJI, &[feature]), None);
     }
 
     #[test]

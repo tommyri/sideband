@@ -46,6 +46,14 @@ pub struct RoleSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     supports_room_admin: Option<bool>,
+    /// The server has custom emoji: Create emoji and Manage emoji apply.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    supports_custom_emoji: Option<bool>,
+    /// The server has reactions: Add reactions applies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    supports_reactions: Option<bool>,
     supports_v2: bool,
     create_position: Option<i32>,
 }
@@ -209,6 +217,12 @@ fn snapshot(state: &ss_client_core::State, room: Option<Id>) -> Result<RoleSnaps
         manage_roles,
         manage_channels,
         supports_room_admin: crate::voice_view::supports_room_admin(state).then_some(true),
+        supports_custom_emoji: crate::voice_view::has_feature(
+            state,
+            ss_client_core::emoji::FEATURE,
+        )
+        .then_some(true),
+        supports_reactions: crate::voice_view::has_feature(state, "reactions").then_some(true),
         supports_v2: state
             .server
             .as_ref()

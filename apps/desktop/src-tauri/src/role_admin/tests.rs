@@ -385,6 +385,16 @@ fn snapshot_matches_server_hierarchy_and_administrator_bypass() {
     assert!(projected.administrator && projected.manage_channels);
     assert!(projected.roles.iter().all(|r| r.editable));
     assert!(projected.members.iter().all(|m| m.editable));
+    // Emoji and reaction bits apply only where the server has the features.
+    assert_eq!(projected.supports_custom_emoji, None);
+    assert_eq!(projected.supports_reactions, None);
+    state.server = Some(v1::ServerInfo {
+        features: vec!["custom-emoji".into(), "reactions".into()],
+        ..Default::default()
+    });
+    let projected = snapshot(&state, None).unwrap();
+    assert_eq!(projected.supports_custom_emoji, Some(true));
+    assert_eq!(projected.supports_reactions, Some(true));
     state.connection = ConnectionState::Disconnected;
     assert!(snapshot(&state, None).is_err());
 }

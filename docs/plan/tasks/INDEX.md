@@ -249,6 +249,7 @@ follow-ups of T-106's answers:
 | [T-123](T-123-reactions-server.md) | React to messages: server and protocol | L | — | in-progress |
 | [T-124](T-124-emoji-in-chat.md) | Custom emoji in chat messages and the `:` suggestions | M | T-121, T-122 | in-progress |
 | [T-125](T-125-emoji-picker.md) | The emoji picker, with adding and removing custom emoji | L | T-121, T-122 | in-progress |
+| [T-126](T-126-manage-emoji-page.md) | Manage emoji page, emoji limits and the emoji and reaction role permissions | M | T-121 | in-progress |
 
 Tasks that edit the same files are chained through "Depends on" so they do
 not run at once: T-082 → T-083 → T-084 share the voice worker; T-081 →
@@ -382,6 +383,7 @@ flowchart TD
     T123
     T121 & T122 --> T124
     T121 & T122 --> T125
+    T121 --> T126
 ```
 <!-- plan-index:graph:end -->
 
@@ -398,7 +400,7 @@ Generated from the tables above, so it ignores status and the priority in
 |---|---|
 | 1 | T-001, T-099, T-106, T-119, T-120, T-123 |
 | 2 | T-002, T-003, T-121, T-122 |
-| 3 | T-004, T-010, T-014, T-020, T-047, T-124, T-125 |
+| 3 | T-004, T-010, T-014, T-020, T-047, T-124, T-125, T-126 |
 | 4 | T-011, T-012, T-013, T-015, T-016, T-021, T-022, T-048, T-049, T-050, T-052, T-053 |
 | 5 | T-017, T-023, T-024, T-032, T-054, T-059, T-087 |
 | 6 | T-019, T-025, T-026, T-033, T-034, T-088 |

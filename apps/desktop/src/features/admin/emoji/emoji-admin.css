@@ -1,0 +1,266 @@
+/* Server administration → Emoji and Emoji limits (#78), inside the Settings sheet. */
+.emoji-admin {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.emoji-admin-back {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin: -6px 0 6px;
+  padding: 6px 6px 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--secondary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: start;
+  cursor: pointer;
+}
+.emoji-admin-back:hover {
+  color: var(--text);
+}
+.settings-content .emoji-admin .settings-page-title {
+  margin-bottom: 12px;
+}
+.emoji-admin-description {
+  margin: 0 0 16px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.emoji-admin-count {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.emoji-admin-full,
+.emoji-limit-error {
+  color: var(--alert);
+}
+.emoji-admin-full {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.emoji-admin .admin-destinations button {
+  width: 100%;
+  background: var(--panel-raised);
+}
+.emoji-admin-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+.emoji-admin-failed p {
+  margin: 0;
+  color: var(--alert);
+  font-size: 13px;
+  line-height: 20px;
+}
+.emoji-admin-empty {
+  margin: 10px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.emoji-admin-list {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.emoji-admin-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.emoji-admin-image {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.emoji-admin-image:empty {
+  background: var(--panel-raised);
+}
+.emoji-admin-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.emoji-admin-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0;
+}
+.emoji-admin-text strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.emoji-admin-text small {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.emoji-admin-list .button {
+  flex: none;
+  min-width: 96px;
+  color: var(--text);
+}
+
+/* Emoji limits */
+.emoji-limit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+}
+.emoji-limit {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+.emoji-limit label {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.emoji-limit-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.emoji-limit-input input {
+  width: 110px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.emoji-limit-input input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.emoji-limit-input input[aria-invalid='true'] {
+  border-color: var(--alert);
+}
+.emoji-limit p {
+  margin: 2px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.emoji-limit p.emoji-limit-error {
+  color: var(--alert);
+}
+.emoji-limits-actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  margin-top: 22px;
+}
+.emoji-limits-actions .button {
+  flex: none;
+  min-width: 120px;
+}
+.emoji-limits-actions p {
+  margin: 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+@media (max-width: 650px) {
+  .emoji-limit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Remove :name:? */
+.emoji-remove-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  margin: auto;
+  padding: 22px 24px 28px;
+  color: var(--text);
+  background: var(--voice-canvas);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.emoji-remove-dialog::backdrop {
+  background: rgb(6 10 15 / 58%);
+}
+.emoji-remove-dialog h2 {
+  margin: 0 0 14px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+}
+.emoji-remove-dialog p {
+  margin: 0 0 12px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.emoji-remove-dialog .emoji-remove-held {
+  color: var(--text);
+}
+.emoji-remove-dialog .emoji-remove-error {
+  color: var(--alert);
+}
+.emoji-remove-dialog > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 42px;
+}
+.emoji-remove-dialog .button {
+  width: 100%;
+}
+.emoji-remove-dialog .button.secondary {
+  color: var(--text);
+}
+.emoji-remove-dialog .button:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.button.emoji-remove-confirm {
+  background: var(--rose-tint);
+  color: var(--alert);
+}
+.emoji-admin .button[aria-disabled='true'],
+.emoji-remove-dialog .button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: wait;
+}

@@ -35,6 +35,7 @@ import {
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { AdminDialog } from './AdminTools'
+import { EmojiAdmin } from '../admin/emoji/EmojiAdmin'
 import { adminTools, type AdminTool } from './adminPermissions'
 import './settings.css'
 import { serverName } from '../../lib/serverName'
@@ -215,7 +216,7 @@ function WindowContents({
           </select>
         </label>
         <div className="settings-content" key={section} ref={content}>
-          {section !== 'profile' && section !== 'sync' && (
+          {section !== 'profile' && section !== 'sync' && section !== 'admin' && (
             <h2 tabIndex={-1}>{sections[section]}</h2>
           )}
           {section === 'profile' && (
@@ -263,33 +264,67 @@ function WindowContents({
 
 function ServerAdministration({ server, view }: { server: ServerSummary; view: ServerView }) {
   const [tool, setTool] = useState<AdminTool | null>(null)
+  // Emoji is a page in place of this list, below the way back to it.
+  const [page, setPage] = useState<'emoji' | null>(null)
+  const emojiRow = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const returning = useRef(false)
+  const wasNested = useRef(false)
+  const tools = adminTools(view)
   const connected = server.status.kind === 'connected'
+  const emojiAllowed = tools.some((item) => item.tool === 'emoji')
+  // Manage emoji was lost while the page was open: back to the list, for good.
+  if (page === 'emoji' && !emojiAllowed) setPage(null)
+  const nested = page === 'emoji' && emojiAllowed
+  useLayoutEffect(() => {
+    // Back returns to the Emoji row; losing the page moves focus to the heading.
+    if (wasNested.current && !nested) (returning.current ? emojiRow : heading).current?.focus()
+    returning.current = false
+    wasNested.current = nested
+  }, [nested])
+  if (nested)
+    return (
+      <EmojiAdmin
+        server={server}
+        view={view}
+        back={() => {
+          returning.current = true
+          setPage(null)
+        }}
+      />
+    )
   return (
-    <section className="settings-page admin-settings">
-      <h3>{serverName(server)}</h3>
-      <p>
-        {connected
-          ? 'Manage this server with your current permissions.'
-          : 'Reconnect to manage this server.'}
-      </p>
-      <div className="admin-destinations">
-        {adminTools(view).map(({ tool, label, description }) => (
-          <button
-            key={tool}
-            disabled={!connected}
-            onClick={() => setTool(tool)}
-            aria-labelledby={`admin-${tool}-label`}
-            aria-describedby={`admin-${tool}-description`}
-          >
-            <span>
-              <strong id={`admin-${tool}-label`}>{label}</strong>
-              <small id={`admin-${tool}-description`}>{description}</small>
-            </span>
-            <ChevronRight size={17} aria-hidden="true" />
-          </button>
-        ))}
-      </div>
-      <AdminDialog tool={tool} summary={server} view={view} close={() => setTool(null)} />
-    </section>
+    <>
+      <h2 ref={heading} tabIndex={-1}>
+        {sections.admin}
+      </h2>
+      <section className="settings-page admin-settings">
+        <h3>{serverName(server)}</h3>
+        <p>
+          {connected
+            ? 'Manage this server with your current permissions.'
+            : 'Reconnect to manage this server.'}
+        </p>
+        <div className="admin-destinations">
+          {tools.map(({ tool, label, description }) => (
+            <button
+              key={tool}
+              ref={tool === 'emoji' ? emojiRow : undefined}
+              disabled={!connected}
+              onClick={() => (tool === 'emoji' ? setPage('emoji') : setTool(tool))}
+              aria-labelledby={`admin-${tool}-label`}
+              aria-describedby={`admin-${tool}-description`}
+            >
+              <span>
+                <strong id={`admin-${tool}-label`}>{label}</strong>
+                <small id={`admin-${tool}-description`}>{description}</small>
+              </span>
+              <ChevronRight size={17} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+        <AdminDialog tool={tool} summary={server} view={view} close={() => setTool(null)} />
+      </section>
+    </>
   )
 }

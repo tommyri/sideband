@@ -7,6 +7,14 @@ type StartingPoint = 'Custom' | 'Moderator'
 type Draft = { name: string; color: string; mask: string }
 const kickBit = 5
 
+// Rows for permissions the server knows: an older server refuses unknown bits.
+function offered(bit: number, data: RoleSnapshot) {
+  if (bit === 19) return !!data.supportsRoomAdmin
+  if (bit === 20 || bit === 21) return !!data.supportsCustomEmoji
+  if (bit === 22) return !!data.supportsReactions
+  return true
+}
+
 export function RoleEditor({
   original,
   own,
@@ -141,7 +149,7 @@ export function RoleEditor({
             {permissions.map(
               ([label, section, hint], bit) =>
                 section === group &&
-                (bit !== 19 || data.supportsRoomAdmin) && (
+                offered(bit, data) && (
                   <label className="permission-choice" key={label}>
                     <input
                       type="checkbox"

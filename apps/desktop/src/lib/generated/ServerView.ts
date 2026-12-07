@@ -15,4 +15,9 @@ canCreateEmoji?: boolean, ownUserId: string, channels: Array<ChannelView>, direc
  * The server has older conversations than `direct_messages`
  * (`Snapshot.direct_messages_next`); `load_dms` loads the next page.
  */
-moreDirectMessages: boolean, canCreateChannels?: boolean, supportsPrivateRooms?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, };
+moreDirectMessages: boolean, canCreateChannels?: boolean, supportsPrivateRooms?: boolean, 
+/**
+ * Manage emoji on a server with custom emoji: the Emoji page in
+ * Server administration.
+ */
+canManageEmoji?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, };
