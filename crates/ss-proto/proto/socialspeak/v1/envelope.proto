@@ -125,6 +125,7 @@ message ServerEnvelope {
     SubscriberStats subscriber_stats = 33;
     EmojiCreated emoji_created = 34;
     EmojiDeleted emoji_deleted = 35;
+    EmojiLimitsChanged emoji_limits_changed = 36;
   }
 }
 

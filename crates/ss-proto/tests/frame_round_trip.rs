@@ -534,7 +534,7 @@ fn server_envelope(selector: u32, sample: &Sample) -> ServerEnvelope {
 }
 
 fn server_msg(selector: u32, sample: &Sample) -> Option<server_envelope::Msg> {
-    let which = selector % 32;
+    let which = selector % 33;
     if which == 0 {
         return None;
     }
@@ -692,10 +692,23 @@ fn server_msg_high(which: u32, sample: &Sample) -> server_envelope::Msg {
         29 => server_envelope::Msg::EmojiCreated(ss_proto::v1::EmojiCreated {
             emoji: Some(custom_emoji(sample)),
             revision: sample.blob2.clone(),
+            previous_revision: sample.blob.clone(),
         }),
         30 => server_envelope::Msg::EmojiDeleted(ss_proto::v1::EmojiDeleted {
             emoji: Some(custom_emoji(sample)),
             revision: sample.blob.clone(),
+            previous_revision: sample.blob2.clone(),
+        }),
+        31 => server_envelope::Msg::EmojiLimitsChanged(ss_proto::v1::EmojiLimitsChanged {
+            limits: Some(ss_proto::v1::EmojiLimits {
+                image_bytes: u64::from(sample.pick),
+                frames: sample.extra,
+                emoji: sample.pick,
+                adds_per_10_minutes: sample.extra,
+            }),
+            ceilings: None,
+            revision: sample.blob2.clone(),
+            previous_revision: sample.blob.clone(),
         }),
         _ => server_envelope::Msg::ServerNotice(ServerNotice {
             text: sample.text.clone(),

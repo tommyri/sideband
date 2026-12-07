@@ -370,7 +370,7 @@ channels) closed every other session. Each has a test in
 | History page | ≤ 100 |
 | Upload | ≤ 25 MiB by default (`limits.upload_max_bytes`), one file per request, file name normalized to ≤ 200 |
 | Custom emoji name | 2–32 of `a-z 0-9 _ + -` after trimming and lowercasing, starting and ending with a letter or digit, with at least one letter; not a built-in shortcode or a reserved word; unique; a removed name is held 30 days except for `MANAGE_EMOJI` |
-| Custom emoji image | PNG, JPEG or GIF by magic bytes (WebP, SVG, animated PNG and everything else refused); at most 128 px on each side and at least 32 px on the longer side; ≤ 128 KiB by default and ≤ 50 GIF frames, each set per server from 1 to the operator ceiling (512 KiB and 100 frames unless `config.toml` lowers them; the byte ceiling never passes `upload_max_bytes`). Walked in memory by its chunks, segments and blocks (at most 4,096, plus two per allowed GIF frame) without decoding pixels; a PNG needs image data, the file must end at its end marker with nothing after it, and a GIF frame outside its screen is refused. A file whose size, end or orientation cannot be established or that the server cannot measure (an unknown critical PNG chunk; a JPEG frame other than 8-bit baseline, extended or progressive Huffman, a hierarchical, `JPGn` or reserved marker, more than one frame header; two EXIF blocks that disagree on the orientation) is refused. Every member can see the image, so it is not stored byte for byte as uploaded: whatever client or bot uploads it, the server removes what could expose personal information (all of EXIF but the orientation, with location, camera, dates and the thumbnail; XMP; IPTC; FlashPix and MPF; comments; JFIF and JFXX thumbnails; PNG text, time, private and unknown chunks; GIF comments and non-looping application extensions) and keeps what changes how it looks (orientation, ICC profile, JFIF density, Adobe segment, PNG colour, density and background chunks, GIF frames, timing, looping and plain text), without decoding or re-encoding pixels (`02-protocol.md`, Custom emoji) |
+| Custom emoji image | PNG, JPEG or GIF by magic bytes (WebP, SVG, animated PNG and everything else refused); at most 128 px on each side and at least 32 px on the longer side; ≤ 128 KiB by default and ≤ 50 GIF frames, each set per server from 1 to the operator ceiling (512 KiB and 100 frames unless `config.toml` lowers them; the byte ceiling never passes `upload_max_bytes`). Walked in memory by its chunks, segments and blocks (at most 4,096, plus two per allowed GIF frame) without decoding pixels; a PNG needs image data, the file must end at its end marker with nothing after it, and a GIF frame outside its screen is refused. A file whose size, end or orientation cannot be established or that the server cannot measure (an unknown critical PNG chunk; a JPEG frame other than 8-bit baseline, extended or progressive Huffman, a hierarchical, `JPGn` or reserved marker, more than one frame header; two EXIF blocks that disagree on the orientation) is refused, and so is a kept block of any length but the one its structure gives it (PNG colour, density and background chunks, JPEG tables and headers, GIF graphic control). Every member can see the image, so it is not stored byte for byte as uploaded: whatever client or bot uploads it, the server removes what could expose personal information (all of EXIF but the orientation, with location, camera, dates and the thumbnail; XMP; IPTC; FlashPix and MPF; comments; JFIF and JFXX thumbnails; PNG text, time, private and unknown chunks; GIF comments, plain text and non-looping application extensions; a colour profile's date, device, creator, profile ID, description, copyright and every tag that is not colour data, and a PNG profile's name; anything after the 12 bytes of an Adobe segment or the loop count of a looping extension) and keeps what changes how it looks (orientation, the colour data of an ICC profile, JFIF density, Adobe segment, PNG colour, density and background chunks, GIF frames, timing and looping), without decoding or re-encoding pixels; the image limit holds for the stored file (`02-protocol.md`, Custom emoji) |
 | Custom emoji fields | exactly `name` (≤ 256 bytes read), then `file`; any other first field is refused without reading its body |
 | `ListEmoji` page | ≤ 500; zero or more means 500 |
 
@@ -518,6 +518,7 @@ reveal their own address to that site.
 | `mentions` | message bodies | mention parser and preview URL extractor invariants |
 | `preview_html` | fetched HTML plus oEmbed JSON | terminates, clipped fields, http(s)-only URLs |
 | `multipart_upload` | upload request bodies | size cap, file-name normalization |
+| `emoji_image` | a custom emoji upload | `ss_server::emoji::image::prepare`: no panic; whatever passes is PNG, JPEG or GIF within the size box and frame limit, and passes again unchanged |
 
 Until T-101, `control_frames` read its chunks through `ss_proto::read_frame`,
 which only tests call; the production readers had no target. Both stream
@@ -605,6 +606,18 @@ ship code inside a signed release, but it cannot use or take the key.
   at their next 30 s recheck (a ban from the app ends them at once). Events
   between two of a bot's streams are not replayed (T-080).
 - Bots cannot upload attachments (T-080).
+- Custom emoji images keep their pixel data as uploaded (T-120): the server
+  removes metadata blocks but never decodes or re-encodes pixels, so
+  arbitrary bytes can still ride inside compressed image data (bytes after
+  the end of the zlib stream in `IDAT`, LZW codes a GIF decoder ignores,
+  bytes inside a JPEG scan), and any member can download them. They cannot
+  run or be rendered as anything but the image: the image route serves only
+  emoji images to signed-in members and bots, with the media type fixed by
+  the sniffed format (`image/png`, `image/jpeg` or `image/gif`),
+  `X-Content-Type-Options: nosniff`, and the sandboxing
+  `Content-Security-Policy` of every public response (section 8), and the
+  general attachment route refuses them. Re-encoding every upload would
+  close this, at the cost of colour and animation fidelity.
 - Members and role grants are not capped, so a guild past the bound in
   section 7 (about 1,000 members with the longest strings, 8,000 typical)
   refuses every `Hello` until it shrinks. Roles and channels are capped so

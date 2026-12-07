@@ -30,6 +30,7 @@ icu_properties.workspace = true
 image.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
+miniz_oxide.workspace = true
 infer.workspace = true
 notify.workspace = true
 parking_lot.workspace = true
@@ -56,8 +57,9 @@ tower.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-# Custom emoji tests build GIF fixtures.
+# Custom emoji tests build GIF fixtures and apply colour profiles.
 gif.workspace = true
+moxcms.workspace = true
 ss-client-core.workspace = true
 # The example bots run against a test server (`tests/bots.rs`).
 sideband-bot-example.workspace = true

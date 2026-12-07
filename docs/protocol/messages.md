@@ -14,7 +14,7 @@ connection lifecycle, limits and REST are in the
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo)
-- [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted)
+- [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
 - [messages.proto](#messagesproto): [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice)
@@ -647,7 +647,11 @@ never rewrites it, and clients resolve the name against the set at render
 time. The set does not travel in `Welcome`: `Snapshot.emoji_revision`
 carries a marker, and a client whose stored copy has another marker pages
 through `ListEmoji`, which also carries the limits and ceilings; the
-marker changes when those do too. Adding an emoji is an HTTPS upload
+marker changes when those do too. Every change after that comes as an
+event carrying the marker before it (`previous_revision`) and after it
+(`revision`): a client applies the event only when `previous_revision` is
+the marker it holds, and otherwise missed something and pages through
+`ListEmoji` again. Adding an emoji is an HTTPS upload
 (`POST /api/v1/emoji`); its image is served only by
 `GET /api/v1/emoji/images/{attachment_id}` to a signed-in member or bot.
 The server advertises `custom-emoji` in `ServerInfo.features`.
@@ -720,8 +724,9 @@ bit in its token's scopes as well as its roles. The name is then held for
 Change the adjustable limits. Requires `MANAGE_EMOJI`. An absent field
 keeps its stored value; a present one must be from 1 to its ceiling and is
 the only one written. Lowering a limit keeps existing emoji. A change of
-the limits in force changes the revision marker; no event is sent.
-Answered with `Ack.emoji_limits`, the limits now in force.
+the limits in force changes the revision marker and sends
+`EmojiLimitsChanged`. Answered with `Ack.emoji_limits`, the limits now in
+force.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
@@ -738,6 +743,7 @@ An emoji was added. Sent to every connection and bot event stream.
 |---|---|---|---|---|
 | `emoji` | 1 | [`CustomEmoji`](#customemoji) |  | The new emoji. |
 | `revision` | 2 | `bytes` |  | The set's new revision marker. |
+| `previous_revision` | 3 | `bytes` |  | The marker just before this change. A client holding another marker missed a change and pages through `ListEmoji` instead of applying this. |
 
 ### `EmojiDeleted`
 
@@ -748,6 +754,20 @@ bot event stream. Past messages show its `:name:` as text again.
 |---|---|---|---|---|
 | `emoji` | 1 | [`CustomEmoji`](#customemoji) |  | The emoji as it was. |
 | `revision` | 2 | `bytes` |  | The set's new revision marker. |
+| `previous_revision` | 3 | `bytes` |  | The marker just before this change, as in `EmojiCreated`. |
+
+### `EmojiLimitsChanged`
+
+The limits in force changed (`SetEmojiLimits`). Sent to every connection
+and bot event stream. A change of the operator's ceilings takes a restart,
+which ends every connection; the marker in the next `Snapshot` differs.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `limits` | 1 | [`EmojiLimits`](#emojilimits) |  | The limits now in force, already clamped to `ceilings`. |
+| `ceilings` | 2 | [`EmojiLimits`](#emojilimits) |  | The operator's ceilings, unchanged. |
+| `revision` | 3 | `bytes` |  | The set's new revision marker. |
+| `previous_revision` | 4 | `bytes` |  | The marker just before this change, as in `EmojiCreated`. |
 
 ## envelope.proto
 
@@ -868,6 +888,7 @@ One server control message.
 | `subscriber_stats` | 33 | [`SubscriberStats`](#subscriberstats) | `oneof msg` |  |
 | `emoji_created` | 34 | [`EmojiCreated`](#emojicreated) | `oneof msg` |  |
 | `emoji_deleted` | 35 | [`EmojiDeleted`](#emojideleted) | `oneof msg` |  |
+| `emoji_limits_changed` | 36 | [`EmojiLimitsChanged`](#emojilimitschanged) | `oneof msg` |  |
 
 ### `Ack`
 

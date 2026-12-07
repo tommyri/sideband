@@ -3431,6 +3431,7 @@ dependencies = [
  "infer",
  "metrics",
  "metrics-exporter-prometheus",
+ "miniz_oxide 0.8.9",
  "notify",
  "parking_lot 0.13.0",
  "png",

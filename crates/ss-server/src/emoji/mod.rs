@@ -15,6 +15,7 @@
 //! backup cannot repeat a marker a client already trusts and a client that
 //! refetches on a new marker never keeps stale limits.
 
+pub mod icc;
 pub mod image;
 
 use std::{
@@ -167,16 +168,27 @@ pub async fn store_limits(
     Ok(())
 }
 
+/// A change of the revision marker: the marker before it and the new one.
+/// Every event that moves the marker carries both, so a client that holds
+/// another marker than `previous` knows it missed a change and refetches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Revision {
+    /// The marker just before the change.
+    pub previous: Vec<u8>,
+    /// The new marker.
+    pub current: Vec<u8>,
+}
+
 /// Records `limits` and `ceilings` as advertised to clients, and changes
 /// the revision marker if they differ from what was last advertised, so a
 /// client that refetches only on a new marker never keeps stale limits.
 /// Called at startup (the operator may have edited `config.toml`) and after
-/// `SetEmojiLimits`. Returns the new marker when it changed.
+/// `SetEmojiLimits`. Returns the marker change when there was one.
 pub async fn advertise(
     conn: &mut SqliteConnection,
     limits: Limits,
     ceilings: Limits,
-) -> Result<Option<Vec<u8>>, db::Error> {
+) -> Result<Option<Revision>, db::Error> {
     let advertised = format!("{};{}", limits.encode(), ceilings.encode());
     let previous = settings::get(conn, ADVERTISED_KEY).await?;
     if previous.is_some_and(|setting| setting.value == advertised) {
@@ -215,12 +227,17 @@ pub async fn revision(conn: &mut SqliteConnection) -> Result<Vec<u8>, db::Error>
         .unwrap_or_else(|| vec![0; 16]))
 }
 
-/// Stores and returns a new random revision marker.
-pub async fn bump_revision(conn: &mut SqliteConnection) -> Result<Vec<u8>, db::Error> {
+/// Stores a new random revision marker and returns it with the one it
+/// replaced. Callers hold the write lock, so the pairs chain.
+pub async fn bump_revision(conn: &mut SqliteConnection) -> Result<Revision, db::Error> {
+    let previous = revision(conn).await?;
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes).map_err(|_| db::Error::Corrupt("os random failed"))?;
     settings::set(conn, REVISION_KEY, &hex(&bytes)).await?;
-    Ok(bytes.to_vec())
+    Ok(Revision {
+        previous,
+        current: bytes.to_vec(),
+    })
 }
 
 fn hex(bytes: &[u8]) -> String {

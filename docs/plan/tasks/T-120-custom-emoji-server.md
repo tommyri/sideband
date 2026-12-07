@@ -29,8 +29,9 @@ picker with the full catalog (#99) are out of scope.
   is read) and `GET /api/v1/emoji/images/{attachment_id}`, for a member
   bearer or a bot token. Images are PNG, JPEG or GIF, at most 128 px a side
   and at least 32 px on the longer side, checked without decoding pixels.
-- `ListEmoji`, `DeleteEmoji`, `SetEmojiLimits`; `EmojiCreated` and
-  `EmojiDeleted` events; `Snapshot.emoji_revision`; the `custom-emoji`
+- `ListEmoji`, `DeleteEmoji`, `SetEmojiLimits`; `EmojiCreated`,
+  `EmojiDeleted` and `EmojiLimitsChanged` events, each with the marker
+  before and after it; `Snapshot.emoji_revision`; the `custom-emoji`
   feature; bot routes `GET /api/v1/emoji` and `DELETE /api/v1/emoji/{id}`.
 - Ceilings in `config.toml` (`limits.emoji_*`), the shared built-in
   shortcode catalog in `crates/ss-core/data/emoji-catalog.json`, read by the
@@ -57,8 +58,17 @@ catalog and picker.
 - The revision marker also changes when the limits in force or the ceilings
   change (a `SetEmojiLimits` that changes a value, or a start after a
   `config.toml` edit; maintainer decision after review), so clients read
-  limits and ceilings from `ListEmoji` whenever it changes. There is still
-  no limits event. `SetEmojiLimits` writes only the fields it names.
+  limits and ceilings from `ListEmoji` whenever it changes. `SetEmojiLimits`
+  writes only the fields it names.
+- After a review found that a limits change moved the marker without an
+  event (a later `EmojiCreated` then carried a newer marker, and a client
+  adopting it kept old limits and skipped the fetch on reconnect), every
+  event that moves the marker carries `previous_revision` as well as
+  `revision`, and a limits change sends `EmojiLimitsChanged` (tag 36) with
+  the limits and ceilings. A client applies an event only when
+  `previous_revision` is the marker it holds and refetches otherwise, which
+  also catches dropped or reordered events. A start that moves the marker
+  sends no event: no connection is open then.
 - Metadata (#78, decision 18, after two reversals): the server removes what
   could expose personal information and keeps what changes how the image
   looks, the EXIF orientation included, without decoding or re-encoding.
@@ -67,17 +77,37 @@ catalog and picker.
   with its CRC); the `image` crate (the attachment store's measurement),
   macOS ImageIO (WebKit's decoder) and Chromium were checked to honour it.
   Width and height are as shown, and the size rule and the stored
-  measurement compare the shown sizes. A GIF plain text extension is kept;
-  there is no `image_metadata` code.
+  measurement compare the shown sizes. There is no `image_metadata` code.
+- After a second review: GIF plain text extensions are removed (no decoder
+  the apps use draws them, so they are a hidden text field). Every block
+  kept byte for byte must have the length its structure gives it, or the
+  file is refused as malformed; the Adobe segment is cut to its 12 bytes
+  and a looping extension to its loop count sub-block, since decoders read
+  no more. Colour profiles keep their colour tags byte for byte and lose
+  the header's date, device fields, creator and profile ID, the
+  description and copyright text (fixed neutral text instead), every other
+  tag, and a PNG profile's name (`emoji/icc.rs`); the `moxcms` tests check
+  that 11 macOS system profiles and two made-up ones with personal fields
+  convert the same before and after. The image limit holds for the stored
+  file, which rewriting can grow by a few bytes.
+- Dependencies: `png` reads `IHDR`, `miniz_oxide` (the version `png`
+  already uses) inflates and deflates `iCCP`. `gif` and `moxcms` are
+  dev-dependencies only, to build GIF fixtures and apply colour profiles in
+  tests; the GIF walk itself uses no crate.
 - A file is refused beyond the stated rules only where its size, end or
   orientation cannot be established or the attachment store cannot measure
   it: an unknown critical PNG chunk, a second `IHDR`; a JPEG with a second
   `SOI`, `RSTn` outside a scan, a lossless, differential, arithmetic or
   12-bit frame or `DAC`, the hierarchical `DHP` or `EXP`, `JPG` (`0xC8`),
   `JPGn` (`0xF0`–`0xFD`) or a reserved marker, no frame header or more than
-  one, a scan before it, a zero height left to `DNL`, or no scan; a JPEG or
-  PNG with two EXIF blocks that disagree on the orientation. `TEM` and
-  unknown GIF extensions are dropped rather than refused.
+  one, a scan before it, or no scan; a JPEG or PNG with two EXIF blocks that
+  disagree on the orientation; a kept block of the wrong length or a colour
+  profile that cannot be read. A zero height left to `DNL` is refused as
+  `image_dimensions`, not as unreadable. `TEM` and unknown GIF extensions
+  are dropped rather than refused.
+- Pixel data is never re-encoded, so bytes can still hide inside compressed
+  image data; `docs/security.md` section 12 records this residual risk and
+  its mitigations. The `emoji_image` fuzz target covers `prepare`.
 - Removing your own emoji needs `CREATE_EMOJI` at the time (#78 decision 2,
   changed on 2026-12-06): a member who loses the bit can no longer remove
   the emoji they added. For a bot the bit must be in its token's scopes and
@@ -86,7 +116,7 @@ catalog and picker.
   `crates/ss-client-core` only as far as the shared catalog and compiling
   need: `rich-model.ts` reads the built-in shortcodes from
   `crates/ss-core/data/emoji-catalog.json` (with a Vite `fs.allow` entry), so
-  the app and the server's name check agree; `ss-client-core` maps the two
+  the app and the server's name check agree; `ss-client-core` maps the three
   new events to a stub `ClientEvent::EmojiChanged`, which the Tauri shell
   drops, because its event match is exhaustive.
 - `tsc`, `eslint`, `prettier` and `vitest` were not run on this worktree (no

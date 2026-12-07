@@ -346,6 +346,11 @@ async fn add(
 
     let prepared = prepare_image(&mut incoming, admitted.limits.frames).await?;
     drop(incoming);
+    // Rewriting can grow a file a little (a colour profile's neutral name
+    // and text, or its compression): the limit holds for what is stored.
+    if u64::try_from(prepared.bytes.len()).unwrap_or(u64::MAX) > admitted.limits.image_bytes {
+        return Err(Failure::too_large());
+    }
     let checked = prepared.checked;
     let filename = format!("{}.{}", admitted.name, checked.format.extension());
     // The file without its metadata is stored: its bytes, size and SHA-256.
@@ -597,7 +602,8 @@ async fn store(
     tx.commit().await.map_err(db::Error::from)?;
     Ok(v1::EmojiCreated {
         emoji: Some(emoji::to_proto(&stored)),
-        revision: revision.into(),
+        revision: revision.current.into(),
+        previous_revision: revision.previous.into(),
     })
 }
 

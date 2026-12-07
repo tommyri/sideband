@@ -236,7 +236,8 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SubscriberStats` | `track_id`, `renditions[]{index, subscribers, congested, resets, max_backlog_ms, bytes}` | Private per-rendition delivery report to the publisher, about once a second and when the low rendition gains its first or loses its last viewer (tag 33) |
 | `ServerNotice` | `text` | shutdown warnings etc. |
 | `SessionRevoked` | `reason` | This connection's session was ended elsewhere (logout, revoke, removed device, operator); sent, then closed with code 6. Do not reconnect with the token |
-| `EmojiCreated` / `EmojiDeleted` | `CustomEmoji{id, name, attachment_id, created_by, created_at, mime, size, width, height, animated}`, `revision` | A custom emoji was added or removed, with the set's new marker. To every connection and bot event stream (tags 34 and 35) |
+| `EmojiCreated` / `EmojiDeleted` | `CustomEmoji{id, name, attachment_id, created_by, created_at, mime, size, width, height, animated}`, `revision`, `previous_revision` | A custom emoji was added or removed, with the set's new marker and the one before it. To every connection and bot event stream (tags 34 and 35) |
+| `EmojiLimitsChanged` | `limits`, `ceilings` (`EmojiLimits{image_bytes, frames, emoji, adds_per_10_minutes}`), `revision`, `previous_revision` | A `SetEmojiLimits` changed the limits in force, with the set's new marker and the one before it. To every connection and bot event stream (tag 36) |
 
 `Welcome.conn_id` (bytes, tag 5) is the receiving connection's 16-byte id: the
 `conn_id` on its own `VoiceState` and tracks. A user may be signed in on several
@@ -660,13 +661,23 @@ start after the operator edited `config.toml` (never a counter, so a
 restored backup cannot repeat one). A client whose stored copy has another marker pages
 through `ListEmoji`; each `EmojiPage.revision` is the marker the page was
 read at, and when it changes between pages the client starts again.
-`EmojiCreated` and `EmojiDeleted` carry the new marker; events that arrive
-during a fetch apply after it. Each page also carries the limits in force and
-the operator's ceilings, so the add flow can check an image before upload;
-a client reads them from `ListEmoji` whenever the marker changes. There is
-no separate limits event: a `SetEmojiLimits` changes the marker without an
-event, so other clients see it at their next `Welcome`, `EmojiCreated` or
-`EmojiDeleted`. `SetEmojiLimits` stores only the values it names.
+Each page also carries the limits in force and the operator's ceilings, so
+the add flow can check an image before upload.
+
+Every later change comes as an event that carries the new marker
+(`revision`) and the marker just before the change (`previous_revision`):
+`EmojiCreated`, `EmojiDeleted`, and `EmojiLimitsChanged` with the new limits
+and the ceilings when a `SetEmojiLimits` changes a value. A client applies
+an event only when its `previous_revision` is the marker it holds, then
+holds the event's `revision`. Any other `previous_revision` means it missed
+a change (a dropped event, a limits change it did not see, events out of
+order), so it pages through `ListEmoji` again instead; events that arrive
+during that fetch are checked the same way against the marker it ends with.
+A client never adopts a marker from an event it did not chain, so it cannot
+skip the fetch on reconnect while holding stale emoji or limits. A change of
+the ceilings takes a restart, which ends every connection, and the next
+`Snapshot.emoji_revision` differs. `SetEmojiLimits` stores only the values
+it names.
 
 `POST /api/v1/emoji` is one multipart request of exactly two fields: a
 `name` field, then a `file` field. A first field that is not `name` is
@@ -676,8 +687,9 @@ refused without its body being read. It takes `Authorization: Bearer
 count, the per-member add rate and the 16 open transfers it shares with
 attachments are checked first, before any image byte is read; only an add
 that passes them all spends the upload rate it shares with attachments.
-The image then streams to disk, capped by the current image limit. It is
-checked without decoding: PNG, JPEG or GIF by content; at most 128 pixels on
+The image then streams to disk, capped by the current image limit; the
+limit holds for the stored file too, which removing metadata can grow by a
+few bytes (`image_too_large`). It is checked without decoding: PNG, JPEG or GIF by content; at most 128 pixels on
 each side and at least 32 on the longer side, as shown after its EXIF
 orientation; a GIF with at most the frame limit; no animated PNG; a PNG with
 image data; the file ending exactly at its end marker, with nothing after it
@@ -686,9 +698,11 @@ image data; the file ending exactly at its end marker, with nothing after it
 Emoji images are not stored byte for byte as uploaded. Every member sees and
 can download them, so the server removes the metadata that could expose
 personal information and keeps everything that changes how the image looks,
-for every client and bot alike. Nothing is decoded or re-encoded: chunks,
-segments and blocks are dropped or kept whole, so the stored file decodes to
-the same pixels, orientation, colours and animation as the upload.
+for every client and bot alike. Pixel data is never decoded or re-encoded:
+chunks, segments and blocks are dropped, kept whole, or rewritten without
+the parts that do not affect how the image looks, so the stored file
+decodes to the same pixels, orientation, colours and animation as the
+upload.
 
 - Removed: in a JPEG, all of EXIF except the orientation (location, make,
   model and serial numbers, lens, dates and times, software, artist,
@@ -697,15 +711,41 @@ the same pixels, orientation, colours and animation as the upload.
   MPF and every other `APPn` segment not kept, `COM` comments, a JFIF
   thumbnail and JFXX thumbnails. In a PNG, `tEXt`, `zTXt`, `iTXt`, `tIME`,
   all of `eXIf` except the orientation, and private or unknown ancillary
-  chunks. In a GIF, comment extensions, application extensions other than
-  looping, and unknown extensions.
+  chunks. In a GIF, comment extensions, plain text extensions (no decoder
+  the apps use draws them, so they are a hidden text field), application
+  extensions other than looping, and unknown extensions.
 - Kept: in a JPEG, the orientation, the first JFIF header with its density,
-  `APP2` ICC profiles, the `APP14` Adobe segment, and the frame, table,
+  the ICC colour profile, the `APP14` Adobe segment, and the frame, table,
   `DNL`, restart and scan segments. In a PNG, `IHDR`, `PLTE`, `IDAT`,
   `IEND`, `tRNS`, `gAMA`, `cHRM`, `sRGB`, `iCCP`, `sBIT`, `cICP`, `mDCv`,
   `cLLi`, `pHYs`, `bKGD` and the orientation. In a GIF, the header, logical
-  screen, colour tables, frames, graphic control extensions, plain text
-  extensions and the `NETSCAPE2.0` and `ANIMEXTS1.0` looping extensions.
+  screen, colour tables, frames, graphic control extensions and the
+  `NETSCAPE2.0` and `ANIMEXTS1.0` looping extensions.
+- Each kept block must have the length its own structure gives it, or the
+  file is refused as malformed (`image_unreadable`): in a PNG, `gAMA` 4
+  bytes, `cHRM` 32, `sRGB` 1, `cICP` 4, `mDCv` 24, `cLLi` 8, `pHYs` 9,
+  `PLTE` 3 to 768 in steps of 3 and only in a colour or palette image,
+  `tRNS`, `sBIT` and `bKGD` the length their colour type gives (a palette's
+  `tRNS` at most one byte per entry); in a JPEG, `DQT` and `DHT` exactly the
+  tables their fields announce, `DRI` and `DNL` 2 bytes, the frame and scan
+  headers exactly their components; in a GIF, a graphic control extension of
+  one 4-byte sub-block. Two blocks are cut back to what decoders read
+  instead: the Adobe segment to its 12 bytes (one shorter is dropped), and a
+  looping extension to the one 3-byte sub-block holding its loop count (one
+  without a count is dropped).
+- A colour profile (`iCCP`, or the `ICC_PROFILE` `APP2` segments of a JPEG,
+  reassembled across segments) is rewritten with its colour data only: the
+  header's date, device manufacturer, model and attributes, creator and
+  profile ID are zeroed; the description and copyright become fixed neutral
+  text; every other tag that is not colour data (device and measurement
+  descriptions, calibration date, viewing conditions, private and unknown
+  tags) is removed. The colour tags (white and black point, colourant and
+  tone curves, chromatic adaptation, the `A2B`/`B2A`/`D2B`/`B2D` tables,
+  `cicp`, luminance) are copied byte for byte, so a colour-managed decoder
+  converts the same. A PNG profile's name becomes `ICC profile`. A profile
+  that cannot be read (bad size, signature or tag table, a missing or
+  repeated JPEG segment, more than 1 MiB inflated) refuses the file; one
+  after the image data is dropped, as decoders ignore it there.
 - An orientation other than the default is written as a minimal EXIF block
   holding one `IFD0` entry, Orientation, and nothing else, where the
   original EXIF stood (an `APP1` segment, or an `eXIf` chunk with its CRC).
@@ -723,13 +763,15 @@ chunk or a second `IHDR`; a JPEG with no frame header or more than one, a
 scan before it, a second `SOI`, a restart marker outside a scan, a frame
 other than baseline, extended or progressive Huffman with 8-bit samples
 (lossless, differential, arithmetic and its `DAC`, hierarchical `DHP` and
-`EXP`, `JPG` and `JPGn`, 12-bit), a reserved marker, a height left to a
-later `DNL`, or no scan; a JPEG or PNG with two EXIF blocks that disagree on
-the orientation.
+`EXP`, `JPG` and `JPGn`, 12-bit), a reserved marker, or no scan; a JPEG or
+PNG with two EXIF blocks that disagree on the orientation; a kept block of
+the wrong length or a colour profile that cannot be read, as above. A JPEG
+frame header with a height of 0, left to a later `DNL`, is refused as
+`image_dimensions`: its size cannot be checked before the scan.
 
 The permission, name, hold and count are checked again before the emoji is
 stored. The add counts against the daily upload quota. The answer is
-`EmojiCreated` as JSON. Every refusal the route makes is `{"error", "code",
+`EmojiCreated` as JSON, with `revision` and `previousRevision`. Every refusal the route makes is `{"error", "code",
 "field"}`, with `field` `null` when no one field is at fault, and a `429`
 carries `Retry-After` in seconds. The listener's own limits in front of
 every route, the per-address request rate (`429`) and the request deadline
@@ -748,7 +790,7 @@ every route, the per-address request rate (`429`) and the request deadline
 | 409 | `emoji_limit_reached` | `null` | The server is at its emoji count |
 | 401 | `unauthorized` | `null` | No credential, or an unknown, expired or revoked session or token, or a banned or disabled account |
 | 403 | `forbidden` | `null` | No `CREATE_EMOJI`, also when it is lost while the image streams |
-| 413 | `image_too_large` | `file` | Over the image limit, or a body over the route's cap |
+| 413 | `image_too_large` | `file` | Over the image limit as uploaded or as stored, or a body over the route's cap |
 | 415 | `image_type`, `image_animated_png` | `file` | Not PNG, JPEG or GIF; an animated PNG |
 | 400 | `image_dimensions`, `image_frames`, `image_unreadable` | `file` | The image rules above; `image_unreadable` is also an empty, truncated or trailing-byte file, a PNG without image data and a file whose size, end or orientation cannot be established |
 | 429 | `emoji_rate_limited` | `null` | The member's add rate |

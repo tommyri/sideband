@@ -107,8 +107,10 @@ pub enum ClientEvent {
     },
     /// An unsolicited server error.
     ServerError(v1::Error),
-    /// A custom emoji was added or removed (`EmojiCreated`,
-    /// `EmojiDeleted`). The client does not keep the emoji set yet; the
-    /// desktop emoji work (#78) will.
+    /// A custom emoji was added or removed, or the emoji limits changed
+    /// (`EmojiCreated`, `EmojiDeleted`, `EmojiLimitsChanged`). The client
+    /// does not keep the emoji set yet; the desktop emoji work (#78) will,
+    /// applying an event only when its `previous_revision` is the marker it
+    /// holds.
     EmojiChanged,
 }

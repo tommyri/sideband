@@ -659,7 +659,9 @@ impl State {
                 max_fps: event.max_fps,
                 viewer_count: event.viewer_count,
             },
-            Msg::EmojiCreated(_) | Msg::EmojiDeleted(_) => E::EmojiChanged,
+            Msg::EmojiCreated(_) | Msg::EmojiDeleted(_) | Msg::EmojiLimitsChanged(_) => {
+                E::EmojiChanged
+            }
             Msg::Welcome(_) | Msg::Ack(_) | Msg::Pong(_) => {
                 return Err(Error::Protocol("unsolicited response"));
             }

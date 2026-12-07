@@ -10,7 +10,11 @@ package socialspeak.v1;
 // time. The set does not travel in `Welcome`: `Snapshot.emoji_revision`
 // carries a marker, and a client whose stored copy has another marker pages
 // through `ListEmoji`, which also carries the limits and ceilings; the
-// marker changes when those do too. Adding an emoji is an HTTPS upload
+// marker changes when those do too. Every change after that comes as an
+// event carrying the marker before it (`previous_revision`) and after it
+// (`revision`): a client applies the event only when `previous_revision` is
+// the marker it holds, and otherwise missed something and pages through
+// `ListEmoji` again. Adding an emoji is an HTTPS upload
 // (`POST /api/v1/emoji`); its image is served only by
 // `GET /api/v1/emoji/images/{attachment_id}` to a signed-in member or bot.
 // The server advertises `custom-emoji` in `ServerInfo.features`.
@@ -94,8 +98,9 @@ message DeleteEmoji {
 // Change the adjustable limits. Requires `MANAGE_EMOJI`. An absent field
 // keeps its stored value; a present one must be from 1 to its ceiling and is
 // the only one written. Lowering a limit keeps existing emoji. A change of
-// the limits in force changes the revision marker; no event is sent.
-// Answered with `Ack.emoji_limits`, the limits now in force.
+// the limits in force changes the revision marker and sends
+// `EmojiLimitsChanged`. Answered with `Ack.emoji_limits`, the limits now in
+// force.
 message SetEmojiLimits {
   // Largest image, in bytes.
   optional uint64 image_bytes = 1;
@@ -113,6 +118,9 @@ message EmojiCreated {
   CustomEmoji emoji = 1;
   // The set's new revision marker.
   bytes revision = 2;
+  // The marker just before this change. A client holding another marker
+  // missed a change and pages through `ListEmoji` instead of applying this.
+  bytes previous_revision = 3;
 }
 
 // An emoji was removed and its image deleted. Sent to every connection and
@@ -122,4 +130,20 @@ message EmojiDeleted {
   CustomEmoji emoji = 1;
   // The set's new revision marker.
   bytes revision = 2;
+  // The marker just before this change, as in `EmojiCreated`.
+  bytes previous_revision = 3;
+}
+
+// The limits in force changed (`SetEmojiLimits`). Sent to every connection
+// and bot event stream. A change of the operator's ceilings takes a restart,
+// which ends every connection; the marker in the next `Snapshot` differs.
+message EmojiLimitsChanged {
+  // The limits now in force, already clamped to `ceilings`.
+  EmojiLimits limits = 1;
+  // The operator's ceilings, unchanged.
+  EmojiLimits ceilings = 2;
+  // The set's new revision marker.
+  bytes revision = 3;
+  // The marker just before this change, as in `EmojiCreated`.
+  bytes previous_revision = 4;
 }

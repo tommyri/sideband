@@ -3,10 +3,11 @@
 //! longer one as shown, a GIF with at most the frame limit, and the metadata
 //! that could expose personal information removed.
 //!
-//! Nothing is decoded and nothing is re-encoded. The whole file is walked in
-//! memory by its container structure (PNG chunks, JPEG marker segments, GIF
-//! blocks), each step a bounds-checked slice, so the time is proportional
-//! to the file and no part of it is inflated. The pixel size comes from the
+//! No pixel is decoded or re-encoded. The whole file is walked in memory by
+//! its container structure (PNG chunks, JPEG marker segments, GIF blocks),
+//! each step a bounds-checked slice, so the time is proportional to the
+//! file; only a PNG colour profile is inflated, up to a fixed bound. The
+//! pixel size comes from the
 //! header (`IHDR`, the JPEG frame header, the GIF logical screen), so an
 //! image that declares a huge bitmap is refused before anything else. At
 //! most [`MAX_PARTS`] chunks, segments or extension blocks are walked (plus
@@ -18,23 +19,42 @@
 //! animated PNG, which is refused.
 //!
 //! [`prepare`] returns the file with what could expose personal information
-//! removed and everything that changes how it looks kept, byte for byte:
+//! removed and everything that changes how it looks kept:
 //!
 //! - PNG keeps `IHDR`, `PLTE`, `IDAT`, `IEND`, `tRNS`, `gAMA`, `cHRM`,
-//!   `sRGB`, `iCCP`, `sBIT`, `cICP`, `mDCv`, `cLLi`, `pHYs` and `bKGD`, and
-//!   an `eXIf` orientation. Every other ancillary chunk goes (`tEXt`,
-//!   `zTXt`, `iTXt`, `tIME`, the rest of `eXIf`, private and unknown
-//!   chunks).
-//! - JPEG keeps the frame, table, `DNL`, restart and scan segments, the
-//!   first `APP0` JFIF header with its density (its thumbnail cut), `APP2`
-//!   ICC profile segments, the `APP14` Adobe segment, and an EXIF
-//!   orientation. Every other `APPn` segment (the rest of EXIF with its
-//!   location, camera, dates and `IFD1` thumbnail, XMP, JFXX thumbnails,
-//!   FlashPix, MPF, IPTC in `APP13`), every comment and `TEM` go.
-//! - GIF keeps the screen, colour tables, frames, graphic control and plain
-//!   text extensions, and the `NETSCAPE2.0` and `ANIMEXTS1.0` looping
-//!   extensions. Comment extensions, other application extensions (XMP, for
-//!   one) and unknown extensions go.
+//!   `sRGB`, `sBIT`, `cICP`, `mDCv`, `cLLi`, `pHYs` and `bKGD` byte for
+//!   byte, `iCCP` rewritten (below), and an `eXIf` orientation. Every other
+//!   ancillary chunk goes (`tEXt`, `zTXt`, `iTXt`, `tIME`, the rest of
+//!   `eXIf`, private and unknown chunks).
+//! - JPEG keeps the frame, table, `DNL`, restart and scan segments byte for
+//!   byte, the first `APP0` JFIF header with its density (its thumbnail
+//!   cut), the `APP2` ICC profile rewritten (below), the first 12 bytes of
+//!   the `APP14` Adobe segment, and an EXIF orientation. Every other `APPn`
+//!   segment (the rest of EXIF with its location, camera, dates and `IFD1`
+//!   thumbnail, XMP, JFXX thumbnails, FlashPix, MPF, IPTC in `APP13`), every
+//!   comment and `TEM` go.
+//! - GIF keeps the screen, colour tables, frames and graphic control
+//!   extensions byte for byte, and the `NETSCAPE2.0` and `ANIMEXTS1.0`
+//!   looping extensions as their one 3-byte loop count sub-block. Comment
+//!   and plain text extensions (no decoder the apps use draws plain text, so
+//!   it is a hidden text field), other application extensions (XMP, for one)
+//!   and unknown extensions go.
+//!
+//! Every block kept byte for byte must have the length its own structure
+//! gives it, or the file is malformed and refused: the fixed-size PNG chunks
+//! their size, `PLTE`, `tRNS`, `sBIT` and `bKGD` what the colour type and
+//! palette allow, `DQT` and `DHT` exactly their tables, `DRI` and `DNL` two
+//! bytes, the frame and scan headers exactly their components, a graphic
+//! control extension one 4-byte sub-block. The Adobe segment and a looping
+//! extension are cut back to what decoders read of them instead.
+//!
+//! A colour profile is kept with its colour data and nothing else
+//! ([`icc::sanitize`]): a PNG `iCCP` is inflated (at most
+//! [`icc::MAX_PROFILE`]), rewritten, given a fixed neutral name and
+//! compressed again; a JPEG profile is put together from its `APP2`
+//! segments, rewritten and split again where the first one stood. A
+//! profile that cannot be read refuses the file; one after the image data
+//! is ignored by decoders and dropped.
 //!
 //! An orientation other than the default is written back as a minimal EXIF
 //! block of one `IFD0` entry, Orientation, where the original EXIF stood (an
@@ -53,10 +73,17 @@
 //! `SOI`, a restart marker outside a scan, a frame other than baseline,
 //! extended or progressive Huffman (lossless, differential, arithmetic and
 //! its `DAC`, hierarchical `DHP` and `EXP`, `JPG` and `JPGn`), samples other
-//! than 8-bit, a reserved marker, or a height of 0 left to `DNL`; a JPEG or
-//! PNG with two EXIF blocks that disagree on the orientation.
+//! than 8-bit or a reserved marker; a JPEG or PNG with two EXIF blocks that
+//! disagree on the orientation; a kept block of the wrong length or a
+//! colour profile that cannot be read. A JPEG frame header with a height of
+//! 0, left to a later `DNL`, is refused as [`ImageError::Dimensions`]: the
+//! size cannot be checked before the scan.
+//!
+//! Pixel data is never decoded, so bytes hidden inside it (after the end of
+//! the zlib stream, in LZW codes or a JPEG scan) stay; `docs/security.md`
+//! lists this as a known gap with its mitigations.
 
-use super::{MAX_SIDE, MIN_LONGER_SIDE};
+use super::{MAX_SIDE, MIN_LONGER_SIDE, icc};
 
 /// Memory the PNG header reader may use. It reads only `IHDR`.
 const READER_MEMORY: usize = 1024 * 1024;
@@ -65,10 +92,14 @@ const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 /// allowed GIF frame. A real emoji has a few dozen.
 pub const MAX_PARTS: usize = 4096;
 
-/// PNG chunks kept: the critical ones and those that change how it looks.
-const PNG_KEPT: [&[u8; 4]; 15] = [
-    b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"sBIT",
-    b"cICP", b"mDCv", b"cLLi", b"pHYs", b"bKGD",
+/// Name written into a kept `iCCP` chunk in place of the original.
+const PNG_PROFILE_NAME: &[u8] = b"ICC profile";
+
+/// PNG chunks kept as they are: the critical ones and those that change how
+/// it looks, each held to its length. `iCCP` is rewritten.
+const PNG_KEPT: [&[u8; 4]; 14] = [
+    b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"sBIT", b"cICP",
+    b"mDCv", b"cLLi", b"pHYs", b"bKGD",
 ];
 
 /// GIF application extensions kept: animation looping.
@@ -355,8 +386,86 @@ fn crc32(bytes: &[u8]) -> u32 {
     })
 }
 
+/// Holds a kept PNG chunk to the length the specification gives it for
+/// the image's colour type (`palette`: the `PLTE` entries so far). A chunk
+/// of another length is malformed, and the image is refused.
+fn png_length_fits(kind: [u8; 4], length: usize, colour: u8, palette: Option<usize>) -> bool {
+    match &kind {
+        b"PLTE" => {
+            matches!(colour, 2 | 3 | 6) && length.is_multiple_of(3) && (3..=768).contains(&length)
+        }
+        b"tRNS" => match colour {
+            0 => length == 2,
+            2 => length == 6,
+            3 => palette.is_some_and(|entries| length <= entries),
+            _ => false,
+        },
+        b"gAMA" | b"cICP" => length == 4,
+        b"cHRM" => length == 32,
+        b"sRGB" => length == 1,
+        b"sBIT" => {
+            length
+                == match colour {
+                    0 => 1,
+                    4 => 2,
+                    2 | 3 => 3,
+                    _ => 4,
+                }
+        }
+        b"bKGD" => {
+            length
+                == match colour {
+                    3 => 1,
+                    0 | 4 => 2,
+                    _ => 6,
+                }
+        }
+        b"mDCv" => length == 24,
+        b"cLLi" => length == 8,
+        b"pHYs" => length == 9,
+        // IHDR (read by the png crate), IDAT and IEND.
+        _ => true,
+    }
+}
+
+/// One PNG chunk with its CRC.
+fn png_chunk(kind: [u8; 4], body: &[u8]) -> Result<Vec<u8>, ImageError> {
+    let mut out = u32::try_from(body.len())
+        .map_err(|_| ImageError::Unreadable)?
+        .to_be_bytes()
+        .to_vec();
+    out.extend_from_slice(&kind);
+    out.extend_from_slice(body);
+    let crc = crc32(&out[4..]);
+    out.extend_from_slice(&crc.to_be_bytes());
+    Ok(out)
+}
+
+/// An `iCCP` chunk's body with a neutral name and the profile sanitized
+/// ([`icc::sanitize`]). The profile is inflated to at most
+/// [`icc::MAX_PROFILE`] bytes.
+fn png_profile(body: &[u8]) -> Result<Vec<u8>, ImageError> {
+    let name_end = body
+        .iter()
+        .take(80)
+        .position(|byte| *byte == 0)
+        .filter(|end| *end > 0)
+        .ok_or(ImageError::Unreadable)?;
+    let Some([0, compressed @ ..]) = body.get(name_end + 1..) else {
+        return Err(ImageError::Unreadable);
+    };
+    let profile =
+        miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(compressed, icc::MAX_PROFILE)
+            .map_err(|_| ImageError::Unreadable)?;
+    let profile = icc::sanitize(&profile)?;
+    let mut out = PNG_PROFILE_NAME.to_vec();
+    out.extend_from_slice(&[0, 0]);
+    out.extend(miniz_oxide::deflate::compress_to_vec_zlib(&profile, 9));
+    Ok(out)
+}
+
 fn png(data: &[u8]) -> Result<Prepared, ImageError> {
-    let (width, height) = {
+    let (width, height, colour) = {
         let limits = png::Limits {
             bytes: READER_MEMORY,
         };
@@ -364,7 +473,14 @@ fn png(data: &[u8]) -> Result<Prepared, ImageError> {
         let info = decoder
             .read_header_info()
             .map_err(|_| ImageError::Unreadable)?;
-        (info.width, info.height)
+        let colour = match info.color_type {
+            png::ColorType::Grayscale => 0,
+            png::ColorType::Rgb => 2,
+            png::ColorType::Indexed => 3,
+            png::ColorType::GrayscaleAlpha => 4,
+            png::ColorType::Rgba => 6,
+        };
+        (info.width, info.height, colour)
     };
     dimensions(width, height)?;
     let mut out = Vec::with_capacity(data.len());
@@ -372,6 +488,8 @@ fn png(data: &[u8]) -> Result<Prepared, ImageError> {
     let mut walk = Walk::new(data, PNG_SIGNATURE.len(), MAX_PARTS);
     let mut header = false;
     let mut image_data = false;
+    let mut palette = None;
+    let mut profile = false;
     let mut exif = Exif::default();
     loop {
         walk.part()?;
@@ -409,10 +527,24 @@ fn png(data: &[u8]) -> Result<Prepared, ImageError> {
                 }
                 continue;
             }
+            // The colour profile, before the image data as decoders read
+            // it; only one may be given.
+            b"iCCP" if !image_data => {
+                if profile {
+                    return Err(ImageError::Unreadable);
+                }
+                profile = true;
+                out.extend(png_chunk(*b"iCCP", &png_profile(body)?)?);
+                continue;
+            }
+            b"PLTE" => palette = Some(length / 3),
             _ => {}
         }
         let [first, ..] = kind;
         if PNG_KEPT.contains(&&kind) {
+            if !png_length_fits(kind, length, colour, palette) {
+                return Err(ImageError::Unreadable);
+            }
             out.extend_from_slice(walk.since(start));
         } else if first & 0x20 == 0 {
             // An unknown critical chunk: no decoder would show the image.
@@ -477,11 +609,15 @@ fn jpeg(data: &[u8]) -> Result<Prepared, ImageError> {
                     return Err(ImageError::Unreadable);
                 }
                 let (height, width) = match body {
-                    // 8-bit samples only.
-                    [8, h0, h1, w0, w1, ..] => (
-                        u32::from(u16::from_be_bytes([*h0, *h1])),
-                        u32::from(u16::from_be_bytes([*w0, *w1])),
-                    ),
+                    // 8-bit samples, 1 to 4 components of 3 bytes each.
+                    [8, h0, h1, w0, w1, components @ 1..=4, rest @ ..]
+                        if rest.len() == 3 * usize::from(*components) =>
+                    {
+                        (
+                            u32::from(u16::from_be_bytes([*h0, *h1])),
+                            u32::from(u16::from_be_bytes([*w0, *w1])),
+                        )
+                    }
                     _ => return Err(ImageError::Unreadable),
                 };
                 // A height of 0 (set later by DNL) is refused here.
@@ -490,9 +626,16 @@ fn jpeg(data: &[u8]) -> Result<Prepared, ImageError> {
                 out.extend_from_slice(segment);
             }
             // Huffman and quantization tables, DNL, restart interval.
-            0xC4 | 0xDB | 0xDC | 0xDD => out.extend_from_slice(segment),
+            0xC4 | 0xDB | 0xDC | 0xDD => {
+                if !jpeg_table_fits(code, body) {
+                    return Err(ImageError::Unreadable);
+                }
+                out.extend_from_slice(segment);
+            }
             0xDA => {
-                if size.is_none() {
+                // 1 to 4 components of 2 bytes each, then 3 bytes.
+                let fits = matches!(body, [components @ 1..=4, rest @ ..] if rest.len() == 2 * usize::from(*components) + 3);
+                if size.is_none() || !fits {
                     return Err(ImageError::Unreadable);
                 }
                 out.extend_from_slice(segment);
@@ -501,7 +644,7 @@ fn jpeg(data: &[u8]) -> Result<Prepared, ImageError> {
                 out.extend_from_slice(walk.since(data_start));
                 scanned = true;
             }
-            0xE0..=0xEF | 0xFE => kept.application(code, body, segment, scanned, &mut out)?,
+            0xE0..=0xEF | 0xFE => kept.application(code, body, scanned, &mut out)?,
             // Lossless, differential and arithmetic frames, arithmetic
             // conditioning (DAC), the hierarchical DHP and EXP, the JPG and
             // JPGn extensions and reserved codes: the attachment store
@@ -510,6 +653,7 @@ fn jpeg(data: &[u8]) -> Result<Prepared, ImageError> {
         }
     }
     let (width, height) = size.ok_or(ImageError::Unreadable)?;
+    kept.profile.write(&mut out)?;
     let (width, height) = shown(width, height, kept.exif.orientation);
     Ok(Prepared {
         checked: Checked {
@@ -523,11 +667,119 @@ fn jpeg(data: &[u8]) -> Result<Prepared, ImageError> {
     })
 }
 
+/// Whether a table segment's body is exactly what its own structure says:
+/// quantization tables of 64 or 128 values, Huffman tables of 16 counts and
+/// as many values, a 2-byte restart interval or line count.
+fn jpeg_table_fits(code: u8, body: &[u8]) -> bool {
+    let mut rest = body;
+    match code {
+        // DQT: precision and destination, then 64 values of 1 or 2 bytes.
+        0xDB => {
+            while let [kind, tail @ ..] = rest {
+                let size = match kind >> 4 {
+                    0 => 64,
+                    1 => 128,
+                    _ => return false,
+                };
+                if kind & 0x0F > 3 || tail.len() < size {
+                    return false;
+                }
+                rest = &tail[size..];
+            }
+            !body.is_empty()
+        }
+        // DHT: class and destination, 16 counts, then the values.
+        0xC4 => {
+            while let [kind, tail @ ..] = rest {
+                if kind >> 4 > 1 || kind & 0x0F > 3 || tail.len() < 16 {
+                    return false;
+                }
+                let values: usize = tail[..16].iter().map(|count| usize::from(*count)).sum();
+                if values > 256 || tail.len() < 16 + values {
+                    return false;
+                }
+                rest = &tail[16 + values..];
+            }
+            !body.is_empty()
+        }
+        // DNL and DRI.
+        _ => body.len() == 2,
+    }
+}
+
 /// What a JPEG's application segments have given so far.
 #[derive(Default)]
 struct JpegKept {
     jfif: bool,
     exif: Exif,
+    profile: JpegProfile,
+}
+
+/// A colour profile spread over `APP2` segments, each with its sequence
+/// number and the count, collected before the first scan and written back
+/// sanitized where the first segment stood.
+#[derive(Default)]
+struct JpegProfile {
+    /// Where in the output the profile goes.
+    at: Option<usize>,
+    count: u8,
+    chunks: Vec<Option<Vec<u8>>>,
+    size: usize,
+}
+
+impl JpegProfile {
+    /// Data per `APP2` segment: the segment's maximum less its length,
+    /// `ICC_PROFILE\0`, sequence number and count.
+    const CHUNK: usize = 65535 - 2 - 14;
+
+    fn add(&mut self, body: &[u8], at: usize) -> Result<(), ImageError> {
+        let [sequence, count, data @ ..] = body.get(12..).unwrap_or_default() else {
+            return Err(ImageError::Unreadable);
+        };
+        if self.at.is_none() {
+            self.at = Some(at);
+            self.count = *count;
+            self.chunks = vec![None; usize::from(*count)];
+        }
+        let slot = usize::from(*sequence)
+            .checked_sub(1)
+            .and_then(|index| self.chunks.get_mut(index))
+            .filter(|slot| slot.is_none() && *count == self.count)
+            .ok_or(ImageError::Unreadable)?;
+        self.size += data.len();
+        if self.size > icc::MAX_PROFILE {
+            return Err(ImageError::Unreadable);
+        }
+        *slot = Some(data.to_vec());
+        Ok(())
+    }
+
+    /// Splices the sanitized profile into `out`. A profile with a segment
+    /// missing is refused.
+    fn write(self, out: &mut Vec<u8>) -> Result<(), ImageError> {
+        let Some(at) = self.at else {
+            return Ok(());
+        };
+        let mut profile = Vec::with_capacity(self.size);
+        for chunk in self.chunks {
+            profile.extend(chunk.ok_or(ImageError::Unreadable)?);
+        }
+        let profile = icc::sanitize(&profile)?;
+        let pieces: Vec<&[u8]> = profile.chunks(Self::CHUNK).collect();
+        let count = u8::try_from(pieces.len()).map_err(|_| ImageError::Unreadable)?;
+        let mut segments = Vec::with_capacity(profile.len() + 18 * pieces.len());
+        for (index, piece) in pieces.into_iter().enumerate() {
+            let length = u16::try_from(piece.len() + 16).map_err(|_| ImageError::Unreadable)?;
+            segments.extend_from_slice(&[0xFF, 0xE2]);
+            segments.extend_from_slice(&length.to_be_bytes());
+            segments.extend_from_slice(b"ICC_PROFILE\0");
+            segments.push(u8::try_from(index + 1).map_err(|_| ImageError::Unreadable)?);
+            segments.push(count);
+            segments.extend_from_slice(piece);
+        }
+        out.splice(at..at, segments);
+        Ok(())
+    }
 }
 
 impl JpegKept {
@@ -536,15 +788,14 @@ impl JpegKept {
         &mut self,
         code: u8,
         body: &[u8],
-        segment: &[u8],
         scanned: bool,
         out: &mut Vec<u8>,
     ) -> Result<(), ImageError> {
         match code {
             // The first JFIF header, density included, without its
-            // thumbnail.
+            // thumbnail. Decoders read one only when its 14 bytes are there.
             0xE0 if !self.jfif && body.starts_with(b"JFIF\0") => {
-                if let Some(header) = body.get(..12) {
+                if let Some(header) = body.get(..12).filter(|_| body.len() >= 14) {
                     self.jfif = true;
                     out.extend_from_slice(&[0xFF, 0xE0, 0, 16]);
                     out.extend_from_slice(header);
@@ -560,8 +811,19 @@ impl JpegKept {
                     out.extend_from_slice(&orientation_tiff(value));
                 }
             }
-            0xE2 if body.starts_with(b"ICC_PROFILE\0") => out.extend_from_slice(segment),
-            0xEE if body.starts_with(b"Adobe") => out.extend_from_slice(segment),
+            // The colour profile before the first scan, as decoders read
+            // it; written back at the end.
+            0xE2 if !scanned && body.starts_with(b"ICC_PROFILE\0") => {
+                self.profile.add(body, out.len())?;
+            }
+            // The Adobe segment's 12 bytes, all a decoder reads of it; one
+            // shorter is not read, and goes.
+            0xEE if body.starts_with(b"Adobe") => {
+                if let Some(adobe) = body.get(..12) {
+                    out.extend_from_slice(&[0xFF, 0xEE, 0, 14]);
+                    out.extend_from_slice(adobe);
+                }
+            }
             // Every other application segment and comments: metadata.
             _ => {}
         }
@@ -641,24 +903,25 @@ fn gif(data: &[u8], max_frames: u32) -> Result<Prepared, ImageError> {
                 }
                 out.extend_from_slice(walk.since(start));
             }
-            0x21 => {
-                let label = walk.byte()?;
-                // An application extension's first block is its identifier.
-                let looping = label == 0xFF && {
-                    let identifier = walk.data.get(walk.at..).unwrap_or_default();
-                    identifier.first() == Some(&11)
-                        && GIF_LOOPING
-                            .iter()
-                            .any(|name| identifier.get(1..12) == Some(&name[..]))
-                };
-                sub_blocks(&mut walk)?;
-                // Graphic control and plain text are drawn; looping is
-                // animation. Comments, other application and unknown
-                // extensions are dropped.
-                if matches!(label, 0xF9 | 0x01) || looping {
+            0x21 => match walk.byte()? {
+                // Graphic control: exactly one 4-byte block (disposal,
+                // delay, transparency).
+                0xF9 => {
+                    let [size, _, _, _, _, end] = walk.array()?;
+                    if size != 4 || end != 0 {
+                        return Err(ImageError::Unreadable);
+                    }
                     out.extend_from_slice(walk.since(start));
                 }
-            }
+                0xFF => {
+                    if let Some(looping) = gif_looping(&mut walk)? {
+                        out.extend_from_slice(&looping);
+                    }
+                }
+                // Comments, plain text (which no decoder the app uses
+                // draws, so a hidden text field) and unknown extensions.
+                _ => sub_blocks(&mut walk)?,
+            },
             _ => return Err(ImageError::Unreadable),
         }
     }
@@ -672,6 +935,34 @@ fn gif(data: &[u8], max_frames: u32) -> Result<Prepared, ImageError> {
         },
         bytes: out,
     })
+}
+
+/// Reads an application extension after its label. A looping extension
+/// (`NETSCAPE2.0`, `ANIMEXTS1.0`) comes back in its canonical form: the
+/// identifier and the one 3-byte sub-block with the loop count, which is all
+/// a decoder reads of it; extra sub-blocks go. Any other application
+/// extension, or a looping one without a loop count, comes back as `None`.
+fn gif_looping(walk: &mut Walk<'_>) -> Result<Option<Vec<u8>>, ImageError> {
+    let size = usize::from(walk.byte()?);
+    let identifier = walk.take(size)?;
+    let looping = GIF_LOOPING.iter().any(|name| identifier == &name[..]);
+    let mut count = None;
+    loop {
+        let length = usize::from(walk.byte()?);
+        if length == 0 {
+            break;
+        }
+        let block = walk.take(length)?;
+        if let [1, low, high, ..] = block {
+            count.get_or_insert([*low, *high]);
+        }
+    }
+    Ok(count.filter(|_| looping).map(|[low, high]| {
+        let mut out = vec![0x21, 0xFF, 11];
+        out.extend_from_slice(identifier);
+        out.extend_from_slice(&[3, 1, low, high, 0]);
+        out
+    }))
 }
 
 /// The size of the colour table a GIF packed field announces.
@@ -697,6 +988,10 @@ mod tests {
     use image::metadata::Orientation;
 
     use super::{Checked, Format, ImageError, prepare};
+    use crate::emoji::icc::{
+        self,
+        tests::{PERSONAL as PROFILE_PERSONAL, contains as icc_contains, personal_profile},
+    };
 
     fn png(width: u32, height: u32) -> Vec<u8> {
         let mut out = Vec::new();
@@ -1072,6 +1367,39 @@ mod tests {
         out
     }
 
+    /// `profile` as `pieces` `APP2` segments.
+    fn icc_segments(profile: &[u8], pieces: usize) -> Vec<Vec<u8>> {
+        let size = profile.len().div_ceil(pieces);
+        let count = u8::try_from(pieces).unwrap();
+        profile
+            .chunks(size)
+            .enumerate()
+            .map(|(index, piece)| {
+                let mut body = b"ICC_PROFILE\0".to_vec();
+                body.extend_from_slice(&[u8::try_from(index + 1).unwrap(), count]);
+                body.extend_from_slice(piece);
+                segment(0xE2, &body)
+            })
+            .collect()
+    }
+
+    /// An `iCCP` chunk body: `name`, then `profile` compressed.
+    fn iccp(name: &[u8], profile: &[u8]) -> Vec<u8> {
+        let mut body = name.to_vec();
+        body.extend_from_slice(&[0, 0]);
+        body.extend(miniz_oxide::deflate::compress_to_vec_zlib(profile, 6));
+        body
+    }
+
+    /// The colour profile the `image` crate reads from a file.
+    fn read_profile(bytes: &[u8]) -> Option<Vec<u8>> {
+        let reader = image::ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .unwrap();
+        let mut decoder = reader.into_decoder().unwrap();
+        image::ImageDecoder::icc_profile(&mut decoder).unwrap()
+    }
+
     const PERSONAL: [&[u8]; 9] = [
         b"SecretCam",
         b"SecretPro",
@@ -1090,42 +1418,60 @@ mod tests {
         let mut jfif = b"JFIF\0\x01\x02\x01\x00\x48\x00\x48".to_vec();
         // A 2 x 1 thumbnail.
         jfif.extend_from_slice(b"\x02\x01THUMBS");
+        let profile = personal_profile(4);
         for little in [false, true] {
             let mut exif = b"Exif\0\0".to_vec();
             exif.extend(camera_tiff(Some(6), little));
-            let bytes = jpeg_with(
-                &plain,
-                &[
-                    segment(0xE0, &jfif),
-                    segment(0xE1, &exif),
-                    segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>"),
-                    segment(0xE0, b"JFXX\0\x10THUMBS"),
-                    segment(0xE2, b"ICC_PROFILE\0\x01\x01profile"),
-                    segment(0xE2, b"FPXR\0flashpix"),
-                    segment(0xE2, b"MPF\0II*\0"),
-                    segment(0xED, b"Photoshop 3.0\0IPTC byline"),
-                    segment(0xEE, b"Adobe\0\x64\0\0\0\0\x01"),
-                    segment(0xEF, b"private"),
-                    segment(0xFE, b"a comment"),
-                ],
-            );
+            let mut segments = vec![
+                segment(0xE0, &jfif),
+                segment(0xE1, &exif),
+                segment(0xE1, b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>"),
+                segment(0xE0, b"JFXX\0\x10THUMBS"),
+            ];
+            // The profile in two pieces, the second first.
+            let mut pieces = icc_segments(&profile, 2);
+            pieces.reverse();
+            segments.extend(pieces);
+            segments.extend([
+                segment(0xE2, b"FPXR\0flashpix"),
+                segment(0xE2, b"MPF\0II*\0"),
+                segment(0xED, b"Photoshop 3.0\0IPTC byline"),
+                segment(0xEE, b"Adobe\0\x64\0\0\0\0\x01hidden text after it"),
+                segment(0xEF, b"private"),
+                segment(0xFE, b"a comment"),
+            ]);
+            let bytes = jpeg_with(&plain, &segments);
             assert!(contains(&bytes, b"SecretCam"));
             assert_eq!(read_orientation(&bytes), Orientation::Rotate90);
             let prepared = prepare(&bytes, 50).unwrap();
             let out = &prepared.bytes;
-            for gone in PERSONAL
-                .iter()
-                .chain(&[&b"FPXR"[..], b"MPF", b"JFXX", b"private"])
-            {
-                assert!(!contains(out, gone), "{:?}", String::from_utf8_lossy(gone));
+            for gone in PERSONAL.iter().chain(&PROFILE_PERSONAL).chain(&[
+                &b"FPXR"[..],
+                b"MPF",
+                b"JFXX",
+                b"private",
+                b"hidden text",
+            ]) {
+                assert!(
+                    !icc_contains(out, gone),
+                    "{:?}",
+                    String::from_utf8_lossy(gone)
+                );
             }
+            // The profile, sanitized, in one segment where it began.
+            let decoded = read_profile(out).unwrap();
+            assert_eq!(decoded, icc::sanitize(&profile).unwrap());
+            assert_eq!(
+                out.windows(12).filter(|w| *w == b"ICC_PROFILE\0").count(),
+                1
+            );
+            assert!(contains(out, &segment(0xEE, b"Adobe\0\x64\0\0\0\0\x01")));
             // Only the orientation is left of EXIF.
             let mut minimal = vec![0xFF, 0xE1, 0, 34];
             minimal.extend_from_slice(
                 b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0",
             );
             assert!(contains(out, &minimal));
-            assert!(contains(out, b"ICC_PROFILE\0") && contains(out, b"Adobe"));
             // The JFIF header with its density, without the thumbnail.
             assert!(contains(out, b"JFIF\0\x01\x02\x01\x00\x48\x00\x48\x00\x00"));
             assert_eq!(read_orientation(out), Orientation::Rotate90);
@@ -1223,6 +1569,7 @@ mod tests {
     #[test]
     fn png_metadata_is_removed_and_orientation_and_rendering_are_kept() {
         let plain = png(64, 40);
+        let profile = personal_profile(2);
         let bytes = png_with(
             &plain,
             &[
@@ -1237,6 +1584,7 @@ mod tests {
                 chunk(*b"bKGD", &[0, 1, 0, 2, 0, 3]),
                 chunk(*b"prVt", b"private"),
                 chunk(*b"zzZz", b"unknown"),
+                chunk(*b"iCCP", &iccp(b"Ada's camera", &profile)),
             ],
         );
         assert_eq!(read_orientation(&bytes), Orientation::Rotate270);
@@ -1267,6 +1615,14 @@ mod tests {
         assert!(contains(out, &minimal));
         assert_eq!(read_orientation(out), Orientation::Rotate270);
         assert_eq!((prepared.checked.width, prepared.checked.height), (40, 64));
+        // The colour profile keeps its colours and loses its name, date,
+        // device and text.
+        assert!(!contains(out, b"Ada's camera") && contains(out, b"ICC profile\0\0"));
+        let kept = read_profile(out).unwrap();
+        assert_eq!(kept, icc::sanitize(&profile).unwrap());
+        for personal in PROFILE_PERSONAL {
+            assert!(!icc_contains(&kept, personal));
+        }
         same_pixels(&plain, out);
         assert_eq!(prepare(out, 50).unwrap(), prepared);
         assert_eq!(prepare(&plain, 50).unwrap().bytes, plain);
@@ -1296,7 +1652,7 @@ mod tests {
     }
 
     #[test]
-    fn gif_metadata_is_removed_and_looping_and_plain_text_are_kept() {
+    fn gif_metadata_and_plain_text_are_removed_and_looping_is_kept() {
         let plain = {
             let mut out = Vec::new();
             {
@@ -1320,6 +1676,15 @@ mod tests {
             0x21, 0x01, 12, 0, 0, 0, 0, 8, 0, 8, 0, 8, 8, 0, 1, 2, b'h', b'i', 0,
         ];
         let looping = [&[0x21, 0xFF, 11][..], b"ANIMEXTS1.0", &[3, 1, 0, 0, 0]].concat();
+        // The same, with an XMP packet in sub-blocks after the loop count.
+        let padded = [
+            &[0x21, 0xFF, 11][..],
+            b"ANIMEXTS1.0",
+            &[3, 1, 0, 0, 5],
+            b"<xmp>",
+            &[0],
+        ]
+        .concat();
         let mut bytes = plain[..first].to_vec();
         bytes.extend_from_slice(&[0x21, 0xFE, 9]);
         bytes.extend_from_slice(b"a comment");
@@ -1330,20 +1695,20 @@ mod tests {
         bytes.extend_from_slice(b"<xmp>");
         bytes.push(0);
         bytes.extend_from_slice(&[0x21, 0x77, 3, 1, 2, 3, 0]);
-        bytes.extend_from_slice(&looping);
+        bytes.extend_from_slice(&padded);
         bytes.extend_from_slice(&text);
         bytes.extend_from_slice(&plain[first..]);
         let prepared = prepare(&bytes, 50).unwrap();
         assert_eq!(prepared.checked.frames, 2);
         let out = &prepared.bytes;
         assert!(!contains(out, b"a comment") && !contains(out, b"XMP"));
-        assert!(!contains(out, &[0x21, 0x77]));
+        assert!(!contains(out, &[0x21, 0x77]) && !contains(out, b"<xmp>"));
         assert!(contains(out, b"NETSCAPE2.0") && contains(out, &looping));
-        assert!(contains(out, &text));
-        // Exactly the comment, XMP and unknown blocks are gone.
+        // Plain text is a hidden text field: no decoder the app uses draws it.
+        assert!(!contains(out, &text));
+        // Exactly the comment, XMP, unknown and plain text blocks are gone.
         let mut expected = plain[..first].to_vec();
         expected.extend_from_slice(&looping);
-        expected.extend_from_slice(&text);
         expected.extend_from_slice(&plain[first..]);
         assert_eq!(out, &expected);
         let frames = |bytes: &[u8]| {
@@ -1362,6 +1727,192 @@ mod tests {
         readable.drain(unknown..unknown + 7);
         assert_eq!(frames(&readable), frames(out));
         assert_eq!(prepare(out, 50).unwrap(), prepared);
+    }
+
+    /// A 32x32 PNG of `colour` with `chunks` just before its image data.
+    fn png_of(colour: png::ColorType, chunks: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut out, 32, 32);
+            encoder.set_color(colour);
+            encoder.set_depth(png::BitDepth::Eight);
+            if colour == png::ColorType::Indexed {
+                encoder.set_palette(vec![0, 0, 0, 255, 255, 255]);
+            }
+            let mut writer = encoder.write_header().unwrap();
+            let pixels = vec![0_u8; 32 * 32 * colour.samples()];
+            writer.write_image_data(&pixels).unwrap();
+        }
+        let data = out.windows(4).position(|w| w == b"IDAT").unwrap() - 4;
+        let mut with = out[..data].to_vec();
+        for chunk in chunks {
+            with.extend_from_slice(chunk);
+        }
+        with.extend_from_slice(&out[data..]);
+        with
+    }
+
+    /// A PNG chunk kept byte for byte must have the length its structure
+    /// and the colour type give it; any other length is refused as
+    /// malformed.
+    #[test]
+    fn png_chunks_kept_must_have_their_own_length() {
+        use png::ColorType::{Grayscale, Indexed, Rgb, Rgba};
+        // PNG: each wrong length is refused; each right one passes.
+        let wrong = [
+            (Rgba, chunk(*b"pHYs", &vec![1; 100_000])),
+            (Rgba, chunk(*b"gAMA", &[0, 0, 0xB1, 0x8F, 0])),
+            (Rgba, chunk(*b"cHRM", &[0; 33])),
+            (Rgba, chunk(*b"sRGB", &[0, 0])),
+            (Rgba, chunk(*b"cICP", &[1, 13, 0, 1, 0])),
+            (Rgba, chunk(*b"mDCv", &[0; 25])),
+            (Rgba, chunk(*b"cLLi", &[0; 9])),
+            (Rgba, chunk(*b"sBIT", &[8, 8, 8])),
+            (Rgba, chunk(*b"bKGD", &[0, 0])),
+            (Rgba, chunk(*b"tRNS", &[0, 0, 0, 0, 0, 0])),
+            (Rgb, chunk(*b"tRNS", &[0; 8])),
+            (Rgb, chunk(*b"sBIT", &[8, 8, 8, 8])),
+            (Grayscale, chunk(*b"tRNS", &[0, 0, 0])),
+            (Grayscale, chunk(*b"bKGD", &[0, 0, 0, 0, 0, 0])),
+            (Grayscale, chunk(*b"PLTE", &[0, 0, 0])),
+            (Indexed, chunk(*b"tRNS", &[0, 255, 7])),
+            (Indexed, chunk(*b"bKGD", &[0, 0])),
+        ];
+        for (colour, bad) in wrong {
+            let kind = String::from_utf8_lossy(&bad[4..8]).into_owned();
+            assert_eq!(
+                run(&png_of(colour, &[bad])),
+                Err(ImageError::Unreadable),
+                "{kind} in {colour:?}"
+            );
+        }
+        let right = [
+            (Rgba, chunk(*b"pHYs", &[0, 0, 11, 19, 0, 0, 11, 19, 1])),
+            (Rgba, chunk(*b"gAMA", &[0, 0, 0xB1, 0x8F])),
+            (Rgba, chunk(*b"sBIT", &[8, 8, 8, 8])),
+            (Rgba, chunk(*b"bKGD", &[0; 6])),
+            (Rgb, chunk(*b"tRNS", &[0; 6])),
+            (Grayscale, chunk(*b"tRNS", &[0, 0])),
+            (Grayscale, chunk(*b"sBIT", &[8])),
+            (Indexed, chunk(*b"tRNS", &[0, 255])),
+            (Indexed, chunk(*b"bKGD", &[1])),
+        ];
+        for (colour, good) in right {
+            let kind = String::from_utf8_lossy(&good[4..8]).into_owned();
+            let bytes = png_of(colour, std::slice::from_ref(&good));
+            let prepared = prepare(&bytes, 50).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+            assert!(contains(&prepared.bytes, &good), "{kind} in {colour:?}");
+        }
+    }
+
+    /// The Adobe segment is cut back to the 12 bytes decoders read; tables
+    /// and headers of any length but the one their fields add up to are
+    /// refused as malformed.
+    #[test]
+    fn jpeg_segments_kept_are_held_to_their_structure() {
+        // JPEG: the Adobe segment keeps its 12 bytes and loses 60 KB of text
+        // after them.
+        let plain = jpeg(48, 32);
+        let mut adobe = b"Adobe d    ".to_vec();
+        adobe.extend(std::iter::repeat_n(b'x', 60_000));
+        let prepared = prepare(&jpeg_with(&plain, &[segment(0xEE, &adobe)]), 50).unwrap();
+        assert!(contains(&prepared.bytes, &segment(0xEE, &adobe[..12])));
+        assert!(!contains(&prepared.bytes, b"xxxx"));
+        same_pixels(&plain, &prepared.bytes);
+        // Tables and headers whose length is not what their own fields add
+        // up to are refused.
+        let frame = |extra: &[u8]| {
+            segment(
+                0xC0,
+                &[&[8, 0, 48, 0, 64, 1, 1, 0x11, 0][..], extra].concat(),
+            )
+        };
+        let scan = |extra: &[u8]| segment(0xDA, &[&[1, 1, 0, 0, 63, 0][..], extra].concat());
+        let build = |tables: &[Vec<u8>], frame: &[u8], scan: &[u8]| {
+            let mut out = vec![0xFF, 0xD8];
+            for table in tables {
+                out.extend_from_slice(table);
+            }
+            out.extend_from_slice(frame);
+            out.extend_from_slice(scan);
+            out.extend_from_slice(&[0x12, 0x34, 0xFF, 0xD9]);
+            out
+        };
+        let quantization = [&[0][..], &[1; 64]].concat();
+        let mut huffman = vec![0x00, 1];
+        huffman.extend_from_slice(&[0; 15]);
+        huffman.push(5);
+        let tables = [
+            segment(0xDB, &quantization),
+            segment(0xDB, &[&[0x10][..], &[1; 128]].concat()),
+            segment(0xC4, &huffman),
+            segment(0xDD, &[0, 4]),
+        ];
+        let good = build(&tables, &frame(&[]), &scan(&[]));
+        assert_eq!(prepare(&good, 50).unwrap().bytes, good);
+        let bad_tables = [
+            segment(0xDB, &[&quantization[..], &[9]].concat()),
+            segment(0xDB, &quantization[..64]),
+            segment(0xDB, &[&[0x20][..], &[1; 64]].concat()),
+            segment(0xDB, &[&[0x04][..], &[1; 64]].concat()),
+            segment(0xDB, &[]),
+            segment(0xC4, &[&huffman[..], &[6]].concat()),
+            segment(0xC4, &huffman[..17]),
+            segment(0xC4, &[&[0x20][..], &huffman[1..]].concat()),
+            segment(0xC4, &[&[0x04][..], &huffman[1..]].concat()),
+            segment(0xDD, &[0, 4, 0]),
+            segment(0xDD, &[0]),
+        ];
+        for bad in bad_tables {
+            let bytes = build(std::slice::from_ref(&bad), &frame(&[]), &scan(&[]));
+            assert_eq!(run(&bytes), Err(ImageError::Unreadable), "{bad:02x?}");
+        }
+        for bytes in [
+            build(&[], &frame(&[0]), &scan(&[])),
+            build(&[], &frame(&[]), &scan(&[0])),
+        ] {
+            assert_eq!(run(&bytes), Err(ImageError::Unreadable));
+        }
+        let mut dnl = build(&[], &frame(&[]), &scan(&[]));
+        dnl.truncate(dnl.len() - 2);
+        dnl.extend(segment(0xDC, &[0, 48, 0]));
+        dnl.extend_from_slice(&[0xFF, 0xD9]);
+        assert_eq!(run(&dnl), Err(ImageError::Unreadable));
+    }
+
+    /// A graphic control extension of any length but 4 is refused; a
+    /// looping extension is cut back to its loop count.
+    #[test]
+    fn gif_extensions_kept_are_held_to_their_structure() {
+        // GIF: a graphic control extension of any length but 4 is refused.
+        let gif = gif_with(40, 40, 1, (40, 40));
+        let with = |block: &[u8]| [&gif[..19], block, &gif[19..]].concat();
+        for bad in [
+            &[0x21, 0xF9, 5, 0, 0, 0, 0, 0, 0][..],
+            &[0x21, 0xF9, 3, 0, 0, 0, 0],
+            &[0x21, 0xF9, 4, 0, 0, 0, 0, 3, b'a', b'b', b'c', 0],
+        ] {
+            assert_eq!(run(&with(bad)), Err(ImageError::Unreadable), "{bad:?}");
+        }
+        assert!(run(&with(&[0x21, 0xF9, 4, 0, 5, 0, 0, 0])).is_ok());
+        // A looping extension is written back as its one 3-byte sub-block:
+        // the loop count. A longer first sub-block and any after it go.
+        let netscape = [
+            &[0x21, 0xFF, 11][..],
+            b"NETSCAPE2.0",
+            &[12, 1, 7, 0],
+            b"secret+12",
+            &[6],
+            b"<xmp/>",
+            &[0],
+        ]
+        .concat();
+        let out = prepare(&with(&netscape), 50).unwrap().bytes;
+        let canonical = [&[0x21, 0xFF, 11][..], b"NETSCAPE2.0", &[3, 1, 7, 0, 0]].concat();
+        assert_eq!(out, with(&canonical));
+        // One without a loop count says nothing and goes.
+        let countless = [&[0x21, 0xFF, 11][..], b"NETSCAPE2.0", &[3, 2, 0, 0, 0]].concat();
+        assert_eq!(prepare(&with(&countless), 50).unwrap().bytes, gif);
     }
 
     #[test]

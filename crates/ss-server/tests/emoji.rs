@@ -496,7 +496,7 @@ fn camera_png(width: u32, height: u32) -> Vec<u8> {
 }
 
 /// A looping GIF with a comment, an XMP application extension and a plain
-/// text extension before its first frame.
+/// text extension before its first frame, and the same GIF without them.
 fn camera_gif() -> (Vec<u8>, Vec<u8>) {
     let mut plain = Vec::new();
     {
@@ -526,9 +526,8 @@ fn camera_gif() -> (Vec<u8>, Vec<u8>) {
     out.push(0);
     out.extend_from_slice(&text);
     out.extend_from_slice(&plain[first..]);
-    let mut expected = plain[..first].to_vec();
-    expected.extend_from_slice(&text);
-    expected.extend_from_slice(&plain[first..]);
+    // Every block before the first frame goes, plain text included.
+    let expected = plain;
     (out, expected)
 }
 
@@ -1185,6 +1184,48 @@ async fn limits_move_within_the_ceilings_and_apply_to_the_next_upload() {
     assert_eq!(full.code(), "emoji_limit_reached");
 }
 
+/// The image limit holds for the file as stored: one that grows past it
+/// when its colour profile is given a neutral name is refused.
+#[tokio::test]
+async fn the_image_limit_holds_for_the_stored_file() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let mut session = world.sign_in(&ada).await;
+    // A profile already in its stored form, compressed as the server does,
+    // under a one-letter name: storing it adds ten bytes of name.
+    let profile =
+        ss_server::emoji::icc::sanitize(&moxcms::ColorProfile::new_display_p3().encode().unwrap())
+            .unwrap();
+    let mut iccp = b"a\0\0".to_vec();
+    iccp.extend(miniz_oxide::deflate::compress_to_vec_zlib(&profile, 9));
+    let plain = png_seeded(64, 64, 5);
+    let mut upload = plain[..33].to_vec();
+    upload.extend(png_chunk(*b"iCCP", &iccp));
+    upload.extend_from_slice(&plain[33..]);
+    let stored = ss_server::emoji::image::prepare(&upload, 50).unwrap().bytes;
+    assert_eq!(stored.len(), upload.len() + 10);
+
+    for (limit, name) in [(upload.len(), "grown"), (stored.len() - 1, "grown")] {
+        session
+            .ack(Msg::SetEmojiLimits(v1::SetEmojiLimits {
+                image_bytes: Some(u64::try_from(limit).unwrap()),
+                ..Default::default()
+            }))
+            .await;
+        let refused = world.add(&bearer(&ada), name, &upload).await;
+        assert_eq!(refused.status, StatusCode::PAYLOAD_TOO_LARGE, "{limit}");
+        assert_eq!(refused.code(), "image_too_large");
+    }
+    session
+        .ack(Msg::SetEmojiLimits(v1::SetEmojiLimits {
+            image_bytes: Some(u64::try_from(stored.len()).unwrap()),
+            ..Default::default()
+        }))
+        .await;
+    created(&world.add(&bearer(&ada), "grown", &upload).await);
+    assert_eq!(session.list(None, 0).await.total, 1);
+}
+
 #[tokio::test]
 async fn pages_carry_the_revision_they_were_read_at() {
     let world = World::new().await;
@@ -1275,6 +1316,20 @@ async fn bots_list_fetch_and_hear_emoji_and_change_them_only_by_scope() {
     assert_eq!(delete(maker.clone()).await.status, StatusCode::NO_CONTENT);
     let gone = stream.next_of("emojiDeleted").await;
     assert_eq!(gone["emoji"]["name"], "makerjoy");
+    // Each event names the marker before it, so a bot can tell it missed one.
+    assert_eq!(gone["previousRevision"], heard["revision"]);
+
+    let mut ada_session = world.sign_in(&ada).await;
+    ada_session
+        .ack(Msg::SetEmojiLimits(v1::SetEmojiLimits {
+            emoji: Some(9),
+            ..Default::default()
+        }))
+        .await;
+    let changed = stream.next_of("emojiLimitsChanged").await;
+    assert_eq!(changed["limits"]["emoji"], 9);
+    assert_eq!(changed["previousRevision"], gone["revision"]);
+    assert_ne!(changed["revision"], gone["revision"]);
 }
 
 #[tokio::test]
@@ -1831,10 +1886,80 @@ async fn png_and_gif_metadata_is_removed_and_how_they_look_kept() {
     assert_no_personal("animation", &served);
     assert!(!contains(&served, b"XMP"));
     assert!(contains(&served, b"NETSCAPE2.0"));
-    assert!(contains(&served, &[0x21, 0x01]));
+    // Plain text is a free-text field no decoder the app uses draws.
+    assert!(!contains(&served, &[0x21, 0x01]));
     assert_eq!(&served[..], &expected[..]);
     assert_eq!(gif_frames(&animation), gif_frames(&served));
     assert!(listed.animated);
+}
+
+/// A limits change, then an add, then a reconnect: every event names the
+/// marker before it, so a connection that missed the limits change sees the
+/// gap at the add and refetches, and one that heard it applies the add
+/// knowing the limits it holds are current.
+#[tokio::test]
+async fn a_missed_limits_change_shows_as_a_gap_at_the_next_add() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let mut ada_session = world.sign_in(&ada).await;
+    let mut bea_session = world.sign_in(&bea).await;
+    let welcome_marker = |session: &Session| {
+        session
+            .welcome
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .emoji_revision
+            .clone()
+            .unwrap()
+    };
+    let held = welcome_marker(&bea_session);
+
+    ada_session
+        .ack(Msg::SetEmojiLimits(v1::SetEmojiLimits {
+            frames: Some(7),
+            ..Default::default()
+        }))
+        .await;
+    // Every connection hears the new limits with the marker they follow.
+    let changed = bea_session
+        .event(|event| match event {
+            Event::EmojiLimitsChanged(changed) => Some(changed),
+            _ => None,
+        })
+        .await;
+    assert_eq!(changed.previous_revision, held);
+    assert_ne!(changed.revision, held);
+    assert_eq!(changed.limits.unwrap().frames, 7);
+    assert_eq!(
+        changed.ceilings.unwrap(),
+        ss_server::emoji::Limits::CEILINGS.to_proto()
+    );
+
+    let (_, _, revision) = created(&world.add(&bearer(&ada), "ourwave", &png(64, 64)).await);
+    let added = bea_session
+        .event(|event| match event {
+            Event::EmojiCreated(created) => Some(created),
+            _ => None,
+        })
+        .await;
+    assert_eq!(added.revision, revision);
+    // A client that heard the limits change holds its marker: the add
+    // follows on, and it applies it.
+    assert_eq!(added.previous_revision, changed.revision);
+    // A client that missed it still holds the sign-in marker: the add does
+    // not follow on, so it refetches and gets the new limits.
+    assert_ne!(added.previous_revision, held);
+    let page = bea_session.list(None, 0).await;
+    assert_eq!(page.limits.unwrap().frames, 7);
+    assert_eq!(page.revision, revision);
+
+    // On reconnect the snapshot's marker is the add's, which the client
+    // reaches only by applying every event or by the refetch.
+    drop(bea_session);
+    let again = world.sign_in(&bea).await;
+    assert_eq!(welcome_marker(&again), revision);
 }
 
 #[tokio::test]
@@ -1892,6 +2017,16 @@ async fn limit_edits_write_only_their_fields_and_limit_changes_move_the_marker()
     );
     let after_edit = marker(Arc::clone(&world.pool)).await;
     assert_ne!(after_edit, after_restart);
+    // The change goes to every connection with the marker before and after.
+    match &reply.events[..] {
+        [Event::EmojiLimitsChanged(changed)] => {
+            assert_eq!(changed.previous_revision, after_restart);
+            assert_eq!(changed.revision, after_edit);
+            assert_eq!(changed.limits.as_ref().unwrap().image_bytes, 1000);
+            assert_eq!(changed.ceilings.as_ref().unwrap().frames, 10);
+        }
+        other => panic!("expected one EmojiLimitsChanged, got {other:?}"),
+    }
     {
         let mut conn = world.pool.write().await;
         let frames = db::settings::get(&mut conn, ss_server::emoji::MAX_FRAMES_KEY)
@@ -1903,8 +2038,10 @@ async fn limit_edits_write_only_their_fields_and_limit_changes_move_the_marker()
             "an untouched field keeps its stored value"
         );
     }
-    // The same value again changes nothing, so the marker stays.
-    commands.dispatch(ada.id, &command).await.unwrap().unwrap();
+    // The same value again changes nothing, so the marker stays and no
+    // event is sent.
+    let same = commands.dispatch(ada.id, &command).await.unwrap().unwrap();
+    assert!(same.events.is_empty(), "{:?}", same.events);
     assert_eq!(marker(Arc::clone(&world.pool)).await, after_edit);
 
     // Raising the ceiling again restores the stored 50 and moves the marker.

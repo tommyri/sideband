@@ -137,7 +137,8 @@ impl EmojiCommands {
             ack: ack::Result::Empty(v1::Empty {}),
             events: vec![server_envelope::Msg::EmojiDeleted(v1::EmojiDeleted {
                 emoji: Some(emoji::to_proto(&removed)),
-                revision: revision.into(),
+                revision: revision.current.into(),
+                previous_revision: revision.previous.into(),
             })],
         })
     }
@@ -194,8 +195,10 @@ impl EmojiCommands {
         // Only the fields the command names are written.
         emoji::store_limits(&mut tx, command).await?;
         let after = emoji::limits(&mut tx, ceilings).await?;
-        // A change of the limits in force moves the marker.
-        emoji::advertise(&mut tx, after, ceilings).await?;
+        // A change of the limits in force moves the marker and is sent to
+        // every connection, so none keeps the old limits under a marker it
+        // trusts.
+        let moved = emoji::advertise(&mut tx, after, ceilings).await?;
         let details = serde_json::json!({
             "before": limits_json(before),
             "after": limits_json(after),
@@ -214,9 +217,20 @@ impl EmojiCommands {
         )
         .await?;
         tx.commit().await.map_err(db::Error::from)?;
+        let events = moved
+            .map(|revision| {
+                server_envelope::Msg::EmojiLimitsChanged(v1::EmojiLimitsChanged {
+                    limits: Some(after.to_proto()),
+                    ceilings: Some(ceilings.to_proto()),
+                    revision: revision.current.into(),
+                    previous_revision: revision.previous.into(),
+                })
+            })
+            .into_iter()
+            .collect();
         Ok(CommandReply {
             ack: ack::Result::EmojiLimits(after.to_proto()),
-            events: Vec::new(),
+            events,
         })
     }
 }

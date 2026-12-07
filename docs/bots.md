@@ -150,9 +150,10 @@ read. The image is PNG, JPEG or GIF, at most 128 pixels a side, and within
 the limits the `ListEmoji` reply carries. Every member sees the image, so
 the server does not store it byte for byte as uploaded: it removes metadata
 that could expose personal information (EXIF location, camera and dates,
-embedded thumbnails, XMP, comments, PNG text chunks) and keeps what changes
-how it looks, the EXIF orientation included. The stored size and hash are
-those of the result.
+embedded thumbnails, XMP, comments, PNG text chunks, GIF plain text, a
+colour profile's device, date and text fields) and keeps what changes how
+it looks, the EXIF orientation and colour profile included. The stored size
+and hash are those of the result, and the image limit applies to it.
 
 ```sh
 curl -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \
@@ -160,11 +161,14 @@ curl -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \
   https://chat.example.org/api/v1/emoji
 ```
 
-The event stream carries `emojiCreated` and `emojiDeleted`, each with the
-new `revision`. `welcome.emojiRevision` holds the marker at sign-in; the
-emoji themselves, with the limits in force, are fetched with
-`GET /api/v1/emoji`. The marker also changes when the limits do, so fetch
-again whenever it differs from the one you hold.
+The event stream carries `emojiCreated`, `emojiDeleted` and
+`emojiLimitsChanged` (the new `limits` and the `ceilings`), each with the
+new `revision` and the `previousRevision` before it. `welcome.emojiRevision`
+holds the marker at sign-in; the emoji themselves, with the limits in force,
+are fetched with `GET /api/v1/emoji`. Apply an event only when its
+`previousRevision` is the marker you hold, then hold its `revision`; any
+other `previousRevision` means you missed a change (for example between two
+streams), so fetch again.
 
 ### The event stream
 
