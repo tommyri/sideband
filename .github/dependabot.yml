@@ -5,22 +5,56 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      actions-patches:
+        patterns: ["*"]
+        update-types: ["patch"]
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      tauri-patches:
+        patterns: ["tauri", "tauri-*"]
+        update-types: ["patch"]
+      cargo-patches:
+        patterns: ["*"]
+        # Keep the Quinn UDP compatibility exception (#42) and deliberately
+        # pinned media dependencies visible as individual PRs.
+        exclude-patterns: ["quinn*", "rustls*", "moq-*", "opusic-c", "nnnoiseless", "sonora", "tauri", "tauri-*"]
+        update-types: ["patch"]
   - package-ecosystem: npm
     directory: /apps/desktop
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      desktop-lint:
+        dependency-type: development
+        patterns: ["eslint", "eslint-*", "@eslint/*", "typescript-eslint", "@typescript-eslint/*"]
+        update-types: ["minor", "patch"]
+      desktop-production:
+        dependency-type: production
+        patterns: ["*"]
+        exclude-patterns: ["@tauri-apps/*"]
+        update-types: ["minor", "patch"]
+      desktop-development:
+        dependency-type: development
+        patterns: ["*"]
+        exclude-patterns: ["@tauri-apps/*", "@typescript/*", "typescript", "eslint", "eslint-*", "@eslint/*", "typescript-eslint", "@typescript-eslint/*"]
+        update-types: ["minor", "patch"]
   # The fuzz crate is its own workspace with its own lockfile.
   - package-ecosystem: cargo
     directory: /fuzz
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      fuzz-patches:
+        patterns: ["*"]
+        exclude-patterns: ["quinn*", "rustls*", "moq-*", "opusic-c", "nnnoiseless", "sonora"]
+        update-types: ["patch"]
   # Dockerfile and Dockerfile.release pin base images by digest.
   - package-ecosystem: docker
     directory: /deploy
