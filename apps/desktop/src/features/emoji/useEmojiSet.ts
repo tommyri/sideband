@@ -91,19 +91,28 @@ export const LOAD_TIMEOUT_MS = 10_000
 const loaded = (set: EmojiSetView | null): set is LoadedSet =>
   !!set?.supported && set.limits !== null && set.ceilings !== null
 
+type Shown = { set: LoadedSet; revision: number }
 // `since`: the answers counted when the page arrived at a failed set or Retry
-// was chosen; until the next answer the page shows Loading.
-type Wait = { server: string; attempt: number; since: number | null; timedOut: boolean }
+// was chosen; until the next answer the page shows Loading. `shown`: the
+// last fetched set the page showed, kept when a later answer has no limits.
+type Wait = {
+  server: string
+  attempt: number
+  since: number | null
+  timedOut: boolean
+  shown: Shown | null
+}
 
 const arrive = (server: string): Wait => {
   const { error, answers } = emojiSetState(server)
-  return { server, attempt: 0, since: error ? answers : null, timedOut: false }
+  return { server, attempt: 0, since: error ? answers : null, timedOut: false, shown: null }
 }
 
 /**
  * `server`'s set for the Manage emoji page. The shell fetches the set from
  * the server on its own and keeps retrying; until a fetched set arrives
- * there are no limits to show. A failed read, or no fetched set within
+ * there are no limits to show, and an answer without them later leaves the
+ * set shown as it was. A failed read, or no fetched set within
  * `LOAD_TIMEOUT_MS` of arriving or of `retry`, gives `failed`; `retry` reads
  * the set again at once.
  */
@@ -113,6 +122,13 @@ export function useManagedEmojiSet(server: string): { emoji: ManagedEmoji; retry
   let wait = stored
   if (wait.server !== server) {
     wait = arrive(server)
+    setWait(wait)
+  }
+  if (
+    loaded(state.set) &&
+    (wait.shown?.set !== state.set || wait.shown.revision !== state.revision)
+  ) {
+    wait = { ...wait, shown: { set: state.set, revision: state.revision } }
     setWait(wait)
   }
   const { attempt } = wait
@@ -127,7 +143,7 @@ export function useManagedEmojiSet(server: string): { emoji: ManagedEmoji; retry
   }, [server, attempt])
   const retry = useCallback(() => {
     const since = emojiSetState(server).answers
-    setWait((old) => ({ server, attempt: old.attempt + 1, since, timedOut: false }))
+    setWait((old) => ({ ...old, attempt: old.attempt + 1, since, timedOut: false }))
     refreshEmojiSet(server)
   }, [server])
   const timedOut: ManagedEmoji = { state: 'failed', error: null }
@@ -138,8 +154,8 @@ export function useManagedEmojiSet(server: string): { emoji: ManagedEmoji; retry
         : { state: 'loading' }
       : state.error
         ? { state: 'failed', error: errorText(state.error.reason) }
-        : loaded(state.set)
-          ? { state: 'ready', set: state.set, revision: state.revision }
+        : wait.shown
+          ? { state: 'ready', ...wait.shown }
           : wait.timedOut
             ? timedOut
             : { state: 'loading' }

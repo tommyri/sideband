@@ -105,7 +105,7 @@ describe('one set for every reader', () => {
     </>
   )
 
-  it('reads once for chat, the picker and the Manage emoji page together, with one listener', async () => {
+  it('reads as often for chat, the picker and the Manage emoji page as for chat alone, with one listener', async () => {
     useAppStore.setState({ servers: [summary('s'), summary('t')] })
     useVoiceStore.setState({ views: { s: view, t: view } })
     const { rerender } = render(everyReader('s'))
@@ -255,6 +255,17 @@ describe('the Manage emoji page', () => {
     expect(page.result.current.emoji).toEqual({ state: 'loading' })
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(page.result.current.emoji).toEqual({ state: 'failed', error: null })
+  })
+
+  it('keeps the set it showed when a later answer has no limits', async () => {
+    const page = renderHook(() => useManagedEmojiSet('s'))
+    await settle()
+    const before = page.result.current.emoji
+    expect(before.state).toBe('ready')
+    reply = async () => ({ ...fetched(emoji('lgtm')), supported: false, limits: null })
+    emit('s', { kind: 'replaced' })
+    await settle()
+    expect(page.result.current.emoji).toEqual(before)
   })
 
   it('shows Loading after Retry until the read answers, even with a set held', async () => {

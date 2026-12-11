@@ -109,7 +109,21 @@ change to the approved frames, copy or layout.
     page shows Loading until that read answers, as when it read for itself.
   - Events are applied rather than read again for the picker and the page.
     Starting cold, the page now costs two reads (chat's schedule) instead of
-    one; with chat open it costs none.
+    one; with chat open it costs none. Three readers together cost what
+    chat alone does: two reads at the start, not one, because chat's tests
+    pin the read once the listener is in place.
+  - Chat's set now takes `limits` events and reads again on a change it
+    does not know (or none); before, both were ignored. `byName` keeps its
+    identity either way.
+  - When the shell answers nothing, the picker gets an empty unsupported set
+    instead of none; it shows the same.
+  - The page's 10 s timer is no longer stopped by a failed read, and an
+    answer without limits after a failure ends the failure; both matter
+    only for a server that never sends a fetched set.
+  - If the automatic retry clears a failure while Retry has focus, focus
+    falls to the document, as it already did when an event brought the set.
+  - The page hook starts again for another server instead of showing the
+    previous server's state until the new read.
 - Not unified, because the approved frames or the copy differ:
   - The two remove dialogs: same text, but the picker's date is fixed
     “3 Dec” (`shortDate`) where the page uses the system's format with the
@@ -121,6 +135,10 @@ change to the approved frames, copy or layout.
     grid's spoken names) and the page's (empty Raised box on failure).
   - Number formats: the picker writes “1,000” in English, the page in the
     system's format.
+  - Creator names: the picker's footer leaves out a creator who is not a
+    member, the page writes “Unknown member”.
+- The notes of T-125 and T-126 still name the removed `useServerEmoji`
+  files; they describe those tasks as built.
 - Found, not changed: `picker.css` and `emoji-admin.css` both style
   `.emoji-remove-dialog`, and both load with the app, so each dialog also
   gets the other's rules. By specificity the page's `> div` rule likely
