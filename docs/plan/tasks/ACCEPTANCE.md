@@ -167,4 +167,3 @@ Not hands-on tests, but they keep tasks open:
 |---|---|
 | Review of this reconciliation (plan documents, statuses, this page) | [T-099](T-099-plan-doc-reconciliation.md) |
 | Second-person review of `docs/security.md` | [T-067](T-067-security-acceptance.md) |
-| Code still owed: the `:` suggestions do not apply the default skin tone; responsiveness with 1,000 custom emoji is not measured | [T-125](T-125-emoji-picker.md) |
