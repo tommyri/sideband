@@ -8,7 +8,8 @@ use std::{
 
 /// Permissions each Tauri JS API import needs. App commands registered with
 /// `generate_handler!` need none. Rust-side plugin use (`StoreExt`,
-/// window-state restore, notifications, opener, updater) needs none either.
+/// window-state restore, notifications, opener, updater) needs none either;
+/// a plugin's own init script may ([`INIT_SCRIPT_PERMISSIONS`]).
 const API_PERMISSIONS: &[(&str, &str, &[&str])] = &[
     ("@tauri-apps/api/core", "invoke", &[]),
     (
@@ -17,6 +18,18 @@ const API_PERMISSIONS: &[(&str, &str, &[&str])] = &[
         &["core:event:allow-listen", "core:event:allow-unlisten"],
     ),
 ];
+
+/// Commands a registered plugin's own init script invokes in every page,
+/// whatever the frontend imports: `(registration in lib.rs, permissions)`.
+/// The notification plugin's script (`init-iife.js`, attached by
+/// `tauri_plugin_notification::init()`, which has no way to leave it out)
+/// replaces `window.Notification` and asks `is_permission_granted` once per
+/// page load; without the permission that promise rejects unhandled. The app
+/// sends notifications from Rust, so nothing else of the plugin is granted.
+const INIT_SCRIPT_PERMISSIONS: &[(&str, &[&str])] = &[(
+    "tauri_plugin_notification::init()",
+    &["notification:allow-is-permission-granted"],
+)];
 
 fn manifest(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
@@ -86,6 +99,12 @@ fn capability_grants_only_what_the_frontend_imports() {
                     file.display()
                 );
             };
+            needed.extend(permissions.iter().map(|p| (*p).to_owned()));
+        }
+    }
+    let shell = std::fs::read_to_string(manifest("src/lib.rs")).unwrap();
+    for (registration, permissions) in INIT_SCRIPT_PERMISSIONS {
+        if shell.contains(&format!(".plugin({registration})")) {
             needed.extend(permissions.iter().map(|p| (*p).to_owned()));
         }
     }
