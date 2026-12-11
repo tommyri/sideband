@@ -556,7 +556,7 @@ describe('Add emoji', () => {
 
   it.each([
     ['disconnected', 'Couldn’t add :bassline:. Check the connection and try again.'],
-    ['emoji_rate_limited', 'You’ve added 30 emoji in the last 10 minutes.'],
+    ['emoji_rate_limited', 'You’ve reached the limit for emoji added in the last 10 minutes.'],
     ['upload_quota', 'You’ve reached today’s upload limit on Night Shift. Try again tomorrow.'],
   ] as const)('can try again after %s', async (code, message) => {
     vi.mocked(api.addEmoji)

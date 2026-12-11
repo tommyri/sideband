@@ -117,11 +117,18 @@ describe('server refusals', () => {
       text: limitProblem('Night Shift', 1000),
     })
     expect(refusal(error('emoji_rate_limited'), 'x', image, context).text).toMatch(
-      /^You’ve added 30 emoji in the last 10 minutes\.$/,
+      /^You’ve reached the limit for emoji added in the last 10 minutes\.$/,
     )
     expect(
       refusal(error('emoji_rate_limited', { retryAfterMs: 60_000 }), 'x', image, context).text,
-    ).toMatch(/^You’ve added 30 emoji in the last 10 minutes\. Try again at \d\d:\d\d\.$/)
+    ).toMatch(
+      /^You’ve reached the limit for emoji added in the last 10 minutes\. Try again at \d\d:\d\d\.$/,
+    )
+    // No number: the member may have added more than a lowered limit, and
+    // without limits the sentence still holds.
+    expect(
+      refusal(error('emoji_rate_limited'), 'x', image, { ...context, limits: null }).text,
+    ).toBe('You’ve reached the limit for emoji added in the last 10 minutes.')
     expect(refusal(error('upload_quota'), 'x', image, context).text).toBe(
       'You’ve reached today’s upload limit on Night Shift. Try again tomorrow.',
     )
