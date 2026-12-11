@@ -117,9 +117,12 @@ a group DM proof for reactions. The maintainer approved all four pieces on
 - Behaviour was as the audit said; nothing needed fixing. In the app, unread
   and badges come from `ss_client_core::unread` and
   `notifications::mention_count`. The frontend reloads them on
-  `messagesChanged` but computes none itself.
+  `messagesChanged` but computes none itself. The conversation's “New
+  messages” line marks messages newer than the read cursor at opening, and
+  a reaction adds none.
 - The server read-state test reads each member's snapshot with
-  `snapshot::build`, the code a sign-in uses, instead of signing in again.
+  `snapshot::build` instead of signing in again. `build` wraps
+  `build_live`, which `Hello` runs.
   Two more sign-ins per account met the sign-in limit.
 - The client handles group DMs like any other conversation in
   `direct_messages`; the reaction reducer does not look at the kind. A
