@@ -363,6 +363,19 @@ made the change and is its record. The replaced frames were:
   **· could not load · compact**. The dialog has one size, so there is no wide frame. The note beside them and the
   Interaction plan's Reaction limits entry now name Save reaction limits.
 
+Text on approved frames changed to match: the Interaction plan's `:` suggestions example now reads “1 of 8”, its
+picker screen-reader names come from the shortcode (“thumbsup, medium skin tone”), Escape on who reacted returns
+focus to the counter from the link, and its Reaction limits entry names Save reaction limits. The introduction of
+**Add emoji · validation messages** now says Add emoji is unavailable during an upload. **Note · Who sees this**
+(Server administration → Reactions · #79) describes the dialog section. On Design system, the size labels of
+**Emoji and reactions · components** say the `:` suggestions use the 22 px wrappers, as the frames and the app do,
+and DESIGN.md says the same.
+
+Made while moving the frames, not drawn on the draft page: **Message menu · no Add reaction · compact** is the built
+menu without Add reaction and with the plain toolbar (Chat.tsx hides the item without Add reactions); the desktop
+`:` list was redrawn with the 8 built rows; the text changes in the paragraph above; and the notes beside the frames
+were reworded without review language. No component was added.
+
 Not chosen and deleted: **Who reacted · and 14 others · underline always**. “and 14 others” stays as approved and
 built, Mint and underlined only while the pointer is over it. Known limitation: Mint (#86DAC3) against the
 sentence's Ink (#F2F5F6) has a contrast of 1.49:1, so colour alone barely marks it as a link; WCAG 1.4.1 asks for

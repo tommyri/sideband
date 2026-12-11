@@ -42,7 +42,7 @@ SEC = {'chat_custom': 29631, 'chat_picker': 31655, 'chat_react': 34100, 'admin_c
 
 # The approved frames this script replaces or changes, checked before anything happens.
 OLD = {
-    37227: None, 37279: None, 29314: None, 29364: None,
+    37227: None, 37279: None, 37255: None, 37267: None, 30772: None, 29314: None, 29364: None,
     29631: 'Custom emoji · #78', 31655: 'Emoji picker · #99', 34100: 'Reactions · #79',
     36391: 'Custom emoji · #78', 37016: 'Reactions · #79', 37220: 'Emoji and reactions · #78 #99 #79',
     29844: 'Custom emoji · : suggestions · compact', 29936: 'Custom emoji · : suggestions · desktop',
@@ -238,6 +238,10 @@ f.add('Add emoji · adding, cannot be dismissed', 'Add emoji · adding, cannot b
       'because an upload cannot be taken back. Add emoji keeps its label; there is no other progress display.')
 f.add('Add emoji · footer errors, Add emoji stays available', 'Add emoji · footer errors',
       'Every footer error leaves Add emoji available, to try again.')
+board = MOVED['Add emoji · footer errors']
+intro = next(c for c in kids(board) if (NODES[str(c)].get('characters') or '').startswith('The dialog’s footer as built'))
+d.rc('text.set', {'id': intro, 'characters': 'The dialog’s footer for each error the server sends after Add emoji. The '
+                                             'rest of the dialog is unchanged.'})
 
 # 4 · Chat and voice → Emoji picker · #99
 sec = SEC['chat_picker']
@@ -422,10 +426,28 @@ d.rc('text.set', {'id': child(pb, chars='Emoji and reactions · as built'), 'cha
 place(None, pb, SEC['plan'], 2440, 120, name='Interaction · ' + TITLE + ' · #78 #99 #79')
 
 # the approved boards' lines that the built list and button name change
-for nid, old, new in [(37227, '1 of 5”.', '1 of 8”.'), (37279, 'Save settings moves', 'Save reaction limits moves')]:
+for nid, old, new in [
+        (37227, '1 of 5”.', '1 of 8”.'),
+        (37279, 'Save settings moves', 'Save reaction limits moves'),
+        (37255, 'A standard emoji reads its name, for example “thumbs up, medium skin tone”.',
+         'A standard emoji reads its shortcode name, for example “thumbsup, medium skin tone”.'),
+        (37267, 'Escape hides it without moving focus.',
+         'Escape hides it; focus stays where it is, except that from the link it returns to the counter.'),
+        (30772, 'Add emoji stays available until the server answers, except for errors the app can check first.',
+         'Add emoji is unavailable while an error the app can check first shows and while an upload is under way; '
+         'after an error from the server it is available again.')]:
     text = NODES[str(nid)]['characters']
     assert old in text, (nid, old)
     d.rc('text.set', {'id': nid, 'characters': text.replace(old, new)})
+    # a line that grows pushes the rest of its board down, and the board grows with it
+    grew = d.get(nid, ['height'])['height'] - NODES[str(nid)]['height']
+    if grew > 0:
+        parent = NODES[str(nid)]['parent']
+        y0 = NODES[str(nid)]['transform'][5]
+        for c in kids(parent):
+            if NODES[str(c)]['transform'][5] > y0:
+                d.set(c, y=d.get(c, ['y'])['y'] + grew)
+        d.set(parent, height=d.get(parent, ['height'])['height'] + grew)
 # the components board: the : suggestions use the 22 px wrappers, as the frames and the app do
 for nid, old, new in [(29314, '22 px · Inline in a message', '22 px · Messages and : suggestions'),
                       (29364, '28 px · Picker and : suggestions', '28 px · Picker')]:
@@ -434,13 +456,20 @@ for nid, old, new in [(29314, '22 px · Inline in a message', '22 px · Messages
     d.set(nid, width=210)
 MOVED['Emoji and reactions · components'] = 29202
 MOVED['Interaction · Custom emoji · #78'] = 37222
+MOVED['Interaction · Emoji picker · #99'] = 37240
 MOVED['Interaction · Reactions · #79'] = 37260
 
 # 9 · approval notes
 NOTE = ('Approved 2026-12-07 as drawn; the states added below approved 2026-12-11 as built. Decisions, copy and what '
         'is not drawn: docs/design/emoji-and-reactions.md')
-for nid in (29632, 31656, 34101, 36392, 37017):
+for nid in (29632, 34101, 36392):
     d.rc('text.set', {'id': nid, 'characters': NOTE})
+d.rc('text.set', {'id': 31656, 'characters':
+                  'Approved 2026-12-07 as drawn; the tab order corrected and Note · Tab order added 2026-12-11, as '
+                  'built. Decisions, copy and what is not drawn: docs/design/emoji-and-reactions.md'})
+d.rc('text.set', {'id': 37017, 'characters':
+                  'Approved 2026-12-07; redrawn as the Reactions section of the Server settings dialog and approved '
+                  '2026-12-11 as built. Decisions, copy and what is not drawn: docs/design/emoji-and-reactions.md'})
 d.rc('text.set', {'id': 37221, 'characters':
                   'Approved 2026-12-07 as drawn; Focus, limits and retries approved 2026-12-11 as built. Decisions, '
                   'copy and what is not drawn: docs/design/emoji-and-reactions.md'})

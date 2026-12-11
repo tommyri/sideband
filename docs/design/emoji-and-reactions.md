@@ -14,9 +14,11 @@ desktop frames 1440 × 900, as elsewhere in the workspace. Settings sheets reuse
 
 ## Walk through the design
 
-Open the [editable workspace](Sideband%20workspace.figcraft). Each section starts with the line “Approved 2026-12-07
-as drawn; the states added below approved 2026-12-11 as built”. In each section the 2026-12-11 states follow the
-line “Added 2026-12-11”, below the frames approved first.
+Open the [editable workspace](Sideband%20workspace.figcraft). Each section starts with an approval line that gives
+both dates. In **Custom emoji · #78** on both pages and **Reactions · #79** on Chat and voice, the states approved on
+2026-12-11 follow the line “Added 2026-12-11”, below the frames approved first. **Reactions · #79** on Server
+administration was redrawn as a whole, the picker frames were corrected in place, and the Interaction plan section
+gained **Focus, limits and retries**.
 
 | Page | Section | What it holds |
 | --- | --- | --- |
@@ -375,7 +377,8 @@ Implementers decide these from the text here, or bring them back to the maintain
 
 T-124 to T-128 built states the frames approved on 2026-12-07 leave out, and a few that differ from them. They were
 drawn from the app's components on a draft page and approved as drawn on 2026-12-11. They now sit in the sections
-above, after the line “Added 2026-12-11”, and the tables above list them. What that approval settled:
+above (see [Walk through the design](#walk-through-the-design)), and the tables above list them. What that approval
+settled:
 
 - The `:` suggestions show up to 8 rows in the built order: the emoji named exactly as typed, then the server's
   custom emoji by name, then standard emoji in catalog order.
