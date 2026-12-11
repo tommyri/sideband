@@ -103,6 +103,22 @@ Nothing is open; the default ceilings were confirmed on 2026-12-06.
     unlocked. The `:` suggestions get a visible header. Decided on 2026-12-06
     from the design draft.
 
+## Maintainer decisions (2026-12-11)
+After the audit of #78 against `main`, the maintainer accepted these as built:
+
+- `:name:` inside link text stays as typed (T-124), where #78's text says it
+  renders.
+- Emoji images download in the order they are requested, not on-screen ones
+  first (T-121).
+- A cropped or scaled image is uploaded in sRGB without its colour profile
+  (T-125).
+- Review points left as built: emoji images may be cached for a day, the
+  image size ceiling is bounded by the general upload limit, and taking many
+  names is bounded by the add rate limit and `MANAGE_EMOJI`.
+
+Wanted as a follow-up: custom emoji shown as images in the message box while
+writing (#157).
+
 ## Acceptance criteria
 - `tests/emoji.rs`: add, list, serve and remove with events and audit
   entries; every refusal with its code and field; the permission bits; the

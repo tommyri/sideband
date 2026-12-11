@@ -64,6 +64,10 @@ on 2026-12-11.
    emoji added and removed from the picker (see #78). Decided on 2026-12-06
    from the design draft.
 
+## Maintainer decision (2026-12-11)
+The default skin tone is kept per member and per server: a member can use a
+different tone on another server.
+
 ## Decisions
 1. **What a standard emoji inserts:** its characters, with the tone applied,
    as #78 says messages hold them. A custom emoji inserts `:name:`, with a
