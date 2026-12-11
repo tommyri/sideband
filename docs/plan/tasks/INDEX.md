@@ -245,7 +245,7 @@ follow-ups of T-106's answers:
 | [T-119](T-119-server-local-names.md) | Let members name a server for themselves | M | — | in-progress |
 | [T-120](T-120-custom-emoji-server.md) | Let a server add custom emoji: server and protocol | L | — | awaiting-acceptance |
 | [T-121](T-121-desktop-emoji-sync-and-cache.md) | Custom emoji in the desktop app: set sync and image cache | L | T-120 | awaiting-acceptance |
-| [T-122](T-122-emoji-catalog.md) | The full standard emoji catalog, generated from a pinned source | M | T-120 | awaiting-acceptance |
+| [T-122](T-122-emoji-catalog.md) | The full standard emoji catalog, generated from a pinned source | M | T-120 | done |
 | [T-123](T-123-reactions-server.md) | React to messages: server and protocol | L | — | awaiting-acceptance |
 | [T-124](T-124-emoji-in-chat.md) | Custom emoji in chat messages and the `:` suggestions | M | T-121, T-122 | awaiting-acceptance |
 | [T-125](T-125-emoji-picker.md) | The emoji picker, with adding and removing custom emoji | L | T-121, T-122 | awaiting-acceptance |

@@ -1,6 +1,6 @@
 # T-122 — The full standard emoji catalog, generated from a pinned source
 
-Status: awaiting-acceptance
+Status: done
 Phase: 3
 Size: M
 Depends on: T-120
