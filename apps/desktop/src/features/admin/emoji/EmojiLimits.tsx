@@ -19,6 +19,7 @@ export function EmojiLimits({
   server,
   limits,
   ceilings,
+  revision,
   back,
 }: {
   serverId: string
@@ -26,6 +27,8 @@ export function EmojiLimits({
   server: string
   limits: EmojiLimitsView
   ceilings: EmojiLimitsView
+  /** Changes with every read of the set and every event applied to it. */
+  revision: number
   back: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -34,10 +37,10 @@ export function EmojiLimits({
   const [checked, setChecked] = useState<Partial<Record<LimitKey, boolean>>>({})
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<{ saved: true } | { error: string } | null>(null)
-  // The reply to a save, shown until the set's own update arrives: the
-  // `limits` prop is a new object after every read of the set.
-  const [applied, setApplied] = useState<{ after: EmojiLimitsView; saved: EmojiLimitsView }>()
-  const shown = applied?.after === limits ? applied.saved : limits
+  // The reply to a save, shown until the set's own update arrives: the next
+  // read of the set or event applied to it changes `revision`.
+  const [applied, setApplied] = useState<{ after: number; saved: EmojiLimitsView }>()
+  const shown = applied?.after === revision ? applied.saved : limits
   useLayoutEffect(() => heading.current?.focus(), [])
   const fieldOf = (key: LimitKey) => limitFields.find((f) => f.key === key)!
   const errorFor = (key: LimitKey) => {
@@ -86,7 +89,7 @@ export function EmojiLimits({
     setBusy(true)
     try {
       const saved = await setEmojiLimits(input)
-      setApplied({ after: limits, saved })
+      setApplied({ after: revision, saved })
       settle(sent)
       setOutcome({ saved: true })
     } catch (error) {

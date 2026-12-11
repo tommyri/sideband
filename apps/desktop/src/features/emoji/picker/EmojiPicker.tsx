@@ -35,7 +35,7 @@ import {
   useDefaultSkinTone,
   useRecentEmoji,
 } from './preferences'
-import { useServerEmoji } from './useServerEmoji'
+import { useEmojiSetView, useReducedMotion } from '../useEmojiSet'
 import { CustomEmojiImage } from './CustomEmojiImage'
 import { useImageStatus, type ImageStatus } from './useImageStatus'
 import { EmojiMenu } from './EmojiMenu'
@@ -81,7 +81,7 @@ export function EmojiPicker({
   const view = useVoiceStore((s) => s.views[server])
   const user = view?.ownUserId ?? ''
   const canCreate = !!view?.canCreateEmoji
-  const { set, loading } = useServerEmoji(server)
+  const { set, loading } = useEmojiSetView(server)
   const supported = !!set?.supported
   const custom = useMemo(() => (supported ? (set?.emoji ?? []) : null), [supported, set])
   const tone = useDefaultSkinTone(server, user)
@@ -900,17 +900,4 @@ function OneTimeTone({
       ))}
     </div>
   )
-}
-
-function useReducedMotion() {
-  const query = '(prefers-reduced-motion: reduce)'
-  const [reduced, setReduced] = useState(() => !!globalThis.matchMedia?.(query).matches)
-  useEffect(() => {
-    const media = globalThis.matchMedia?.(query)
-    if (!media) return
-    const update = () => setReduced(media.matches)
-    media.addEventListener?.('change', update)
-    return () => media.removeEventListener?.('change', update)
-  }, [])
-  return reduced
 }

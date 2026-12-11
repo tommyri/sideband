@@ -1,8 +1,11 @@
 // “Remove :name:?” from the picker's menu on an emoji the member added
-// (#78). Focus starts on Keep emoji. The Manage emoji page has its own
-// confirmation; the two can become one.
+// (#78). Focus starts on Keep emoji. The Manage emoji page's confirmation
+// (`admin/emoji/RemoveEmojiDialog.tsx`) has the same text but its own
+// layout, date format and error line, so the two share only
+// `removeCustomEmoji`.
 import { useId, useRef, useState } from 'react'
-import { removeEmoji, type EmojiView } from '../api'
+import type { EmojiView } from '../api'
+import { removeCustomEmoji } from '../remove'
 import { asEmojiError, shortDate } from './validation'
 import { Modal } from './Modal'
 
@@ -67,18 +70,12 @@ export function RemoveEmojiDialog({
             setBusy(true)
             setError('')
             try {
-              await removeEmoji(server, emoji.id)
+              await removeCustomEmoji(server, emoji.id)
               onClose(true)
             } catch (caught) {
-              const error = asEmojiError(caught)
-              // Someone else removed it first: it is gone, as asked.
-              if (error.code === 'not_found') {
-                onClose(true)
-                return
-              }
               // Not drawn: the server's own explanation, so the emoji is not
               // silently kept.
-              setError(error.message || `Couldn’t remove ${name}.`)
+              setError(asEmojiError(caught).message || `Couldn’t remove ${name}.`)
               setBusy(false)
             }
           }}
