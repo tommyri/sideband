@@ -64,12 +64,10 @@ export function useChatReactions({
     if (counter.me) change(message.id, counter.emoji, false)
     else if (canReact) change(message.id, counter.emoji, true)
   }
-  const focusCounter = (message: string, key: string) =>
-    document
-      .querySelector<HTMLElement>(
-        `[data-message-id="${CSS.escape(message)}"] [data-reaction-key="${CSS.escape(key)}"]`,
-      )
-      ?.focus()
+  const counterElement = (message: string, key: string) =>
+    document.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(message)}"] [data-reaction-key="${CSS.escape(key)}"]`,
+    )
 
   const row = (message: BridgeMessage): ReactNode => {
     if (!enabled || message.deleted) return null
@@ -131,10 +129,8 @@ export function useChatReactions({
           }
           counters={countersOf(everyoneMessage)}
           emoji={emoji}
-          onClose={() => {
-            setEveryone(null)
-            focusCounter(everyone.message, everyone.key)
-          }}
+          onClose={() => setEveryone(null)}
+          returnTo={() => counterElement(everyone.message, everyone.key)}
         />
       )}
       <ToastRegion above={composer} />

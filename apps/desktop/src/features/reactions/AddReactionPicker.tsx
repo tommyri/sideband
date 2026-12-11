@@ -22,7 +22,7 @@ export function AddReactionPicker({
   server: string
   /** The control that opened it: the picker sits under it. */
   opener: HTMLElement
-  /** `end` lines up the right edges (the message toolbar); `start` the left. */
+  /** `end` lines up with the message toolbar's right edge; `start` with the opener's left. */
   align: 'start' | 'end'
   /** The footer line, such as “Choose an emoji to react to Owen’s message.” */
   hint: string
@@ -31,18 +31,11 @@ export function AddReactionPicker({
   onClose: (focus: boolean) => void
 }) {
   const panel = useRef<HTMLDivElement>(null)
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
+  // Placed on the first render: the picker moves focus to Search as it
+  // mounts, which a hidden panel would refuse.
+  const [place, setPlace] = useState(() => placeUnder(opener, align))
   useLayoutEffect(() => {
-    const measure = () => {
-      const rect = opener.getBoundingClientRect()
-      const left = align === 'end' ? rect.right - WIDTH : rect.left
-      const below = rect.bottom + GAP
-      const top = below + HEIGHT <= window.innerHeight - 8 ? below : rect.top - GAP - HEIGHT
-      setPlace({
-        left: Math.max(8, Math.min(left, window.innerWidth - WIDTH - 8)),
-        top: Math.max(8, Math.min(top, window.innerHeight - HEIGHT - 8)),
-      })
-    }
+    const measure = () => setPlace(placeUnder(opener, align))
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
@@ -64,7 +57,7 @@ export function AddReactionPicker({
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [opener])
   return createPortal(
-    <div ref={panel} className="reaction-picker-anchor" style={place ?? { visibility: 'hidden' }}>
+    <div ref={panel} className="reaction-picker-anchor" style={place}>
       <EmojiPicker
         server={server}
         label="Add reaction"
@@ -75,4 +68,21 @@ export function AddReactionPicker({
     </div>,
     opener.closest('.app-shell') ?? document.body,
   )
+}
+
+/**
+ * Under the opener, `GAP` px below it, or above when it does not fit. From
+ * the message toolbar, the picker lines up with the toolbar's right edge.
+ */
+function placeUnder(opener: HTMLElement, align: 'start' | 'end') {
+  const rect = (
+    align === 'end' ? (opener.closest('.chat-actions') ?? opener) : opener
+  ).getBoundingClientRect()
+  const left = align === 'end' ? rect.right - WIDTH : rect.left
+  const below = rect.bottom + GAP
+  const top = below + HEIGHT <= window.innerHeight - 8 ? below : rect.top - GAP - HEIGHT
+  return {
+    left: Math.max(8, Math.min(left, window.innerWidth - WIDTH - 8)),
+    top: Math.max(8, Math.min(top, window.innerHeight - HEIGHT - 8)),
+  }
 }

@@ -21,7 +21,8 @@ async function everyone(server: string, message: string, emoji: string) {
   do {
     const page = await listReactions(server, message, emoji, { cursor })
     reactors.push(...page.reactors)
-    cursor = page.next
+    // A cursor that does not move would never end.
+    cursor = page.next === cursor ? undefined : page.next
   } while (cursor)
   return reactors
 }
@@ -34,6 +35,7 @@ export function EveryoneDialog({
   counters,
   emoji,
   onClose,
+  returnTo,
 }: {
   server: string
   serverName: string
@@ -43,6 +45,8 @@ export function EveryoneDialog({
   counters: readonly Counter[]
   emoji: EmojiSet
   onClose: () => void
+  /** Where focus goes once the dialog has closed: the counter it opened from. */
+  returnTo: () => HTMLElement | null | undefined
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [groups, setGroups] = useState<ReadonlyMap<string, { count: number; group: Group }>>(
@@ -87,12 +91,20 @@ export function EveryoneDialog({
     }
   }, [wanted, server, message])
 
+  const back = useRef(returnTo)
+  useLayoutEffect(() => {
+    back.current = returnTo
+  })
   useLayoutEffect(() => {
     const element = dialog.current
     if (!element) return
     if (!element.open) element.showModal()
     element.querySelector<HTMLElement>('.everyone-group h3')?.focus()
-    return () => element.close()
+    return () => {
+      element.close()
+      // Only now: while the modal dialog is open, the rest of the page is inert.
+      back.current()?.focus()
+    }
   }, [])
 
   const headings = () =>

@@ -142,8 +142,10 @@ export function ReactionRow({
           tabIndex: index === current ? 0 : -1,
           'aria-describedby': shown?.key === counter.key ? popoverId : undefined,
           className: `reaction-counter${counter.me ? ' mine' : ''}`,
-          onFocus: () => {
+          onFocus: (event: FocusEvent<HTMLElement>) => {
             setActive(index)
+            // Keyboard focus shows who reacted at once; a click leaves it to hover.
+            if (!keyboardFocus(event.currentTarget)) return
             clearTimeout(timer.current)
             if (dismissed.current !== counter.key) setShown({ key: counter.key, how: 'focus' })
           },
@@ -236,6 +238,15 @@ export function ReactionRow({
       )}
     </div>
   )
+}
+
+/** Whether `element` has focus the user should see (keyboard, not a click). */
+function keyboardFocus(element: HTMLElement) {
+  try {
+    return element.matches(':focus-visible')
+  } catch {
+    return true
+  }
 }
 
 /** Moves focus to the first tab stop after `element`, leaving the row. */

@@ -130,7 +130,10 @@ button.reaction-counter:hover,
 
 /* Everyone who reacted: a dialog over the conversation. */
 .everyone-dialog {
+  position: fixed;
+  inset: 0;
   box-sizing: border-box;
+  margin: auto;
   width: min(520px, calc(100vw - 32px));
   max-height: min(640px, calc(100vh - 64px));
   padding: 0;
@@ -208,8 +211,8 @@ button.reaction-counter:hover,
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  margin: 0 0 6px;
-  padding: 4px 8px;
+  margin: 0 0 6px -8px;
+  padding: 2px 6px;
   border: 2px solid transparent;
   border-radius: 8px;
   font-size: 14px;
@@ -217,7 +220,8 @@ button.reaction-counter:hover,
   line-height: 20px;
 }
 
-.everyone-group h3:focus-visible {
+/* Focus moves here when the dialog opens, by mouse too, so it always shows. */
+.everyone-group h3:focus {
   border-color: var(--focus);
   outline: none;
 }
@@ -237,7 +241,7 @@ button.reaction-counter:hover,
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px 16px;
   margin: 0;
-  padding: 0 0 0 10px;
+  padding: 0;
   list-style: none;
   font-size: 13px;
   line-height: 20px;
@@ -255,7 +259,7 @@ button.reaction-counter:hover,
 }
 
 .everyone-status {
-  margin: 0 0 0 10px;
+  margin: 0;
   font-size: 13px;
   line-height: 20px;
 }
