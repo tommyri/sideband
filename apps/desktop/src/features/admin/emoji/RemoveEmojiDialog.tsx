@@ -35,7 +35,7 @@ export function RemoveEmojiDialog({
   return (
     <dialog
       ref={dialog}
-      className="emoji-remove-dialog"
+      className="emoji-admin-remove-dialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-text ${id}-held ${id}-who`}
       onCancel={(event) => {
@@ -48,7 +48,7 @@ export function RemoveEmojiDialog({
       <p id={`${id}-text`}>
         Messages that use it will show {name} as text. Reactions with it stay and show as text too.
       </p>
-      <p id={`${id}-held`} className="emoji-remove-held">
+      <p id={`${id}-held`} className="emoji-admin-remove-held">
         For 30 days only members with Manage emoji can add a new emoji named {name}.
       </p>
       <p id={`${id}-who`}>
@@ -56,7 +56,7 @@ export function RemoveEmojiDialog({
         straight away.
       </p>
       {error && (
-        <p role="alert" className="emoji-remove-error">
+        <p role="alert" className="emoji-admin-remove-error">
           {error}
         </p>
       )}
@@ -74,7 +74,7 @@ export function RemoveEmojiDialog({
         </button>
         <button
           type="button"
-          className="button emoji-remove-confirm"
+          className="button emoji-admin-remove-confirm"
           aria-disabled={busy}
           onClick={() => {
             if (!busy) remove()

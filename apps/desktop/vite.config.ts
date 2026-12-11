@@ -29,5 +29,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Stylesheets stay empty in tests, except as text (`?raw`) for tests
+    // that read their selectors.
+    css: { include: [/\.css\?raw$/] },
   },
 })
