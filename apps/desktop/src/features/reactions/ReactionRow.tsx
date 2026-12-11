@@ -291,15 +291,18 @@ function WhoReacted({
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
   const reactors = useReactors(server, message, counter.emoji, counter.key, counter.count, true)
   // 10 px below the counter, from its left edge, kept inside the window.
+  const find = useRef(anchor)
+  useLayoutEffect(() => {
+    find.current = anchor
+  })
   useLayoutEffect(() => {
     const measure = () => {
-      const rect = anchor()?.getBoundingClientRect()
+      const rect = find.current()?.getBoundingClientRect()
       const width = card.current?.offsetWidth ?? 0
       if (!rect) return
-      setPlace({
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
-        top: rect.bottom + 10,
-      })
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
+      const top = rect.bottom + 10
+      setPlace((old) => (old?.left === left && old.top === top ? old : { left, top }))
     }
     measure()
     window.addEventListener('resize', measure)
@@ -308,7 +311,7 @@ function WhoReacted({
       window.removeEventListener('resize', measure)
       document.removeEventListener('scroll', measure, true)
     }
-  }, [anchor, reactors])
+  }, [counter.key, reactors])
   let sentence
   if (reactors.status === 'loading') sentence = <>Loading who reacted with {counter.emoji}…</>
   else if (reactors.status === 'failed')

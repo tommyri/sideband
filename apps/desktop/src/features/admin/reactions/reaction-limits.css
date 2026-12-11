@@ -1,0 +1,96 @@
+/* Reaction limits (#79): the Reactions part of Server settings. */
+.reaction-limits {
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+.reaction-limits h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.reaction-limits > p {
+  margin: 8px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.reaction-limits fieldset {
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+}
+.reaction-limit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+}
+.reaction-limit {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+.reaction-limit label {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.reaction-limit-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.reaction-limit-input input {
+  box-sizing: border-box;
+  width: 110px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.reaction-limit-input input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.reaction-limit-input input[aria-invalid='true'] {
+  border-color: var(--alert);
+}
+.reaction-limit p {
+  margin: 2px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.reaction-limits .reaction-limit-error {
+  color: var(--alert);
+}
+.reaction-limits-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 22px;
+}
+.reaction-limits-actions .button {
+  flex: none;
+  min-width: 120px;
+}
+.reaction-limits-actions p {
+  margin: 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+@media (max-width: 650px) {
+  .reaction-limit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

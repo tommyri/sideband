@@ -48,6 +48,7 @@ export function AdminDialog({
           server={server}
           connected={connected}
           permitted={view.canManageServer}
+          reactions={!!view.supportsReactions}
           close={close}
         />
       )}
