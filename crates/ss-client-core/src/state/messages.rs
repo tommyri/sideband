@@ -188,6 +188,8 @@ impl MessageCache {
         message.link_previews.clear();
         message.mentions.clear();
         message.reply_to = None;
+        // Deleting a message deletes its reactions (#79).
+        message.reactions.clear();
         self.deleted.insert(key, message);
     }
     pub(super) fn remove(&mut self, key: Id) {

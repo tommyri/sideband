@@ -1110,10 +1110,17 @@ mod tests {
             ..Default::default()
         };
         state.message(Some(message.clone()), false, true).unwrap();
+        state
+            .messages
+            .get_mut(&channel)
+            .unwrap()
+            .react(key, &unicode("👍"), 2, Some(true));
         state.message(Some(message.clone()), true, false).unwrap();
         let cache = state.messages.get_mut(&channel).unwrap();
         assert_eq!(cache.deleted().len(), 1);
         assert_eq!(cache.deleted()[0].content, "");
+        // Its reactions went with it (#79).
+        assert_eq!(cache.deleted()[0].reactions, []);
         cache
             .load(vec![message.clone()], Fetch::Before(None), false)
             .unwrap();
