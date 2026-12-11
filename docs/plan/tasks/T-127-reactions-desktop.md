@@ -91,10 +91,13 @@ reactions (not drawn); mobile.
   live events in a second shell). Search results show no counters.
 - Checked offscreen in Chromium with the e2e bridge fixture
   (`e2e/compact-call.mjs`, “reaction counters, who reacted, the picker and
-  the toast sit where the frames put them”): 28 px counters 6 px apart, the
-  Mint stroke and count, the popover 10 px below the counter from its left
-  edge, the picker under the toolbar and right-aligned with it with focus
-  in Search, the toast's size and place, focus in the full list and back.
+  the toast sit where the frames put them”, at 1280 × 800 and 760 × 600):
+  28 px counters 6 px apart, 16 px emoji text, the Mint stroke and count,
+  the popover 10 px below the counter from its left edge, the picker under
+  the toolbar and right-aligned with it with focus in Search, the toast's
+  size and place, focus in the full list and back. The Reactions limits
+  were rendered once in the same way (not kept as a test) and compared with
+  the frame: the range in Alert and focus on the field after Save settings.
 
 ## Differences from the frames
 - Reaction limits are a **Reactions** section inside the existing Server
@@ -106,6 +109,26 @@ reactions (not drawn); mobile.
 - The add chip after the counters opens the picker left-aligned with the
   chip; from the toolbar and menu it is right-aligned with the toolbar. It
   opens above when there is no room below.
+- So Server settings has two **Save settings** buttons: the existing one
+  for name, icon and registration, and the Reactions section's own, which
+  sits below a divider.
+
+## Choices where the design is silent
+- When the focused counter goes away (one's last reaction of that emoji
+  taken back, or one's own counter that stops being a button without Add
+  reactions), focus moves to the counter now in its place; when the row
+  goes away, to the message.
+- In a window too short for the picker below or above the message, it
+  sits as low as it fits.
+- A click on a counter does not show who reacted at once; hover (after the
+  delay) or keyboard focus does.
+- One toast at a time; a new one replaces it. Without a composer the toast
+  sits 24 px above the window's bottom.
+- A reactor counts as having left when their account is deleted or they
+  are not in the server's member list.
+- In a DM, copy names the conversation by the DM's name (“You can’t add
+  reactions in Mina.”).
+- Search results show no counters.
 
 ## Copy for the maintainer to approve
 Not in the approved frames or the copy list; kept until approved or changed.
@@ -129,3 +152,11 @@ Not in the approved frames or the copy list; kept until approved or changed.
 | Reaction limits | Before they arrive | “Loading reaction limits…” |
 | Reaction limits, beside Save settings | After a save | “Reaction limits saved.” |
 | Reaction limits, Save settings | While saving | “Saving…” |
+| Picker footer, full list subtitle | The author has no name | “Unknown author” |
+| Who reacted, full list | A reactor with no name | “Unknown member” |
+| Toast | The server's name is unknown | “This server” |
+| Toast, popover | A DM or channel without a name | “this conversation”, “#channel” |
+| Counter names (screen readers) | Skin tones | “thumbsup, medium-dark skin tone” (light, medium-light, medium, medium-dark, dark) |
+| Full list | A group loading or failed | “Loading who reacted with 🎉…”, “24 reactions with 🎉. Names couldn’t load.” (the popover's approved lines) |
+| Reaction limits, in Alert | A read or save fails | the shell's message: “That server is not connected.”, “The server did not answer in time. The change may still have happened.”, “The request failed.”, “This server has no reactions.”, “The server sent no limits.”, or the server's own message |
+| Not shown in the UI | Malformed input | “Invalid server identity.”, “Invalid message id.”, “Invalid page cursor.” |
