@@ -18,6 +18,8 @@ import { copyWithEmojiNames } from './copy'
 import { useAppStore } from '../../store/app-store'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import { invokeBridge } from '../../lib/tauri'
+import { useVoiceStore } from '../voice/store'
+import { setDefaultSkinTone } from '../emoji/picker/preferences'
 
 const events = vi.hoisted(() => ({ handler: null as null | ((event: unknown) => void) }))
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
@@ -345,6 +347,83 @@ it('lists custom emoji under the heading with their image and server name, and i
     (await screen.findByRole('option', { name: ':tapeloop:, Night Shift' })).querySelector('img'),
   ).not.toBeNull()
   await act(async () => {})
+})
+
+it('shows and inserts the default skin tone in standard emoji that have tones, and only those', () => {
+  const own = [custom('tapeloop'), custom('taco_truck')]
+  // 👍 has tones: the row shows, inserts and says the tone.
+  expect(completeOptions(':', 'thumbsu', [], [], 3)).toEqual([
+    { label: '👍🏽 :thumbsup:', value: '👍🏽 ', name: 'thumbsup', glyph: '👍🏽', tone: 3 },
+  ])
+  // The exact match too, and two-person emoji get the tone for both.
+  expect(completeOptions(':', 'wave', [], [], 5)[0]).toMatchObject({ glyph: '👋🏿', tone: 5 })
+  expect(completeOptions(':', 'handshake', [], [], 2)[0]).toMatchObject({ glyph: '🤝🏼' })
+  // Emoji without tones and custom emoji are as they were; so is everything
+  // with no default tone. The rows, their order and count do not change.
+  for (const query of ['ta', 'tada', 'wav', '', 'thumbsu', 'taco']) {
+    const plain = completeOptions(':', query, [], own)
+    expect(completeOptions(':', query, [], own, 0), query).toEqual(plain)
+    const toned = completeOptions(':', query, [], own, 4)
+    expect(toned.map((o) => o.name)).toEqual(plain.map((o) => o.name))
+    toned.forEach((option, index) => {
+      const before = plain[index]!
+      if (option.tone === undefined) expect(option).toEqual(before)
+      else expect(option.glyph).not.toBe(before.glyph)
+    })
+  }
+  expect(completeOptions(':', 'tada', [], [], 3)).toEqual([
+    { label: '🎉 :tada:', value: '🎉 ', name: 'tada', glyph: '🎉' },
+  ])
+})
+
+it('follows the member’s default skin tone on this server in the composer, as it changes', async () => {
+  localStorage.clear()
+  useVoiceStore.setState({ views: { s: { ownUserId: ME } } as never })
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'get_emoji' ? setView() : undefined,
+  )
+  setDefaultSkinTone('s', ME, 3)
+  // Another member's tone and this member's tone on another server do not apply.
+  setDefaultSkinTone('s', OWEN, 1)
+  setDefaultSkinTone('other', ME, 5)
+  try {
+    render(
+      <Composer
+        server="s"
+        channel="c"
+        disabled={false}
+        target={null}
+        cancel={vi.fn()}
+        sent={vi.fn()}
+      />,
+    )
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement
+    fireEvent.change(input, { target: { value: 'nice :wav', selectionStart: 9 } })
+    await screen.findByRole('listbox', { name: 'Emoji matching :wav' })
+    const names = () => screen.getAllByRole('option').map((o) => o.getAttribute('aria-label'))
+    expect(names()).toEqual([
+      ':wave:, medium skin tone',
+      ':wavy_dash:',
+      ':waving_black_flag:',
+      ':waving_white_flag:',
+    ])
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('👋🏽:wave:')
+    expect(screen.getAllByRole('option')[1]).toHaveTextContent('〰️:wavy_dash:')
+    // A new default in the picker reaches the open list.
+    act(() => setDefaultSkinTone('s', ME, 5))
+    expect(names()[0]).toBe(':wave:, dark skin tone')
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('👋🏿:wave:')
+    act(() => setDefaultSkinTone('s', ME, 0))
+    expect(names()[0]).toBe(':wave:')
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('👋:wave:')
+    act(() => setDefaultSkinTone('s', ME, 2))
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input.value).toBe('nice 👋🏼 ')
+    await act(async () => {})
+  } finally {
+    useVoiceStore.setState({ views: {} })
+    localStorage.clear()
+  }
 })
 
 it('keeps the @ list as it was, without the emoji heading', () => {

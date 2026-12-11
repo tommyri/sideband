@@ -167,15 +167,20 @@ pub async fn observe(app: &AppHandle, server: &str, store: &StateStore, event: &
         let _ = client.set_presence(presence).await;
     }
     voice_cues(app, &state, server, store, event, &prefs).await;
-    let ClientEvent::MessageReceived {
-        channel,
-        message: message_id,
-    } = event
-    else {
+    let Some((channel, message_id)) = alert_candidate(event) else {
         return;
     };
-    let (channel, message_id) = (*channel, *message_id);
     notify_message(app, &state, server, store, channel, message_id).await;
+}
+
+/// The message `event` may alert for, as `(channel, message)`: only a newly
+/// received one. Reactions, edits and deletions arrive as changed messages
+/// and never alert (#79).
+fn alert_candidate(event: &ClientEvent) -> Option<(Id, Id)> {
+    match event {
+        ClientEvent::MessageReceived { channel, message } => Some((*channel, *message)),
+        _ => None,
+    }
 }
 
 /// Refresh this server's mention count, drop activation targets the user can
@@ -358,6 +363,22 @@ pub fn presence(store: &StateStore, dnd: bool) -> v1::SetPresence {
 mod tests {
     use super::*;
     use ss_client_core::notifications::Level;
+    /// A reaction reaches the shell as `MessagesChanged` (asserted against
+    /// a real server in `ss-server`'s `client_core` tests), which never
+    /// alerts; only a received message does.
+    #[test]
+    fn only_a_received_message_alerts_and_a_reaction_never_does() {
+        let (channel, message) = (Id::generate(), Id::generate());
+        assert_eq!(
+            alert_candidate(&ClientEvent::MessagesChanged { channel }),
+            None
+        );
+        assert_eq!(alert_candidate(&ClientEvent::ReadStatesChanged), None);
+        assert_eq!(
+            alert_candidate(&ClientEvent::MessageReceived { channel, message }),
+            Some((channel, message))
+        );
+    }
     #[test]
     fn preferences_survive_restart_without_message_content() {
         let dir = tempfile::tempdir().unwrap();

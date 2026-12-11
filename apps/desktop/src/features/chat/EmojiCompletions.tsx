@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { CustomEmoji } from '../emoji/useEmojiSet'
 import type { Completion } from './rich-model'
+import { spokenTone } from '../emoji/skin-tone'
 
 /**
  * The `:` suggestions (#78): a heading, then each emoji with its `:name:`
- * and, for a custom emoji, the server's name. `id` is the listbox's id; the
+ * and, for a custom emoji, the server's name. A row shown with the default
+ * skin tone says the tone after the name, as the picker's cells do. `id` is the listbox's id; the
  * rows are `${id}-${index}`, which the message box points at.
  */
 export function EmojiCompletions({
@@ -37,7 +39,11 @@ export function EmojiCompletions({
             className="completion-emoji-row"
             aria-selected={index === active}
             aria-label={
-              option.custom && server ? `:${option.name}:, ${server}` : `:${option.name}:`
+              option.custom && server
+                ? `:${option.name}:, ${server}`
+                : option.tone
+                  ? `:${option.name}:, ${spokenTone(option.tone)}`
+                  : `:${option.name}:`
             }
             id={`${id}-${index}`}
             tabIndex={-1}

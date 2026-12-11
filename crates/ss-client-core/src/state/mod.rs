@@ -1359,6 +1359,93 @@ mod tests {
             }
         }
     }
+    /// #79: a reaction is not a new message. Another member's or this
+    /// member's reaction, on a read message or an unread one, in a channel
+    /// or a DM, leaves the read state, the unread counts, the mentions and
+    /// the conversation's newest message as they were, and is reported as
+    /// changed messages, never as a received one.
+    #[test]
+    fn reactions_leave_unread_state_mentions_and_the_newest_message_alone() {
+        use crate::unread::{is_unread, unread_conversations, unread_count};
+        let (own, other, dm) = (Id::generate(), Id::generate(), Id::generate());
+        let mut keys: Vec<Id> = (0..4).map(|_| Id::generate()).collect();
+        keys.sort();
+        let [held, read, unread, dm_message] = keys[..] else {
+            unreachable!()
+        };
+        // A DM with two unread messages from the server's count.
+        let store = dm_store(true, own, dm, held);
+        let general = Id::generate();
+        store
+            .apply(Msg::ChannelCreated(v1::ChannelCreated {
+                channel: Some(channel(general, 0)),
+            }))
+            .unwrap();
+        let mention = |key| v1::Message {
+            mentions: vec![wire(own)],
+            ..from(other, key, general)
+        };
+        for message in [mention(read), mention(unread), from(other, dm_message, dm)] {
+            store
+                .apply(Msg::MessageCreated(v1::MessageCreated {
+                    message: Some(message),
+                    nonce: None,
+                }))
+                .unwrap();
+        }
+        store
+            .apply(Msg::ReadStateUpdated(v1::ReadStateUpdated {
+                channel_id: wire(general),
+                last_read_message_id: wire(read),
+                mention_count: 1,
+                ..Default::default()
+            }))
+            .unwrap();
+        let seen = |store: &StateStore| {
+            let state = store.read();
+            (
+                state.read_states.clone(),
+                state.unread_counted.clone(),
+                [general, dm].map(|channel| {
+                    (
+                        is_unread(&state, channel),
+                        unread_count(&state, channel),
+                        crate::unread::newest_message(&state, channel).cloned(),
+                    )
+                }),
+                unread_conversations(&state),
+                state.direct_messages[&dm].last_message_id.clone(),
+            )
+        };
+        let before = seen(&store);
+        // The fixture is what it says: one mention left and a DM count of 3.
+        assert_eq!(before.0[&general].mention_count, 1);
+        assert_eq!(before.2[1].1, Some(3));
+        assert!(before.2[0].0 && before.2[1].0);
+        for (channel, key) in [(general, read), (general, unread), (dm, dm_message)] {
+            for (user, count, added) in [
+                (other, 1, true),
+                (own, 2, true),
+                (own, 1, false),
+                (other, 0, false),
+            ] {
+                let event = store
+                    .apply(reacted(user, key, channel, "👍", count, added))
+                    .unwrap();
+                assert!(
+                    matches!(event, ClientEvent::MessagesChanged { channel: c } if c == channel),
+                    "{event:?}"
+                );
+                assert_eq!(seen(&store), before);
+            }
+        }
+        // Reactions were applied: the message held one while it lasted.
+        store
+            .apply(reacted(other, read, general, "🎉", 1, true))
+            .unwrap();
+        assert_eq!(reactions(&store, general, read), [("🎉".into(), 1, false)]);
+        assert_eq!(seen(&store), before);
+    }
     #[test]
     fn history_pages_bring_reactions_and_a_partial_page_is_not_the_start() {
         let (store, channel, _) = store();

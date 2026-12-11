@@ -32,6 +32,8 @@ use ss_server::{
     connection::Server,
     db::{self, EVERYONE_ROLE_ID, NewInvite, NewMessage, invites, messages},
     handlers::{bots::create_account, delete_account},
+    perms::PermissionService,
+    snapshot,
     storage::UploadPolicy,
 };
 use tokio::time::timeout;
@@ -1065,6 +1067,230 @@ async fn reaction_events_reach_only_sessions_that_can_see_the_message() {
         error_code(&bea_session.add(private, unicode("👍")).await),
         v1::ErrorCode::NotFound
     );
+}
+
+/// Opens a DM or group DM from `session` with `others` and returns it.
+async fn open_dm(session: &mut Session, others: &[Id]) -> v1::Channel {
+    match session
+        .ack(Msg::CreateDm(v1::CreateDm {
+            user_ids: others.iter().map(|id| id_to_bytes(*id)).collect(),
+        }))
+        .await
+    {
+        v1::ack::Result::DmChannel(channel) => channel,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The next `count` reaction events, and every other frame from the first
+/// of them until 200 ms pass without one after the last. Events leave in
+/// the order the server stored their changes, so frames before the first
+/// reaction belong to earlier changes.
+async fn reactions_and_others(session: &mut Session, count: usize) -> (Vec<Event>, Vec<Event>) {
+    let (mut reactions, mut others) = (Vec::new(), Vec::new());
+    loop {
+        let frame = match session.held.pop_front() {
+            Some(frame) => frame,
+            None if reactions.len() < count => timeout(DEADLINE, session.stream.recv())
+                .await
+                .expect("no reaction event in time")
+                .unwrap(),
+            None => match timeout(Duration::from_millis(200), session.stream.recv()).await {
+                Ok(frame) => frame.unwrap(),
+                Err(_) => break,
+            },
+        };
+        match frame.msg {
+            Some(event @ (Event::ReactionAdded(_) | Event::ReactionRemoved(_))) => {
+                reactions.push(event);
+            }
+            Some(event) if !reactions.is_empty() => others.push(event),
+            _ => {}
+        }
+    }
+    (reactions, others)
+}
+
+/// #79: a reaction is not a message. Reactions on a member's messages, and
+/// by them, leave every read state, unread count, mention count and the
+/// conversations' newest message as they were, in a channel and a DM, and
+/// send no read state, message or edit event.
+#[tokio::test]
+async fn reactions_leave_read_states_unread_counts_and_newest_messages_alone() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let mut ada_session = world.sign_in(&ada).await;
+    let mut bea_session = world.sign_in(&bea).await;
+    let general = ada_session.general();
+    let dm = id_from_bytes(&open_dm(&mut ada_session, &[bea.id]).await.id).unwrap();
+    // Ada has read general up to her own message; bea's mention after it is
+    // unread.
+    let posted = ada_session.send(general, "new mix is up").await;
+    let read = |channel: Id, message: Id| {
+        Msg::MarkRead(v1::MarkRead {
+            channel_id: id_to_bytes(channel),
+            message_id: id_to_bytes(message),
+        })
+    };
+    ada_session.ack(read(general, posted)).await;
+    let mention = bea_session
+        .send(general, &format!("<@{}> sounds great", ada.id))
+        .await;
+    bea_session.ack(read(general, mention)).await;
+    let asked = ada_session.send(dm, "did you hear it?").await;
+    let answered = bea_session.send(dm, "yes").await;
+    // Each member's read states and newest messages, as the snapshot of a
+    // new sign-in has them. (Signing in again would meet the sign-in limit.)
+    let seen = async |user: Id| {
+        let perms = PermissionService::open(Arc::clone(&world.pool))
+            .await
+            .unwrap();
+        let snapshot = snapshot::build(&perms, user).await.unwrap();
+        let mut reads: Vec<_> = snapshot
+            .read_states
+            .into_iter()
+            .filter(|read| [general, dm].map(id_to_bytes).contains(&read.channel_id))
+            .collect();
+        reads.sort_by(|a, b| a.channel_id.cmp(&b.channel_id));
+        let newest: Vec<_> = snapshot
+            .channels
+            .iter()
+            .chain(&snapshot.direct_messages)
+            .filter(|channel| [general, dm].map(id_to_bytes).contains(&channel.id))
+            .map(|channel| (channel.id.clone(), channel.last_message_id.clone()))
+            .collect();
+        (reads, newest)
+    };
+    let before = [seen(ada.id).await, seen(bea.id).await];
+    // The fixture counts something: ada has a mention and a DM message unread.
+    let ada_reads = &before[0].0;
+    assert_eq!(ada_reads.len(), 2);
+    assert!(ada_reads.iter().any(|read| read.mention_count == 1));
+    assert!(ada_reads.iter().any(|read| read.unread_count == 1));
+    assert_eq!(before[1].0.len(), 2);
+    assert_eq!(before[0].1.len(), 2);
+
+    acked(&bea_session.add(posted, unicode("👍")).await);
+    acked(&bea_session.add(asked, unicode("🎧")).await);
+    acked(&ada_session.add(mention, unicode("🔥")).await);
+    acked(&ada_session.add(answered, unicode("🎉")).await);
+    acked(&bea_session.remove(posted, unicode("👍")).await);
+    for session in [&mut ada_session, &mut bea_session] {
+        let (heard, others) = reactions_and_others(session, 5).await;
+        assert_eq!(heard.len(), 5);
+        assert!(
+            !others.iter().any(|event| matches!(
+                event,
+                Event::ReadStateUpdated(_) | Event::MessageCreated(_) | Event::MessageUpdated(_)
+            )),
+            "{others:?}"
+        );
+    }
+    let after = [seen(ada.id).await, seen(bea.id).await];
+    assert_eq!(after, before);
+    // No reaction edits a message, in the channel or the DM.
+    for channel in [general, dm] {
+        let page = world.history(&ada, channel, "").await;
+        assert!(page.iter().all(|row| row.get("editedAt").is_none()));
+    }
+}
+
+/// #79 in a group DM: two members react to a message, each hears the
+/// other's reaction live, history gives both the same counters, and one
+/// takes theirs back. The group's third member hears every event; a member
+/// outside the group hears none and cannot react.
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one group message's reactions, step by step"
+)]
+async fn group_dm_members_react_and_hear_each_other_and_outsiders_hear_nothing() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let bea = world.member(&ada, "bea").await;
+    let cy = world.member(&ada, "cyd").await;
+    let dan = world.member(&ada, "dan").await;
+    let mut ada_session = world.sign_in(&ada).await;
+    let mut bea_session = world.sign_in(&bea).await;
+    let mut cy_session = world.sign_in(&cy).await;
+    let mut dan_session = world.sign_in(&dan).await;
+    let group = open_dm(&mut ada_session, &[bea.id, cy.id]).await;
+    assert_eq!(group.kind, i32::from(v1::ChannelKind::GroupDm));
+    let group = id_from_bytes(&group.id).unwrap();
+    let message = ada_session.send(group, "set list for friday").await;
+
+    // Bea, then cy: each hears the other's, and ada hears both.
+    acked(&bea_session.add(message, unicode("👍")).await);
+    acked(&cy_session.add(message, unicode("👍")).await);
+    // A pause, so the two emoji were first added in different milliseconds
+    // and keep their order once bea's goes.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    acked(&cy_session.add(message, unicode("🎸")).await);
+    let expected = [
+        (bea.id, Kind::Unicode("👍".into()), 1, true),
+        (cy.id, Kind::Unicode("👍".into()), 2, true),
+        (cy.id, Kind::Unicode("🎸".into()), 1, true),
+    ];
+    for session in [&mut ada_session, &mut bea_session, &mut cy_session] {
+        for want in &expected {
+            let event = session.reaction().await;
+            let Event::ReactionAdded(added) = &event else {
+                panic!("{event:?}")
+            };
+            assert_eq!(added.message_id, id_to_bytes(message));
+            assert_eq!(added.channel_id, id_to_bytes(group));
+            assert_eq!(&parts(&event), want);
+        }
+    }
+    // History: the same counters for both reactors, `me` per reader.
+    assert_eq!(
+        world.reactions(&bea, group, message).await,
+        [("👍".to_owned(), 2, true), ("🎸".to_owned(), 1, false)]
+    );
+    assert_eq!(
+        world.reactions(&cy, group, message).await,
+        [("👍".to_owned(), 2, true), ("🎸".to_owned(), 1, true)]
+    );
+    assert_eq!(
+        world.reactions(&ada, group, message).await,
+        [("👍".to_owned(), 2, false), ("🎸".to_owned(), 1, false)]
+    );
+
+    // Bea takes hers back; all three hear it.
+    acked(&bea_session.remove(message, unicode("👍")).await);
+    for session in [&mut ada_session, &mut bea_session, &mut cy_session] {
+        assert_eq!(
+            parts(&session.reaction().await),
+            (bea.id, Kind::Unicode("👍".into()), 1, false)
+        );
+    }
+    assert_eq!(
+        world.reactions(&bea, group, message).await,
+        [("👍".to_owned(), 1, false), ("🎸".to_owned(), 1, false)]
+    );
+    assert_eq!(
+        world.reactions(&cy, group, message).await,
+        [("👍".to_owned(), 1, true), ("🎸".to_owned(), 1, true)]
+    );
+
+    // Dan, outside the group, cannot react or read them, and the first
+    // reaction event he hears is a later one in the general channel.
+    assert_eq!(
+        error_code(&dan_session.add(message, unicode("👍")).await),
+        v1::ErrorCode::NotFound
+    );
+    let (status, ..) = world.history_raw(&dan, group, "").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let general = ada_session.general();
+    let public = ada_session.send(general, "see you friday").await;
+    acked(&ada_session.add(public, unicode("🎶")).await);
+    let heard = dan_session.reaction().await;
+    let Event::ReactionAdded(added) = &heard else {
+        panic!("{heard:?}")
+    };
+    assert_eq!(added.message_id, id_to_bytes(public));
+    assert_eq!(parts(&heard).1, Kind::Unicode("🎶".into()));
 }
 
 #[tokio::test]

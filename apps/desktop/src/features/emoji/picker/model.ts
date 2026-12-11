@@ -3,6 +3,7 @@
 // picker component and its tests share it.
 import { catalog, type CatalogEmoji } from '../../chat/rich-model'
 import type { EmojiView } from '../api'
+import { skinToneNames, spokenTone, withTone, type SkinTone } from '../skin-tone'
 
 /** Columns in the 352 px picker: eight 40 px cells between 16 px insets. */
 export const COLUMNS = 8
@@ -40,16 +41,7 @@ const standardTabs: { label: string; icon: string; categories: [string, string][
 ]
 export const standardCategoryOrder = standardTabs.flatMap((tab) => tab.categories.map(([c]) => c))
 
-/** 0 is no skin tone; 1 to 5 are light to dark, as in the catalog's `skins`. */
-export type SkinTone = 0 | 1 | 2 | 3 | 4 | 5
-export const skinToneNames = [
-  'No skin tone',
-  'Light',
-  'Medium-light',
-  'Medium',
-  'Medium-dark',
-  'Dark',
-]
+export { skinToneNames, withTone, type SkinTone }
 
 export type StandardItem = {
   kind: 'standard'
@@ -84,23 +76,13 @@ export function displayName(entry: CatalogEmoji): string {
   return entry.aliases.find((alias) => /[a-z]/.test(alias)) ?? entry.name
 }
 
-/** The emoji with `tone`; two-person emoji get the same tone for both. */
-export function withTone(entry: CatalogEmoji, tone: SkinTone): string {
-  if (!tone || !entry.skins) return entry.emoji
-  return (
-    (entry.skins.length === 25 ? entry.skins[(tone - 1) * 6] : entry.skins[tone - 1]) ?? entry.emoji
-  )
-}
-
 /**
  * Accessible name of a standard emoji. The catalog has shortcodes, not
  * Unicode names, so `thumbsup` reads as “thumbsup, medium skin tone”.
  */
 export function spokenName(item: StandardItem, tone: SkinTone): string {
   const words = item.name.replace(/[_-]/g, ' ')
-  return tone && item.entry.skins
-    ? `${words}, ${skinToneNames[tone]!.toLowerCase()} skin tone`
-    : words
+  return tone && item.entry.skins ? `${words}, ${spokenTone(tone)}` : words
 }
 
 const standardItem = (entry: CatalogEmoji, tone: SkinTone): StandardItem => ({

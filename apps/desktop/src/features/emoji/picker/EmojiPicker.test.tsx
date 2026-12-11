@@ -10,6 +10,8 @@ import { recentEmoji } from './preferences'
 import * as image from './image'
 import { resetEmojiSets } from '../useEmojiSet'
 import type { EmojiSetView, EmojiView } from '../api'
+import { catalog } from '../../chat/rich-model'
+import { COLUMNS } from './model'
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
@@ -731,6 +733,68 @@ describe('a long list', () => {
     })
     expect(activeCell()).toHaveAccessibleName(/^:tapeloop:/)
     expect(screen.queryByRole('gridcell', { name: /^:nightshift:/ })).toBeInTheDocument()
+  })
+
+  it('renders only the rows in view with the full catalog and 1,000 custom emoji', async () => {
+    const many = Array.from({ length: 1000 }, (_, i) =>
+      emoji(`set_${String(i + 1).padStart(4, '0')}`),
+    )
+    vi.mocked(api.getEmoji).mockResolvedValue(emojiSet(many))
+    const started = performance.now()
+    render(<EmojiPicker server="s" onChoose={vi.fn()} onClose={vi.fn()} />)
+    await screen.findByRole('gridcell', { name: /^:set_0001:/ })
+    const opened = performance.now() - started
+    // The view is 267 px with 160 px rendered above and below it: about 15
+    // rows of 40 px, plus the keyboard position's row. 20 rows is the cap.
+    const cap = 20 * COLUMNS
+    const items = many.length + catalog.emoji.length
+    const body = grid().querySelector<HTMLElement>('.emoji-grid-body')!
+    const rendered = () => {
+      const cells = within(grid()).getAllByRole('gridcell')
+      const images = [...grid().querySelectorAll('img')]
+      expect(cells.length).toBeGreaterThan(0)
+      expect(cells.length).toBeLessThanOrEqual(cap)
+      expect(images.length).toBeLessThanOrEqual(cells.length)
+      // Each image waits for the webview to need it.
+      for (const image of images) expect(image).toHaveAttribute('loading', 'lazy')
+      return { cells, images }
+    }
+    const scrollTo = (top: number) =>
+      act(() => {
+        grid().scrollTop = top
+        fireEvent.scroll(grid())
+      })
+    expect(parseFloat(body.style.height)).toBeGreaterThan((items / COLUMNS) * 40)
+    expect(rendered().images.length).toBeGreaterThan(0)
+    // The middle of the server's 125 rows of emoji: its images only.
+    scrollTo(2500)
+    const middle = rendered()
+    expect(middle.images.length).toBeGreaterThan(0)
+    expect(within(grid()).getByRole('gridcell', { name: /^:set_0500:/ })).toBeInTheDocument()
+    expect(within(grid()).queryByRole('gridcell', { name: /^:set_0900:/ })).toBeNull()
+    // The middle of the whole grid, and its end (the flags).
+    scrollTo(parseFloat(body.style.height) / 2)
+    rendered()
+    scrollTo(parseFloat(body.style.height) - 267)
+    expect(rendered().images).toHaveLength(0)
+    const last = catalog.emoji.at(-1)!.name.replace(/[_-]/g, ' ')
+    expect(within(grid()).getByRole('gridcell', { name: last })).toBeInTheDocument()
+
+    // A search that every custom emoji matches stays as small.
+    const searchStarted = performance.now()
+    fireEvent.change(screen.getByPlaceholderText('Search emoji'), { target: { value: 'set' } })
+    const searched = performance.now() - searchStarted
+    expect(rendered().images.length).toBeGreaterThan(0)
+    expect(screen.getByRole('gridcell', { name: /^:set_0001:/ })).toBeInTheDocument()
+    scrollTo(2000)
+    rendered()
+    // jsdom measures the work React and the model do, not paint. The bounds
+    // are loose so a loaded machine does not fail them.
+    console.info(
+      `1,000 custom emoji: opened in ${Math.round(opened)} ms, searched in ${Math.round(searched)} ms`,
+    )
+    expect(opened).toBeLessThan(4000)
+    expect(searched).toBeLessThan(4000)
   })
 
   it('caps what Search takes', async () => {
