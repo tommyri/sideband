@@ -328,3 +328,47 @@ that the sharer retunes live (T-074): additive increase, multiplicative
 decrease, between an eighth of the preset bitrate and the preset. It is
 lowered when the sharer's own uplink is short, or when a congested viewer
 has no low rendition to move to. A rate change never forces a keyframe.
+
+## Emoji and reactions as built (2026-12-11)
+
+The maintainer approved the draft page “Drafts · Emoji and reactions as built (#78 #99 #79)” as drawn on
+2026-12-11. It drew what T-124 to T-128 built beyond the frames approved on 2026-12-07, and the places where the
+app differs from them. The app's form wins in every case, and the frames that showed the earlier form were replaced
+so that no page shows two versions. [`replay/emoji-reactions-as-built-approved.py`](replay/emoji-reactions-as-built-approved.py)
+made the change and is its record. The replaced frames were:
+
+- **Picker tab order** (Chat and voice, all 18 picker frames in Custom emoji · #78, Emoji picker · #99 and
+  Reactions · #79). They showed Activities before Travel and places. They now follow the emoji catalog, Travel and
+  places before Activities (T-125 decision 2). Changed in place; the frame names are the same.
+- **`:` suggestions** (Chat and voice → Custom emoji · #78). “Custom emoji · : suggestions · compact” and
+  “· desktop” showed 5 rows: :tapeloop:, :tada:, :taco:, :taxi:, :takeout_box:. They now show up to 8 rows in the
+  built order: the emoji named exactly as typed, then the server's custom emoji by name, then standard emoji in
+  catalog order. The compact frame was replaced by the drawing from the app; the desktop list was redrawn in place.
+- **Add emoji · name held after removal** (Chat and voice → Custom emoji · #78). The dated message “:old_logo: was
+  removed on 1 Dec. Until 31 Dec only members with Manage emoji can use this name.” became “:old_logo: was removed
+  less than 30 days ago. Only members with Manage emoji can use this name.”, because the server sends no dates. The
+  same row of **Add emoji · validation messages** changed with it.
+- **Add emoji · added too many recently** (Chat and voice → Custom emoji · #78). Add emoji was drawn unavailable
+  after the rate limit. It stays available, as after every footer error; changed in place.
+- **Message menu · Add reaction** and **Message menu · no Add reaction** (Chat and voice → Reactions · #79). The
+  266 × 167 menu with Add reaction, Copy message link and Copy text is superseded by the app's existing message menu
+  with Add reaction first: **Message menu · Add reaction · compact**, **· your own message · compact** (Edit and
+  Delete too) and **Message menu · no Add reaction · compact**.
+- **Reactions · counters and hover · desktop** (Chat and voice → Reactions · #79). Another member's removed
+  `:old_logo:` counter had a hover fill. It is not a button, so it has none; changed in place.
+- **Server settings · reaction limits · compact**, **· reaction limit above the maximum · compact** and
+  **· reaction limits · wide** (Server administration → Reactions · #79). They drew a nested Server settings page
+  with Save settings. Reaction limits are a Reactions section of the existing Server settings dialog with its own
+  **Save reaction limits**, drawn in eight states, **Server settings · Reactions · nothing changed · compact** to
+  **· could not load · compact**. The dialog has one size, so there is no wide frame. The note beside them and the
+  Interaction plan's Reaction limits entry now name Save reaction limits.
+
+Not chosen and deleted: **Who reacted · and 14 others · underline always**. “and 14 others” stays as approved and
+built, Mint and underlined only while the pointer is over it. Known limitation: Mint (#86DAC3) against the
+sentence's Ink (#F2F5F6) has a contrast of 1.49:1, so colour alone barely marks it as a link; WCAG 1.4.1 asks for
+3:1 or another cue. The hover underline and the keyboard path (Tab from the counter) are the other cues.
+
+Approved with them: the reaction limits' load error is in Secondary, not Alert; a full reaction row grows by one
+line when the add chip appears on hover; direct messages say “this conversation”. Every string on the three “Copy
+to approve” boards moved into **Copy used** in [emoji-and-reactions.md](emoji-and-reactions.md#copy-used), and the
+boards were not kept.
