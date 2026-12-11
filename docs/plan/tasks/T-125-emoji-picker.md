@@ -1,6 +1,6 @@
 # T-125 — The emoji picker, with adding and removing custom emoji
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: L
 Depends on: T-121, T-122
@@ -53,6 +53,16 @@ records Recently used, and stops its key events from reaching the voice
 shortcuts. The opener places it and returns focus after `onClose`.
 `defaultSkinTone(server, user)` in `preferences.ts` gives the default tone to
 other surfaces, such as the `:` suggestions.
+
+## Decisions (#99, 2026-12-06)
+Decisions 1 and 2 are in [T-122](T-122-emoji-catalog.md). Copied from issue #99
+on 2026-12-11.
+
+3. **Skin tones.** Offered, with a per-member default.
+4. **App design.** Custom section first and named after the server, Emoji as
+   the composer's third tool, skin tone default beside Search, and custom
+   emoji added and removed from the picker (see #78). Decided on 2026-12-06
+   from the design draft.
 
 ## Decisions
 1. **What a standard emoji inserts:** its characters, with the tone applied,

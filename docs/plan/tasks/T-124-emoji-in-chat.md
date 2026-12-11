@@ -1,6 +1,6 @@
 # T-124 — Custom emoji in chat messages and the `:` suggestions
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: M
 Depends on: T-121, T-122

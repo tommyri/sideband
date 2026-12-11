@@ -1,6 +1,6 @@
 # T-126 — Manage emoji page, emoji limits and role permissions
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: M
 Depends on: T-121

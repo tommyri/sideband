@@ -15,10 +15,10 @@ Ideas and deferred items. Promote to a `T-xxx` task when scheduled.
   "muted but talking" hint (macOS 14 and newer). Not a T-052 gate source.
 
 ## Text
-- Pins, threads, message forwarding. (Reactions: T-123 for the server and
-  protocol; the desktop UI is still to come.)
+- Pins, threads, message forwarding. (Reactions are built: T-123 for the
+  server and protocol, T-127 for the desktop app.)
 - Image thumbnails and a privacy-preserving image proxy for link previews.
-- Custom emoji and stickers.
+- Stickers. (Custom emoji are built: T-120 to T-129.)
 - Slowmode and timeouts (moderation).
 - Blocking users; hiding DMs from specific users.
 - Rich embeds for webhooks (full Discord embed compatibility).

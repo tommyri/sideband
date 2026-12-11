@@ -1,6 +1,6 @@
 # T-123 — React to messages: server and protocol
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: L
 Depends on: —

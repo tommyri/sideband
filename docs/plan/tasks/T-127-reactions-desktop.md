@@ -1,6 +1,6 @@
 # T-127 — Reactions in the desktop app
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: L
 Depends on: T-123, T-125

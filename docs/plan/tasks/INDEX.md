@@ -243,16 +243,16 @@ follow-ups of T-106's answers:
 | [T-117](T-117-linux-realtime-audio.md) | Real-time voice priority on Linux through rtkit | S | T-083, T-106 | awaiting-acceptance |
 | [T-118](T-118-capture-input-counts.md) | Show real capture inputs and open their full channel count | S | T-088, T-106 | awaiting-acceptance |
 | [T-119](T-119-server-local-names.md) | Let members name a server for themselves | M | — | in-progress |
-| [T-120](T-120-custom-emoji-server.md) | Let a server add custom emoji: server and protocol | L | — | in-progress |
-| [T-121](T-121-desktop-emoji-sync-and-cache.md) | Custom emoji in the desktop app: set sync and image cache | L | T-120 | in-progress |
-| [T-122](T-122-emoji-catalog.md) | The full standard emoji catalog, generated from a pinned source | M | T-120 | in-progress |
-| [T-123](T-123-reactions-server.md) | React to messages: server and protocol | L | — | in-progress |
-| [T-124](T-124-emoji-in-chat.md) | Custom emoji in chat messages and the `:` suggestions | M | T-121, T-122 | in-progress |
-| [T-125](T-125-emoji-picker.md) | The emoji picker, with adding and removing custom emoji | L | T-121, T-122 | in-progress |
-| [T-126](T-126-manage-emoji-page.md) | Manage emoji page, emoji limits and the emoji and reaction role permissions | M | T-121 | in-progress |
-| [T-127](T-127-reactions-desktop.md) | Reactions in the desktop app: counters, Add reaction, who reacted, the toast and the limits | L | T-123, T-125 | in-progress |
-| [T-128](T-128-unify-emoji-set-access.md) | One emoji set for chat, the picker and the Manage emoji page | S | T-124, T-125, T-126 | in-progress |
-| [T-129](T-129-real-app-pass-fixes.md) | Fixes from the real-app pass of custom emoji and reactions | S | T-127, T-128 | in-progress |
+| [T-120](T-120-custom-emoji-server.md) | Let a server add custom emoji: server and protocol | L | — | awaiting-acceptance |
+| [T-121](T-121-desktop-emoji-sync-and-cache.md) | Custom emoji in the desktop app: set sync and image cache | L | T-120 | awaiting-acceptance |
+| [T-122](T-122-emoji-catalog.md) | The full standard emoji catalog, generated from a pinned source | M | T-120 | awaiting-acceptance |
+| [T-123](T-123-reactions-server.md) | React to messages: server and protocol | L | — | awaiting-acceptance |
+| [T-124](T-124-emoji-in-chat.md) | Custom emoji in chat messages and the `:` suggestions | M | T-121, T-122 | awaiting-acceptance |
+| [T-125](T-125-emoji-picker.md) | The emoji picker, with adding and removing custom emoji | L | T-121, T-122 | awaiting-acceptance |
+| [T-126](T-126-manage-emoji-page.md) | Manage emoji page, emoji limits and the emoji and reaction role permissions | M | T-121 | awaiting-acceptance |
+| [T-127](T-127-reactions-desktop.md) | Reactions in the desktop app: counters, Add reaction, who reacted, the toast and the limits | L | T-123, T-125 | awaiting-acceptance |
+| [T-128](T-128-unify-emoji-set-access.md) | One emoji set for chat, the picker and the Manage emoji page | S | T-124, T-125, T-126 | done |
+| [T-129](T-129-real-app-pass-fixes.md) | Fixes from the real-app pass of custom emoji and reactions | S | T-127, T-128 | awaiting-acceptance |
 
 Tasks that edit the same files are chained through "Depends on" so they do
 not run at once: T-082 → T-083 → T-084 share the voice worker; T-081 →
