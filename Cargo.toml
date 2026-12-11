@@ -97,7 +97,7 @@ miniz_oxide = "0.8.9"
 # metadata. The same version `image` already uses.
 moxcms = "0.8.1"
 # Certificate file changes. The QUIC socket stays open across a reload.
-notify = "8"
+notify = "9"
 # Hosts are selected by the target. Linux adds PipeWire and the realtime
 # thread feature in ss-audio; those pull ALSA/PipeWire and must not build
 # on macOS or Windows.
