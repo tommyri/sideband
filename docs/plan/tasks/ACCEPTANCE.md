@@ -164,10 +164,6 @@ Not hands-on tests, but they keep tasks open:
 |---|---|
 | Review of this reconciliation (plan documents, statuses, this page) | [T-099](T-099-plan-doc-reconciliation.md) |
 | Second-person review of `docs/security.md` | [T-067](T-067-security-acceptance.md) |
-| Emoji in link text stays as typed where #78 says it renders; images in view are not downloaded first; a cropped image is uploaded in sRGB without its colour profile | [T-124](T-124-emoji-in-chat.md), [T-121](T-121-desktop-emoji-sync-and-cache.md), [T-125](T-125-emoji-picker.md) |
-| Server points raised in review of #78: `Cache-Control` on emoji images, a hard maximum for the image size ceiling, and name squatting | [T-120](T-120-custom-emoji-server.md) |
-| The catalog is Emoji 16.0, the newest the pinned source has released, where #99 asks for the newest published | [T-122](T-122-emoji-catalog.md) |
-| The default skin tone is kept per server and is not applied in the `:` suggestions; responsiveness with 1,000 custom emoji is not measured | [T-125](T-125-emoji-picker.md) |
-| Reactions differ from #79's design: their own rate limit, 100 and 50 as hard maxima, counters ordered by the oldest remaining reaction, no event when limits change, deleted accounts shown as "Deleted member" | [T-123](T-123-reactions-server.md) |
-| No Add reactions row in channel overrides or room access (needs a design first); no counters on search results | [T-127](T-127-reactions-desktop.md) |
-| Wording from the real-app fixes: the rate-limit line without a number and the four "Couldn’t load messages…" sentences; the FigCraft frame for the rate-limit line still has the old text | [T-129](T-129-real-app-pass-fixes.md) |
+| Code still owed: the `:` suggestions do not apply the default skin tone; responsiveness with 1,000 custom emoji is not measured | [T-125](T-125-emoji-picker.md) |
+| Design for an Add reactions row in channel overrides and room access (decided on 2026-12-11 to build) | [T-127](T-127-reactions-desktop.md) |
+| The remove confirmations date an emoji in the system's format, with the year when it is not this year: wording awaits approval | [T-129](T-129-real-app-pass-fixes.md) |

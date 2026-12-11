@@ -385,3 +385,21 @@ Approved with them: the reaction limits' load error is in Secondary, not Alert; 
 line when the add chip appears on hover; direct messages say “this conversation”. Every string on the three “Copy
 to approve” boards moved into **Copy used** in [emoji-and-reactions.md](emoji-and-reactions.md#copy-used), and the
 boards were not kept.
+
+## Emoji rate-limit wording (2026-12-11)
+
+The maintainer approved on 2026-12-11 the copy T-129 changed in the app. The Add emoji footer line for the emoji
+rate limit said “You’ve added 30 emoji in the last 10 minutes. …”, but the number was the limit, not a count: the
+server sends no count. It now reads “You’ve reached the limit for emoji added in the last 10 minutes. Try again at
+18:52.”, without the second sentence when the retry time is unknown.
+[`replay/emoji-rate-limit-wording.py`](replay/emoji-rate-limit-wording.py) changed the text in place, on Chat and
+voice → Custom emoji · #78, and is its record. The frames keep their names and sizes:
+
+- **Add emoji · added too many recently**: the footer line, still two lines.
+- **Add emoji · validation messages**: the Add rate limit reached row, still one line.
+- **Add emoji · footer errors**: **Footer · Add rate limit, retry time known** and **· retry time unknown**. The
+  second now wraps to two lines and stays centred in its footer.
+
+The four “Couldn’t load messages. …” sentences of the chat alert were approved at the same time. No frame draws that
+alert, so none changed; the sentences are in [emoji-and-reactions.md](emoji-and-reactions.md#copy-used) and
+[T-129](../plan/tasks/T-129-real-app-pass-fixes.md).

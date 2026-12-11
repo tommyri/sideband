@@ -69,6 +69,17 @@ other members' reactions (decided: nobody can).
    first in the message menu, own reactions removable without the bit,
    limits in Server settings: for the desktop task.
 
+## Maintainer decisions (2026-12-11)
+After the audit of #79 against `main`, the maintainer accepted these as built:
+the reactions' own rate limit, 100 and 50 as hard maxima, counters ordered by
+the oldest reaction still present, "Deleted member" for a deleted account, no
+counters on search results for now, and an out-of-range limit refused, not
+clamped. There is no event when the reaction limits change; live updates of
+server settings, these limits included, are #156.
+
+Decided to build: an Add reactions row in channel overrides and room access,
+with a design first (T-127 left it out).
+
 ## Notes from implementation
 - U+FE0F: the stored key is the sequence with every U+FE0F removed, and the
   server sends the catalog's spelling, so `❤` and `❤️` are one reaction.

@@ -1,6 +1,6 @@
 # T-122 — The full standard emoji catalog, generated from a pinned source
 
-Status: awaiting-acceptance
+Status: done
 Phase: 3
 Size: M
 Depends on: T-120
@@ -26,6 +26,11 @@ tone preference and recently used emoji are later tasks.
 2. **Emoji version.** The newest published version, with no per-computer
    check. Members on older operating systems may see empty boxes for the
    newest emoji. The user guide says so.
+
+## Maintainer decision (2026-12-11)
+"The newest published version" in decision 2 means the newest version the
+pinned source has released, today Emoji 16.0. The catalog moves up when the
+source releases a newer one.
 
 ## Scope
 - `scripts/emoji-catalog.py [--check]` with tests in
