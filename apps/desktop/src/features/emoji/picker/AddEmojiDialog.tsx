@@ -343,7 +343,19 @@ export function AddEmojiDialog({
       </div>
       <div className="emoji-add-name">
         <label htmlFor={`${id}-name`}>Name</label>
-        <div className="emoji-name-field" data-invalid={nameError ? '' : undefined}>
+        {/* The input is only as wide as its text, so a click anywhere in the
+            field goes to it. */}
+        <div
+          className="emoji-name-field"
+          data-invalid={nameError ? '' : undefined}
+          onMouseDown={(event) => {
+            const input = nameInput.current
+            if (!input || event.target === input) return
+            event.preventDefault()
+            input.focus()
+            input.setSelectionRange(input.value.length, input.value.length)
+          }}
+        >
           <span aria-hidden="true">:</span>
           <span className="emoji-name-size" data-value={name || 'name'}>
             <input
