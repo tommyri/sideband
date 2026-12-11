@@ -205,7 +205,7 @@
 }
 
 /* Remove :name:? */
-.emoji-remove-dialog {
+.emoji-admin-remove-dialog {
   width: min(440px, calc(100vw - 32px));
   max-height: calc(100dvh - 24px);
   overflow: auto;
@@ -216,51 +216,51 @@
   border: 1px solid var(--border);
   border-radius: 12px;
 }
-.emoji-remove-dialog::backdrop {
+.emoji-admin-remove-dialog::backdrop {
   background: rgb(6 10 15 / 58%);
 }
-.emoji-remove-dialog h2 {
+.emoji-admin-remove-dialog h2 {
   margin: 0 0 14px;
   font-size: 19px;
   font-weight: 600;
   line-height: 26px;
   overflow-wrap: anywhere;
 }
-.emoji-remove-dialog p {
+.emoji-admin-remove-dialog p {
   margin: 0 0 12px;
   color: var(--secondary);
   font-size: 13px;
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.emoji-remove-dialog .emoji-remove-held {
+.emoji-admin-remove-dialog .emoji-admin-remove-held {
   color: var(--text);
 }
-.emoji-remove-dialog .emoji-remove-error {
+.emoji-admin-remove-dialog .emoji-admin-remove-error {
   color: var(--alert);
 }
-.emoji-remove-dialog > div {
+.emoji-admin-remove-dialog > div {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
   margin-top: 42px;
 }
-.emoji-remove-dialog .button {
+.emoji-admin-remove-dialog .button {
   width: 100%;
 }
-.emoji-remove-dialog .button.secondary {
+.emoji-admin-remove-dialog .button.secondary {
   color: var(--text);
 }
-.emoji-remove-dialog .button:focus {
+.emoji-admin-remove-dialog .button:focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
-.button.emoji-remove-confirm {
+.button.emoji-admin-remove-confirm {
   background: var(--rose-tint);
   color: var(--alert);
 }
 .emoji-admin .button[aria-disabled='true'],
-.emoji-remove-dialog .button[aria-disabled='true'] {
+.emoji-admin-remove-dialog .button[aria-disabled='true'] {
   opacity: 0.55;
   cursor: wait;
 }

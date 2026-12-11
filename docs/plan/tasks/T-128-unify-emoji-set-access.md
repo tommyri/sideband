@@ -139,6 +139,36 @@ change to the approved frames, copy or layout.
     member, the page writes “Unknown member”.
 - The notes of T-125 and T-126 still name the removed `useServerEmoji`
   files; they describe those tasks as built.
+- The two remove dialogs shared the class `emoji-remove-dialog` (and
+  `emoji-remove-confirm`), and both stylesheets load with the app, so each
+  dialog took the other's rules. The Manage emoji page's dialog now uses
+  `emoji-admin-remove-*`; `stylesheets.test.ts` fails if `chat.css`,
+  `picker.css` and `emoji-admin.css` share a class again other than the
+  app's own and the composer's Emoji tool. Vitest now reads stylesheets
+  imported as `?raw` (`vite.config.ts`), which it otherwise leaves empty.
+- Measured offscreen in Chromium (Playwright with Vite, every stylesheet
+  the app loads, each dialog inside the elements it sits in) against the
+  frames **Remove :mic_drop:? · from the picker** and **Remove :tapeloop:? ·
+  compact**, which are drawn alike: 440 × 316, Canvas, Edge border, title
+  at 24, 22, text at 62, 114 and 166 in one 392 px column, buttons 192 × 36
+  at 252, 28 px below.
+  - Picker, before: 440 × 500, no background (the page's rule asked for
+    `--voice-canvas`, which the picker does not set), its text in two
+    165 px columns 42 px down, the buttons at 411. After: 440 × 314,
+    Canvas, one 390 px column at 63, 115 and 167, buttons 191 × 36 at 253.
+  - Manage emoji page, before: 440 × 350, the title 48 px tall (the
+    picker's 22 px padding on top of the dialog's), the text at 85, 137 and
+    189, buttons 165 px wide at 285. After: 440 × 314, text at 63, 115 and
+    167, buttons 191 × 36 at 249.
+  - Left as they were, against the frames: both measure from inside the
+    1 px border, so they sit 1 px right and down and the buttons are 191
+    wide; the picker leaves 24 px below its buttons (frame 28) and the page
+    42 px above them (frame 46), so both are 314 tall. The picker's buttons
+    are 400 weight without the Keep emoji border (frame: 600, Edge border),
+    because `.emoji-picker button` resets them; it reaches every picker
+    dialog.
+- The notes of T-125 and T-126 still name the removed `useServerEmoji`
+  files; they describe those tasks as built.
 - Found, not changed: `picker.css` and `emoji-admin.css` both style
   `.emoji-remove-dialog`, and both load with the app, so each dialog also
   gets the other's rules. By specificity the page's `> div` rule likely
