@@ -1,9 +1,8 @@
 // Reactions in one conversation (#79): the counter row under each message,
 // Add reaction from the message toolbar and menu, the full list, the toast
-// when a change is refused, and the announcement of this member's own
-// changes. Everything is hidden when the server lacks `reactions`.
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { ToastRegion } from '../../components/Toast'
+// when a change is refused (shown by the window's `ToastRegion`), and the
+// announcement of this member's own changes. Everything is hidden when the server lacks `reactions`.
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import type { ChatSnapshot } from '../../lib/generated/ChatSnapshot'
 import type { EmojiSet } from '../emoji/useEmojiSet'
@@ -26,7 +25,6 @@ export function useChatReactions({
   own,
   emoji,
   refresh,
-  composer,
 }: {
   server: string
   serverName: string
@@ -37,12 +35,10 @@ export function useChatReactions({
   own: string | null
   emoji: EmojiSet
   refresh: () => Promise<void>
-  /** Finds the composer, which the toast sits above. */
-  composer: () => Element | null | undefined
 }) {
   const enabled = !!view?.reactions
   const canReact = enabled && !!view?.canReact
-  const { changes, change, announcement } = useReactionChanges({
+  const { changes, change, settle, announcement } = useReactionChanges({
     server,
     serverName,
     place,
@@ -51,6 +47,12 @@ export function useChatReactions({
   const [picker, setPicker] = useState<Picker | null>(null)
   const [everyone, setEveryone] = useState<Everyone | null>(null)
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages])
+  // Accepted changes give way once the snapshot shows them.
+  useEffect(() => settle(messages), [messages, settle])
+  // The picker or the full list of a message that left the conversation
+  // (deleted, or out of the loaded run) closes, and does not come back.
+  if (picker && !byId.has(picker.message)) setPicker(null)
+  if (everyone && !byId.has(everyone.message)) setEveryone(null)
   const countersOf = useCallback(
     (message: BridgeMessage): Counter[] => counters(message.reactions, changes.get(message.id)),
     [changes],
@@ -78,8 +80,10 @@ export function useChatReactions({
         server={server}
         serverName={serverName}
         message={message.id}
+        revision={message.reactionsRevision ?? 0}
         counters={list}
         canReact={canReact}
+        adding={picker?.message === message.id && picker.align === 'start'}
         place={place}
         emoji={emoji}
         onToggle={(counter) => toggle(message, counter)}
@@ -128,12 +132,12 @@ export function useChatReactions({
               : `${author(everyoneMessage)}’s message in ${place}`
           }
           counters={countersOf(everyoneMessage)}
+          revision={everyoneMessage.reactionsRevision ?? 0}
           emoji={emoji}
           onClose={() => setEveryone(null)}
           returnTo={() => counterElement(everyone.message, everyone.key)}
         />
       )}
-      <ToastRegion above={composer} />
       <span className="sr-only" role="status" aria-live="polite">
         {announcement}
       </span>

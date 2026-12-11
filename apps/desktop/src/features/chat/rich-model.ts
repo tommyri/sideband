@@ -10,6 +10,8 @@ export type CatalogEmoji = {
   emoji: string
   aliases: string[]
   keywords: string[]
+  /** What a screen reader says: Unicode's name in lower case, “thumbs up”. */
+  spoken: string
   category: string
   version: string
   skins?: string[]

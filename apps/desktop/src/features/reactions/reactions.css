@@ -1,9 +1,43 @@
-/* Reactions (#79): Design system → Emoji and reactions · components. */
+/* Reactions (#79): Design system → Emoji and reactions · components. The
+   popover and the full list render outside the conversation, so they carry
+   the shared FigCraft colours themselves, as the emoji picker does. */
+.who-reacted,
+.everyone-dialog {
+  --panel: #171e26;
+  --panel-raised: #202a34;
+  --panel-hover: #293641;
+  --border: #34414e;
+  --text: #f2f5f6;
+  --secondary: #b7c2ca;
+  --muted: #98a8b5;
+  --coral: #ff766d;
+  --on-coral: #17191e;
+  --mint: #86dac3;
+  --voice-canvas: #11161c;
+  --voice-tint: #1d3937;
+  --alert: #ffaba5;
+}
+.app-shell[data-theme='light'] :is(.who-reacted, .everyone-dialog) {
+  --panel: #f1f2ef;
+  --panel-raised: #fff;
+  --panel-hover: #e6e8e5;
+  --border: #b5bcb9;
+  --text: #1a2026;
+  --secondary: #37444d;
+  --muted: #55636e;
+  --mint: #165c4e;
+  --voice-canvas: #f7f7f5;
+  --voice-tint: #d8eee8;
+  --alert: #862c34;
+}
+
+/* 8 px under the text, as drawn: the message's paragraphs keep 4 px under
+   them (chat.css), and the row adds the rest. */
 .reaction-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 4px;
 }
 
 .reaction-counter,
@@ -47,13 +81,17 @@ button.reaction-counter:hover,
 }
 
 .reaction-add {
-  padding: 0 7px;
+  padding: 0 9px;
 }
 
+/* Hidden until the message is hovered or focused, and out of the flow
+   meanwhile: a full row of counters gets no blank line for it. */
 @media (hover: hover) {
   .chat-message:not(:hover, :focus-within, :has(.reaction-add[aria-expanded='true']))
     .reaction-add {
+    position: absolute;
     opacity: 0;
+    pointer-events: none;
   }
 }
 
@@ -61,6 +99,19 @@ button.reaction-counter:hover,
 .reaction-emoji {
   font-size: 16px;
   line-height: 18px;
+}
+
+/* The counter's emoji takes the drawn 16 px; the glyph, a little wider in
+   the system's emoji font, spills evenly into the padding and the gap. */
+.reaction-counter .reaction-emoji {
+  display: inline-flex;
+  justify-content: center;
+  width: 16px;
+}
+
+.reaction-counter .reaction-count {
+  min-width: 8px;
+  text-align: center;
 }
 
 .reaction-image {
@@ -84,7 +135,7 @@ button.reaction-counter:hover,
   z-index: 20;
   box-sizing: border-box;
   max-width: min(560px, calc(100vw - 16px));
-  padding: 9px 12px;
+  padding: 8px 12px;
   color: var(--text);
   background: var(--panel-raised);
   border: 1px solid var(--border);
@@ -98,7 +149,11 @@ button.reaction-counter:hover,
   margin: 0;
 }
 
-.who-reacted .who-reacted-note {
+.who-reacted p.who-reacted-status {
+  color: var(--secondary);
+}
+
+.who-reacted p.who-reacted-note {
   color: var(--secondary);
   font-size: 12px;
   line-height: 18px;
@@ -136,7 +191,7 @@ button.reaction-counter:hover,
   box-sizing: border-box;
   margin: auto;
   width: min(520px, calc(100vw - 32px));
-  max-height: min(640px, calc(100vh - 64px));
+  max-height: min(640px, calc(100vh - 40px));
   padding: 0;
   color: var(--text);
   background: var(--panel);
@@ -160,19 +215,19 @@ button.reaction-counter:hover,
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 20px 16px;
+  padding: 16px 19px 18px 20px;
   border-bottom: 1px solid var(--border);
 }
 
-.everyone-header h2 {
+.everyone-dialog .everyone-header h2 {
   margin: 0;
   font-size: 19px;
   font-weight: 600;
   line-height: 26px;
 }
 
-.everyone-header p {
-  margin: 4px 0 0;
+.everyone-dialog .everyone-header p {
+  margin: 5px 0 0;
   color: var(--secondary);
   font-size: 13px;
   line-height: 20px;
@@ -182,8 +237,9 @@ button.reaction-counter:hover,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  flex: none;
+  width: 38px;
+  height: 38px;
   padding: 0;
   color: var(--secondary);
   background: transparent;
@@ -192,19 +248,24 @@ button.reaction-counter:hover,
   cursor: pointer;
 }
 
+.everyone-close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
 .everyone-close:hover {
   color: var(--text);
   background: var(--panel-hover);
 }
 
 .everyone-groups {
-  padding: 12px 20px 16px;
+  padding: 16px 20px;
   overflow-y: auto;
 }
 
 .everyone-group + .everyone-group {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: 14px;
+  padding-top: 15px;
   border-top: 1px solid var(--border);
 }
 
@@ -212,7 +273,7 @@ button.reaction-counter:hover,
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  margin: 0 0 6px -8px;
+  margin: 0 0 8px -8px;
   padding: 2px 6px;
   border: 2px solid transparent;
   border-radius: 8px;
@@ -239,8 +300,8 @@ button.reaction-counter:hover,
 
 .everyone-group ul {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px 16px;
+  grid-template-columns: repeat(3, minmax(0, 156px));
+  gap: 6px 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -255,11 +316,11 @@ button.reaction-counter:hover,
 }
 
 .everyone-group li.left,
-.everyone-status {
+.everyone-dialog .everyone-status {
   color: var(--muted);
 }
 
-.everyone-status {
+.everyone-dialog .everyone-status {
   margin: 0;
   font-size: 13px;
   line-height: 20px;

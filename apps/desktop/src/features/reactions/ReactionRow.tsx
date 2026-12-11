@@ -31,8 +31,10 @@ export function ReactionRow({
   server,
   serverName,
   message,
+  revision,
   counters,
   canReact,
+  adding,
   place,
   emoji,
   onToggle,
@@ -42,9 +44,13 @@ export function ReactionRow({
   server: string
   serverName: string
   message: string
+  /** The message's reaction revision: moves on every reaction change. */
+  revision: number
   counters: readonly Counter[]
   /** Add reactions here: Add reaction, and others' counters are toggles. */
   canReact: boolean
+  /** Add reaction's picker is open for this message. */
+  adding: boolean
   /** The conversation in copy: “#announcements”. */
   place: string
   emoji: EmojiSet
@@ -95,7 +101,9 @@ export function ReactionRow({
     const name = customName(counter.emoji)
     return name === null ? undefined : emoji.byName.get(name.toLowerCase())
   }
-  const toggles = (counter: Counter) => counter.me || canReact
+  // One's own counter always toggles; another's only with Add reactions,
+  // and never for a removed custom emoji, which the server would refuse.
+  const toggles = (counter: Counter) => counter.me || (canReact && !removed(counter))
   const shownCounter = shown ? counters.find((c) => c.key === shown.key) : undefined
 
   const focusItem = (index: number) => {
@@ -105,15 +113,29 @@ export function ReactionRow({
     setActive(index)
     target.focus()
   }
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && shown) {
-      // Hides who reacted without moving focus.
+  // Escape hides who reacted wherever focus is (WCAG 1.4.13), before
+  // anything else hears it. From inside the popover, focus goes back to the
+  // counter; elsewhere it stays where it is.
+  const shownKey = shown?.key
+  useEffect(() => {
+    if (shownKey === undefined) return
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
-      dismissed.current = shown.key
+      dismissed.current = shownKey
       setShown(null)
-      return
+      const card = document.getElementById(popoverId)
+      if (card?.contains(document.activeElement))
+        row.current
+          ?.querySelector<HTMLElement>(`[data-reaction-key="${CSS.escape(shownKey)}"]`)
+          ?.focus()
     }
+    document.addEventListener('keydown', onEscape, true)
+    return () => document.removeEventListener('keydown', onEscape, true)
+  }, [shownKey, popoverId])
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Tab' && !event.shiftKey && shown && shownCounter) {
       const link = document.getElementById(popoverId)?.querySelector<HTMLElement>('button')
       if (link && (event.target as HTMLElement).dataset.reactionKey === shown.key) {
@@ -187,8 +209,8 @@ export function ReactionRow({
             if (to && document.getElementById(popoverId)?.contains(to)) return
             setShown((now) => (now?.key === counter.key && now.how === 'focus' ? null : now))
           },
-          onMouseEnter: () => hoverIn(counter.key),
-          onMouseLeave: hoverOut,
+          onPointerEnter: () => hoverIn(counter.key),
+          onPointerLeave: hoverOut,
         }
         const content = (
           <>
@@ -223,6 +245,7 @@ export function ReactionRow({
           aria-label="Add reaction"
           title="Add reaction"
           aria-haspopup="dialog"
+          aria-expanded={adding}
           tabIndex={current === counters.length ? 0 : -1}
           onFocus={() => setActive(counters.length)}
           onClick={(event) => onAdd(event.currentTarget)}
@@ -232,10 +255,12 @@ export function ReactionRow({
       )}
       {shownCounter && (
         <WhoReacted
+          key={shownCounter.key}
           id={popoverId}
           server={server}
           serverName={serverName}
           message={message}
+          revision={revision}
           counter={shownCounter}
           removed={removed(shownCounter)}
           cannotReact={!canReact && !shownCounter.me ? place : null}
@@ -250,11 +275,7 @@ export function ReactionRow({
             setShown(null)
             onShowAll(shownCounter)
           }}
-          onBack={(hide) => {
-            if (hide) {
-              dismissed.current = shownCounter.key
-              setShown(null)
-            }
+          onBack={() => {
             row.current
               ?.querySelector<HTMLElement>(`[data-reaction-key="${CSS.escape(shownCounter.key)}"]`)
               ?.focus()
@@ -300,6 +321,7 @@ function WhoReacted({
   server,
   serverName,
   message,
+  revision,
   counter,
   removed,
   cannotReact,
@@ -315,6 +337,7 @@ function WhoReacted({
   server: string
   serverName: string
   message: string
+  revision: number
   counter: Counter
   removed: boolean
   /** The conversation, when this member cannot add this reaction there. */
@@ -324,15 +347,15 @@ function WhoReacted({
   onPointerEnter: () => void
   onPointerLeave: () => void
   onShowAll: () => void
-  /** Focus the counter again; `hide` hides who reacted, as Escape does. */
-  onBack: (hide?: boolean) => void
+  /** Focus the counter again. */
+  onBack: () => void
   onLeave: () => void
   /** Focus left the popover for `to`. */
   onFocusOut: (to: Node | null) => void
 }) {
   const card = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
-  const reactors = useReactors(server, message, counter.emoji, counter.key, counter.count, true)
+  const reactors = useReactors(server, message, counter.emoji, counter.count, revision)
   // 10 px below the counter, from its left edge, kept inside the window.
   const find = useRef(anchor)
   useLayoutEffect(() => {
@@ -409,15 +432,12 @@ function WhoReacted({
         if (!card.current?.contains(to)) onFocusOut(to)
       }}
       onKeyDown={(event) => {
-        // Keys here never reach the window's voice shortcuts.
+        // Keys here never reach the window's voice shortcuts. Escape is
+        // handled for the whole window by the row.
         event.stopPropagation()
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          onBack(true)
-        }
       }}
     >
-      <p>{sentence}</p>
+      <p className={reactors.status === 'ready' ? undefined : 'who-reacted-status'}>{sentence}</p>
       {removed && (
         <p className="who-reacted-note">This custom emoji was removed from {serverName}.</p>
       )}

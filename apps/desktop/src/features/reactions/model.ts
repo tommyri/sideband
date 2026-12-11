@@ -38,7 +38,17 @@ export function counters(
   reactions: readonly BridgeReaction[] | undefined,
   pending: ReadonlyMap<string, Pending> | undefined,
 ): Counter[] {
-  const list: Counter[] = (reactions ?? []).map((r) => ({ ...r, me: !!r.me }))
+  // One counter per key and none at 0, whatever arrives (the shell does the
+  // same): two with one key are added together under the first one's text.
+  const list: Counter[] = []
+  for (const r of reactions ?? []) {
+    if (r.count <= 0) continue
+    const held = list.find((counter) => counter.key === r.key)
+    if (held) {
+      held.count += r.count
+      held.me ||= !!r.me
+    } else list.push({ ...r, me: !!r.me })
+  }
   if (!pending?.size) return list
   const shown = list.map((counter) => {
     const change = pending.get(counter.key)
@@ -53,17 +63,26 @@ export function counters(
   return shown.filter((counter) => counter.count > 0)
 }
 
+const TONES = ['light', 'medium-light', 'medium', 'medium-dark', 'dark']
 const spoken = new Map<string, string>()
 for (const entry of catalog.emoji) {
-  const words = entry.name.replace(/[_-]/g, ' ')
+  const words = entry.spoken
   spoken.set(reactionKey(entry.emoji), words)
-  const tones = ['light', 'medium-light', 'medium', 'medium-dark', 'dark']
-  entry.skins?.forEach((skin, index) =>
-    spoken.set(reactionKey(skin), `${words}, ${tones[index] ?? ''} skin tone`),
-  )
+  // Five tones for one person; 25 for two, by the first person's tone and
+  // then the second's.
+  const skins = entry.skins ?? []
+  skins.forEach((skin, index) => {
+    const [first, second] =
+      skins.length === 25 ? [TONES[Math.floor(index / 5)], TONES[index % 5]] : [TONES[index]]
+    const tone =
+      second === undefined || second === first
+        ? `${first} skin tone`
+        : `${first} and ${second} skin tones`
+    spoken.set(reactionKey(skin), `${words}, ${tone}`)
+  })
 }
 
-/** The emoji's spoken name: the catalog's name for a standard one, `:name:` for a custom one. */
+/** The emoji's spoken name: Unicode's name for a standard one (“thumbs up”), `:name:` for a custom one. */
 export function spokenEmoji(text: string): string {
   return customName(text) !== null ? text : (spoken.get(reactionKey(text)) ?? text)
 }
@@ -153,7 +172,11 @@ export function toastText(
         ? `${lead} You’ve added ${error.limit} reactions to this message, the most one member can add.`
         : `${lead} You’ve added the most reactions one member can add to this message.`
     case 'forbidden':
-      return `${lead} You can’t add reactions in ${place} any more.`
+      // Only adding needs Add reactions. Removing one's own reaction is
+      // never refused for permissions (a message out of sight is “gone”),
+      // so a removal refused this way gets the general words.
+      if (add) return `${lead} You can’t add reactions in ${place} any more.`
+      return `${lead} Try again.`
     case 'rate_limited':
       return `${lead} You’re reacting too quickly. Wait a moment and try again.`
     case 'disconnected':

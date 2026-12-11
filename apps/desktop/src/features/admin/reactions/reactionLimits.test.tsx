@@ -66,7 +66,7 @@ const mount = (reactions = true, close = vi.fn()) =>
 const field = (name: string) => screen.getByRole('textbox', { name })
 const save = () =>
   within(screen.getByRole('region', { name: 'Reactions' })).getByRole('button', {
-    name: 'Save settings',
+    name: 'Save reaction limits',
   })
 
 it('accepts whole numbers in range only', () => {
@@ -160,4 +160,45 @@ it('asks before closing with unsaved limits', async () => {
   expect(screen.getByRole('alertdialog', { name: 'Discard unsaved settings' })).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
   expect(close).toHaveBeenCalled()
+})
+
+it('keeps Save reaction limits off until something is edited, beside the dialog’s own Save settings', async () => {
+  mount()
+  const member = await screen.findByRole('textbox', { name: 'Reactions per member' })
+  expect(save()).toBeDisabled()
+  expect(screen.getAllByRole('button', { name: 'Save settings' })).toHaveLength(1)
+  fireEvent.change(member, { target: { value: '10' } })
+  expect(save()).toBeEnabled()
+  fireEvent.change(member, { target: { value: '23' } })
+  expect(save()).toBeDisabled()
+})
+
+it('compares the edits with the limits in force when saving', async () => {
+  mount()
+  const emoji = await screen.findByRole('textbox', { name: 'Different emoji per message' })
+  // Another admin lowers the emoji limit while this one edits.
+  limits = { ...limits, limits: { emojiPerMessage: 40, perMember: 23 } }
+  // This admin types 50 again: what the field showed, not what is in force.
+  fireEvent.change(emoji, { target: { value: '5' } })
+  fireEvent.change(emoji, { target: { value: '50' } })
+  fireEvent.change(field('Reactions per member'), { target: { value: '10' } })
+  fireEvent.click(save())
+  await screen.findByText('Reaction limits saved.')
+  expect(calls('set_reaction_limits')[0]![1]).toEqual({
+    input: { serverId: 's', emojiPerMessage: 50, perMember: 10 },
+  })
+})
+
+it('reads the limits again after a refused save', async () => {
+  setLimits = () => Promise.reject(new Error('The server refused the change.'))
+  mount()
+  const member = await screen.findByRole('textbox', { name: 'Reactions per member' })
+  const reads = calls('get_reaction_limits').length
+  fireEvent.change(member, { target: { value: '10' } })
+  limits = { ...limits, limits: { emojiPerMessage: 45, perMember: 23 } }
+  fireEvent.click(save())
+  await screen.findByRole('alert')
+  await waitFor(() => expect(field('Different emoji per message')).toHaveValue('45'))
+  expect(calls('get_reaction_limits').length).toBeGreaterThan(reads + 1)
+  expect(member).toHaveValue('10')
 })

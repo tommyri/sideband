@@ -1,6 +1,8 @@
-// Who reacted with one emoji, for the popover: the first 10 names and the
-// count. Read when the popover shows, again when the count changes, and kept
-// meanwhile so hovering back does not ask again.
+// Who reacted with one emoji, for the popover: the first 10 names. Read each
+// time the popover shows, and again while it shows when the counter's count
+// or the message's reaction revision moves: who reacted can change while
+// every count stays the same (one member takes theirs back as another adds
+// the same emoji). Nothing is kept between showings.
 import { useEffect, useState } from 'react'
 import { listReactions } from './api'
 import type { ReactorView } from '../../lib/generated/ReactorView'
@@ -9,49 +11,28 @@ import type { ReactorView } from '../../lib/generated/ReactorView'
 export const POPOVER_NAMES = 10
 
 export type Reactors =
-  | { status: 'loading' }
-  | { status: 'failed' }
-  | { status: 'ready'; reactors: ReactorView[]; count: number }
-
-// One list per message and emoji, for the count it was read at.
-const held = new Map<string, { count: number; value: Reactors & { status: 'ready' } }>()
-
-/** Forget every list read. For tests. */
-export function resetReactors() {
-  held.clear()
-}
+  { status: 'loading' } | { status: 'failed' } | { status: 'ready'; reactors: ReactorView[] }
 
 export function useReactors(
   server: string,
   message: string,
   emoji: string,
-  key: string,
   count: number,
-  enabled: boolean,
+  revision: number,
 ): Reactors {
-  const slot = [server, message, key].join('\n')
-  const id = `${slot}\n${count}`
-  const cached = held.get(slot)
-  const fresh = cached?.count === count ? cached.value : undefined
+  const id = [server, message, emoji, count, revision].join('\n')
   const [read, setRead] = useState<{ id: string; value: Reactors } | null>(null)
   useEffect(() => {
-    if (!enabled || held.get(slot)?.count === count) return
     let active = true
     listReactions(server, message, emoji, { limit: POPOVER_NAMES }).then(
-      (page) => {
-        const value = { status: 'ready' as const, reactors: page.reactors, count: page.count }
-        // A list read while this member's own change is on its way has
-        // another count: shown, but not kept for the count drawn.
-        if (page.count === count) held.set(slot, { count, value })
-        if (active) setRead({ id, value })
-      },
-      () => {
-        if (active) setRead({ id, value: { status: 'failed' } })
-      },
+      (page) => active && setRead({ id, value: { status: 'ready', reactors: page.reactors } }),
+      () => active && setRead({ id, value: { status: 'failed' } }),
     )
     return () => {
       active = false
     }
-  }, [enabled, id, slot, count, server, message, emoji])
-  return fresh ?? (read?.id === id ? read.value : { status: 'loading' })
+  }, [id, server, message, emoji])
+  // Names read for an earlier count stay until the new ones arrive.
+  if (read?.id === id || read?.value.status === 'ready') return read.value
+  return { status: 'loading' }
 }

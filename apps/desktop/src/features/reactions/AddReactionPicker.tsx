@@ -2,14 +2,21 @@
 // drawn in “Add reaction · picker from the message”, with focus in Search.
 // Choosing reacts, closes the picker and returns focus to where it opened;
 // Escape does the same without reacting. A press outside closes it.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { EmojiPicker } from '../emoji/picker/EmojiPicker'
 import type { EmojiChoice } from '../emoji/picker/model'
 
 const WIDTH = 352
+/** The picker as drawn for the wide window, and for the compact one (frame 35214). */
 const HEIGHT = 420
+const COMPACT_HEIGHT = 380
+/** Search, the tabs, a row of emoji and the footer still fit. */
+const MIN_HEIGHT = 200
+/** The picker's rows other than the emoji grid: 48 + 49 + 56. */
+const CHROME = 153
 const GAP = 6
+const EDGE = 8
 
 export function AddReactionPicker({
   server,
@@ -72,19 +79,35 @@ export function AddReactionPicker({
 
 /**
  * Under the opener, `GAP` px below it, or above when it does not fit. From
- * the message toolbar, the picker lines up with the toolbar's right edge.
+ * the message toolbar, the picker lines up with the toolbar's right edge. In
+ * a compact window it is 380 px tall, as drawn; when neither side has room
+ * for that, it shrinks to the larger side, so it never covers the control
+ * that opened it.
  */
 function placeUnder(opener: HTMLElement, align: 'start' | 'end') {
   const rect = (
     align === 'end' ? (opener.closest('.chat-actions') ?? opener) : opener
   ).getBoundingClientRect()
+  const compact = window.innerWidth < 900 || window.innerHeight < 700
+  const wanted = compact ? COMPACT_HEIGHT : HEIGHT
+  const below = window.innerHeight - EDGE - (rect.bottom + GAP)
+  const above = rect.top - GAP - EDGE
   const left = align === 'end' ? rect.right - WIDTH : rect.left
-  const below = rect.bottom + GAP
-  const above = rect.top - GAP - HEIGHT
-  // Below when it fits, else above when that fits, else as low as it can go.
-  const top = below + HEIGHT <= window.innerHeight - 8 || above < 8 ? below : above
-  return {
-    left: Math.max(8, Math.min(left, window.innerWidth - WIDTH - 8)),
-    top: Math.max(8, Math.min(top, window.innerHeight - HEIGHT - 8)),
+  let top: number
+  let height: number
+  if (below >= wanted || (above < wanted && below >= above)) {
+    height = Math.max(MIN_HEIGHT, Math.min(wanted, below))
+    top = rect.bottom + GAP
+  } else {
+    height = Math.max(MIN_HEIGHT, Math.min(wanted, above))
+    top = rect.top - GAP - height
   }
+  return {
+    left: Math.max(EDGE, Math.min(left, window.innerWidth - WIDTH - EDGE)),
+    // Only a window too short for the smallest picker on either side moves
+    // it over the opener.
+    top: Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE)),
+    '--emoji-picker-height': `${height}px`,
+    '--emoji-picker-grid': `${height - CHROME}px`,
+  } as CSSProperties
 }

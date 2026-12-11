@@ -2803,7 +2803,7 @@ for (const [width, height] of [
         const s = getComputedStyle(el)
         return { border: s.borderTopColor, color: s.color, radius: s.borderTopLeftRadius }
       })
-    const tada = page.getByRole('button', { name: 'tada, 24 reactions' })
+    const tada = page.getByRole('button', { name: 'party popper, 24 reactions' })
     const [own, other] = [await box(fire), await box(tada)]
     assert.equal(own.height, 28)
     assert.equal(
@@ -2812,6 +2812,13 @@ for (const [width, height] of [
       'A standard emoji in 16 px text, as the counter component',
     )
     assert.equal(other.left - own.right, 6, 'Counters are 6 px apart')
+    assert.equal(own.width, 50, 'A standard emoji counter is 50 px wide')
+    const text = await box(page.getByText('Tonight at nine'))
+    assert.equal(Math.round(own.top - text.bottom), 8, 'Counters sit 8 px under the text')
+    await page.getByText('Tonight at nine').hover()
+    const chip = page.locator('.reaction-add')
+    assert.equal((await box(chip)).width, 36)
+    assert.equal(await chip.getAttribute('aria-expanded'), 'false')
     const mint = await style(fire)
     assert.equal(mint.border, 'rgb(134, 218, 195)')
     assert.equal(mint.color, 'rgb(134, 218, 195)')
@@ -2825,9 +2832,29 @@ for (const [width, height] of [
     const card = await box(popover)
     assert.equal(Math.round(card.top - other.bottom), 10)
     assert.equal(Math.round(card.left), Math.round(other.left))
+    assert.equal(card.height, 38, 'One line of names: a 38 px card')
+    // The popover renders outside the conversation, with its colours.
+    const colours = (locator) =>
+      locator.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { background: s.backgroundColor, border: s.borderTopColor, color: s.color }
+      })
+    assert.deepEqual(await colours(popover), {
+      background: 'rgb(32, 42, 52)',
+      border: 'rgb(52, 65, 78)',
+      color: 'rgb(242, 245, 246)',
+    })
+    assert.equal((await colours(popover.locator('.who-reacted-more'))).color, 'rgb(134, 218, 195)')
     await page.keyboard.press('Escape')
     await popover.waitFor({ state: 'detached' })
     assert.ok(await tada.evaluate((el) => el === document.activeElement))
+    // Shown by hover, Escape hides it wherever focus is.
+    await tada.evaluate((el) => el.blur())
+    await tada.hover()
+    await popover.getByText('and 14 others').waitFor()
+    await page.keyboard.press('Escape')
+    await popover.waitFor({ state: 'detached' })
+    await page.mouse.move(0, 0)
 
     // The picker from the toolbar, right-aligned with it and about 6 px below.
     await page.getByText('Tonight at nine').hover()
@@ -2841,11 +2868,22 @@ for (const [width, height] of [
       await box(picker.locator('> *')),
     ]
     assert.ok(Math.abs(panel.right - toolbar.right) <= 2, JSON.stringify({ panel, toolbar }))
-    // Below the toolbar; in a short window, as low as it fits.
-    assert.ok(
-      Math.abs(panel.top - Math.min(toolbar.bottom + 6, height - 8 - panel.height)) <= 2,
-      JSON.stringify({ panel, toolbar }),
+    // 420 px tall, 380 in the compact window (frame 35214), 6 px below the
+    // toolbar or above it, shrunk to the larger side when neither has room;
+    // never over the toolbar.
+    const wanted = width < 900 || height < 700 ? 380 : 420
+    const below = height - 8 - (toolbar.bottom + 6)
+    const above = toolbar.top - 6 - 8
+    const fits = below >= wanted ? wanted : above >= wanted ? wanted : Math.max(below, above)
+    assert.equal(Math.round(panel.height), Math.round(fits), JSON.stringify({ panel, toolbar }))
+    // The emoji list takes the rest, as frame 35214 draws it (227 of 380).
+    assert.equal(
+      Math.round((await box(picker.locator('.emoji-grid'))).height),
+      Math.round(fits) - 153,
     )
+    if (below >= wanted || below >= above)
+      assert.equal(Math.round(panel.top), Math.round(toolbar.bottom + 6))
+    else assert.equal(Math.round(panel.bottom), Math.round(toolbar.top - 6))
     await page.getByText('Choose an emoji to react to Owen’s message.').waitFor()
     await page.keyboard.press('Escape')
     await picker.waitFor({ state: 'detached' })
@@ -2859,7 +2897,7 @@ for (const [width, height] of [
         'Couldn’t add 🎉. This message already has 2 different reactions, the most Night Shift allows.',
       )
       .waitFor()
-    await page.getByRole('button', { name: 'tada, 24 reactions' }).waitFor()
+    await page.getByRole('button', { name: 'party popper, 24 reactions' }).waitFor()
     await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
     const [placed, composer] = await Promise.all([
       box(toast),
@@ -2870,6 +2908,13 @@ for (const [width, height] of [
     ])
     const inner = await page.evaluate(() => document.documentElement.clientWidth)
     assert.equal(placed.width, 440)
+    assert.equal(placed.height, 66, 'Two lines of text: a 66 px toast')
+    assert.deepEqual(await colours(toast), {
+      background: 'rgb(32, 42, 52)',
+      border: 'rgb(52, 65, 78)',
+      color: 'rgb(242, 245, 246)',
+    })
+    assert.equal((await colours(toast.locator('.toast-icon'))).color, 'rgb(255, 171, 165)')
     assert.equal(Math.round(inner - placed.right), 24)
     assert.equal(Math.round(composer.top - placed.bottom), 16)
     assert.deepEqual(await page.evaluate(() => window.reactionCalls), [
@@ -2888,9 +2933,170 @@ for (const [width, height] of [
       'fire, 4 reactions',
     )
     if (shot) await page.screenshot({ path: `${shot}-everyone.png` })
+    const sheet = await box(page.locator('.everyone-dialog'))
+    assert.equal(sheet.width, 520)
+    // As tall as its names, at most 640 px and 20 px clear of the window's edges.
+    assert.ok(sheet.height <= Math.min(640, height - 40), JSON.stringify(sheet))
+    if (height === 600) assert.deepEqual([sheet.top, sheet.height], [20, 560])
+    const close = await box(dialog.getByRole('button', { name: 'Close' }))
+    assert.deepEqual([close.width, close.height], [38, 38])
+    assert.deepEqual(await colours(page.locator('.everyone-dialog')), {
+      background: 'rgb(23, 30, 38)',
+      border: 'rgb(52, 65, 78)',
+      color: 'rgb(242, 245, 246)',
+    })
+    const subtitle = dialog.getByText('Owen’s message in #general · 28 reactions')
+    assert.equal((await colours(subtitle)).color, 'rgb(183, 194, 202)')
+    assert.equal(await subtitle.evaluate((el) => getComputedStyle(el).lineHeight), '20px')
+    const [first, second] = await dialog
+      .locator('.everyone-group li')
+      .evaluateAll((items) => items.slice(0, 2).map((el) => el.getBoundingClientRect().toJSON()))
+    assert.equal(first.width, 156)
+    assert.equal(second.left - first.left, 160, 'Name columns 160 px apart')
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'detached' })
     await page.waitForFunction(
-      () => document.activeElement?.getAttribute('aria-label') === 'tada, 24 reactions',
+      () => document.activeElement?.getAttribute('aria-label') === 'party popper, 24 reactions',
     )
+
+    // In the light theme the popover takes the light colours too.
+    await page.evaluate(() =>
+      document.querySelector('.app-shell').setAttribute('data-theme', 'light'),
+    )
+    await tada.evaluate((el) => el.blur())
+    await tada.focus()
+    await popover.getByText('and 14 others').waitFor()
+    assert.deepEqual(await colours(popover), {
+      background: 'rgb(255, 255, 255)',
+      border: 'rgb(181, 188, 185)',
+      color: 'rgb(26, 32, 38)',
+    })
   })
+
+// The Reactions part of Server settings (#79), with a server whose limits
+// are 50 and 23 of 100 and 50.
+function withReactionLimits() {
+  const base = window.__TAURI_INTERNALS__.invoke
+  window.limitCalls = []
+  window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
+    if (command === 'get_reaction_limits')
+      return {
+        limits: { emojiPerMessage: 50, perMember: 23 },
+        ceilings: { emojiPerMessage: 100, perMember: 50 },
+      }
+    if (command === 'set_reaction_limits') {
+      window.limitCalls.push(args.input)
+      return {
+        limits: { emojiPerMessage: args.input.emojiPerMessage ?? 50, perMember: 23 },
+        ceilings: { emojiPerMessage: 100, perMember: 50 },
+      }
+    }
+    if (command === 'get_server_settings')
+      return {
+        fields: {
+          name: 'Night Shift',
+          description: '',
+          iconId: null,
+          publicIcon: false,
+          profileSync: true,
+          registrationMode: 'open',
+          revision: '1',
+        },
+        version: '0.1.0',
+        fingerprint: 'ab'.repeat(32),
+        icon: null,
+        iconWarning: null,
+      }
+    return base(command, args, options)
+  }
+}
+
+test('reaction limits keep the frame’s type and spacing inside Server settings at 760 × 600', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, {
+    roomName,
+    permissions: { canManageServer: true, supportsReactions: true },
+  })
+  await page.addInitScript(withReactionLimits)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.getByRole('button', { name: 'Personal settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await settings.getByRole('button', { name: 'Server administration', exact: true }).click()
+  await settings.getByRole('button', { name: 'Server settings', exact: true }).click()
+  const section = page.locator('section.reaction-limits')
+  const first = page.getByLabel('Different emoji per message')
+  await first.waitFor()
+  await page.waitForFunction(
+    () => document.getElementById('reaction-limit-emojiPerMessage')?.value === '50',
+  )
+  // Settings and admin stylesheets style every heading and paragraph on
+  // their pages; the section's own rules win.
+  const look = (locator) =>
+    locator.evaluate((el) => {
+      const s = getComputedStyle(el)
+      const r = el.getBoundingClientRect()
+      return {
+        font: `${s.fontSize}/${s.lineHeight}`,
+        color: s.color,
+        background: s.backgroundColor,
+        box: { x: r.left, y: r.top, width: r.width, height: r.height, bottom: r.bottom },
+      }
+    })
+  const heading = await look(section.locator('h3'))
+  const description = await look(section.locator('.reaction-limits-description'))
+  assert.equal(heading.font, '19px/26px')
+  assert.equal(description.font, '13px/20px')
+  assert.equal(description.color, 'rgb(183, 194, 202)')
+  assert.equal(Math.round(description.box.y - heading.box.bottom), 8)
+  const input = await look(first)
+  assert.deepEqual([input.box.width, input.box.height], [110, 42])
+  assert.equal(input.background, 'rgb(17, 22, 28)')
+  const range = await look(page.locator('#reaction-limit-emojiPerMessage-help'))
+  assert.equal(range.font, '13px/20px')
+  assert.equal(Math.round(range.box.y - input.box.bottom), 8, 'The range sits 8 px under the field')
+  const second = await look(page.getByLabel('Reactions per member'))
+  assert.equal(Math.round(second.box.x - input.box.x), 239, 'The second column, as drawn')
+  const save = section.getByRole('button', { name: 'Save reaction limits' })
+  const saveBox = await look(save)
+  // The frame's 130 px is a minimum: the longer name is wider.
+  assert.ok(saveBox.box.width >= 130, JSON.stringify(saveBox.box))
+  assert.equal(Math.round(saveBox.box.y - range.box.bottom), 22, 'Save sits 22 px under the ranges')
+  // Nothing edited: nothing to save. The dialog's own Save settings stays.
+  assert.equal(await page.getByRole('button', { name: 'Save settings', exact: true }).count(), 1)
+  assert.ok(await save.isDisabled())
+  await first.fill('40')
+  assert.ok(await save.isEnabled())
+  await save.click()
+  await section.getByText('Reaction limits saved.').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.limitCalls), [
+    { serverId: 'night', emojiPerMessage: 40 },
+  ])
+})
+
+test('in a window too short for the picker on either side it shrinks beside its message', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 440 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, { roomName, startInVoice: false })
+  await page.addInitScript(withReactions)
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.getByText('Tonight at nine').hover()
+  await page.locator('.chat-actions .chat-add-reaction').click()
+  await page.getByPlaceholder('Search emoji').waitFor()
+  const box = (selector) =>
+    page.locator(selector).evaluate((el) => el.getBoundingClientRect().toJSON())
+  const [toolbar, panel] = [await box('.chat-actions'), await box('.reaction-picker-anchor > *')]
+  const below = 440 - 8 - (toolbar.bottom + 6)
+  const above = toolbar.top - 6 - 8
+  assert.ok(Math.max(below, above) < 380, JSON.stringify({ toolbar, below, above }))
+  assert.equal(Math.round(panel.height), Math.round(Math.max(200, Math.max(below, above))))
+  assert.ok(
+    panel.top >= toolbar.bottom + 5 || panel.bottom <= toolbar.top - 5,
+    JSON.stringify({ panel, toolbar }),
+  )
+  // Search, the footer and at least a row of emoji still show.
+  assert.ok(await page.getByPlaceholder('Search emoji').isVisible())
+  assert.ok(await page.getByText('Choose an emoji to react to Owen’s message.').isVisible())
+})

@@ -14,16 +14,32 @@ import { customName, reactorName, spokenEmoji, type Counter } from './model'
 type Group =
   { status: 'loading' } | { status: 'failed' } | { status: 'ready'; reactors: ReactorView[] }
 
-/** Every name for one emoji, page by page. */
-async function everyone(server: string, message: string, emoji: string) {
+/** Names a page holds when no limit is asked for (the server's default). */
+const PAGE = 100
+
+/**
+ * Every name for one emoji, page by page: at most enough pages for `count`
+ * names and one more, and none once `active` says the read is no longer
+ * wanted (the dialog closed or the counts moved).
+ */
+async function everyone(
+  server: string,
+  message: string,
+  emoji: string,
+  count: number,
+  active: () => boolean,
+) {
   const reactors: ReactorView[] = []
   let cursor: string | undefined
+  let pages = Math.floor(count / PAGE) + 2
   do {
     const page = await listReactions(server, message, emoji, { cursor })
+    if (!active()) return null
     reactors.push(...page.reactors)
     // A cursor that does not move would never end.
     cursor = page.next === cursor ? undefined : page.next
-  } while (cursor)
+    pages -= 1
+  } while (cursor && pages > 0)
   return reactors
 }
 
@@ -33,6 +49,7 @@ export function EveryoneDialog({
   message,
   subtitle,
   counters,
+  revision,
   emoji,
   onClose,
   returnTo,
@@ -43,6 +60,8 @@ export function EveryoneDialog({
   /** “Owen’s message in #general”; the total is added. */
   subtitle: string
   counters: readonly Counter[]
+  /** The message's reaction revision: moves on every reaction change. */
+  revision: number
   emoji: EmojiSet
   onClose: () => void
   /** Where focus goes once the dialog has closed: the counter it opened from. */
@@ -53,22 +72,25 @@ export function EveryoneDialog({
     new Map(),
   )
   const total = counters.reduce((sum, c) => sum + c.count, 0)
-  // A group is read when it is new or its count changed. One request at a
-  // time keeps clear of the server's command rate limit.
-  const wanted = counters.map((c) => `${c.key}\n${c.count}`).join('\n')
-  // The count each group was read at, so an unchanged group is not read again.
-  const loaded = useRef(new Map<string, number>())
+  // A group is read when it is new, its count changed, or the message's
+  // reactions changed at all (`revision`): who reacted can change at the
+  // same count. One request at a time keeps clear of the command rate limit.
+  const wanted = `${revision}\n${counters.map((c) => `${c.key}\n${c.count}`).join('\n')}`
+  // What each group was read at (count and revision), once it is shown.
+  const loaded = useRef(new Map<string, string>())
   const latest = useRef(counters)
   useEffect(() => {
     latest.current = counters
   })
   useEffect(() => {
     let active = true
+    const live = () => active
     void (async () => {
       for (const counter of latest.current) {
         if (!active) return
         const { key, count } = counter
-        if (loaded.current.get(key) === count) continue
+        const at = `${count}@${revision}`
+        if (loaded.current.get(key) === at) continue
         // Names already shown stay while the group is read again.
         setGroups((old) =>
           old.get(key)?.group.status === 'ready'
@@ -77,19 +99,22 @@ export function EveryoneDialog({
         )
         let group: Group
         try {
-          group = { status: 'ready', reactors: await everyone(server, message, counter.emoji) }
-          loaded.current.set(key, count)
+          const reactors = await everyone(server, message, counter.emoji, count, live)
+          if (!reactors || !active) return
+          group = { status: 'ready', reactors }
         } catch {
+          if (!active) return
           group = { status: 'failed' }
         }
-        if (!active) return
+        // Recorded only for a read that is still wanted and shown.
+        if (group.status === 'ready') loaded.current.set(key, at)
         setGroups((old) => new Map(old).set(key, { count, group }))
       }
     })()
     return () => {
       active = false
     }
-  }, [wanted, server, message])
+  }, [wanted, revision, server, message])
 
   const back = useRef(returnTo)
   useLayoutEffect(() => {
@@ -150,13 +175,14 @@ export function EveryoneDialog({
           </p>
         </div>
         <button type="button" className="everyone-close" aria-label="Close" onClick={onClose}>
-          <X size={14} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </button>
       </header>
       <div className="everyone-groups">
         {counters.map((counter) => {
           const name = customName(counter.emoji)
           const custom = name === null ? undefined : emoji.byName.get(name.toLowerCase())
+          const removed = name !== null && emoji.supported && !custom
           const held = groups.get(counter.key)
           const group = held?.group ?? { status: 'loading' }
           const reactors =
@@ -167,9 +193,13 @@ export function EveryoneDialog({
             <section className="everyone-group" key={counter.key}>
               <h3
                 tabIndex={0}
-                aria-label={`${spokenEmoji(counter.emoji)}, ${
-                  counter.count === 1 ? '1 reaction' : `${counter.count} reactions`
-                }`}
+                aria-label={[
+                  spokenEmoji(counter.emoji),
+                  counter.count === 1 ? '1 reaction' : `${counter.count} reactions`,
+                  removed && 'removed emoji',
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
               >
                 <ReactionEmoji text={counter.emoji} emoji={custom} size={20} />
                 <span>{counter.count}</span>

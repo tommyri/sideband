@@ -1,8 +1,10 @@
 // Reaction limits (#79), the Reactions part of Server settings, as drawn in
 // “Reaction limits · Server settings”. A field shows the limit in force until
-// it is edited; Save settings sends only the edited fields that differ, and
-// a saved field follows the server again. A value outside the range shows
-// the range's message in Alert, and Save settings moves focus to it.
+// it is edited; Save reaction limits reads the limits in force and sends
+// only the edited fields that differ from them, and a saved field follows
+// the server again. The button is off while nothing is edited (the dialog's
+// own Save settings is separate). A value outside the range shows the
+// range's message in Alert, and Save reaction limits moves focus to it.
 import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../../../lib/errors'
 import type { ReactionLimitsView } from '../../../lib/generated/ReactionLimitsView'
@@ -100,25 +102,30 @@ export function ReactionLimits({
       return
     }
     const sent: Drafts = { ...drafts }
-    const input: SetReactionLimitsInput = { serverId: server }
-    for (const { key } of reactionLimitFields) {
-      const text = drafts[key]
-      if (text === undefined) continue
-      const value = parseLimit(text)!
-      if (value !== view.limits[key]) input[key] = value
-    }
     setOutcome(null)
-    if (Object.keys(input).length === 1) {
-      settle(sent)
-      return
-    }
     setBusy(true)
     try {
-      setView(await setReactionLimits(input))
+      // Compared with the limits in force now, not when the section opened:
+      // another admin may have changed one, and typing the old value back
+      // must still set it.
+      const fresh = await getReactionLimits(server)
+      setView(fresh)
+      const input: SetReactionLimitsInput = { serverId: server }
+      for (const { key } of reactionLimitFields) {
+        const text = drafts[key]
+        if (text === undefined) continue
+        const value = parseLimit(text)!
+        if (value !== fresh.limits[key]) input[key] = value
+      }
+      if (Object.keys(input).length > 1) {
+        setView(await setReactionLimits(input))
+        setOutcome({ saved: true })
+      }
       settle(sent)
-      setOutcome({ saved: true })
     } catch (error) {
       setOutcome({ error: errorText(error) })
+      // Show the limits in force after a refusal, when they can be read.
+      getReactionLimits(server).then(setView, () => {})
     } finally {
       setBusy(false)
     }
@@ -177,8 +184,8 @@ export function ReactionLimits({
             })}
           </div>
           <div className="reaction-limits-actions">
-            <button className="button primary" aria-disabled={busy}>
-              {busy ? 'Saving…' : 'Save settings'}
+            <button className="button primary" aria-disabled={busy} disabled={!dirty}>
+              {busy ? 'Saving…' : 'Save reaction limits'}
             </button>
             {outcome && 'error' in outcome ? (
               <p role="alert" className="reaction-limit-error">

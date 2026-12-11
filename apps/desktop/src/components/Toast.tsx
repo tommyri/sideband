@@ -6,21 +6,24 @@
 // dismisses it. One shows at a time; a new one replaces it.
 import { CircleAlert, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { dismissToast, TOAST_MS, useToasts } from './toast-store'
 import './toast.css'
 
+/** The open conversation's composer, if one shows. */
+const composer = () => document.querySelector('.chat .chat-composer')
+
 /**
- * Where toasts appear. `above` finds the composer: the toast sits 16 px
- * above its top edge, or 24 px above the window's bottom without one.
+ * Where toasts appear, once for the window. `above` finds the composer
+ * (the open conversation's by default): the toast sits 16 px above its top
+ * edge, or 24 px above the window's bottom without one.
  */
-export function ToastRegion({ above }: { above?: () => Element | null | undefined }) {
+export function ToastRegion({ above = composer }: { above?: () => Element | null | undefined }) {
   const toast = useToasts((s) => s.toast)
   const [bottom, setBottom] = useState(24)
   useLayoutEffect(() => {
     if (!toast) return
     const measure = () => {
-      const element = above?.()
+      const element = above()
       const top = element?.isConnected ? element.getBoundingClientRect().top : null
       setBottom(top === null ? 24 : Math.max(8, window.innerHeight - top + 16))
     }
@@ -29,11 +32,10 @@ export function ToastRegion({ above }: { above?: () => Element | null | undefine
     return () => window.removeEventListener('resize', measure)
   }, [toast, above])
   // The live region is in place before a message arrives, so it is read.
-  return createPortal(
+  return (
     <div className="toast-region" role="status" aria-live="polite" style={{ bottom }}>
       {toast && <ToastCard key={toast.id} message={toast.message} />}
-    </div>,
-    document.querySelector('.app-shell') ?? document.body,
+    </div>
   )
 }
 

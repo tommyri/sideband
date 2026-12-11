@@ -5,7 +5,8 @@ import { Chat } from '../chat/Chat'
 import { receiveChatEvent } from '../chat/api'
 import { resetEmojiSets } from '../emoji/useEmojiSet'
 import type { EmojiSetView, EmojiView } from '../emoji/api'
-import { dismissToast, TOAST_MS } from '../../components/toast-store'
+import { ToastRegion } from '../../components/Toast'
+import { dismissToast, TOAST_MS, useToasts } from '../../components/toast-store'
 import { useAppStore } from '../../store/app-store'
 import { invokeBridge } from '../../lib/tauri'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
@@ -14,9 +15,16 @@ import type { ChatSnapshot } from '../../lib/generated/ChatSnapshot'
 import type { ReactionPageView } from '../../lib/generated/ReactionPageView'
 import type { ReactorView } from '../../lib/generated/ReactorView'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
-import { counterLabel, counters, reactionKey, toastText, whoReactedText } from './model'
+import {
+  counterLabel,
+  counters,
+  reactionKey,
+  spokenEmoji,
+  toastText,
+  whoReactedText,
+} from './model'
 import { HOVER_MS } from './ReactionRow'
-import { resetReactors } from './useReactors'
+import { HOLD_MS } from './useReactionChanges'
 
 // jsdom has no layout, so every row is drawn (as in resync-scroll.test.tsx).
 vi.mock('@tanstack/react-virtual', () => ({
@@ -148,6 +156,8 @@ function setUp(snapshot: ChatSnapshot) {
 }
 
 async function renderChat(place = '#general') {
+  // The window's toast region lives beside the conversation, not in it.
+  render(<ToastRegion />)
   const ui = render(<Chat server="s" channel="general" name="general" place={place} connected />)
   await screen.findByText('Tonight at nine')
   return ui
@@ -180,7 +190,6 @@ beforeEach(() => {
     this.removeAttribute('open')
   }
   resetEmojiSets()
-  resetReactors()
   dismissToast()
   vi.mocked(invokeBridge).mockReset()
   useAppStore.setState({
@@ -222,6 +231,19 @@ describe('reaction model', () => {
     expect(counterLabel({ ...reaction(':old_logo:', 2), me: false }, true)).toBe(
       ':old_logo:, 2 reactions, removed emoji',
     )
+  })
+  it('speaks standard emoji by their Unicode names, with skin tones', () => {
+    expect(['👍', '🎉', '💯', '❤️', '🔥'].map(spokenEmoji)).toEqual([
+      'thumbs up',
+      'party popper',
+      'hundred points',
+      'heavy black heart',
+      'fire',
+    ])
+    expect(spokenEmoji('👍🏾')).toBe('thumbs up, medium-dark skin tone')
+    expect(spokenEmoji('🤝🏻')).toBe('handshake, light skin tone')
+    expect(spokenEmoji('🫱🏻‍🫲🏼')).toBe('handshake, light and medium-light skin tones')
+    expect(spokenEmoji(':tapeloop:')).toBe(':tapeloop:')
   })
   it('writes who reacted with you last and the rest as others', () => {
     expect(
@@ -280,7 +302,7 @@ describe('reaction counters in chat', () => {
     const row = screen.getByRole('toolbar', { name: 'Reactions' })
     const buttons = within(row).getAllByRole('button')
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'tada, 3 reactions',
+      'party popper, 3 reactions',
       'fire, 4 reactions, including yours',
       'Add reaction',
     ])
@@ -294,7 +316,7 @@ describe('reaction counters in chat', () => {
   it('moves between counters with the arrow keys, Home and End', async () => {
     setUp(snapshotOf([message([reaction('🎉', 3), reaction('🔥', 4, true)])]))
     await renderChat()
-    const party = counter(/^tada/)
+    const party = counter(/^party popper/)
     party.focus()
     fireEvent.keyDown(party, { key: 'ArrowRight' })
     expect(counter(/^fire/)).toHaveFocus()
@@ -310,18 +332,21 @@ describe('reaction counters in chat', () => {
     let answer!: () => void
     server.react = () => new Promise((resolve) => (answer = resolve))
     await renderChat()
-    fireEvent.click(counter(/^tada/))
-    expect(counter('tada, 4 reactions, including yours')).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(counter(/^party popper/))
+    expect(counter('party popper, 4 reactions, including yours')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     expect(calls('react')[0]![1]).toEqual({
       input: { serverId: 's', messageId: 'm1', emoji: '🎉', add: true },
     })
     // The event arrives first, then the reply: the count does not jump.
     server.snapshot = snapshotOf([message([reaction('🎉', 4, true)])])
     await changed()
-    expect(counter('tada, 4 reactions, including yours')).toBeInTheDocument()
+    expect(counter('party popper, 4 reactions, including yours')).toBeInTheDocument()
     await act(async () => answer())
-    await waitFor(() => expect(screen.getByText('Added tada')).toBeInTheDocument())
-    expect(counter('tada, 4 reactions, including yours')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Added party popper')).toBeInTheDocument())
+    expect(counter('party popper, 4 reactions, including yours')).toBeInTheDocument()
   })
 
   it('removes one’s own reaction even without Add reactions', async () => {
@@ -332,8 +357,8 @@ describe('reaction counters in chat', () => {
     await renderChat('#announcements')
     // No Add reaction anywhere, and others' counters are not buttons.
     expect(screen.queryByRole('button', { name: 'Add reaction' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /^tada/ })).toBeNull()
-    const others = screen.getByRole('img', { name: 'tada, 2 reactions' })
+    expect(screen.queryByRole('button', { name: /^party popper/ })).toBeNull()
+    const others = screen.getByRole('img', { name: 'party popper, 2 reactions' })
     expect(others).toHaveAttribute('tabindex', '-1')
     fireEvent.keyDown(others, { key: 'Enter' })
     expect(calls('react')).toHaveLength(0)
@@ -344,21 +369,21 @@ describe('reaction counters in chat', () => {
   })
 
   it('keeps focus in the row when the focused counter goes away, else on the message', async () => {
-    setUp(snapshotOf([message([reaction('🔥', 1, true), reaction('🎉', 2)])]))
+    setUp(snapshotOf([message([reaction('🔥', 1, true), reaction('🎉', 1, true)])]))
     server.react = async () => {
-      server.snapshot = snapshotOf([message([reaction('🎉', 2)])])
+      server.snapshot = snapshotOf([message([reaction('🎉', 1, true)])])
     }
     await renderChat()
     const fire = counter(/^fire/)
     act(() => fire.focus())
     fireEvent.click(fire)
     await waitFor(() => expect(screen.queryByRole('button', { name: /^fire/ })).toBeNull())
-    expect(counter('tada, 2 reactions')).toHaveFocus()
+    expect(counter('party popper, 1 reaction, including yours')).toHaveFocus()
     // The last one: focus goes to the message.
     server.react = async () => {
       server.snapshot = snapshotOf([message([])])
     }
-    fireEvent.click(counter('tada, 2 reactions'))
+    fireEvent.click(counter('party popper, 1 reaction, including yours'))
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Reactions' })).toBeNull())
     await waitFor(() =>
       expect(document.activeElement).toBe(document.querySelector('[data-message-id="m1"]')),
@@ -393,11 +418,11 @@ describe('reaction counters in chat', () => {
     setUp(snapshotOf([message([reaction('🎉', 3)])]))
     server.react = () => Promise.reject({ code, message: 'refused', ...extra })
     await renderChat()
-    fireEvent.click(counter(/^tada/))
-    expect(counter('tada, 4 reactions, including yours')).toBeInTheDocument()
+    fireEvent.click(counter(/^party popper/))
+    expect(counter('party popper, 4 reactions, including yours')).toBeInTheDocument()
     const toast = await screen.findByText(text)
     expect(toast.closest('[role="status"]')).not.toBeNull()
-    expect(counter('tada, 3 reactions')).toHaveAttribute('aria-pressed', 'false')
+    expect(counter('party popper, 3 reactions')).toHaveAttribute('aria-pressed', 'false')
     // The toast never takes focus.
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Close' }))
   })
@@ -419,13 +444,13 @@ describe('reaction counters in chat', () => {
     setUp(snapshotOf([message([reaction('🎉', 3)])]))
     server.react = () => Promise.reject({ code: 'forbidden', message: 'refused' })
     await renderChat()
-    fireEvent.click(counter(/^tada/))
+    fireEvent.click(counter(/^party popper/))
     await screen.findByText(/You can’t add reactions/)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByText(/You can’t add reactions/)).toBeNull()
 
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    fireEvent.click(counter(/^tada/))
+    fireEvent.click(counter(/^party popper/))
     await screen.findByText(/You can’t add reactions/)
     act(() => vi.advanceTimersByTime(TOAST_MS - 100))
     expect(screen.getByText(/You can’t add reactions/)).toBeInTheDocument()
@@ -438,20 +463,23 @@ describe('reaction counters in chat', () => {
     await renderChat()
     server.snapshot = snapshotOf([message([reaction('🎉', 4), reaction('🔥', 1)])])
     await changed()
-    await waitFor(() => expect(counter('tada, 4 reactions')).toBeInTheDocument())
+    await waitFor(() => expect(counter('party popper, 4 reactions')).toBeInTheDocument())
     expect(counter('fire, 1 reaction')).toBeInTheDocument()
     // Others' changes are not announced.
     expect(screen.queryByText(/^Added/)).toBeNull()
     server.snapshot = snapshotOf([message([reaction('🔥', 1)])])
     await changed()
-    await waitFor(() => expect(screen.queryByRole('button', { name: /^tada/ })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^party popper/ })).toBeNull())
   })
 
   it('draws a removed custom emoji as its name, and says so', async () => {
     setUp(snapshotOf([message([reaction(':old_logo:', 2), reaction(':tapeloop:', 1)])]))
     await renderChat()
     await waitFor(() => expect(document.querySelector('.reaction-image')).not.toBeNull())
-    expect(counter(':old_logo:, 2 reactions, removed emoji')).toHaveTextContent(':old_logo:2')
+    // Not a button for others: the server would refuse to add it.
+    expect(
+      screen.getByRole('img', { name: ':old_logo:, 2 reactions, removed emoji' }),
+    ).toHaveTextContent(':old_logo:2')
     expect(counter(':tapeloop:, 1 reaction')).toContainElement(
       document.querySelector('.reaction-image') as HTMLElement,
     )
@@ -540,7 +568,7 @@ describe('who reacted', () => {
       next: 'more',
     })
     await renderChat()
-    const party = counter(/^tada/)
+    const party = counter(/^party popper/)
     act(() => party.focus())
     await screen.findByText(/Mina, Owen, Jules, Sam, Riley, Kai, Noor, Lee, Ada, Theo/)
     expect(calls('list_reactions')[0]![1]).toMatchObject({ input: { emoji: '🎉', limit: 10 } })
@@ -564,7 +592,7 @@ describe('who reacted', () => {
     })
     await renderChat()
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    fireEvent.mouseEnter(counter(/^fire/))
+    fireEvent.pointerEnter(counter(/^fire/))
     act(() => vi.advanceTimersByTime(HOVER_MS - 50))
     expect(screen.queryByText(/reacted with/)).toBeNull()
     act(() => vi.advanceTimersByTime(100))
@@ -577,7 +605,7 @@ describe('who reacted', () => {
     setUp(snapshotOf([message([reaction('🎉', 24)])], { canReact: false }))
     server.list = () => Promise.reject(new Error('offline'))
     await renderChat('#announcements')
-    act(() => screen.getByRole('img', { name: /^tada/ }).focus())
+    act(() => screen.getByRole('img', { name: /^party popper/ }).focus())
     await screen.findByText('24 reactions with 🎉. Names couldn’t load.')
     expect(screen.getByText('You can’t add reactions in #announcements.')).toBeInTheDocument()
   })
@@ -596,7 +624,7 @@ describe('who reacted', () => {
       return { emoji, key: emoji, count: 12, reactors: page, ...(next ? { next } : {}) }
     }
     await renderChat()
-    const party = counter(/^tada/)
+    const party = counter(/^party popper/)
     act(() => party.focus())
     fireEvent.click(await screen.findByRole('button', { name: 'and 2 others' }))
     const dialog = await screen.findByRole('dialog', { name: 'Reactions' })
@@ -608,7 +636,7 @@ describe('who reacted', () => {
     expect(within(dialog).getByText('Riley (left Night Shift)')).toHaveClass('left')
     const headings = within(dialog).getAllByRole('heading', { level: 3 })
     expect(headings.map((h) => h.getAttribute('aria-label'))).toEqual([
-      'tada, 12 reactions',
+      'party popper, 12 reactions',
       'fire, 1 reaction',
     ])
     expect(headings[0]).toHaveFocus()
@@ -616,6 +644,316 @@ describe('who reacted', () => {
     expect(headings[1]).toHaveFocus()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog', { name: 'Reactions' })).toBeNull()
-    expect(counter(/^tada/)).toHaveFocus()
+    expect(counter(/^party popper/)).toHaveFocus()
+  })
+})
+
+describe('changes in flight and changing lists', () => {
+  it('sends quick clicks one after another and ends as last wanted', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 3)])]))
+    const answers: (() => void)[] = []
+    server.react = ({ add }) =>
+      new Promise<void>((resolve) =>
+        answers.push(() => {
+          server.snapshot = snapshotOf([message([reaction('🎉', add ? 4 : 3, add)])])
+          resolve()
+        }),
+      )
+    await renderChat()
+    for (let i = 0; i < 4; i++) fireEvent.click(counter(/^party popper/)) // add, remove, add, remove
+    expect(calls('react')).toHaveLength(1)
+    expect(counter('party popper, 3 reactions')).toHaveAttribute('aria-pressed', 'false')
+    await act(async () => answers[0]!())
+    await waitFor(() => expect(calls('react')).toHaveLength(2))
+    expect(calls('react')[1]![1]).toMatchObject({ input: { add: false } })
+    await act(async () => answers[1]!())
+    await screen.findByText('Removed party popper')
+    expect(calls('react')).toHaveLength(2)
+    expect(counter('party popper, 3 reactions')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('keeps an accepted change until the snapshot shows it, or for a while', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 3)])]))
+    // The reply comes first; the snapshot has not seen the event yet.
+    server.react = async () => {}
+    await renderChat()
+    fireEvent.click(counter(/^party popper/))
+    await screen.findByText('Added party popper')
+    await changed()
+    expect(counter('party popper, 4 reactions, including yours')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    server.snapshot = snapshotOf([message([reaction('🎉', 4, true)])])
+    await changed()
+    expect(counter('party popper, 4 reactions, including yours')).toBeInTheDocument()
+
+    // An event that never comes: after HOLD_MS the server's state shows.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.click(counter(/^party popper/))
+    await screen.findByText('Removed party popper')
+    expect(counter('party popper, 3 reactions')).toHaveAttribute('aria-pressed', 'false')
+    await act(async () => vi.advanceTimersByTime(HOLD_MS + 10))
+    await waitFor(() =>
+      expect(counter('party popper, 4 reactions, including yours')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    )
+  })
+
+  it('drops a click back while the first change is refused, without a toast', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 3)])]))
+    let refuse!: () => void
+    server.react = () =>
+      new Promise((_, reject) => (refuse = () => reject({ code: 'member_limit', limit: 3 })))
+    await renderChat()
+    fireEvent.click(counter(/^party popper/)) // add: on its way
+    fireEvent.click(counter(/^party popper/)) // back: what the server holds
+    await act(async () => refuse())
+    await waitFor(() => expect(counter('party popper, 3 reactions')).toBeInTheDocument())
+    expect(calls('react')).toHaveLength(1)
+    expect(useToasts.getState().toast).toBeNull()
+  })
+
+  it('still says why after the conversation closed', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 3)])]))
+    let refuse!: () => void
+    server.react = () =>
+      new Promise((_, reject) => (refuse = () => reject({ code: 'member_limit', limit: 3 })))
+    const ui = await renderChat()
+    fireEvent.click(counter(/^party popper/))
+    ui.unmount()
+    await act(async () => refuse())
+    expect(useToasts.getState().toast?.message).toBe(
+      'Couldn’t add 🎉. You’ve added 3 reactions to this message, the most one member can add.',
+    )
+    // Shown by the window's region, with no conversation open.
+    expect(
+      await screen.findByText(
+        'Couldn’t add 🎉. You’ve added 3 reactions to this message, the most one member can add.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('draws one counter per emoji and none at 0, whatever arrives', () => {
+    expect(
+      counters([reaction('🎉', 1), reaction('🔥', 0), reaction('🎉', 2, true)], undefined),
+    ).toEqual([{ ...reaction('🎉', 3, true), me: true }])
+  })
+
+  it('reads who reacted again when the names change at the same count', async () => {
+    setUp(snapshotOf([message([reaction('🔥', 1)], { reactionsRevision: 1 })]))
+    let who = 'Alice'
+    server.list = async ({ emoji }) => ({
+      emoji,
+      key: emoji,
+      count: 1,
+      reactors: [reactor(who.toLowerCase(), who)],
+    })
+    await renderChat()
+    act(() => counter(/^fire/).focus())
+    await screen.findByText('Alice reacted with 🔥')
+    // Alice takes hers back and Bob adds his while the popover shows.
+    who = 'Bob'
+    server.snapshot = snapshotOf([message([reaction('🔥', 1)], { reactionsRevision: 3 })])
+    await changed()
+    await screen.findByText('Bob reacted with 🔥')
+    // And it reads afresh the next time it shows.
+    act(() => (document.activeElement as HTMLElement).blur())
+    who = 'Cleo'
+    act(() => counter(/^fire/).focus())
+    await screen.findByText('Cleo reacted with 🔥')
+  })
+
+  it('finishes every group of the full list when counts move while it reads', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 12, true), reaction('🔥', 2)])]))
+    const waiting: Record<string, ((page: ReactionPageView) => void)[]> = {}
+    server.list = ({ emoji, limit }) => {
+      if (limit === 10)
+        return Promise.resolve({
+          emoji,
+          key: reactionKey(emoji),
+          count: emoji === '🎉' ? 12 : 2,
+          reactors: [reactor('a', 'A'), reactor('b', 'B')],
+          next: 'more',
+        })
+      return new Promise((resolve) => (waiting[emoji] ??= []).push(resolve))
+    }
+    await renderChat()
+    act(() => counter(/^party popper/).focus())
+    fireEvent.click(await screen.findByRole('button', { name: /and \d+ others/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Reactions' })
+    await waitFor(() => expect(waiting['🎉']?.length).toBe(1))
+    await act(async () =>
+      waiting['🎉']![0]!({ emoji: '🎉', key: '🎉', count: 12, reactors: [reactor('a', 'Alpha')] }),
+    )
+    await within(dialog).findByText('Alpha')
+    await waitFor(() => expect(waiting['🔥']?.length).toBe(1))
+    // 🎉 moves while 🔥 is being read: the list starts over.
+    server.snapshot = snapshotOf([
+      message([reaction('🎉', 13, true), reaction('🔥', 2)], { reactionsRevision: 1 }),
+    ])
+    await changed()
+    await waitFor(() => expect(waiting['🎉']?.length).toBe(2))
+    // The first read of 🔥 finishes late: not shown, and not taken as read.
+    await act(async () =>
+      waiting['🔥']![0]!({ emoji: '🔥', key: '🔥', count: 2, reactors: [reactor('f', 'Late')] }),
+    )
+    await act(async () =>
+      waiting['🎉']![1]!({ emoji: '🎉', key: '🎉', count: 13, reactors: [reactor('a', 'Alpha')] }),
+    )
+    await waitFor(() => expect(waiting['🔥']?.length).toBe(2))
+    await act(async () =>
+      waiting['🔥']![1]!({ emoji: '🔥', key: '🔥', count: 2, reactors: [reactor('f', 'Foxtrot')] }),
+    )
+    await within(dialog).findByText('Foxtrot')
+    expect(within(dialog).queryByText(/Loading who reacted/)).toBeNull()
+    expect(within(dialog).queryByText('Late')).toBeNull()
+  })
+
+  it('reads at most enough pages for the count, and none after closing', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 12, true)])]))
+    let pages = 0
+    // A server whose pages never end.
+    server.list = async ({ emoji, limit }) => {
+      if (!limit) pages += 1
+      return {
+        emoji,
+        key: emoji,
+        count: 12,
+        reactors: [reactor(`u${pages}`, `Member ${pages}`)],
+        next: `p${pages}`,
+      }
+    }
+    await renderChat()
+    act(() => counter(/^party popper/).focus())
+    fireEvent.click(await screen.findByRole('button', { name: /and \d+ others/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Reactions' })
+    await within(dialog).findByText('Member 2')
+    // 12 names fit on one page; one more is allowed, then the reading stops.
+    expect(pages).toBe(2)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(pages).toBe(2)
+  })
+
+  it('closes the picker and the full list when their message goes away', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 12, true)])]))
+    server.list = async ({ emoji }) => ({
+      emoji,
+      key: emoji,
+      count: 12,
+      reactors: [reactor('a', 'Alpha')],
+      next: undefined,
+    })
+    await renderChat()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add reaction' })[0]!)
+    await screen.findByRole('dialog', { name: 'Add reaction' })
+    server.snapshot = snapshotOf([])
+    await changed()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add reaction' })).toBeNull())
+    // Back again: the picker stays closed.
+    server.snapshot = snapshotOf([message([reaction('🎉', 12, true)])])
+    await changed()
+    await screen.findByText('Tonight at nine')
+    expect(screen.queryByRole('dialog', { name: 'Add reaction' })).toBeNull()
+    // The same for the full list.
+    act(() => counter(/^party popper/).focus())
+    fireEvent.click(await screen.findByRole('button', { name: /and \d+ others/ }))
+    await screen.findByRole('dialog', { name: 'Reactions' })
+    server.snapshot = snapshotOf([])
+    await changed()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Reactions' })).toBeNull())
+    server.snapshot = snapshotOf([message([reaction('🎉', 12, true)])])
+    await changed()
+    await screen.findByText('Tonight at nine')
+    expect(screen.queryByRole('dialog', { name: 'Reactions' })).toBeNull()
+  })
+
+  it('says “this conversation” in a direct message', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 12), reaction('🔥', 1, true)])], { canReact: false }))
+    server.list = async ({ emoji }) => ({
+      emoji,
+      key: emoji,
+      count: emoji === '🎉' ? 12 : 1,
+      reactors: [reactor('m', 'Mina')],
+    })
+    await renderChat('this conversation')
+    act(() => screen.getByRole('img', { name: /^party popper/ }).focus())
+    expect(
+      await screen.findByText('You can’t add reactions in this conversation.'),
+    ).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: /and \d+ others/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Reactions' })
+    expect(
+      within(dialog).getByText('Owen’s message in this conversation · 13 reactions'),
+    ).toBeInTheDocument()
+    expect(toastText({ code: 'forbidden' }, '🎸', true, 'Night Shift', 'this conversation')).toBe(
+      'Couldn’t add 🎸. You can’t add reactions in this conversation any more.',
+    )
+    expect(toastText({ code: 'forbidden' }, '🎸', false, 'Night Shift', 'this conversation')).toBe(
+      'Couldn’t remove 🎸. Try again.',
+    )
+  })
+
+  it('refuses in a direct message with “this conversation” in the toast', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 3)])]))
+    server.react = () => Promise.reject({ code: 'forbidden', message: 'missing add reactions' })
+    await renderChat('this conversation')
+    fireEvent.click(counter(/^party popper/))
+    expect(
+      await screen.findByText(
+        'Couldn’t add 🎉. You can’t add reactions in this conversation any more.',
+      ),
+    ).toBeInTheDocument()
+    expect(counter('party popper, 3 reactions')).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('keeps “removed emoji” in the full list and says when the chip’s picker is open', async () => {
+    setUp(snapshotOf([message([reaction('🎉', 12), reaction(':old_logo:', 2)])]))
+    server.list = async ({ emoji, limit }) => ({
+      emoji,
+      key: reactionKey(emoji),
+      count: emoji === '🎉' ? 12 : 2,
+      reactors: [reactor('a', 'Alpha')],
+      ...(limit ? { next: 'more' } : {}),
+    })
+    await renderChat()
+    await waitFor(() => expect(document.querySelector('.reaction-image')).toBeNull())
+    const chip = document.querySelector<HTMLElement>('.reaction-add')!
+    expect(chip).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(chip)
+    await screen.findByRole('dialog', { name: 'Add reaction' })
+    expect(chip).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    await waitFor(() => expect(chip).toHaveAttribute('aria-expanded', 'false'))
+    act(() => counter(/^party popper/).focus())
+    fireEvent.click(await screen.findByRole('button', { name: /and \d+ others/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Reactions' })
+    expect(
+      within(dialog)
+        .getAllByRole('heading', { level: 3 })
+        .map((h) => h.getAttribute('aria-label')),
+    ).toEqual(['party popper, 12 reactions', ':old_logo:, 2 reactions, removed emoji'])
+  })
+
+  it('hides who reacted with Escape wherever focus is', async () => {
+    setUp(snapshotOf([message([reaction('🔥', 2)])]))
+    server.list = async () => ({
+      emoji: '🔥',
+      key: '🔥',
+      count: 2,
+      reactors: [reactor('a', 'Mina')],
+    })
+    await renderChat()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.pointerEnter(counter(/^fire/))
+    act(() => vi.advanceTimersByTime(HOVER_MS + 10))
+    await screen.findByText(/reacted with 🔥/)
+    act(() => screen.getByRole('textbox').focus())
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(screen.queryByText(/reacted with 🔥/)).toBeNull()
+    expect(screen.getByRole('textbox')).toHaveFocus()
   })
 })
