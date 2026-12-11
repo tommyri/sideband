@@ -63,6 +63,30 @@ export function ReactionRow({
   const current = Math.min(active, items - 1)
   const popoverId = useId()
 
+  // The element in the row that had focus. When it goes away with focus in
+  // it (one's last reaction removed, or a counter that stops being a
+  // button), focus moves to the counter in its place, else to the message.
+  const lastFocused = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const lost = lastFocused.current
+    if (!lost || lost.isConnected || document.activeElement !== document.body) return
+    lastFocused.current = null
+    const elements = row.current?.querySelectorAll<HTMLElement>('[data-reaction-item]')
+    const next = elements?.[Math.min(current, (elements?.length ?? 1) - 1)]
+    next?.focus()
+  })
+  useLayoutEffect(() => {
+    const message = row.current?.closest<HTMLElement>('[data-message-id]')
+    return () => {
+      const lost = lastFocused.current
+      // After the row has left the page.
+      requestAnimationFrame(() => {
+        if (lost && !lost.isConnected && document.activeElement === document.body)
+          if (message?.isConnected) message.focus()
+      })
+    }
+  }, [])
+
   const removed = (counter: Counter) => {
     const name = customName(counter.emoji)
     return name !== null && emoji.supported && !emoji.byName.has(name.toLowerCase())
@@ -133,6 +157,14 @@ export function ReactionRow({
       role="toolbar"
       aria-label="Reactions"
       onKeyDown={onKeyDown}
+      onFocus={(event) => {
+        lastFocused.current = event.target
+      }}
+      onBlur={(event) => {
+        // Focus that moved elsewhere is not lost; a removed element blurs to nothing.
+        const to = event.relatedTarget as Node | null
+        if (to && !row.current?.contains(to)) lastFocused.current = null
+      }}
     >
       {counters.map((counter, index) => {
         const label = counterLabel(counter, removed(counter))
@@ -333,9 +365,11 @@ function WhoReacted({
       </>
     )
   else {
+    // The count drawn on the counter, which includes this member's own
+    // change while it is on its way.
     const { names, others, rest } = whoReacted(
       reactors.reactors,
-      reactors.count,
+      counter.count,
       counter.emoji,
       serverName,
     )

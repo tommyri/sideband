@@ -290,7 +290,7 @@ export function Chat({
     own,
     emoji: emojiSet,
     refresh,
-    composer: () => scroll.current?.closest('.chat')?.querySelector('form'),
+    composer: () => scroll.current?.closest('.chat')?.querySelector('.chat-composer'),
   })
   const firstUnread = messages.findIndex(
     (m) =>

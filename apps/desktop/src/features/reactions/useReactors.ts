@@ -13,7 +13,8 @@ export type Reactors =
   | { status: 'failed' }
   | { status: 'ready'; reactors: ReactorView[]; count: number }
 
-const held = new Map<string, Reactors & { status: 'ready' }>()
+// One list per message and emoji, for the count it was read at.
+const held = new Map<string, { count: number; value: Reactors & { status: 'ready' } }>()
 
 /** Forget every list read. For tests. */
 export function resetReactors() {
@@ -28,15 +29,20 @@ export function useReactors(
   count: number,
   enabled: boolean,
 ): Reactors {
-  const id = [server, message, key, count].join('\n')
+  const slot = [server, message, key].join('\n')
+  const id = `${slot}\n${count}`
+  const cached = held.get(slot)
+  const fresh = cached?.count === count ? cached.value : undefined
   const [read, setRead] = useState<{ id: string; value: Reactors } | null>(null)
   useEffect(() => {
-    if (!enabled || held.has(id)) return
+    if (!enabled || held.get(slot)?.count === count) return
     let active = true
     listReactions(server, message, emoji, { limit: POPOVER_NAMES }).then(
       (page) => {
         const value = { status: 'ready' as const, reactors: page.reactors, count: page.count }
-        held.set(id, value)
+        // A list read while this member's own change is on its way has
+        // another count: shown, but not kept for the count drawn.
+        if (page.count === count) held.set(slot, { count, value })
         if (active) setRead({ id, value })
       },
       () => {
@@ -46,6 +52,6 @@ export function useReactors(
     return () => {
       active = false
     }
-  }, [enabled, id, server, message, emoji])
-  return held.get(id) ?? (read?.id === id ? read.value : { status: 'loading' })
+  }, [enabled, id, slot, count, server, message, emoji])
+  return fresh ?? (read?.id === id ? read.value : { status: 'loading' })
 }

@@ -2784,101 +2784,113 @@ function withReactions() {
   }
 }
 
-test('reaction counters, who reacted, the picker and the toast sit where the frames put them', async (t) => {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
-  t.after(() => page.close())
-  await page.addInitScript(connectRoom, { roomName, startInVoice: false })
-  await page.addInitScript(withReactions)
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-  const fire = page.getByRole('button', { name: 'fire, 4 reactions, including yours' })
-  await fire.waitFor()
-  const box = (locator) => locator.evaluate((el) => el.getBoundingClientRect().toJSON())
-  const style = (locator) =>
-    locator.evaluate((el) => {
-      const s = getComputedStyle(el)
-      return { border: s.borderTopColor, color: s.color, radius: s.borderTopLeftRadius }
-    })
-  const tada = page.getByRole('button', { name: 'tada, 24 reactions' })
-  const [own, other] = [await box(fire), await box(tada)]
-  assert.equal(own.height, 28)
-  assert.equal(other.left - own.right, 6, 'Counters are 6 px apart')
-  const mint = await style(fire)
-  assert.equal(mint.border, 'rgb(134, 218, 195)')
-  assert.equal(mint.color, 'rgb(134, 218, 195)')
-  assert.equal(mint.radius, '8px')
-  assert.notEqual((await style(tada)).border, mint.border)
-
-  // Who reacted, 10 px below the counter from its left edge.
-  await tada.focus()
-  const popover = page.locator('.who-reacted')
-  await popover.getByText('and 14 others').waitFor()
-  const card = await box(popover)
-  assert.equal(Math.round(card.top - other.bottom), 10)
-  assert.equal(Math.round(card.left), Math.round(other.left))
-  await page.keyboard.press('Escape')
-  await popover.waitFor({ state: 'detached' })
-  assert.ok(await tada.evaluate((el) => el === document.activeElement))
-
-  // The picker from the toolbar, right-aligned with it and about 6 px below.
-  await page.getByText('Tonight at nine').hover()
-  const toolbarAdd = page.locator('.chat-actions .chat-add-reaction')
-  await toolbarAdd.click()
-  const picker = page.locator('.reaction-picker-anchor')
-  await page.getByPlaceholder('Search emoji').waitFor()
-  await page.waitForFunction(() => document.activeElement?.placeholder === 'Search emoji')
-  const [toolbar, panel] = [
-    await box(page.locator('.chat-actions')),
-    await box(picker.locator('> *')),
-  ]
-  assert.ok(Math.abs(panel.right - toolbar.right) <= 2, JSON.stringify({ panel, toolbar }))
-  assert.ok(Math.abs(panel.top - toolbar.bottom - 6) <= 2, JSON.stringify({ panel, toolbar }))
-  await page.getByText('Choose an emoji to react to Owen’s message.').waitFor()
-  await page.keyboard.press('Escape')
-  await picker.waitFor({ state: 'detached' })
-
-  // A refused add rolls back and the toast sits 24 px from the right, 16 px
-  // above the composer.
-  await tada.click()
-  const toast = page.locator('.toast')
-  await toast
-    .getByText(
-      'Couldn’t add 🎉. This message already has 2 different reactions, the most Night Shift allows.',
+for (const [width, height] of [
+  [1280, 800],
+  [760, 600],
+])
+  test(`reaction counters, who reacted, the picker and the toast sit where the frames put them at ${width} × ${height}`, async (t) => {
+    const page = await browser.newPage({ viewport: { width, height } })
+    t.after(() => page.close())
+    const shot = process.env.REACTIONS_SHOT && `${process.env.REACTIONS_SHOT}-${width}`
+    await page.addInitScript(connectRoom, { roomName, startInVoice: false })
+    await page.addInitScript(withReactions)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const fire = page.getByRole('button', { name: 'fire, 4 reactions, including yours' })
+    await fire.waitFor()
+    const box = (locator) => locator.evaluate((el) => el.getBoundingClientRect().toJSON())
+    const style = (locator) =>
+      locator.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { border: s.borderTopColor, color: s.color, radius: s.borderTopLeftRadius }
+      })
+    const tada = page.getByRole('button', { name: 'tada, 24 reactions' })
+    const [own, other] = [await box(fire), await box(tada)]
+    assert.equal(own.height, 28)
+    assert.equal(
+      await fire.locator('.reaction-emoji').evaluate((el) => getComputedStyle(el).fontSize),
+      '16px',
+      'A standard emoji in 16 px text, as the counter component',
     )
-    .waitFor()
-  await page.getByRole('button', { name: 'tada, 24 reactions' }).waitFor()
-  await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
-  const [placed, composer] = await Promise.all([
-    box(toast),
-    page
-      .locator('.chat form')
-      .first()
-      .evaluate((el) => el.getBoundingClientRect().toJSON()),
-  ])
-  const width = await page.evaluate(() => document.documentElement.clientWidth)
-  assert.equal(placed.width, 440)
-  assert.equal(Math.round(width - placed.right), 24)
-  assert.equal(Math.round(composer.top - placed.bottom), 16)
-  assert.deepEqual(await page.evaluate(() => window.reactionCalls), [
-    { serverId: 'night', messageId: '01', emoji: '🎉', add: true },
-  ])
-  if (process.env.REACTIONS_SHOT)
-    await page.screenshot({ path: `${process.env.REACTIONS_SHOT}-toast.png` })
+    assert.equal(other.left - own.right, 6, 'Counters are 6 px apart')
+    const mint = await style(fire)
+    assert.equal(mint.border, 'rgb(134, 218, 195)')
+    assert.equal(mint.color, 'rgb(134, 218, 195)')
+    assert.equal(mint.radius, '8px')
+    assert.notEqual((await style(tada)).border, mint.border)
 
-  // Everyone who reacted, in a dialog with focus on the first group.
-  await tada.focus()
-  await page.getByRole('button', { name: 'and 14 others' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Reactions' })
-  await dialog.getByText('Owen’s message in #general · 28 reactions').waitFor()
-  await dialog.getByText('Jo').first().waitFor()
-  assert.equal(
-    await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
-    'fire, 4 reactions',
-  )
-  if (process.env.REACTIONS_SHOT)
-    await page.screenshot({ path: `${process.env.REACTIONS_SHOT}-everyone.png` })
-  await page.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'detached' })
-  await page.waitForFunction(
-    () => document.activeElement?.getAttribute('aria-label') === 'tada, 24 reactions',
-  )
-})
+    // Who reacted, 10 px below the counter from its left edge.
+    await tada.focus()
+    const popover = page.locator('.who-reacted')
+    await popover.getByText('and 14 others').waitFor()
+    const card = await box(popover)
+    assert.equal(Math.round(card.top - other.bottom), 10)
+    assert.equal(Math.round(card.left), Math.round(other.left))
+    await page.keyboard.press('Escape')
+    await popover.waitFor({ state: 'detached' })
+    assert.ok(await tada.evaluate((el) => el === document.activeElement))
+
+    // The picker from the toolbar, right-aligned with it and about 6 px below.
+    await page.getByText('Tonight at nine').hover()
+    const toolbarAdd = page.locator('.chat-actions .chat-add-reaction')
+    await toolbarAdd.click()
+    const picker = page.locator('.reaction-picker-anchor')
+    await page.getByPlaceholder('Search emoji').waitFor()
+    await page.waitForFunction(() => document.activeElement?.placeholder === 'Search emoji')
+    const [toolbar, panel] = [
+      await box(page.locator('.chat-actions')),
+      await box(picker.locator('> *')),
+    ]
+    assert.ok(Math.abs(panel.right - toolbar.right) <= 2, JSON.stringify({ panel, toolbar }))
+    // Below the toolbar; in a short window, as low as it fits.
+    assert.ok(
+      Math.abs(panel.top - Math.min(toolbar.bottom + 6, height - 8 - panel.height)) <= 2,
+      JSON.stringify({ panel, toolbar }),
+    )
+    await page.getByText('Choose an emoji to react to Owen’s message.').waitFor()
+    await page.keyboard.press('Escape')
+    await picker.waitFor({ state: 'detached' })
+
+    // A refused add rolls back and the toast sits 24 px from the right, 16 px
+    // above the composer.
+    await tada.click()
+    const toast = page.locator('.toast')
+    await toast
+      .getByText(
+        'Couldn’t add 🎉. This message already has 2 different reactions, the most Night Shift allows.',
+      )
+      .waitFor()
+    await page.getByRole('button', { name: 'tada, 24 reactions' }).waitFor()
+    await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    const [placed, composer] = await Promise.all([
+      box(toast),
+      page
+        .locator('.chat form')
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().toJSON()),
+    ])
+    const inner = await page.evaluate(() => document.documentElement.clientWidth)
+    assert.equal(placed.width, 440)
+    assert.equal(Math.round(inner - placed.right), 24)
+    assert.equal(Math.round(composer.top - placed.bottom), 16)
+    assert.deepEqual(await page.evaluate(() => window.reactionCalls), [
+      { serverId: 'night', messageId: '01', emoji: '🎉', add: true },
+    ])
+    if (shot) await page.screenshot({ path: `${shot}-toast.png` })
+
+    // Everyone who reacted, in a dialog with focus on the first group.
+    await tada.focus()
+    await page.getByRole('button', { name: 'and 14 others' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Reactions' })
+    await dialog.getByText('Owen’s message in #general · 28 reactions').waitFor()
+    await dialog.getByText('Jo').first().waitFor()
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+      'fire, 4 reactions',
+    )
+    if (shot) await page.screenshot({ path: `${shot}-everyone.png` })
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute('aria-label') === 'tada, 24 reactions',
+    )
+  })

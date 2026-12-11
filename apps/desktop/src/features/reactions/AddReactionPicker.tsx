@@ -80,7 +80,9 @@ function placeUnder(opener: HTMLElement, align: 'start' | 'end') {
   ).getBoundingClientRect()
   const left = align === 'end' ? rect.right - WIDTH : rect.left
   const below = rect.bottom + GAP
-  const top = below + HEIGHT <= window.innerHeight - 8 ? below : rect.top - GAP - HEIGHT
+  const above = rect.top - GAP - HEIGHT
+  // Below when it fits, else above when that fits, else as low as it can go.
+  const top = below + HEIGHT <= window.innerHeight - 8 || above < 8 ? below : above
   return {
     left: Math.max(8, Math.min(left, window.innerWidth - WIDTH - 8)),
     top: Math.max(8, Math.min(top, window.innerHeight - HEIGHT - 8)),

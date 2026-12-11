@@ -343,6 +343,28 @@ describe('reaction counters in chat', () => {
     await screen.findByText('Removed fire')
   })
 
+  it('keeps focus in the row when the focused counter goes away, else on the message', async () => {
+    setUp(snapshotOf([message([reaction('🔥', 1, true), reaction('🎉', 2)])]))
+    server.react = async () => {
+      server.snapshot = snapshotOf([message([reaction('🎉', 2)])])
+    }
+    await renderChat()
+    const fire = counter(/^fire/)
+    act(() => fire.focus())
+    fireEvent.click(fire)
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^fire/ })).toBeNull())
+    expect(counter('tada, 2 reactions')).toHaveFocus()
+    // The last one: focus goes to the message.
+    server.react = async () => {
+      server.snapshot = snapshotOf([message([])])
+    }
+    fireEvent.click(counter('tada, 2 reactions'))
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Reactions' })).toBeNull())
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector('[data-message-id="m1"]')),
+    )
+  })
+
   const refusals: [string, Record<string, unknown>, string][] = [
     [
       'message_limit',
@@ -456,6 +478,20 @@ describe('reaction counters in chat', () => {
 })
 
 describe('add reaction', () => {
+  it('opens the picker from Add reaction in the message menu', async () => {
+    setUp(snapshotOf([message([])]))
+    server.react = async () => {}
+    await renderChat()
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add reaction' }))
+    const picker = await screen.findByRole('dialog', { name: 'Add reaction' })
+    expect(
+      within(picker).getByText('Choose an emoji to react to Owen’s message.'),
+    ).toBeInTheDocument()
+    fireEvent.click(await within(picker).findByRole('gridcell', { name: /^:tapeloop:/ }))
+    expect(calls('react')[0]![1]).toMatchObject({ input: { emoji: ':tapeloop:', add: true } })
+  })
+
   it('opens the picker from the toolbar and reacts with the choice', async () => {
     setUp(snapshotOf([message([])]))
     server.react = async () => {}
