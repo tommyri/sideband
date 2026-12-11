@@ -8,6 +8,7 @@ import { Composer } from '../../chat/Composer'
 import { EmojiPicker } from './EmojiPicker'
 import { recentEmoji } from './preferences'
 import * as image from './image'
+import { resetEmojiSets } from '../useEmojiSet'
 import type { EmojiSetView, EmojiView } from '../api'
 
 vi.mock('../api', async (importOriginal) => ({
@@ -63,6 +64,7 @@ const member = (canCreateEmoji: boolean) => {
 }
 
 beforeEach(() => {
+  resetEmojiSets()
   localStorage.clear()
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute('open', '')

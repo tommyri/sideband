@@ -1,10 +1,15 @@
-// The custom emoji of one server (#78), kept in step with the shell through
-// `get_emoji` and the `ss://emoji` event. One copy per server is shared by
-// every component that reads it, so a conversation with many messages asks
-// the shell once. Each emoji carries `image`: `stillSrc` while the operating
-// system asks for reduced motion, otherwise `src`.
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import { getEmoji, listenForEmoji, type EmojiEvent, type EmojiSetView, type EmojiView } from './api'
+// The custom emoji of one server (#78), from the one copy per server that
+// `emojiSets.ts` keeps in step with the shell through `get_emoji` and the
+// `ss://emoji` event. Every reader shares that copy, so a conversation with
+// many messages, the picker and the Manage emoji page together ask the shell
+// once. Chat reads `useEmojiSet`, the picker `useEmojiSetView` and the
+// Manage emoji page `useManagedEmojiSet`.
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { errorText } from '../../lib/errors'
+import type { EmojiSetView, EmojiView } from './api'
+import { emojiSetState, refreshEmojiSet, watchEmojiSet } from './emojiSets'
+
+export { resetEmojiSets } from './emojiSets'
 
 export type CustomEmoji = EmojiView & { image: string }
 export type EmojiSet = {
@@ -15,142 +20,8 @@ export type EmojiSet = {
   /** By lowercase name. A Map, so names such as `constructor` stay names. */
   byName: ReadonlyMap<string, CustomEmoji>
 }
-type Held = { supported: boolean; emoji: readonly EmojiView[] }
 
-const none: Held = { supported: false, emoji: [] }
-const held = new Map<string, Held>()
-const watchers = new Map<string, number>()
-// The newest request per server; an older reply is dropped.
-const requests = new Map<string, number>()
-let request = 0
-const changed = new Set<() => void>()
-let listening = false
-// A failed read is tried again after 1, 2, 4… seconds, at most a minute
-// apart, while the set is still shown.
-const retries = new Map<string, { attempt: number; timer?: ReturnType<typeof setTimeout> }>()
-const RETRY_FIRST_MS = 1000
-const RETRY_MAX_MS = 60_000
-
-function same(a: Held, b: Held) {
-  return (
-    a.supported === b.supported &&
-    a.emoji.length === b.emoji.length &&
-    a.emoji.every((e, i) => JSON.stringify(e) === JSON.stringify(b.emoji[i]))
-  )
-}
-
-function publish(server: string, next: Held) {
-  // An unchanged set keeps its objects, so messages are not drawn again.
-  if (same(held.get(server) ?? none, next)) return
-  held.set(server, next)
-  for (const notify of changed) notify()
-}
-
-function stopRetry(server: string) {
-  clearTimeout(retries.get(server)?.timer)
-  retries.delete(server)
-}
-
-function retryLater(server: string) {
-  if (!watchers.get(server)) return
-  const retry = retries.get(server) ?? { attempt: 0 }
-  clearTimeout(retry.timer)
-  const delay = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** retry.attempt)
-  retry.attempt += 1
-  retry.timer = setTimeout(() => {
-    retry.timer = undefined
-    if (watchers.get(server)) fetchSet(server)
-  }, delay)
-  retries.set(server, retry)
-}
-
-function fetchSet(server: string) {
-  const id = ++request
-  requests.set(server, id)
-  let reply: Promise<EmojiSetView | undefined>
-  try {
-    reply = Promise.resolve(getEmoji(server))
-  } catch {
-    // Outside the shell there is nothing to ask.
-    requests.delete(server)
-    return
-  }
-  reply.then(
-    (view) => {
-      if (requests.get(server) !== id) return
-      requests.delete(server)
-      stopRetry(server)
-      publish(server, { supported: !!view?.supported, emoji: view?.emoji ?? [] })
-    },
-    () => {
-      if (requests.get(server) !== id) return
-      requests.delete(server)
-      retryLater(server)
-    },
-  )
-}
-
-function apply({ serverId, change }: EmojiEvent) {
-  // A set not read yet, or a read still on its way that may predate this
-  // change, is read again instead of patched.
-  if (!held.has(serverId) || requests.has(serverId)) {
-    if (watchers.get(serverId)) fetchSet(serverId)
-    return
-  }
-  const current = held.get(serverId)!
-  if (change.kind === 'created') {
-    const name = change.emoji.name.toLowerCase()
-    publish(serverId, {
-      supported: true,
-      emoji: [...current.emoji.filter((e) => e.name.toLowerCase() !== name), change.emoji],
-    })
-  } else if (change.kind === 'deleted') {
-    publish(serverId, {
-      ...current,
-      emoji: current.emoji.filter((e) => e.id !== change.emoji.id),
-    })
-  } else if (change.kind === 'replaced') fetchSet(serverId)
-}
-
-function listenOnce() {
-  if (listening) return
-  listening = true
-  try {
-    void Promise.resolve(listenForEmoji(apply)).then(
-      // A change made before the listener was in place would be missed.
-      () => {
-        for (const server of watchers.keys()) fetchSet(server)
-      },
-      () => {
-        listening = false
-      },
-    )
-  } catch {
-    // Outside the shell (tests, a plain browser) there are no events.
-    listening = false
-  }
-}
-
-function watch(server: string, notify: () => void) {
-  changed.add(notify)
-  const count = watchers.get(server) ?? 0
-  watchers.set(server, count + 1)
-  if (count === 0) {
-    listenOnce()
-    // Read again whenever the first reader arrives: the copy held from
-    // before is shown meanwhile.
-    fetchSet(server)
-  }
-  return () => {
-    changed.delete(notify)
-    const left = (watchers.get(server) ?? 1) - 1
-    if (left > 0) watchers.set(server, left)
-    else {
-      watchers.delete(server)
-      stopRetry(server)
-    }
-  }
-}
+const noEmoji: readonly EmojiView[] = []
 
 const reducedMotionQuery = '(prefers-reduced-motion: reduce)'
 function watchMotion(notify: () => void) {
@@ -165,27 +36,112 @@ export function useReducedMotion(): boolean {
   return useSyncExternalStore(watchMotion, reducedMotion, () => false)
 }
 
-/** The custom emoji of `server`; empty until the shell answers. */
+const useWatch = (server: string) =>
+  useCallback((notify: () => void) => watchEmojiSet(server, notify), [server])
+
+/**
+ * The custom emoji of `server`; empty until the shell answers. Each emoji's
+ * `image` is `stillSrc` while the operating system asks for reduced motion,
+ * otherwise `src`. A change to the limits alone, or a read that gives back
+ * the set held, keeps the same object.
+ */
 export function useEmojiSet(server: string): EmojiSet {
-  const subscribe = useCallback((notify: () => void) => watch(server, notify), [server])
-  const current = useSyncExternalStore(subscribe, () => held.get(server) ?? none)
+  const set = useSyncExternalStore(useWatch(server), () => emojiSetState(server).set)
   const still = useReducedMotion()
+  const supported = !!set?.supported
+  const emoji = set?.emoji ?? noEmoji
   return useMemo(() => {
-    const list = current.emoji.map((e) => ({ ...e, image: still ? e.stillSrc : e.src }))
-    return {
-      supported: current.supported,
-      list,
-      byName: new Map(list.map((e) => [e.name.toLowerCase(), e])),
-    }
-  }, [current, still])
+    const list = emoji.map((e) => ({ ...e, image: still ? e.stillSrc : e.src }))
+    return { supported, list, byName: new Map(list.map((e) => [e.name.toLowerCase(), e])) }
+  }, [supported, emoji, still])
 }
 
-/** Forget every held set. For tests. */
-export function resetEmojiSets() {
-  for (const server of [...retries.keys()]) stopRetry(server)
-  held.clear()
-  requests.clear()
-  watchers.clear()
-  changed.clear()
-  listening = false
+export type EmojiSetViewState = {
+  /** The whole set, limits included; null until the shell answers. */
+  set: EmojiSetView | null
+  /** No read of this server's set has answered yet. */
+  loading: boolean
+}
+
+/**
+ * `server`'s whole set as the shell gives it, for the picker. A failed read
+ * keeps the set held; with none, `set` stays null.
+ */
+export function useEmojiSetView(server: string): EmojiSetViewState {
+  const state = useSyncExternalStore(useWatch(server), () => emojiSetState(server))
+  return { set: state.set, loading: state.answers === 0 }
+}
+
+/** A set the Manage emoji page can show: fetched from the server at least once. */
+export type LoadedSet = EmojiSetView & {
+  limits: NonNullable<EmojiSetView['limits']>
+  ceilings: NonNullable<EmojiSetView['ceilings']>
+}
+
+export type ManagedEmoji =
+  | { state: 'loading' }
+  /** `error` is the shell's message, or null when no set arrived in time. */
+  | { state: 'failed'; error: string | null }
+  /** `revision` changes with every read answered and every event applied. */
+  | { state: 'ready'; set: LoadedSet; revision: number }
+
+/** How long to wait for a set fetched from the server before offering Retry. */
+export const LOAD_TIMEOUT_MS = 10_000
+
+const loaded = (set: EmojiSetView | null): set is LoadedSet =>
+  !!set?.supported && set.limits !== null && set.ceilings !== null
+
+// `since`: the answers counted when the page arrived at a failed set or Retry
+// was chosen; until the next answer the page shows Loading.
+type Wait = { server: string; attempt: number; since: number | null; timedOut: boolean }
+
+const arrive = (server: string): Wait => {
+  const { error, answers } = emojiSetState(server)
+  return { server, attempt: 0, since: error ? answers : null, timedOut: false }
+}
+
+/**
+ * `server`'s set for the Manage emoji page. The shell fetches the set from
+ * the server on its own and keeps retrying; until a fetched set arrives
+ * there are no limits to show. A failed read, or no fetched set within
+ * `LOAD_TIMEOUT_MS` of arriving or of `retry`, gives `failed`; `retry` reads
+ * the set again at once.
+ */
+export function useManagedEmojiSet(server: string): { emoji: ManagedEmoji; retry: () => void } {
+  const state = useSyncExternalStore(useWatch(server), () => emojiSetState(server))
+  const [stored, setWait] = useState(() => arrive(server))
+  let wait = stored
+  if (wait.server !== server) {
+    wait = arrive(server)
+    setWait(wait)
+  }
+  const { attempt } = wait
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (loaded(emojiSetState(server).set)) return
+      setWait((old) =>
+        old.server === server && old.attempt === attempt ? { ...old, timedOut: true } : old,
+      )
+    }, LOAD_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [server, attempt])
+  const retry = useCallback(() => {
+    const since = emojiSetState(server).answers
+    setWait((old) => ({ server, attempt: old.attempt + 1, since, timedOut: false }))
+    refreshEmojiSet(server)
+  }, [server])
+  const timedOut: ManagedEmoji = { state: 'failed', error: null }
+  const emoji: ManagedEmoji =
+    wait.since !== null && state.answers === wait.since
+      ? wait.timedOut
+        ? timedOut
+        : { state: 'loading' }
+      : state.error
+        ? { state: 'failed', error: errorText(state.error.reason) }
+        : loaded(state.set)
+          ? { state: 'ready', set: state.set, revision: state.revision }
+          : wait.timedOut
+            ? timedOut
+            : { state: 'loading' }
+  return { emoji, retry }
 }

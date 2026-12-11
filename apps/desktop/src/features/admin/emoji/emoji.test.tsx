@@ -14,7 +14,7 @@ import type { ServerSummary } from '../../../lib/generated/ServerSummary'
 import type { ServerView } from '../../../lib/generated/ServerView'
 import { EmojiAdmin } from './EmojiAdmin'
 import { addedOn, limitFields, parseLimit } from './model'
-import { LOAD_TIMEOUT_MS } from './useServerEmoji'
+import { LOAD_TIMEOUT_MS, resetEmojiSets } from '../../emoji/useEmojiSet'
 
 vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
@@ -83,6 +83,7 @@ let listeners: ((event: { payload: EmojiEvent }) => void)[]
 const emit = (event: EmojiEvent) => act(() => listeners.forEach((l) => l({ payload: event })))
 
 beforeEach(() => {
+  resetEmojiSets()
   set = initialSet()
   listeners = []
   HTMLDialogElement.prototype.showModal = function () {

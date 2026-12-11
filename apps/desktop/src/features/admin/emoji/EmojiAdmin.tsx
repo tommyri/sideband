@@ -4,12 +4,13 @@ import { errorText } from '../../../lib/errors'
 import { serverName } from '../../../lib/serverName'
 import type { ServerSummary } from '../../../lib/generated/ServerSummary'
 import type { ServerView } from '../../../lib/generated/ServerView'
-import { removeEmoji, type EmojiError, type EmojiView } from '../../emoji/api'
+import type { EmojiView } from '../../emoji/api'
+import { removeCustomEmoji } from '../../emoji/remove'
+import { useManagedEmojiSet } from '../../emoji/useEmojiSet'
 import { EmojiImage } from './EmojiImage'
 import { EmojiLimits } from './EmojiLimits'
 import { RemoveEmojiDialog } from './RemoveEmojiDialog'
 import { addedOn, count, limitsSummary } from './model'
-import { useServerEmoji } from './useServerEmoji'
 import './emoji-admin.css'
 
 type Focus = { kind: 'heading' } | { kind: 'limits' } | { kind: 'remove'; id: string }
@@ -29,7 +30,7 @@ export function EmojiAdmin({
   view: ServerView
   back: () => void
 }) {
-  const { emoji, retry } = useServerEmoji(server.id)
+  const { emoji, retry } = useManagedEmojiSet(server.id)
   const name = serverName(server)
   const [page, setPage] = useState<'emoji' | 'limits'>('emoji')
   const [pending, setPending] = useState<Pending | null>(null)
@@ -76,6 +77,7 @@ export function EmojiAdmin({
         server={name}
         limits={limits}
         ceilings={ceilings}
+        revision={emoji.state === 'ready' ? emoji.revision : 0}
         back={() => {
           setPage('emoji')
           setFocus({ kind: 'limits' })
@@ -90,13 +92,10 @@ export function EmojiAdmin({
     const next = list[index + 1] ?? list[index - 1]
     setPending({ ...pending, busy: true, error: '' })
     try {
-      await removeEmoji(server.id, target.id)
+      await removeCustomEmoji(server.id, target.id)
     } catch (error) {
-      // Someone else removed it first: it is gone either way.
-      if ((error as Partial<EmojiError> | null)?.code !== 'not_found') {
-        setPending({ emoji: target, busy: false, error: errorText(error) })
-        return
-      }
+      setPending({ emoji: target, busy: false, error: errorText(error) })
+      return
     }
     setRemoved((old) => new Set(old).add(target.id))
     setPending(null)
