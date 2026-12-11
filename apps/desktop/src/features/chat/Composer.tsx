@@ -22,6 +22,8 @@ import { serverName } from '../../lib/serverName'
 import { EmojiCompletions } from './EmojiCompletions'
 import { ComposerEmojiTool } from '../emoji/picker/ComposerEmojiTool'
 import { insertAt, type EmojiChoice } from '../emoji/picker/model'
+import { useDefaultSkinTone } from '../emoji/picker/preferences'
+import { useVoiceStore } from '../voice/store'
 
 export function Composer({
   server,
@@ -83,9 +85,12 @@ export function Composer({
   const completion = completionAt(draft, cursor)
   const customEmoji = useEmojiSet(server).list
   const summary = useAppStore((s) => s.servers.find((item) => item.id === server))
+  // The member's default skin tone on this server, as the picker reads it.
+  const user = useVoiceStore((s) => s.views[server]?.ownUserId) ?? ''
+  const tone = useDefaultSkinTone(server, user)
   const options =
     !dismissed && !disabled && !busy && completion
-      ? completeOptions(completion.kind, completion.query, members, customEmoji)
+      ? completeOptions(completion.kind, completion.query, members, customEmoji, tone)
       : []
   const emojiList = completion?.kind === ':'
   const change = (value: string, position: number) => {

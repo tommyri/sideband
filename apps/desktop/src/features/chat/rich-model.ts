@@ -1,4 +1,5 @@
 import catalogJson from '../../../../../crates/ss-core/data/emoji-catalog.json'
+import { withTone, type SkinTone } from '../emoji/skin-tone'
 
 export type ChatMember = { id: string; username: string; displayName: string }
 
@@ -125,19 +126,27 @@ export function completionAt(value: string, cursor: number) {
 }
 // A row in the composer's completions. Emoji rows also carry the shortcode
 // shown (`name`) and either the standard emoji (`glyph`) or the server's
-// custom emoji (`custom`).
+// custom emoji (`custom`). A standard emoji shown with a skin tone carries
+// it (`tone`), so the row can say it.
 export type Completion<C = never> = {
   label: string
   value: string
   name?: string
   glyph?: string
+  tone?: SkinTone
   custom?: C
 }
+/**
+ * The `@` or `:` suggestions for `query`. `tone` is the member's default
+ * skin tone on this server (#99): standard emoji that have tones show and
+ * insert it, as in the picker.
+ */
 export function completeOptions<C extends { name: string } = never>(
   kind: string,
   query: string,
   members: ChatMember[],
   custom: readonly C[] = [],
+  tone: SkinTone = 0,
 ): Completion<C>[] {
   return kind === '@'
     ? members
@@ -147,7 +156,7 @@ export function completeOptions<C extends { name: string } = never>(
           label: `${m.displayName || m.username} @${m.username}`,
           value: `<@${m.id}> `,
         }))
-    : emojiOptions(query, custom)
+    : emojiOptions(query, custom, tone)
 }
 const catalogEntry: ReadonlyMap<string, CatalogEmoji> = new Map(
   catalog.emoji.flatMap((entry) =>
@@ -159,22 +168,30 @@ const catalogEntry: ReadonlyMap<string, CatalogEmoji> = new Map(
 // emoji in catalog order. A standard emoji shows the first of its
 // shortcodes that matched and that no custom emoji has taken (#78: the
 // custom emoji wins on its server). Custom emoji insert `:name: `,
-// standard ones the emoji itself.
-function emojiOptions<C extends { name: string }>(query: string, custom: readonly C[]) {
+// standard ones the emoji itself, with `tone` when it has tones.
+function emojiOptions<C extends { name: string }>(
+  query: string,
+  custom: readonly C[],
+  tone: SkinTone,
+) {
   const options: Completion<C>[] = []
   const customNamed = new Map(custom.map((item) => [item.name.toLowerCase(), item]))
   const ownOption = (item: C, name: string) =>
     options.push({ label: `:${name}:`, value: `:${name}: `, name, custom: item })
+  const standardOption = (entry: CatalogEmoji, name: string) => {
+    const glyph = withTone(entry, tone)
+    options.push({
+      label: `${glyph} :${name}:`,
+      value: `${glyph} `,
+      name,
+      glyph,
+      ...(tone && entry.skins ? { tone } : {}),
+    })
+  }
   const exactCustom = customNamed.get(query)
   const exactEntry = exactCustom ? undefined : catalogEntry.get(query)
   if (exactCustom) ownOption(exactCustom, query)
-  if (exactEntry)
-    options.push({
-      label: `${exactEntry.emoji} :${query}:`,
-      value: `${exactEntry.emoji} `,
-      name: query,
-      glyph: exactEntry.emoji,
-    })
+  if (exactEntry) standardOption(exactEntry, query)
   const ownMatches = [...customNamed]
     .filter(([name]) => name !== query && name.startsWith(query))
     .sort(([a], [b]) => (a < b ? -1 : 1))
@@ -189,12 +206,7 @@ function emojiOptions<C extends { name: string }>(query: string, custom: readonl
       (shortcode) => shortcode.startsWith(query) && !customNamed.has(shortcode),
     )
     if (name === undefined) continue
-    options.push({
-      label: `${entry.emoji} :${name}:`,
-      value: `${entry.emoji} `,
-      name,
-      glyph: entry.emoji,
-    })
+    standardOption(entry, name)
   }
   return options
 }
