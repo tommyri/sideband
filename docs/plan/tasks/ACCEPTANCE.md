@@ -165,5 +165,3 @@ Not hands-on tests, but they keep tasks open:
 | Review of this reconciliation (plan documents, statuses, this page) | [T-099](T-099-plan-doc-reconciliation.md) |
 | Second-person review of `docs/security.md` | [T-067](T-067-security-acceptance.md) |
 | Code still owed: the `:` suggestions do not apply the default skin tone; responsiveness with 1,000 custom emoji is not measured | [T-125](T-125-emoji-picker.md) |
-| Design for an Add reactions row in channel overrides and room access (decided on 2026-12-11 to build) | [T-127](T-127-reactions-desktop.md) |
-| The remove confirmations date an emoji in the system's format, with the year when it is not this year: wording awaits approval | [T-129](T-129-real-app-pass-fixes.md) |

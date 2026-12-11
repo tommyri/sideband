@@ -366,7 +366,7 @@ Changed by T-129 (real-app pass) and approved by the maintainer on 2026-12-11, w
   the client's own text, such as “history rate limited”. This is chat copy, not part of #78, #99 or #79, and no
   frame in the workspace draws the chat alert.
 
-Changed by T-129 (real-app pass), awaiting the maintainer's approval:
+Changed by T-129 (real-app pass) and approved by the maintainer on 2026-12-12:
 
 - Both remove confirmations, from the picker and from the Manage emoji page, date the emoji in the system's format
   (“3 Dec” or “Dec 3”), with the year when it is not this year, as the Manage emoji page already did.

@@ -74,8 +74,8 @@ messages. …” sentences on 2026-12-11. The FigCraft frames for the rate-limit
 line now show it
 ([`emoji-rate-limit-wording.py`](../../design/replay/emoji-rate-limit-wording.py),
 [decision](../../design/decisions.md#emoji-rate-limit-wording-2026-12-11));
-no frame draws the chat alert. The remove dialog's date row was not named in
-that approval and still awaits it.
+no frame draws the chat alert. The remove dialog's date row was approved on
+2026-12-12.
 
 | Where | When | Copy |
 |---|---|---|
