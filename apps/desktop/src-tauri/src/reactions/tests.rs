@@ -430,6 +430,7 @@ async fn every_reactor(
     server: &str,
     message: &str,
     limit: u32,
+    count: u32,
 ) -> (Vec<(String, bool, bool)>, usize) {
     let mut cursor = None;
     let mut seen = Vec::new();
@@ -448,7 +449,7 @@ async fn every_reactor(
         .await
         .unwrap();
         pages += 1;
-        assert_eq!(page.count, 4);
+        assert_eq!(page.count, count);
         seen.extend(page.reactors.into_iter().map(|r| (r.name, r.you, r.left)));
         match page.next {
             Some(next) => cursor = Some(next),
@@ -456,6 +457,83 @@ async fn every_reactor(
         }
         assert!(pages < 5, "paging never ended");
     }
+}
+
+/// Who reacted names each member as the message author line does: the
+/// display name, else the username, from the server (T-129).
+#[tokio::test]
+async fn who_reacted_names_members_as_the_author_line_does() {
+    let world = World::new().await;
+    let server = world.server();
+    let owner = world.shell("owner").await;
+    let client = owner.client(&world.address.id().unwrap()).unwrap();
+    let invite = client
+        .create_invite(v1::CreateInvite::default())
+        .await
+        .unwrap()
+        .code;
+    client
+        .update_profile(v1::UpdateProfile {
+            display_name: "Alex".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let channel = *client
+        .state()
+        .read()
+        .channels
+        .iter()
+        .find(|(_, c)| c.kind == v1::ChannelKind::Text as i32)
+        .unwrap()
+        .0;
+    let message = client
+        .send_message(v1::SendMessage {
+            channel_id: channel.as_bytes().to_vec().into(),
+            content: "Names".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .to_string();
+    let bob = world.member("bob", "bob", &invite).await;
+    bob.client(&world.address.id().unwrap())
+        .unwrap()
+        .update_profile(v1::UpdateProfile {
+            display_name: "Bobby".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let carol = world.member("carol", "carol", &invite).await;
+    for shell in [&owner, &bob, &carol] {
+        react_for(shell, input(&server, &message, "🔥", true))
+            .await
+            .unwrap();
+    }
+    let view = wait_for(&owner, &server, &channel.to_string(), |v| {
+        counters(v) == vec![("🔥".into(), 3, true)]
+    })
+    .await;
+    let author = view.messages.last().unwrap();
+    assert_eq!(
+        author
+            .author_name
+            .as_deref()
+            .filter(|name| !name.is_empty()),
+        Some("Alex")
+    );
+    let (mut seen, _) = every_reactor(&owner, &server, &message, 10, 3).await;
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            ("Alex".into(), true, false),
+            ("Bobby".into(), false, false),
+            // Registration stores the username as the display name.
+            ("carol".into(), false, false),
+        ]
+    );
 }
 
 /// Who reacted, page by page, with a reactor missing from the member list
@@ -513,7 +591,7 @@ async fn who_reacted_pages_and_marks_reactors_missing_from_the_member_list() {
     .await;
 
     // Two names a page: two pages or more, every reactor once.
-    let (mut seen, pages) = every_reactor(&owner, &server, &message, 2).await;
+    let (mut seen, pages) = every_reactor(&owner, &server, &message, 2, 4).await;
     seen.sort();
     assert_eq!(
         seen,

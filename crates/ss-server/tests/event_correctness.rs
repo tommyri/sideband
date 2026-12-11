@@ -1,6 +1,7 @@
 //! What the server tells connected clients matches what it committed:
-//! registrations are announced, and a command whose connection closes after
-//! its commit still reloads permissions and publishes its events.
+//! registrations and bots the operator CLI created are announced, and a
+//! command whose connection closes after its commit still reloads
+//! permissions and publishes its events.
 
 mod common;
 
@@ -167,6 +168,89 @@ async fn a_registration_is_announced_to_connected_members() {
         .await,
         "a login was announced as a new member"
     );
+}
+
+/// The operator CLI creates bots from another process, which cannot reach
+/// this server's sessions. Each such bot is announced once, on its first
+/// sign-in over HTTPS or QUIC, even after another member's sign-in reloaded
+/// the permission snapshot that now holds it.
+#[tokio::test]
+async fn a_bot_the_operator_cli_creates_is_announced_once_on_its_first_sign_in() {
+    use axum::{body::Body, http::Request};
+    use ss_server::handlers::bots;
+    use tower::ServiceExt;
+    let world = World::new().await;
+    let (_ada_conn, mut ada) = world.connect().await;
+    hello(&mut ada, register(&world.code, "ada")).await;
+    let scopes = Permissions::VIEW_CHANNEL;
+    let (rest_bot, _, rest_token) =
+        bots::create_account(&world.pool, None, "cli.rest", "Rest helper", scopes)
+            .await
+            .unwrap();
+    let (quic_bot, _, quic_token) = bots::create_account(&world.pool, None, "cli.quic", "", scopes)
+        .await
+        .unwrap();
+    // Another sign-in reloads the snapshot, which then holds both bots.
+    let (_again_conn, mut again) = world.connect().await;
+    hello(&mut again, login("ada")).await;
+    drain(&mut ada).await;
+
+    for _ in 0..2 {
+        let request = Request::get("/api/v1/members")
+            .header("authorization", format!("Bot {}", *rest_token))
+            .body(Body::empty())
+            .unwrap();
+        let response = world.server.public_routes().oneshot(request).await.unwrap();
+        assert!(response.status().is_success(), "{}", response.status());
+    }
+    let announced = joined(&mut ada, &id_to_bytes(rest_bot.id)).await;
+    assert_eq!(
+        announced.len(),
+        1,
+        "announced {} times over HTTPS",
+        announced.len()
+    );
+    let user = announced[0].user.as_ref().unwrap();
+    assert_eq!(
+        (user.username.as_str(), user.display_name.as_str()),
+        ("cli.rest", "Rest helper")
+    );
+    assert_eq!(user.kind, i32::from(v1::UserKind::Bot));
+
+    let mut connections = Vec::new();
+    for _ in 0..2 {
+        let (connection, mut stream) = world.connect().await;
+        let bot = v1::Hello {
+            protocol_version: 1,
+            client_name: "test".into(),
+            auth: Some(v1::hello::Auth::BotToken(quic_token.to_string())),
+            ..Default::default()
+        };
+        hello(&mut stream, bot).await;
+        connections.push((connection, stream));
+    }
+    let announced = joined(&mut ada, &id_to_bytes(quic_bot.id)).await;
+    assert_eq!(
+        announced.len(),
+        1,
+        "announced {} times over QUIC",
+        announced.len()
+    );
+}
+
+/// Every `MemberJoined` for `user` until the stream is quiet for [`QUIET`].
+async fn joined(stream: &mut common::Stream, user: &Bytes) -> Vec<v1::Member> {
+    let mut found = Vec::new();
+    while let Ok(Ok(frame)) = timeout(QUIET, stream.recv()).await {
+        if let Some(Event::MemberJoined(v1::MemberJoined {
+            member: Some(member),
+        })) = frame.msg
+            && member.user.as_ref().is_some_and(|named| named.id == *user)
+        {
+            found.push(member);
+        }
+    }
+    found
 }
 
 /// Holds every read connection so the command blocks in its permission

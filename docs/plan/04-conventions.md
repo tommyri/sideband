@@ -84,9 +84,11 @@ These apply to every task. Sub-agents: read before writing code.
   the shell's `sideband-emoji:` scheme ([`security.md`](../security.md)
   section 8.2), which keep certificate pins and bearer tokens out of script.
 - The webview capability (`src-tauri/capabilities/default.json`) grants only
-  what the frontend imports; `config_tests.rs` fails when an import needs a
-  permission the file does not grant, or the file grants one nothing uses.
-  Rust-side plugin use needs no capability.
+  what the frontend imports, plus the one command a plugin's own init script
+  calls on every page load (`notification:allow-is-permission-granted`);
+  `config_tests.rs` fails when an import or init script needs a permission
+  the file does not grant, or the file grants one nothing uses. Rust-side
+  plugin use needs no capability.
 - Development-only UI (the event inspector) renders only under
   `import.meta.env.DEV`, so packaged builds do not contain it.
 - Accessibility: keyboard navigable, focus-visible, ARIA roles on custom

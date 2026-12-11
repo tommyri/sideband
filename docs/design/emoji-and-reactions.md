@@ -349,6 +349,15 @@ Approved as built on 2026-12-11, word for word:
   “thumbs up, medium-dark skin tone” and, for two people, “handshake, light and medium-light skin tones”. A removed
   custom emoji is “:old_logo:, 2 reactions, removed emoji”. The counter row is a toolbar named “Reactions”.
 
+Changed by T-129 (real-app pass), awaiting the maintainer's approval:
+
+- Add emoji footer, emoji rate limit: “You’ve reached the limit for emoji added in the last 10 minutes. Try again at
+  18:52.”, and “You’ve reached the limit for emoji added in the last 10 minutes.” when the retry time is unknown. It
+  replaces “You’ve added 30 emoji in the last 10 minutes. …” above, whose number was the limit, not a count: the
+  server sends no count, and after a lowered limit a member may have added more than it.
+- Both remove confirmations, from the picker and from the Manage emoji page, date the emoji in the system's format
+  (“3 Dec” or “Dec 3”), with the year when it is not this year, as the Manage emoji page already did.
+
 ## Not drawn
 
 Implementers decide these from the text here, or bring them back to the maintainer:

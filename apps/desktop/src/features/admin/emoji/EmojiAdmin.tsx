@@ -7,10 +7,11 @@ import type { ServerView } from '../../../lib/generated/ServerView'
 import type { EmojiView } from '../../emoji/api'
 import { removeCustomEmoji } from '../../emoji/remove'
 import { useManagedEmojiSet } from '../../emoji/useEmojiSet'
+import { addedOn } from '../../emoji/dates'
 import { EmojiImage } from './EmojiImage'
 import { EmojiLimits } from './EmojiLimits'
 import { RemoveEmojiDialog } from './RemoveEmojiDialog'
-import { addedOn, count, limitsSummary } from './model'
+import { count, limitsSummary } from './model'
 import './emoji-admin.css'
 
 type Focus = { kind: 'heading' } | { kind: 'limits' } | { kind: 'remove'; id: string }

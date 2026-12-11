@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import type { EmojiView } from '../../emoji/api'
-import { addedOn } from './model'
+import { addedOn } from '../../emoji/dates'
 
 /**
  * “Remove :tapeloop:?” from the Manage emoji page. Focus starts on Keep emoji;

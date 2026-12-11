@@ -330,7 +330,9 @@ pub struct AddSlot<'a> {
 
 impl AddWindow {
     /// Reserves one add for `member` when fewer than `limit` fall in the
-    /// window, or says how long until the oldest leaves it.
+    /// window, or says how long until enough have left it for one more: the
+    /// oldest, or later when the limit was lowered below what the member
+    /// already added.
     pub fn reserve(&self, member: Id, limit: u32) -> Result<AddSlot<'_>, Duration> {
         self.reserve_at(member, limit, Instant::now())
     }
@@ -349,8 +351,12 @@ impl AddWindow {
         let recent = adds.entry(member).or_default();
         let limit = usize::try_from(limit).unwrap_or(usize::MAX);
         if recent.len() >= limit {
-            let oldest = recent.front().copied().unwrap_or(now);
-            return Err(ADD_WINDOW.saturating_sub(now.saturating_duration_since(oldest)));
+            // One more fits once all but `limit - 1` have left.
+            let leaving = recent
+                .get(recent.len().saturating_sub(limit.max(1)))
+                .copied()
+                .unwrap_or(now);
+            return Err(ADD_WINDOW.saturating_sub(now.saturating_duration_since(leaving)));
         }
         recent.push_back(now);
         Ok(AddSlot {
@@ -390,6 +396,7 @@ impl Drop for AddSlot<'_> {
 mod tests {
     use super::{ADD_WINDOW, AddWindow, BUILT_IN, Limits, hex, is_built_in, unhex};
     use ss_core::Id;
+    use std::time::Duration;
 
     #[test]
     fn limits_clamp_into_one_to_the_ceiling() {
@@ -465,6 +472,36 @@ mod tests {
         window.reserve(Id::generate(), 2).unwrap().keep();
         // A higher limit lets the member add again at once.
         window.reserve(member, 3).unwrap().keep();
+    }
+
+    #[test]
+    fn after_a_lowered_limit_the_wait_lasts_until_one_more_fits() {
+        let window = AddWindow::default();
+        let member = Id::generate();
+        let start = std::time::Instant::now();
+        let minute = Duration::from_mins(1);
+        for at in 0..3 {
+            window
+                .reserve_at(member, 3, start + minute * at)
+                .unwrap()
+                .keep();
+        }
+        let now = start + minute * 4;
+        // At the limit: the oldest add's leaving frees a slot.
+        assert_eq!(
+            window.reserve_at(member, 3, now).err(),
+            Some(Duration::from_mins(6))
+        );
+        // Lowered to 1: two of the three must leave first.
+        assert_eq!(
+            window.reserve_at(member, 1, now).err(),
+            Some(Duration::from_mins(8))
+        );
+        assert!(
+            window
+                .reserve_at(member, 1, start + ADD_WINDOW + minute * 2)
+                .is_ok()
+        );
     }
 
     #[test]

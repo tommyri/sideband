@@ -22,10 +22,6 @@ const reserved = new Set([
   'valueof',
 ])
 
-/** “3 Dec”, as the remove confirmation dates an emoji. */
-export const shortDate = (at: number) =>
-  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-
 export const kib = (bytes: number) => Math.ceil(bytes / 1024)
 const count = (value: number) => value.toLocaleString('en-US')
 
@@ -151,10 +147,12 @@ export function refusal(
       place: 'footer',
       text: () => limitProblem(serverName, limits?.emoji ?? 1000),
     },
+    // The server sends no count, and the limit may have been lowered below
+    // what the member already added, so the sentence names neither.
     emoji_rate_limited: {
       place: 'footer',
       text: (e) =>
-        `You’ve added ${limits?.addsPer10Minutes ?? 30} emoji in the last 10 minutes.` +
+        'You’ve reached the limit for emoji added in the last 10 minutes.' +
         (e.retryAfterMs !== null ? ` Try again at ${hhmm(Date.now() + e.retryAfterMs)}.` : ''),
     },
     upload_quota: {
