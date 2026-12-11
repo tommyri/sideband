@@ -44,6 +44,13 @@ pub struct Bots {
     sessions: Arc<auth::Sessions>,
     requests: KeyedLimiter<Id>,
     streams: Arc<Mutex<StreamTable>>,
+    /// Bots connected members have been told about: every bot in the
+    /// permission snapshot when this server started, every bot it created
+    /// (`CreateBot` sends `MemberJoined`), and every bot it has announced
+    /// since. The operator CLI creates bots from another process, which
+    /// cannot reach this server's sessions, so the first sign-in of any other
+    /// bot announces it ([`Self::first_sign_in`]).
+    known: Mutex<HashSet<Id>>,
     #[cfg(test)]
     pub(crate) gate: Gate,
 }
@@ -101,16 +108,24 @@ impl Bots {
     #[must_use]
     pub(crate) fn new(perms: Arc<PermissionService>, sessions: Arc<auth::Sessions>) -> Self {
         Self {
-            perms,
             sessions,
             requests: KeyedLimiter::new(quota(
                 limits::BOT_REQUEST_BURST,
                 limits::BOT_REQUEST_PERIOD,
             )),
             streams: Arc::default(),
+            known: Mutex::new(perms.bot_ids().into_iter().collect()),
+            perms,
             #[cfg(test)]
             gate: Gate::default(),
         }
+    }
+
+    /// Whether this is the first sign-in of `bot` that connected members
+    /// have not heard of, so it must be announced with `MemberJoined`.
+    /// True once per bot the operator CLI created while this server ran.
+    pub(crate) fn first_sign_in(&self, bot: Id) -> bool {
+        self.known.lock().insert(bot)
     }
 
     /// Spends one request of `user`'s per-bot budget. Members always pass.
@@ -196,6 +211,7 @@ impl Bots {
             scopes,
         )
         .await?;
+        self.known.lock().insert(user.id);
         self.perms.reload().await?;
         let member = {
             let mut conn = self.perms.pool().read().await?;

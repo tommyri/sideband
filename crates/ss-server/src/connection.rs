@@ -12,7 +12,8 @@
 //! time, in order. A command that has started runs to the end and publishes
 //! its events from its own task even if its connection closes meanwhile, so
 //! a committed change is never left without its reload or its event. A
-//! registration is announced with `MemberJoined`. DM channel events go only
+//! registration, and the first sign-in of a bot the operator CLI created
+//! while the server ran, are announced with `MemberJoined`. DM channel events go only
 //! to that DM's members and are
 //! applied from the event itself; role, override and guild channel changes
 //! make each session diff its guild channel view, at most once per
@@ -530,7 +531,9 @@ impl Server {
             self.auth.hello(hello).await.map(|user| (user, false))
         };
         scrub(hello);
-        if let Ok((authed, true)) = &outcome {
+        if let Ok((authed, registered)) = &outcome
+            && (*registered || (authed.bot && self.bots.first_sign_in(authed.user.id)))
+        {
             self.announce_member(&authed.user).await;
         }
         outcome.map(|(user, _)| user).map_err(|error| {
@@ -544,9 +547,11 @@ impl Server {
         })
     }
 
-    /// Publishes `MemberJoined` for an account that just registered, before
-    /// its presence, so connected clients learn of it without reconnecting.
-    /// The new session subscribes later and is not sent its own.
+    /// Publishes `MemberJoined` for an account that just registered, or a
+    /// bot the operator CLI created while this server ran, on its first
+    /// sign-in ([`Bots::first_sign_in`]), before its presence, so connected
+    /// clients learn of it without reconnecting. A new QUIC session
+    /// subscribes later and is not sent its own.
     async fn announce_member(&self, user: &crate::db::User) {
         let member = match self.pool.read().await {
             Ok(mut conn) => {

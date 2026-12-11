@@ -62,7 +62,9 @@ impl Server {
     /// The permission snapshot caps a bot by its live token. When it names
     /// another token (the operator CLI created or replaced it from another
     /// process), it is reloaded first, so the bot is never checked against a
-    /// snapshot that does not cap it by this token's scopes.
+    /// snapshot that does not cap it by this token's scopes. A bot the CLI
+    /// created while this server ran is announced (`MemberJoined`) on its
+    /// first sign-in, as a registration is.
     pub(crate) async fn bot_caller(&self, token: &str) -> Result<auth::Authenticated, auth::Error> {
         let bot = self.auth.authenticate_bot(token).await?;
         if self.perms.bot_token(bot.user.id) != Some(bot.session_id) {
@@ -71,6 +73,9 @@ impl Server {
             if self.perms.bot_token(bot.user.id) != Some(bot.session_id) {
                 return Err(auth::Error::Unauthenticated);
             }
+        }
+        if self.bots.first_sign_in(bot.user.id) {
+            self.announce_member(&bot.user).await;
         }
         Ok(bot)
     }

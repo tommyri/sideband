@@ -392,6 +392,12 @@ impl PermissionService {
         self.cache.load().bots.contains_key(&user)
     }
 
+    /// Every bot account in the snapshot.
+    #[must_use]
+    pub fn bot_ids(&self) -> Vec<Id> {
+        self.cache.load().bots.keys().copied().collect()
+    }
+
     /// The live token this snapshot caps bot `user` by. A caller signed in
     /// with another token must reload first: the operator CLI changes tokens
     /// from another process.
