@@ -17,6 +17,7 @@ mod notifications;
 mod onboarding;
 mod persistence;
 mod profile;
+mod reactions;
 mod role_admin;
 mod search;
 mod server_settings;
@@ -156,6 +157,10 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         emoji::add_emoji,
         emoji::remove_emoji,
         emoji::set_emoji_limits,
+        reactions::react,
+        reactions::list_reactions,
+        reactions::get_reaction_limits,
+        reactions::set_reaction_limits,
         onboarding::probe_server,
         onboarding::get_public_server_icon,
         onboarding::use_public_certificate,

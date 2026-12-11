@@ -2,7 +2,7 @@
 use crate::{
     commands::{api_error, parse_server_id},
     state::AppState,
-    types::{ApiError, BridgeAttachment, BridgeMessage, BridgePreview},
+    types::{ApiError, BridgeAttachment, BridgeMessage, BridgePreview, BridgeReaction},
 };
 use serde::{Deserialize, Serialize};
 use ss_client_core::{authority::ChatRights, v1};
@@ -64,6 +64,19 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
                 site_name: p.site_name.clone(),
             })
             .collect(),
+        reactions: message.reactions.iter().filter_map(reaction_view).collect(),
+    })
+}
+/// A counter for the webview; a summary without an emoji is left out.
+fn reaction_view(summary: &v1::ReactionSummary) -> Option<BridgeReaction> {
+    use ss_client_core::reactions;
+    let emoji = summary.emoji.as_ref()?;
+    Some(BridgeReaction {
+        emoji: reactions::text(emoji)?,
+        key: reactions::key(emoji)?,
+        custom: matches!(emoji.kind, Some(v1::reaction_emoji::Kind::Custom(_))),
+        count: summary.count,
+        me: summary.me,
     })
 }
 #[derive(Serialize, TS)]
@@ -76,17 +89,27 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
 pub struct ChatSnapshot {
     /// One gapless run of messages: the newest, or the one around the
     /// requested message.
-    messages: Vec<BridgeMessage>,
+    pub(crate) messages: Vec<BridgeMessage>,
     /// Nothing older than the first message exists.
-    start: bool,
+    pub(crate) start: bool,
     /// The run reaches the newest message; otherwise newer ones must be
     /// loaded before new messages show at its end.
-    latest: bool,
-    own_user_id: Option<String>,
-    last_read: Option<String>,
-    can_send: bool,
-    can_attach: bool,
-    can_manage: bool,
+    pub(crate) latest: bool,
+    pub(crate) own_user_id: Option<String>,
+    pub(crate) last_read: Option<String>,
+    pub(crate) can_send: bool,
+    pub(crate) can_attach: bool,
+    pub(crate) can_manage: bool,
+    /// The server offers reactions (`reactions` in its features): counters
+    /// show, and one's own can be removed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub(crate) reactions: bool,
+    /// `ADD_REACTIONS` here, on a server with reactions: Add reaction, and
+    /// other members' counters can be clicked.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub(crate) can_react: bool,
 }
 #[tauri::command]
 #[allow(
@@ -105,7 +128,7 @@ pub async fn chat_snapshot(
 /// Runs apart from it (a jump to an old message, or live messages the cache
 /// let go) are left out: showing them side by side would hide the messages
 /// missing between them.
-fn snapshot_for(
+pub(crate) fn snapshot_for(
     state: &AppState,
     server_id: &str,
     channel_id: &str,
@@ -122,6 +145,7 @@ fn snapshot_for(
     let view = store.read();
     let rights = ChatRights::of(&view, channel)
         .ok_or_else(|| ApiError::new("forbidden", "This channel is no longer visible."))?;
+    let reactions = crate::voice_view::has_feature(&view, ss_client_core::reactions::FEATURE);
     let segment = view
         .messages
         .get(&channel)
@@ -152,6 +176,8 @@ fn snapshot_for(
         can_send: rights.send,
         can_attach: rights.attach,
         can_manage: rights.manage,
+        reactions,
+        can_react: reactions && rights.react,
     })
 }
 #[derive(Deserialize, TS)]
@@ -218,13 +244,22 @@ pub async fn message_context(
     channel_id: String,
     message_id: String,
 ) -> Result<(), ApiError> {
-    let server = parse_server_id(&server_id)?;
+    message_context_for(&state, &server_id, &channel_id, &message_id).await
+}
+/// Load the history around `message_id` into the cache.
+pub(crate) async fn message_context_for(
+    state: &AppState,
+    server_id: &str,
+    channel_id: &str,
+    message_id: &str,
+) -> Result<(), ApiError> {
+    let server = parse_server_id(server_id)?;
     let client = state
         .client(&server)
         .ok_or_else(|| ApiError::new("disconnected", "That server is not connected."))?;
-    let message_id = id(&message_id)?.to_string();
+    let message_id = id(message_id)?.to_string();
     let messages = client
-        .load_around(id(&channel_id)?, id(&message_id)?)
+        .load_around(id(channel_id)?, id(&message_id)?)
         .await
         .map_err(api_error)?;
     if !messages

@@ -15,4 +15,14 @@ start: boolean,
  * The run reaches the newest message; otherwise newer ones must be
  * loaded before new messages show at its end.
  */
-latest: boolean, ownUserId: string | null, lastRead: string | null, canSend: boolean, canAttach: boolean, canManage: boolean, };
+latest: boolean, ownUserId: string | null, lastRead: string | null, canSend: boolean, canAttach: boolean, canManage: boolean, 
+/**
+ * The server offers reactions (`reactions` in its features): counters
+ * show, and one's own can be removed.
+ */
+reactions?: boolean, 
+/**
+ * `ADD_REACTIONS` here, on a server with reactions: Add reaction, and
+ * other members' counters can be clicked.
+ */
+canReact?: boolean, };

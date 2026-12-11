@@ -349,6 +349,34 @@ pub struct BridgeMessage {
     pub attachment_count: u32,
     pub attachments: Vec<BridgeAttachment>,
     pub previews: Vec<BridgePreview>,
+    /// One counter per emoji, in the server's order (#79). Absent when the
+    /// message has none or the server lacks reactions.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<BridgeReaction>>", optional)]
+    pub reactions: Vec<BridgeReaction>,
+}
+
+/// One emoji's reactions on a message, as this member sees them.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct BridgeReaction {
+    /// The emoji as a message holds it: the Unicode sequence as the server
+    /// spells it, or `:name:` for a custom emoji.
+    pub emoji: String,
+    /// The same emoji for comparing: Unicode without U+FE0F, or the
+    /// lowercase `:name:`.
+    pub key: String,
+    /// A custom emoji of the server, by name; it may have been removed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub custom: bool,
+    /// How many members reacted with it; at least 1.
+    pub count: u32,
+    /// This member is one of them.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub me: bool,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

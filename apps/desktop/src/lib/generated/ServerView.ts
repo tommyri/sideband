@@ -20,4 +20,9 @@ moreDirectMessages: boolean, canCreateChannels?: boolean, supportsPrivateRooms?:
  * Manage emoji on a server with custom emoji: the Emoji page in
  * Server administration.
  */
-canManageEmoji?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, };
+canManageEmoji?: boolean, 
+/**
+ * The server offers reactions (`reactions` in its features): its
+ * reaction limits are part of Server settings.
+ */
+supportsReactions?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, };

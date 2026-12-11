@@ -127,6 +127,11 @@ pub struct ServerView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_manage_emoji: Option<bool>,
+    /// The server offers reactions (`reactions` in its features): its
+    /// reaction limits are part of Server settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub supports_reactions: Option<bool>,
     pub members: Vec<MemberView>,
     pub participants: Vec<ParticipantView>,
     pub active_voice: Option<ActiveVoiceView>,
@@ -332,6 +337,7 @@ pub fn snapshot(
         can_manage_emoji: (has_feature(state, ss_client_core::emoji::FEATURE)
             && allowed(Permissions::MANAGE_EMOJI))
         .then_some(true),
+        supports_reactions: has_feature(state, ss_client_core::reactions::FEATURE).then_some(true),
         can_manage_channels: authority.can_manage_channels(),
         can_manage_webhooks: allowed(Permissions::MANAGE_SERVER),
         can_view_audit_log: allowed(Permissions::VIEW_AUDIT_LOG),
@@ -445,15 +451,19 @@ mod tests {
                     ..Default::default()
                 },
             );
-            snapshot(&state, &server, &storage, None, None)
-                .unwrap()
-                .can_manage_emoji
+            snapshot(&state, &server, &storage, None, None).unwrap()
         };
         let feature = ss_client_core::emoji::FEATURE;
-        assert_eq!(view(Permissions::MANAGE_EMOJI, &[feature]), Some(true));
-        assert_eq!(view(Permissions::ADMINISTRATOR, &[feature]), Some(true));
-        assert_eq!(view(Permissions::MANAGE_EMOJI, &[]), None);
-        assert_eq!(view(Permissions::CREATE_EMOJI, &[feature]), None);
+        let manage = |permissions, features: &[&str]| view(permissions, features).can_manage_emoji;
+        assert_eq!(manage(Permissions::MANAGE_EMOJI, &[feature]), Some(true));
+        assert_eq!(manage(Permissions::ADMINISTRATOR, &[feature]), Some(true));
+        assert_eq!(manage(Permissions::MANAGE_EMOJI, &[]), None);
+        assert_eq!(manage(Permissions::CREATE_EMOJI, &[feature]), None);
+        // Reactions (#79) follow the server's feature, whatever the role.
+        let reactions = ss_client_core::reactions::FEATURE;
+        let supports = |features: &[&str]| view(Permissions::empty(), features).supports_reactions;
+        assert_eq!(supports(&[reactions]), Some(true));
+        assert_eq!(supports(&[feature]), None);
     }
 
     #[test]
