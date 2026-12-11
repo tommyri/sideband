@@ -812,7 +812,7 @@ def reactions_in_chat():
     r.add('e_removed', f, 'Pointer over another member’s :old_logo: counter: it is not a button, so it has no hover '
                           'fill and a click does nothing (the server would refuse it). The approved frame draws it '
                           'with a hover fill. Your own stays a button, to take it back. Screen readers: “:old_logo:, 2 '
-                          'reactions, removed emoji”. Wording approved.')
+                          'reactions, removed emoji” (in Copy to approve). The visible wording is approved.')
 
     # a full row and the add chip
     for key, hovered in (('e_row', False), ('e_row_hover', True)):
