@@ -133,6 +133,26 @@ with the server on the VPS.
 | Update-enabled release dispatch with `WINDOWS_CERTIFICATE`: `windows-signing` passes, its in-job `signtool verify /pa` passes on both installers and the MSI's executable, and its log shows no `pnpm`, `cargo build` or `tauri build` | [T-111](T-111-windows-signing-job.md) | – | – | – | GitHub open |
 | `signtool verify /pa` on the installed `socialspeak-desktop.exe` and `uninstall.exe` (NSIS) and on both downloaded installers | [T-111](T-111-windows-signing-job.md) | – | open | – | – |
 
+## Custom emoji, emoji picker and reactions
+
+Merged on 2026-12-11 (#78, #99, #79). A real-app pass on macOS that day
+covered the commands, images under the content security policy, an upload
+with a rotated JPEG, live updates, the refusal toast and both remove dialogs;
+it sent no real input to the window, so the rows below are still owed.
+
+| Check | Task | macOS | Windows | Linux | Server / other |
+|---|---|---|---|---|---|
+| Select a message with a custom emoji, copy with the keyboard and paste elsewhere: `:name:` in place of the image, line breaks kept; the message menu's Copy gives the same | [T-124](T-124-emoji-in-chat.md) | open | open | open | – |
+| Reduce motion on in the operating system: animated emoji stop in chat, the picker, the Manage emoji page and reaction counters without a restart | [T-121](T-121-desktop-emoji-sync-and-cache.md), [T-124](T-124-emoji-in-chat.md) | open | open | open | – |
+| Screen reader: inline emoji, the `:` suggestions, the picker grid, the Manage emoji page, reaction counters, who reacted and the toast are all named and reachable | [T-124](T-124-emoji-in-chat.md), [T-125](T-125-emoji-picker.md), [T-126](T-126-manage-emoji-page.md), [T-127](T-127-reactions-desktop.md) | open | open | open | – |
+| Keyboard only: tab into a reaction row, move with the arrow keys, open who reacted, Escape, and focus returns as the Interaction plan says | [T-127](T-127-reactions-desktop.md) | open | open | open | – |
+| Add emoji through the native file dialog: a photo with a rotation tag previews upright, and the crop, the preview and the uploaded emoji look the same | [T-125](T-125-emoji-picker.md) | open | open | open | – |
+| Light theme: the toast, who reacted and both remove dialogs use the light colours | [T-127](T-127-reactions-desktop.md), [T-126](T-126-manage-emoji-page.md) | open | open | open | – |
+| Several hundred emoji shown at once on two devices of one account: ordinary attachment downloads still work | [T-121](T-121-desktop-emoji-sync-and-cache.md) | open | open | – | – |
+| An older desktop build against a server with custom emoji and reactions keeps working; the new build against an older server hides both | [T-120](T-120-custom-emoji-server.md), [T-123](T-123-reactions-server.md) | open | – | – | – |
+| React in a group DM from two clients: counters agree on both | [T-123](T-123-reactions-server.md), [T-127](T-127-reactions-desktop.md) | open | – | – | – |
+| After the fixes of 2026-12-11: no notification permission error on page load; a bot created with `ss-server bot create` on a running server is not shown as "(left …)"; a history load refused for rate shows a sentence | [T-129](T-129-real-app-pass-fixes.md) | open | – | – | – |
+
 ## Maintainer decisions and reviews
 
 Not hands-on tests, but they keep tasks open:
@@ -141,3 +161,10 @@ Not hands-on tests, but they keep tasks open:
 |---|---|
 | Review of this reconciliation (plan documents, statuses, this page) | [T-099](T-099-plan-doc-reconciliation.md) |
 | Second-person review of `docs/security.md` | [T-067](T-067-security-acceptance.md) |
+| Emoji in link text stays as typed where #78 says it renders; images in view are not downloaded first; a cropped image is uploaded in sRGB without its colour profile | [T-124](T-124-emoji-in-chat.md), [T-121](T-121-desktop-emoji-sync-and-cache.md), [T-125](T-125-emoji-picker.md) |
+| Server points raised in review of #78: `Cache-Control` on emoji images, a hard maximum for the image size ceiling, and name squatting | [T-120](T-120-custom-emoji-server.md) |
+| The catalog is Emoji 16.0, the newest the pinned source has released, where #99 asks for the newest published | [T-122](T-122-emoji-catalog.md) |
+| The default skin tone is kept per server and is not applied in the `:` suggestions; responsiveness with 1,000 custom emoji is not measured | [T-125](T-125-emoji-picker.md) |
+| Reactions differ from #79's design: their own rate limit, 100 and 50 as hard maxima, counters ordered by the oldest remaining reaction, no event when limits change, deleted accounts shown as "Deleted member" | [T-123](T-123-reactions-server.md) |
+| No Add reactions row in channel overrides or room access (needs a design first); no counters on search results | [T-127](T-127-reactions-desktop.md) |
+| Wording from the real-app fixes: the rate-limit line without a number and the four "Couldn’t load messages…" sentences; the FigCraft frame for the rate-limit line still has the old text | [T-129](T-129-real-app-pass-fixes.md) |

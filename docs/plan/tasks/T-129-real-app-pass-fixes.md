@@ -1,6 +1,6 @@
 # T-129 — Fixes from the real-app pass of custom emoji and reactions
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: S
 Depends on: T-127, T-128

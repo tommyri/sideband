@@ -1,6 +1,6 @@
 # T-121 — Custom emoji in the desktop app: set sync and image cache
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: L
 Depends on: T-120

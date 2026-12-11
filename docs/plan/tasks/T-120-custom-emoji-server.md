@@ -1,6 +1,6 @@
 # T-120 — Let a server add custom emoji: server and protocol
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: L
 Depends on: —
@@ -40,6 +40,68 @@ picker with the full catalog (#99) are out of scope.
 ## Out of scope
 Desktop UI, image cache and rendering; reactions; stickers; the full emoji
 catalog and picker.
+
+## Decisions (#78)
+Copied from issue #78 on 2026-12-11, so the record is in the repository.
+
+Decided on 2026-11-29 and revised on 2026-11-30 and 2026-12-01 after review.
+Nothing is open; the default ceilings were confirmed on 2026-12-06.
+
+1. **Stored form.** Plain `:name:` in the message text. The id-bearing token
+   `<:name:ULID>` was rejected: it survives a rename, but costs readable text
+   for bots, webhooks, search and older clients.
+2. **Permissions.** Two bits: `CREATE_EMOJI` (add, and remove your own while
+   you hold it) and `MANAGE_EMOJI` (remove any, change limits). A member who
+   loses `CREATE_EMOJI` can no longer remove the emoji they added (changed on
+   2026-12-06; before that, your own emoji could always be removed).
+   `CREATE_EMOJI` is seeded into `@everyone` on new servers and, on upgrade,
+   only where `@everyone` has `ATTACH_FILES`.
+3. **Limits.** Defaults follow Slack (128 KiB, 50 frames) with our own default
+   of 1,000 emoji. They are adjustable in the app up to ceilings the operator
+   sets in `config.toml`. This replaces the earlier "no fixed ceilings"
+   decision.
+4. **Collisions with built-in shortcodes.** Refused on add. If a later catalog
+   addition collides with an existing custom emoji, the custom emoji wins on
+   that server.
+5. **Picker.** A browsable grid picker is wanted. It moved to #99 with the
+   full standard emoji catalog, because reactions need it independently.
+6. **Image loading.** The desktop loads images through a local scheme handler
+   backed by a disk cache. Images are downloaded on first view and kept up to
+   256 MiB per server, with no background pre-download. Open, unguessable
+   image addresses were considered and set aside for now: the webview still
+   could not load them from servers with self-signed certificates.
+7. **Formats and pixel size.** PNG, JPEG and GIF only. At most 128 pixels per
+   side and at least 32 on the longer side, fixed.
+8. **Names.** Start and end with a letter or digit, contain a letter, reserved
+   words refused.
+9. **Access.** Members of the server only, through a route that requires a
+   session and accepts no signed links.
+10. **Upload.** One streamed request, following the attachment upload pattern.
+11. **Name reuse.** A removed name is held for 30 days, during which only
+    `MANAGE_EMOJI` can reuse it.
+12. **No per-member emoji cap.** The adjustable add rate limit, the daily
+    upload quota and the per-server cap bound what one member can do, and
+    `MANAGE_EMOJI` can remove anything.
+13. **Add rate limit.** 30 adds per member per 10 minutes by default,
+    adjustable like the other limits.
+14. **Reduced motion.** Follows the operating system's setting; no setting in
+    the app.
+15. **Bots.** Can list, fetch images and receive events; add and remove only
+    by token scope.
+16. **Built-in names.** Checked by the server against a catalog file shared
+    with the desktop app.
+17. **Emoji list on the client.** Kept on disk and refetched only when the
+    server's marker changes.
+18. **Metadata.** The server strips metadata that could expose personal
+    information and keeps what affects how the image looks, including the
+    rotation tag. Rule set on 2026-12-06 after two reversals: stripping
+    everything turned photos sideways, and stripping nothing published
+    location data to every member.
+19. **Where emoji are added in the app.** From the picker only, for members
+    with `CREATE_EMOJI`; the management page sits under Server administration
+    and is for `MANAGE_EMOJI` only. The crop starts square and can be
+    unlocked. The `:` suggestions get a visible header. Decided on 2026-12-06
+    from the design draft.
 
 ## Acceptance criteria
 - `tests/emoji.rs`: add, list, serve and remove with events and audit

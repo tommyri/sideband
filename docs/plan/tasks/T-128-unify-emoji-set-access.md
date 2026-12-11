@@ -1,6 +1,6 @@
 # T-128 — One emoji set for chat, the picker and the Manage emoji page
 
-Status: in-progress
+Status: done
 Phase: 3
 Size: S
 Depends on: T-124, T-125, T-126
