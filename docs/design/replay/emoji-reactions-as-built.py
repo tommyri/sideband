@@ -179,7 +179,7 @@ class Row:
         g = d.get(nid, ['width', 'height', 'name'])
         d.set(nid, x=self.x, y=self.y)
         w = max(g['width'], 360)
-        _, _, h = d.text(self.sec, caption, self.x, self.y + g['height'] + 16, 'Detail', 'Ink', w=w,
+        _, _, h = d.text(self.sec, caption, self.x, self.y + g['height'] + 16, 'Detail', 'On coral', w=w,
                          name='Caption · ' + g['name'])
         remember(key, nid)
         self.x += w + gap
@@ -220,7 +220,8 @@ def dm_shell(sec, name):
     d.rc('text.set', {'id': m[1066], 'characters': 'Mina'})
     d.set(m[1066], x=90)
     d.icon(m[1062], 'message', 66, 33, color='Secondary', size=18, name='Direct message')
-    d.rc('text.set', {'id': m[1108], 'characters': 'Message Mina'})
+    # the app's composer placeholder, as built; no approved frame names a direct message
+    d.rc('text.set', {'id': m[1108], 'characters': 'Write a message…'})
     return f
 
 
@@ -393,7 +394,7 @@ def footer_board():
     for when, msg in rows:
         d.text(f, when, 24, yy, 'Caption', 'Muted', measure=False)
         ft = d.frame(f, 'Footer · ' + when, 24, yy + 24, W, 62, fill='Panel', stroke='Edge', r=8)
-        t, _, th = d.text(ft, msg, 21, 0, 'Detail', 'Alert', w=284, name='Add error')
+        t, _, th = d.text(ft, msg, 21, 0, 'Detail', 'Alert', w=290, name='Add error')
         d.set(t, y=(62 - th) / 2)
         d.button(ft, 'Cancel', 316, 12, w=84, kind='panel', h=38)
         d.button(ft, 'Add emoji', 408, 12, w=92, kind='primary', h=38)
@@ -524,7 +525,8 @@ def manage_emoji():
 LIMIT_STATES = [
     ('unchanged', 'nothing changed', 'Opened, nothing edited: Save reaction limits is dimmed and unavailable. '),
     ('edited', 'edited', 'A value edited: Save reaction limits is available. '),
-    ('saving', 'saving', 'While saving, the button reads “Saving…” and is marked unavailable. '),
+    ('saving', 'saving', 'While saving, the button reads “Saving…” and narrows to its 130 px minimum. It is marked '
+                         'unavailable for screen readers but keeps its full colour. '),
     ('saved', 'saved', 'After a save: the note beside the button says so, and the button is dimmed again. '),
     ('failed', 'save failed', 'A refused or failed save shows the shell’s message beside the button, in Alert. '),
     ('invalid', 'value above the maximum', 'Above the maximum: the field and its range turn Alert. '),
@@ -562,13 +564,14 @@ def settings_dialog(sec, name, state):
                           'Enter a number from 1 to 100.' if state == 'invalid' else '1 to 100', state=fstate)
         admin.limit_block(d, sx, 239, 108, 431, 'Reactions per member', '23', 'per message', '1 to 50')
         label = 'Saving…' if state == 'saving' else 'Save reaction limits'
-        b = d.button(sx, label, 0, 228, w=158, kind='primary', name='Save reaction limits')
+        bw = 130 if state == 'saving' else 158
+        b = d.button(sx, label, 0, 228, w=bw, kind='primary', name='Save reaction limits')
         if state in ('unchanged', 'saved'):
             d.set(b, opacity=0.55)
         note = {'saved': ('Reaction limits saved.', 'Secondary'),
                 'failed': ('The server did not answer in time. The change may still have happened.', 'Alert')
                 }.get(state, ('The server operator sets each maximum.', 'Secondary'))
-        d.text(sx, note[0], 174, 236, 'Detail', note[1], w=496, measure=False, name='Save note')
+        d.text(sx, note[0], bw + 16, 236, 'Detail', note[1], w=654 - bw, measure=False, name='Save note')
         end = 166 + 280
     d.set(sx, height=end - 166)
     d.rect(dl, 'Divider', 25, end, 670, 1, fill='Edge')
@@ -725,7 +728,9 @@ def reactions_in_chat():
                ('On your own message: Edit and Delete too (Delete also with the permission to delete others’). '
                 if own else 'It opens under More, kept 8 px inside the window. ') +
                'It is the app’s existing menu: 168 px, 13 px text, no heading and no icons, unlike the approved '
-               '“Message menu · Add reaction”. Wording approved.')
+               '“Message menu · Add reaction” (Add reaction, Copy message link, Copy text). “Add reaction” is '
+               'approved wording; the other items are the app’s existing ones, from before #79, and have no '
+               'approved frame.')
         r.add(key, f, cap)
     r = r.next()
 
@@ -738,8 +743,9 @@ def reactions_in_chat():
                       ('You can’t add reactions in this conversation.', 'Caption', 'Secondary')],
             320, 'Who reacted · cannot add here')
     r.add('e_dm', f, 'Direct messages use the same counters, picker, toast and list. Copy says “this conversation”, '
-                     'not the person’s name (maintainer, 2026-12-11). The DM header and the composer’s “Message Mina” '
-                     'are not drawn anywhere approved; review the reactions only. ' + AWAITING)
+                     'not the person’s name (maintainer, 2026-12-11). No approved frame shows a DM conversation: the header '
+                     'is drawn like a channel’s with a speech bubble, and the composer shows the app’s own “Write a '
+                     'message…”. Review the reactions only. ' + AWAITING)
     f = dm_shell(sec, 'Who reacted · everyone · direct message · compact')
     y = date_divider(d, f, d.shell['body_top'] + 6, 'Today')
     message(d, f, y, 'Mina', '18:07', 'Are you bringing the recorder on Friday?',
