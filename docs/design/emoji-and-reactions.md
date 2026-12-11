@@ -288,6 +288,26 @@ Implementers decide these from the text here, or bring them back to the maintain
 - #78's acceptance criteria say “A FigCraft design for … the emoji settings page”. That page is the Manage emoji
   page under Server administration; adding lives in the picker.
 
+## As built, awaiting approval
+
+T-124 to T-128 built states the frames above leave out, and a few that differ from them. They are drawn on the
+temporary page **Drafts · Emoji and reactions as built (#78 #99 #79)**, from the app's components and checked in
+Chromium, by [`replay/emoji-reactions-as-built.py`](replay/emoji-reactions-as-built.py). Nothing in this document
+changes until the maintainer approves them; then the sections move to the pages their names give and this section
+goes.
+
+| Draft section | What to decide |
+|---|---|
+| → Chat and voice · Emoji picker · #99 · category order | Already decided (T-125): Travel and places before Activities. One corrected frame replaces **Emoji picker · from the composer · desktop**. |
+| → Chat and voice · Custom emoji · #78 · in messages | An image while it loads and after it fails; the `:` list with up to 8 rows in catalog order, against the 5 rows drawn here. The row count is not decided. |
+| → Chat and voice · Custom emoji · #78 · Add emoji | Files and images too large to open, the dialog while it adds, footer errors with Add emoji still available, and the name-held message without dates. |
+| → Server administration · Custom emoji · #78 | The Emoji page loading, failing, empty, over its limit and with a creator who left; an image size that is not a whole KiB; **Emoji limits saved.**; the leave guard. |
+| → Server administration · Reactions · #79 · reaction limits | Reaction limits as a section of the Server settings dialog, in eight states. |
+| → Chat and voice · Reactions · #79 | Toasts, direct messages, your own message, the message menu as built, singular forms, the full list while a group loads or fails, another member's removed custom emoji, a full row with the add chip, the picker at 380 px and shrunk. |
+| → Chat and voice · Reactions · #79 · open question | “and 14 others” underlined on hover only, as drawn and built, or always. |
+| → emoji-and-reactions.md · Copy to approve | Every string not in **Copy used**, word for word, for #78, #99 and #79. |
+| → Interaction plan · Emoji and reactions | Escape, focus, re-reading names, the picker's size, leave guards, Add emoji while it adds and the Emoji page's retry. |
+
 ## Rebuilding the sections and previews
 
 [`replay/emoji-and-reactions/run.py`](replay/emoji-and-reactions/run.py) rebuilds the sections, like the other
