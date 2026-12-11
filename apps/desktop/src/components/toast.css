@@ -1,0 +1,78 @@
+/* Toast: Design system → Emoji and reactions · components. */
+.toast-region {
+  position: fixed;
+  right: 24px;
+  z-index: 30;
+  max-width: calc(100vw - 48px);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  box-sizing: border-box;
+  width: 440px;
+  max-width: 100%;
+  padding: 13px 12px 13px 14px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  pointer-events: auto;
+  animation: toast-in 160ms ease-out;
+}
+
+.toast p {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.toast-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--alert);
+}
+
+.toast-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-top: -2px;
+  padding: 0;
+  color: var(--secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.toast-close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

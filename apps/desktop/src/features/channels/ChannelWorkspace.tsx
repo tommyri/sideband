@@ -744,6 +744,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
             server={server}
             channel={chatChannel.id}
             name={title ?? 'Conversation'}
+            place={currentDm ? (title ?? 'this conversation') : `#${title ?? 'channel'}`}
             connected={connected}
           />
         ) : rooms.length ? (

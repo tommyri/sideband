@@ -1,0 +1,261 @@
+/* Reactions (#79): Design system → Emoji and reactions · components. */
+.reaction-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.reaction-counter,
+.reaction-add {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  color: var(--secondary);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+button.reaction-counter,
+.reaction-add {
+  cursor: pointer;
+}
+
+button.reaction-counter:hover,
+.reaction-add:hover {
+  background: var(--panel-hover);
+}
+
+.reaction-counter.mine {
+  color: var(--mint);
+  background: var(--voice-tint);
+  border-color: var(--mint);
+}
+
+.reaction-counter:focus-visible,
+.reaction-add:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.reaction-add {
+  padding: 0 7px;
+}
+
+@media (hover: hover) {
+  .chat-message:not(:hover, :focus-within, :has(.reaction-add[aria-expanded='true']))
+    .reaction-add {
+    opacity: 0;
+  }
+}
+
+.reaction-emoji {
+  font-size: 16px;
+  line-height: 18px;
+}
+
+.reaction-image {
+  display: block;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.reaction-name {
+  color: var(--secondary);
+}
+
+.reaction-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Who reacted: Raised, Edge, 8 px radius, Detail text. */
+.who-reacted {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  max-width: min(560px, calc(100vw - 16px));
+  padding: 9px 12px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.who-reacted p {
+  margin: 0;
+}
+
+.who-reacted .who-reacted-note {
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.who-reacted-more {
+  display: inline;
+  padding: 0;
+  color: var(--mint);
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.who-reacted-more:hover {
+  text-decoration: underline;
+}
+
+.who-reacted-more:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+.reaction-picker-anchor {
+  position: fixed;
+  z-index: 15;
+}
+
+/* Everyone who reacted: a dialog over the conversation. */
+.everyone-dialog {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 64px));
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  overflow: hidden;
+}
+
+.everyone-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.everyone-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.everyone-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.everyone-header h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+
+.everyone-header p {
+  margin: 4px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.everyone-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.everyone-close:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.everyone-groups {
+  padding: 12px 20px 16px;
+  overflow-y: auto;
+}
+
+.everyone-group + .everyone-group {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.everyone-group h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.everyone-group h3:focus-visible {
+  border-color: var(--focus);
+  outline: none;
+}
+
+.everyone-group h3 .reaction-emoji {
+  font-size: 18px;
+  line-height: 20px;
+}
+
+.everyone-group h3 .reaction-image {
+  width: 20px;
+  height: 20px;
+}
+
+.everyone-group ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0 0 0 10px;
+  list-style: none;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.everyone-group li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.everyone-group li.left,
+.everyone-status {
+  color: var(--muted);
+}
+
+.everyone-status {
+  margin: 0 0 0 10px;
+  font-size: 13px;
+  line-height: 20px;
+}

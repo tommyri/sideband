@@ -1,4 +1,4 @@
-import { Ellipsis, Reply } from 'lucide-react'
+import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { MessageFiles } from './MessageFiles'
 import { RichMessage } from './RichMessage'
@@ -22,6 +22,9 @@ import { afterTrim, atBottom, canEdit, day, dayLabel, grouped } from './model'
 import { Composer } from './Composer'
 import { copyWithEmojiNames } from './copy'
 import { useEmojiSet } from '../emoji/useEmojiSet'
+import { useChatReactions } from '../reactions/useChatReactions'
+import { useAppStore } from '../../store/app-store'
+import { serverName } from '../../lib/serverName'
 import './chat.css'
 
 const empty: BridgeMessage[] = []
@@ -31,12 +34,15 @@ export function Chat({
   name,
   connected,
   acceptingSends = connected,
+  place = name,
 }: {
   server: string
   channel: string
   name: string
   connected: boolean
   acceptingSends?: boolean
+  /** The conversation in copy, such as “#general” or a DM's name. */
+  place?: string
 }) {
   const { view, error, setError, loading, hasOlder, load, loadNewer, show, refresh } = useChat(
     server,
@@ -53,7 +59,9 @@ export function Chat({
     [serverView?.members],
   )
   // Emoji belong to the server the conversation is on (#78).
-  const customEmoji = useEmojiSet(server).byName
+  const emojiSet = useEmojiSet(server)
+  const customEmoji = emojiSet.byName
+  const summary = useAppStore((s) => s.servers.find((entry) => entry.id === server))
   const draftId = draftKey(server, own ?? '', channel)
   const typing = useTyping(server, channel, own)
   const navigation = useChatNavigation((s) => s.request)
@@ -273,6 +281,17 @@ export function Chat({
       setDeleteBusy(false)
     }
   }
+  const reactions = useChatReactions({
+    server,
+    serverName: summary ? serverName(summary) : 'This server',
+    place,
+    view,
+    messages,
+    own,
+    emoji: emojiSet,
+    refresh,
+    composer: () => scroll.current?.closest('.chat')?.querySelector('form'),
+  })
   const firstUnread = messages.findIndex(
     (m) =>
       initialRead.current !== undefined &&
@@ -457,8 +476,25 @@ export function Chat({
                       previews={message.previews}
                     />
                   )}
+                  {reactions.row(message)}
                   {!message.deleted && (
                     <div className="chat-actions">
+                      {reactions.canReact && (
+                        <>
+                          <button
+                            className="chat-add-reaction"
+                            aria-label="Add reaction"
+                            title="Add reaction"
+                            aria-haspopup="dialog"
+                            aria-expanded={reactions.pickerOpen(message.id)}
+                            disabled={!connected}
+                            onClick={(event) => reactions.add(message.id, event.currentTarget)}
+                          >
+                            <SmilePlus size={16} aria-hidden="true" />
+                          </button>
+                          <span className="chat-actions-divider" aria-hidden="true" />
+                        </>
+                      )}
                       <button
                         disabled={sending || !connected || !view?.canSend}
                         onClick={() => {
@@ -477,6 +513,17 @@ export function Chat({
                           button.closest('article')?.focus({ preventScroll: true })
                         }
                         actions={[
+                          {
+                            label: 'Add reaction',
+                            hidden: !reactions.canReact,
+                            disabled: !connected,
+                            onSelect: () => {
+                              const trigger = scroll.current?.querySelector<HTMLElement>(
+                                `[data-message-id="${CSS.escape(message.id)}"] .message-menu-trigger`,
+                              )
+                              if (trigger) reactions.add(message.id, trigger)
+                            },
+                          },
                           {
                             label: 'Edit',
                             hidden: !canEdit(message, view?.ownUserId ?? null),
@@ -582,6 +629,7 @@ export function Chat({
         }}
         sent={toLatest}
       />
+      {reactions.layer}
     </section>
   )
 }
