@@ -22,10 +22,6 @@ const reserved = new Set([
   'valueof',
 ])
 
-/** “3 Dec”, as the remove confirmation dates an emoji. */
-export const shortDate = (at: number) =>
-  new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-
 export const kib = (bytes: number) => Math.ceil(bytes / 1024)
 const count = (value: number) => value.toLocaleString('en-US')
 

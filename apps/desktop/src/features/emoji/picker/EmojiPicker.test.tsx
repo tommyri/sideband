@@ -320,7 +320,15 @@ describe('permission gating and the menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove :tapeloop:' }))
     const dialog = screen.getByRole('dialog', { name: 'Remove :tapeloop:?' })
     expect(within(dialog).getByRole('button', { name: 'Keep emoji' })).toHaveFocus()
-    expect(dialog).toHaveTextContent('You added it on 3 Dec.')
+    // The system's format, as on the Manage emoji page, with the year once
+    // it is not this year.
+    const added = new Date(Date.UTC(2026, 11, 3))
+    const expected = new Intl.DateTimeFormat(undefined, {
+      day: 'numeric',
+      month: 'short',
+      ...(added.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+    }).format(added)
+    expect(dialog).toHaveTextContent(`You added it on ${expected}.`)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove emoji' }))
     await waitFor(() => expect(api.removeEmoji).toHaveBeenCalledWith('s', 'id-tapeloop'))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /Remove/ })).toBeNull())

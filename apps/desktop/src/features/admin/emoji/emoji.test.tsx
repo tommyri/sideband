@@ -13,7 +13,8 @@ import type { MemberView } from '../../../lib/generated/MemberView'
 import type { ServerSummary } from '../../../lib/generated/ServerSummary'
 import type { ServerView } from '../../../lib/generated/ServerView'
 import { EmojiAdmin } from './EmojiAdmin'
-import { addedOn, limitFields, parseLimit } from './model'
+import { addedOn } from '../../emoji/dates'
+import { limitFields, parseLimit } from './model'
 import { LOAD_TIMEOUT_MS, resetEmojiSets } from '../../emoji/useEmojiSet'
 
 vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn() }))

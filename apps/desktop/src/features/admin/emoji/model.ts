@@ -1,35 +1,15 @@
 // Formatting and validation for the Manage emoji page and Emoji limits (#78).
 import type { EmojiLimitsView } from '../../emoji/api'
 
-// The system's formats, as elsewhere in the app (DeviceList, AuditLog).
+// The system's formats, as elsewhere in the app (DeviceList, AuditLog); the
+// date an emoji was added is `addedOn` in `features/emoji/dates.ts`.
 // 10 fraction digits show any number of bytes in KiB exactly.
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 10 })
 const parts = number.formatToParts(12345.5)
 const group = parts.find((part) => part.type === 'group')?.value ?? ','
 const decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.'
-const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
-const dayWithYear = new Intl.DateTimeFormat(undefined, {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-})
-const spokenDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' })
-const spokenDayWithYear = new Intl.DateTimeFormat(undefined, {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-})
 
 export const count = (value: number) => number.format(value)
-
-/** “2 Dec”, with the year when it is not this year. */
-export function addedOn(at: number, spoken = false, now = new Date()) {
-  const date = new Date(at)
-  const thisYear = date.getFullYear() === now.getFullYear()
-  return (
-    spoken ? (thisYear ? spokenDay : spokenDayWithYear) : thisYear ? day : dayWithYear
-  ).format(date)
-}
 
 const KIB = 1024
 // Exact: bytes / 1024 never needs more than 10 fraction digits, so a size that

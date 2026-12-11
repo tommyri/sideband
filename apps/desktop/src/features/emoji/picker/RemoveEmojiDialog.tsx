@@ -1,12 +1,13 @@
 // “Remove :name:?” from the picker's menu on an emoji the member added
 // (#78). Focus starts on Keep emoji. The Manage emoji page's confirmation
 // (`admin/emoji/RemoveEmojiDialog.tsx`) has the same text but its own
-// layout, date format and error line, so the two share only
-// `removeCustomEmoji`.
+// layout and error line, so the two share only `removeCustomEmoji` and the
+// date format (`addedOn`).
 import { useId, useRef, useState } from 'react'
 import type { EmojiView } from '../api'
+import { addedOn } from '../dates'
 import { removeCustomEmoji } from '../remove'
-import { asEmojiError, shortDate } from './validation'
+import { asEmojiError } from './validation'
 import { Modal } from './Modal'
 
 export function RemoveEmojiDialog({
@@ -43,8 +44,8 @@ export function RemoveEmojiDialog({
           For 30 days only members with Manage emoji can add a new emoji named {name}.
         </p>
         <p>
-          You added it on {shortDate(emoji.createdAt)}. The image stops loading for everyone
-          straight away.
+          You added it on {addedOn(emoji.createdAt)}. The image stops loading for everyone straight
+          away.
         </p>
       </div>
       {error && (
