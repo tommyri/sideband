@@ -1,5 +1,9 @@
 """Draw the emoji, picker and reactions states as built (T-124 to T-128) on a draft page for review.
 
+The maintainer approved the draft page on 2026-12-11. The record is now emoji-reactions-as-built-approved.py, which
+runs this script as its drawing stage and then moves the frames onto the themed pages. Do not run this one on its
+own any more: the workspace no longer has a draft page, and its frames are already on the themed pages.
+
 Usage, from the repository root (needs figcraft-cli 0.18 on PATH):
     python3 -I docs/design/replay/emoji-reactions-as-built.py IN.figcraft OUT.figcraft
 
