@@ -1628,6 +1628,126 @@ async fn mentions_stored_while_a_session_signs_in_are_counted_once() {
     );
 }
 
+/// #79: another member's reactions reach the author's client as changed
+/// messages and never as a received message, which is what the desktop
+/// alerts on. Its read state, unread mark, mentions and the channel's
+/// newest message stay as they were, on a read message and an unread one.
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "two messages, their reactions and every event between"
+)]
+async fn reactions_reach_the_author_as_changes_never_as_new_messages() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let general = named(&owner.state().read(), "general", v1::ChannelKind::Text);
+    let mention = format!("<@{}> listen", own_id(&owner));
+    let mut events = owner.subscribe();
+    let read = guest.send_message(post(general, &mention)).await.unwrap();
+    let held = |state: &State, key: Id| {
+        state.messages.get(&general).and_then(|cache| {
+            cache
+                .ordered()
+                .into_iter()
+                .find(|m| m.id == wire(key))
+                .cloned()
+        })
+    };
+    until(&owner, &mut events, |s| held(s, read).is_some()).await;
+    owner
+        .mark_read(v1::MarkRead {
+            channel_id: wire(general),
+            message_id: wire(read),
+        })
+        .await
+        .unwrap();
+    let unread = guest
+        .send_message(post(general, &format!("{mention} again")))
+        .await
+        .unwrap();
+    until(&owner, &mut events, |s| {
+        s.read_states
+            .get(&general)
+            .is_some_and(|r| r.last_read_message_id == wire(read) && r.mention_count == 1)
+            && held(s, unread).is_some()
+    })
+    .await;
+    let seen = |client: &Client| {
+        let store = client.state();
+        let state = store.read();
+        (
+            state.read_states.get(&general).cloned(),
+            unread::is_unread(&state, general),
+            unread::unread_conversations(&state),
+            unread::newest_message(&state, general).cloned(),
+            ss_client_core::notifications::mention_count(&state),
+        )
+    };
+    let before = seen(&owner);
+    assert!(before.1, "the second mention is unread");
+    assert_eq!(before.4, 1);
+
+    let mut events = owner.subscribe();
+    let thumbs = || v1::ReactionEmoji {
+        kind: Some(v1::reaction_emoji::Kind::Unicode("👍".into())),
+    };
+    for message in [read, unread] {
+        guest
+            .add_reaction(v1::AddReaction {
+                message_id: wire(message),
+                emoji: Some(thumbs()),
+            })
+            .await
+            .unwrap();
+    }
+    guest
+        .remove_reaction(v1::RemoveReaction {
+            message_id: wire(read),
+            emoji: Some(thumbs()),
+        })
+        .await
+        .unwrap();
+    // Every event until the owner holds the last change, then any after it.
+    let mut heard = Vec::new();
+    timeout(WAIT, async {
+        loop {
+            {
+                let store = owner.state();
+                let state = store.read();
+                if held(&state, read).is_some_and(|m| m.reactions.is_empty())
+                    && held(&state, unread).is_some_and(|m| m.reactions.len() == 1)
+                    && heard.len() >= 3
+                {
+                    break;
+                }
+            }
+            heard.push(events.recv().await.unwrap());
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("heard {heard:?}"));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    while let Ok(event) = events.try_recv() {
+        heard.push(event);
+    }
+    // Presence or typing could arrive too; a received message or a read
+    // state change must not.
+    let changes = heard
+        .iter()
+        .filter(|event| matches!(event, ClientEvent::MessagesChanged { channel } if *channel == general))
+        .count();
+    assert!(changes >= 3, "{heard:?}");
+    assert!(
+        !heard.iter().any(|event| matches!(
+            event,
+            ClientEvent::MessageReceived { .. } | ClientEvent::ReadStatesChanged
+        )),
+        "{heard:?}"
+    );
+    assert_eq!(seen(&owner), before);
+}
+
 /// DM unread counts (`dm-unread-counts`) follow the same rule as mentions:
 /// each message from someone else counts once, in the snapshot or live, and
 /// the user's own messages never count. A read on one device clears the
