@@ -143,6 +143,12 @@ it sent no real input to the window, so the rows below are still owed.
 The maintainer ran the macOS rows by hand on 2026-12-11 on a debug build of
 `957e596` (macOS 27). Of the last row, only the bot check was run by hand.
 
+Dropped on 2026-12-12 by the maintainer's decision: two devices of one account
+(the server test of the image transfer allowance is enough), an older desktop
+build against a new server (no compatibility checks until a proper release;
+the project is in alpha), and reacting in a group DM by hand (T-130 adds a
+server test).
+
 | Check | Task | macOS | Windows | Linux | Server / other |
 |---|---|---|---|---|---|
 | Select a message with a custom emoji, copy with the keyboard and paste elsewhere: `:name:` in place of the image, line breaks kept; the message menu's Copy gives the same | [T-124](T-124-emoji-in-chat.md) | pass | open | open | – |
@@ -151,9 +157,6 @@ The maintainer ran the macOS rows by hand on 2026-12-11 on a debug build of
 | Keyboard only: tab into a reaction row, move with the arrow keys, open who reacted, Escape, and focus returns as the Interaction plan says | [T-127](T-127-reactions-desktop.md) | pass | open | open | – |
 | Add emoji through the native file dialog: a photo with a rotation tag previews upright, and the crop, the preview and the uploaded emoji look the same | [T-125](T-125-emoji-picker.md) | pass | open | open | – |
 | Light theme: the toast, who reacted and both remove dialogs use the light colours (cannot be run until the app has a theme choice, #155) | [T-127](T-127-reactions-desktop.md), [T-126](T-126-manage-emoji-page.md) | open | open | open | – |
-| Several hundred emoji shown at once on two devices of one account: ordinary attachment downloads still work | [T-121](T-121-desktop-emoji-sync-and-cache.md) | open | open | – | – |
-| An older desktop build against a server with custom emoji and reactions keeps working; the new build against an older server hides both | [T-120](T-120-custom-emoji-server.md), [T-123](T-123-reactions-server.md) | open | – | – | – |
-| React in a group DM from two clients: counters agree on both | [T-123](T-123-reactions-server.md), [T-127](T-127-reactions-desktop.md) | open | – | – | – |
 | After the fixes of 2026-12-11: no notification permission error on page load; a bot created with `ss-server bot create` on a running server is not shown as "(left …)"; a history load refused for rate shows a sentence | [T-129](T-129-real-app-pass-fixes.md) | part | – | – | – |
 
 ## Maintainer decisions and reviews
