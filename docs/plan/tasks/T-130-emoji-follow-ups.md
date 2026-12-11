@@ -1,6 +1,6 @@
 # T-130 — Emoji and reaction follow-ups: tone in the `:` suggestions and three proofs
 
-Status: in-progress
+Status: done
 Phase: 3
 Size: S
 Depends on: T-125, T-127
@@ -89,3 +89,44 @@ a group DM proof for reactions. The maintainer approved all four pieces on
 - The suggestion frames in FigCraft show untoned rows; they were not changed
   and the running UI was not compared with them. Only the emoji shown and
   inserted and the row's accessible name change.
+
+## Notes from implementation
+- `SkinTone`, `skinToneNames` and `withTone` moved from `picker/model.ts`
+  to `features/emoji/skin-tone.ts`, which `picker/model.ts` re-exports, so
+  nothing that imports them changed. `rich-model.ts` could not import them
+  from the picker's model: that module reads `catalog` from `rich-model.ts`
+  at load, so the import cycle would break on load order. `spokenTone`
+  (“medium skin tone”) is shared by the picker's `spokenName` and the
+  suggestion rows.
+- `completeOptions` takes the tone as a fifth argument (default 0). The
+  `Composer` reads it with `useDefaultSkinTone(server, ownUserId)`, which
+  is the picker's hook and storage key. A row carries `tone` only when the
+  emoji has tones, so an untoned row is the same object as before.
+- In jsdom the picker with 1,000 custom emoji opened in about 56 ms and a
+  search over them took about 14 ms on the development Mac. The test prints
+  both times and fails only past 4 s. Without windowing the grid rendered
+  all 2,906 cells.
+- Each new test was checked against a deliberate break, then restored:
+  - Passing tone 0 in `Composer` fails the composer test.
+  - Rendering every row fails the picker test: 2,906 cells, cap 160.
+  - `loading="eager"` also fails the picker test.
+  - A reaction that bumps `unread_count` fails the client-core test.
+  - The client emitting `MessageReceived` for `ReactionAdded` fails the
+    real-client test.
+  - A reaction that deletes read states fails the server read-state test.
+- Behaviour was as the audit said; nothing needed fixing. In the app, unread
+  and badges come from `ss_client_core::unread` and
+  `notifications::mention_count`. The frontend reloads them on
+  `messagesChanged` but computes none itself.
+- The server read-state test reads each member's snapshot with
+  `snapshot::build`, the code a sign-in uses, instead of signing in again.
+  Two more sign-ins per account met the sign-in limit.
+- The client handles group DMs like any other conversation in
+  `direct_messages`; the reaction reducer does not look at the kind. A
+  client-core group DM case would repeat the DM case, so none was added.
+- `docs/user-guide.md` already says the default tone “applies to every emoji
+  that has skin tones”, which is now true of the suggestions too; unchanged.
+- `tasks/ACCEPTANCE.md` still lists, under T-125, “Code still owed: the `:`
+  suggestions do not apply the default skin tone; responsiveness with 1,000
+  custom emoji is not measured”. This task covers that row. It was not
+  edited here, because another change is editing the file.

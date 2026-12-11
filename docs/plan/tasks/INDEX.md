@@ -253,7 +253,7 @@ follow-ups of T-106's answers:
 | [T-127](T-127-reactions-desktop.md) | Reactions in the desktop app: counters, Add reaction, who reacted, the toast and the limits | L | T-123, T-125 | awaiting-acceptance |
 | [T-128](T-128-unify-emoji-set-access.md) | One emoji set for chat, the picker and the Manage emoji page | S | T-124, T-125, T-126 | done |
 | [T-129](T-129-real-app-pass-fixes.md) | Fixes from the real-app pass of custom emoji and reactions | S | T-127, T-128 | awaiting-acceptance |
-| [T-130](T-130-emoji-follow-ups.md) | Emoji and reaction follow-ups: tone in the `:` suggestions and three proofs | S | T-125, T-127 | in-progress |
+| [T-130](T-130-emoji-follow-ups.md) | Emoji and reaction follow-ups: tone in the `:` suggestions and three proofs | S | T-125, T-127 | done |
 
 Tasks that edit the same files are chained through "Depends on" so they do
 not run at once: T-082 → T-083 → T-084 share the voice worker; T-081 →
