@@ -486,6 +486,18 @@ describe('Add emoji', () => {
     expect(dialog).toHaveTextContent('Drag any edge.')
   })
 
+  it('puts the caret in the name when the field around it is clicked', async () => {
+    const dialog = await addDialog()
+    const name = within(dialog).getByRole('textbox', { name: 'Name' })
+    fireEvent.change(name, { target: { value: 'bass' } })
+    name.blur()
+    const field = name.closest('.emoji-name-field') as HTMLElement
+    expect(fireEvent.mouseDown(field)).toBe(false)
+    expect(name).toHaveFocus()
+    expect((name as HTMLInputElement).selectionStart).toBe(4)
+    expect(fireEvent.mouseDown(name)).toBe(true)
+  })
+
   it('shows a server refusal under its field', async () => {
     vi.mocked(image.prepare).mockResolvedValue({
       bytes: new Uint8Array(3000),
