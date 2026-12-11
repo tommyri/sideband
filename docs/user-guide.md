@@ -349,6 +349,10 @@ The desktop-by-desktop details are in
 | Enter or Space / Shift+Enter | Emoji picker | Choose / choose with another skin tone |
 | Shift+F10 or the menu key | A server emoji in the picker | Copy or remove it |
 | Escape | Emoji picker | Close the skin tone menu, then the picker |
+| Left / Right, Home / End | Reactions under a message | Move between reactions and **Add reaction** |
+| Enter or Space | A reaction | Add yours or take it back |
+| Tab, then Enter | A reaction showing who reacted | Open everyone who reacted |
+| Escape | A reaction showing who reacted | Hide who reacted |
 | Up / Down, Page Up / Page Down, Home / End | Message history | Move between messages |
 | Enter | A message in the history | Focus its actions |
 | Up / Down, Home / End | Server or message menu | Move between available actions |
@@ -410,6 +414,19 @@ or a selection gives `:name:`, and reply previews, notifications and search
 results show the name as text. With your operating system's reduced-motion
 setting on, animated emoji show as still images.
 
+**Reactions** sit under a message, one per emoji with its count; yours are
+highlighted in mint. Click one to add yours or take it back. To add another,
+choose **Add reaction** (the smiley with a plus) when you hover over or focus
+a message, or the same item first in **More actions**, and pick an emoji,
+standard or one of the server's. Hover over a reaction, or focus it, to see
+who reacted; with more than 10 people, choose **and N others** for everyone,
+grouped by emoji. Adding a reaction needs the **Add reactions** permission in
+that channel; you can always take back your own. A server limits how many
+different emoji a message can have and how many one member can add to it.
+When it refuses a reaction, the reaction goes back and a note in the
+bottom-right corner says why. On a server without reactions none of this
+shows.
+
 Each direct message and group conversation with messages you have not read
 shows how many there are, up to **99+**. Your own messages do not count, and
 the number clears when you read the conversation on any of your devices. On
@@ -449,7 +466,7 @@ Open **Settings → Server administration** or select the server name above the 
 | **Roles and permissions** | Manage roles or Manage channels | Create, edit, reorder and delete roles; assign roles to members; set per-channel overrides |
 | **Emoji** | Manage emoji | See every custom emoji on the server, remove any of them and change the emoji limits. Only in Settings |
 | **Manage channels** | Manage channels | Create, edit, move and delete channels and categories |
-| **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, and registration (invite only or closed) |
+| **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, registration (invite only or closed) and, on servers with reactions, the **Reactions** limits: different emoji per message and reactions per member, each up to the maximum the operator sets |
 | **Webhooks** | Manage server | Incoming webhooks that let another service post into a channel |
 | **Audit log** | View audit log | Filtered history of administrative actions |
 
