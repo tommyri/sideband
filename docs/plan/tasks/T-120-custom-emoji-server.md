@@ -1,6 +1,6 @@
 # T-120 — Let a server add custom emoji: server and protocol
 
-Status: awaiting-acceptance
+Status: done
 Phase: 3
 Size: L
 Depends on: —

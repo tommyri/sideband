@@ -1,6 +1,6 @@
 # T-123 — React to messages: server and protocol
 
-Status: awaiting-acceptance
+Status: done
 Phase: 3
 Size: L
 Depends on: —
@@ -77,8 +77,11 @@ counters on search results for now, and an out-of-range limit refused, not
 clamped. There is no event when the reaction limits change; live updates of
 server settings, these limits included, are #156.
 
-Decided to build: an Add reactions row in channel overrides and room access,
-with a design first (T-127 left it out).
+An Add reactions row in channel overrides and room access was decided on
+2026-12-11 and set aside on 2026-12-12: reacting is allowed in every channel
+for now, and the maintainer is not sure the row is worth building. The server
+still honours a channel override for `ADD_REACTIONS`; the app has no screen
+that sets one (T-127 left it out).
 
 ## Notes from implementation
 - U+FE0F: the stored key is the sequence with every U+FE0F removed, and the
