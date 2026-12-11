@@ -574,7 +574,7 @@ pub(crate) async fn history(
     client
         .load_older(channel, before)
         .await
-        .map_err(api_error)?
+        .map_err(crate::chat::history_error)?
         .into_iter()
         .map(|message| crate::chat::message_view(&message))
         .collect()

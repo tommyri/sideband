@@ -20,6 +20,37 @@ fn display(bytes: &[u8]) -> Result<String, ApiError> {
         .map(|id| id.to_string())
         .map_err(|_| ApiError::new("invalid_id", "Invalid server identifier."))
 }
+/// A failed history page (older, newer or around a message) as the chat's
+/// alert shows it, beside Retry. The `code` stays what [`api_error`] gives;
+/// only the client's own words (“history rate limited”, “state changed while
+/// loading history; retry the page”, reqwest's text with the URL) are
+/// replaced.
+pub(crate) fn history_error(error: ss_client_core::Error) -> ApiError {
+    use ss_client_core::Error as E;
+    const FAILED: &str = "Couldn’t load messages. Try again.";
+    const TIMED_OUT: &str = "Couldn’t load messages. The server didn’t answer in time.";
+    let message = match &error {
+        E::Disconnected => "That server is not connected.",
+        E::Timeout => TIMED_OUT,
+        E::Server { code, .. } if *code == i32::from(v1::ErrorCode::RateLimited) => {
+            "Couldn’t load messages. Wait a moment and try again."
+        }
+        // The server answers 404 for a channel the member cannot see.
+        E::Http(http) => match http.status() {
+            Some(reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::FORBIDDEN) => {
+                "This channel is no longer visible."
+            }
+            Some(_) => FAILED,
+            None if http.is_timeout() => TIMED_OUT,
+            None => "Couldn’t load messages. Check the connection and try again.",
+        },
+        _ => FAILED,
+    };
+    ApiError {
+        message: message.into(),
+        ..api_error(error)
+    }
+}
 pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiError> {
     Ok(BridgeMessage {
         deleted: false,
@@ -288,7 +319,7 @@ pub(crate) async fn message_context_for(
     let messages = client
         .load_around(id(channel_id)?, id(&message_id)?)
         .await
-        .map_err(api_error)?;
+        .map_err(history_error)?;
     if !messages
         .iter()
         .any(|m| display(&m.id).is_ok_and(|key| key == message_id))
@@ -316,7 +347,7 @@ pub async fn load_newer(
     client
         .load_newer(id(&channel_id)?, id(&message_id)?)
         .await
-        .map_err(api_error)?
+        .map_err(history_error)?
         .iter()
         .map(message_view)
         .collect()
@@ -352,6 +383,79 @@ pub fn open_chat_link(app: tauri::AppHandle, url: String) -> Result<(), ApiError
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn history_failures_read_as_sentences_and_keep_their_codes() {
+        use ss_client_core::Error as E;
+        let status = |code: u16| {
+            let response = tauri::http::Response::builder()
+                .status(code)
+                .body(Vec::<u8>::new())
+                .unwrap();
+            E::Http(
+                reqwest::Response::from(response)
+                    .error_for_status()
+                    .unwrap_err(),
+            )
+        };
+        ss_net::tls::install_default_crypto_provider();
+        let transport = E::Http(
+            reqwest::Client::new()
+                .get("https://exa mple.invalid/")
+                .build()
+                .unwrap_err(),
+        );
+        let rate_limited = E::Server {
+            code: v1::ErrorCode::RateLimited.into(),
+            message: "history rate limited".into(),
+            retry_after: Some(std::time::Duration::from_secs(3)),
+            min_version: None,
+            max_version: None,
+        };
+        let json = E::Json(serde_json::from_str::<u8>("x").unwrap_err());
+        let cases = [
+            (
+                E::Disconnected,
+                "disconnected",
+                "That server is not connected.",
+            ),
+            (
+                E::Timeout,
+                "timeout",
+                "Couldn’t load messages. The server didn’t answer in time.",
+            ),
+            (
+                rate_limited,
+                "server_5",
+                "Couldn’t load messages. Wait a moment and try again.",
+            ),
+            (
+                E::StateChanged,
+                "client",
+                "Couldn’t load messages. Try again.",
+            ),
+            (
+                E::Protocol("duplicate history id"),
+                "client",
+                "Couldn’t load messages. Try again.",
+            ),
+            (json, "client", "Couldn’t load messages. Try again."),
+            (status(404), "client", "This channel is no longer visible."),
+            (status(500), "client", "Couldn’t load messages. Try again."),
+            (status(401), "client", "Couldn’t load messages. Try again."),
+            (
+                transport,
+                "client",
+                "Couldn’t load messages. Check the connection and try again.",
+            ),
+        ];
+        for (error, code, message) in cases {
+            let shown = history_error(error);
+            assert_eq!(
+                (shown.code.as_str(), shown.message.as_str()),
+                (code, message)
+            );
+        }
+    }
     #[test]
     fn external_links_only_allow_web_urls_without_credentials() {
         for url in [

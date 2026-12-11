@@ -289,11 +289,11 @@ describe('native cache synchronization', () => {
   it('shows the cached messages when the first page fails, and keeps the reason', async () => {
     vi.mocked(invokeBridge).mockImplementation(async (command) => {
       if (command === 'load_history')
-        throw { code: 'client', message: 'state changed while loading history; retry the page' }
+        throw { code: 'client', message: 'Couldn’t load messages. Try again.' }
       return snapshot
     })
     const { result } = renderHook(() => useChat('server', 'channel'))
-    await waitFor(() => expect(result.current.error).toMatch('state changed'))
+    await waitFor(() => expect(result.current.error).toBe('Couldn’t load messages. Try again.'))
     await waitFor(() => expect(result.current.view?.messages).toHaveLength(1))
   })
   it('clears a snapshot error once a later snapshot succeeds', async () => {
