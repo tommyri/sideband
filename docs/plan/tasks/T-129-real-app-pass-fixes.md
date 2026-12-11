@@ -69,6 +69,14 @@ the running app against a scratch server. No protobuf fields, no new UI.
 
 ## Copy for the maintainer to approve
 
+The maintainer approved the two rate-limit lines and the four “Couldn’t load
+messages. …” sentences on 2026-12-11. The FigCraft frames for the rate-limit
+line now show it
+([`emoji-rate-limit-wording.py`](../../design/replay/emoji-rate-limit-wording.py),
+[decision](../../design/decisions.md#emoji-rate-limit-wording-2026-12-11));
+no frame draws the chat alert. The remove dialog's date row was not named in
+that approval and still awaits it.
+
 | Where | When | Copy |
 |---|---|---|
 | Add emoji, footer | Emoji rate limit, retry time known (was “You’ve added 30 emoji in the last 10 minutes. Try again at 18:52.”) | “You’ve reached the limit for emoji added in the last 10 minutes. Try again at 18:52.” |

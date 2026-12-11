@@ -170,4 +170,3 @@ Not hands-on tests, but they keep tasks open:
 | The default skin tone is kept per server and is not applied in the `:` suggestions; responsiveness with 1,000 custom emoji is not measured | [T-125](T-125-emoji-picker.md) |
 | Reactions differ from #79's design: their own rate limit, 100 and 50 as hard maxima, counters ordered by the oldest remaining reaction, no event when limits change, deleted accounts shown as "Deleted member" | [T-123](T-123-reactions-server.md) |
 | No Add reactions row in channel overrides or room access (needs a design first); no counters on search results | [T-127](T-127-reactions-desktop.md) |
-| Wording from the real-app fixes: the rate-limit line without a number and the four "Couldn’t load messages…" sentences; the FigCraft frame for the rate-limit line still has the old text | [T-129](T-129-real-app-pass-fixes.md) |

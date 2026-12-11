@@ -281,8 +281,8 @@ Server and people names are samples: Night Shift, Mina, Owen, Jules, Alex, Sam, 
 - Validation messages: the full table is the **Add emoji · validation messages** frame, for example “Use 2 to 32
   letters, numbers, _, + or -.”, “:tada: is a standard emoji. Choose another name.”, “Choose a PNG, JPEG or GIF.
   WebP, SVG and animated PNG aren’t supported.”, “This GIF has 72 frames. Night Shift allows up to 50.”,
-  “You’ve added 30 emoji in the last 10 minutes. Try again at 18:52.”, “Night Shift has 1,000 emoji, the most it
-  allows. Ask someone with Manage emoji to make room.”
+  “You’ve reached the limit for emoji added in the last 10 minutes. Try again at 18:52.” (T-129, below), “Night
+  Shift has 1,000 emoji, the most it allows. Ask someone with Manage emoji to make room.”
 - Picker: “Search emoji”, tabs Night Shift, Recently used, Smileys and people, Animals and nature, Food and drink,
   Travel and places, Activities, Objects, Symbols, Flags. Footer “Type to search. Arrow keys move through the grid.”
   and **Add emoji**. Skin tone menu “DEFAULT SKIN TONE” with No skin tone, Light, Medium-light, Medium, Medium-dark,
@@ -318,8 +318,9 @@ Approved as built on 2026-12-11, word for word:
   25 MiB and “This image is 20,000 × 9,000 px, too large to open. Choose a smaller one.” for an image over 50
   megapixels or 16,384 px on a side. Under Name, for a name removed less than 30 days ago, “:old_logo: was removed
   less than 30 days ago. Only members with Manage emoji can use this name.” (the server sends no dates). In the
-  footer, “You’ve added 30 emoji in the last 10 minutes.” when the retry time is unknown, and “Couldn’t add
-  :tapeloop:. Check the connection and try again.” for the upload rate limit, too many transfers or rate limiting.
+  footer, “You’ve reached the limit for emoji added in the last 10 minutes.” when the retry time is unknown (T-129,
+  below), and “Couldn’t add :tapeloop:. Check the connection and try again.” for the upload rate limit, too many
+  transfers or rate limiting.
 - Picker: when nothing matches and no shorter word does, “No emoji match “zzz”.” without “Try a shorter word …”.
   For screen readers, the search field's clear button is “Clear search”, one emoji's tone choice “Skin tone for
   :thumbsup:”, and an emoji with a skin tone is named from its shortcode, “thumbsup, medium skin tone”.
@@ -349,12 +350,24 @@ Approved as built on 2026-12-11, word for word:
   “thumbs up, medium-dark skin tone” and, for two people, “handshake, light and medium-light skin tones”. A removed
   custom emoji is “:old_logo:, 2 reactions, removed emoji”. The counter row is a toolbar named “Reactions”.
 
-Changed by T-129 (real-app pass), awaiting the maintainer's approval:
+Changed by T-129 (real-app pass) and approved by the maintainer on 2026-12-11, word for word:
 
 - Add emoji footer, emoji rate limit: “You’ve reached the limit for emoji added in the last 10 minutes. Try again at
   18:52.”, and “You’ve reached the limit for emoji added in the last 10 minutes.” when the retry time is unknown. It
-  replaces “You’ve added 30 emoji in the last 10 minutes. …” above, whose number was the limit, not a count: the
-  server sends no count, and after a lowered limit a member may have added more than it.
+  replaces “You’ve added 30 emoji in the last 10 minutes. …”, whose number was the limit, not a count: the server
+  sends no count, and after a lowered limit a member may have added more than it. **Add emoji · added too many
+  recently**, the Add rate limit reached row of **Add emoji · validation messages** and both rate-limit footers of
+  **Add emoji · footer errors** show it. [Changed frames](decisions.md#emoji-rate-limit-wording-2026-12-11)
+- Chat alert, when a page of messages (older, newer or around a search result) does not load: “Couldn’t load
+  messages. Wait a moment and try again.” beside Retry when the server limits the rate; “Couldn’t load messages.
+  Try again.” when the page changed three times while loading, the server's reply could not be read, or the server
+  failed or refused the session; “Couldn’t load messages. The server didn’t answer in time.” when the request timed
+  out; “Couldn’t load messages. Check the connection and try again.” when it did not reach the server. They replace
+  the client's own text, such as “history rate limited”. This is chat copy, not part of #78, #99 or #79, and no
+  frame in the workspace draws the chat alert.
+
+Changed by T-129 (real-app pass), awaiting the maintainer's approval:
+
 - Both remove confirmations, from the picker and from the Manage emoji page, date the emoji in the system's format
   (“3 Dec” or “Dec 3”), with the year when it is not this year, as the Manage emoji page already did.
 
@@ -431,7 +444,18 @@ the draft page. It refuses a workspace it has already changed:
 
 ```sh
 python3 -I docs/design/replay/emoji-reactions-as-built-approved.py BEFORE.figcraft "docs/design/Sideband workspace.figcraft"
-``` Check images go to a temporary folder (`EMOJI_CHECKS` to choose one).
+```
+
+Check images go to a temporary folder (`EMOJI_CHECKS` to choose one).
+
+The rate-limit line approved on 2026-12-11 (T-129) was changed by
+[`replay/emoji-rate-limit-wording.py`](replay/emoji-rate-limit-wording.py), the record of that change. It takes the
+workspace from before it and refuses one it has already changed:
+
+```sh
+python3 -I docs/design/replay/emoji-rate-limit-wording.py BEFORE.figcraft "docs/design/Sideband workspace.figcraft"
+```
+
 The previews are exported with:
 
 ```sh
