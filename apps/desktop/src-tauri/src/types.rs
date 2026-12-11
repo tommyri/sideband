@@ -354,6 +354,19 @@ pub struct BridgeMessage {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<BridgeReaction>>", optional)]
     pub reactions: Vec<BridgeReaction>,
+    /// Moves on every reaction event for this message, so a list of who
+    /// reacted is read again even when no count changed. Absent while 0.
+    #[serde(skip_serializing_if = "is_zero")]
+    #[ts(as = "Option<u32>", optional)]
+    pub reactions_revision: u32,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+const fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 /// One emoji's reactions on a message, as this member sees them.

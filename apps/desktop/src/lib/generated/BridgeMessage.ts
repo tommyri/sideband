@@ -8,4 +8,9 @@ export type BridgeMessage = { deleted: boolean, id: string, channelId: string, a
  * One counter per emoji, in the server's order (#79). Absent when the
  * message has none or the server lacks reactions.
  */
-reactions?: Array<BridgeReaction>, };
+reactions?: Array<BridgeReaction>, 
+/**
+ * Moves on every reaction event for this message, so a list of who
+ * reacted is read again even when no count changed. Absent while 0.
+ */
+reactionsRevision?: number, };

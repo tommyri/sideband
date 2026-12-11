@@ -148,12 +148,17 @@ impl World {
 
     /// A desktop shell signed in as the owner, in its own folder.
     async fn shell(&self, name: &str) -> AppState {
-        let state = AppState::open(&self.dir.path().join(name)).unwrap();
+        self.member(name, "owner", &self.invite.clone()).await
+    }
+
+    /// A desktop shell signed in as `username`, who joins with `invite`.
+    async fn member(&self, folder: &str, username: &str, invite: &str) -> AppState {
+        let state = AppState::open(&self.dir.path().join(folder)).unwrap();
         ss_net::pins::PinStore::set(&*state.pins, &self.address.id().unwrap(), self.fingerprint)
             .unwrap();
         let client = Client::connect_with_storage(
             self.address.clone(),
-            crate::test_support::member(&self.address, "owner", &self.invite),
+            crate::test_support::member(&self.address, username, invite),
             state.pins.clone(),
             state.storage.clone(),
         )
@@ -417,4 +422,148 @@ async fn an_unknown_server_is_disconnected() {
     assert_eq!(error.code, ReactionErrorCode::Disconnected);
     let error = limits_for(&state, server.as_str()).await.unwrap_err();
     assert_eq!(error.code, ReactionErrorCode::Disconnected);
+}
+
+/// Every reactor with 🔥 on `message`, `limit` a page, and how many pages.
+async fn every_reactor(
+    shell: &AppState,
+    server: &str,
+    message: &str,
+    limit: u32,
+) -> (Vec<(String, bool, bool)>, usize) {
+    let mut cursor = None;
+    let mut seen = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = list_for(
+            shell,
+            ListReactionsInput {
+                server_id: server.to_owned(),
+                message_id: message.to_owned(),
+                emoji: "🔥".into(),
+                cursor: cursor.take(),
+                limit: Some(limit),
+            },
+        )
+        .await
+        .unwrap();
+        pages += 1;
+        assert_eq!(page.count, 4);
+        seen.extend(page.reactors.into_iter().map(|r| (r.name, r.you, r.left)));
+        match page.next {
+            Some(next) => cursor = Some(next),
+            None => return (seen, pages),
+        }
+        assert!(pages < 5, "paging never ended");
+    }
+}
+
+/// Who reacted, page by page, with a reactor missing from the member list
+/// marked as having left (the test server sends no `MemberLeft` for a kick
+/// or ban, so the list is trimmed by hand); and a removed
+/// custom emoji told apart from a deleted message by the server's own words
+/// (the protocol has no other signal; see `command_error`).
+#[tokio::test]
+async fn who_reacted_pages_and_marks_reactors_missing_from_the_member_list() {
+    let world = World::new().await;
+    let server = world.server();
+    let owner = world.shell("owner").await;
+    let client = owner.client(&world.address.id().unwrap()).unwrap();
+    let invite = client
+        .create_invite(v1::CreateInvite::default())
+        .await
+        .unwrap()
+        .code;
+    let channel = *client
+        .state()
+        .read()
+        .channels
+        .iter()
+        .find(|(_, c)| c.kind == v1::ChannelKind::Text as i32)
+        .unwrap()
+        .0;
+    let message = client
+        .send_message(v1::SendMessage {
+            channel_id: channel.as_bytes().to_vec().into(),
+            content: "Who is coming?".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .to_string();
+    let mut alice = None;
+    for name in ["alice", "bob", "carol"] {
+        let shell = world.member(name, name, &invite).await;
+        react_for(&shell, input(&server, &message, "🔥", true))
+            .await
+            .unwrap();
+        if name == "alice" {
+            let state = shell.client(&world.address.id().unwrap()).unwrap().state();
+            let own = state.read().own_user.as_ref().unwrap().id.clone();
+            alice = Some(Id::try_from(own.as_ref()).unwrap());
+        }
+    }
+    react_for(&owner, input(&server, &message, "🔥", true))
+        .await
+        .unwrap();
+    let channel = channel.to_string();
+    wait_for(&owner, &server, &channel, |v| {
+        counters(v) == vec![("🔥".into(), 4, true)]
+    })
+    .await;
+
+    // Two names a page: two pages or more, every reactor once.
+    let (mut seen, pages) = every_reactor(&owner, &server, &message, 2).await;
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            ("alice".into(), false, false),
+            ("bob".into(), false, false),
+            ("carol".into(), false, false),
+            ("owner".into(), true, false),
+        ]
+    );
+    assert!(pages >= 2);
+
+    // Alice leaves the server: once the member list no longer holds her (as
+    // after `MemberLeft`), her reaction stays, marked.
+    let page = client
+        .list_reactions(v1::ListReactions {
+            message_id: message_bytes(&message).unwrap(),
+            emoji: Some(reactions::emoji("🔥")),
+            cursor: None,
+            limit: 10,
+        })
+        .await
+        .unwrap();
+    let mut view = client.state().snapshot();
+    view.members.remove(&alice.unwrap());
+    let page = reactor_views(&view, &page.reactors);
+    let mut marked: Vec<_> = page.into_iter().map(|r| (r.name, r.left)).collect();
+    marked.sort();
+    assert_eq!(
+        marked,
+        [
+            ("alice".into(), true),
+            ("bob".into(), false),
+            ("carol".into(), false),
+            ("owner".into(), false),
+        ]
+    );
+
+    // A custom emoji the server lacks, on a message that exists: removed.
+    // The same on a message that does not: gone, as the server checks the
+    // message first.
+    let removed = react_for(&owner, input(&server, &message, ":gone_logo:", true))
+        .await
+        .unwrap_err();
+    assert_eq!(removed.code, ReactionErrorCode::EmojiRemoved);
+    let gone = react_for(
+        &owner,
+        input(&server, &Id::generate().to_string(), ":gone_logo:", true),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(gone.code, ReactionErrorCode::MessageGone);
 }

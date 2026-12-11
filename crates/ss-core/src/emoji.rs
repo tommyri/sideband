@@ -223,6 +223,7 @@ mod tests {
         emoji: String,
         aliases: Vec<String>,
         keywords: Vec<String>,
+        spoken: String,
         category: String,
         version: String,
         #[serde(default)]
@@ -271,6 +272,12 @@ mod tests {
             assert!(!entry.version.is_empty(), "{}", entry.name);
             assert!(
                 entry.keywords.iter().all(|k| !k.is_empty()),
+                "{}",
+                entry.name
+            );
+            // What screen readers say for it: Unicode's name, lower case.
+            assert!(
+                !entry.spoken.trim().is_empty() && entry.spoken == entry.spoken.to_lowercase(),
                 "{}",
                 entry.name
             );

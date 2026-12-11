@@ -64,8 +64,28 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
                 site_name: p.site_name.clone(),
             })
             .collect(),
-        reactions: message.reactions.iter().filter_map(reaction_view).collect(),
+        reactions: reactions_view(&message.reactions),
+        reactions_revision: 0,
     })
+}
+/// The counters for the webview, in the server's order: one per key (two
+/// summaries the server compares as one emoji are added together, the
+/// first one's text kept) and none with a count of 0.
+fn reactions_view(summaries: &[v1::ReactionSummary]) -> Vec<BridgeReaction> {
+    let mut counters: Vec<BridgeReaction> = Vec::new();
+    for counter in summaries.iter().filter_map(reaction_view) {
+        if counter.count == 0 {
+            continue;
+        }
+        match counters.iter_mut().find(|held| held.key == counter.key) {
+            Some(held) => {
+                held.count = held.count.saturating_add(counter.count);
+                held.me |= counter.me;
+            }
+            None => counters.push(counter),
+        }
+    }
+    counters
 }
 /// A counter for the webview; a summary without an emoji is left out.
 fn reaction_view(summary: &v1::ReactionSummary) -> Option<BridgeReaction> {
@@ -151,11 +171,18 @@ pub(crate) fn snapshot_for(
         .get(&channel)
         .map(|cache| cache.segment(around))
         .unwrap_or_default();
+    let cache = view.messages.get(&channel);
     let mut messages = segment
         .messages
         .iter()
-        .map(|message| message_view(message))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|message| {
+            let mut row = message_view(message)?;
+            if let (Some(cache), Ok(key)) = (cache, ss_core::Id::try_from(&message.id[..])) {
+                row.reactions_revision = cache.reaction_revision(key);
+            }
+            Ok(row)
+        })
+        .collect::<Result<Vec<_>, ApiError>>()?;
     for message in &segment.deleted {
         let mut row = message_view(message)?;
         row.deleted = true;
@@ -337,6 +364,26 @@ mod tests {
             assert!(external_url(url).is_err());
         }
         assert!(external_url("https://example.com/path?q=hello").is_ok());
+    }
+    #[test]
+    fn counters_merge_one_emoji_and_leave_out_empty_ones() {
+        let summary = |text: &str, count, me| v1::ReactionSummary {
+            emoji: Some(ss_client_core::reactions::emoji(text)),
+            count,
+            me,
+        };
+        let counters = reactions_view(&[
+            summary("❤", 2, false),
+            summary("🔥", 0, false),
+            summary(":Logo:", 1, true),
+            summary("❤️", 1, true),
+            summary(":logo:", 1, false),
+        ]);
+        let shown: Vec<_> = counters
+            .iter()
+            .map(|c| (c.emoji.as_str(), c.count, c.me))
+            .collect();
+        assert_eq!(shown, [("❤", 3, true), (":logo:", 2, true)]);
     }
     async fn wait_for(
         state: &AppState,

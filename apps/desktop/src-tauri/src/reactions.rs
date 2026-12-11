@@ -296,11 +296,26 @@ pub(crate) async fn list_for(
         })
         .await
         .map_err(|error| command_error(error, custom))?;
-    let view = client.state();
-    let view = view.read();
+    let reactors = reactor_views(&client.state().read(), &page.reactors);
+    let spelled = page.emoji.unwrap_or(emoji);
+    Ok(ReactionPageView {
+        emoji: reactions::text(&spelled).unwrap_or(input.emoji),
+        key: reactions::key(&spelled).unwrap_or_default(),
+        count: page.count,
+        reactors,
+        next: page.next.map(|next| base64.encode(next)),
+    })
+}
+
+/// Names for one page of who reacted, as this member's client knows them: a
+/// reactor no longer among the server's members (left, removed or deleted)
+/// is marked `left`.
+pub(crate) fn reactor_views(
+    view: &ss_client_core::State,
+    reactors: &[v1::Reactor],
+) -> Vec<ReactorView> {
     let own = view.own_user.as_ref().map(|user| user.id.clone());
-    let reactors = page
-        .reactors
+    reactors
         .iter()
         .filter_map(|reactor| reactor.user.as_ref())
         .filter_map(|user| {
@@ -317,15 +332,7 @@ pub(crate) async fn list_for(
                 left: user.deleted || !view.members.contains_key(&id),
             })
         })
-        .collect();
-    let spelled = page.emoji.unwrap_or(emoji);
-    Ok(ReactionPageView {
-        emoji: reactions::text(&spelled).unwrap_or(input.emoji),
-        key: reactions::key(&spelled).unwrap_or_default(),
-        count: page.count,
-        reactors,
-        next: page.next.map(|next| base64.encode(next)),
-    })
+        .collect()
 }
 
 /// The two reaction limits.
