@@ -183,6 +183,10 @@ pub fn holds_in(state: &State, channel: Id, permissions: Permissions) -> bool {
 
 /// What the signed-in user may do in one text channel they can see.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent rights read one by one"
+)]
 pub struct ChatRights {
     /// Send messages.
     pub send: bool,
@@ -190,6 +194,9 @@ pub struct ChatRights {
     pub attach: bool,
     /// Delete other members' messages.
     pub manage: bool,
+    /// React to messages (`ADD_REACTIONS`). Removing one's own reaction
+    /// needs only `VIEW_CHANNEL`, so it is allowed without this.
+    pub react: bool,
 }
 
 impl ChatRights {
@@ -205,6 +212,7 @@ impl ChatRights {
             send,
             attach: send && held.contains(Permissions::ATTACH_FILES),
             manage: held.contains(Permissions::MANAGE_MESSAGES),
+            react: held.contains(Permissions::ADD_REACTIONS),
         })
     }
 }
@@ -580,8 +588,24 @@ mod tests {
                 send: true,
                 attach: true,
                 manage: true,
+                react: false,
             })
         );
+        // A read-only channel can still allow reactions (#79).
+        let announcements = channel(
+            &mut state,
+            Some(Permissions::VIEW_CHANNEL | Permissions::ADD_REACTIONS),
+        );
+        assert_eq!(
+            ChatRights::of(&state, announcements),
+            Some(ChatRights {
+                react: true,
+                ..Default::default()
+            })
+        );
+        // Without VIEW_CHANNEL the bit gives nothing.
+        let unseen = channel(&mut state, Some(Permissions::ADD_REACTIONS));
+        assert_eq!(ChatRights::of(&state, unseen), None);
         let moderator = channel(
             &mut state,
             Some(Permissions::VIEW_CHANNEL | Permissions::MANAGE_MESSAGES),

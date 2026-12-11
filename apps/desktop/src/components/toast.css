@@ -1,0 +1,106 @@
+/* Toast: Design system → Emoji and reactions · components. It renders over
+   the whole window, so it carries the shared FigCraft colours itself. */
+.toast-region {
+  --panel: #171e26;
+  --panel-raised: #202a34;
+  --panel-hover: #293641;
+  --border: #34414e;
+  --text: #f2f5f6;
+  --secondary: #b7c2ca;
+  --muted: #98a8b5;
+  --coral: #ff766d;
+  --on-coral: #17191e;
+  --mint: #86dac3;
+  --voice-canvas: #11161c;
+  --voice-tint: #1d3937;
+  --alert: #ffaba5;
+}
+.app-shell[data-theme='light'] .toast-region {
+  --panel: #f1f2ef;
+  --panel-raised: #fff;
+  --panel-hover: #e6e8e5;
+  --border: #b5bcb9;
+  --text: #1a2026;
+  --secondary: #37444d;
+  --muted: #55636e;
+  --mint: #165c4e;
+  --voice-canvas: #f7f7f5;
+  --voice-tint: #d8eee8;
+  --alert: #862c34;
+}
+
+.toast-region {
+  position: fixed;
+  right: 24px;
+  z-index: 30;
+  max-width: calc(100vw - 48px);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 440px;
+  max-width: 100%;
+  padding: 12px 12px 12px 14px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  pointer-events: auto;
+  animation: toast-in 160ms ease-out;
+}
+
+.toast p {
+  flex: 1;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.toast-icon {
+  flex: none;
+  color: var(--alert);
+}
+
+.toast-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.toast-close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

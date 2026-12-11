@@ -32,6 +32,12 @@ What the catalog contains:
   for one person, or 25 for two (first person's tone, then the second's).
 - `keywords` are the words of the source's Unicode name and subcategory that
   are not already a shortcode of the entry. The source has no other keywords.
+- `spoken` is what a screen reader says for the emoji (#79): the source's
+  Unicode character name in lower case, without a closing “sign” or
+  “symbol” when two or more words remain (“thumbs up”, “hundred points”,
+  but “atom symbol”). The source has Unicode's formal names, not CLDR's
+  short names, so some differ from what phones say (“heavy black heart”
+  for ❤️, CLDR's “red heart”).
 
 Run: python3 scripts/emoji-catalog.py [--check] [--root DIR] [--input FILE]
 Tests: python3 scripts/emoji-catalog.test.py
@@ -73,6 +79,8 @@ LEGACY_ALIASES = {
 SKIPPED_CATEGORIES = {"Component"}
 SKIN_TONES = ("1F3FB", "1F3FC", "1F3FD", "1F3FE", "1F3FF")
 STOPWORDS = {"and", "of", "the", "with"}
+# Closing words Unicode's formal names add and CLDR's short names leave out.
+SPOKEN_SUFFIXES = (" sign", " symbol")
 # The characters the desktop renderer matches between colons.
 SHORTCODE = re.compile(r"^[a-z0-9_+-]+$")
 
@@ -106,6 +114,18 @@ def keywords(record: dict, names: list[str]) -> list[str]:
             seen.add(word)
             out.append(word)
     return out
+
+
+def spoken(record: dict) -> str:
+    """`THUMBS UP SIGN` as “thumbs up”; `ATOM SYMBOL` keeps its “symbol”."""
+    words = " ".join(record["name"].split()).lower()
+    if not words:
+        raise CatalogError(f"{record['short_name']}: no Unicode name")
+    for suffix in SPOKEN_SUFFIXES:
+        rest = words.removesuffix(suffix)
+        if rest != words and len(rest.split()) >= 2:
+            return rest
+    return words
 
 
 def skins(record: dict) -> list[str]:
@@ -166,6 +186,7 @@ def build(records: list[dict]) -> dict:
             "emoji": emoji,
             "aliases": aliases,
             "keywords": keywords(record, [name, *aliases]),
+            "spoken": spoken(record),
             "category": record["category"],
             "version": record["added_in"],
         }

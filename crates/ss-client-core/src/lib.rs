@@ -52,6 +52,7 @@ pub mod pairing;
 pub mod profile;
 pub mod profile_sync;
 pub mod ptt;
+pub mod reactions;
 pub mod role_admin;
 pub mod search;
 pub mod server_settings;

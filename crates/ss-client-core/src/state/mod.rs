@@ -1110,10 +1110,17 @@ mod tests {
             ..Default::default()
         };
         state.message(Some(message.clone()), false, true).unwrap();
+        state
+            .messages
+            .get_mut(&channel)
+            .unwrap()
+            .react(key, &unicode("👍"), 2, Some(true));
         state.message(Some(message.clone()), true, false).unwrap();
         let cache = state.messages.get_mut(&channel).unwrap();
         assert_eq!(cache.deleted().len(), 1);
         assert_eq!(cache.deleted()[0].content, "");
+        // Its reactions went with it (#79).
+        assert_eq!(cache.deleted()[0].reactions, []);
         cache
             .load(vec![message.clone()], Fetch::Before(None), false)
             .unwrap();
@@ -1214,6 +1221,45 @@ mod tests {
                 (text, summary.count, summary.me)
             })
             .collect()
+    }
+    #[test]
+    fn every_reaction_event_moves_the_message_revision_even_at_the_same_count() {
+        let (store, channel, _) = store();
+        let key = Id::generate();
+        let (alice, bob) = (Id::generate(), Id::generate());
+        store
+            .apply(Msg::MessageCreated(v1::MessageCreated {
+                message: Some(message(key, channel, "hi")),
+                nonce: None,
+            }))
+            .unwrap();
+        let revision = |key| store.read().messages[&channel].reaction_revision(key);
+        assert_eq!(revision(key), 0);
+        store
+            .apply(reacted(alice, key, channel, "👍", 1, true))
+            .unwrap();
+        // Alice takes hers back as Bob adds his: the count is 1 again.
+        store
+            .apply(reacted(alice, key, channel, "👍", 0, false))
+            .unwrap();
+        store
+            .apply(reacted(bob, key, channel, "👍", 1, true))
+            .unwrap();
+        assert_eq!(revision(key), 3);
+        // A deleted message's count goes with it.
+        store
+            .apply(Msg::MessageDeleted(v1::MessageDeleted {
+                message: Some(message(key, channel, "")),
+                nonce: None,
+            }))
+            .unwrap();
+        assert_eq!(revision(key), 0);
+        // A message that is not cached keeps nothing.
+        let elsewhere = Id::generate();
+        store
+            .apply(reacted(bob, elsewhere, channel, "👍", 1, true))
+            .unwrap();
+        assert_eq!(revision(elsewhere), 0);
     }
     #[test]
     fn reaction_events_set_counts_own_flags_and_order() {

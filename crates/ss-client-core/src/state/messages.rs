@@ -124,6 +124,11 @@ pub struct MessageCache {
     known: BTreeMap<Id, Id>,
     /// The store revision of the last live event that changed this cache.
     pub(super) changed: u64,
+    /// How many reaction events each message has had. Who reacted can
+    /// change while every count stays the same (one member takes theirs
+    /// back as another adds the same emoji), so a list of names is read
+    /// again when this moves. Kept while the message is cached.
+    reacted: BTreeMap<Id, u32>,
 }
 impl MessageCache {
     /// All loaded messages in ascending ULID order, without duplicate echoes.
@@ -158,12 +163,22 @@ impl MessageCache {
         count: u32,
         mine: Option<bool>,
     ) {
+        if self.get(key).is_none() {
+            return;
+        }
+        let revision = self.reacted.entry(key).or_insert(0);
+        *revision = revision.wrapping_add(1);
         for message in [self.recent.get_mut(&key), self.history.get_mut(&key)]
             .into_iter()
             .flatten()
         {
             react(message, emoji, count, mine);
         }
+    }
+    /// How many reaction events message `key` has had since it was cached
+    /// (see [`MessageCache`]); 0 for none.
+    pub fn reaction_revision(&self, key: Id) -> u32 {
+        self.reacted.get(&key).copied().unwrap_or(0)
     }
     pub(super) fn newest(&self) -> Option<&v1::Message> {
         self.ordered().last().copied()
@@ -188,12 +203,15 @@ impl MessageCache {
         message.link_previews.clear();
         message.mentions.clear();
         message.reply_to = None;
+        // Deleting a message deletes its reactions (#79).
+        message.reactions.clear();
         self.deleted.insert(key, message);
     }
     pub(super) fn remove(&mut self, key: Id) {
         self.recent.remove(&key);
         self.history.remove(&key);
         self.unannounced.remove(&key);
+        self.reacted.remove(&key);
     }
     pub(super) fn upsert(&mut self, message: v1::Message, created: bool) -> Result<(), Error> {
         let key = id(&message.id)?;
@@ -218,6 +236,7 @@ impl MessageCache {
                 && !self.history.contains_key(&evicted)
             {
                 self.uncover(evicted);
+                self.reacted.remove(&evicted);
             }
         }
         Ok(())

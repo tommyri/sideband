@@ -303,8 +303,17 @@
 .grouped .message-content {
   padding-right: 106px;
 }
+.grouped .message-content:has(.chat-add-reaction) {
+  padding-right: 144px;
+}
 .grouped .chat-actions {
   top: 0;
+}
+.chat-actions-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border);
 }
 @media (hover: hover) {
   .chat-message:not(:hover, :focus-within, :has([aria-expanded='true'])) .chat-actions {

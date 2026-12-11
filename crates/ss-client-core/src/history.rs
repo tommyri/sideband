@@ -36,7 +36,14 @@ impl Client {
         self.load_page(channel, Fetch::Around(around)).await
     }
 
+    /// A live event for the channel while a page is on its way (a reaction
+    /// in a busy channel, say) makes the page stale; it is read again, up to
+    /// [`PAGE_ATTEMPTS`] times in all, before `StateChanged` reaches the host.
     async fn load_page(&self, channel: Id, fetch: Fetch) -> Result<Vec<v1::Message>, Error> {
+        retry_stale(PAGE_ATTEMPTS, || self.load_page_once(channel, fetch)).await
+    }
+
+    async fn load_page_once(&self, channel: Id, fetch: Fetch) -> Result<Vec<v1::Message>, Error> {
         let ticket = self.store.ticket()?;
         let session = self.auth.read().clone().ok_or(Error::Disconnected)?;
         let (before, after, around) = match fetch {
@@ -58,6 +65,26 @@ impl Client {
             .history(channel, ticket, fetch, page.messages.clone(), page.partial)?;
         let _ = self.events.send(ClientEvent::MessagesChanged { channel });
         Ok(page.messages)
+    }
+}
+
+/// How many times a history page is read before a stale result is given up.
+const PAGE_ATTEMPTS: usize = 3;
+
+/// Runs `attempt` until it gives anything but `StateChanged`, at most
+/// `attempts` times; the last result is returned as it is.
+async fn retry_stale<T, F, Fut>(attempts: usize, mut attempt: F) -> Result<T, Error>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, Error>>,
+{
+    let mut left = attempts.max(1);
+    loop {
+        left -= 1;
+        match attempt().await {
+            Err(Error::StateChanged) if left > 0 => {}
+            result => return result,
+        }
     }
 }
 
@@ -386,6 +413,41 @@ impl Preview {
 mod tests {
     use super::*;
     use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+
+    #[tokio::test]
+    async fn a_stale_page_is_read_again_a_few_times() {
+        // Stale twice, then read: the host sees the page.
+        let mut calls = 0;
+        let page = retry_stale(PAGE_ATTEMPTS, || {
+            calls += 1;
+            let result = if calls < 3 {
+                Err(Error::StateChanged)
+            } else {
+                Ok(calls)
+            };
+            async move { result }
+        })
+        .await;
+        assert!(matches!(page, Ok(3)));
+        // Stale every time: given up after the last attempt.
+        let mut calls = 0;
+        let page: Result<(), _> = retry_stale(PAGE_ATTEMPTS, || {
+            calls += 1;
+            async { Err(Error::StateChanged) }
+        })
+        .await;
+        assert!(matches!(page, Err(Error::StateChanged)));
+        assert_eq!(calls, PAGE_ATTEMPTS);
+        // Other errors are not retried.
+        let mut calls = 0;
+        let page: Result<(), _> = retry_stale(PAGE_ATTEMPTS, || {
+            calls += 1;
+            async { Err(Error::Disconnected) }
+        })
+        .await;
+        assert!(matches!(page, Err(Error::Disconnected)));
+        assert_eq!(calls, 1);
+    }
 
     #[test]
     fn history_json_carries_reactions_and_refuses_malformed_ones() {

@@ -32,9 +32,11 @@
 .emoji-picker {
   position: relative;
   display: grid;
-  grid-template-rows: 48px 49px 267px 56px;
+  /* A host may set --emoji-picker-height and --emoji-picker-grid (the
+     height less 153 px) to fit a small window; unset, nothing changes. */
+  grid-template-rows: 48px 49px var(--emoji-picker-grid, 267px) 56px;
   width: 352px;
-  height: 420px;
+  height: var(--emoji-picker-height, 420px);
   overflow: hidden;
   background: var(--panel);
   border: 1px solid var(--border);

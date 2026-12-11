@@ -29,7 +29,9 @@ LEGACY = {
     "pray": "🙏", "fire": "🔥", "rocket": "🚀", "check": "✅", "x": "❌", "warning": "⚠️",
     "gaming": "🎮", "headphones": "🎧", "coffee": "☕", "+1": "👍", "-1": "👎",
 }
-ENTRY_KEYS = {"name", "emoji", "aliases", "keywords", "category", "version", "skins"}
+ENTRY_KEYS = {
+    "name", "emoji", "aliases", "keywords", "spoken", "category", "version", "skins",
+}
 
 
 class Generated(unittest.TestCase):
@@ -71,6 +73,8 @@ class Generated(unittest.TestCase):
             self.assertIsInstance(entry["emoji"], str)
             self.assertTrue(all(isinstance(a, str) for a in entry["aliases"]))
             self.assertTrue(all(isinstance(k, str) and k for k in entry["keywords"]))
+            self.assertRegex(entry["spoken"], r"^\S(.*\S)?$", entry["name"])
+            self.assertEqual(entry["spoken"], entry["spoken"].lower(), entry["name"])
             self.assertIn(entry["category"], self.catalog["categories"])
             self.assertRegex(entry["version"], r"^\d+\.\d+$")
             if "skins" in entry:
@@ -116,6 +120,17 @@ class Generated(unittest.TestCase):
                 found = tuple(ord(c) - 0x1F3FB for c in value if 0x1F3FB <= ord(c) <= 0x1F3FF)
                 tones.append(found * 2 if len(skins) == 25 and len(found) == 1 else found)
             self.assertEqual(tones, {0: [], 5: one, 25: two}[len(skins)], entry["name"])
+
+    def test_spoken_names_are_unicode_names_without_a_closing_sign(self):
+        spoken = {e["name"]: e["spoken"] for e in self.catalog["emoji"]}
+        self.assertEqual(spoken["+1"], "thumbs up")
+        self.assertEqual(spoken["tada"], "party popper")
+        self.assertEqual(spoken["100"], "hundred points")
+        self.assertEqual(spoken["fire"], "fire")
+        # One word left would say too little.
+        self.assertEqual(spoken["atom_symbol"], "atom symbol")
+        self.assertEqual(gen.spoken({"name": "WARNING SIGN", "short_name": "warning"}), "warning sign")
+        self.assertEqual(gen.spoken({"name": "Norway Flag", "short_name": "flag-no"}), "norway flag")
 
     def test_names_are_unique_and_renderable(self):
         seen = set()

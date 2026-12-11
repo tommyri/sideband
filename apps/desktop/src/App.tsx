@@ -17,6 +17,7 @@ import { DiagnosticsPanel } from './features/diagnostics/DiagnosticsPanel'
 import { VoiceDock } from './features/voice/VoiceDock'
 
 import { SettingsWindow } from './features/settings/SettingsWindow'
+import { ToastRegion } from './components/Toast'
 
 export default function App() {
   const hydrate = useAppStore((state) => state.hydrate)
@@ -81,6 +82,8 @@ export default function App() {
       </div>
       <ConnectDialog />
       <SettingsWindow />
+      {/* One for the window, so a toast still shows after its conversation closes. */}
+      <ToastRegion />
       {isTauri() && (
         <>
           <ShortcutGuard />

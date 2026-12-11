@@ -4,14 +4,22 @@ import type { ServerSettingsView } from '../../lib/generated/ServerSettingsView'
 import type { ServerSettingsFields } from '../../lib/generated/ServerSettingsFields'
 import { saveServerSettings, serverSettings, uploadServerIcon } from './serverSettingsApi'
 import { errorText } from '../chat/api'
+import { ReactionLimits } from './reactions/ReactionLimits'
 import './admin.css'
-type Props = { server: string; connected: boolean; permitted: boolean; close: () => void }
+type Props = {
+  server: string
+  connected: boolean
+  permitted: boolean
+  close: () => void
+  /** The server has reactions (#79): show their limits. */
+  reactions?: boolean
+}
 type Icon = { data: string; preview: string }
 const read = serverSettings
 export function ServerSettings(props: Props) {
   return <SettingsPanel key={`${props.server}:${props.connected}:${props.permitted}`} {...props} />
 }
-function SettingsPanel({ server, connected, permitted, close }: Props) {
+function SettingsPanel({ server, connected, permitted, close, reactions = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const alive = useRef(false)
   const [snapshot, setSnapshot] = useState<ServerSettingsView | null>(null)
@@ -21,8 +29,13 @@ function SettingsPanel({ server, connected, permitted, close }: Props) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [discard, setDiscard] = useState<'close' | 'reload' | null>(null)
+  const [reactionsDirty, setReactionsDirty] = useState(false)
+  // Reloading settings reads the reaction limits again too.
+  const [reads, setReads] = useState(0)
   const allowed = connected && permitted
-  const dirty = !!icon || JSON.stringify(fields) !== JSON.stringify(snapshot?.fields ?? null)
+  const settingsDirty =
+    !!icon || JSON.stringify(fields) !== JSON.stringify(snapshot?.fields ?? null)
+  const dirty = settingsDirty || reactionsDirty
   const apply = (next: ServerSettingsView) => {
     setSnapshot(next)
     setFields(next.fields)
@@ -59,6 +72,7 @@ function SettingsPanel({ server, connected, permitted, close }: Props) {
       const next = await read(server)
       if (alive.current) {
         apply(next)
+        setReads((n) => n + 1)
         setDiscard(null)
       }
     } catch (e) {
@@ -294,11 +308,19 @@ function SettingsPanel({ server, connected, permitted, close }: Props) {
                   work again if you reopen registration.
                 </p>
               )}
-            <button className="button primary" disabled={!dirty}>
+            <button className="button primary" disabled={!settingsDirty}>
               {busy ? 'Saving…' : 'Save settings'}
             </button>
           </fieldset>
         </form>
+      )}
+      {allowed && fields && reactions && (
+        <ReactionLimits
+          key={reads}
+          server={server}
+          disabled={busy || !!discard}
+          onDirty={setReactionsDirty}
+        />
       )}
       {snapshot && (
         <section className="server-identity">

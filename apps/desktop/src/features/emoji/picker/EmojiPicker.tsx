@@ -55,6 +55,8 @@ export type EmojiPickerProps = {
   onClose: () => void
   /** The picker's accessible name. */
   label?: string
+  /** The footer line while no emoji is under the keyboard or the pointer. */
+  hint?: string
 }
 
 const waveSkins = ['👋', '👋🏻', '👋🏼', '👋🏽', '👋🏾', '👋🏿']
@@ -74,6 +76,7 @@ export function EmojiPicker({
   onChoose,
   onClose,
   label = 'Emoji picker',
+  hint = 'Type to search. Arrow keys move through the grid.',
 }: EmojiPickerProps) {
   const id = useId()
   const summary = useAppStore((s) => s.servers.find((entry) => entry.id === server))
@@ -583,7 +586,7 @@ export function EmojiPicker({
           idle={
             showAdd && atLimit && set?.limits
               ? `${serverName} is at its limit of ${set.limits.emoji.toLocaleString('en-US')} emoji.`
-              : 'Type to search. Arrow keys move through the grid.'
+              : hint
           }
           hideIdle={empty}
         />
