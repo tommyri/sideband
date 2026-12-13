@@ -81,7 +81,7 @@ fn login(username: &str) -> v1::Hello {
 
 fn session_token(token: &str) -> v1::Hello {
     v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         auth: Some(v1::hello::Auth::SessionToken(token.into())),
         ..Default::default()
     }
@@ -89,7 +89,7 @@ fn session_token(token: &str) -> v1::Hello {
 
 fn resume_token(token: &str) -> v1::Hello {
     v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         auth: Some(v1::hello::Auth::ResumeToken(token.into())),
         ..Default::default()
     }
@@ -314,22 +314,24 @@ async fn usernames_follow_the_rules() {
 #[tokio::test]
 async fn authenticated_hello_answers_ping_and_requires_voice_for_video() {
     let quic = Quic::new().await;
-    let (connection, mut stream) = quic.connect().await;
-    let too_new = stream.signed(login("ada"));
-    let rejected = command(
-        &mut stream,
-        1,
-        Msg::Hello(v1::Hello {
-            protocol_version: 99,
-            ..too_new
-        }),
-    )
-    .await;
-    assert_eq!(
-        error_code(&rejected),
-        i32::from(v1::ErrorCode::ProtocolVersion)
-    );
-    drop(connection);
+    for protocol_version in [1, 99] {
+        let (connection, mut stream) = quic.connect().await;
+        let unsupported = stream.signed(login("ada"));
+        let rejected = command(
+            &mut stream,
+            1,
+            Msg::Hello(v1::Hello {
+                protocol_version,
+                ..unsupported
+            }),
+        )
+        .await;
+        assert_eq!(
+            error_code(&rejected),
+            i32::from(v1::ErrorCode::ProtocolVersion)
+        );
+        drop(connection);
+    }
 
     let (_connection, mut stream) = quic.connect().await;
     let hello = stream.signed(register(&quic.code, "ada"));

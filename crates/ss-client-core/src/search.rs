@@ -39,12 +39,14 @@ pub struct SearchHit {
     /// advertising `reactions`; empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<SearchReaction>,
+    #[serde(default, skip_serializing)]
+    next_reactions: Option<String>,
 }
 /// One emoji's reactions on a search hit (`Message.reactions` in JSON).
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchReaction {
-    /// `{unicode}` or `{custom}`, exactly one.
+    /// `{unicode}` or `{customId}`, exactly one.
     pub emoji: SearchReactionEmoji,
     /// Members who reacted with it.
     pub count: u32,
@@ -52,7 +54,7 @@ pub struct SearchReaction {
     #[serde(default)]
     pub me: bool,
 }
-/// A reaction's emoji: one Unicode emoji, or a custom emoji's name.
+/// A reaction's emoji: one Unicode emoji, or a custom emoji ID and fallback name.
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchReactionEmoji {
@@ -62,6 +64,9 @@ pub struct SearchReactionEmoji {
     /// The custom emoji's name, without colons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom: Option<String>,
+    /// Stable custom identity and fallback name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_id: Option<ss_proto::v1::CustomReaction>,
 }
 /// Detached search capability; networking never holds the desktop clients mutex.
 pub struct SearchSession {
@@ -124,11 +129,37 @@ impl SearchSession {
             ));
         }
         // 1 MiB, as a history page: hits carry their reactions (up to 100
-        // summaries each), which alone may take about 380 KB of 50 hits.
+        // summaries each), which can use up to 700 KiB for 50 hits.
         let body = read_bounded(reply, 1024 * 1024).await?;
-        let rows: Vec<SearchHit> = serde_json::from_slice(&body)?;
+        let mut rows: Vec<SearchHit> = serde_json::from_slice(&body)?;
         if rows.len() > 50 {
             return Err(Error::Protocol("oversized search page"));
+        }
+        for hit in &mut rows {
+            if let Some(cursor) = hit.next_reactions.take() {
+                let channel: Id = hit
+                    .channel_id
+                    .parse()
+                    .map_err(|_| Error::Protocol("invalid channel"))?;
+                let message: Id = hit
+                    .id
+                    .parse()
+                    .map_err(|_| Error::Protocol("invalid message"))?;
+                let url = session
+                    .base
+                    .join(&format!(
+                        "api/v1/channels/{channel}/messages/{message}/reaction-summaries"
+                    ))
+                    .map_err(|_| Error::Protocol("invalid summary URL"))?;
+                crate::history::read_overflow(
+                    &session.http,
+                    url.as_str(),
+                    &session.token,
+                    cursor,
+                    &mut hit.reactions,
+                )
+                .await?;
+            }
         }
         let state = self.store.read();
         if state.generation != generation || state.connection != crate::ConnectionState::Connected {

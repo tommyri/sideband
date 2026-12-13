@@ -50,7 +50,7 @@ export function setDefaultSkinTone(server: string, user: string, tone: SkinTone)
 export function recentEmoji(server: string, user: string): Recent[] {
   const saved = read(key('recent', server, user))
   return Array.isArray(saved)
-    ? saved.filter((entry): entry is Recent => typeof entry === 'string' && /^[sc]:./.test(entry))
+    ? saved.filter((entry): entry is Recent => typeof entry === 'string' && /^[si]:./.test(entry))
     : []
 }
 export function rememberEmoji(server: string, user: string, chosen: Recent) {

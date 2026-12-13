@@ -10,11 +10,19 @@ use ss_proto::v1::{self, reaction_emoji::Kind};
 /// `ServerInfo.features` entry of a server with reactions.
 pub const FEATURE: &str = "reactions";
 
-/// The emoji a host names as a message holds it: `:name:` for a custom
-/// emoji (lowercased, as the server stores it), anything else as Unicode.
-/// The server validates both.
+/// Hosts supply a Unicode sequence, `c:<ULID>` for an upload or `l:<ULID>`
+/// for a migrated group. Old name-only commands receive an upgrade error.
 #[must_use]
 pub fn emoji(text: &str) -> v1::ReactionEmoji {
+    if let Some(key) = ss_core::reaction::CustomKey::parse(text) {
+        return v1::ReactionEmoji {
+            kind: Some(Kind::CustomId(v1::CustomReaction {
+                id: ss_proto::validate::id_to_bytes(key.id),
+                name: String::new(),
+                legacy: key.legacy,
+            })),
+        };
+    }
     let custom = text
         .strip_prefix(':')
         .and_then(|rest| rest.strip_suffix(':'))
@@ -33,16 +41,24 @@ pub fn emoji(text: &str) -> v1::ReactionEmoji {
 pub fn text(emoji: &v1::ReactionEmoji) -> Option<String> {
     match emoji.kind.as_ref()? {
         Kind::Unicode(sequence) => Some(sequence.clone()),
+        Kind::CustomId(custom) => Some(format!(":{}:", custom.name)),
         Kind::Custom(name) => Some(format!(":{name}:")),
     }
 }
 
 /// One key per reaction as the server counts it: Unicode without U+FE0F,
-/// custom names lowercased and in colons, so `❤` and `❤️` are one key.
+/// or a custom upload/group ID independent of its display name.
 #[must_use]
 pub fn key(emoji: &v1::ReactionEmoji) -> Option<String> {
     match emoji.kind.as_ref()? {
         Kind::Unicode(sequence) => Some(ss_core::reaction::key(sequence)),
+        Kind::CustomId(custom) => Some(
+            ss_core::reaction::CustomKey {
+                id: ss_proto::validate::id_from_bytes(&custom.id).ok()?,
+                legacy: custom.legacy,
+            }
+            .to_string(),
+        ),
         Kind::Custom(name) => Some(format!(":{}:", name.to_ascii_lowercase())),
     }
 }

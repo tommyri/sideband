@@ -370,7 +370,7 @@ fn summaries(value: &Value) -> Vec<(String, u64, bool)> {
                 .map(|summary| {
                     let emoji = &summary["emoji"];
                     let text = emoji["unicode"].as_str().map_or_else(
-                        || format!(":{}:", emoji["custom"].as_str().unwrap()),
+                        || format!(":{}:", emoji["customId"]["name"].as_str().unwrap()),
                         str::to_owned,
                     );
                     (
@@ -889,62 +889,176 @@ async fn anything_but_one_catalog_emoji_or_a_known_custom_emoji_is_refused() {
         ),
         v1::ErrorCode::Invalid
     );
-    // A well-formed name the server has no emoji for.
+    // A stale v1 client cannot act on a replacement by name.
     assert_eq!(
         error_code(&ada_session.add(message, custom("partyparrot")).await),
-        v1::ErrorCode::NotFound
+        v1::ErrorCode::Invalid
     );
     assert_eq!(world.rows().await, 0);
 }
 
+async fn party(session: &mut Session) -> v1::ReactionEmoji {
+    let Some(id) = (match session.ack(Msg::ListEmoji(v1::ListEmoji::default())).await {
+        v1::ack::Result::EmojiPage(page) => page.emoji.first().map(|e| e.id.clone()),
+        _ => None,
+    }) else {
+        panic!("missing emoji")
+    };
+    v1::ReactionEmoji {
+        kind: Some(Kind::CustomId(v1::CustomReaction {
+            id,
+            name: "partyparrot".into(),
+            legacy: false,
+        })),
+    }
+}
+
 #[tokio::test]
-async fn a_removed_custom_emojis_reactions_stay_as_its_name() {
+async fn same_name_new_upload_cannot_inherit_messages_or_reactors() {
     let world = World::new().await;
     let ada = world.owner("ada").await;
     let bea = world.member(&ada, "bea").await;
-    let mut ada_session = world.sign_in(&ada).await;
-    let mut bea_session = world.sign_in(&bea).await;
-    let general = ada_session.general();
-    let message = ada_session.send(general, "hello").await;
+    let mut a = world.sign_in(&ada).await;
+    let mut b = world.sign_in(&bea).await;
+    let general = a.general();
+    let unknown = a.send(general, ":partyparrot:").await;
     add_custom(&world, &ada, "partyparrot", 1).await;
-    // The name matches without regard to case.
-    acked(&bea_session.add(message, custom("Partyparrot")).await);
-    assert_eq!(
-        parts(&ada_session.reaction().await),
-        (bea.id, Kind::Custom("partyparrot".into()), 1, true)
-    );
-    let page = match ada_session
-        .ack(Msg::ListEmoji(v1::ListEmoji::default()))
-        .await
-    {
-        v1::ack::Result::EmojiPage(page) => page,
-        other => panic!("{other:?}"),
+    let old = party(&mut a).await;
+    let Some(Kind::CustomId(first)) = old.kind.clone() else {
+        panic!()
     };
-    ada_session
-        .ack(Msg::DeleteEmoji(v1::DeleteEmoji {
-            emoji_id: page.emoji[0].id.clone(),
-        }))
-        .await;
-    // The reaction stays, named; clients show `:partyparrot:` as text.
+    let message = a.send(general, "🎉 :Partyparrot: ` :partyparrot: `").await;
+    acked(&b.add(message, old.clone()).await);
     assert_eq!(
-        world.reactions(&ada, general, message).await,
-        [(":partyparrot:".to_owned(), 1, false)]
+        parts(&a.reaction().await),
+        (bea.id, old.kind.clone().unwrap(), 1, true)
     );
-    // Nobody can add it while no emoji has the name...
+    a.ack(Msg::DeleteEmoji(v1::DeleteEmoji {
+        emoji_id: first.id.clone(),
+    }))
+    .await;
+    add_custom(&world, &ada, "partyparrot", 2).await;
+    let new = party(&mut a).await;
+    let Some(Kind::CustomId(second)) = new.kind.clone() else {
+        panic!()
+    };
+    assert_ne!(first.id, second.id);
     assert_eq!(
-        error_code(&ada_session.add(message, custom("partyparrot")).await),
+        error_code(&a.add(message, old.clone()).await),
         v1::ErrorCode::NotFound
     );
-    // ...and an emoji added under the name again brings it back.
-    add_custom(&world, &ada, "partyparrot", 2).await;
-    acked(&ada_session.add(message, custom("partyparrot")).await);
+    acked(&a.add(message, new.clone()).await);
+    let rows = world.history(&bea, general, "?limit=100").await;
+    let find = |id| rows.iter().find(|r| r["id"] == b64(id)).unwrap();
+    assert!(find(unknown)["emojiRefs"][0]["emojiId"].is_null());
+    let row = find(message);
+    let refs = row["emojiRefs"].as_array().unwrap();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0]["startByte"], 5);
+    assert_eq!(refs[0]["emojiId"], b64(id_from_bytes(&first.id).unwrap()));
+    let counters = row["reactions"].as_array().unwrap();
+    assert_eq!(counters.len(), 2);
+    for counter in counters {
+        assert_eq!(counter["count"], 1);
+        assert_eq!(
+            counter["me"].as_bool().unwrap_or(false),
+            counter["emoji"]["customId"]["id"] == refs[0]["emojiId"]
+        );
+    }
+    let page = b
+        .ack(Msg::ListReactions(v1::ListReactions {
+            message_id: id_to_bytes(message),
+            emoji: Some(old.clone()),
+            ..Default::default()
+        }))
+        .await;
+    let v1::ack::Result::ReactionPage(page) = page else {
+        panic!()
+    };
+    assert_eq!(page.count, 1);
+    assert_eq!(
+        page.reactors[0].user.as_ref().unwrap().id,
+        id_to_bytes(bea.id)
+    );
+    acked(&b.add(message, new.clone()).await);
+    acked(&b.remove(message, old.clone()).await);
     assert_eq!(
         world.reactions(&bea, general, message).await,
         [(":partyparrot:".to_owned(), 2, true)]
     );
-    // A removed emoji's reaction can still be taken back.
-    acked(&bea_session.remove(message, custom("partyparrot")).await);
-    assert_eq!(world.rows().await, 1);
+    check_edits(&world, &ada, &mut a, general, message, &first, &second).await;
+}
+
+async fn check_edits(
+    world: &World,
+    ada: &Account,
+    a: &mut Session,
+    general: Id,
+    message: Id,
+    first: &v1::CustomReaction,
+    second: &v1::CustomReaction,
+) {
+    let bindings = v1::EmojiBindings {
+        base_edited_at: 0,
+        refs: vec![
+            v1::EmojiRef {
+                start_byte: 0,
+                byte_len: 13,
+                emoji_id: Some(first.id.clone()),
+            },
+            v1::EmojiRef {
+                start_byte: 14,
+                byte_len: 13,
+                emoji_id: Some(second.id.clone()),
+            },
+        ],
+    };
+    let edit = v1::EditMessage {
+        message_id: id_to_bytes(message),
+        content: ":Partyparrot: :partyparrot:".into(),
+        emoji_bindings: Some(bindings.clone()),
+    };
+    a.ack(Msg::EditMessage(edit.clone())).await;
+    assert_eq!(
+        error_code(&a.command(Msg::EditMessage(edit)).await),
+        v1::ErrorCode::Invalid
+    );
+    let rows = world.history(ada, general, "?limit=100").await;
+    let edited = rows.iter().find(|r| r["id"] == b64(message)).unwrap();
+    assert_eq!(
+        edited["emojiRefs"][0]["emojiId"],
+        b64(id_from_bytes(&first.id).unwrap())
+    );
+    assert_eq!(
+        edited["emojiRefs"][1]["emojiId"],
+        b64(id_from_bytes(&second.id).unwrap())
+    );
+    // A text-only bot edit can rebase both spellings without guessing.
+    a.ack(Msg::EditMessage(v1::EditMessage {
+        message_id: id_to_bytes(message),
+        content: "🎉 :Partyparrot: :partyparrot:".into(),
+        ..Default::default()
+    }))
+    .await;
+    let page = world.history(ada, general, "?limit=100").await;
+    let rebased = page.iter().find(|r| r["id"] == b64(message)).unwrap();
+    for i in 0..2 {
+        assert_eq!(
+            rebased["emojiRefs"][i]["emojiId"],
+            edited["emojiRefs"][i]["emojiId"]
+        );
+    }
+    assert_eq!(rebased["emojiRefs"][0]["startByte"], 5);
+    let stale = v1::SendMessage {
+        channel_id: id_to_bytes(general),
+        content: ":Partyparrot: :partyparrot:".into(),
+        emoji_bindings: Some(bindings),
+        ..Default::default()
+    };
+    assert_eq!(
+        error_code(&a.command(Msg::SendMessage(stale)).await),
+        v1::ErrorCode::Invalid
+    );
 }
 
 #[tokio::test]
@@ -1558,6 +1672,29 @@ async fn bots_react_under_their_scope_and_hear_reactions() {
         page["reactionPage"]["reactors"].as_array().unwrap().len(),
         2
     );
+    // A custom ID from the bot event can be used directly in the path.
+    add_custom(&world, &ada, "partyparrot", 1).await;
+    let Some(Kind::CustomId(upload)) = party(&mut ada_session).await.kind else {
+        panic!()
+    };
+    let key = format!("c:{}", id_from_bytes(&upload.id).unwrap());
+    assert_eq!(
+        world.request(call("PUT", &reactor, path(&key))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let heard = stream.next_of("reactionAdded").await;
+    let custom = &heard["emoji"]["customId"];
+    assert_eq!(custom["name"], "partyparrot");
+    let key = format!("c:{}", custom["id"].as_str().unwrap());
+    assert_eq!(
+        world.request(call("GET", &viewer, path(&key))).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        world.request(call("DELETE", &reactor, path(&key))).await.0,
+        StatusCode::NO_CONTENT
+    );
+    stream.next_of("reactionRemoved").await;
     // A limit refusal names its code.
     ada_session
         .limits(Msg::SetReactionLimits(v1::SetReactionLimits {
@@ -1569,13 +1706,13 @@ async fn bots_react_under_their_scope_and_hear_reactions() {
     assert_eq!(status, StatusCode::CONFLICT);
     let error: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(error["code"], "ERROR_CODE_MESSAGE_REACTION_LIMIT");
-    // Removing its own, and an unknown custom name is not found.
+    // Name-only custom commands require an upgrade.
     let (status, ..) = world.request(call("DELETE", &reactor, path("👍"))).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let heard = stream.next_of("reactionRemoved").await;
     assert_eq!(heard["count"], 1);
     let (status, ..) = world.request(call("PUT", &reactor, path(":nosuch:"))).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 /// Percent-encodes every byte outside unreserved ASCII.
@@ -1589,6 +1726,51 @@ fn utf8_percent(text: &str) -> String {
         }
         out
     })
+}
+
+#[tokio::test]
+async fn upgraded_groups_page_without_merging_or_silently_skipping_a_counter() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let mut session = world.sign_in(&ada).await;
+    let channel = session.general();
+    let message = session.send(channel, "overflow").await;
+    let mut last = String::new();
+    {
+        let mut conn = world.pool.write().await;
+        // An upgrade may split several names with past owners. Exercise
+        // the transport independently of the configured add limits.
+        for n in 0..101 {
+            last = format!("c:{}", Id::generate());
+            sqlx::query("INSERT INTO message_reactions(message_id,user_id,emoji,created_at,custom_name) VALUES (?,?,?,?,?)")
+                .bind(message).bind(ada.id).bind(&last).bind(n).bind("partyparrot").execute(&mut *conn).await.unwrap();
+        }
+    }
+    let rows = world.history(&ada, channel, "?limit=1").await;
+    assert_eq!(rows[0]["reactions"].as_array().unwrap().len(), 100);
+    let cursor = rows[0]["nextReactions"].as_str().unwrap();
+    let next = || {
+        Request::builder()
+            .uri(format!(
+                "/api/v1/channels/{channel}/messages/{message}/reaction-summaries?cursor={cursor}"
+            ))
+            .header(header::AUTHORIZATION, format!("Bearer {}", ada.bearer))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let (status, _, body) = world.request(next()).await;
+    assert_eq!(status, StatusCode::OK);
+    let page: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(page["reactions"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        page["reactions"][0]["emoji"]["customId"]["id"],
+        b64(last[2..].parse().unwrap())
+    );
+    assert!(page.get("nextReactions").is_none());
+    db::reactions::delete(&mut *world.pool.write().await, message, ada.id, &last)
+        .await
+        .unwrap();
+    assert_eq!(world.request(next()).await.0, StatusCode::CONFLICT);
 }
 
 #[tokio::test]
@@ -1623,9 +1805,17 @@ async fn a_history_page_stays_within_its_budget_and_paging_reaches_every_message
             .await
             .unwrap();
             for n in 0..100 {
-                db::reactions::insert(&mut conn, id, ada.id, &format!(":{n:a>32}:"), 1)
-                    .await
-                    .unwrap();
+                sqlx::query(
+                    "INSERT INTO message_reactions(message_id,user_id,emoji,created_at,custom_name)
+                 VALUES (?,?,?,1,?)",
+                )
+                .bind(id)
+                .bind(ada.id)
+                .bind(format!("c:{}", Id::generate()))
+                .bind(format!("{n:a>32}"))
+                .execute(&mut *conn)
+                .await
+                .unwrap();
             }
             ids.push(id);
         }
@@ -1744,9 +1934,17 @@ async fn reactions_at_the_ceilings_fit_a_search_page() {
     let mut conn = world.pool.write().await;
     for id in &ids {
         for n in 0..100 {
-            db::reactions::insert(&mut conn, *id, ada.id, &format!(":{n:a>32}:"), 1)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO message_reactions(message_id,user_id,emoji,created_at,custom_name)
+                 VALUES (?,?,?,1,?)",
+            )
+            .bind(*id)
+            .bind(ada.id)
+            .bind(format!("c:{}", Id::generate()))
+            .bind(format!("{n:a>32}"))
+            .execute(&mut *conn)
+            .await
+            .unwrap();
         }
     }
     drop(conn);
@@ -1759,7 +1957,8 @@ async fn reactions_at_the_ceilings_fit_a_search_page() {
         "50 hits: {bare} B bare, {} B with reactions (+{added} B)",
         body.len()
     );
-    // About 380 KB: under 400 KiB of the 1 MiB the desktop reads, leaving
-    // over 600 KiB for the hits themselves.
-    assert!(added <= 400 * 1024, "{added}");
+    // Upload IDs and the longest fallback names still leave at least
+    // 324 KiB of the desktop's 1 MiB budget for the hits themselves.
+    assert!(added <= 700 * 1024, "{added}");
+    assert!(body.len() < 1024 * 1024);
 }

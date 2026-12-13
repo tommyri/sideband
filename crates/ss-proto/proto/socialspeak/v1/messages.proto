@@ -38,6 +38,20 @@ message LinkPreview {
   optional string site_name = 5;
 }
 
+// A shortcode in the stored UTF-8 body. No ID means keep the literal text.
+message EmojiRef {
+  uint32 start_byte = 1;
+  uint32 byte_len = 2;
+  optional bytes emoji_id = 3;
+}
+
+// Explicit selections. Omission permits resolution at commit for text-only senders.
+message EmojiBindings {
+  repeated EmojiRef refs = 1;
+  // Required on an explicit edit. Zero for a never-edited message.
+  int64 base_edited_at = 2;
+}
+
 // A text message.
 message Message {
   // 16-byte ULID. Also the history cursor.
@@ -70,6 +84,8 @@ message Message {
   // in `MessageCreated`, `MessageUpdated` and `MessageDeleted`, where a
   // client keeps the reactions it holds.
   repeated ReactionSummary reactions = 13;
+  // Authoritative, including when empty. Never resolve history by name.
+  repeated EmojiRef emoji_refs = 14;
 }
 
 // Create an incoming webhook. The token is returned once, on the ack.
@@ -114,6 +130,7 @@ message SendMessage {
   repeated bytes attachment_ids = 4;
   // Client dedupe token, echoed on `MessageCreated`.
   optional string nonce = 5;
+  EmojiBindings emoji_bindings = 6;
 }
 
 // Replace a message body.
@@ -122,6 +139,7 @@ message EditMessage {
   bytes message_id = 1;
   // New body.
   string content = 2;
+  EmojiBindings emoji_bindings = 3;
 }
 
 // Delete a message.

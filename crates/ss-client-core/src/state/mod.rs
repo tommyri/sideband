@@ -1215,6 +1215,9 @@ mod tests {
             .map(|summary| {
                 let text = match summary.emoji.as_ref().and_then(|e| e.kind.as_ref()) {
                     Some(v1::reaction_emoji::Kind::Unicode(text)) => text.clone(),
+                    Some(v1::reaction_emoji::Kind::CustomId(custom)) => {
+                        format!(":{}:", custom.name)
+                    }
                     Some(v1::reaction_emoji::Kind::Custom(name)) => format!(":{name}:"),
                     None => String::new(),
                 };

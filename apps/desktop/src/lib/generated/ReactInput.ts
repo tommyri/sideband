@@ -3,8 +3,4 @@
 /**
  * Add (`add`) or remove this member's reaction.
  */
-export type ReactInput = { serverId: string, messageId: string, 
-/**
- * The emoji as a message holds it: a Unicode emoji, or `:name:`.
- */
-emoji: string, add: boolean, };
+export type ReactInput = { serverId: string, messageId: string, emoji: string, add: boolean, };

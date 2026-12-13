@@ -28,7 +28,12 @@ export function replyPreview(message: BridgeMessage): ReplyDraft {
     deleted: message.deleted,
   }
 }
-type ChatDraft = { text: string; reply: ReplyDraft | null; sending: boolean }
+type ChatDraft = {
+  selections?: BridgeMessage['emojiRefs']
+  text: string
+  reply: ReplyDraft | null
+  sending: boolean
+}
 const emptyDraft: ChatDraft = { text: '', reply: null, sending: false }
 const useDrafts = create<Record<string, ChatDraft>>(() => ({}))
 
@@ -36,6 +41,9 @@ export const draftKey = (server: string, user: string, channel: string) =>
   JSON.stringify([server, user, channel])
 export function useChatDraft<T>(key: string, select: (draft: ChatDraft) => T) {
   return useDrafts((drafts) => select(drafts[key] ?? emptyDraft))
+}
+export function readSelections(key: string) {
+  return useDrafts.getState()[key]?.selections ?? []
 }
 export function readDraftText(key: string) {
   return useDrafts.getState()[key]?.text ?? ''

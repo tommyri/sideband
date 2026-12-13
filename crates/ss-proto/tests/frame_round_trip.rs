@@ -165,8 +165,20 @@ fn link_preview(sample: &Sample) -> LinkPreview {
     }
 }
 
+fn emoji_bindings(sample: &Sample) -> ss_proto::v1::EmojiBindings {
+    ss_proto::v1::EmojiBindings {
+        refs: vec![ss_proto::v1::EmojiRef {
+            start_byte: sample.pick,
+            byte_len: sample.extra,
+            emoji_id: opt_blob(sample),
+        }],
+        base_edited_at: sample.time,
+    }
+}
+
 fn message(sample: &Sample) -> Message {
     Message {
+        emoji_refs: emoji_bindings(sample).refs,
         id: sample.blob.clone(),
         channel_id: sample.blob2.clone(),
         author: sample.flag.then(|| user(sample)),
@@ -190,9 +202,15 @@ fn message(sample: &Sample) -> Message {
         reactions: if sample.flag {
             vec![ss_proto::v1::ReactionSummary {
                 emoji: Some(ss_proto::v1::ReactionEmoji {
-                    kind: Some(ss_proto::v1::reaction_emoji::Kind::Unicode(
-                        sample.text2.clone(),
-                    )),
+                    kind: Some(if sample.extra.is_multiple_of(2) {
+                        ss_proto::v1::reaction_emoji::Kind::CustomId(ss_proto::v1::CustomReaction {
+                            id: sample.blob.clone(),
+                            name: sample.text2.clone(),
+                            legacy: sample.pick.is_multiple_of(2),
+                        })
+                    } else {
+                        ss_proto::v1::reaction_emoji::Kind::Unicode(sample.text2.clone())
+                    }),
                 }),
                 count: sample.pick,
                 me: sample.flag,
@@ -335,6 +353,7 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
             self_deaf: sample.extra.is_multiple_of(2),
         }),
         6 => client_envelope::Msg::SendMessage(SendMessage {
+            emoji_bindings: sample.flag.then(|| emoji_bindings(sample)),
             channel_id: sample.blob.clone(),
             content: sample.text.clone(),
             reply_to: opt_blob(sample),
@@ -342,6 +361,7 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
             nonce: sample.flag.then(|| sample.text2.clone()),
         }),
         7 => client_envelope::Msg::EditMessage(EditMessage {
+            emoji_bindings: sample.flag.then(|| emoji_bindings(sample)),
             message_id: sample.blob.clone(),
             content: sample.text.clone(),
         }),

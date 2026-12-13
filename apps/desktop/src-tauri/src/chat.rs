@@ -2,7 +2,9 @@
 use crate::{
     commands::{api_error, parse_server_id},
     state::AppState,
-    types::{ApiError, BridgeAttachment, BridgeMessage, BridgePreview, BridgeReaction},
+    types::{
+        ApiError, BridgeAttachment, BridgeEmojiRef, BridgeMessage, BridgePreview, BridgeReaction,
+    },
 };
 use serde::{Deserialize, Serialize};
 use ss_client_core::{authority::ChatRights, v1};
@@ -51,8 +53,77 @@ pub(crate) fn history_error(error: ss_client_core::Error) -> ApiError {
         ..api_error(error)
     }
 }
+/// Discard draft candidates in Markdown code and convert offsets after
+/// applying exactly the same trimming as the server. The server validates
+/// the remaining references again under the database write lock.
+pub(crate) fn bindings(
+    content: &str,
+    selected: Option<Vec<BridgeEmojiRef>>,
+    base: i64,
+) -> Result<Option<v1::EmojiBindings>, ApiError> {
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let body = content.trim();
+    let leading = content[..content.len() - content.trim_start().len()]
+        .encode_utf16()
+        .count();
+    let mut refs = Vec::new();
+    let mut selected = selected.into_iter().peekable();
+    for token in ss_core::emoji_refs::tokens(body) {
+        let at = leading + body[..token.start].encode_utf16().count();
+        while selected.peek().is_some_and(|r| (r.start as usize) < at) {
+            selected.next();
+        }
+        if let Some(r) = selected
+            .next_if(|r| r.start as usize == at && r.length as usize == token.end() - token.start)
+        {
+            refs.push(v1::EmojiRef {
+                start_byte: token
+                    .start
+                    .try_into()
+                    .map_err(|_| ApiError::new("invalid", "Invalid emoji position."))?,
+                byte_len: r.length,
+                emoji_id: r
+                    .emoji_id
+                    .map(|s| id(&s).map(|key| key.as_bytes().to_vec().into()))
+                    .transpose()?,
+            });
+        }
+    }
+    Ok(Some(v1::EmojiBindings {
+        refs,
+        base_edited_at: base,
+    }))
+}
+
+fn reference_views(message: &v1::Message) -> Result<Vec<BridgeEmojiRef>, ApiError> {
+    let mut refs = Vec::new();
+    let mut end = 0;
+    let mut position = 0;
+    for r in &message.emoji_refs {
+        let start = r.start_byte as usize;
+        let invalid = || ApiError::new("invalid", "Invalid emoji position.");
+        let gap = message.content.get(end..start).ok_or_else(invalid)?;
+        position += u32::try_from(gap.encode_utf16().count()).map_err(|_| invalid())?;
+        end = start.checked_add(r.byte_len as usize).ok_or_else(invalid)?;
+        let raw = message.content.get(start..end).ok_or_else(invalid)?;
+        if !raw.is_ascii() || !raw.starts_with(':') || !raw.ends_with(':') {
+            return Err(invalid());
+        }
+        refs.push(BridgeEmojiRef {
+            start: position,
+            length: r.byte_len,
+            emoji_id: r.emoji_id.as_deref().map(display).transpose()?,
+        });
+        position += r.byte_len;
+    }
+    Ok(refs)
+}
+
 pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiError> {
     Ok(BridgeMessage {
+        emoji_refs: reference_views(message)?,
         deleted: false,
         id: display(&message.id)?,
         channel_id: display(&message.channel_id)?,
@@ -125,7 +196,10 @@ fn reaction_view(summary: &v1::ReactionSummary) -> Option<BridgeReaction> {
     Some(BridgeReaction {
         emoji: reactions::text(emoji)?,
         key: reactions::key(emoji)?,
-        custom: matches!(emoji.kind, Some(v1::reaction_emoji::Kind::Custom(_))),
+        custom: matches!(
+            emoji.kind,
+            Some(v1::reaction_emoji::Kind::CustomId(_) | v1::reaction_emoji::Kind::Custom(_))
+        ),
         count: summary.count,
         me: summary.me,
     })
@@ -242,10 +316,24 @@ pub(crate) fn snapshot_for(
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub enum ChatAction {
-    Typing { channel: String },
-    Edit { message: String, content: String },
-    Delete { message: String },
-    Read { channel: String, message: String },
+    Typing {
+        channel: String,
+    },
+    Edit {
+        message: String,
+        content: String,
+        #[ts(optional)]
+        selections: Option<Vec<BridgeEmojiRef>>,
+        #[ts(optional, type = "number")]
+        revision: Option<i64>,
+    },
+    Delete {
+        message: String,
+    },
+    Read {
+        channel: String,
+        message: String,
+    },
 }
 #[tauri::command]
 pub async fn chat_action(
@@ -268,9 +356,15 @@ async fn action_for(state: &AppState, server_id: &str, action: ChatAction) -> Re
                 })
                 .await
         }
-        ChatAction::Edit { message, content } => {
+        ChatAction::Edit {
+            message,
+            content,
+            selections,
+            revision,
+        } => {
             client
                 .edit_message(v1::EditMessage {
+                    emoji_bindings: bindings(&content, selections, revision.unwrap_or_default())?,
                     message_id: id(&message)?.as_bytes().to_vec().into(),
                     content,
                 })
@@ -383,6 +477,37 @@ pub fn open_chat_link(app: tauri::AppHandle, url: String) -> Result<(), ApiError
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bindings_round_trip_trimmed_utf8_and_skip_code() {
+        let key = Id::generate().to_string();
+        let content = "  🎉 :party: `:party:` :party:  ";
+        let selected = [5, 14, 23]
+            .into_iter()
+            .map(|start| BridgeEmojiRef {
+                start,
+                length: 7,
+                emoji_id: (start != 23).then(|| key.clone()),
+            })
+            .collect();
+        let result = bindings(content, Some(selected), 42).unwrap().unwrap();
+        assert_eq!(result.base_edited_at, 42);
+        assert_eq!(result.refs.len(), 2);
+        assert_eq!(result.refs[0].start_byte, 5);
+        assert_eq!(result.refs[1].start_byte, 23);
+        let mut message = v1::Message {
+            content: content.trim().to_owned(),
+            emoji_refs: result.refs,
+            ..Default::default()
+        };
+        let views = reference_views(&message).unwrap();
+        assert_eq!(views[0].start, 3);
+        assert_eq!(views[0].emoji_id.as_ref(), Some(&key));
+        assert_eq!(views[1].start, 21);
+        assert_eq!(views[1].emoji_id, None);
+        message.emoji_refs[0].start_byte = 1;
+        assert!(reference_views(&message).is_err());
+    }
+
     #[test]
     fn history_failures_read_as_sentences_and_keep_their_codes() {
         use ss_client_core::Error as E;
@@ -571,6 +696,8 @@ mod tests {
             &state,
             key.as_str(),
             ChatAction::Edit {
+                selections: None,
+                revision: None,
                 message: message.to_string(),
                 content: "updated".into(),
             },

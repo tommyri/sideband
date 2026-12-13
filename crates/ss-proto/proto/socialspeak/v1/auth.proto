@@ -57,7 +57,7 @@ message RecoverProfile {
 
 // First message on the control stream.
 message Hello {
-  // Must be `PROTOCOL_VERSION` (1) for this schema.
+  // Must be `PROTOCOL_VERSION` (2) for this schema.
   uint32 protocol_version = 1;
   // Short client product name.
   string client_name = 2;

@@ -11,6 +11,7 @@
 
 mod channel;
 pub mod emoji;
+pub mod emoji_refs;
 mod error;
 mod id;
 pub mod pairing;

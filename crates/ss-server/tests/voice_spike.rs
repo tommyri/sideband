@@ -161,7 +161,7 @@ impl Peer {
 
 fn hello(name: &str) -> v1::Hello {
     v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         // The spike reads only the name from the profile credential.
         auth: Some(v1::hello::Auth::Profile(v1::ProfileAuth {
             register: Some(v1::ProfileRegister {
@@ -277,7 +277,7 @@ async fn validates_hello_ids_and_supports_ping_and_flags() {
         panic!("expected version error")
     };
     assert_eq!(error.code, i32::from(v1::ErrorCode::ProtocolVersion));
-    assert_eq!(error.min_version, Some(1));
+    assert_eq!(error.min_version, Some(ss_proto::PROTOCOL_VERSION));
     connection.close(0, b"bye");
     let mut a = fixture.peer("any username!").await;
     let mut b = fixture.peer("any username!").await;
@@ -458,7 +458,7 @@ async fn hello_must_be_first_and_a_stalled_peer_does_not_block_accepts() {
         v1::ClientEnvelope {
             request_id: 1,
             msg: Some(Msg::Hello(v1::Hello {
-                protocol_version: 1,
+                protocol_version: ss_proto::PROTOCOL_VERSION,
                 ..Default::default()
             })),
         },

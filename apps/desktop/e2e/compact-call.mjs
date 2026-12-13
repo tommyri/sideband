@@ -2531,6 +2531,11 @@ function withCustomEmoji() {
   const row = (id, author, content) => ({
     id,
     content,
+    emojiRefs: [...content.matchAll(/:(tapeloop|lgtm):/g)].map((m) => ({
+      start: m.index,
+      length: m[0].length,
+      emojiId: `e-${m[1]}`,
+    })),
     channelId: 'general',
     authorId: author,
     username: author,

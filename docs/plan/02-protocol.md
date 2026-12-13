@@ -1,4 +1,4 @@
-# Wire protocol v1
+# Wire protocol v2
 
 Everything on one QUIC connection per client. ALPN `socialspeak/1`. Default
 port 443 (`ss_net::DEFAULT_PORT`): QUIC on UDP and REST over HTTPS on TCP.
@@ -164,8 +164,8 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `JoinVoice` | `channel_id`, `self_mute`, `self_deaf` | Join or switch voice channel |
 | `LeaveVoice` | — | |
 | `SetVoiceState` | `self_mute`, `self_deaf` | |
-| `SendMessage` | `channel_id`, `content`, `reply_to`, `attachment_ids[]`, `nonce` | `nonce` lets client dedupe its own echo |
-| `EditMessage` | `message_id`, `content` | |
+| `SendMessage` | `channel_id`, `content`, `reply_to`, `attachment_ids[]`, `nonce`, `emoji_bindings?` | `nonce` lets client dedupe its own echo |
+| `EditMessage` | `message_id`, `content`, `emoji_bindings?` | Explicit bindings include the base edit timestamp |
 | `DeleteMessage` | `message_id` | |
 | `Typing` | `channel_id` | Rate-limited client side (1 per 5 s) |
 | `MarkRead` | `channel_id`, `message_id` | |
@@ -209,7 +209,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `ListEmoji` | `cursor?`, `limit` | The custom emoji set, oldest first, at most 500 a page; any signed-in member or bot (tag 53). `Ack.emoji_page` (section 7, Custom emoji) |
 | `DeleteEmoji` | `emoji_id` | Removes a custom emoji and its image. `CREATE_EMOJI` for one the member added, `MANAGE_EMOJI` for any; a bot needs the bit in its token's scopes too (tag 54) |
 | `SetEmojiLimits` | `image_bytes?`, `frames?`, `emoji?`, `adds_per_10_minutes?` | `MANAGE_EMOJI`. Each present value from 1 to the operator's ceiling. `Ack.emoji_limits` (tag 55) |
-| `AddReaction` | `message_id`, `emoji: ReactionEmoji{oneof kind {unicode, custom}}` | React to a message the caller can see; `ADD_REACTIONS`. A repeat is a no-op. Empty `Ack` (tag 56; section 7, Reactions) |
+| `AddReaction` | `message_id`, `emoji: ReactionEmoji{oneof kind {unicode, custom_id}}` | React to a message the caller can see; `ADD_REACTIONS`. A repeat is a no-op. Empty `Ack` (tag 56; section 7, Reactions) |
 | `RemoveReaction` | `message_id`, `emoji` | Take back the caller's own reaction; needs no `ADD_REACTIONS`. Removing one the caller does not have is a no-op. Empty `Ack` (tag 57) |
 | `ListReactions` | `message_id`, `emoji`, `cursor?`, `limit` | Who reacted with one emoji, oldest first, at most 100 a page. `Ack.reaction_page` (tag 58) |
 | `GetReactionLimits` | — | The limits in force and the operator's ceilings; any signed-in member or bot. `Ack.reaction_limits` (tag 59) |
@@ -229,7 +229,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `VoiceStateUpdated` | `user_id`, `conn_id`, `channel_id?`, `self_mute`, `self_deaf`, `server_mute` | |
 | `TrackAdded` | `track_id`, `user_id`, `conn_id`, `kind` (AUDIO/VIDEO/SCREEN), `codec{name, sample_rate, channels}`, `channel_id`, `renditions[]` | Mapping for datagram demux; a video track's renditions (tag 7) with their size, frame rate and codec |
 | `TrackRemoved` | `track_id` | |
-| `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
+| `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
 | `TypingStarted` | `channel_id`, `user_id` | |
 | `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
@@ -474,6 +474,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/server/icon` | MANAGE_SERVER raw raster upload, up to 2 MiB; returns iconId, applied only by settings PUT |
 | GET | `/api/v1/channels/{id}/messages?before=<id>&limit=50` | History page before cursor, ascending ULID order. `after=<id>` instead returns the page after the cursor; `before` and `after` together are `400` |
 | GET | `/api/v1/channels/{id}/messages/around/{message_id}?limit=` | Jump to message |
+| GET | `/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries?cursor=` | Continue a history or search result with more than 100 reaction groups |
 | GET | `/api/v1/search?q=&channel=&from=&before=&after=&has=&limit=` | Message search (FTS5, T-065), below |
 | POST | `/api/v1/attachments` | multipart upload → `{attachment_id, url, mime, size, width?, height?}` |
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the server icon to any signed-in member. Never a custom emoji image (`404`) |
@@ -496,7 +497,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/events?prefix=` | Bot API: `text/event-stream` of `ServerEnvelope` JSON, `Welcome` first |
 | GET | `/api/v1/emoji?cursor=&limit=` | Bot API: `ListEmoji` → `{emojiPage}`; `cursor` is the last page's `next` |
 | DELETE | `/api/v1/emoji/{emoji_id}` | Bot API: `DeleteEmoji` → `204`; `CREATE_EMOJI` for the bot's own emoji, `MANAGE_EMOJI` for any, in its scopes and roles |
-| PUT | `/api/v1/messages/{message_id}/reactions/{emoji}` | Bot API: `AddReaction` → `204`. `{emoji}` is the percent-encoded Unicode emoji, or `:name:` for a custom one (section 7, Reactions) |
+| PUT | `/api/v1/messages/{message_id}/reactions/{emoji}` | Bot API: `AddReaction` → `204`. `{emoji}` is the percent-encoded Unicode emoji, or `c:<id>` for an upload and `l:<id>` for an unresolved group (list/remove only) (section 7, Reactions) |
 | DELETE | `/api/v1/messages/{message_id}/reactions/{emoji}` | Bot API: `RemoveReaction` of the bot's own reaction → `204` |
 | GET | `/api/v1/messages/{message_id}/reactions/{emoji}?cursor=&limit=` | Bot API: `ListReactions` → `{reactionPage}`; `cursor` is the last page's `next` |
 | GET | `/healthz` | internal listener only (`127.0.0.1:9101`) |
@@ -520,8 +521,16 @@ integers, and named protocol enums. Pages contain at most 100 messages (the
 client requests 50). A message a webhook posted has no `author` and carries
 `webhookId` and `webhookName` (`Message.webhook_id`/`webhook_name`, tags 11
 and 12) instead. A message with reactions carries `reactions`, an array
-of `{emoji: {unicode} | {custom}, count, me?}` as the reader sees them
-(section 7, Reactions). A page is at most 1 MiB: when the messages asked
+of `{emoji: {unicode} | {customId: {id, name, legacy?}}, count, me?}` as
+the reader sees them. A message with custom occurrences carries
+`emojiRefs` in source order. A missing array is empty. History, search and
+bot streams advertise `x-sideband-emoji-version: 2`. After a migration,
+more than 100 groups can exist. Follow each hit or message's opaque
+`nextReactions` cursor on the reaction-summaries route until absent.
+Each page returns `reactions` and optional `nextReactions`. On HTTP 409 the
+counts or membership changed. Fetch the original page again.
+
+A history page is at most 1 MiB: when the messages asked
 for would not fit, the server returns the ones nearest the cursor (the
 newest for a page without one, the target's neighbours for `around`), at
 least one, and sets the header `x-sideband-partial-page: 1`. A client then
@@ -600,7 +609,10 @@ issued before this layout stop verifying on upgrade.
 
 ## 7. Versioning
 
-`Hello.protocol_version = 1`. Server supports a range; mismatch → `Error
+`Hello.protocol_version = 2`. Both minimum and maximum are 2. Deploy the
+server and clients together. Version 1 clients would resolve old messages
+by name and merge independent reaction groups. The protobuf package and
+HTTP route prefix stay at v1. A mismatch returns `Error
 PROTOCOL_VERSION` with `min`/`max`. Protobuf fields are only ever added; never
 renumbered. Datagram header version bits allow one future header change.
 Clients ignore fields they do not know, such as `Welcome.conn_id` on builds
@@ -682,10 +694,26 @@ streams.
 
 ### Custom emoji
 
-Servers advertise `custom-emoji` in Welcome server features (#78, T-120). A
-client sends `ListEmoji` and `SetEmojiLimits`, and offers adding, only when
-it is there; an older client shows `:name:` as text. A message names a
-custom emoji as plain `:name:`; the server never rewrites it.
+Servers advertise `custom-emoji` and `emoji-ids-v2` in Welcome server
+features. The server retains plain `:name:` text. `Message.emoji_refs`
+binds each eligible occurrence independently by `start_byte` and
+`byte_len` in the trimmed UTF-8 body. An optional `emoji_id` identifies
+a server-local upload. Render the exact source text when absent or
+unavailable. An empty list is authoritative. Never resolve saved text
+against the current owner of a name. Code spans, code blocks, links and
+images have no bindings. Search excerpts and clipped previews stay text.
+
+`SendMessage` and `EditMessage` can supply `emoji_bindings`. An omitted
+wrapper lets the writer resolve text-only input, including bots and
+webhooks. Text-only edits keep existing identities in occurrence order
+and leave ambiguous duplicate matches literal. With an explicit wrapper,
+unselected custom names stay literal. References must match the spelling,
+byte ranges, order and eligibility of the submitted body. New selections
+must identify active uploads. An edit may retain each deleted ID from the
+previous body once per old occurrence. Explicit edits send `base_edited_at`
+equal to the last edit time or zero for an unedited message. A stale edit
+or selection returns `INVALID`. Retrying a committed send with its nonce
+returns the same message ID.
 
 The set does not travel in `Welcome`, whose size it would otherwise grow
 without bound: `Snapshot.emoji_revision` is a 16-byte marker, random and
@@ -894,9 +922,11 @@ exactly one emoji of the built-in catalog
 `INVALID`. The match ignores U+FE0F: the server stores the sequence with
 every U+FE0F removed and always sends the catalog's spelling, so `❤` and
 `❤️` are one reaction. U+FE0E is not removed and makes the text `INVALID`.
-`ReactionEmoji.custom` is a custom emoji's name without colons, matched
-without regard to case and stored lowercase; a name the server has no emoji
-for is `NOT_FOUND`, a malformed one `INVALID`.
+`ReactionEmoji.custom_id` carries the 16-byte upload ID, the server's
+fallback name without colons, and a `legacy` flag. A legacy ID identifies a
+single unresolved group for one message. Only a live upload can receive
+new reactions. Deletion preserves listing and removal by ID. Names are
+display-only. Name-only `custom` commands return `INVALID`.
 
 `AddReaction` needs `VIEW_CHANNEL` and `ADD_REACTIONS` (bit 22) in the
 message's channel. Every fresh server grants `ADD_REACTIONS` to `@everyone`,
@@ -923,8 +953,8 @@ them.
 Reactions stay when the member who added them leaves (the account is
 anonymised, and `ListReactions` returns its `User` with `deleted` set) and
 when their custom emoji is removed: clients show such a reaction as
-`:name:` text. Nobody can add it again until an emoji has that name, and
-members can still take theirs back.
+`:name:` text. Members can still take theirs back. An upload with the
+same name starts an independent group.
 
 History pages and search hits carry each message's reactions as
 `ReactionSummary{emoji, count, me}`, one per emoji, ordered by the oldest

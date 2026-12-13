@@ -244,7 +244,7 @@ describe('chat composer', () => {
     await waitFor(() =>
       expect(invokeBridge).toHaveBeenCalledWith('chat_action', {
         serverId: 's',
-        action: { kind: 'edit', message: '01', content: 'edited' },
+        action: { kind: 'edit', message: '01', content: 'edited', selections: [], revision: 0 },
       }),
     )
     expect(sendMessage).not.toHaveBeenCalled()

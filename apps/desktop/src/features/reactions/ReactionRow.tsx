@@ -17,7 +17,7 @@ import {
 import { createPortal } from 'react-dom'
 import type { EmojiSet } from '../emoji/useEmojiSet'
 import { ReactionEmoji } from './ReactionEmoji'
-import { counterLabel, customName, whoReacted, type Counter } from './model'
+import { counterLabel, isRemoved, reactionImage, targetOf, whoReacted, type Counter } from './model'
 import { useReactors } from './useReactors'
 
 /** The usual tooltip delay, as for custom emoji in messages (T-124). */
@@ -93,14 +93,8 @@ export function ReactionRow({
     }
   }, [])
 
-  const removed = (counter: Counter) => {
-    const name = customName(counter.emoji)
-    return name !== null && emoji.supported && !emoji.byName.has(name.toLowerCase())
-  }
-  const customOf = (counter: Counter) => {
-    const name = customName(counter.emoji)
-    return name === null ? undefined : emoji.byName.get(name.toLowerCase())
-  }
+  const removed = (counter: Counter) => isRemoved(counter, emoji)
+  const customOf = (counter: Counter) => reactionImage(counter, emoji)
   // One's own counter always toggles; another's only with Add reactions,
   // and never for a removed custom emoji, which the server would refuse.
   const toggles = (counter: Counter) => counter.me || (canReact && !removed(counter))
@@ -355,7 +349,7 @@ function WhoReacted({
 }) {
   const card = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null)
-  const reactors = useReactors(server, message, counter.emoji, counter.count, revision)
+  const reactors = useReactors(server, message, targetOf(counter), counter.count, revision)
   // 10 px below the counter, from its left edge, kept inside the window.
   const find = useRef(anchor)
   useLayoutEffect(() => {

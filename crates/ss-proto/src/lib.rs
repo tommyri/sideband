@@ -1,4 +1,4 @@
-//! Control-stream schema and framing for Sideband protocol v1.
+//! Control-stream schema and framing for Sideband protocol v2.
 //!
 //! Protobuf messages, the length-prefixed control-stream codec, and protocol
 //! version checks live here. The wire rules are specified in

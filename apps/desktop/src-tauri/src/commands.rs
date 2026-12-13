@@ -508,6 +508,7 @@ pub async fn send_message(
 ) -> Result<String, ApiError> {
     let server = parse_server_id(&input.server_id)?;
     let command = ss_client_core::v1::SendMessage {
+        emoji_bindings: crate::chat::bindings(&input.content, input.emoji_selections, 0)?,
         channel_id: id_bytes(&input.channel_id)?,
         content: input.content,
         reply_to: input.reply_to.as_deref().map(id_bytes).transpose()?,

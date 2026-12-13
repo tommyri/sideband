@@ -299,6 +299,9 @@ pub struct AppEvent {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct SendMessageInput {
+    // Draft selections in UTF-16 code units, as used by the text field.
+    #[ts(optional)]
+    pub emoji_selections: Option<Vec<BridgeEmojiRef>>,
     pub server_id: String,
     pub channel_id: String,
     pub content: String,
@@ -359,6 +362,10 @@ pub struct BridgeMessage {
     #[serde(skip_serializing_if = "is_zero")]
     #[ts(as = "Option<u32>", optional)]
     pub reactions_revision: u32,
+    // ID bindings in UTF-16 units. Missing or empty means no custom emoji.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<BridgeEmojiRef>>", optional)]
+    pub emoji_refs: Vec<BridgeEmojiRef>,
 }
 
 #[allow(
@@ -367,6 +374,16 @@ pub struct BridgeMessage {
 )]
 const fn is_zero(value: &u32) -> bool {
     *value == 0
+}
+
+/// One shortcode in the desktop's text, with a nullable permanent ID.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct BridgeEmojiRef {
+    pub start: u32,
+    pub length: u32,
+    pub emoji_id: Option<String>,
 }
 
 /// One emoji's reactions on a message, as this member sees them.
@@ -378,9 +395,9 @@ pub struct BridgeReaction {
     /// spells it, or `:name:` for a custom emoji.
     pub emoji: String,
     /// The same emoji for comparing: Unicode without U+FE0F, or the
-    /// lowercase `:name:`.
+    /// stable custom key (c:ULID or l:ULID).
     pub key: String,
-    /// A custom emoji of the server, by name; it may have been removed.
+    /// A custom emoji of the server, by ID; it may have been removed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub custom: bool,

@@ -15,6 +15,7 @@ use super::{
     Error,
     convert::{changed, stamp, stamp_opt},
     db,
+    emoji_refs::{self, Binding},
     model::Message,
 };
 
@@ -48,7 +49,7 @@ const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name,
 
 /// Inserts a message and its mentions.
 pub async fn insert(conn: &mut SqliteConnection, message: NewMessage) -> Result<Message, Error> {
-    insert_inner(conn, message, None).await
+    insert_inner(conn, message, None, None).await
 }
 
 /// Inserts the message and its reconnect nonce in one transaction.
@@ -59,13 +60,14 @@ pub async fn insert_with_nonce(
     nonce: &str,
     now: Timestamp,
 ) -> Result<Message, Error> {
-    insert_inner(conn, message, Some((user_id, nonce, now))).await
+    insert_inner(conn, message, Some((user_id, nonce, now)), None).await
 }
 
-async fn insert_inner(
+pub(crate) async fn insert_inner(
     conn: &mut SqliteConnection,
     message: NewMessage,
     nonce: Option<(Id, &str, Timestamp)>,
+    selected: Option<&[Binding]>,
 ) -> Result<Message, Error> {
     let created_at = Timestamp::now().as_millis();
     let mut tx = db(conn.begin().await)?;
@@ -85,6 +87,8 @@ async fn insert_inner(
     .bind(i64::from(message.mentions_everyone))
     .execute(&mut *tx)
     .await)?;
+    let refs = emoji_refs::resolve(&mut tx, &message.content, None, selected).await?;
+    emoji_refs::save(&mut tx, message.id, &refs).await?;
     replace_mentions(&mut tx, message.id, &message.mentions).await?;
     if let Some((user_id, nonce, now)) = nonce {
         remember_nonce(&mut tx, user_id, nonce, message.id, now).await?;
@@ -157,7 +161,32 @@ pub async fn edit(
     mentions_everyone: bool,
     edited_at: Timestamp,
 ) -> Result<Message, Error> {
+    edit_bound(
+        conn,
+        id,
+        content,
+        mentions,
+        mentions_everyone,
+        edited_at,
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn edit_bound(
+    conn: &mut SqliteConnection,
+    id: Id,
+    content: &str,
+    mentions: &[Id],
+    mentions_everyone: bool,
+    edited_at: Timestamp,
+    selected: Option<&[Binding]>,
+) -> Result<Message, Error> {
     let mut tx = db(conn.begin().await)?;
+    let prior = get(&mut tx, id).await?.ok_or(Error::NotFound)?;
+    let refs = emoji_refs::resolve(&mut tx, content, Some((id, &prior.content)), selected).await?;
+    emoji_refs::clear(&mut tx, id).await?;
+    emoji_refs::save(&mut tx, id, &refs).await?;
     changed(db(sqlx::query(
         "UPDATE messages SET content = ?, edited_at = ?, mentions_everyone = ? WHERE id = ?",
     )
@@ -187,6 +216,7 @@ pub async fn soft_delete(
     .bind(id)
     .execute(&mut *tx)
     .await)?)?;
+    emoji_refs::clear(&mut tx, id).await?;
     super::reactions::delete_for_message(&mut tx, id).await?;
     db(tx.commit().await)
 }

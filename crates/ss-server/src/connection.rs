@@ -832,6 +832,7 @@ fn welcome_envelope(
                     "profileDevices".into(),
                     "bots".into(),
                     "custom-emoji".into(),
+                    "emoji-ids-v2".into(),
                     "reactions".into(),
                 ],
             }),

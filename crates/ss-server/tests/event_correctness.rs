@@ -221,7 +221,7 @@ async fn a_bot_the_operator_cli_creates_is_announced_once_on_its_first_sign_in()
     for _ in 0..2 {
         let (connection, mut stream) = world.connect().await;
         let bot = v1::Hello {
-            protocol_version: 1,
+            protocol_version: ss_proto::PROTOCOL_VERSION,
             client_name: "test".into(),
             auth: Some(v1::hello::Auth::BotToken(quic_token.to_string())),
             ..Default::default()
@@ -444,7 +444,7 @@ fn login(username: &str) -> v1::Hello {
 
 fn token(token: &str) -> v1::Hello {
     v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         client_name: "test".into(),
         auth: Some(v1::hello::Auth::SessionToken(token.into())),
         ..Default::default()

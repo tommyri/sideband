@@ -23,13 +23,13 @@ use axum::{
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use sqlx::Connection;
 use ss_core::Id;
 use ss_proto::v1;
 
 use crate::{
     auth::Auth,
     db::{self, messages},
-    handlers::messages::to_proto,
     perms::{AccessError, PermissionService},
 };
 
@@ -66,6 +66,10 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
         .route(
             "/api/v1/channels/{channel_id}/messages/around/{message_id}",
             get(around),
+        )
+        .route(
+            "/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries",
+            get(more_reactions),
         )
         .with_state(HistoryState { auth, perms })
 }
@@ -105,6 +109,9 @@ async fn page(
         .read()
         .await
         .map_err(|_| HttpError::Internal)?;
+    // Read content and offsets from one snapshot even if an edit commits
+    // between selecting the messages and loading their references.
+    let mut conn = conn.begin().await.map_err(|_| HttpError::Internal)?;
     let page = if let Some(after) = after {
         messages::page_after(&mut conn, channel_id, after, limit).await
     } else {
@@ -136,6 +143,7 @@ async fn around(
         .read()
         .await
         .map_err(|_| HttpError::Internal)?;
+    let mut conn = conn.begin().await.map_err(|_| HttpError::Internal)?;
     let page = messages::page_around(&mut conn, channel_id, message_id, limit)
         .await
         .map_err(|_| HttpError::Internal)?;
@@ -148,12 +156,20 @@ async fn wires(
     viewer: Id,
     keep: Keep,
 ) -> Result<Response, HttpError> {
+    let ids = page.iter().map(|m| m.id).collect::<Vec<_>>();
+    let mut refs = db::emoji_refs::load(conn, &ids)
+        .await
+        .map_err(|_| HttpError::Internal)?;
     let mut wires = Vec::with_capacity(page.len());
     for message in page {
         wires.push(
-            to_proto(conn, message)
-                .await
-                .map_err(|_| HttpError::Internal)?,
+            crate::handlers::messages::to_proto_with_refs(
+                conn,
+                message,
+                refs.remove(&message.id).unwrap_or_default(),
+            )
+            .await
+            .map_err(|_| HttpError::Internal)?,
         );
     }
     crate::reactions::attach(conn, &mut wires, viewer)
@@ -162,6 +178,10 @@ async fn wires(
     let values: Vec<Value> = wires.iter().map(message_json).collect();
     let (values, partial) = within_budget(values, keep, PAGE_BYTES);
     let mut response = Json(values).into_response();
+    response.headers_mut().insert(
+        "x-sideband-emoji-version",
+        axum::http::HeaderValue::from_static("2"),
+    );
     if partial {
         response
             .headers_mut()
@@ -330,13 +350,98 @@ fn message_json(message: &v1::Message) -> Value {
     if let Some(name) = &message.webhook_name {
         value.insert("webhookName".into(), json!(name));
     }
+    if !message.emoji_refs.is_empty() {
+        value.insert("emojiRefs".into(), json!(message.emoji_refs));
+    }
     if !message.reactions.is_empty() {
-        value.insert("reactions".into(), reactions_json(&message.reactions));
+        put_reactions(&mut value, &message.reactions, 0);
     }
     Value::Object(value)
 }
 
-/// `Message.reactions` as protobuf JSON: `[{emoji: {unicode | custom},
+// Splitting a pre-v2 counter can push a message above the normal ceiling.
+// Page only that exceptional case. Bind the cursor to the entire viewer-specific
+// summary so a removal cannot silently shift a row across a page boundary.
+const SUMMARY_PAGE: usize = 100;
+
+fn fingerprint(all: &[v1::ReactionSummary]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    for r in all {
+        if let Ok(bytes) = serde_json::to_vec(r) {
+            digest.update(bytes);
+        }
+    }
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest.finalize())
+}
+
+pub(super) fn put_reactions(
+    value: &mut Map<String, Value>,
+    all: &[v1::ReactionSummary],
+    start: usize,
+) {
+    let end = (start + SUMMARY_PAGE).min(all.len());
+    value.insert("reactions".into(), reactions_json(&all[start..end]));
+    if end < all.len() {
+        value.insert(
+            "nextReactions".into(),
+            json!(format!("{end}.{}", fingerprint(all))),
+        );
+    }
+}
+
+#[derive(Deserialize)]
+struct SummaryQuery {
+    cursor: String,
+}
+
+async fn more_reactions(
+    State(state): State<HistoryState>,
+    Path((channel, message)): Path<(String, String)>,
+    Query(query): Query<SummaryQuery>,
+    headers: HeaderMap,
+) -> Result<Response, HttpError> {
+    let user = caller(&state, &headers).await?;
+    let channel = parse_id(&channel)?;
+    let message = parse_id(&message)?;
+    visible(&state, user, channel)?;
+    let (offset, version) = query
+        .cursor
+        .split_once('.')
+        .ok_or(HttpError::BadRequest("invalid cursor"))?;
+    let offset = offset
+        .parse::<usize>()
+        .map_err(|_| HttpError::BadRequest("invalid cursor"))?;
+    if offset == 0 || !offset.is_multiple_of(SUMMARY_PAGE) {
+        return Err(HttpError::BadRequest("invalid cursor"));
+    }
+    let mut conn = state
+        .perms
+        .pool()
+        .read()
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    let mut conn = conn.begin().await.map_err(|_| HttpError::Internal)?;
+    let row = messages::get(&mut conn, message)
+        .await
+        .map_err(|_| HttpError::Internal)?
+        .ok_or(HttpError::NotFound)?;
+    if row.channel_id != channel || row.deleted_at.is_some() {
+        return Err(HttpError::NotFound);
+    }
+    let mut groups = crate::reactions::summaries(&mut conn, &[message], user)
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    let all = crate::reactions::wire_summaries(&groups.remove(&message).unwrap_or_default());
+    if offset >= all.len() || version != fingerprint(&all) {
+        return Ok(StatusCode::CONFLICT.into_response());
+    }
+    let mut value = Map::new();
+    put_reactions(&mut value, &all, offset);
+    Ok(Json(value).into_response())
+}
+
+/// `Message.reactions` as protobuf JSON: `[{emoji: {unicode | customId},
 /// count, me}]`, `me` left out when false.
 pub(crate) fn reactions_json(reactions: &[v1::ReactionSummary]) -> Value {
     Value::Array(
@@ -346,6 +451,7 @@ pub(crate) fn reactions_json(reactions: &[v1::ReactionSummary]) -> Value {
                 let mut value = Map::new();
                 let emoji = match summary.emoji.as_ref().and_then(|emoji| emoji.kind.as_ref()) {
                     Some(v1::reaction_emoji::Kind::Unicode(text)) => json!({ "unicode": text }),
+                    Some(v1::reaction_emoji::Kind::CustomId(custom)) => json!({"customId": custom}),
                     Some(v1::reaction_emoji::Kind::Custom(name)) => json!({ "custom": name }),
                     None => json!({}),
                 };

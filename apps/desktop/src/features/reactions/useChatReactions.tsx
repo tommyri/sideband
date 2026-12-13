@@ -63,8 +63,8 @@ export function useChatReactions({
       : message.authorName || message.username || 'Unknown author'
 
   const toggle = (message: BridgeMessage, counter: Counter) => {
-    if (counter.me) change(message.id, counter.emoji, false)
-    else if (canReact) change(message.id, counter.emoji, true)
+    if (counter.me) change(message.id, counter.emoji, false, counter.key)
+    else if (canReact) change(message.id, counter.emoji, true, counter.key)
   }
   const counterElement = (message: string, key: string) =>
     document.querySelector<HTMLElement>(
@@ -108,10 +108,10 @@ export function useChatReactions({
               : `Choose an emoji to react to ${author(pickerMessage)}’s message.`
           }
           onChoose={(choice) => {
-            const key = reactionKey(choice.text)
+            const key = choice.kind === 'custom' ? 'c:' + choice.emoji.id : reactionKey(choice.text)
             // Choosing an emoji already added leaves it as it is.
             const held = countersOf(pickerMessage).find((c) => c.key === key)
-            if (!held?.me) change(pickerMessage.id, choice.text, true)
+            if (!held?.me) change(pickerMessage.id, choice.text, true, key)
             setPicker(null)
             if (picker.opener.isConnected) picker.opener.focus()
           }}

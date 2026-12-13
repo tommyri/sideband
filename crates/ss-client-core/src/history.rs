@@ -188,8 +188,22 @@ impl History {
             }
             body.extend_from_slice(&chunk);
         }
+        let mut rows: Vec<Message> = serde_json::from_slice(&body)?;
+        if rows.len() > 50 {
+            return Err(Error::Protocol("too many history messages"));
+        }
+        for row in &mut rows {
+            if let Some(cursor) = row.next_reactions.take() {
+                let key = id(&bytes(&row.id)?)?;
+                if id(&bytes(&row.channel_id)?)? != channel {
+                    return Err(Error::Protocol("history belongs to another channel"));
+                }
+                let url = format!("{}/{channel}/messages/{key}/reaction-summaries", self.base);
+                read_overflow(&self.http, &url, &self.token, cursor, &mut row.reactions).await?;
+            }
+        }
         Ok(Page {
-            messages: decode(&body, channel)?,
+            messages: decode_rows(rows, channel)?,
             partial,
         })
     }
@@ -212,8 +226,56 @@ fn rate_limited(headers: &reqwest::header::HeaderMap) -> Error {
     }
 }
 
-pub(crate) fn decode(body: &[u8], channel: Id) -> Result<Vec<v1::Message>, Error> {
-    let rows: Vec<Message> = serde_json::from_slice(body)?;
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Overflow<T> {
+    reactions: Vec<T>,
+    next_reactions: Option<String>,
+}
+
+/// Follow only cursors supplied as query data, never server-supplied URLs.
+pub(crate) async fn read_overflow<T: serde::de::DeserializeOwned>(
+    http: &reqwest::Client,
+    url: &str,
+    token: &str,
+    mut cursor: String,
+    out: &mut Vec<T>,
+) -> Result<(), Error> {
+    let mut remaining = MAX_PAGE_BYTES;
+    loop {
+        let response = http
+            .get(url)
+            .bearer_auth(token)
+            .query(&[("cursor", &cursor)])
+            .timeout(DEADLINE)
+            .send()
+            .await?;
+        if response.status() == reqwest::StatusCode::CONFLICT {
+            return Err(Error::StateChanged);
+        }
+        let body = crate::http::read_bounded(response, remaining.min(65536)).await?;
+        remaining -= body.len();
+        let page: Overflow<T> = serde_json::from_slice(&body)?;
+        if page.reactions.is_empty() || page.reactions.len() > 100 {
+            return Err(Error::Protocol("invalid reaction summary page"));
+        }
+        out.extend(page.reactions);
+        let Some(next) = page.next_reactions else {
+            return Ok(());
+        };
+        if next == cursor {
+            return Err(Error::Protocol("repeated reaction cursor"));
+        }
+        cursor = next;
+    }
+}
+
+#[cfg(test)]
+fn decode(body: &[u8], channel: Id) -> Result<Vec<v1::Message>, Error> {
+    decode_rows(serde_json::from_slice(body)?, channel)
+}
+
+fn decode_rows(rows: Vec<Message>, channel: Id) -> Result<Vec<v1::Message>, Error> {
     if rows.len() > 50 {
         return Err(Error::Protocol("too many history messages"));
     }
@@ -268,6 +330,9 @@ struct Message {
     webhook_name: Option<String>,
     #[serde(default)]
     reactions: Vec<Reaction>,
+    next_reactions: Option<String>,
+    #[serde(default)]
+    emoji_refs: Vec<v1::EmojiRef>,
 }
 impl Message {
     fn into_wire(self) -> Result<v1::Message, Error> {
@@ -276,6 +341,7 @@ impl Message {
             channel_id: bytes(&self.channel_id)?,
             author: self.author.map(User::into_wire).transpose()?,
             content: self.content,
+            emoji_refs: self.emoji_refs,
             reply_to: optional(self.reply_to)?,
             attachments: self
                 .attachments
@@ -319,13 +385,14 @@ pub(crate) struct Reaction {
 struct ReactionEmoji {
     unicode: Option<String>,
     custom: Option<String>,
+    custom_id: Option<v1::CustomReaction>,
 }
 impl Reaction {
     pub(crate) fn into_wire(self) -> Result<v1::ReactionSummary, Error> {
         use v1::reaction_emoji::Kind;
-        let kind = match (self.emoji.unicode, self.emoji.custom) {
-            (Some(text), None) => Kind::Unicode(text),
-            (None, Some(name)) => Kind::Custom(name),
+        let kind = match (self.emoji.unicode, self.emoji.custom, self.emoji.custom_id) {
+            (None, None, Some(custom)) if custom.id.len() == 16 => Kind::CustomId(custom),
+            (Some(text), None, None) => Kind::Unicode(text),
             _ => return Err(Error::Protocol("invalid reaction emoji")),
         };
         if self.count == 0 {
@@ -455,13 +522,13 @@ mod tests {
         let b64 = |id: Id| base64::engine::general_purpose::STANDARD.encode(id.as_bytes());
         let row = |reactions: &str| {
             format!(
-                r#"[{{"id":"{}","channelId":"{}","content":"hi","createdAt":"1"{reactions}}}]"#,
+                r#"[{{"id":"{}","channelId":"{}","content":":parrot:","createdAt":"1"{reactions}}}]"#,
                 b64(Id::generate()),
                 b64(channel)
             )
         };
         let page = decode(
-            row(r#","reactions":[{"emoji":{"unicode":"👍"},"count":2,"me":true},{"emoji":{"custom":"parrot"},"count":1}]"#)
+            row(r#","emojiRefs":[{"byteLen":8,"emojiId":"AQEBAQEBAQEBAQEBAQEBAQ=="}],"reactions":[{"emoji":{"unicode":"👍"},"count":2,"me":true},{"emoji":{"customId":{"id":"AQEBAQEBAQEBAQEBAQEBAQ==","name":"parrot"}},"count":1}]"#)
                 .as_bytes(),
             channel,
         )
@@ -469,10 +536,14 @@ mod tests {
         let reactions = &page[0].reactions;
         assert_eq!(reactions.len(), 2);
         assert_eq!((reactions[0].count, reactions[0].me), (2, true));
-        assert_eq!(
-            reactions[1].emoji.as_ref().unwrap().kind,
-            Some(v1::reaction_emoji::Kind::Custom("parrot".into()))
-        );
+        let Some(v1::reaction_emoji::Kind::CustomId(custom)) =
+            &reactions[1].emoji.as_ref().unwrap().kind
+        else {
+            panic!()
+        };
+        assert_eq!(custom.name, "parrot");
+        assert_eq!(page[0].emoji_refs[0].emoji_id.as_ref(), Some(&custom.id));
+        assert_eq!(page[0].emoji_refs[0].start_byte, 0);
         assert!(!reactions[1].me);
         // An older server sends none.
         assert_eq!(
@@ -481,6 +552,8 @@ mod tests {
         );
         for bad in [
             r#","reactions":[{"emoji":{},"count":1}]"#,
+            r#","reactions":[{"emoji":{"custom":"party"},"count":1}]"#,
+            r#","reactions":[{"emoji":{"customId":{"id":"AQ==","name":"party"}},"count":1}]"#,
             r#","reactions":[{"emoji":{"unicode":"👍","custom":"x"},"count":1}]"#,
             r#","reactions":[{"emoji":{"unicode":"👍"},"count":0}]"#,
         ] {

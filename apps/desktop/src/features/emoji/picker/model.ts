@@ -94,14 +94,14 @@ const standardItem = (entry: CatalogEmoji, tone: SkinTone): StandardItem => ({
 })
 const customItem = (emoji: EmojiView): CustomItem => ({
   kind: 'custom',
-  key: `c:${emoji.name}`,
+  key: `c:${emoji.id}`,
   emoji,
   name: emoji.name,
 })
 
 const byName = new Map(catalog.emoji.map((entry) => [entry.name, entry]))
 
-export type Recent = string // `s:<catalog name>` or `c:<custom name>`
+export type Recent = string // `s:<catalog name>` or `i:<upload id>`
 
 export type PickerInput = {
   serverName: string
@@ -129,11 +129,11 @@ export function browse({ serverName, custom, canAdd, recents, tone }: PickerInpu
         : `${serverName} has no custom emoji yet. Add the first one with Add emoji.`,
     })
   }
-  const customByName = new Map(custom?.map((emoji) => [emoji.name, emoji]))
+  const customById = new Map(custom?.map((emoji) => [emoji.id, emoji]))
   const recent = recents.flatMap((key): PickerItem[] => {
     const name = key.slice(2)
-    if (key.startsWith('c:')) {
-      const emoji = customByName.get(name)
+    if (key.startsWith('i:')) {
+      const emoji = customById.get(name)
       return emoji ? [{ ...customItem(emoji), key: `r:${key}` }] : []
     }
     const entry = byName.get(name)
@@ -431,7 +431,7 @@ export function choice(item: PickerItem, tone: SkinTone): EmojiChoice {
 }
 
 export const recentKey = (item: PickerItem): Recent =>
-  item.kind === 'custom' ? `c:${item.name}` : `s:${item.entry.name}`
+  item.kind === 'custom' ? `i:${item.emoji.id}` : `s:${item.entry.name}`
 
 const attached = /[\p{L}\p{N}_:]/u
 

@@ -708,6 +708,12 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         perms_and(&["VIEW_CHANNEL"], &["caller("]),
     ),
     (
+        "http/messages.rs",
+        "get",
+        "/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries",
+        perms_and(&["VIEW_CHANNEL"], &["caller("]),
+    ),
+    (
         "http/attachments.rs",
         "post",
         "/api/v1/attachments",

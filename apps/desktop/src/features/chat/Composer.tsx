@@ -7,6 +7,7 @@ import {
   clearDraftNonce,
   markReplyUnavailable,
   readDraftText,
+  readSelections,
   updateDraft,
   useChatDraft,
   type ReplyDraft,
@@ -14,6 +15,8 @@ import {
 import { completeOptions, completionAt, wrapSelection, type ChatMember } from './rich-model'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
+import { refreshEmojiSet } from '../emoji/emojiSets'
+import { trackEmoji } from './emojiBindings'
 import { sendMessage } from '../../lib/api'
 import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
 import { useEmojiSet } from '../emoji/useEmojiSet'
@@ -83,7 +86,12 @@ export function Composer({
   const [activeOption, setActiveOption] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const completion = completionAt(draft, cursor)
-  const customEmoji = useEmojiSet(server).list
+  const catalog = useEmojiSet(server)
+  const customEmoji = catalog.list
+  const [editRefs, setEditRefs] = useState(() =>
+    target?.kind === 'edit' ? (target.message.emojiRefs ?? []) : [],
+  )
+  const selections = target?.kind === 'edit' ? editRefs : (saved.selections ?? [])
   const summary = useAppStore((s) => s.servers.find((item) => item.id === server))
   // The member's default skin tone on this server, as the picker reads it.
   const user = useVoiceStore((s) => s.views[server]?.ownUserId) ?? ''
@@ -93,9 +101,12 @@ export function Composer({
       ? completeOptions(completion.kind, completion.query, members, customEmoji, tone)
       : []
   const emojiList = completion?.kind === ':'
-  const change = (value: string, position: number) => {
-    if (target?.kind === 'edit') setEditText(value)
-    else updateDraft(draftIdentity, { text: value })
+  const change = (value: string, position: number, selected?: { start: number; id: string }) => {
+    const refs = trackEmoji(draft, value, position, selections, catalog.byName, selected)
+    if (target?.kind === 'edit') {
+      setEditText(value)
+      setEditRefs(refs)
+    } else updateDraft(draftIdentity, { text: value, selections: refs })
     setCursor(position)
     setDismissed(false)
     setActiveOption(0)
@@ -118,7 +129,14 @@ export function Composer({
     const start = input.current?.selectionStart ?? cursor
     const end = input.current?.selectionEnd ?? cursor
     const next = insertAt(draft, start, end, choice)
-    if (next.value.length <= 4000) change(next.value, next.caret)
+    if (next.value.length <= 4000)
+      change(
+        next.value,
+        next.caret,
+        choice.kind === 'custom'
+          ? { start: next.value.indexOf(':', start), id: choice.emoji.id }
+          : undefined,
+      )
     const caret = next.value.length <= 4000 ? next.caret : end
     requestAnimationFrame(() => {
       input.current?.focus()
@@ -132,7 +150,11 @@ export function Composer({
     const value = draft.slice(0, completion.start) + option.value + draft.slice(completion.end)
     if (value.length > 4000) return
     const position = completion.start + option.value.length
-    change(value, position)
+    change(
+      value,
+      position,
+      option.custom ? { start: completion.start, id: option.custom.id } : undefined,
+    )
     setDismissed(true)
     requestAnimationFrame(() => {
       input.current?.focus()
@@ -172,10 +194,20 @@ export function Composer({
     setError('')
     try {
       if (target?.kind === 'edit') {
-        await chatAction(server, { kind: 'edit', message: target.message.id, content: draft })
+        await chatAction(server, {
+          kind: 'edit',
+          message: target.message.id,
+          content: draft,
+          selections,
+          revision: target.message.editedAt ?? 0,
+        })
       } else {
+        // Recheck text from older drafts and drafts typed while the
+        // catalog was loading. An already selected ID always wins.
+        const sendRefs = trackEmoji(draft, draft, draft.length, selections, catalog.byName)
         const identity = JSON.stringify([
           draft,
+          sendRefs,
           target?.message.id ?? null,
           uploads.items.map((i) => i.id),
         ])
@@ -183,6 +215,7 @@ export function Composer({
           serverId: server,
           channelId: channel,
           content: draft,
+          emojiSelections: sendRefs,
           replyTo: target?.message.id ?? null,
           attachmentIds: uploads.items.map((i) => i.id!),
           nonce: draftNonce(draftIdentity, identity),
@@ -195,7 +228,11 @@ export function Composer({
         const rest = now.startsWith(sentText)
           ? now.slice(sentText.length).replace(/^\r?\n/, '')
           : now
-        updateDraft(draftIdentity, { text: rest, reply: null })
+        updateDraft(draftIdentity, {
+          text: rest,
+          selections: trackEmoji(now, rest, 0, readSelections(draftIdentity), catalog.byName),
+          reply: null,
+        })
         setCursor(rest.length)
         uploads.clear()
       } else setCursor(0)
@@ -203,6 +240,14 @@ export function Composer({
       cancel()
       sent()
     } catch (e) {
+      if (
+        selections.length &&
+        e &&
+        typeof e === 'object' &&
+        'code' in e &&
+        String(e.code).startsWith('server_')
+      )
+        refreshEmojiSet(server)
       // A deletion can race Send before a new chat snapshot arrives.
       // Only a definitive lookup clears the displayed parent information.
       if (

@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package socialspeak.v1;
 
-// Shared wire types for SocialSpeak protocol v1.
+// Shared wire types for SocialSpeak protocol v2.
 //
 // Spec: docs/plan/02-protocol.md section 3.
 //

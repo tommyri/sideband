@@ -160,11 +160,17 @@ impl Messages {
             mentions,
             mentions_everyone: everyone,
         };
-        let stored = if let Some(value) = nonce.as_deref() {
-            messages::insert_with_nonce(&mut conn, message, actor, value, Timestamp::now()).await?
-        } else {
-            messages::insert(&mut conn, message).await?
-        };
+        let selected = selections(command.emoji_bindings.as_ref())?;
+        let stored = messages::insert_inner(
+            &mut conn,
+            message,
+            nonce
+                .as_deref()
+                .map(|value| (actor, value, Timestamp::now())),
+            selected.as_deref(),
+        )
+        .await
+        .map_err(binding_error)?;
         for file in &files {
             attachments::set_message(&mut conn, file.id, Some(id)).await?;
         }
@@ -217,15 +223,26 @@ impl Messages {
             )?;
         }
         let mentions = known_users(&mut conn, &mentioned).await?;
-        let stored = messages::edit(
+        let revision = current.edited_at.map_or(0, Timestamp::as_millis);
+        if command
+            .emoji_bindings
+            .as_ref()
+            .is_some_and(|b| b.base_edited_at != revision)
+        {
+            return Err(Error::Invalid("message changed, reopen the edit"));
+        }
+        let selected = selections(command.emoji_bindings.as_ref())?;
+        let stored = messages::edit_bound(
             &mut conn,
             message_id,
             &content,
             &mentions,
             everyone,
-            Timestamp::now(),
+            Timestamp::from_millis(Timestamp::now().as_millis().max(revision.saturating_add(1))),
+            selected.as_deref(),
         )
-        .await?;
+        .await
+        .map_err(binding_error)?;
         let wire = to_proto(&mut conn, &stored).await?;
         Ok(CommandReply {
             ack: ack::Result::Empty(v1::Empty::default()),
@@ -346,10 +363,63 @@ impl Messages {
     }
 }
 
+fn binding_error(error: db::Error) -> Error {
+    if matches!(error, db::Error::Conflict) {
+        Error::Invalid("emoji selection changed, select it again")
+    } else {
+        error.into()
+    }
+}
+
+fn selections(
+    input: Option<&v1::EmojiBindings>,
+) -> Result<Option<Vec<db::emoji_refs::Binding>>, Error> {
+    input
+        .map(|b| {
+            b.refs
+                .iter()
+                .map(|r| {
+                    Ok(db::emoji_refs::Binding {
+                        start: r.start_byte,
+                        len: r.byte_len,
+                        id: r
+                            .emoji_id
+                            .as_ref()
+                            .map(|id| required_id(id, "invalid emoji ID"))
+                            .transpose()?,
+                    })
+                })
+                .collect()
+        })
+        .transpose()
+}
+
+pub(crate) fn wire_refs(refs: Vec<db::emoji_refs::Binding>) -> Vec<v1::EmojiRef> {
+    refs.into_iter()
+        .map(|r| v1::EmojiRef {
+            start_byte: r.start,
+            byte_len: r.len,
+            emoji_id: r.id.map(id_to_bytes),
+        })
+        .collect()
+}
+
 /// Protobuf form of a stored message, including mentions and attachments.
 pub(crate) async fn to_proto(
     conn: &mut sqlx::SqliteConnection,
     message: &db::Message,
+) -> Result<v1::Message, db::Error> {
+    let refs = db::emoji_refs::load(conn, &[message.id])
+        .await?
+        .remove(&message.id)
+        .unwrap_or_default();
+    to_proto_with_refs(conn, message, refs).await
+}
+
+pub(crate) async fn to_proto_with_refs(
+    conn: &mut sqlx::SqliteConnection,
+    message: &db::Message,
+    refs: Vec<db::emoji_refs::Binding>,
 ) -> Result<v1::Message, db::Error> {
     let author = match message.author_id {
         Some(author_id) => users::get(conn, author_id).await?.map(|user| v1::User {
@@ -373,6 +443,7 @@ pub(crate) async fn to_proto(
         channel_id: id_to_bytes(message.channel_id),
         author,
         content: message.content.clone(),
+        emoji_refs: wire_refs(refs),
         reply_to: message.reply_to.map(id_to_bytes),
         attachments: files.into_iter().map(wire_attachment).collect(),
         mentions: mentions.into_iter().map(id_to_bytes).collect(),

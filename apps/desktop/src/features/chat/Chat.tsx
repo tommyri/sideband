@@ -60,7 +60,6 @@ export function Chat({
   )
   // Emoji belong to the server the conversation is on (#78).
   const emojiSet = useEmojiSet(server)
-  const customEmoji = emojiSet.byName
   const summary = useAppStore((s) => s.servers.find((entry) => entry.id === server))
   const draftId = draftKey(server, own ?? '', channel)
   const typing = useTyping(server, channel, own)
@@ -462,7 +461,8 @@ export function Chat({
                         content={message.content}
                         members={members}
                         own={own}
-                        emoji={customEmoji}
+                        refs={message.emojiRefs}
+                        byId={emojiSet.byId}
                       />
                       {message.editedAt !== null && <small> (edited)</small>}
                     </div>

@@ -213,9 +213,20 @@ async fn remove_emoji(
     answer(server.bot_command(&bot, Msg::DeleteEmoji(command)).await)
 }
 
-/// A reaction emoji from its path segment: `:name:` for a custom emoji,
+/// A reaction emoji from its path segment: c:ULID or l:ULID for a custom emoji,
 /// otherwise the Unicode emoji itself, percent-encoded.
 fn path_emoji(segment: &str) -> v1::ReactionEmoji {
+    if let Some((prefix @ ("c" | "l"), value)) = segment.split_once(':')
+        && let Ok(id) = parse_cursor(value)
+    {
+        return v1::ReactionEmoji {
+            kind: Some(v1::reaction_emoji::Kind::CustomId(v1::CustomReaction {
+                id: id_to_bytes(id),
+                name: String::new(),
+                legacy: prefix == "l",
+            })),
+        };
+    }
     let kind = match segment
         .strip_prefix(':')
         .and_then(|rest| rest.strip_suffix(':'))
@@ -475,9 +486,13 @@ async fn events(
         let data = serde_json::to_string(&frame).ok()?;
         Some((Ok::<_, Infallible>(Event::default().data(data)), frames))
     });
-    Sse::new(stream)
+    let mut response = Sse::new(stream)
         .keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
-        .into_response()
+        .into_response();
+    response
+        .headers_mut()
+        .insert("x-sideband-emoji-version", HeaderValue::from_static("2"));
+    response
 }
 
 /// The bot behind `Authorization: Bot <token>`. A `Bearer` session token is

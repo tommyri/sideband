@@ -1,4 +1,6 @@
 import { Children, memo, useState, type ReactNode } from 'react'
+import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
+import { bindEmoji } from './emojiBindings'
 import { InlineEmoji } from './InlineEmoji'
 import type { CustomEmoji } from '../emoji/useEmojiSet'
 import Markdown from 'react-markdown'
@@ -39,7 +41,6 @@ function Spoiler({ children }: { children: ReactNode }) {
     </span>
   )
 }
-const noEmoji: ReadonlyMap<string, CustomEmoji> = new Map()
 // Headings and tables keep showing as plain text, but their text is
 // decorated like a paragraph's.
 const headings = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const
@@ -48,13 +49,15 @@ export const RichMessage = memo(function RichMessage({
   content,
   members,
   own,
-  emoji = noEmoji,
+  refs,
+  byId,
 }: {
   content: string
   members: Map<string, ChatMember>
   own: string | null
-  /** The custom emoji of the conversation's server, by lowercase name. */
-  emoji?: ReadonlyMap<string, CustomEmoji>
+  /** Stored messages always supply this, even when there are no refs. */
+  refs?: readonly BridgeEmojiRef[]
+  byId?: ReadonlyMap<string, CustomEmoji>
 }) {
   const [error, setError] = useState('')
   const open = (url: string) => {
@@ -93,20 +96,7 @@ export const RichMessage = memo(function RichMessage({
             {member ? `@${member.displayName || member.username}` : '@everyone'}
           </mark>,
         )
-      else if (match[2])
-        for (const [n, piece] of shortcodeRun(value, index, raw, emoji).entries())
-          result.push(
-            typeof piece === 'string' ? (
-              piece
-            ) : (
-              <InlineEmoji
-                key={`${index}-${n}`}
-                emoji={piece.custom}
-                text={piece.text}
-                addedBy={addedBy(piece.custom.createdBy)}
-              />
-            ),
-          )
+      else if (match[2]) result.push(shortcodeRun(value, index, raw))
       else if (parseMessageLink(raw))
         result.push(
           <button key={index} className="chat-inline-link" onClick={() => open(raw)}>
@@ -150,7 +140,9 @@ export const RichMessage = memo(function RichMessage({
     <div className="chat-rich">
       <Markdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={plugins}
+        rehypePlugins={
+          refs?.length ? ([...plugins, bindEmoji(content, refs)] as typeof plugins) : plugins
+        }
         skipHtml
         allowedElements={[
           'p',
@@ -177,6 +169,21 @@ export const RichMessage = memo(function RichMessage({
         unwrapDisallowed
         urlTransform={safeLink}
         components={{
+          span: ({ node, children, ...props }) => {
+            const index = node?.properties['data-emoji-ref']
+            if (index === undefined) return <span {...props}>{children}</span>
+            const ref = refs?.[Number(index)]
+            const custom = ref?.emojiId ? byId?.get(ref.emojiId) : undefined
+            return custom && ref ? (
+              <InlineEmoji
+                emoji={custom}
+                text={content.slice(ref.start, ref.start + ref.length)}
+                addedBy={addedBy(custom.createdBy)}
+              />
+            ) : (
+              <>{children}</>
+            )
+          },
           p: ({ children }) => <p>{decorate(children)}</p>,
           strong: ({ children }) => <strong>{decorate(children)}</strong>,
           em: ({ children }) => <em>{decorate(children)}</em>,

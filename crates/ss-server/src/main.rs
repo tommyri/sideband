@@ -97,6 +97,11 @@ enum Command {
         #[arg(long, default_value = "127.0.0.1:4433")]
         bind: SocketAddr,
     },
+    /// Report the emoji ID conversion on a read-only 0018 database.
+    PreviewEmojiMigration {
+        #[arg(long, default_value_os_t = default_data_dir())]
+        data_dir: PathBuf,
+    },
     /// Exit non-zero unless `data-dir/socialspeak.db` already has every
     /// embedded migration. Does not apply SQL and does not listen.
     CheckMigrations {
@@ -371,6 +376,11 @@ async fn start() -> anyhow::Result<()> {
         Command::Spike { data_dir, bind } => {
             stderr_logs();
             spike(data_dir, bind).await?;
+        }
+        Command::PreviewEmojiMigration { data_dir } => {
+            let report =
+                ss_server::db::emoji_upgrade::preview(&data_dir.join("socialspeak.db")).await?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
         Command::CheckMigrations { data_dir } => {
             stderr_logs();

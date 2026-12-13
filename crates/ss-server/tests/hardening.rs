@@ -197,7 +197,7 @@ fn login(username: &str) -> v1::Hello {
 
 fn token_hello(token: &str) -> v1::Hello {
     v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         client_name: "test".into(),
         auth: Some(v1::hello::Auth::SessionToken(token.into())),
         ..Default::default()

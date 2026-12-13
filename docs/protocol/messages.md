@@ -16,9 +16,9 @@ connection lifecycle, limits and REST are in the
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
-- [messages.proto](#messagesproto): [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
+- [messages.proto](#messagesproto): [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice)
-- [reactions.proto](#reactionsproto): [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
+- [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`SetChannelOverride`](#setchanneloverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
 - [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
 
@@ -76,7 +76,7 @@ First message on the control stream.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
-| `protocol_version` | 1 | `uint32` |  | Must be `PROTOCOL_VERSION` (1) for this schema. |
+| `protocol_version` | 1 | `uint32` |  | Must be `PROTOCOL_VERSION` (2) for this schema. |
 | `client_name` | 2 | `string` |  | Short client product name. |
 | `client_version` | 3 | `string` |  | Client build version. |
 | `os` | 4 | `string` |  | Operating system label. |
@@ -477,7 +477,7 @@ No description.
 
 ## common.proto
 
-Shared wire types for SocialSpeak protocol v1.
+Shared wire types for SocialSpeak protocol v2.
 
 Spec: docs/plan/02-protocol.md section 3.
 
@@ -648,8 +648,8 @@ A server's custom emoji.
 Spec: docs/plan/02-protocol.md sections 3, 6 and 7.
 
 A message names a custom emoji as plain `:name:` in its text; the server
-never rewrites it, and clients resolve the name against the set at render
-time. The set does not travel in `Welcome`: `Snapshot.emoji_revision`
+binds each occurrence to an immutable ID alongside the unchanged text.
+Clients use only that ID at render time. The set does not travel in `Welcome`: `Snapshot.emoji_revision`
 carries a marker, and a client whose stored copy has another marker pages
 through `ListEmoji`, which also carries the limits and ceilings; the
 marker changes when those do too. Every change after that comes as an
@@ -1006,6 +1006,25 @@ Unfurled link. Later previews arrive via `MessageUpdated`.
 | `image_url` | 4 | `string` | `optional` | Preview image URL. |
 | `site_name` | 5 | `string` | `optional` | Site name. |
 
+### `EmojiRef`
+
+A shortcode in the stored UTF-8 body. No ID means keep the literal text.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `start_byte` | 1 | `uint32` |  |  |
+| `byte_len` | 2 | `uint32` |  |  |
+| `emoji_id` | 3 | `bytes` | `optional` |  |
+
+### `EmojiBindings`
+
+Explicit selections. Omission permits resolution at commit for text-only senders.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `refs` | 1 | [`EmojiRef`](#emojiref) | `repeated` |  |
+| `base_edited_at` | 2 | `int64` |  | Required on an explicit edit. Zero for a never-edited message. |
+
 ### `Message`
 
 A text message.
@@ -1025,6 +1044,7 @@ A text message.
 | `webhook_id` | 11 | `bytes` | `optional` | Webhook id when a webhook authored the message. |
 | `webhook_name` | 12 | `string` | `optional` | Name shown for a webhook message. Absent when a user wrote it. |
 | `reactions` | 13 | [`ReactionSummary`](#reactionsummary) | `repeated` | Reactions, one per emoji, ordered by the oldest reaction each emoji still has, with `me` for the member who loaded it. Set in history pages and search results from servers advertising `reactions`; always empty in `MessageCreated`, `MessageUpdated` and `MessageDeleted`, where a client keeps the reactions it holds. |
+| `emoji_refs` | 14 | [`EmojiRef`](#emojiref) | `repeated` | Authoritative, including when empty. Never resolve history by name. |
 
 ### `CreateWebhook`
 
@@ -1067,6 +1087,7 @@ Post a message. `nonce` lets the client match its own echo.
 | `reply_to` | 3 | `bytes` | `optional` | Replied-to message id. Absent when not a reply. |
 | `attachment_ids` | 4 | `bytes` | `repeated` | Already-uploaded attachment ids. |
 | `nonce` | 5 | `string` | `optional` | Client dedupe token, echoed on `MessageCreated`. |
+| `emoji_bindings` | 6 | [`EmojiBindings`](#emojibindings) |  |  |
 
 ### `EditMessage`
 
@@ -1076,6 +1097,7 @@ Replace a message body.
 |---|---|---|---|---|
 | `message_id` | 1 | `bytes` |  | Message to edit. |
 | `content` | 2 | `string` |  | New body. |
+| `emoji_bindings` | 3 | [`EmojiBindings`](#emojibindings) |  |  |
 
 ### `DeleteMessage`
 
@@ -1298,16 +1320,28 @@ emoji's count after it. Who reacted is loaded on demand with
 `ListReactions`. Reactions never travel in `Welcome`. The server
 advertises `reactions` in `ServerInfo.features`.
 
+### `CustomReaction`
+
+The upload ID or an isolated, read-only legacy group. The server supplies
+the display name on output, even after deletion.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `id` | 1 | `bytes` |  |  |
+| `name` | 2 | `string` |  |  |
+| `legacy` | 3 | `bool` |  |  |
+
 ### `ReactionEmoji`
 
-A reaction's emoji: one Unicode emoji or a server custom emoji by name.
+One Unicode emoji or a custom reaction keyed by identity.
 
 `kind` (oneof): Which kind of emoji.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `unicode` | 1 | `string` | `oneof kind` | One emoji from the shared catalog (`crates/ss-core/data/emoji-catalog.json`): an entry's sequence or one of its skin-tone variants. U+FE0F is optional when sending; the server sends the catalog's spelling. |
-| `custom` | 2 | `string` | `oneof kind` | A custom emoji's name, lowercase, without colons. Adding needs an emoji of that name on the server; a reaction stays when the emoji is removed, and clients then show it as `:name:` text. |
+| `custom` | 2 | `string` | `oneof kind` | Legacy name-only input is refused with an upgrade error. |
+| `custom_id` | 3 | [`CustomReaction`](#customreaction) | `oneof kind` |  |
 
 ### `ReactionSummary`
 
@@ -1344,7 +1378,7 @@ with `Ack.empty`.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `message_id` | 1 | `bytes` |  | 16-byte id of a message the member can see. |
-| `emoji` | 2 | [`ReactionEmoji`](#reactionemoji) |  | The emoji. A Unicode emoji is matched without U+FE0F, and a custom name need not exist any more. |
+| `emoji` | 2 | [`ReactionEmoji`](#reactionemoji) |  | Unicode matches without U+FE0F. Custom IDs still work after deletion and legacy groups remain removable. |
 
 ### `ListReactions`
 

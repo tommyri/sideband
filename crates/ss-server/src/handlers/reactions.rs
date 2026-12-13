@@ -86,23 +86,22 @@ impl Reactions {
 
     async fn add(&self, actor: Id, command: &v1::AddReaction) -> Result<CommandReply, Error> {
         let message_id = message_id(&command.message_id)?;
-        let emoji = match kind(command.emoji.as_ref())? {
-            Kind::Unicode(sequence) => ReactionEmoji::unicode(sequence).map_err(refused)?,
-            Kind::Custom(name) => ReactionEmoji::custom(name).map_err(refused)?,
-        };
+        let stored = stored_key(command.emoji.as_ref(), true)?;
         self.changes
             .check(&actor)
             .map_err(|wait| Error::RateLimited("reacting too quickly", wait))?;
-        let stored = emoji.stored();
         let mut guard = self.perms.pool().write().await;
         let mut tx = guard.begin().await.map_err(db::Error::from)?;
         let channel = self.visible_message(&mut tx, actor, message_id).await?;
         self.allow(actor, channel, Permissions::ADD_REACTIONS)?;
-        if let ReactionEmoji::Custom(name) = &emoji
-            && !custom_emoji::name_taken(&mut tx, name).await?
-        {
-            return Err(Error::NotFound("unknown custom emoji"));
-        }
+        let name = if let Some(key) = ss_core::reaction::CustomKey::parse(&stored) {
+            let row = custom_emoji::get(&mut tx, key.id)
+                .await?
+                .ok_or(Error::NotFound("unknown custom emoji"))?;
+            Some(row.name)
+        } else {
+            None
+        };
         if reactions::has(&mut tx, message_id, actor, &stored).await? {
             return Ok(empty());
         }
@@ -124,7 +123,7 @@ impl Reactions {
             ));
         }
         let now = Timestamp::now().as_millis();
-        reactions::insert(&mut tx, message_id, actor, &stored, now).await?;
+        reactions::insert_named(&mut tx, message_id, actor, &stored, name.as_deref(), now).await?;
         tx.commit().await.map_err(db::Error::from)?;
         // Published before the writer is released: events leave in the
         // order the changes were stored.
@@ -134,7 +133,7 @@ impl Reactions {
                 message_id: id_to_bytes(message_id),
                 channel_id: id_to_bytes(channel),
                 user_id: id_to_bytes(actor),
-                emoji: Some(rules::wire_emoji(&emoji)),
+                emoji: Some(rules::wire_stored(&stored, name.as_deref())),
                 count: u32::try_from(count.saturating_add(1)).unwrap_or(u32::MAX),
             }),
         );
@@ -144,15 +143,15 @@ impl Reactions {
 
     async fn remove(&self, actor: Id, command: &v1::RemoveReaction) -> Result<CommandReply, Error> {
         let message_id = message_id(&command.message_id)?;
-        let emoji = stored_emoji(command.emoji.as_ref())?;
+        let stored = stored_key(command.emoji.as_ref(), false)?;
         self.changes
             .check(&actor)
             .map_err(|wait| Error::RateLimited("reacting too quickly", wait))?;
-        let stored = emoji.stored();
         let mut guard = self.perms.pool().write().await;
         let mut tx = guard.begin().await.map_err(db::Error::from)?;
         // Only the caller's own row is ever named: `user_id = actor`.
         let channel = self.visible_message(&mut tx, actor, message_id).await?;
+        let name = fallback(&mut tx, message_id, &stored).await?;
         if !reactions::delete(&mut tx, message_id, actor, &stored).await? {
             return Ok(empty());
         }
@@ -164,7 +163,7 @@ impl Reactions {
                 message_id: id_to_bytes(message_id),
                 channel_id: id_to_bytes(channel),
                 user_id: id_to_bytes(actor),
-                emoji: Some(rules::wire_emoji(&emoji)),
+                emoji: Some(rules::wire_stored(&stored, name.as_deref())),
                 count: u32::try_from(count).unwrap_or(u32::MAX),
             }),
         );
@@ -174,16 +173,16 @@ impl Reactions {
 
     async fn list(&self, actor: Id, command: &v1::ListReactions) -> Result<CommandReply, Error> {
         let message_id = message_id(&command.message_id)?;
-        let emoji = stored_emoji(command.emoji.as_ref())?;
+        let stored = stored_key(command.emoji.as_ref(), false)?;
         let after = command.cursor.as_deref().map(decode_cursor).transpose()?;
         let limit = match usize::try_from(command.limit) {
             Ok(0) | Err(_) => rules::MAX_PAGE,
             Ok(limit) => limit.min(rules::MAX_PAGE),
         };
-        let stored = emoji.stored();
         let mut pooled = self.perms.pool().read().await?;
         let mut tx = pooled.begin().await.map_err(db::Error::from)?;
         let _channel = self.visible_message(&mut tx, actor, message_id).await?;
+        let name = fallback(&mut tx, message_id, &stored).await?;
         let fetch = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
         let mut rows = reactions::reactors(&mut tx, message_id, &stored, after, fetch).await?;
         let more = rows.len() > limit;
@@ -219,7 +218,7 @@ impl Reactions {
         Ok(CommandReply {
             ack: ack::Result::ReactionPage(v1::ReactionPage {
                 message_id: id_to_bytes(message_id),
-                emoji: Some(rules::wire_emoji(&emoji)),
+                emoji: Some(rules::wire_stored(&stored, name.as_deref())),
                 reactors,
                 next,
                 count: u32::try_from(count).unwrap_or(u32::MAX),
@@ -342,19 +341,47 @@ fn kind(emoji: Option<&v1::ReactionEmoji>) -> Result<&Kind, Error> {
         .ok_or(Error::Invalid("a reaction needs an emoji"))
 }
 
-/// An emoji named to find a stored reaction: a Unicode one need not be in
-/// the catalog any more, nor a custom one on the server.
-fn stored_emoji(emoji: Option<&v1::ReactionEmoji>) -> Result<ReactionEmoji, Error> {
+async fn fallback(
+    conn: &mut sqlx::SqliteConnection,
+    message: Id,
+    key: &str,
+) -> Result<Option<String>, Error> {
+    if ss_core::reaction::CustomKey::parse(key).is_some() {
+        return Ok(reactions::original_name(conn, message, key).await?);
+    }
+    Ok(None)
+}
+
+fn stored_key(emoji: Option<&v1::ReactionEmoji>, adding: bool) -> Result<String, Error> {
     match kind(emoji)? {
-        Kind::Unicode(sequence) => ReactionEmoji::unicode_stored(sequence).map_err(refused),
-        Kind::Custom(name) => ReactionEmoji::custom(name).map_err(refused),
+        Kind::Unicode(text) => {
+            let checked = if adding {
+                ReactionEmoji::unicode(text)
+            } else {
+                ReactionEmoji::unicode_stored(text)
+            };
+            Ok(checked.map_err(refused)?.stored())
+        }
+        Kind::Custom(_) => Err(Error::Invalid(
+            "custom reactions require an emoji ID, upgrade the client",
+        )),
+        Kind::CustomId(custom) => {
+            if adding && custom.legacy {
+                return Err(Error::NotFound("unknown custom emoji"));
+            }
+            let id = id_from_bytes(&custom.id).map_err(|_| Error::Invalid("invalid emoji ID"))?;
+            Ok(ss_core::reaction::CustomKey {
+                id,
+                legacy: custom.legacy,
+            }
+            .to_string())
+        }
     }
 }
 
 fn refused(error: ReactionError) -> Error {
     match error {
         ReactionError::NotAnEmoji => Error::Invalid("a reaction must be a single emoji"),
-        ReactionError::Name(_) => Error::Invalid("not a custom emoji name"),
     }
 }
 

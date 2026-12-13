@@ -11,6 +11,8 @@ pub mod bots;
 pub mod channels;
 mod convert;
 pub mod custom_emoji;
+pub(crate) mod emoji_refs;
+pub mod emoji_upgrade;
 pub mod invites;
 pub mod link_previews;
 pub mod messages;
@@ -115,6 +117,7 @@ impl Pool {
         }
         let mut write = sqlx::SqliteConnection::connect_with(&options(&path, true)).await?;
         migrator().run(&mut write).await?;
+        emoji_upgrade::complete(&mut write).await?;
         if let Some(count) = sqlx::query_scalar::<_, String>(
             "SELECT value FROM server_settings WHERE key = 'migration.invites_plaintext_invalidated'",
         )
@@ -216,6 +219,12 @@ pub async fn check(path: &Path) -> Result<(), Error> {
         if row.success == 0 || row.checksum.as_slice() != migration.checksum.as_ref() {
             return Err(Error::MigrationMismatch);
         }
+    }
+    if settings::get(&mut conn, "migration.emoji_ids")
+        .await?
+        .is_none_or(|s| s.value != "done")
+    {
+        return Err(Error::PendingMigrations);
     }
     Ok(())
 }
