@@ -420,55 +420,61 @@ imitate another member's name. The protocol always includes the immutable
 username in each `User` carried by snapshots and member/message events, and
 the voice and text UI tasks require rendering it beside every display name.
 
-**`Welcome` size.** Apart from DMs, a `Welcome` is sent in full: every
-guild channel the member can see, every role, every member, every voice seat.
-`tests/welcome_bound.rs` measures it with the snapshot builder and the
-protobuf encoder. "Longest" puts every string at its longest allowed length
-in four-byte characters, with an avatar on every member; "typical" uses
-ASCII names of about 11 characters, no topic, avatar or activity.
+**`Welcome` size.** A QUIC sign-in must fit the entire protobuf
+`ServerEnvelope` in 1,048,576 bytes. This includes field tags and nested
+length prefixes. The four-byte transport prefix is separate. The server
+includes the member list and grants, roles, visible channels, read cursors,
+voice seats and visible audio, video and screen tracks. Track descriptions
+travel at sign-in even if the viewer has not subscribed to the media.
 
-| Item | Longest | Typical |
-|---|---|---|
-| Member (with the `@everyone` id) | 359 B | 70 B |
-| Activity of an online member (at most 256, one per connection) | +516 B | 0 |
+The first DM page contains at most 100 conversations. If the reply is too
+large, the server repeatedly halves this page, drops the corresponding read
+states and sets a cursor for `ListDms`. Even an empty deferred page keeps a
+cursor. If the remaining envelope exceeds the limit, the first reply is an
+`INVALID` error with “welcome response is too large”. The oversized candidate
+never goes on the wire. Which rooms the viewer can see can change the outcome.
+
+The [size tests](../crates/ss-server/tests/welcome_bound.rs) measure individual
+costs with the production builder. The long example uses four-byte characters
+where permitted, avatars and full activities. The typical example uses short
+ASCII names, no topics, no avatars and no activity. Field sizes vary with
+the data and protobuf length prefixes.
+
+| Item | Long example | Typical example |
+|---|---:|---:|
+| Member including `@everyone` | 359 B | 70 B |
+| Online activity | +516 B | 0 |
 | Role | 436 B | 44 B |
-| Role a member holds, besides `@everyone` | 18 B | 18 B |
-| Guild channel without a topic (voice, every setting) | 341 B | 85 B |
-| Topic, on a channel that has one | its UTF-8 bytes + 3 B (a full one: 4,099 B) | 0 |
-| Read state, one per channel at most | 44 B | 44 B |
-| Voice seat (state and track), one per connection at most | 138 B | 138 B |
-| Custom emoji revision marker (the emoji themselves are not sent) | 18 B | 18 B |
-| Reactions (history and search carry them, never the snapshot) | 0 | 0 |
-| User, server info, token | about 2 KB | about 2 KB |
+| Additional role held by a member | 18 B | 18 B |
+| Channel without topic (configured voice or plain text) | 342 B | 86 B |
+| Full 1,024-character topic | +4,099 B | 0 |
+| Guild read state with maximum mention count | 44 B | 44 B |
+| Audio seat with flags and track at maximum field widths | 138 B | 138 B |
+| Custom emoji revision marker | 18 B | 18 B |
+| Reactions | 0 | 0 |
 
-The bound that holds, with M members, R roles, G role grants, C channels
-and T topic bytes: with longest strings and all 256 connections online with
-a full activity and a voice seat, a `Welcome` fits one 1 MiB frame while
-359·M + 436·R + 18·G + 388·C + T ≤ 870,000 bytes (1 MiB less 132 KB of
-activities, 35 KB of seats, and the fixed part; 388 B is a channel, its read
-state and its topic's framing). With typical strings the same holds for
-70·M + 44·R + 18·G + 129·C ≤ 1,000,000.
+The audio-only example with 1,000 long profiles, five grants each, 256 seats,
+a read state budgeted for every channel and all role, channel and topic limits
+reached measured 987,137 B. The typical example with 8,000 members, two grants
+each, 200 channels plus a category and all 250 roles measured 884,214 B.
+Neither figure guarantees a successful sign-in with video. One visible screen
+track with a 65,536-byte codec description and two 4,096-byte rendition
+descriptions added 73,883 B in the [loopback tests](plan/tasks/T-139-welcome-size-coverage.md#measurements).
 
-No member can reach the bound by creating content. Roles are capped at 250
-(109 KB at most), channels at 500 and their topics at 64 KiB together, so
-roles and channels take at most 368 KB however their strings are chosen;
-`UpdateChannel` cannot pass the topic budget, renames and voice settings are
-bounded per channel, and categories count as channels. That leaves members
-at least 501 KB: about 1,100 longest members holding five roles each, or
-(from the per-item costs) about 6,000 typical members holding two roles
-even when every role and channel string is longest. Measured at both caps,
-with the topic budget spread over every channel (the worst split), a read
-state on every channel, every connection seated and online, and every
-string longest, 1,000 members holding five roles each is 987 KB
-(`a_welcome_at_the_channel_and_role_caps_leaves_member_headroom`). With
-typical strings, 200 channels and 8,000 members holding two roles each,
-at the role cap, is 884 KB. A server already past a cap (created before
-T-112) keeps its channels and topics and can rename, move, shrink, clear and
-delete them; it only cannot add a channel, or topic bytes, until it is back
-under. Members and grants are not capped: past the bound, every `Hello` is
-refused with "welcome response is too large" (and logged) until the guild
-shrinks. Paging members would lift that; it is a protocol change and is not
-made. DMs never cause the refusal: they are halved until the frame fits.
+With 1,000 members and 18 grants on each of 998 background accounts, the
+live test admitted the viewer with audio alone. Adding the visible screen
+left 1,098,926 B even after all 100 DMs were deferred. The same viewer could
+sign in when the room was hidden. With 14 grants instead, the visible screen
+fit after 50 DMs were deferred. The server preserves all stored content.
+Older servers above the channel or topic cap can still rename, move, shrink,
+clear and delete existing channels. They cannot increase an exceeded budget.
+
+The internal `/metrics` endpoint reports `socialspeak_welcome_before_bytes`
+and `socialspeak_welcome_after_bytes` for candidate sizes, including refusals.
+`socialspeak_welcome_trimmed_total` counts candidates trimmed at least once,
+`socialspeak_welcome_dms_removed_total` counts entries deferred and
+`socialspeak_welcome_oversize_total` counts size refusals. The series have
+no member, credential or room labels.
 
 ## 8. Transport and HTTP hardening
 

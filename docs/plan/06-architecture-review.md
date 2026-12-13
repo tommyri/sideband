@@ -27,7 +27,13 @@ For 100 changes the [reaction fixture](tasks/T-132-desktop-snapshot-ordering.md#
 went from 100 directory reads to two in T-132 and zero in T-138. Only
 the open conversation was read, twice.
 
-**T-139** can measure Welcome size while installed checks are pending.
+**T-139 is complete.** The [loopback measurements](tasks/T-139-welcome-size-coverage.md#measurements)
+reproduced a legacy refusal at the guild limits. With 18 grants per seeded
+member, a visible screen share left the reply 50,350 bytes over the limit
+after all DMs were deferred. The same viewer could sign in with the room
+hidden. The eight-member group signed in throughout. **T-140** can now
+use these cases to verify negotiated paging.
+
 Book the listening group and VPS early. T-069 can run on the current server.
 
 Priority determines what to pick when more than one task is ready.
@@ -95,8 +101,8 @@ Keep full snapshots for startup and recovery. Migrate the desktop on the
 existing wire protocol first. T-141 uses the ordering rules from T-138.
 Test the server with paging disabled and enabled before clients opt in.
 Preserve the legacy exchange for rollback, including its documented size
-limit. A reproduced refusal on an ordinary friend-group fixture warrants
-moving T-139 through T-141 up in priority.
+limit. Keep T-140 and T-141 at P2 while the known refusal is confined to
+the large fixture. Raise their priority if ordinary friend groups hit it.
 
 The reference behavior for T-143 is the approved profile-first flow.
 T-144 proposes an experiment. Follow the [FigCraft workflow](../design/README.md#implementing-a-design)

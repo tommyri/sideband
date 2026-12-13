@@ -285,9 +285,12 @@ returns the next page of at most 100, newest first, with the caller's read
 states for those conversations, and `DmPage.next` while more remain.
 `Snapshot.read_states` covers guild channels and the DMs included, every
 included DM with a read state (an empty `last_read_message_id` when never
-read). If a
-`Welcome` would still exceed one frame, the server halves the DM list until it
-fits; a login is never refused for its DMs. A conversation the session was
+read). If a `Welcome` would exceed one frame, the server repeatedly halves
+the DM page and removes the corresponding read states. A cursor remains even
+when no DMs fit. If the envelope still exceeds 1 MiB, the server replies with
+`INVALID`. Visible screen tracks and member grants can cause this
+[legacy refusal](tasks/T-139-welcome-size-coverage.md#measurements).
+A conversation the session was
 not sent is announced with `ChannelCreated` before the first event in it.
 
 DM channel events reach only that conversation's members: a member sees

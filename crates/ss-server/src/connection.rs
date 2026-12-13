@@ -604,14 +604,21 @@ impl Server {
         }
         self.voice.fill(&mut snapshot, authed.user.id);
         let server_name = self.auth.server_name().await;
-        let mut welcome = welcome_envelope(request_id, authed, conn_id, &server_name, snapshot);
-        if let Some(server_envelope::Msg::Welcome(w)) = welcome.msg.as_mut() {
-            w.profile_grant_generation =
-                self.auth.profile_grant_generation(authed.session_id).await;
-        }
-        // Never refuse a login over its DMs: halve them until the frame fits.
-        // The client loads the rest with `ListDms`.
-        while welcome.encoded_len() > ss_proto::MAX_FRAME_LEN {
+        let generation = self.auth.profile_grant_generation(authed.session_id).await;
+        let mut welcome = welcome_envelope(
+            request_id,
+            authed,
+            conn_id,
+            &server_name,
+            generation,
+            snapshot,
+        );
+        // Halve the DM page until the frame fits or only its cursor remains.
+        // The client loads deferred conversations with `ListDms`.
+        let before = welcome.encoded_len();
+        let mut after = before;
+        let mut removed = 0;
+        while after > ss_proto::MAX_FRAME_LEN {
             let Some(server_envelope::Msg::Welcome(v1::Welcome {
                 snapshot: Some(snapshot),
                 ..
@@ -623,10 +630,19 @@ impl Server {
                 break;
             }
             let keep = snapshot.direct_messages.len() / 2;
+            removed += snapshot.direct_messages.len() - keep;
             snapshot::keep_direct(snapshot, keep);
+            after = welcome.encoded_len();
         }
-        if welcome.encoded_len() > ss_proto::MAX_FRAME_LEN {
-            tracing::warn!(user_id = %authed.user.id, "welcome exceeds one frame without DMs");
+        let oversized = after > ss_proto::MAX_FRAME_LEN;
+        crate::observe::record_welcome(before, after, removed, oversized);
+        if oversized {
+            tracing::warn!(
+                before,
+                after,
+                removed,
+                "welcome exceeds one frame without DMs"
+            );
             let error = v1::ServerEnvelope::error(
                 request_id,
                 v1::ErrorCode::Invalid,
@@ -797,11 +813,15 @@ struct Pump {
     quic: quinn::Connection,
 }
 
-fn welcome_envelope(
+/// Assemble the authenticated, untrimmed sign-in reply. This may exceed the
+/// frame limit. Only `prepare_welcome` trims DMs and admits a reply for sending.
+#[must_use]
+pub fn welcome_envelope(
     request_id: u32,
     authed: &auth::Authenticated,
     conn_id: Id,
     server_name: &str,
+    profile_grant_generation: Option<u64>,
     snapshot: v1::Snapshot,
 ) -> v1::ServerEnvelope {
     v1::ServerEnvelope {
@@ -839,7 +859,7 @@ fn welcome_envelope(
             resume_token: authed.resume_token.clone(),
             snapshot: Some(snapshot),
             conn_id: id_to_bytes(conn_id),
-            profile_grant_generation: None,
+            profile_grant_generation,
         })),
     }
 }

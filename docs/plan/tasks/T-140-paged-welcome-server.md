@@ -41,3 +41,13 @@ Changing codecs, database engines or existing clients' frame limits.
   Add framing round trips and parser coverage for the new messages.
 
 ## Notes from implementation
+
+### Regression fixtures from T-139
+
+Reuse [`Live::at_caps`](../../../crates/ss-server/tests/welcome_bound/live.rs)
+with 14 and 18 grants, a live `screen(true)` track and 100 group DMs.
+The [legacy measurements](T-139-welcome-size-coverage.md#measurements)
+include a successful trim and a refusal after all DMs were deferred.
+Keep those outcomes for clients without the capability. In negotiated mode,
+verify the same viewer can sign in at both grant counts, page through all
+authorized entries and lose access to the hidden room and its tracks.

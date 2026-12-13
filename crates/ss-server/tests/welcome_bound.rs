@@ -1,12 +1,17 @@
-//! The `Welcome` size bound in `docs/security.md` section 7, measured with the
-//! real snapshot builder and the protobuf encoder.
+//! The `Welcome` measurements in `docs/security.md` section 7. The cost
+//! examples here use synthetic presence, seats and cursors. The live tests
+//! sign in over QUIC and compare the actual first reply with server metrics.
 //!
-//! [`Strings::Longest`] puts every string at its longest allowed value in
-//! four-byte characters, gives every member an avatar, and gives the members
+//! In the cost examples, [`Strings::Longest`] uses long four-byte strings
+//! where allowed, gives every member an avatar, and gives the members
 //! that can be online at once (one per connection, `MAX_CONNECTIONS`) a full
 //! presence activity. [`Strings::Typical`] uses short ASCII names, no topics,
 //! no avatars and no activity. [`Topics`] says how the seeded channels carry
 //! topics under [`Strings::Longest`].
+
+mod common;
+#[path = "welcome_bound/live.rs"]
+mod live;
 
 use std::sync::Arc;
 
@@ -14,7 +19,7 @@ use prost::Message as _;
 use ss_core::{ChannelKind, Id, Permissions, UserKind, VoiceProfile};
 use ss_proto::{v1, validate::id_to_bytes};
 use ss_server::{
-    MAX_CONNECTIONS,
+    MAX_CONNECTIONS, auth, connection,
     db::{self, NewChannel, NewRole, NewUser, channels, roles, users},
     limits,
     perms::PermissionService,
@@ -93,10 +98,19 @@ struct Seeded {
     viewer: Id,
     pool: Arc<db::Pool>,
     perms: PermissionService,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 async fn seed(guild: Guild) -> Seeded {
+    let voices = if guild.strings == Strings::Longest {
+        guild.channels
+    } else {
+        0
+    };
+    seed_rooms(guild, voices).await
+}
+
+async fn seed_rooms(guild: Guild, voices: usize) -> Seeded {
     let dir = tempfile::tempdir().unwrap();
     let pool = Arc::new(
         db::Pool::open(dir.path().join("socialspeak.db"))
@@ -132,15 +146,23 @@ async fn seed(guild: Guild) -> Seeded {
         }
     }
     let creator = viewer.unwrap();
-    let category = channels::insert(&mut tx, channel(strings, creator, None, 1, 0))
-        .await
-        .unwrap()
-        .id;
+    let category = channels::insert(
+        &mut tx,
+        channel(strings, creator, ChannelKind::Category, None, 1, 0),
+    )
+    .await
+    .unwrap()
+    .id;
     let mut topic_bytes = 0;
     for n in 0..guild.channels {
         let position = i64::try_from(n).unwrap() + 10;
         let chars = guild.topics.chars(n, guild.channels);
-        let row = channel(strings, creator, Some(category), position, chars);
+        let kind = if n < voices {
+            ChannelKind::Voice
+        } else {
+            ChannelKind::Text
+        };
+        let row = channel(strings, creator, kind, Some(category), position, chars);
         topic_bytes += row.topic.as_ref().map_or(0, String::len);
         channels::insert(&mut tx, row).await.unwrap();
     }
@@ -153,41 +175,41 @@ async fn seed(guild: Guild) -> Seeded {
         viewer: creator,
         pool: Arc::clone(&pool),
         perms: PermissionService::open(pool).await.unwrap(),
-        _dir: dir,
+        dir,
     }
 }
 
-/// A category without a parent, else the largest channel `strings` allows: a
-/// voice channel with a topic of `topic_chars` (none when zero), every voice
-/// setting, and a parent.
+/// At the limits, use every voice setting and spend the given topic budget.
 fn channel(
     strings: Strings,
     creator: Id,
+    kind: ChannelKind,
     parent: Option<Id>,
     position: i64,
     topic_chars: usize,
 ) -> NewChannel {
-    let longest = strings == Strings::Longest && parent.is_some();
+    let full_voice = strings == Strings::Longest && kind == ChannelKind::Voice;
     NewChannel {
         id: Id::generate(),
-        kind: match (parent, longest) {
-            (None, _) => ChannelKind::Category,
-            (Some(_), true) => ChannelKind::Voice,
-            (Some(_), false) => ChannelKind::Text,
-        },
+        kind,
         name: strings.text(64, "general-chat"),
-        topic: (longest && topic_chars > 0).then(|| strings.text(topic_chars, "")),
+        topic: (topic_chars > 0 && strings == Strings::Longest)
+            .then(|| strings.text(topic_chars, "")),
         parent_id: parent,
         position,
-        voice_profile: longest.then_some(VoiceProfile::Music),
-        voice_bitrate: longest.then_some(510_000),
-        user_limit: longest.then_some(99),
+        voice_profile: (kind == ChannelKind::Voice).then_some(if full_voice {
+            VoiceProfile::Music
+        } else {
+            VoiceProfile::Voice
+        }),
+        voice_bitrate: full_voice.then_some(510_000),
+        user_limit: full_voice.then_some(99),
         created_by: creator,
     }
 }
 
-/// Encoded size of the `Welcome` envelope the seeded viewer would get.
-async fn welcome_len(guild: Guild) -> usize {
+/// Production envelope with conservative token, grant, activity and avatar sizes.
+async fn example(guild: Guild) -> v1::ServerEnvelope {
     let seeded = seed(guild).await;
     let longest = guild.strings == Strings::Longest;
     let activity = guild.strings.text(128, "");
@@ -208,23 +230,29 @@ async fn welcome_len(guild: Guild) -> usize {
             presence.activity.clear();
         }
     }
-    let user = snapshot.members[0].user.clone();
-    v1::ServerEnvelope {
-        request_id: u32::MAX,
-        msg: Some(v1::server_envelope::Msg::Welcome(v1::Welcome {
+    let mut user = users::get(&mut seeded.pool.read().await.unwrap(), seeded.viewer)
+        .await
+        .unwrap()
+        .unwrap();
+    user.avatar_attachment_id = longest.then(Id::generate);
+    connection::welcome_envelope(
+        u32::MAX,
+        &auth::Authenticated {
             user,
-            server_info: Some(v1::ServerInfo {
-                name: guild.strings.text(64, "Sideband"),
-                version: "0.0.0-measured".into(),
-                features: (0..16).map(|n| format!("feature-{n:0>16}")).collect(),
-            }),
             resume_token: "t".repeat(64),
-            snapshot: Some(snapshot),
-            conn_id: id_to_bytes(Id::generate()),
-            profile_grant_generation: Some(u64::MAX),
-        })),
-    }
-    .encoded_len()
+            session_id: Id::generate(),
+            permissions: Permissions::all(),
+            bot: false,
+        },
+        Id::generate(),
+        &guild.strings.text(64, "Sideband"),
+        Some(u64::MAX),
+        snapshot,
+    )
+}
+
+async fn welcome_len(guild: Guild) -> usize {
+    example(guild).await.encoded_len()
 }
 
 /// Bytes per offline member, role, role held, channel with a full topic, and
@@ -303,7 +331,7 @@ async fn welcome_costs_per_member_role_and_channel() {
          {MAX_CONNECTIONS} online longest members {online} B; one member alone {alone} B; \
          read state {read_state} B; voice seat {seat} B"
     );
-    // The costs the bound in `docs/security.md` is computed from.
+    // Guard the individual costs in `docs/security.md` against growth.
     for (cost, stated) in longest.into_iter().zip([360, 440, 18, 4_450, 345]) {
         assert!(cost <= stated, "longest {longest:?}");
     }
@@ -318,20 +346,22 @@ async fn welcome_costs_per_member_role_and_channel() {
 /// One guild channel's read state in the snapshot, with its field header, at
 /// its largest. Guild channels carry no `unread_count`; DMs' read states are
 /// dropped with their DMs when a `Welcome` would not fit.
-fn read_state_len() -> usize {
+fn read_state() -> v1::ReadState {
     v1::ReadState {
         channel_id: id_to_bytes(Id::generate()),
         last_read_message_id: id_to_bytes(Id::generate()),
         mention_count: u32::MAX,
         unread_count: 0,
     }
-    .encoded_len()
-        + 2
+}
+
+fn read_state_len() -> usize {
+    read_state().encoded_len() + 2
 }
 
 /// One voice seat's `VoiceState` and audio `Track` in the snapshot, each with
 /// its two-byte field header.
-fn seat_len() -> usize {
+fn seat() -> (v1::VoiceState, v1::Track) {
     let id = || id_to_bytes(Id::generate());
     let state = v1::VoiceState {
         user_id: id(),
@@ -355,6 +385,11 @@ fn seat_len() -> usize {
         channel_id: id(),
         renditions: Vec::new(),
     };
+    (state, track)
+}
+
+fn seat_len() -> usize {
+    let (state, track) = seat();
     state.encoded_len() + track.encoded_len() + 4
 }
 
@@ -376,8 +411,7 @@ async fn the_stated_welcome_examples_fit_one_frame() {
     assert!(typical <= ss_proto::MAX_FRAME_LEN, "{typical} B");
 }
 
-/// Longest members, each holding five roles, that `docs/security.md` section
-/// 7 promises still fit at the channel and role caps.
+/// Longest members, each holding five roles, in the audio-only example.
 const HEADROOM_MEMBERS: usize = 1_000;
 
 /// At the channel cap with the whole topic budget spent and at the role cap,
@@ -395,8 +429,19 @@ async fn a_welcome_at_the_channel_and_role_caps_leaves_member_headroom() {
         channels: limits::MAX_CHANNELS - 1,
         topics: Topics::Spread(limits::CHANNEL_TOPIC_BYTES),
     };
-    let welcome = welcome_len(guild).await;
-    let total = welcome + MAX_CONNECTIONS * seat_len() + limits::MAX_CHANNELS * read_state_len();
+    let mut welcome = example(guild).await;
+    let Some(v1::server_envelope::Msg::Welcome(reply)) = welcome.msg.as_mut() else {
+        unreachable!()
+    };
+    let snapshot = reply.snapshot.as_mut().unwrap();
+    for _ in 0..MAX_CONNECTIONS {
+        let (state, track) = seat();
+        snapshot.voice_states.push(state);
+        snapshot.tracks.push(track);
+    }
+    snapshot.read_states = (0..limits::MAX_CHANNELS).map(|_| read_state()).collect();
+    let total = welcome.encoded_len();
+    assert_eq!(total, welcome.encode_to_vec().len());
     let spare = ss_proto::MAX_FRAME_LEN.saturating_sub(total);
     eprintln!("at the caps: {total} B with {HEADROOM_MEMBERS} longest members, {spare} B spare");
     assert!(total <= ss_proto::MAX_FRAME_LEN, "{total} B");

@@ -202,7 +202,7 @@ impl Server {
         let server_name = self.auth.server_name().await;
         // The stream does not hand the token back.
         bot.resume_token.clear();
-        let welcome = welcome_envelope(0, &bot, context.conn_id, &server_name, snapshot);
+        let welcome = welcome_envelope(0, &bot, context.conn_id, &server_name, None, snapshot);
         let mut view = View::from_welcome(&welcome);
         send(&outbound, welcome).await?;
         let ends = Instant::now() + STREAM_LIFETIME;

@@ -83,9 +83,9 @@ pub const MAX_ROLES: usize = 250;
 /// so this stays under the 1024-event bus. Deleted channels and DMs do not
 /// count.
 pub const MAX_CHANNELS: usize = 500;
-/// UTF-8 bytes of topic across every live guild channel. With
-/// [`MAX_CHANNELS`] and [`MAX_ROLES`] this leaves a `Welcome` room for 1,000
-/// members with every string at its longest (`docs/security.md` section 7).
+/// UTF-8 bytes of topic across every live guild channel. Member grants and
+/// visible video tracks can still fill a `Welcome` at this cap. See
+/// `docs/security.md` section 7 for measured envelopes.
 pub const CHANNEL_TOPIC_BYTES: usize = 64 * 1024;
 
 /// Keys are pruned once this many checks have passed since the last prune.

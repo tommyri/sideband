@@ -23,6 +23,17 @@ pub fn record_db(elapsed: Duration) {
     metrics::histogram!("socialspeak_db_seconds").record(elapsed.as_secs_f64());
 }
 
+/// One size decision per candidate, including those still too large to send.
+/// Only aggregate sizes and counts reach the internal listener.
+pub(crate) fn record_welcome(before: usize, after: usize, removed: usize, oversized: bool) {
+    let bytes = |size| u32::try_from(size).unwrap_or(u32::MAX);
+    metrics::histogram!("socialspeak_welcome_before_bytes").record(bytes(before));
+    metrics::histogram!("socialspeak_welcome_after_bytes").record(bytes(after));
+    metrics::counter!("socialspeak_welcome_trimmed_total").increment(u64::from(removed != 0));
+    metrics::counter!("socialspeak_welcome_dms_removed_total").increment(removed as u64);
+    metrics::counter!("socialspeak_welcome_oversize_total").increment(u64::from(oversized));
+}
+
 /// Messages inserted since process start.
 #[must_use]
 pub fn messages() -> u64 {

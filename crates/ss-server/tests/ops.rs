@@ -199,6 +199,7 @@ mod running_server {
             .unwrap();
         assert!(welcome.request_id == 1, "{welcome:?}");
 
+        check_welcome_metrics(internal, prost::Message::encoded_len(&welcome));
         check_connections(&path, internal);
 
         let started = Instant::now();
@@ -214,6 +215,23 @@ mod running_server {
             started.elapsed()
         );
         assert!(finished.success(), "{}", logged.join().unwrap());
+    }
+
+    fn check_welcome_metrics(internal: SocketAddr, bytes: usize) {
+        let metrics = http_get(internal, "/metrics");
+        for (series, value) in [
+            ("socialspeak_welcome_before_bytes_sum", bytes),
+            ("socialspeak_welcome_after_bytes_sum", bytes),
+            ("socialspeak_welcome_trimmed_total", 0),
+            ("socialspeak_welcome_dms_removed_total", 0),
+            ("socialspeak_welcome_oversize_total", 0),
+        ] {
+            let expected = format!("{series} {value}");
+            assert!(
+                metrics.lines().any(|line| line == expected),
+                "missing {expected}"
+            );
+        }
     }
 
     fn read_line(reader: &mut impl BufRead, needle: &str) -> String {

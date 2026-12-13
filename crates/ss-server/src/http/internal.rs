@@ -69,6 +69,26 @@ fn sample(server: &Server) {
         "socialspeak_db_seconds",
         "Time a writer held the SQLite lock"
     );
+    metrics::describe_histogram!(
+        "socialspeak_welcome_before_bytes",
+        "Encoded Welcome envelope bytes before DM trimming"
+    );
+    metrics::describe_histogram!(
+        "socialspeak_welcome_after_bytes",
+        "Encoded Welcome envelope bytes after DM trimming, including refusals"
+    );
+    metrics::describe_counter!(
+        "socialspeak_welcome_trimmed_total",
+        "Welcome candidates with DMs deferred to paging"
+    );
+    metrics::describe_counter!(
+        "socialspeak_welcome_dms_removed_total",
+        "DM entries removed from Welcome candidates"
+    );
+    metrics::describe_counter!(
+        "socialspeak_welcome_oversize_total",
+        "Sign-ins refused for exceeding one frame after DM trimming"
+    );
     metrics::gauge!("socialspeak_connections").set(as_f64(server.registry().connection_count()));
     metrics::gauge!("socialspeak_voice_members").set(as_f64(server.voice_members()));
     let video = server.stream_stats();
