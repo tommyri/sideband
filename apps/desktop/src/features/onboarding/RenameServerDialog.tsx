@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { X } from 'lucide-react'
 import type { ServerSummary } from '../../lib/bindings'
-import { getSnapshot, renameServer } from '../../lib/api'
+import { renameServer } from '../../lib/api'
 import { errorText } from '../../lib/errors'
-import { useAppStore } from '../../store/app-store'
+import { refreshServers } from '../../store/app-store'
 import './rename-server.css'
 
 const LIMIT = 64
@@ -43,7 +43,7 @@ export function RenameServerDialog({
     setError('')
     try {
       await renameServer(server.id, value)
-      useAppStore.getState().hydrate((await getSnapshot()).servers)
+      await refreshServers()
       close()
     } catch (cause) {
       if (dialog.current?.open) {

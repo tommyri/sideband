@@ -6,13 +6,17 @@
 flowchart LR
     subgraph Client["Desktop client (Tauri 2)"]
         UI["React UI<br/>(webview)"]
+        Shell["Tauri shell (Rust)<br/>profiles, pins, sessions, saved servers"]
+        Vault["System credential store<br/>membership and device roots"]
         Core["ss-client-core<br/>connection, state, voice session"]
         Audio["ss-audio<br/>cpal → opus → datagrams<br/>jitter buffer → decode → mix"]
         Input["ss-input<br/>raw PTT listener"]
         Video["ss-video<br/>native capture → H.264"]
-        UI <-->|Tauri commands + events| Core
+        UI <-->|Tauri commands + events| Shell
+        Shell <-->|native credential access| Vault
+        Shell <-->|commands and state projections| Core
         Core --> Audio
-        Input --> Core
+        Input --> Shell
         Core --> Video
     end
     subgraph Server["ss-server (one binary on the VPS)"]
@@ -29,7 +33,8 @@ flowchart LR
         Dom --> FS
     end
     Core <-->|"UDP/443 QUIC (ALPN socialspeak/1)"| QUIC
-    UI <-->|"TCP/443 HTTPS"| HTTP
+    Core <-->|"TCP/443 HTTPS (history, attachments)"| HTTP
+    Shell <-->|"TCP/443 HTTPS (discovery, profile sync)"| HTTP
 ```
 
 ## Cargo workspace
@@ -118,12 +123,10 @@ only on `ss-core`; `ss-video` is transport-independent and optionally feeds
 
 ## Client runtime model
 
-- `ss-client-core` is runtime-agnostic Rust usable from Tauri commands and the
-  CLI. It owns: `ConnectionManager` (connect, auth, reconnect with backoff,
-  session resume), `StateStore` (server tree, members, voice states, message
-  cache per channel, read states), `VoiceSession` (owns the audio graph while
-  joined to a voice channel), and an outbound `broadcast` of `ClientEvent`s
-  the UI subscribes to.
+- Tauri and the CLI share the Rust client. Its `Client` manages authentication,
+  connections, reconnect backoff and session resume. `StateStore` holds the
+  channel tree, members, seats, messages and read cursors. `VoiceSession`
+  owns the audio graph during a call.
 - Each live QUIC connection has two tasks. The **media pump** owns datagram
   send and receive and the transport stats. It stamps each inbound datagram
   as it is read and is never blocked by the control stream. It starts once
@@ -160,9 +163,13 @@ only on `ss-core`; `ss-video` is transport-independent and optionally feeds
   so `ss-cli` pays nothing for emoji. The desktop shell saves each set,
   caches images on disk and serves them to the webview through the
   `sideband-emoji:` scheme (T-121).
-- Tauri shell exposes a thin command surface (`connect`, `join_voice`,
-  `send_message`, …) and forwards `ClientEvent`s as Tauri events. No business
-  logic in `src-tauri` beyond marshalling.
+- The Tauri shell coordinates profile selection, pairing, recovery, local
+  credentials, certificate approval, the saved directory and the active
+  voice session. It projects core state into typed replies and emits both
+  legacy `ss://event` notifications and scoped `ss://view-change` updates.
+  Moving portable profile policy out of the shell is planned in
+  [T-142](tasks/T-142-portable-profile-policy.md). Switching desktop
+  consumers to scoped reads is planned in [T-138](tasks/T-138-scoped-desktop-refresh.md).
 - The React UI holds a mirror of `StateStore` (Zustand) fed by events, and
   calls commands. It never talks to the network: history, attachments,
   previews and emoji images are Rust commands or the `sideband-emoji:`
@@ -197,8 +204,14 @@ Profile numbers, the processing chain, and the jitter target are in
   validation with automatic renewal; self-signed servers require explicit leaf
   pin approval. Legacy pins remain strict until explicitly migrated. See
   `docs/security.md` for the trust policy and reverse-proxy boundary.
-- Auth: argon2id password hashes; opaque session tokens (random 32 bytes,
-  stored hashed); invite-only registration; the first account is the owner.
+- [Profile sign-in](../protocol/profile-identity.md) uses membership and
+  device keys derived for a particular host and QUIC port. After certificate
+  verification the device signs a proof bound to the TLS connection. First
+  enrollment also supplies a membership signature, username and any required
+  invitation. The server retains public keys. The two random roots stay in
+  the system credential store. Rust holds the certificate pins and opaque
+  session tokens separately in native app data. Session expiry does not
+  remove a profile or give permission to create another membership.
 - Authorization: every mutating command runs through `Permissions::check`
   (see `03-data-model.md`), tested by table-driven unit tests.
 - Media is only forwarded to members of the same voice channel with

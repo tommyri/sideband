@@ -34,7 +34,6 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
           'profile_choice_changed',
           'profile_missing',
           'membership_missing',
-          'profile_locked',
           'server_1',
           'membership_changed',
         ].includes(failure?.code ?? '')

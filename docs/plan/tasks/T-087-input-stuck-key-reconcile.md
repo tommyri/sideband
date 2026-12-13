@@ -1,31 +1,33 @@
 # T-087 — Push-to-talk cannot stick: XI 2.1 and physical-state reconcile
 
-Status: todo
+Status: awaiting-acceptance
 Phase: 3
 Size: S
-Depends on: T-049, T-050
-Paths: `crates/ss-input/src/linux/x11.rs`, `crates/ss-input/src/linux/mod.rs`, `crates/ss-input/src/macos/mod.rs`, `crates/ss-input/src/windows/`
+Depends on: T-048, T-049, T-050
+Paths: `crates/ss-input/src/state.rs`, `crates/ss-input/src/linux/`, `crates/ss-input/src/macos/`, `crates/ss-input/src/windows/`, `crates/ss-input/README.md`, `crates/ss-input/linux.md`, `docs/plan/tasks/T-058-global-app-shortcuts.md`
 
 ## Goal
 A missed key-up never leaves the microphone open.
 
-Source: 2026-11-09 review at `d861a0a`. Read-only analysis; the Linux and
-Windows code cannot be compiled on the development Mac. Needs a Linux
-machine, and a Windows machine for the last bullet.
+The 2026-11-09 review at `d861a0a` identified the following failure modes.
+Installed builds on each OS are required for final acceptance.
 
 ## Scope
-- The X11 backend negotiates XInput 2.0. Per the XI2 protocol, 2.0 clients
+- The original X11 backend negotiated XInput 2.0. Per the XI2 protocol, 2.0 clients
   receive raw events only while the device is ungrabbed; 2.1 and later
   always receive them. A Mouse4/5 press over a window that selects
   ButtonPress starts an implicit grab and the raw release is filtered;
   keyboard grabs (fullscreen SDL games, menus, lockers) drop both edges.
   Call `xi_query_version(2, 2)`, require a reply of at least 2.1 and report
   the backend as unavailable otherwise.
-- X11 has no physical-state guard. Add a periodic reconcile against
+- Add an X11 physical-state guard that periodically checks
   `XIQueryPointer`/`QueryKeymap`, like the Windows `StuckGuard`, that
   releases a held binding whose key is physically up.
-- macOS reconciles only on tap-disable or overflow. Add the same periodic
+- macOS previously reconciled only on tap-disable or overflow. Add the same periodic
   check so a key-up lost across sleep with no lock screen is released.
+- If the input source becomes unreliable, close transmission immediately.
+  Discard stale events and require a fresh press after recovery. Preserve
+  normal release-tail behavior for an ordinary observed key-up.
 - Windows, reported and not confirmed: a key swallowed by AutoHotkey or
   PowerToys still reaches Raw Input while `GetAsyncKeyState` reports it up,
   so `StuckGuard` would synthesise a release every 250 ms and PTT would
@@ -37,11 +39,48 @@ machine, and a Windows machine for the last bullet.
 Wayland portal behaviour (T-050 acceptance matrix).
 
 ## Acceptance criteria
-- Xvfb test with a client window that selects ButtonPress and one that
-  grabs the keyboard: press and release are both seen. Today's test clicks
-  on a bare root window and cannot detect the bug.
-- Unit test for the reconcile: held binding plus physical-up state yields
-  one release.
+- In Xvfb, a client window selects ButtonPress and grabs the keyboard.
+  The listener sees both edges during each grab.
+- Unit tests cover a held binding followed by physical-up, device removal,
+  interrupted input and recovery. Each loss yields one release. Repeated
+  polls and a delayed event cannot open transmission again.
 - Rows added to the T-058 manual matrix for grab scenarios and sleep.
+- On installed builds exercise keyboard and mouse, focus changes, sleep,
+  device removal and the platform-specific grabs or remaps above. A second
+  client confirms speech stops and stays off until the next deliberate
+  press. Record backend, build and observations in [ACCEPTANCE.md](ACCEPTANCE.md)
+  and these notes. Keep untested platforms open.
 
 ## Notes from implementation
+
+### 13 December 2026
+
+- X11 requests XI 2.2 and checks for at least 2.1 during detection and
+  startup. It queries held keys and buttons every 250 ms. Device hierarchy
+  and mapping changes clear the pending batch and reset the listener.
+  macOS checks held inputs on the existing 250 ms health timer and after
+  tap recovery. Neither backend infers a new press from a state query.
+- A repaired up closes the last held chord immediately. Another valid
+  chord keeps the gate open. An ordinary observed up retains its configured
+  tail. Tests cover modifiers, two bindings, keyboard and mouse loss,
+  suppression, repeated checks, late releases and a subsequent fresh press.
+- On macOS, `cargo test -p ss-input` passed 42 unit tests and one doctest.
+  Strict Clippy passed for the host and the Linux GNU and Windows MSVC
+  x86-64 targets, including test code.
+- On Linux, a network-disabled container ran the input and core crates
+  with Rust 1.99.1. All 38 standard input tests and the doctest passed.
+  The two normally ignored tests passed separately under `dbus-run-session`
+  and `xvfb-run`. The Xvfb test uses a second client with a mapped window,
+  a keyboard grab and an implicit Mouse5 grab. It checks raw edges and
+  replays a missed up against the live keymap and pointer state. Requesting
+  XI 2.0 in an isolated copy timed out on the grabbed key press. The final
+  version passed three consecutive runs.
+
+### Outstanding installed checks
+
+All three [platform cells](ACCEPTANCE.md) remain open. Use the
+[T-058 matrix](T-058-global-app-shortcuts.md#manual-acceptance-matrix)
+with an installed build and a listening peer. Record the build, OS, backend,
+hardware, focus and sleep transitions, unplug behavior and remote audio
+here. Windows Raw Input was left unchanged. Reproduce the remapping and
+registration reports in the packaged app before changing either behavior.

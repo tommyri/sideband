@@ -651,6 +651,24 @@ it('offers linking and restoring to someone who already has a profile', async ()
   expect(createLocalProfile).not.toHaveBeenCalled()
 })
 
+it.each([
+  ['profile_unavailable', 'Start a Secret Service provider such as GNOME Keyring, then try again.'],
+  ['profile_locked', 'Unlock your system keyring, then try again.'],
+  [
+    'profile_key_missing',
+    'Your profile key is missing. Check that you’re using the right system keyring, then try again.',
+  ],
+  ['profile_cancelled', 'Access to your profile was cancelled. Try again when you’re ready.'],
+])('preserves %s and retries without creating a replacement identity', async (code, message) => {
+  vi.mocked(getLocalProfile).mockRejectedValueOnce({ code, message })
+  render(<ConnectDialog />)
+  await screen.findByText(message)
+  expect(screen.queryByRole('heading', { name: 'Welcome to Sideband' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByLabelText('Server address or invitation')
+  expect(createLocalProfile).not.toHaveBeenCalled()
+})
+
 it('says when the profile cannot be opened and reads it again on request', async () => {
   vi.mocked(getLocalProfile).mockRejectedValueOnce(new Error('locked'))
   render(<ConnectDialog />)

@@ -5,9 +5,8 @@ import { receiveNotice } from './notices'
 import { observe, record } from '../features/testing/report'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import type { AppEvent } from './bindings'
-import { useAppStore } from '../store/app-store'
+import { serversChanged, useAppStore } from '../store/app-store'
 import { isTauri } from './tauri'
-import { getSnapshot } from './api'
 import {
   voiceConnectionChanged,
   scheduleVoiceRefresh,
@@ -32,11 +31,7 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               }
             },
           ),
-          listen('ss://profile-defaults', () => {
-            void getSnapshot()
-              .then((snapshot) => useAppStore.getState().hydrate(snapshot.servers))
-              .catch(() => {})
-          }),
+          listen('ss://profile-defaults', serversChanged),
           listen<AppEvent>('ss://event', ({ payload }) => {
             if (payload.event.kind === 'connection')
               voiceConnectionChanged(payload.serverId, payload.event.status.kind)
@@ -78,15 +73,6 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               ].includes(payload.event.kind)
             )
               scheduleVoiceRefresh(payload.serverId)
-            if (
-              ['connection', 'readStatesChanged', 'messagesChanged', 'resynced'].includes(
-                payload.event.kind,
-              )
-            ) {
-              void getSnapshot()
-                .then((snapshot) => useAppStore.getState().hydrate(snapshot.servers))
-                .catch(() => undefined)
-            }
           }),
           listen<string>('ss://test-shortcut', ({ payload }) =>
             record('configured-shortcut', { action: payload }),

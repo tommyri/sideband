@@ -20,8 +20,8 @@ minutes without reading docs.
 - Certificate trust screen: show fingerprint (grouped hex), server name,
   "Trust this server" → pin; changed-fingerprint warning screen with explicit
   re-trust (red, explains the risk).
-- Register (invite code, username, password with strength hint) and Login
-  forms; errors mapped from `Error.code` to friendly text; remember session.
+- Set up, link or restore a profile. Use the server username and invitation
+  for first enrollment. Keep profile sign-in distinct from session resume.
 - Server rail: list of added servers with unread badges, reorder, remove
   (with confirm), per-server connection status indicator; reconnecting
   banner.
@@ -83,14 +83,21 @@ Settings internals.
   the next testing-app increment.
 
 ## Manual acceptance script
-1. Install a labelled test build. Add a server with `host:port` or `ss://host:port`.
-   Check metadata and compare the grouped fingerprint with the owner; cancel
-   once, then explicitly trust. No password field appears before trust.
-2. Create an account with an invite. Try an invalid username/password first;
-   confirm actionable errors, then successful connection and checklist.
-3. Quit and reopen. The server remains disconnected until Reconnect / log in →
-   Continue → Reconnect with saved session. Confirm no password is required.
-   Try an expired session and an incorrect password: both must return to login.
+1. On a clean test installation choose **Get started**, enter a profile name
+   and continue through **Keep your profile safe**. On a second installation
+   try **I already have a profile** and link the device or restore a test
+   backup on a supported OS. A keyring failure must offer **Try again**
+   without replacing the identity.
+2. Paste an invitation into **Server address or invitation** and choose
+   **Find server**. A verified domain or known pin goes straight to sign-in.
+   For a new self-signed server, cancel once, compare all 32 fingerprint bytes
+   with the host, then choose **Trust this server**. Try an invalid username
+   and rejected code. Correct them and choose **Join with profile**.
+3. Quit and reopen. Test **Connect as** for a known membership and
+   **Connect to server** for a saved session. An expired session returns
+   to profile sign-in. Check **Sign-in options** and cancel. A declined
+   profile must leave the saved membership intact. Confirm that closing the
+   dialog returns focus to the invoking control.
 4. Add a second server; switch between them, move earlier/later, restart and
    verify order. Confirm removal disconnects and forgets the saved session.
 5. Restart the server with the same certificate: verify reconnecting banner and
@@ -99,5 +106,5 @@ Settings internals.
    permits login. Never re-trust an unexplained change on a real server.
 6. Repeat with keyboard navigation (Tab / Shift-Tab, Enter, Escape). Confirm dialog
    focus stays inside and returns to the invoking control. Check layout at
-   minimum window size. Exercise both checklist entry points; they must not
-   claim device setup is complete until settings are implemented.
+   minimum window size. Send a message before joining voice and check that
+   audio setup remains reachable.

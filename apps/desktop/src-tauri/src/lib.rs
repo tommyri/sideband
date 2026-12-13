@@ -30,6 +30,7 @@ mod types;
 mod updates;
 mod viewer;
 mod viewer_gpu;
+mod views;
 mod voice;
 mod voice_view;
 mod webhooks;
@@ -189,6 +190,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
 /// App state, background tasks, the app menu and the tray.
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(AppState::open(&app.path().app_data_dir()?)?);
+    views::watch_directory(app.handle().clone());
     input::init(app.handle());
     notifications::init(app.handle());
     tauri::async_runtime::spawn(profile::relay::watch(app.handle().clone()));

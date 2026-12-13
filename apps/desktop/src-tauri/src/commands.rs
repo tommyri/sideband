@@ -361,6 +361,7 @@ pub async fn connect(
     let emoji_events = client.subscribe();
     let event_server_id = server_id.clone();
     let notification_store = client.state();
+    let view_events = notification_store.subscribe_views();
     let key = address.id().map_err(api_error)?;
     let (previous, source) = {
         let _publication = state.emoji.store.publication(&key).await;
@@ -373,6 +374,8 @@ pub async fn connect(
             std::sync::Arc::downgrade(clients.get(&key).expect("just inserted")),
         )
     };
+    crate::views::watch_server(app.clone(), key.clone(), source.clone(), view_events);
+    state.directory_changed();
     crate::emoji::watch(app.clone(), key.clone(), source.clone(), emoji_events);
     tauri::async_runtime::spawn(async move {
         while let Some(incoming) = next_event(&mut receiver).await {
@@ -446,6 +449,7 @@ pub async fn disconnect(state: State<'_, AppState>, server_id: String) -> Result
     let id = parse_server_id(&server_id)?;
     let client = state.clients().remove(&id);
     if let Some(client) = client {
+        state.directory_changed();
         crate::state::close(client).await;
     }
     Ok(())
@@ -453,6 +457,9 @@ pub async fn disconnect(state: State<'_, AppState>, server_id: String) -> Result
 
 #[tauri::command]
 pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, ApiError> {
+    use ss_client_core::state::views::View;
+    let _operation = state.operations.lock().await;
+    let directory_revision = *state.directory.borrow();
     let index = crate::profile::selection::SelectionIndex::read(&state.profile_path)?;
     let members = index.memberships();
     let saved = crate::profile::catalog::server_list(state.storage.servers(), members)?;
@@ -460,10 +467,8 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
     let servers = saved
         .into_iter()
         .map(|(saved, profile_username)| {
-            let client = ServerId::new(&saved.host, saved.port)
-                .ok()
-                .and_then(|id| clients.get(&id));
-            let choices = index.choices(&parse_server_id(&saved.id)?, false)?;
+            let server = parse_server_id(&saved.id)?;
+            let choices = index.choices(&server, false)?;
             let default_name = choices
                 .profiles
                 .iter()
@@ -475,9 +480,17 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                     revision: choices.revision,
                 },
             );
-            let server = parse_server_id(&saved.id)?;
+            let store = clients.get(&server).map(|client| client.state());
+            let view = store.as_ref().map(ss_client_core::StateStore::read);
             let local_name = index.server_name(&server, saved.local_name.clone());
             Ok(ServerSummary {
+                stamp: view.as_ref().map(|v| {
+                    crate::views::ViewStamp::snapshot(
+                        &server,
+                        &v.views,
+                        &[View::Status, View::Unread],
+                    )
+                }),
                 name_syncs: index.names_sync(&server),
                 local_name,
                 id: saved.id,
@@ -487,18 +500,19 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                 https_port: saved.https_port,
                 profile_username: default_name.or(profile_username),
                 profile_selection: selection,
-                unread: client.map_or(0, |c| {
-                    ss_client_core::unread::unread_conversations(&c.state().read())
+                unread: view.as_ref().map_or(0, |v| {
+                    ss_client_core::unread::unread_conversations(v)
                         .try_into()
                         .unwrap_or(u32::MAX)
                 }),
-                status: client.map_or(ConnectionStatus::Disconnected, |c| {
-                    status(&c.state().read().connection)
-                }),
+                status: view.map_or(ConnectionStatus::Disconnected, |v| status(&v.connection)),
             })
         })
         .collect::<Result<_, ApiError>>()?;
-    Ok(AppSnapshot { servers })
+    Ok(AppSnapshot {
+        directory_revision,
+        servers,
+    })
 }
 
 #[tauri::command]

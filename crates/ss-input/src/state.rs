@@ -181,6 +181,26 @@ impl PttStateMachine {
         events
     }
 
+    /// A physical check found a missed up. Only close a chord this repair
+    /// actually broke. Another held binding or an ordinary key-up's existing
+    /// release tail must survive e.g. a missing release on an unrelated key.
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+    pub(crate) fn repair_release(&mut self, event: InputEvent, now: Instant) -> Option<PttEvent> {
+        if matches!(
+            event,
+            InputEvent::Key { pressed: true, .. } | InputEvent::Mouse { pressed: true, .. }
+        ) {
+            return None;
+        }
+        let held = self.phase == Phase::Held;
+        let edges = self.handle(event, now);
+        if held && matches!(self.phase, Phase::PendingRelease { .. }) {
+            self.phase = Phase::Idle;
+            return Some(PttEvent::Released);
+        }
+        edges.into_iter().find(|edge| *edge == PttEvent::Released)
+    }
+
     /// Emit a delayed release if `now` has reached [`Self::release_deadline`].
     #[must_use]
     pub fn poll(&mut self, now: Instant) -> Option<PttEvent> {
@@ -503,6 +523,57 @@ mod tests {
         assert!(pending.is_transmitting());
         assert_eq!(pending.force_release(), Some(PttEvent::Released));
         assert!(pending.poll(t0 + Duration::from_secs(1)).is_none());
+    }
+
+    #[test]
+    fn repairing_a_missing_up_closes_only_the_last_held_chord_once() {
+        let mut ptt = PttStateMachine::new([
+            Binding::key(Code::KeyV).with_modifiers(ModifierSet::CTRL),
+            Binding::mouse(MouseButton::Mouse4),
+        ]);
+        let now = Instant::now();
+        quiet(&ptt.handle(InputEvent::key_down(Code::ControlLeft), now));
+        assert_eq!(
+            ptt.handle(InputEvent::key_down(Code::KeyV), now),
+            [PttEvent::Pressed]
+        );
+        quiet(&ptt.handle(InputEvent::mouse_down(MouseButton::Mouse4), now));
+        assert_eq!(
+            ptt.repair_release(InputEvent::key_up(Code::ControlLeft), now),
+            None
+        );
+        assert!(ptt.is_transmitting());
+        let mouse_up = InputEvent::mouse_up(MouseButton::Mouse4);
+        assert_eq!(ptt.repair_release(mouse_up, now), Some(PttEvent::Released));
+        assert!(!ptt.is_transmitting());
+        assert_eq!(ptt.repair_release(mouse_up, now), None);
+        quiet(&ptt.handle(mouse_up, now));
+        assert_eq!(ptt.poll(now + DEFAULT_RELEASE_DELAY), None);
+        assert_eq!(
+            ptt.handle(InputEvent::mouse_down(MouseButton::Mouse4), now),
+            [PttEvent::Pressed]
+        );
+    }
+
+    #[test]
+    fn an_unrelated_repair_does_not_shorten_the_configured_release_tail() {
+        let mut ptt = PttStateMachine::new([Binding::key(Code::KeyV)]);
+        let now = Instant::now();
+        quiet(&ptt.handle(InputEvent::key_down(Code::KeyA), now));
+        assert_eq!(
+            ptt.handle(InputEvent::key_down(Code::KeyV), now),
+            [PttEvent::Pressed]
+        );
+        quiet(&ptt.handle(InputEvent::key_up(Code::KeyV), now));
+        assert_eq!(
+            ptt.repair_release(InputEvent::key_up(Code::KeyA), now),
+            None
+        );
+        assert!(ptt.is_transmitting());
+        assert_eq!(
+            ptt.poll(now + DEFAULT_RELEASE_DELAY),
+            Some(PttEvent::Released)
+        );
     }
 
     #[test]

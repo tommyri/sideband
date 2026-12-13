@@ -70,17 +70,27 @@ impl ActiveVoice {
     }
     /// Mirror the gate the session actually applies.
     fn sync_self_state(&mut self) {
+        let old = (self.muted, self.deafened);
         self.muted = self.session.self_muted();
         self.deafened = self.session.self_deafened();
+        if old != (self.muted, self.deafened) {
+            self.store.local_call_changed();
+        }
     }
     fn view(&self) -> ActiveVoiceView {
-        ActiveVoiceView {
-            server_id: self.server.as_str().into(),
-            channel_id: self.session.channel().to_string(),
-            ready: self.session.reconcile() == Membership::Seated,
-            muted: self.muted,
-            deafened: self.deafened,
-        }
+        self.session
+            .with_membership(|membership, state| ActiveVoiceView {
+                stamp: crate::views::ViewStamp::snapshot(
+                    &self.server,
+                    &state.views,
+                    &[ss_client_core::state::views::View::Call],
+                ),
+                server_id: self.server.as_str().into(),
+                channel_id: self.session.channel().to_string(),
+                ready: membership == Membership::Seated,
+                muted: self.muted,
+                deafened: self.deafened,
+            })
     }
 }
 fn id(value: &str) -> Result<Id, ApiError> {
@@ -106,6 +116,7 @@ pub async fn stop(state: &AppState, only_server: Option<&str>) -> Result<(), Api
         let Some(active) = voice.take() else {
             return Ok(());
         };
+        active.store.local_call_changed();
         active
     };
     active.session.release_ptt();
@@ -154,6 +165,8 @@ pub async fn get_server_view(
         .session(&server)
         .cloned()
         .ok_or_else(disconnected)?;
+    // The active call carries its own stamp and can be on another server.
+    // Release its lock before projecting the roster so PTT never waits on it.
     let active = state.voice.lock().await.as_ref().map(ActiveVoice::view);
     voice_view::snapshot(
         &session.client.state().read(),
@@ -231,7 +244,9 @@ async fn join_with_config(
     session.set_cues_enabled(!preferences.dnd);
     session.set_control_cues_enabled(preferences.sounds(server.as_str()));
     session.play_cue(ss_client_core::voice::Cue::Join);
-    *state.voice.lock().await = Some(ActiveVoice::new(server, session, &client));
+    let mut voice = state.voice.lock().await;
+    *voice = Some(ActiveVoice::new(server, session, &client));
+    client.state().local_call_changed();
     Ok(())
 }
 
@@ -444,6 +459,7 @@ async fn observe(app: &AppHandle, state: &AppState) -> (String, Vec<String>) {
             (String::new(), Vec::new())
         }
         Membership::Ended => {
+            active.store.local_call_changed();
             voice.take();
             let _ = app.emit("ss://voice-session", ());
             (String::new(), Vec::new())
@@ -451,6 +467,7 @@ async fn observe(app: &AppHandle, state: &AppState) -> (String, Vec<String>) {
         Membership::Follow { channel } => {
             // The voice lock is released while joining so PTT and mute
             // never wait on it.
+            active.store.local_call_changed();
             let previous = voice.take();
             drop(voice);
             if let Some(previous) = previous {
@@ -479,7 +496,11 @@ async fn follow(app: &AppHandle, state: &AppState, previous: ActiveVoice, channe
         None => Err(Error::Disconnected),
     };
     match next {
-        Ok(active) => *state.voice.lock().await = Some(active),
+        Ok(active) => {
+            let mut voice = state.voice.lock().await;
+            active.store.local_call_changed();
+            *voice = Some(active);
+        }
         Err(error) => {
             let _ = app.emit("ss://voice-error", error.to_string());
         }

@@ -5,9 +5,8 @@ import { Conversation } from './components/Conversation'
 import { DebugPanel } from './components/DebugPanel'
 import { MemberList } from './components/MemberList'
 import { ServerRail } from './components/ServerRail'
-import { getSnapshot } from './lib/api'
 import { subscribeToClientEvents } from './lib/events'
-import { useAppStore } from './store/app-store'
+import { refreshServers, useAppStore } from './store/app-store'
 import { isTauri } from './lib/tauri'
 import { ServerHome } from './features/onboarding/ServerHome'
 import { getLocalProfile } from './features/onboarding/localProfile'
@@ -20,7 +19,6 @@ import { SettingsWindow } from './features/settings/SettingsWindow'
 import { ToastRegion } from './components/Toast'
 
 export default function App() {
-  const hydrate = useAppStore((state) => state.hydrate)
   const theme = useAppStore((state) => state.theme)
   const server = useAppStore((state) => state.servers.find((s) => s.id === state.selectedServerId))
   const [startupError, setStartupError] = useState('')
@@ -28,12 +26,13 @@ export default function App() {
   useEffect(() => {
     let live = true
     void subscribeToClientEvents()
-      .then(() => getSnapshot())
-      .then((snapshot) => {
-        if (!live) return
-        hydrate(snapshot.servers)
-        if (!isTauri()) return
-        if (!snapshot.servers.length) useAppStore.getState().setConnectOpen(true)
+      .then(() => {
+        if (live) return refreshServers()
+      })
+      .then(() => {
+        if (!live || !isTauri()) return
+        const app = useAppStore.getState()
+        if (!app.servers.length) app.setConnectOpen(true)
         // Everything in Sideband belongs to a profile, so the first one comes before the app.
         else
           void getLocalProfile()
@@ -53,7 +52,7 @@ export default function App() {
     return () => {
       live = false
     }
-  }, [hydrate])
+  }, [])
 
   return (
     <div className="app-shell" data-theme={theme}>

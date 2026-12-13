@@ -75,7 +75,7 @@ fn only_the_reviewed_transcript_and_requester_can_open_the_transfer() {
     );
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod desktop {
     use super::*;
     use ss_client_core::storage::Storage;
@@ -152,7 +152,9 @@ mod desktop {
     impl Drop for Computer {
         fn drop(&mut self) {
             if let Ok(Some(rec)) = record(&self.dir.path().join("profile.json")) {
-                let _ = vault::System.remove(&rec.key_id);
+                // Drop can run on the test's only async worker. Keep blocking
+                // keyring I/O off that worker, including during unwinding.
+                let _ = std::thread::spawn(move || vault::System.remove(&rec.key_id)).join();
             }
         }
     }
@@ -305,5 +307,35 @@ mod desktop {
         assert!(view.active_voice.is_none());
         let client = pc.state().clients().remove(&id).unwrap();
         crate::state::close(client).await;
+        assert_reopened(&pc, address, &member(&old)).await;
+    }
+
+    async fn assert_reopened(
+        pc: &Computer,
+        address: ProbeInput,
+        expected: &ss_client_core::v1::User,
+    ) {
+        // Reopen from the same on-disk descriptor with a fresh client map
+        // and no cached keys. Authentication must keep the linked identity.
+        let reopened = AppState::open(pc.dir.path()).unwrap();
+        let input = crate::types::ConnectInput {
+            host: address.host,
+            port: address.port,
+            https_port: address.https_port,
+            mode: "linkedProfile".into(),
+            username: String::new(),
+            invite_code: String::new(),
+            profile_id: None,
+            remember_revision: None,
+            default_revision: None,
+        };
+        let (again, _) = crate::commands::connect_client(&reopened, input)
+            .await
+            .unwrap();
+        assert_eq!(
+            again.state().read().own_user.as_ref().unwrap().id,
+            expected.id
+        );
+        again.close().await;
     }
 }

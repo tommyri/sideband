@@ -56,9 +56,10 @@ impl LinuxListener {
     /// Detect the current session without opening input devices or requesting consent.
     #[must_use]
     pub fn new(options: Options) -> Self {
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
         let selected = select(
-            std::env::var_os("WAYLAND_DISPLAY").is_some(),
-            std::env::var_os("DISPLAY").is_some(),
+            wayland,
+            !wayland && std::env::var_os("DISPLAY").is_some() && x11::available(),
             options.allow_evdev,
             portal::available,
         );
@@ -438,6 +439,16 @@ fn run(
                         return Ok(());
                     }
                 }
+                SourceEvent::Repair(up) => match session {
+                    Session::Running { machine, handler } => {
+                        if let Some(edge) = machine.repair_release(up, Instant::now()) {
+                            handler(edge);
+                        }
+                    }
+                    Session::Capture { session, .. } => {
+                        let _ = session.push(up);
+                    }
+                },
                 SourceEvent::Reset => {
                     session.release();
                     // A new device/session has no knowledge of the old held keys.
@@ -509,6 +520,8 @@ fn passive_caps() -> Caps {
 
 enum SourceEvent {
     Input(InputEvent),
+    /// A lost up found by polling. Close a broken chord without the release delay.
+    Repair(InputEvent),
     Reset,
 }
 enum Source {

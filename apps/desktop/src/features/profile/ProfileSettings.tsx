@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, X } from 'lucide-react'
-import { getSnapshot } from '../../lib/api'
-import { useAppStore } from '../../store/app-store'
+import { refreshServers } from '../../store/app-store'
 import { createLocalProfile, getLocalProfile } from '../onboarding/localProfile'
 import { friendlyError } from '../onboarding/validation'
 import { DeviceList } from './DeviceList'
@@ -15,15 +14,10 @@ import { refreshProfileDetails } from './details'
 import { openSettings, requestSettingsLeave } from '../settings/navigation'
 import './profile-settings.css'
 
-async function refreshMemberships() {
-  const snapshot = await getSnapshot()
-  useAppStore.getState().hydrate(snapshot.servers)
-}
-
 function profileInstalled() {
   void refreshProfileDetails().catch(() => {})
   // Switching settings pages can dismiss the success screen before Continue.
-  void refreshMemberships().catch(() => {})
+  void refreshServers().catch(() => {})
 }
 
 /** Focus the task heading on a nested Settings page, or its content while it loads. */
@@ -145,7 +139,7 @@ export function ProfileSettings({
     setName(profileName)
     void refreshProfileDetails().catch(() => {})
     try {
-      await refreshMemberships()
+      await refreshServers()
     } catch (e) {
       setError(friendlyError(e))
       return

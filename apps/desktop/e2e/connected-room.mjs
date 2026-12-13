@@ -26,6 +26,7 @@ export function connectRoom(options) {
     port = 443,
     httpsPort = port,
     serverName = firstJoin ? 'Friday Games' : 'Night Shift',
+    serverHost = firstJoin ? 'fridaygames.example' : 'nightshift.example',
     selfSigned = false,
     linkPreview = null,
     sendDelay = 0,
@@ -57,7 +58,7 @@ export function connectRoom(options) {
   const server = {
     id: 'night',
     label: serverName,
-    host: firstJoin ? 'fridaygames.example' : 'nightshift.example',
+    host: serverHost,
     port,
     httpsPort,
     profileUsername: savedProfile ? 'jules' : undefined,
@@ -133,12 +134,20 @@ export function connectRoom(options) {
     },
   ]
   let replyOriginal = 'visible'
-  window.setReplyOriginal = (state) => {
-    replyOriginal = state
+  function messagesChanged() {
     emit('ss://event', {
       serverId: server.id,
       event: { kind: 'messagesChanged', channel: 'general' },
     })
+  }
+  window.setReplyOriginal = (state) => {
+    replyOriginal = state
+    messagesChanged()
+  }
+  window.setFireCount = (count) => {
+    message.reactions = count ? [{ emoji: '🔥', key: '🔥', count, me: count === 2 }] : []
+    message.reactionsRevision = (message.reactionsRevision ?? 0) + 1
+    messagesChanged()
   }
   window.compactCall = { messagesSent: [], leaves: 0 }
   window.roomConnection = (kind, voice) => {
@@ -344,6 +353,8 @@ export function connectRoom(options) {
           return
         case 'chat_snapshot':
           return {
+            reactions: !!message.reactions,
+            canReact: !!message.reactions,
             messages: messages.flatMap((row) => {
               if (row.id !== message.id || replyOriginal === 'visible') return [row]
               if (replyOriginal === 'deleted') return [{ ...row, content: '', deleted: true }]

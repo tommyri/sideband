@@ -381,6 +381,7 @@ pub(crate) async fn restore_profile_backup(
     let name = tokio::task::spawn_blocking(move || restore(&path, &bytes, &words, &vault::System))
         .await
         .map_err(storage_error)??;
+    state.directory_changed();
     let mut slot = lock(&pending.0);
     if slot.as_ref().is_some_and(|(selected, _)| *selected == id) {
         *slot = None;

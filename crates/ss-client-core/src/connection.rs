@@ -933,6 +933,7 @@ impl Runner {
             Some(CLOSE_SIGNED_OUT) => (false, "Signed out"),
             _ => return Err(Error::Disconnected),
         };
+        self.store.removed();
         let _ = self.events.send(ClientEvent::Removed {
             banned,
             reason: reason.to_owned(),

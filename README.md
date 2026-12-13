@@ -2,9 +2,14 @@
 
 <img src="apps/desktop/public/brand/sideband-mark.svg" alt="Sideband offset-bands logo" width="96" />
 
-Self-hosted voice and text chat for a friend group. One small server you run
-yourself, and a desktop app for Windows, macOS and Linux. Built with Rust,
-QUIC, SQLite and Tauri.
+Self-hosted voice and text chat for a friend group. Run one small server
+on Linux and join from Windows or macOS. Built with Rust, QUIC, SQLite
+and Tauri.
+
+**Linux desktop builds are experimental.** This checkout supports profile
+creation and pairing with an unlocked Secret Service keyring. Backup file
+recovery and installed packages still need qualification. See the
+[Linux desktop qualification plan](docs/plan/tasks/T-134-linux-profile-recovery.md).
 
 Previously developed as SocialSpeak. Sideband is the working product name;
 internal `ss-*` crates, existing data locations and application IDs remain
@@ -78,12 +83,16 @@ cargo run -p ss-server -- run --data-dir ./data
 `init` prints an owner invite and the certificate fingerprint. Keep the
 invite private; it makes the first account an administrator.
 
-**Connect.** Install the desktop app from
+**Connect.** On Windows or macOS, install the desktop app from
 [GitHub Releases](https://github.com/tommyri/sideband/releases)
-([installation and checksums](docs/testing-app.md#install-and-identify)), then
-**Add your first server** with `host:port` (for the local server above,
+([installation and checksums](docs/testing-app.md#install-and-identify)).
+Choose **Get started** to name a profile, or **I already have a profile**
+to link another device or restore a backup. In **Join your first server**,
+paste the invitation or enter `host:port` (for the local server above,
 `127.0.0.1:4433` and HTTPS port `8443` under **Advanced connection options**),
-compare the fingerprint, and create your account with the invite. The
+then choose **Find server**. For a self-signed server, verify the full
+fingerprint with the host before trusting it. Check the username and
+invitation code, then choose **Join with profile**. The
 [user guide](docs/user-guide.md) covers the rest.
 
 Test builds are unsigned or ad-hoc signed. Download them only from a source

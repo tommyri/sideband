@@ -59,10 +59,11 @@ jobs:
       - name: Device pairing with native credentials
         if: runner.os == 'Windows' || runner.os == 'macOS'
         run: cargo test --locked -p socialspeak-desktop --lib two_desktop_installations_pair_and_enroll_as_the_same_server_member -- --ignored
-      - name: Linux input integration tests
+      - name: Linux input and profile integration tests
         if: runner.os == 'Linux'
         run: |
           bash scripts/install-linux-deps.sh input
+          bash scripts/test-linux-profile.sh
           dbus-run-session -- cargo test -p ss-input bind_activate_deactivate_session_loss_and_rebind -- --ignored --nocapture
           xvfb-run -a cargo test -p ss-input x11_native_key_mouse_capture_and_stop -- --ignored --nocapture
       - name: Optional Opus DRED

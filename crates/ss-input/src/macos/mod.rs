@@ -307,6 +307,22 @@ impl Session {
             Self::Capture { session, .. } => *session = CaptureSession::new(true),
         }
     }
+    fn check_held(
+        &mut self,
+        decoder: &mut keys::Decoder,
+        now: Instant,
+        key_down: impl FnMut(u16) -> bool,
+        mouse_down: impl FnMut(u8) -> bool,
+    ) {
+        // A periodic check must never manufacture a captured shortcut.
+        if let Self::Running { machine, handler } = self {
+            decoder.reconcile(key_down, mouse_down, |event| {
+                if let Some(edge) = machine.repair_release(event, now) {
+                    handler(edge);
+                }
+            });
+        }
+    }
     fn close(&mut self, error: Result<(), Error>) {
         self.release();
         if let Self::Capture { result, .. } = self {
@@ -351,7 +367,8 @@ fn run(
                 return Err(Error::CaptureTimeout);
             }
         }
-        if now.duration_since(last_health) >= Duration::from_millis(250) {
+        let check_due = now.duration_since(last_health) >= Duration::from_millis(250);
+        if check_due {
             native::health()?;
             last_health = now;
         }
@@ -379,6 +396,16 @@ fn run(
                 return Ok(());
             }
         }
+        // Drain observed releases first so they keep their normal delay.
+        // Sleep or unplug can lose an up without disabling the tap.
+        if check_due {
+            session.check_held(
+                &mut decoder,
+                Instant::now(),
+                native::Tap::key_down,
+                native::Tap::mouse_down,
+            );
+        }
     }
     Ok(())
 }
@@ -393,9 +420,12 @@ fn recover(
         return Err(Error::CaptureCancelled);
     }
     native::health()?;
-    decoder.reconcile(native::Tap::key_down, native::Tap::mouse_down, |event| {
-        let _ = session.event(event, Instant::now());
-    });
+    session.check_held(
+        decoder,
+        Instant::now(),
+        native::Tap::key_down,
+        native::Tap::mouse_down,
+    );
     tap.enable();
     Ok(())
 }
@@ -502,6 +532,48 @@ mod tests {
         }
     }
     #[test]
+    fn physical_checks_repair_a_lost_release_without_waiting_for_the_tap_to_fail() {
+        for (binding, down, up, code) in [
+            (
+                Binding::key(Code::F13),
+                CGEventType::KeyDown,
+                CGEventType::KeyUp,
+                105,
+            ),
+            (
+                Binding::mouse(MouseButton::Mouse4),
+                CGEventType::OtherMouseDown,
+                CGEventType::OtherMouseUp,
+                3,
+            ),
+        ] {
+            let (mut session, events) = running(binding);
+            let mut decoder = keys::Decoder::default();
+            let now = Instant::now();
+            process_raw(&mut session, &mut decoder, raw(down, code, 0, now));
+            assert_eq!(events.try_recv(), Ok(PttEvent::Pressed));
+            session.check_held(&mut decoder, now, |_| true, |_| true);
+            assert!(events.try_recv().is_err());
+
+            // The keyboard or mouse disappeared while the binding was down.
+            let wake = now + Duration::from_secs(1);
+            session.check_held(&mut decoder, wake, |_| false, |_| false);
+            assert_eq!(events.try_recv(), Ok(PttEvent::Released));
+            session.check_held(&mut decoder, wake, |_| false, |_| false);
+            process_raw(&mut session, &mut decoder, raw(up, code, 0, wake));
+            poll(&mut session, wake + DEBOUNCE);
+            assert!(events.try_recv().is_err());
+
+            process_raw(
+                &mut session,
+                &mut decoder,
+                raw(down, code, 0, wake + DEBOUNCE),
+            );
+            assert_eq!(events.try_recv(), Ok(PttEvent::Pressed));
+        }
+    }
+
+    #[test]
     fn repeat_cannot_reopen_after_force_release_and_recovery_repairs_lost_up() {
         let (mut session, events) = running(Binding::key(Code::F13));
         let mut decoder = keys::Decoder::default();
@@ -518,13 +590,14 @@ mod tests {
         repeat.repeat = true;
         process_raw(&mut session, &mut decoder, repeat);
         assert!(events.try_recv().is_err());
-        decoder.reconcile(
-            |_| false,
-            |_| false,
-            |e| {
-                session.event(e, now);
-            },
+        session.check_held(&mut decoder, now, |_| true, |_| true);
+        process_raw(
+            &mut session,
+            &mut decoder,
+            raw(CGEventType::KeyDown, 105, 0, now),
         );
+        assert!(events.try_recv().is_err());
+        session.check_held(&mut decoder, now, |_| false, |_| false);
         process_raw(
             &mut session,
             &mut decoder,

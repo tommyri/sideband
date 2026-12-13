@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { AudioSettingsFocus } from '../settings/audio/AudioSettings'
 import { openSettings } from '../settings/navigation'
-import { getSnapshot, removeServer, reorderServers } from '../../lib/api'
-import { useAppStore } from '../../store/app-store'
+import { removeServer, reorderServers } from '../../lib/api'
+import { refreshServers, useAppStore } from '../../store/app-store'
 import { friendlyError } from './validation'
 import { ServerNotices } from './ServerNotices'
 import { ActionMenu } from '../../components/ActionMenu'
@@ -16,7 +16,6 @@ export function ServerHome() {
   const servers = useAppStore((s) => s.servers)
   const selectedServerId = useAppStore((s) => s.selectedServerId)
   const setConnectOpen = useAppStore((s) => s.setConnectOpen)
-  const hydrate = useAppStore((s) => s.hydrate)
   const server = servers.find((s) => s.id === selectedServerId)
   const offline = server?.status.kind === 'disconnected' || server?.status.kind === 'failed'
   const [error, setError] = useState('')
@@ -35,7 +34,7 @@ export function ServerHome() {
     setError('')
     try {
       await action()
-      hydrate((await getSnapshot()).servers)
+      await refreshServers()
       setRemoving(null)
     } catch (e) {
       setError(friendlyError(e))

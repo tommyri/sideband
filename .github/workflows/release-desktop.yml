@@ -33,9 +33,9 @@ on:
         type: boolean
         default: false
       linux:
-        description: Linux x64 deb and AppImage
+        description: Experimental Linux x64 deb and AppImage (requires Secret Service, backup restore pending)
         type: boolean
-        default: true
+        default: false
 
   workflow_call:
     secrets:

@@ -8,6 +8,7 @@ use std::{
 use tokio::sync::Mutex;
 
 pub struct AppState {
+    pub(crate) directory: tokio::sync::watch::Sender<u64>,
     pub transfers: Mutex<std::collections::HashMap<String, tokio::sync::watch::Sender<bool>>>,
     /// Synchronous on purpose: its guard cannot be held across an `.await`
     /// in a command (the future would not be `Send`, and clippy's
@@ -29,8 +30,13 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub(crate) fn directory_changed(&self) {
+        self.directory.send_modify(|revision| *revision += 1);
+    }
+
     pub fn open(path: &std::path::Path) -> Result<Self, Box<dyn std::error::Error>> {
         Ok(Self {
+            directory: tokio::sync::watch::channel(0).0,
             transfers: Mutex::new(std::collections::HashMap::new()),
             clients: std::sync::Mutex::new(Clients::default()),
             storage: Arc::new(DesktopStorage::open(path.join("sessions.json"))?),

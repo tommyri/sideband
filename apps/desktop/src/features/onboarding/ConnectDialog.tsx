@@ -7,13 +7,7 @@ import {
   type FormEvent,
 } from 'react'
 import { ChevronRight, X } from 'lucide-react'
-import {
-  approveFingerprint,
-  connect,
-  getSnapshot,
-  probeServer,
-  enablePublicCertificate,
-} from '../../lib/api'
+import { approveFingerprint, connect, probeServer, enablePublicCertificate } from '../../lib/api'
 import type { ApiError, ProbeInput, ServerProbe, ServerSummary } from '../../lib/bindings'
 import { useAppStore } from '../../store/app-store'
 import {
@@ -143,7 +137,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [shownStep, setStep] = useState<'address' | 'trust' | 'auth' | 'profile'>('address')
   // undefined while the profile store is being read.
   const [localProfile, setLocalProfile] = useState<string | null>()
-  const [profileFailed, setProfileFailed] = useState(false)
+  const [profileError, setProfileError] = useState('')
   const [haveProfile, setHaveProfile] = useState(false)
   // The first profile is introduced in three steps: welcome, name, keep it safe.
   const [guide, setGuide] = useState<'welcome' | 'name' | 'safe'>('welcome')
@@ -182,7 +176,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const profileCapable = probe?.capabilities?.includes('profileSignIn') === true
   // A profile comes before the first server.
   const step = shownStep === 'address' && !server && localProfile === null ? 'profile' : shownStep
-  const loadingProfile = !server && localProfile === undefined && !profileFailed
+  const loadingProfile = !server && localProfile === undefined && !profileError
   const picking = step === 'auth' && !!choices?.profiles.length && !selected && !recovery
   const recovering = step === 'auth' && !!recovery
   const returningProfile = !!knownUsername || !canRegister
@@ -192,7 +186,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   // Derived from the value: the form clears stored field errors on every edit.
   const usernameTypingError = returningProfile ? undefined : usernameTypingIssue(username)
   // Certificate review and a saved session's reconnect work without a profile.
-  const profileBlocked = profileFailed && step !== 'trust' && !(step === 'address' && !!server)
+  const profileBlocked = !!profileError && step !== 'trust' && !(step === 'address' && !!server)
   const showForm = !profileBlocked && !loadingProfile
   // The first profile is not optional: this step cannot be dismissed.
   const required = step === 'profile' && localProfile === null && !profileEntry
@@ -204,8 +198,14 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       .then((name) => {
         if (mounted.current) setLocalProfile(name)
       })
-      .catch(() => {
-        if (mounted.current) setProfileFailed(true)
+      .catch((error: unknown) => {
+        if (!mounted.current) return
+        const failure = error as Partial<ApiError> | null
+        setProfileError(
+          failure?.code?.startsWith('profile_') && failure.message
+            ? failure.message
+            : 'Sideband couldn’t read your profile on this computer. Check that your system credential store is available, then try again.',
+        )
       })
   }
   const readProfileOnOpen = useEffectEvent(readProfile)
@@ -321,9 +321,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
           setChoices(await getServerProfiles(server))
           if (failure.code === 'server_1' || failure.code === 'membership_changed')
             setRecovery('declined')
-          else if (
-            ['profile_missing', 'membership_missing', 'profile_locked'].includes(failure.code ?? '')
-          )
+          else if (['profile_missing', 'membership_missing'].includes(failure.code ?? ''))
             setRecovery('missing')
           else setError(friendlyError(e))
         } catch (loadError) {
@@ -476,12 +474,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         mode: knownUsername ? 'linkedProfile' : 'profile',
         inviteCode: needsInvite ? invite.trim() : '',
       })
-      if (mounted.current) {
-        add(result, target)
-        void getSnapshot()
-          .then((s) => useAppStore.getState().hydrate(s.servers))
-          .catch(() => undefined)
-      }
+      if (mounted.current) add(result, target)
     } catch (e) {
       if (!mounted.current) return
       const failure = e as Partial<ApiError>
@@ -525,12 +518,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         inviteCode: '',
         ...(remember ? { rememberRevision: choices.revision } : {}),
       })
-      if (mounted.current) {
-        add(result, target)
-        void getSnapshot()
-          .then((s) => useAppStore.getState().hydrate(s.servers))
-          .catch(() => {})
-      }
+      if (mounted.current) add(result, target)
     } catch (e) {
       if (!mounted.current) return
       const code = (e as Partial<ApiError>).code
@@ -538,7 +526,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         setFailedId(profile.id)
         setFailureName(profile.username)
         setRecovery('declined')
-      } else if (['profile_missing', 'profile_locked', 'membership_missing'].includes(code ?? '')) {
+      } else if (['profile_missing', 'membership_missing'].includes(code ?? '')) {
         setFailedId(profile.id)
         setFailureName(profile.name)
         setRecovery('missing')
@@ -732,14 +720,14 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       >
         <div className="join-scroll" key={step}>
           <div className="join-content">
-            {step === 'auth' && showForm && target && probe && (
+            {step === 'auth' && target && probe && (
               <ServerIdentity
                 name={probe.name}
                 target={target}
                 hasPublicIcon={probe.hasPublicIcon}
               />
             )}
-            {step === 'auth' && showForm && (
+            {step === 'auth' && target && probe && (
               <p className="join-certificate">
                 {probe?.publicCertificate
                   ? 'Verified domain certificate'
@@ -759,16 +747,13 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
             </h2>
             {profileBlocked && (
               <>
-                <p className="join-intro">
-                  Sideband couldn’t read your profile on this computer. Check that your system
-                  credential store is available, then try again.
-                </p>
+                <p className="join-intro profile-access-error">{profileError}</p>
                 <div className="join-actions">
                   <button
                     type="button"
                     className="join-primary"
                     onClick={() => {
-                      setProfileFailed(false)
+                      setProfileError('')
                       readProfile()
                     }}
                   >

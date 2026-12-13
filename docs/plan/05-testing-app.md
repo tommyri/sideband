@@ -7,10 +7,15 @@ requirements remain unchanged.
 
 ## Delivery order
 
+The [December implementation plan](06-architecture-review.md) schedules
+the remaining installed-app work. Increments 1–5 below provide the tools
+for priority 6. T-131 through T-134 address Linux first launch and desktop
+state ordering. T-087 and T-136 cover input release and the full call.
+
 | Priority | Task / increment | Usable outcome |
 |---|---|---|
 | 1 | T-075 — installable test builds | Repeatable Windows, macOS and Linux test packages with exact build identity and installation instructions. Start with the existing scaffold; this is not yet the completed voice-testing app. |
-| 2 | T-043 — onboarding, first increment | Add server, explicit certificate trust, register/login and reconnect without a terminal. Server-rail polish may follow the essential flow. |
+| 2 | T-043 — onboarding, first increment | Create or restore a profile, review server trust, join by invitation and reconnect without a terminal. |
 | 3 | T-044 — voice controls, first increment | Channel list, join/leave, members, speaking state, mute/deafen and connection state. Advanced moderation menus may follow. |
 | 4 | T-051 + T-058 — essential voice setup | Input/output device selection, PTT vs VAD, bind capture or portal settings, honest permission/capability notices, release on disconnect. |
 | 5 | T-076 — guided tests and evidence | Local diagnostics, reproducible test runs, observations and redacted export bundles. Its report schema and test scripts can be built alongside priorities 2–4. |

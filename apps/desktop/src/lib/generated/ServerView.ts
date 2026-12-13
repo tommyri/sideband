@@ -5,6 +5,7 @@ import type { ConnectedIdentity } from "./ConnectedIdentity";
 import type { DmView } from "./DmView";
 import type { MemberView } from "./MemberView";
 import type { ParticipantView } from "./ParticipantView";
+import type { ViewStamp } from "./ViewStamp";
 
 export type ServerView = { canModerateMembers: boolean, canManageServer: boolean, canManageRoles: boolean, canManageChannels: boolean, canManageWebhooks: boolean, canViewAuditLog: boolean, canCreateInvites: boolean, canManageInvites: boolean, 
 /**
@@ -25,4 +26,4 @@ canManageEmoji?: boolean,
  * The server offers reactions (`reactions` in its features): its
  * reaction limits are part of Server settings.
  */
-supportsReactions?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, };
+supportsReactions?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, stamp?: ViewStamp, };

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { getSnapshot } from '../lib/api'
 import type { AppEvent, ConnectResult, ServerSummary } from '../lib/bindings'
 
 type Theme = 'dark' | 'light'
@@ -13,7 +14,6 @@ interface AppStore {
   connectServer: ServerSummary | null
   reconnectAfterTrust: boolean
   theme: Theme
-  hydrate: (servers: ServerSummary[]) => void
   selectServer: (id: string) => void
   addConnection: (
     result: ConnectResult,
@@ -32,6 +32,41 @@ interface AppStore {
   toggleTheme: () => void
 }
 
+// A completed local action supersedes a slow read immediately. Its callers
+// (including startup) need the replacement's outcome even if it finishes first.
+type DirectoryRead = { dirty: boolean; supersededBy?: Promise<void> }
+let pending: DirectoryRead | undefined
+
+export function refreshServers(): Promise<void> {
+  const read: DirectoryRead = { dirty: false }
+  const request = getSnapshot().then(
+    ({ servers }) => finish(servers),
+    (error) => finish(undefined, error),
+  )
+  if (pending) pending.supersededBy = request
+  pending = read
+  return request
+
+  function finish(servers?: ServerSummary[], error?: unknown) {
+    if (read.supersededBy) return read.supersededBy
+    pending = undefined
+    if (read.dirty) return refreshServers()
+    if (!servers) throw error
+    useAppStore.setState((state) => ({
+      servers,
+      selectedServerId: servers.some((s) => s.id === state.selectedServerId)
+        ? state.selectedServerId
+        : (servers[0]?.id ?? null),
+    }))
+  }
+}
+
+export function serversChanged() {
+  // A burst of events needs just one fresh read after the current one returns.
+  if (pending) pending.dirty = true
+  else void refreshServers().catch(() => {})
+}
+
 export const useAppStore = create<AppStore>((set) => ({
   servers: [],
   selectedServerId: null,
@@ -42,15 +77,8 @@ export const useAppStore = create<AppStore>((set) => ({
   pickerIntent: null,
   reconnectAfterTrust: false,
   theme: 'dark',
-  hydrate: (servers) =>
-    set((state) => ({
-      servers,
-      selectedServerId: servers.some((s) => s.id === state.selectedServerId)
-        ? state.selectedServerId
-        : (servers[0]?.id ?? null),
-    })),
   selectServer: (selectedServerId) => set({ selectedServerId }),
-  addConnection: (result, address) =>
+  addConnection: (result, address) => {
     set((state) => {
       const updated = {
         id: result.serverId,
@@ -66,12 +94,16 @@ export const useAppStore = create<AppStore>((set) => ({
           : [...state.servers, updated],
         connectOpen: false,
       }
-    }),
-  applyReconnectResult: ({ serverId, label, status }) =>
+    })
+    void refreshServers().catch(() => {})
+  },
+  applyReconnectResult: ({ serverId, label, status }) => {
+    if (pending) pending.dirty = true
     set((state) => ({
       servers: state.servers.map((s) => (s.id === serverId ? { ...s, label, status } : s)),
-    })),
-  receiveEvent: (incoming) =>
+    }))
+  },
+  receiveEvent: (incoming) => {
     set((state) => {
       const connectionStatus =
         incoming.event.kind === 'connection' ? incoming.event.status : undefined
@@ -83,7 +115,14 @@ export const useAppStore = create<AppStore>((set) => ({
             )
           : state.servers,
       }
-    }),
+    })
+    if (
+      ['connection', 'readStatesChanged', 'messagesChanged', 'resynced'].includes(
+        incoming.event.kind,
+      )
+    )
+      serversChanged()
+  },
   toggleDebug: () => set((state) => ({ debugOpen: !state.debugOpen })),
   clearEvents: () => set({ events: [] }),
   setConnectOpen: (connectOpen, server, reconnectAfterTrust = false, intent) =>

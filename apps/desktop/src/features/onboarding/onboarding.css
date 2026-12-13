@@ -323,6 +323,17 @@
     margin-top: 14px;
   }
 }
+/* Keep retry in the same place for one- and two-line keyring messages. */
+.join-server[data-auth] .join-content:has(.profile-access-error) .join-certificate {
+  margin-bottom: 6px;
+}
+.join-server[data-auth] .join-content .profile-access-error {
+  min-height: 40px;
+  margin: 12px 0 11px;
+}
+.join-server[data-auth] .profile-access-error + .join-actions {
+  margin-top: 11px;
+}
 @media (max-width: 480px) {
   .join-header {
     padding-inline: 12px;

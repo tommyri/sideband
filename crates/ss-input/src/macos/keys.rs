@@ -186,7 +186,7 @@ impl Decoder {
             }
         }
     }
-    /// Repair releases missed while the tap was disabled. Held inputs retain
+    /// Repair releases missed during normal operation or a tap outage. Held inputs retain
     /// their suppression until an up; do not invent a fresh down on recovery.
     pub fn reconcile(
         &mut self,

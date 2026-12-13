@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { validateVersion } from './build-test-desktop.mjs'
+import { parseOptions, validateVersion } from './build-test-desktop.mjs'
 import {
   prepareAssets, publishRelease, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
 } from './release-desktop.mjs'
@@ -83,6 +83,49 @@ test('selection schedules only requested operating systems and rejects empty sel
   assert.throws(() => selectPlatforms({}))
   assert.equal(validateVersion('0.0.1'), '0.0.1')
   for (const value of ['v0.0.1', '0.01.1', '1.2', '../1.0.0', '1.2.65536', '256.0.0', '1.256.0', '1.2.3;echo bad', undefined]) assert.throws(() => validateVersion(value))
+})
+
+const workflow = name => readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8')
+
+// Exercise the defaults in the actual workflow inputs through the release selector.
+function releaseDefaults(inputs) {
+  const defaults = inputs.matchAll(/^      (windows|macos|macos_intel|linux|updates):\n(?:        .+\n)*?        default: (true|false)$/gm)
+  return Object.fromEntries([...defaults].map(([, key, value]) => [`RELEASE_${key.toUpperCase()}`, value]))
+}
+
+test('desktop release defaults and matched alphas exclude experimental Linux packages', async () => {
+  const [release, build, alpha] = await Promise.all(
+    ['release-desktop', 'build-desktop-release', 'release-alpha'].map(workflow))
+  const [manual, reusable] = release.split('\n  workflow_call:')
+  const targets = env => selectRelease({
+    RELEASE_VERSION: '0.1.0', GITHUB_REPOSITORY: 'owner/repo', TAURI_UPDATER_PUBLIC_KEY: cli.publicKey, ...env,
+  }).include.map(x => x.target)
+  const expected = ['x86_64-pc-windows-msvc', 'aarch64-apple-darwin']
+  for (const inputs of [manual, reusable, build]) {
+    const defaults = releaseDefaults(inputs)
+    assert.equal(defaults.RELEASE_LINUX, 'false')
+    assert.deepEqual(targets(defaults), expected)
+  }
+  assert.match(alpha, /uses: \.\/\.github\/workflows\/release-desktop\.yml/)
+  assert.match(alpha, /alpha: true/)
+  assert.doesNotMatch(alpha, /^ +linux: (?!false$)/m)
+  assert.deepEqual(targets({ ...releaseDefaults(reusable), RELEASE_VERSION: '0.1.0-alpha.1', RELEASE_ALPHA: 'true' }), expected)
+  assert(release.includes('linux: ${{ inputs.linux }}'))
+  assert(build.includes('RELEASE_LINUX: ${{ inputs.linux }}'))
+  const linux = 'x86_64-unknown-linux-gnu'
+  const selected = { ...releaseDefaults(manual), RELEASE_LINUX: 'true' }
+  assert.deepEqual(targets({ ...selected, RELEASE_MACOS: 'false', RELEASE_WINDOWS: 'false' }), [linux])
+  assert.deepEqual(parseOptions(['--target', linux], linux, 'linux').bundles, ['deb', 'appimage'])
+  assert.deepEqual(targets({ ...selected, RELEASE_MACOS_INTEL: 'true' }), [...expected, 'x86_64-apple-darwin', linux])
+})
+
+test('Linux server packaging, desktop test packages and platform checks remain enabled', async () => {
+  const [server, packages, checks] = await Promise.all(
+    ['package-server', 'package-desktop', 'check-platforms'].map(workflow))
+  assert.deepEqual([...server.matchAll(/- target: (\S+)/g)].map(match => match[1]),
+    ['x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl'])
+  assert.match(packages, /inputs\.matrix \|\| .*x86_64-unknown-linux-gnu/)
+  assert.match(checks, /^ +target: x86_64-unknown-linux-gnu$/m)
 })
 
 test('a one-platform release finds its build output without a subdirectory', async () => {

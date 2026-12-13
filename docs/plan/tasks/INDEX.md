@@ -14,7 +14,19 @@ hands-on checks to `awaiting-acceptance` and collected those checks by
 platform in [ACCEPTANCE.md](ACCEPTANCE.md). T-048 stayed `in-progress` for
 code (the Windows hook fallback, or a waiver in T-106).
 
-Current priority: [installable testing app](../05-testing-app.md).
+## Current work order
+
+Follow [From invitation to a reliable call](../06-architecture-review.md).
+T-131, T-132, T-133, T-135 and T-137 are done. Prioritize
+[T-134](T-134-linux-profile-recovery.md) for Linux backup and package
+checks. [T-138](T-138-scoped-desktop-refresh.md) can migrate the desktop
+to scoped reads independently. The [T-087 installed checks](T-058-global-app-shortcuts.md#manual-acceptance-matrix)
+still require a listening peer. The [December tasks](#architecture-review-follow-ups)
+extend the [testing-app milestone](../05-testing-app.md). T-018 and T-069
+remain the owners of the listening verdict and VPS measurements.
+
+## Earlier delivery notes
+
 T-075 packaging, essential T-043 onboarding, T-044 voice UI, T-051 audio settings
 and T-058 global shortcuts are implemented; platform acceptance remains open.
 T-076 guided testing and evidence export are implemented. Next: collect real
@@ -40,8 +52,7 @@ before collecting listening or PTT acceptance evidence, since the defects
 they fix would be scored as voice quality. T-018 now depends on T-081 to
 T-084, and T-074 on the backend decision in T-100.
 
-Work order from 2026-11-10, in waves of four. Start a wave once the one
-before it is merged:
+Historical work order from 2026-11-10, in waves of four.
 
 1. T-082, T-081, T-085, T-090
 2. T-083, T-086, T-091, T-093
@@ -196,7 +207,7 @@ T-100 the open screen-share decision. Phase is in each task file.
 | [T-084](T-084-device-reopen-retry.md) | Retry failed device reopens during a call | S | T-010, T-041, T-054, T-083 | awaiting-acceptance |
 | [T-085](T-085-mute-fail-closed-shortcuts.md) | Mute fails closed; global shortcuts are never dropped | M | T-041, T-058 | awaiting-acceptance |
 | [T-086](T-086-connection-identity-track-reuse.md) | Own connection id in Welcome; receivers survive track id reuse | M | T-081, T-082 | awaiting-acceptance |
-| [T-087](T-087-input-stuck-key-reconcile.md) | PTT cannot stick: XI 2.1 and physical-state reconcile | S | T-049, T-050 | todo |
+| [T-087](T-087-input-stuck-key-reconcile.md) | PTT cannot stick: XI 2.1 and physical-state reconcile | S | T-048, T-049, T-050 | awaiting-acceptance |
 | [T-088](T-088-capture-channel-voiceio-frames.md) | Capture channel selection and whole-frame ring transfers | S | T-010, T-054 | awaiting-acceptance |
 | [T-089](T-089-reconnect-policy.md) | Reconnect policy: retryable errors, address fallback, backoff, stale cache | M | T-060, T-081, T-086 | awaiting-acceptance |
 | [T-090](T-090-authorization-gaps.md) | Authorization gaps: overrides, role edits, voice seats, owner | M | T-022, T-025, T-030, T-061 | done |
@@ -261,6 +272,30 @@ T-086 → T-089 share the client connection; T-085 → T-095 → T-096 share the
 shell command modules; T-091 → T-094 share the server connection loop.
 T-090, T-091 and T-093 all touch `ss-server` permission and auth code;
 run at most two of the server tasks at a time.
+
+## Architecture review follow-ups
+
+The [13 December plan](../06-architecture-review.md) prioritizes these
+tasks alongside T-087, T-018 and T-069. A merged implementation may feed
+the next task while its hands-on checks remain open. Keep platform results
+and decisions in the [acceptance matrix](ACCEPTANCE.md).
+
+| ID | Task | Size | Depends on | Status |
+|---|---|---|---|---|
+| [T-131](T-131-linux-desktop-release-defaults.md) | Make experimental Linux desktop packages opt-in | S | T-075, T-097 | done |
+| [T-132](T-132-desktop-snapshot-ordering.md) | Prevent stale server summaries from overwriting newer state | S | T-043, T-089 | done |
+| [T-133](T-133-linux-profile-vault.md) | Store and reopen profile keys on Linux | M | T-043, T-131 | done |
+| [T-134](T-134-linux-profile-recovery.md) | Support profile backups and qualify Linux desktop builds | M | T-133 | todo |
+| [T-135](T-135-profile-sign-in-guidance.md) | Align the architecture, guides and interaction plan with profile sign-in | S | T-043, T-131 | done |
+| [T-136](T-136-installed-call-recovery.md) | Verify an hour-long call from invitation through recovery | S | T-074, T-076, T-084, T-085, T-087, T-089, T-132 | todo |
+| [T-137](T-137-versioned-client-views.md) | Publish versioned client views and scoped change events | M | T-089, T-127, T-130, T-132 | done |
+| [T-138](T-138-scoped-desktop-refresh.md) | Refresh only the desktop views affected by a change | M | T-137 | todo |
+| [T-139](T-139-welcome-size-coverage.md) | Measure the complete Welcome with live video tracks | S | T-074, T-112, T-116, T-121 | todo |
+| [T-140](T-140-paged-welcome-server.md) | Negotiate a bounded Welcome and serve authorized pages | M | T-139 | todo |
+| [T-141](T-141-paged-welcome-client.md) | Merge member and track pages with live client events | M | T-138, T-140 | todo |
+| [T-142](T-142-portable-profile-policy.md) | Move membership and profile selection rules into Rust client core | M | T-134 | todo |
+| [T-143](T-143-onboarding-transitions.md) | Make onboarding transitions explicit and testable | M | T-135, T-138, T-142 | todo |
+| [T-144](T-144-invitation-first-trial.md) | Compare invitation-first entry with profile-first setup | S | T-143 | todo |
 
 ## Dependency graph
 
@@ -350,7 +385,7 @@ flowchart TD
     T010 & T041 & T054 & T083 --> T084
     T041 & T058 --> T085
     T081 & T082 --> T086
-    T049 & T050 --> T087
+    T048 & T049 & T050 --> T087
     T010 & T054 --> T088
     T060 & T081 & T086 --> T089
     T022 & T025 & T030 & T061 --> T090
@@ -391,6 +426,20 @@ flowchart TD
     T124 & T125 & T126 --> T128
     T127 & T128 --> T129
     T125 & T127 --> T130
+    T075 & T097 --> T131
+    T043 & T089 --> T132
+    T043 & T131 --> T133
+    T133 --> T134
+    T043 & T131 --> T135
+    T074 & T076 & T084 & T085 & T087 & T089 & T132 --> T136
+    T089 & T127 & T130 & T132 --> T137
+    T137 --> T138
+    T074 & T112 & T116 & T121 --> T139
+    T139 --> T140
+    T138 & T140 --> T141
+    T134 --> T142
+    T135 & T138 & T142 --> T143
+    T143 --> T144
 ```
 <!-- plan-index:graph:end -->
 
@@ -398,8 +447,8 @@ flowchart TD
 
 What can run concurrently once its row's dependencies are done: wave 1 has no
 dependencies, every other task sits one wave after its latest dependency.
-Generated from the tables above, so it ignores status and the priority in
-`05-testing-app.md`; the work order at the top decides what runs next.
+The generator uses the tables above and ignores status. Use the
+[current work order](#current-work-order) to decide what runs next.
 
 <!-- plan-index:waves:start -->
 <!-- Generated by `scripts/plan-index.py` from the tables above; run `just plan-index`. -->
@@ -416,15 +465,17 @@ Generated from the tables above, so it ignores status and the priority in
 | 9 | T-043, T-044, T-045, T-045A, T-055, T-056, T-056A, T-056B, T-056C, T-056D, T-056E, T-056F, T-060, T-066, T-067, T-068, T-071, T-075, T-082, T-090, T-091, T-093, T-101 |
 | 10 | T-045B, T-045C, T-046, T-051, T-056G, T-057, T-072, T-081, T-083, T-092, T-094 |
 | 11 | T-058, T-064, T-065, T-073, T-084, T-086, T-097, T-100, T-109, T-117 |
-| 12 | T-018, T-074, T-076, T-080, T-085, T-089, T-110, T-112, T-114, T-115 |
-| 13 | T-063, T-095, T-107, T-111 |
-| 14 | T-096, T-102, T-103, T-113 |
-| 15 | T-104, T-105, T-116 |
-| 16 | T-108 |
+| 12 | T-018, T-074, T-076, T-080, T-085, T-089, T-110, T-112, T-114, T-115, T-131 |
+| 13 | T-063, T-095, T-107, T-111, T-132, T-133, T-135 |
+| 14 | T-096, T-102, T-103, T-113, T-134, T-136, T-137 |
+| 15 | T-104, T-105, T-116, T-138, T-142 |
+| 16 | T-108, T-139, T-143 |
+| 17 | T-140, T-144 |
+| 18 | T-141 |
 <!-- plan-index:waves:end -->
 
 Release gate: T-018 must record a "go" before voice quality is approved for
 a stable/public release. UI work, packaging and labelled test builds proceed
 now. If T-018 changes voice parameters, update `ss-core` defaults and
-`02-protocol.md` §4 together. See the testing-app milestone for the current
-delivery order; dependency waves do not override that priority.
+`02-protocol.md` §4 together. The [implementation plan](../06-architecture-review.md)
+sets the delivery order.

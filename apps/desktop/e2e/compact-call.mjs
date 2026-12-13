@@ -354,6 +354,61 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
   })
 })
 
+test('keyring failures explain how to retry without starting a new identity', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, {
+    roomName,
+    serverName: 'Friday Games',
+    serverHost: 'fridaygames.example',
+    savedProfile: true,
+    profileName: 'Jules',
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const options = page.getByRole('button', { name: 'Sign-in options' })
+  await options.waitFor()
+  const dialog = page.getByRole('dialog')
+  for (const [code, message] of [
+    [
+      'profile_unavailable',
+      'Start a Secret Service provider such as GNOME Keyring, then try again.',
+    ],
+    ['profile_locked', 'Unlock your system keyring, then try again.'],
+    [
+      'profile_key_missing',
+      'Your profile key is missing. Check that you’re using the right system keyring, then try again.',
+    ],
+    ['profile_cancelled', 'Access to your profile was cancelled. Try again when you’re ready.'],
+  ]) {
+    await page.evaluate(
+      (failure) => {
+        const bridge = window.__TAURI_INTERNALS__
+        const invoke = bridge.invoke
+        bridge.invoke = (command, ...args) => {
+          if (command !== 'get_local_profile') return invoke(command, ...args)
+          bridge.invoke = invoke
+          return Promise.reject(failure)
+        }
+      },
+      { code, message },
+    )
+    await options.click()
+    await dialog.getByText(message).waitFor()
+    await dialog.getByText('Friday Games', { exact: true }).waitFor()
+    const retry = dialog.getByRole('button', { name: 'Try again' })
+    await assertReachable(retry)
+    assert.equal(Math.round((await retry.boundingBox()).y), 249)
+    if (process.env.PROFILE_ACCESS_SHOT)
+      await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/${code}.png` })
+    await retry.click()
+    await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
+    assert.equal(await page.evaluate(() => window.signInRequest), undefined)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+  }
+})
+
 test('saved server options open the profile picker and return focus at 760 × 600', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
@@ -2416,11 +2471,8 @@ test('chat and sidebar headings use the FigCraft text styles at both window size
   }
 })
 
-test('drag members between voice rooms: drop states, a refused move and your own seat', async (t) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-  t.after(() => page.close())
-  page.setDefaultTimeout(5000)
-  const member = (id, name, canMove) => ({
+function member(id, name, canMove = false) {
+  return {
     id,
     username: id,
     displayName: name,
@@ -2438,7 +2490,50 @@ test('drag members between voice rooms: drop states, a refused move and your own
     bot: false,
     deleted: false,
     otherRoles: [],
+  }
+}
+
+test('a reaction burst bounds directory reads and preserves the call and reply', async (t) => {
+  const { page, input, target, leave } = await startReply(t, {
+    roomName,
+    extraServers: 1,
+    members: [member('jules', 'Jules'), member('mina', 'Mina'), member('owen', 'Owen')],
   })
+  await page.clock.install()
+  await page.evaluate(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const invoke = bridge.invoke
+    const reads = (window.burstReads = {
+      get_snapshot: { calls: 0, bytes: 0 },
+      get_server_view: { calls: 0, bytes: 0 },
+    })
+    bridge.invoke = async (command, ...args) => {
+      const value = await invoke(command, ...args)
+      if (Object.hasOwn(reads, command)) {
+        reads[command].calls++
+        reads[command].bytes += new TextEncoder().encode(JSON.stringify(value)).byteLength
+      }
+      return value
+    }
+    // One turn keeps the first bridge reply pending throughout the burst.
+    for (let i = 0; i < 99; i++) window.setFireCount(i % 2 === 0 ? 1 : 0)
+    window.setFireCount(2)
+  })
+  await page.clock.runFor(250) // Include the scheduled server-view refresh.
+  await page.getByRole('button', { name: 'fire, 2 reactions, including yours' }).waitFor()
+  const reads = await page.evaluate(() => window.burstReads)
+  t.diagnostic(JSON.stringify(reads))
+  assert.ok(reads.get_snapshot.calls <= 2)
+  assert.ok(reads.get_server_view.calls <= 1)
+  assert.equal(await input.inputValue(), draft)
+  assert.ok(await target.isVisible())
+  await assertReachable(leave)
+})
+
+test('drag members between voice rooms: drop states, a refused move and your own seat', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
   await page.addInitScript(connectRoom, {
     roomName: 'Lobby',
     members: [

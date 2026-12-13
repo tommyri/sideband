@@ -1,0 +1,101 @@
+# From invitation to a reliable call
+
+Implementation plan from the 13 December 2026 review of `3c9d475`.
+The next milestone is a complete call between friends. A new member can
+join by invitation, send a message, speak for an hour and return after an
+outage with the right room, draft and microphone state.
+
+Keep the single server, SQLite, opaque media forwarding, independent QUIC
+audio pump and native Rust audio path. Keep the compact voice dock and
+separate chat and voice recovery states. Revisit capacity and codec choices
+using the measurements below.
+
+## Current priorities
+
+**T-131 and T-132 are complete.** Linux desktop packages are opt-in. The
+[reaction fixture](tasks/T-132-desktop-snapshot-ordering.md#reaction-baseline-for-t-138)
+fell from 100 directory reads to two. **T-087 awaits installed checks.**
+Its Xvfb grab test passed. Keep the [platform checks](tasks/ACCEPTANCE.md)
+open until a listening peer verifies that transmission stops.
+
+**T-133, T-135 and T-137 are complete.** Linux profile creation, reopening,
+pairing and recovery after unlocking passed with GNOME Keyring. The approved
+sign-in guidance is in place. Rust now publishes versioned view changes.
+
+Start **T-134** next for Linux backup dialogs and installed deb and
+AppImage checks. **T-138** can independently switch the desktop to the new
+events and measure refresh costs. Keep Linux desktop releases opt-in
+pending qualification and maintainer approval. Book the listening group
+and VPS early. T-069 can run on the current server while desktop work proceeds.
+
+Priority determines what to pick when more than one task is ready.
+The [task index](tasks/INDEX.md#architecture-review-follow-ups) records
+dependencies and status. A row below describes the order within one area.
+Independent work can proceed while another area waits for hardware,
+evidence or a maintainer decision.
+
+| Priority | Work in order | Evidence for completion |
+|---|---|---|
+| **P0 · Restore first-run access** | [T-131](tasks/T-131-linux-desktop-release-defaults.md) make Linux desktop packages opt-in → [T-133](tasks/T-133-linux-profile-vault.md) implement the credential store → [T-134](tasks/T-134-linux-profile-recovery.md) support backups and qualify both packages | A clean deb and AppImage installation can join, restart and restore the same membership. Linux server releases continue unchanged. |
+| **P0 · Keep the microphone under user control** | [T-087](tasks/T-087-input-stuck-key-reconcile.md) reconcile lost releases and verify packaged behavior on each backend | A remote listener confirms silence after release, including across grabs, sleep and input loss. |
+| **P0 · Preserve the latest desktop state** | [T-132](tasks/T-132-desktop-snapshot-ordering.md) guard all server summary refreshes | An older snapshot cannot undo a disconnect, removal or profile switch. |
+| **P1 · Verify a real call** | [T-136](tasks/T-136-installed-call-recovery.md) run the installed journey. [T-018](tasks/T-018-spike-evaluation.md) owns the blind comparison. [T-069](tasks/T-069-vps-load-validation.md) owns load and soak tests. | Separate evidence for call recovery, listening quality and server capacity. See the thresholds below. |
+| **P1 · Reduce desktop refresh work** | [T-137](tasks/T-137-versioned-client-views.md) version Rust views → [T-138](tasks/T-138-scoped-desktop-refresh.md) subscribe by account and view | 100 reaction changes cause zero full server, directory or roster reads. A missed event still recovers. |
+| **P1 · Correct sign-in instructions** | [T-135](tasks/T-135-profile-sign-in-guidance.md) align the architecture, instructions and active walkthroughs | A tester can follow the profile flow without encountering a retired password step. |
+| **P2 · Bound sign-in work** | [T-139](tasks/T-139-welcome-size-coverage.md) measure production envelopes → [T-140](tasks/T-140-paged-welcome-server.md) negotiate paging → [T-141](tasks/T-141-paged-welcome-client.md) merge pages with live events | Negotiated login succeeds at the tested limits. Every frame fits 1 MiB and mixed-version behavior is covered. |
+| **P2 · Simplify identity handling** | [T-142](tasks/T-142-portable-profile-policy.md) extract portable rules → [T-143](tasks/T-143-onboarding-transitions.md) model join and recovery transitions | Existing memberships, backups, conflict handling, keyboard navigation and trust decisions survive the change. |
+| **P3 · Test an onboarding alternative** | [T-144](tasks/T-144-invitation-first-trial.md) compare invitation-first and profile-first entry with maintainer approval | Record a decision using first-contact times, unaided completion, trust mistakes and backup completion. Any rollout gets its own approved task. |
+
+## Evidence for the call milestone
+
+1. Use the [testing-app evidence workflow](05-testing-app.md#evidence-workflow)
+   and complete the relevant T-081 through T-085 checks before scoring a
+   build. T-011, T-012, T-019 and T-048 through T-050 retain their platform
+   checks. Run Mac and Windows sessions while Linux qualification proceeds.
+   Leave the Linux results open until the same journey passes there.
+2. In T-136, test a headset change, a dropped connection, a server restart
+   and voice under competing screen traffic. Confirm exactly one restored
+   seat per active account and exactly one copy of each queued message.
+3. T-018 requires at least three listeners, a blind TeamSpeak 3 comparison
+   and a recorded go/no-go. **Only a go clears the voice-quality release
+   gate.** Labelled testing can continue while the verdict is pending.
+4. T-069 requires a two-hour, 25-user VPS soak with zero forced disconnects,
+   under 0.1% datagram drops and at most 10% RSS growth after warm-up.
+   Run the 100-user headroom, stress and reconnect scenarios separately
+   from listening trials on the same host.
+
+Record build IDs, measurements and remaining failures in the owning task
+or its linked notes. Update only the exercised [acceptance cells](tasks/ACCEPTANCE.md).
+Existing security, signing and installation checks remain in force.
+
+## Regression checks
+
+Run the [standard checks](04-conventions.md#testing) for each change.
+Use these focused checks during implementation.
+
+| Tasks | Reproducible check |
+|---|---|
+| T-132, T-137, T-138 | Run `pnpm exec vitest run` in `apps/desktop` with delayed bridge responses. Compare command counts and bytes on the same fixture and build mode. |
+| T-087, T-136 | Run `cargo test -p ss-input -p ss-client-core -p ss-audio --lib`. Test the native backends and remote listener separately. |
+| T-139 to T-141 | Run `cargo test -p ss-server --test welcome_bound -- --nocapture` and `cargo test -p ss-server --test client_core`. |
+| T-136, T-141 | Run `cargo test -p ss-server --test client_core two_minute_random_outages_leave_no_stuck_client_or_voice_tracks -- --ignored --exact` explicitly. The default suite skips it. |
+| T-143 | Run `pnpm run test:compact` in `apps/desktop` and repeat the join on installed builds with native credentials. |
+
+## Ownership and rollout
+
+| Module | Responsibility after the changes |
+|---|---|
+| Rust client core | Connection generation, rights, membership, message order, unread counts and portable profile decisions |
+| Tauri host | Native credential access, files, saved server directory, windows and typed command/event delivery |
+| React workspace | Selected conversation, navigation, draft, focus, scroll position and visible panels |
+
+Keep full snapshots for startup and recovery. Migrate the desktop on the
+existing wire protocol first. T-141 uses the ordering rules from T-138.
+Test the server with paging disabled and enabled before clients opt in.
+Preserve the legacy exchange for rollback, including its documented size
+limit. A reproduced refusal on an ordinary friend-group fixture warrants
+moving T-139 through T-141 up in priority.
+
+The reference behavior for T-143 is the approved profile-first flow.
+T-144 proposes an experiment. Follow the [FigCraft workflow](../design/README.md#implementing-a-design)
+before changing any design or user-facing behavior.

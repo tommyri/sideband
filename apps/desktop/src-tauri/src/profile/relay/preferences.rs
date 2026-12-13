@@ -248,6 +248,9 @@ async fn reconcile(
     let joined = rec.memberships != listed;
     if joined || listed_devices || rec.roster != previous || rec.synced != synced {
         catalog::persist(path, &rec)?;
+        if joined {
+            state.directory_changed();
+        }
     }
     let relays_changed = acknowledge(path, &rec, key.server(), &held)?;
     let before = selection::effective(path, &rec)?;
@@ -259,6 +262,7 @@ async fn reconcile(
     let received = before != after || names_before != names_after;
     if received {
         selection::receive(path, &after, &names_after)?;
+        state.directory_changed();
     }
     Ok(Synced {
         reached: true,

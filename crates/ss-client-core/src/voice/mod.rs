@@ -435,19 +435,22 @@ impl VoiceSession {
     /// While the connection retries, this releases push-to-talk. A host
     /// that combines several PTT inputs resets them as well.
     pub fn reconcile(&self) -> Membership {
+        self.with_membership(|membership, _| membership)
+    }
+
+    /// Project a seat and its revision under the same state read lock.
+    /// The callback must not re-enter the store or block.
+    pub fn with_membership<T>(&self, project: impl FnOnce(Membership, &crate::State) -> T) -> T {
+        let state = self.store.read();
         // A stopped client cannot report its state any more.
         if self.commands.is_closed() {
-            return Membership::Ended;
+            return project(Membership::Ended, &state);
         }
-        let membership = membership::membership(
-            &self.store.read(),
-            &mut self.connection.lock(),
-            self.channel,
-        );
+        let membership = membership::membership(&state, &mut self.connection.lock(), self.channel);
         if membership == Membership::Retrying {
             self.release_ptt();
         }
-        membership
+        project(membership, &state)
     }
 
     /// The connection holding the call's seat, as of the last
@@ -629,6 +632,7 @@ impl VoiceSession {
         })
         .await
         .map_err(|error| Error::Storage(error.to_string()))??;
+        self.store.local_playback_changed();
         if let Some(worker) = &self.worker {
             let _ = worker.updates.try_send(Update::User { user, gain, muted });
         }
@@ -645,6 +649,7 @@ impl VoiceSession {
         })
         .await
         .map_err(|error| Error::Storage(error.to_string()))??;
+        self.store.local_playback_changed();
         if let Some(worker) = &self.worker {
             let _ = worker.updates.try_send(Update::User { user, gain, muted });
         }

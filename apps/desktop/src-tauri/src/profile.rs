@@ -312,11 +312,14 @@ fn read_membership_root(key_id: &str, vault: &impl Vault) -> Result<Zeroizing<[u
 
 #[tauri::command]
 pub async fn get_local_profile(state: State<'_, AppState>) -> Result<Option<String>, ApiError> {
-    vault::available()?;
     let path = state.profile_path.clone();
-    tokio::task::spawn_blocking(move || record(&path).map(|r| r.map(|p| p.name)))
-        .await
-        .map_err(storage_error)?
+    tokio::task::spawn_blocking(move || {
+        let profile = record(&path)?;
+        vault::available(profile.as_ref().map(|p| p.key_id.as_str()))?;
+        Ok(profile.map(|p| p.name))
+    })
+    .await
+    .map_err(storage_error)?
 }
 
 fn appearance_id(name: &str, photo: Option<&str>) -> String {
@@ -395,7 +398,6 @@ pub async fn create_local_profile(
     state: State<'_, AppState>,
     name: String,
 ) -> Result<String, ApiError> {
-    vault::available()?;
     let _operation = state.operations.lock().await;
     let path = state.profile_path.clone();
     tokio::task::spawn_blocking(move || create(&path, &name, &vault::System))
@@ -409,7 +411,6 @@ pub(crate) async fn credentials(
     server: ServerId,
     sign_in: SignIn,
 ) -> Result<Credentials, ApiError> {
-    vault::available()?;
     tokio::task::spawn_blocking(move || {
         unlock_credentials(&path, &server, sign_in, &vault::System, Some(&cache))
     })

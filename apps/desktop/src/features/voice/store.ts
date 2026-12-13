@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { ActiveVoiceView } from '../../lib/generated/ActiveVoiceView'
 import type { VoiceStatsPayload } from '../../lib/bindings'
-import { useAppStore } from '../../store/app-store'
-import { getSnapshot, loadDmPage } from '../../lib/api'
+import { refreshServers, useAppStore } from '../../store/app-store'
+import { loadDmPage } from '../../lib/api'
 import { hasDestination, lastConversation, workspaceDestination } from '../channels/destination'
 import type { ApiError } from '../../lib/bindings'
 import { getServerView } from './api'
@@ -241,7 +241,7 @@ export async function runVoice(
   } finally {
     await Promise.all(useAppStore.getState().servers.map((s) => refreshVoice(s.id)))
     try {
-      useAppStore.getState().hydrate((await getSnapshot()).servers)
+      await refreshServers()
     } catch {
       /* connection event will retry */
     }

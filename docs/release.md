@@ -184,13 +184,14 @@ once for `approve-desktop-build` (starts the builds and CI) and once for `publis
 uploads, after every build and CI job passed). Select a version, OSes, optional
 Intel Mac runner, and whether to enable signed updates. Windows produces NSIS `.exe` and WiX `.msi`; macOS produces `.dmg`, app
 ZIP and (for updates) `.app.tar.gz`; Linux produces `.deb` and `.AppImage`.
-Apple Silicon and Intel macOS are separate selectable builds. Intel is opt-in to
-avoid spending extra runner minutes. No release is declared stable by this workflow.
+Windows and Apple Silicon macOS are selected by default. Intel macOS and
+[experimental Linux desktop packages](desktop-releases.md) are opt-in.
+No release is declared stable by this workflow.
 
 ```sh
 gh workflow run release-desktop.yml --ref main \
   -f version=0.0.2 -f updates=true \
-  -f windows=true -f macos=true -f macos_intel=false -f linux=true
+  -f windows=true -f macos=true -f macos_intel=false -f linux=false
 ```
 
 The existing `vX.Y.Z` prerelease and selected-platform downloads can still be
@@ -497,6 +498,10 @@ Without a certificate, document and expect SmartScreen warnings; updater
 signatures do not establish Windows publisher reputation.
 
 ### Linux
+
+Linux desktop packaging is experimental. Profile creation requires a running
+Secret Service provider. Backup file recovery and installed packages still
+need qualification. Linux server builds are unaffected.
 
 Build baseline is Ubuntu 24.04 x64. Debian packages declare PipeWire and ALSA
 runtime dependencies and use package-manager/manual upgrades. Automatic updates

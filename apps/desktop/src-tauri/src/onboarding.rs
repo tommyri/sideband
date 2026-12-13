@@ -327,6 +327,7 @@ pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Res
         .storage
         .write(move |storage| storage.remove(&server_id))
         .await
+        .inspect(|()| state.directory_changed())
         .map_err(super::commands::api_error)
 }
 
@@ -368,6 +369,7 @@ pub(crate) async fn forget_removed_server(state: &AppState, id: &ServerId) -> Re
         .storage
         .write(move |storage| storage.remove(&saved.id))
         .await
+        .inspect(|()| state.directory_changed())
         .map_err(super::commands::api_error)
 }
 
@@ -425,6 +427,7 @@ pub async fn reorder_servers(
         .storage
         .write(move |storage| storage.reorder(&server_ids, known))
         .await
+        .inspect(|()| state.directory_changed())
         .map_err(super::commands::api_error)
 }
 
@@ -441,6 +444,7 @@ pub async fn rename_server(
     let id = super::commands::parse_server_id(&server_id)?;
     let _operation = state.operations.lock().await;
     if crate::profile::selection::rename(&state.profile_path, &id, name.as_deref())? {
+        state.directory_changed();
         state.profile_sync.nudge();
         return Ok(());
     }
@@ -454,6 +458,7 @@ pub async fn rename_server(
     // Clearing a name that was never set is not an error.
     (found || clearing)
         .then_some(())
+        .inspect(|()| state.directory_changed())
         .ok_or_else(|| ApiError::new("invalid_server", "Unknown server."))
 }
 

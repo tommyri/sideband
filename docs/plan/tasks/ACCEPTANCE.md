@@ -15,8 +15,10 @@ How to use it:
   row of a task passes, set the task `done`.
 - A failed check reopens the task (`in-progress`) or opens a new one.
 - Order: T-081 to T-085 fix defects that would be scored as voice quality, so
-  their rows come before listening tests and T-018 (see
-  [05-testing-app.md](../05-testing-app.md)).
+  their rows come before listening tests and T-018. See the
+  [installed call plan](../06-architecture-review.md#evidence-for-the-call-milestone).
+  New rows marked open include planned work. Their task files state the
+  prerequisites for starting each test.
 
 Cells: `open` not run; `part` some evidence recorded in the task, not all;
 `pass` done; `–` does not apply. "Two clients" means two machines, ideally
@@ -58,6 +60,7 @@ with the server on the VPS.
 | Platform audio verification (latency, IAudioClient3, ducking, MMCSS; PipeWire properties, fallback) | [T-011](T-011-audio-windows-verification.md), [T-012](T-012-audio-linux-verification.md) | – | open | open | – |
 | macOS acoustic round trip, AirPods, USB interface, stored "Don't Allow", VoiceIO A/B, timestamp decision | [T-019](T-019-audio-macos-acceptance.md) | open | – | – | – |
 | Voice-quality release gate: blind A/B against TS3, latency, impairment, lock defaults (≥ 3 people) | [T-018](T-018-spike-evaluation.md) | open | open | open | VPS |
+| 60-minute installed call with another machine, headset change, PTT, competing screen traffic, restart, one seat and intact draft on recovery | [T-136](T-136-installed-call-recovery.md) | open | open | open | VPS open |
 
 ## Push-to-talk and shortcuts
 
@@ -68,7 +71,7 @@ with the server on the VPS.
 | Revoke Input Monitoring or enter a secure field while held: `Released`, clear state, no silent reopen | [T-049](T-049-input-macos.md) | open | – | – | – |
 | X11 XI2, KDE Wayland, GNOME 48+, Hyprland `bindn`, Sway "unavailable", opt-in evdev (`crates/ss-input/linux.md`) | [T-050](T-050-input-linux.md) | – | – | open | – |
 | Global-shortcut matrix per platform and desktop, then the common list (no bindings no listener, three actions, gaming, tray, password field, capture, revoke, reconnect) | [T-058](T-058-global-app-shortcuts.md) | open | open | open | – |
-| Stuck-key reconcile: swallowed keys (AutoHotkey, PowerToys), XI 2.1, sleep (code first) | [T-087](T-087-input-stuck-key-reconcile.md) | open | open | open | – |
+| On installed builds, run the [focus, sleep, unplug, grab and remapping checks](T-058-global-app-shortcuts.md#manual-acceptance-matrix). A peer confirms silence until a fresh press. | [T-087](T-087-input-stuck-key-reconcile.md) | open | open | open | – |
 | PTT bound, Input Monitoring denied: grant it in System Settings, switch back to Sideband; "Listening" without a restart or a second prompt | [T-108](T-108-desktop-followups.md) | open | – | – | – |
 
 ## Desktop app
@@ -76,6 +79,10 @@ with the server on the VPS.
 | Check | Task | macOS | Windows | Linux | Server / other |
 |---|---|---|---|---|---|
 | Onboarding script (6 steps: trust, invite, saved session, second server, restart and replaced certificate, keyboard-only) | [T-043](T-043-onboarding-ui.md) | part | open | open | – |
+| Real credential provider, create and reopen a profile, pair a second installation, recover from a locked provider | [T-133](T-133-linux-profile-vault.md) | – | – | pass | – |
+| Clean deb install, join, restart, back up and restore the same membership on another device | [T-134](T-134-linux-profile-recovery.md) | – | – | open | – |
+| Repeat the complete profile journey with AppImage and verify backups in both directions across platforms | [T-134](T-134-linux-profile-recovery.md) | – | – | open | second OS open |
+| Keyboard-only join and recovery at both reference sizes, approved frames, chat before microphone setup | [T-143](T-143-onboarding-transitions.md) | open | open | open | – |
 | 50×30 fixture scrolls smoothly; moderator moves and reconnect in installed builds; restricted account's disabled actions | [T-044](T-044-channel-voice-ui.md) | open | open | open | – |
 | PTT release, focus loss, mute and deafen silence transmission | [T-044](T-044-channel-voice-ui.md) | open | open | open | – |
 | 10k cached messages scroll at 60 fps on a mid laptop | [T-045](T-045-text-chat-ui.md), [T-045B](T-045B-rich-chat-composer.md) | open | open | open | – |
@@ -167,3 +174,5 @@ Not hands-on tests, but they keep tasks open:
 |---|---|
 | Review of this reconciliation (plan documents, statuses, this page) | [T-099](T-099-plan-doc-reconciliation.md) |
 | Second-person review of `docs/security.md` | [T-067](T-067-security-acceptance.md) |
+| Decide Linux desktop release defaults after both package checks | [T-134](T-134-linux-profile-recovery.md) |
+| Decide whether to trial invitation-first entry and, if tested, record the outcome before any implementation | [T-144](T-144-invitation-first-trial.md) |

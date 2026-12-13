@@ -18,11 +18,11 @@ cannot observe an elevated foreground application; capabilities report that
 limitation when detected.
 
 macOS asks for Input Monitoring at start/capture, never during detection.
-The tap uses its own thread and a bounded event ring. Revocation/secure input
-force-release and surface through `Handle::status`; recheck capabilities on
-app focus, then drop/restart the handle after access returns. Controls and
-capture block, so keep them off the UI/async runtime thread. Handlers must
-stay short and send controls from another thread.
+The tap thread uses a bounded event ring and checks held inputs every 250 ms
+for missed releases. Revocation and secure input force release and appear in
+`Handle::status`. Recheck access on app focus and restart after it returns.
+Keep blocking controls and capture off the UI/async runtime thread. Handlers
+must stay short and send controls from another thread.
 
 Manual check: `cargo run -p ss-input --example macos_ptt` (F13/Mouse4), or add
 `capture` to record a chord. See the T-049 task notes for the game/TCC checks.

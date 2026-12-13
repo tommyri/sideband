@@ -3,7 +3,13 @@ use super::{ApiError, Vault, Zeroizing};
 #[derive(Clone, Copy)]
 pub(super) struct System;
 
-pub(super) fn available() -> Result<(), ApiError> {
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(super) use linux::available;
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn available(_: Option<&str>) -> Result<(), ApiError> {
     if cfg!(any(target_os = "macos", target_os = "windows")) {
         Ok(())
     } else {
@@ -97,10 +103,10 @@ mod windows_store {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 impl Vault for System {
     fn put(&self, _: &str, _: &[u8]) -> Result<(), ApiError> {
-        available()
+        available(None)
     }
     fn read(&self, _: &str) -> Result<Zeroizing<Vec<u8>>, ApiError> {
         Err(ApiError::new(
@@ -109,6 +115,6 @@ impl Vault for System {
         ))
     }
     fn remove(&self, _: &str) -> Result<(), ApiError> {
-        available()
+        available(None)
     }
 }

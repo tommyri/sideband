@@ -13,7 +13,13 @@ refused, and the run waits for approval before building and before publishing; s
 | Windows | x64 | NSIS setup `.exe` and WiX `.msi` |
 | macOS | Apple Silicon / arm64 | `.dmg` and `.app.zip` |
 | macOS Intel (opt-in) | x64 | `.dmg` and `.app.zip` |
-| Linux | x64, Ubuntu 24.04 baseline | `.deb` and `.AppImage` |
+| Linux (experimental, opt-in) | x64, Ubuntu 24.04 baseline | `.deb` and `.AppImage` |
+
+Windows and Apple Silicon macOS are selected by default. Select Linux
+explicitly (`-f linux=true` from the CLI) only to test desktop packaging.
+Profiles require [Secret Service](testing-app.md#test-linux-profiles).
+[T-134](plan/tasks/T-134-linux-profile-recovery.md) tracks native backup
+file recovery and checks for both packages. Linux hosting and CI continue as usual.
 
 Results appear under [GitHub Releases](https://github.com/tommyri/sideband/releases)
 as a **prerelease** tagged `vVERSION`. The version must be three integers, e.g.

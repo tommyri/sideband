@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use ss_client_core::{
     State,
     authority::{self, Authority},
+    state::views::View,
     storage::Storage,
     unread,
 };
@@ -75,6 +76,8 @@ pub struct ParticipantView {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct ActiveVoiceView {
+    #[ts(as = "Option<crate::views::ViewStamp>", optional)]
+    pub stamp: crate::views::ViewStamp,
     pub ready: bool,
     pub server_id: String,
     pub channel_id: String,
@@ -138,6 +141,8 @@ pub struct ServerView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub own_identity: Option<ConnectedIdentity>,
+    #[ts(as = "Option<crate::views::ViewStamp>", optional)]
+    pub stamp: crate::views::ViewStamp,
 }
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -323,6 +328,17 @@ pub fn snapshot(
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
     Ok(ServerView {
+        stamp: crate::views::ViewStamp::snapshot(
+            server,
+            &state.views,
+            &[
+                View::Channels,
+                View::Members,
+                View::Unread,
+                View::Call,
+                View::Permissions,
+            ],
+        ),
         can_moderate_members: allowed(Permissions::KICK_MEMBERS)
             || allowed(Permissions::BAN_MEMBERS),
         can_manage_server: allowed(Permissions::MANAGE_SERVER),

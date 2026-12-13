@@ -7,7 +7,7 @@ use crate::{
     },
 };
 use serde::{Deserialize, Serialize};
-use ss_client_core::{authority::ChatRights, v1};
+use ss_client_core::{authority::ChatRights, state::views::View, v1};
 use ss_core::Id;
 use tauri::State;
 use ts_rs::TS;
@@ -235,6 +235,8 @@ pub struct ChatSnapshot {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub(crate) can_react: bool,
+    #[ts(as = "Option<crate::views::ViewStamp>", optional)]
+    pub stamp: crate::views::ViewStamp,
 }
 #[tauri::command]
 #[allow(
@@ -295,6 +297,11 @@ pub(crate) fn snapshot_for(
     }
     messages.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(ChatSnapshot {
+        stamp: crate::views::ViewStamp::snapshot(
+            &server,
+            &view.views,
+            &[View::Conversation(channel), View::Permissions],
+        ),
         messages,
         start: segment.start,
         latest: segment.latest,

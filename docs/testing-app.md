@@ -1,5 +1,11 @@
 # Sideband testing builds
 
+**Use Windows or macOS for the installed call tests.** Linux desktop builds
+are experimental. Builds containing T-133 support creating a profile or
+linking another computer with Secret Service. Older builds can still reject
+profile creation. [T-134](https://github.com/tommyri/sideband/blob/main/docs/plan/tasks/T-134-linux-profile-recovery.md)
+tracks backup file recovery and both package formats. Linux hosting is supported.
+
 For the next Mac, Windows and VPS run, use the [desktop alpha test checklist](https://github.com/tommyri/sideband/blob/main/docs/alpha-test-checklist.md). It includes the expected results and a place to record findings for each alpha.
 
 For downloadable versioned installers, use the manual
@@ -7,9 +13,19 @@ For downloadable versioned installers, use the manual
 replacement of an existing development version.
 
 These are internal test builds, not stable releases. T-018's voice comparison
-is still a release gate. Packages now include server onboarding (T-043): add
-an address, compare and trust its certificate fingerprint, register with an
-invite or log in, and reconnect with a saved session. Connected servers show live channels, members and voice controls (T-044).
+is still a release gate. On first launch, choose **Get started** and name a
+profile or **I already have a profile** to link a computer or restore a backup.
+Paste an invitation and choose **Find server**. For a verified domain or an
+unchanged trusted pin, continue to **Join with profile**. For a new self-signed
+server, compare the whole fingerprint with the host before accepting. Stop
+on a changed fingerprint until the host confirms why it changed. Check the
+username and retry a rejected invitation with a fresh code.
+
+After restarting, choose **Connect as** for a linked membership or
+**Connect to server** for a saved session. If that session expired, use
+profile sign-in. A refusal must preserve the saved choice. Use **Sign-in
+options** or check with the host before removing anything. Follow the
+[onboarding test](plan/tasks/T-043-onboarding-ui.md#manual-acceptance-script).
 Audio settings (T-051), global shortcuts (T-058), and guided reports (T-076)
 are available.
 The browser-only design preview still contains sample data.
@@ -17,8 +33,8 @@ The browser-only design preview still contains sample data.
 How to add a server, talk, set up audio and push-to-talk, and use the
 keyboard shortcuts is in the [user guide](user-guide.md). Sessions and server
 order survive restarting the app. The native app-data directory contains
-private JSON session and pin files, not an encrypted keychain. Passwords are
-never saved. Do not include `sessions.json` in test reports. Actual gaming,
+private JSON session and pin files. Profile keys live in the OS credential
+store. Exclude these files and credentials from test reports. Actual gaming,
 permission/revocation and compositor behavior still need the T-058 manual
 matrix; device switching speed, permission flows and audible quality still
 need real-machine validation.
@@ -89,6 +105,21 @@ includes version, full commit, target, test channel, profile, local/CI origin,
 and whether the source tree had changes, including untracked files. No source
 paths or credentials are copied into the identity.
 
+### Test Linux profiles
+
+Run the desktop in a user session with D-Bus and a Secret Service provider
+such as GNOME Keyring. Unlock the default keyring. If the provider is
+missing or locked, start it or unlock it, then choose **Try again**.
+If the key is missing, check the user account and keyring before retrying.
+Sideband will not generate replacement keys for an existing descriptor.
+
+For the integration tests, install `dbus`, `gnome-keyring` and
+`libglib2.0-bin` alongside the desktop build dependencies. Run
+`bash scripts/test-linux-profile.sh` from the repository root. This uses
+temporary homes and private buses. It covers create, reopen, device pairing,
+reconnect, key removal and a locked keyring, including a later unlocked login.
+Use [T-134](plan/tasks/T-134-linux-profile-recovery.md) for installed checks.
+
 ### Test profile recovery and pairing on Mac and Windows
 
 The desktop test suite restores the same synthetic backup fixture on either
@@ -131,7 +162,7 @@ Only install artifacts from a build/source you trust.
 |---|---|---|
 | Windows x64 | Run the NSIS setup .exe or MSI; launch Sideband from Start. | Unsigned test installers may trigger SmartScreen. Follow your machine's approved installation policy. WebView2 is required; the installer may need network access to install it. |
 | macOS 13+, Apple Silicon | Open the DMG and copy Sideband to Applications, or expand the app ZIP and move the app there. Quit an older copy first. | Test builds are ad-hoc signed, not notarized. Gatekeeper may require an explicit approval through System Settings → Privacy & Security. Do not disable Gatekeeper or reset TCC. |
-| Linux x64, Ubuntu 24.04 or compatible | Prefer `sudo apt install ./<package>.deb`. Alternatively mark the AppImage executable and run it. | Test Linux builds have an Ubuntu 24.04 runtime baseline, not the project's eventual glibc 2.31 distribution target. PipeWire, ALSA, WebKitGTK 4.1 and tray libraries must be available. AppImage portability and FUSE/runtime requirements still need laptop validation. |
+| Linux x64, Ubuntu 24.04 or compatible (experimental) | For packaging tests, use `sudo apt install ./<package>.deb` or mark the AppImage executable and run it. | [Secret Service](#test-linux-profiles), PipeWire, ALSA, WebKitGTK 4.1 and tray libraries must be available. Backup file restore and both package formats still need qualification. |
 
 The application identifier remains com.socialspeak.desktop across builds.
 Install only one version at a time. Test and future production builds share

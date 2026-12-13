@@ -507,7 +507,9 @@ pub async fn pair_update(
         (Role::Destination(d), PairAction::Check) => d.check(slot).await?,
         (Role::Destination(d), PairAction::Install) => {
             let _op = state.operations.lock().await;
-            d.install(slot, path, session.until).await?
+            let installed = d.install(slot, path, session.until).await?;
+            state.directory_changed();
+            installed
         }
         _ => return Err(invalid()),
     };

@@ -1,6 +1,7 @@
 //! Read-only shared state, updated in control-stream order by the client worker.
 
 mod messages;
+pub mod views;
 use crate::{ClientEvent, ConnectionState, Error};
 pub(crate) use messages::{Fetch, Span};
 pub use messages::{MessageCache, Segment};
@@ -14,11 +15,14 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
+use views::View;
 
 /// A consistent view of one server. Maps use validated ULIDs; voice uses the
 /// connection id because a member can have several simultaneous sessions.
 #[derive(Debug, Clone, Default)]
 pub struct State {
+    /// Projection revisions read atomically with this snapshot.
+    pub views: views::Revisions,
     /// Current lifecycle. Old state is retained during reconnect, then replaced.
     pub connection: ConnectionState,
     /// Public server description.
@@ -173,8 +177,17 @@ pub(crate) struct Ticket {
 }
 
 /// Cloneable read handle. Callers cannot mutate the mirror.
-#[derive(Clone, Default)]
-pub struct StateStore(Arc<RwLock<State>>);
+#[derive(Clone)]
+pub struct StateStore(
+    Arc<RwLock<State>>,
+    tokio::sync::broadcast::Sender<views::Change>,
+);
+
+impl Default for StateStore {
+    fn default() -> Self {
+        Self(Arc::default(), tokio::sync::broadcast::channel(128).0)
+    }
+}
 
 impl StateStore {
     /// Borrow the current snapshot. Drop the guard before awaiting anything.
@@ -195,7 +208,21 @@ impl StateStore {
         self.0.read().clone()
     }
     pub(crate) fn connection(&self, value: ConnectionState) {
-        self.0.write().connection = value;
+        let mut state = self.0.write();
+        if state.connection == value {
+            return;
+        }
+        let ended = matches!(
+            value,
+            ConnectionState::Disconnected | ConnectionState::Failed(_)
+        ) || (matches!(value, ConnectionState::Reconnecting { .. })
+            && !matches!(state.connection, ConnectionState::Reconnecting { .. }));
+        state.connection = value;
+        if ended {
+            self.reset_views(&mut state);
+        } else {
+            self.publish(&mut state, vec![View::Status]);
+        }
     }
 
     pub(crate) fn welcome(&self, welcome: &v1::Welcome) -> Result<(), Error> {
@@ -255,10 +282,12 @@ impl StateStore {
             next.read_states.insert(key, read.clone());
         }
         let mut state = self.0.write();
-        next.messages = std::mem::take(&mut state.messages);
-        next.messages.retain(|channel, _| {
-            next.channels.contains_key(channel) || next.direct_messages.contains_key(channel)
-        });
+        if state.own_user.as_ref().is_some_and(|own| own.id == user.id) {
+            next.messages = std::mem::take(&mut state.messages);
+            next.messages.retain(|channel, _| {
+                next.channels.contains_key(channel) || next.direct_messages.contains_key(channel)
+            });
+        }
         next.revision = state.revision.wrapping_add(1);
         next.generation = state.generation.wrapping_add(1);
         next.emoji = std::mem::take(&mut state.emoji);
@@ -269,6 +298,7 @@ impl StateStore {
         next.emoji
             .install(supported, snapshot.emoji_revision.as_deref());
         *state = next;
+        self.reset_views(&mut state);
         Ok(())
     }
 
@@ -337,11 +367,13 @@ impl StateStore {
         }
         state.direct_messages_next.clone_from(&page.next);
         state.revision = state.revision.wrapping_add(1);
+        self.publish(&mut state, vec![View::Channels, View::Unread]);
         Ok(())
     }
 
     pub(crate) fn apply(&self, message: Msg) -> Result<ClientEvent, Error> {
         let mut state = self.0.write();
+        let input = views::Input::capture(&state, &message);
         let event = state.apply(message)?;
         state.revision = state.revision.wrapping_add(1);
         // Only a change to this channel's messages can make a history page
@@ -352,6 +384,7 @@ impl StateStore {
                 cache.changed = revision;
             }
         }
+        input.commit(self, &mut state, &event);
         Ok(event)
     }
 
@@ -391,12 +424,15 @@ impl StateStore {
         {
             return Err(Error::StateChanged);
         }
+        let before = views::Badge::read(&state, channel);
         state
             .messages
             .entry(channel)
             .or_default()
             .load(page, fetch, partial)?;
         state.revision = state.revision.wrapping_add(1);
+        let changed = before.conversation(&state, channel);
+        self.publish(&mut state, changed);
         Ok(())
     }
 
@@ -435,12 +471,15 @@ impl StateStore {
         {
             return Err(Error::StateChanged);
         }
+        let before = views::Badge::read(&state, channel);
         state
             .messages
             .entry(channel)
             .or_default()
             .replace(span, page, live)?;
         state.revision = state.revision.wrapping_add(1);
+        let changed = before.conversation(&state, channel);
+        self.publish(&mut state, changed);
         Ok(())
     }
 }
@@ -1225,6 +1264,230 @@ mod tests {
             })
             .collect()
     }
+    #[test]
+    fn scoped_changes_track_badges_separately_from_edits_and_reactions() {
+        use View::{Call, Channels, Conversation, Members, Permissions, Revoked, Unread};
+        let (store, room, user) = store();
+        let key = Id::generate();
+        let mut events = store.subscribe_views();
+        let mut cursor = store.read().views.cursor();
+        let chat = Conversation(room);
+        let mut mention = message(key, room, "edited");
+        mention.mentions.push(wire(user));
+        for (input, expected) in [
+            (
+                Msg::MessageCreated(v1::MessageCreated {
+                    message: Some(message(key, room, "hi")),
+                    nonce: None,
+                }),
+                vec![chat, Unread],
+            ),
+            (reacted(user, key, room, "👍", 1, true), vec![chat]),
+            (
+                Msg::MessageUpdated(v1::MessageUpdated {
+                    message: Some(message(key, room, "plain edit")),
+                    nonce: None,
+                }),
+                vec![chat],
+            ),
+            (
+                Msg::MessageUpdated(v1::MessageUpdated {
+                    message: Some(mention),
+                    nonce: None,
+                }),
+                vec![chat, Unread],
+            ),
+            (
+                Msg::ReadStateUpdated(v1::ReadStateUpdated {
+                    channel_id: wire(room),
+                    last_read_message_id: wire(key),
+                    ..Default::default()
+                }),
+                vec![Unread, chat],
+            ),
+            (
+                Msg::MemberUpdated(v1::MemberUpdated {
+                    member: Some(v1::Member {
+                        user: Some(v1::User {
+                            id: wire(user),
+                            display_name: "River".into(),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    }),
+                }),
+                vec![Members],
+            ),
+            (
+                Msg::MemberRolesUpdated(v1::MemberRolesUpdated {
+                    user_id: wire(user),
+                    role_ids: vec![],
+                }),
+                vec![Members, Permissions, Channels],
+            ),
+            (
+                Msg::ChannelUpdated(v1::ChannelUpdated {
+                    channel: Some(channel(room, 1)),
+                }),
+                vec![Channels, Permissions, chat],
+            ),
+            (
+                Msg::VoiceStateUpdated(v1::VoiceStateUpdated {
+                    user_id: wire(user),
+                    conn_id: wire(Id::generate()),
+                    channel_id: Some(wire(room)),
+                    ..Default::default()
+                }),
+                vec![Call],
+            ),
+            (
+                Msg::ChannelDeleted(v1::ChannelDeleted {
+                    channel: Some(channel(room, 1)),
+                }),
+                vec![Revoked(room), Channels, Unread, Call],
+            ),
+        ] {
+            store.apply(input).unwrap();
+            let event = events.try_recv().unwrap();
+            assert_eq!(event.views, expected);
+            let state = store.read();
+            assert_eq!(event.cursor, state.views.cursor());
+            assert_eq!(event.cursor.account, Some(user));
+            assert_eq!(event.cursor.sequence, cursor.sequence + 1);
+            for view in expected {
+                if let Revoked(channel) = view {
+                    assert!(!state.messages.contains_key(&channel));
+                } else {
+                    assert_eq!(state.views.revision(view), event.cursor.sequence);
+                }
+            }
+            cursor = event.cursor;
+        }
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn scoped_history_cannot_cross_accounts_or_survive_a_revocation() {
+        let (store, room, user) = store();
+        let mut events = store.subscribe_views();
+        let load = || {
+            store
+                .history(
+                    room,
+                    store.ticket().unwrap(),
+                    Fetch::Before(None),
+                    vec![message(Id::generate(), room, "history")],
+                    false,
+                )
+                .unwrap();
+        };
+        load();
+        assert_eq!(
+            events.try_recv().unwrap().views,
+            [View::Conversation(room), View::Unread]
+        );
+        let reconnect = |account| {
+            store
+                .welcome(&v1::Welcome {
+                    user: Some(v1::User {
+                        id: wire(account),
+                        ..Default::default()
+                    }),
+                    snapshot: Some(v1::Snapshot {
+                        channels: vec![channel(room, 0)],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                })
+                .unwrap();
+        };
+        reconnect(user);
+        assert_eq!(events.try_recv().unwrap().views, [View::Reset]);
+        assert!(store.read().messages.contains_key(&room));
+        reconnect(Id::generate());
+        assert_eq!(events.try_recv().unwrap().views, [View::Reset]);
+        assert!(store.read().messages.is_empty());
+
+        for by_close_code in [false, true] {
+            reconnect(user);
+            load();
+            let mut changes = store.subscribe_views();
+            if by_close_code {
+                store.removed();
+            } else {
+                store
+                    .apply(Msg::SessionRevoked(v1::SessionRevoked::default()))
+                    .unwrap();
+            }
+            let reset = changes.try_recv().unwrap();
+            assert_eq!(reset.views, [View::Reset]);
+            assert_eq!(reset.cursor.account, None);
+            let state = store.read();
+            assert_eq!(state.views.cursor(), reset.cursor);
+            assert!(state.messages.is_empty());
+            assert!(state.channels.is_empty());
+        }
+    }
+
+    #[test]
+    fn scoped_snapshots_order_concurrent_updates_and_reject_previous_sessions() {
+        let (store, room, user) = store();
+        let mut events = store.subscribe_views();
+        let saved = store.read();
+        let before = saved.views.cursor();
+        let key = Id::generate();
+        let worker = store.clone();
+        let started = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let ready = started.clone();
+        let writer = std::thread::spawn(move || {
+            ready.wait();
+            worker
+                .apply(Msg::MessageCreated(v1::MessageCreated {
+                    message: Some(message(key, room, "hi")),
+                    nonce: None,
+                }))
+                .unwrap();
+        });
+        started.wait();
+        assert!(!saved.messages.contains_key(&room));
+        assert!(events.is_empty());
+        drop(saved);
+        writer.join().unwrap();
+        let first = events.try_recv().unwrap();
+        assert_eq!(first.cursor.sequence, before.sequence + 1);
+        store
+            .apply(reacted(user, key, room, "👍", 1, true))
+            .unwrap();
+        let second = events.try_recv().unwrap();
+        assert!(second.cursor.sequence > before.sequence + 1);
+        let fresh = store.snapshot();
+        assert_eq!(fresh.views.cursor(), second.cursor);
+        assert!(first.cursor.sequence < fresh.views.revision(View::Conversation(room)));
+        assert_eq!(fresh.views.revision(View::Unread), first.cursor.sequence);
+        store.connection(ConnectionState::Disconnected);
+        let ended = events.try_recv().unwrap();
+        assert_eq!(ended.views, [View::Reset]);
+        assert_ne!(ended.cursor.generation, second.cursor.generation);
+        let welcome = v1::Welcome {
+            user: Some(v1::User {
+                id: wire(user),
+                ..Default::default()
+            }),
+            snapshot: Some(v1::Snapshot::default()),
+            ..Default::default()
+        };
+        store.welcome(&welcome).unwrap();
+        let rejoined = events.try_recv().unwrap();
+        assert_eq!(rejoined.cursor.account, before.account);
+        assert_ne!(rejoined.cursor.generation, ended.cursor.generation);
+        let replacement = StateStore::default();
+        replacement.welcome(&welcome).unwrap();
+        assert_ne!(
+            replacement.read().views.cursor().generation,
+            rejoined.cursor.generation
+        );
+    }
+
     #[test]
     fn every_reaction_event_moves_the_message_revision_even_at_the_same_count() {
         let (store, channel, _) = store();

@@ -73,6 +73,9 @@ agent; actual background-game input is not claimed as tested.
 | macOS | No-bindings startup/settings/save pass, no permission prompt | Grant Input Monitoring, capture keyboard/mouse, test PTT/toggles in another app/game, secure input and revoke/retry |
 | Windows | Not run | Raw Input keyboard/mouse, game focus, UIPI restrictions, tray state and release |
 | X11 | Not run | XI2 keyboard/mouse, focus, capture cancel and release |
+| macOS · T-087 | Open | Sleep without locking while holding PTT, release during sleep, then wake. Repeat with Mouse4. |
+| Windows · T-087 | Open | Hold a remapped key swallowed by AutoHotkey or PowerToys across several guard checks. Restart the listener twice while the packaged app handles keyboard and mouse input. Check for repeated transmit edges and lost registration. |
+| X11 · T-087 | Open | Hold Mouse4/5 over a window that grabs the pointer on press. Release outside it. Repeat a keyboard binding during a game or menu grab. Record negotiated XI2 version. |
 | KDE Wayland | Not run | Portal binding UI, system-owned keys, PTT release and toggle callbacks |
 | GNOME Wayland | Not run | Portal/version support, permission/configuration and toggle callbacks |
 | Hyprland | Not run | Portal support and configured pass-through bindn behavior |
@@ -84,3 +87,9 @@ tray; enter an app password field; capture/cancel while PTT was held; revoke
 permission; disconnect/reconnect; verify no stuck transmit and record build,
 backend, observations and pass-through behavior. Keep in-progress until this
 matrix is completed. T-076 can now collect this evidence from installed builds.
+
+For each T-087 row, use an installed build with a second client listening.
+Also switch focus, sleep and unplug the keyboard or mouse while holding PTT.
+Verify one stop, silence through recovery and a new transmission only after
+a fresh press. Check the configured tail on a normal release. Record the
+build, OS, device, backend and peer observations in [T-087](T-087-input-stuck-key-reconcile.md).

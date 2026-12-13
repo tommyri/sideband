@@ -3,8 +3,7 @@ import { Check, ChevronRight, X } from 'lucide-react'
 import type { ServerSummary } from '../../lib/bindings'
 import type { ProfileChoices } from '../../lib/generated/ProfileChoices'
 import type { ProfileChoice } from '../../lib/generated/ProfileChoice'
-import { getSnapshot } from '../../lib/api'
-import { useAppStore } from '../../store/app-store'
+import { refreshServers } from '../../store/app-store'
 import { ProfileImage } from '../profile/ProfileImage'
 import { getServerProfiles, setServerDefault } from './server-profile-api'
 import { friendlyError } from './validation'
@@ -88,7 +87,7 @@ export function DefaultProfileDialog({
     setError('')
     try {
       await setServerDefault(server.id, id, choices.revision)
-      useAppStore.getState().hydrate((await getSnapshot()).servers)
+      await refreshServers()
       close()
     } catch (e) {
       setError(friendlyError(e))

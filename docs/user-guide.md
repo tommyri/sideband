@@ -24,8 +24,17 @@ records test evidence. In a compact window, open **Channels** to reach the rail.
 
 ## Add a server
 
-1. On first launch, **Join your first server** opens with the address field focused.
-   To join another server later, choose **Add server** in the server rail.
+**Testing on Linux?** Unlock your [Secret Service keyring](testing-app.md#test-linux-profiles)
+before starting. Experimental builds with Linux profile support can create a
+profile or link this computer to an existing one. Defer the backup step.
+Saving and restoring backup files currently requires macOS or Windows.
+
+1. On first launch, choose **Get started**, name your profile and choose
+   **Continue**. Save a backup or defer it. Already a member? Choose
+   **I already have a profile** on the welcome screen to link this computer
+   or [restore a backup](#use-a-sideband-profile-on-mac-or-windows).
+   **Join your first server** opens once you have a profile and no saved
+   servers. You can also choose **Add server** in the server rail.
 2. Paste your host’s whole invitation into **Server address or invitation**. Sideband fills in the address, any separate HTTPS port and the invite code. Choose **Find server** when you are ready to review the server. You can also enter an address manually. Sideband accepts
    `host`, `host:port`, `ss://host:port`, and `[IPv6 address]:port`. The default
    port is 443. If your host gave you a separate HTTPS port, enter it under
@@ -43,30 +52,27 @@ records test evidence. In a compact window, open **Channels** to reach the rail.
    attempt keeps your username. Once connected, you can send a message before
    setting up your microphone.
 
-The first time you open Sideband it sets up your profile in three short steps:
-a welcome, your profile name, and a reminder to save a backup. These steps
-cannot be closed, because everything in Sideband belongs to a profile. Your
-profile signs you in without a password and stays on this computer. If you
-already have one, choose **I already have a profile** on the first step to link
-this computer or restore a backup. You can save the backup later from
-**Personal settings → Profile and devices → Manage backup**.
+If your invite is rejected, ask the host for a fresh code and retry with the
+same username. If your keyring is unavailable, follow the message and choose
+**Try again**. Keep your existing profile. Creating another profile will
+not restore your memberships.
 
-If a host deletes your account on their server, Sideband reports that the
-server declined your profile. Choose **Remove server**, add the server again
-and join with a new invite. You join as a new member and can pick the same
-username.
+If the server declines sign-in, check with the host before removing anything.
+Only if the host confirms the account was deleted should you choose **Remove
+server**, add it again and join with a new invitation as a new member.
 
 Next time, select the saved server. **Connect as** followed by your username
 signs in with your profile. **Connect to server** uses a saved session.
-Both use the saved voice and HTTPS ports. **Sign-in options** opens the profile
-choice for that community. Closing it returns to the selected server. While adding
+Both use the saved voice and HTTPS ports. If the session has expired, return
+to profile sign-in. **Sign-in options** opens the profile choice for that
+community. **Connect** also opens the picker when there is no default.
+Closing it returns to the selected server. While adding
 a server, **Back** lets you correct the address or HTTPS port you entered.
 While open, the app reconnects after a network drop.
 
 ### Use a Sideband profile on Mac or Windows
 
-Sideband
-keeps the sign-in keys in your Mac or Windows credential store. You can use the
+Sideband keeps the sign-in keys in your Mac or Windows credential store. You can use the
 same profile on this computer to join several communities without creating a
 password for each one.
 
@@ -152,8 +158,8 @@ new fingerprint. Why this matters:
 To give a server your own name, choose **Rename…** from the **⋯** menu on its
 home page, or right-click its icon in the server rail (Shift+F10 or the Menu
 key also opens that menu). Only you see the name. It follows your profile to
-your paired computers and backups; for a server you sign in to with a password,
-it stays on this computer. Save an empty name, or choose **Use server name**, to
+your paired computers and backups. For a saved server without a linked
+membership, it stays on this computer. Save an empty name, or choose **Use server name**, to
 go back to the server's own name. The home page keeps the server's own name
 under yours, and invitations you share always use the server's name.
 

@@ -43,6 +43,10 @@ Horizontal scaling; multi-server identity.
 - 25-user soak on the VPS: RSS growth ≤ 10 % after a 5-minute warm-up, zero
   forced disconnects, < 0.1 % datagram drops.
 - 100-user numbers recorded with the bottleneck confirmed on Linux.
+- For each scenario record the server and load-generator revisions, VPS
+  resources, worker count, relay and text acknowledgement p99, socket
+  errors, RSS and disconnects. Include storm rejoin p95 and maximum.
+  Keep the run separate from T-018 listening and T-136 call sessions.
 - Any threshold that fails becomes a task with the measurement attached.
 
 ## Notes from implementation

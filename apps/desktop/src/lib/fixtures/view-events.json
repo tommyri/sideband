@@ -1,0 +1,28 @@
+[
+  {
+    "kind": "server",
+    "stamp": {
+      "serverId": "[example.org]:443",
+      "accountId": "00000000000000000000000000",
+      "generation": 2,
+      "sequence": 8,
+      "views": [{ "key": { "kind": "reset" }, "revision": 8 }]
+    }
+  },
+  {
+    "kind": "server",
+    "stamp": {
+      "serverId": "[example.org]:443",
+      "accountId": "00000000000000000000000000",
+      "generation": 2,
+      "sequence": 9,
+      "views": [
+        {
+          "key": { "kind": "conversation", "channel": "00000000000000000000000001" },
+          "revision": 9
+        }
+      ]
+    }
+  },
+  { "kind": "directory", "revision": 4 }
+]

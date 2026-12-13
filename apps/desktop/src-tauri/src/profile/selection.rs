@@ -526,4 +526,5 @@ pub async fn set_server_default(
         profile_id.as_deref(),
         &revision,
     )
+    .inspect(|()| state.directory_changed())
 }

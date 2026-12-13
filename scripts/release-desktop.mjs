@@ -260,7 +260,9 @@ export async function publishFeeds({ repo, commit, feeds, tag = 'desktop-updates
 }
 
 function releaseNotes(repo, commit) {
-  return `Development preview for testing. Without optional OS-signing credentials, Windows installers are unsigned and macOS packages are ad-hoc signed, not notarized. Linux packages target Ubuntu 24.04.
+  return `Development preview for testing. Without optional OS-signing credentials, Windows installers are unsigned and macOS packages are ad-hoc signed, not notarized.
+
+**Linux desktop packages for Ubuntu 24.04 are experimental.** New builds require an unlocked Secret Service keyring for profile creation. Backup file recovery and installed packages still need qualification. Linux server hosting remains supported.
 
 This version is mutable during development. Reruns replace downloads for selected operating systems; other platforms retain their previous downloads. The tag points to the latest publication; each platform's build-info.json records its exact source commit. Update-enabled builds can install newer signed versions from App updates. Same-version replacements require re-download and reinstall. OS signing status depends on the configured signing credentials; updater signing is separate.
 

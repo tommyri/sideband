@@ -81,6 +81,9 @@ pub struct ServerSummary {
     pub profile_selection: Option<ServerProfileSelection>,
     pub unread: u32,
     pub status: ConnectionStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub stamp: Option<crate::views::ViewStamp>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -118,6 +121,9 @@ pub struct ServerProbe {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct AppSnapshot {
+    // Browser previews and pre-migration fixtures may omit the cursor.
+    #[ts(as = "Option<f64>", optional)]
+    pub directory_revision: u64,
     pub servers: Vec<ServerSummary>,
 }
 
