@@ -9,6 +9,7 @@ use axum::{
     Json, Router,
     extract::{Query, State},
     http::HeaderMap,
+    response::{IntoResponse, Response},
     routing::get,
 };
 use serde::Deserialize;
@@ -73,7 +74,7 @@ async fn search_messages(
     State(state): State<AuditState>,
     Query(query): Query<SearchQuery>,
     headers: HeaderMap,
-) -> Result<Json<Vec<Value>>, HttpError> {
+) -> Result<Response, HttpError> {
     let user = caller(&state, &headers).await?;
     let filter = query.filter()?;
     let visible: Vec<Id> = state
@@ -106,17 +107,29 @@ async fn search_messages(
     let mut reactions = crate::reactions::summaries(&mut conn, &ids, user)
         .await
         .map_err(|_| HttpError::Internal)?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|r| {
-                let mut hit = json!({"id":r.id.to_string(),"channelId":r.channel_id.to_string(),"authorId":r.author_id.map(|id|id.to_string()),"authorName":r.author_name,"createdAt":r.created_at.to_string(),"excerpt":r.excerpt});
-                if let Some(list) = reactions.remove(&r.id) {
-                    hit["reactions"] = super::messages::reactions_json(
-                        &crate::reactions::wire_summaries(&list),
-                    );
-                }
-                hit
-            })
-            .collect(),
-    ))
+    let hits: Vec<_> = rows
+        .into_iter()
+        .map(|r| {
+            let mut hit = json!({
+                "id": r.id.to_string(),
+                "channelId": r.channel_id.to_string(),
+                "authorId": r.author_id.map(|id| id.to_string()),
+                "authorName": r.author_name,
+                "createdAt": r.created_at.to_string(),
+                "excerpt": r.excerpt,
+            });
+            if let Some(list) = reactions.remove(&r.id)
+                && let Value::Object(ref mut map) = hit
+            {
+                super::messages::put_reactions(map, &crate::reactions::wire_summaries(&list), 0);
+            }
+            hit
+        })
+        .collect();
+    let mut response = Json(hits).into_response();
+    response.headers_mut().insert(
+        "x-sideband-emoji-version",
+        axum::http::HeaderValue::from_static("2"),
+    );
+    Ok(response)
 }

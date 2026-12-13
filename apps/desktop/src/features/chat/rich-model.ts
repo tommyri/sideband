@@ -45,25 +45,13 @@ function charAfter(value: string, index: number): string | undefined {
   const point = value.codePointAt(index)
   return point === undefined ? undefined : String.fromCodePoint(point)
 }
-// `run` is one or more back-to-back `:name:` found at `index` in `value`:
-// the emoji and text it shows as. A custom emoji of the conversation's
-// server (#78), keyed by lowercase name, wins over a standard one of the
-// same name and comes back as `{ custom, text }`, `text` being `:name:` as
-// typed.
-export type ShortcodePiece<C> = string | { custom: C; text: string }
-export function shortcodeRun<C = never>(
-  value: string,
-  index: number,
-  run: string,
-  custom?: ReadonlyMap<string, C>,
-): ShortcodePiece<C>[] {
+// Custom occurrences have already been bound to their source positions.
+// Remaining shortcodes can expand only through the built-in catalog.
+export function shortcodeRun(value: string, index: number, run: string): string {
   const before = charBefore(value, index)
   const after = charAfter(value, index + run.length)
-  if ((before && attached.test(before)) || (after && attached.test(after))) return [run]
-  return Array.from(run.matchAll(shortcode), (piece) => {
-    const own = custom?.get(piece[1]!.toLowerCase())
-    return own !== undefined ? { custom: own, text: piece[0] } : (emoji.get(piece[1]!) ?? piece[0])
-  })
+  if ((before && attached.test(before)) || (after && attached.test(after))) return run
+  return run.replace(shortcode, (raw, name: string) => emoji.get(name) ?? raw)
 }
 export function canonicalId(value: string): string | null {
   const normalized = value.toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0')

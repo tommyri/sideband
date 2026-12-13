@@ -313,6 +313,45 @@ in the database and become accessible again if hosting is enabled.
   Grafana dashboard, and `ss-server conn list` for live per-connection RTT,
   loss and path MTU: [server diagnostics](../deploy/grafana/README.md).
 
+### Custom emoji upgrade
+
+**Upgrade clients and server together for protocol 2.** Version 1 clients
+cannot connect. Update [bots](bots.md#reactions) that handle custom emoji.
+The first opening of the database with the new server applies migration
+0019 and converts existing messages and reactions before listening.
+
+1. Rehearse on a consistent copy of the 0018 database. Use the new binary
+   to preview the conversion without migrating it. The directory must
+   contain `socialspeak.db`.
+
+   ```sh
+   ss-server preview-emoji-migration --data-dir /path/to/copy
+   ```
+
+2. Read the aggregate counts. A reaction must fall strictly inside one
+   verified upload lifetime. For a message that lifetime must cover the
+   entire period from creation through the last edit. Boundary ties, gaps,
+   missing records and conflicting evidence can leave a name unresolved.
+   Unresolved message occurrences remain literal. Unresolved reactions
+   stay together by message and name in a text-only group that members
+   can inspect and remove. Earlier edits and reactions already removed
+   cannot be recovered.
+3. Check `invalid_audit_entries`, `conflicting_names`, `split_groups`,
+   `most_groups`, `largest_summary_bytes` (before paging) and the
+   counts above the stored limit and the former 100-group ceiling.
+   The preview uses the persisted reaction limit. A lower operator ceiling
+   in `config.toml` can further restrict new reactions. The migration
+   keeps existing reactions and pages oversized summaries. Allow space for the SQLite transaction and WAL.
+4. Stop writers, take a final restorable backup with the old binary,
+   including committed WAL data and matching media, and repeat the preview.
+   Keep the old binaries and configuration. Start the upgraded server with
+   traffic still blocked. Check the conversion log and `check-migrations`,
+   then verify messages, search, counts and removal before reopening.
+5. If conversion fails, the schema can already be at 0019. The data
+   transaction rolls back and retries on the next start. To roll back
+   before reopening, restore the backup and previous binaries together.
+   Once new writes have arrived, repair forward to avoid losing them.
+
 ## 8. Troubleshooting
 
 Start with the server's own view: the log line

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { EmojiEvent, EmojiSetView, EmojiView } from '../emoji/api'
 import { resetEmojiSets, useEmojiSet, type CustomEmoji } from '../emoji/useEmojiSet'
 import { RichMessage } from './RichMessage'
+import emojiFixtures from '../../../../../crates/ss-core/data/emoji-references.json'
 import { Composer } from './Composer'
 import { completeOptions } from './rich-model'
 import { copyWithEmojiNames } from './copy'
@@ -88,8 +89,43 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'matchMedia')
 })
 
+// Model the server-supplied occurrences for display and copy fixtures.
+// The shared cases below exercise the Rust eligibility decisions directly.
+function FixtureMessage({
+  content,
+  emoji,
+}: {
+  content: string
+  emoji: ReadonlyMap<string, CustomEmoji>
+}) {
+  const byId = new Map([...emoji.values()].map((e) => [e.id, e]))
+  const refs = [...content.matchAll(/:([a-z0-9_+-]+):/gi)].flatMap((m) => {
+    const item = emoji.get(m[1]!.toLowerCase())
+    return item ? [{ start: m.index, length: m[0].length, emojiId: item.id }] : []
+  })
+  return <RichMessage content={content} members={members} own={ME} refs={refs} byId={byId} />
+}
+
+it.each(emojiFixtures)('renders the shared server offsets for $body', ({ body, starts }) => {
+  const upload = custom('tapeloop')
+  const refs = starts.map((start) => ({ start, length: 10, emojiId: upload.id }))
+  const { container } = render(
+    <RichMessage
+      content={body}
+      members={members}
+      own={ME}
+      refs={refs}
+      byId={new Map([[upload.id, upload]])}
+    />,
+  )
+  const displayed = [...container.querySelectorAll('.chat-emoji')].map((e) =>
+    e.getAttribute('data-emoji'),
+  )
+  expect(displayed).toEqual(starts.map((start) => body.slice(start, start + 10)))
+})
+
 const show = (content: string, emoji = set(custom('tapeloop'))) =>
-  render(<RichMessage content={content} members={members} own={ME} emoji={emoji} />).container
+  render(<FixtureMessage content={content} emoji={emoji} />).container
 
 it('renders a known custom emoji as an image named :name:, and unknown, removed and reserved names as typed', () => {
   const container = show('Rough mix is up :tapeloop: but :old_logo: and :constructor: stay')
@@ -129,11 +165,9 @@ it('renders custom emoji in headings, tables and lists but not in link text or c
   ])
 })
 
-it('follows the standard boundary rule, matches any case and wins over a standard emoji of the same name', () => {
+it('keeps bound custom spellings and gives them precedence over built-in aliases', () => {
   const emoji = set(custom('tapeloop'), custom('tada'))
   for (const [content, count] of [
-    ['a:tapeloop:b', 0],
-    ['12:tapeloop:', 0],
     ['(:tapeloop:)', 1],
     [':tapeloop::tada:', 2],
     [':TapeLoop:!', 1],
@@ -157,7 +191,7 @@ it('keeps the image’s place while it loads and shows :name: as text only when 
   vi.useFakeTimers()
   const failing = custom('tapeloop', { src: 'sideband-emoji://localhost/s/failing' })
   const { container, rerender } = render(
-    <RichMessage content="A :tapeloop: B" members={members} own={ME} emoji={set(failing)} />,
+    <FixtureMessage content="A :tapeloop: B" emoji={set(failing)} />,
   )
   // Loading: the 22 px image holds its place, named :tapeloop:, no text.
   const image = container.querySelector('img')!
@@ -182,9 +216,7 @@ it('keeps the image’s place while it loads and shows :name: as text only when 
   fireEvent.error(container.querySelector('img')!)
   expect(container.textContent).toBe('A :tapeloop: B')
   // A change to the set tries again at once.
-  rerender(
-    <RichMessage content="A :tapeloop: B" members={members} own={ME} emoji={set({ ...failing })} />,
-  )
+  rerender(<FixtureMessage content="A :tapeloop: B" emoji={set({ ...failing })} />)
   const retried = container.querySelector('img')!
   expect(retried).toHaveAttribute('src', failing.src)
   fireEvent.load(retried)
@@ -511,7 +543,7 @@ it('swaps a message’s image for the still one when reduced motion is turned on
   vi.mocked(invokeBridge).mockResolvedValue(setView(view('vinyl_spin', { animated: true })))
   function Message() {
     const { byName } = useEmojiSet('s')
-    return <RichMessage content="Spin :vinyl_spin:" members={members} own={ME} emoji={byName} />
+    return <FixtureMessage content="Spin :vinyl_spin:" emoji={byName} />
   }
   const { container } = render(<Message />)
   await waitFor(() =>
@@ -605,8 +637,8 @@ it('copies a selection with custom emoji as :name: text', () => {
   const emoji = set(custom('tapeloop'), custom('lgtm'))
   const { container } = render(
     <div onCopy={copyWithEmojiNames}>
-      <RichMessage content="Mix :tapeloop: is up" members={members} own={ME} emoji={emoji} />
-      <RichMessage content=":lgtm: and :old_logo:" members={members} own={ME} emoji={emoji} />
+      <FixtureMessage content="Mix :tapeloop: is up" emoji={emoji} />
+      <FixtureMessage content=":lgtm: and :old_logo:" emoji={emoji} />
     </div>,
   )
   for (const image of container.querySelectorAll('img')) fireEvent.load(image)
@@ -635,10 +667,8 @@ it('copies a selection with custom emoji as :name: text', () => {
 it('keeps the line breaks typed in a message when copying part of it', () => {
   const { container } = render(
     <div onCopy={copyWithEmojiNames}>
-      <RichMessage
+      <FixtureMessage
         content={'line one\nline two :tapeloop: end'}
-        members={members}
-        own={ME}
         emoji={set(custom('tapeloop'))}
       />
     </div>,
@@ -659,10 +689,8 @@ it('keeps the line breaks typed in a message when copying part of it', () => {
 it('copies the name of an emoji the selection starts or ends on, and not of one beside it', () => {
   const { container } = render(
     <div onCopy={copyWithEmojiNames}>
-      <RichMessage
+      <FixtureMessage
         content=":tapeloop: mix :lgtm:"
-        members={members}
-        own={ME}
         emoji={set(custom('tapeloop'), custom('lgtm'))}
       />
     </div>,
@@ -706,4 +734,26 @@ it('shows :name: as text in the reply bar', () => {
     />,
   )
   expect(screen.getByText('Rough mix is up :tapeloop:')).toHaveClass('target-excerpt')
+})
+
+it('binds repeated historical occurrences by offset and ID, never by current name', () => {
+  const current = custom('tapeloop', { id: 'second' })
+  const content = '🎉 :tapeloop: and **:tapeloop:** then :tapeloop:'
+  const byId = new Map([[current.id, current]])
+  const refs = [
+    { start: 3, length: 10, emojiId: 'first' },
+    { start: content.indexOf(':tapeloop:', 4), length: 10, emojiId: 'second' },
+  ]
+  const { container, rerender } = render(
+    <RichMessage content={content} members={members} own={ME} refs={refs} byId={byId} />,
+  )
+  expect(container.querySelectorAll('img')).toHaveLength(1)
+  expect(container.querySelector('strong img')).toHaveAttribute('alt', ':tapeloop:')
+  expect(container.textContent).toBe('🎉 :tapeloop: and  then :tapeloop:')
+  rerender(<RichMessage content={content} members={members} own={ME} refs={[]} byId={byId} />)
+  expect(container.querySelector('img')).toBeNull()
+  rerender(
+    <RichMessage content={content} members={members} own={ME} refs={refs} byId={new Map()} />,
+  )
+  expect(container.textContent).toBe('🎉 :tapeloop: and :tapeloop: then :tapeloop:')
 })

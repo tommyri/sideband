@@ -868,7 +868,7 @@ async fn token_hello(stream: &mut common::Stream, token: &str) -> v1::Welcome {
         stream,
         1,
         Msg::Hello(v1::Hello {
-            protocol_version: 1,
+            protocol_version: ss_proto::PROTOCOL_VERSION,
             client_name: "test".into(),
             auth: Some(v1::hello::Auth::SessionToken(token.into())),
             ..Default::default()

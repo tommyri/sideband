@@ -44,14 +44,15 @@ pub(crate) fn react(
     }
 }
 
-/// One reaction emoji: Unicode compared without U+FE0F, custom names
-/// without regard to case.
+/// Compare Unicode without U+FE0F. Custom groups compare by ID and
+/// namespace regardless of the returned fallback spelling.
 pub(crate) fn same_emoji(a: &v1::ReactionEmoji, b: &v1::ReactionEmoji) -> bool {
     use v1::reaction_emoji::Kind;
     match (&a.kind, &b.kind) {
         (Some(Kind::Unicode(a)), Some(Kind::Unicode(b))) => {
             ss_core::reaction::key(a) == ss_core::reaction::key(b)
         }
+        (Some(Kind::CustomId(a)), Some(Kind::CustomId(b))) => a.legacy == b.legacy && a.id == b.id,
         (Some(Kind::Custom(a)), Some(Kind::Custom(b))) => a.eq_ignore_ascii_case(b),
         _ => false,
     }
@@ -199,6 +200,7 @@ impl MessageCache {
     pub(super) fn tombstone(&mut self, key: Id, mut message: v1::Message) {
         self.remove(key);
         message.content.clear();
+        message.emoji_refs.clear();
         message.attachments.clear();
         message.link_previews.clear();
         message.mentions.clear();

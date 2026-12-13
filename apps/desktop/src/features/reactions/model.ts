@@ -9,16 +9,32 @@ import { catalog } from '../chat/rich-model'
 /** U+FE0F, which the server ignores when it compares Unicode emoji. */
 const PRESENTATION = /️/g
 
-/** The key the server counts a reaction under, as `BridgeReaction.key`. */
+/** Normalize only Unicode. A custom group always has a supplied ID. */
 export function reactionKey(text: string): string {
-  const custom = customName(text)
-  return custom !== null ? `:${custom.toLowerCase()}:` : text.replace(PRESENTATION, '')
+  return text.replace(PRESENTATION, '')
 }
 
 /** The name of a `:name:` text, or null for a Unicode emoji. */
 export function customName(text: string): string | null {
   const match = /^:([^:]+):$/.exec(text)
   return match ? match[1]! : null
+}
+
+/** Keep display text separate from the exact identity used by commands. */
+export function targetOf(counter: Counter) {
+  return counter.custom ? counter.key : counter.emoji
+}
+
+/** A retired upload never inherits the artwork of its replacement. */
+export function reactionImage(counter: Counter, catalog: import('../emoji/useEmojiSet').EmojiSet) {
+  return counter.key.startsWith('c:') ? catalog.byId.get(counter.key.slice(2)) : undefined
+}
+
+export function isRemoved(counter: Counter, catalog: import('../emoji/useEmojiSet').EmojiSet) {
+  return (
+    counter.key.startsWith('l:') ||
+    (!!counter.custom && catalog.current && !reactionImage(counter, catalog))
+  )
 }
 
 /** This member's wanted state for one emoji, while it is being sent. */

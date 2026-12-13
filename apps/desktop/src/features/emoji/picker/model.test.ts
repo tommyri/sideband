@@ -54,7 +54,7 @@ describe('sections', () => {
       serverName: 'Night Shift',
       custom,
       canAdd: true,
-      recents: ['s:+1', 'c:tapeloop', 's:no_such_emoji', 'c:gone'],
+      recents: ['s:+1', 'i:id-tapeloop', 's:no_such_emoji', 'c:gone'],
       tone: 0,
     })
     expect(sections.map((s) => s.title)).toEqual([
@@ -87,7 +87,7 @@ describe('sections', () => {
     expect(sections[3]!.tab).toBe('Smileys and people')
     expect(sections[0]!.items.map((i) => i.name)).toEqual(['tapeloop', 'nightshift', 'mic_drop'])
     // Unknown and removed recents are dropped.
-    expect(sections[1]!.items.map((i) => i.key)).toEqual(['r:s:+1', 'r:c:tapeloop'])
+    expect(sections[1]!.items.map((i) => i.key)).toEqual(['r:s:+1', 'r:i:id-tapeloop'])
     const total = sections.slice(2).reduce((sum, s) => sum + s.items.length, 0)
     expect(total).toBe(catalog.emoji.length)
   })
@@ -232,17 +232,17 @@ describe('recently used', () => {
 
   it('keeps the newest first, once each, per server', () => {
     rememberEmoji('s', 'me', 's:+1')
-    rememberEmoji('s', 'me', 'c:tapeloop')
+    rememberEmoji('s', 'me', 'i:id-tapeloop')
     rememberEmoji('s', 'me', 's:+1')
     rememberEmoji('t', 'me', 's:fire')
-    expect(recentEmoji('s', 'me')).toEqual(['s:+1', 'c:tapeloop'])
+    expect(recentEmoji('s', 'me')).toEqual(['s:+1', 'i:id-tapeloop'])
     expect(recentEmoji('t', 'me')).toEqual(['s:fire'])
   })
 
   it('keeps two rows', () => {
-    for (let i = 0; i < 30; i++) rememberEmoji('s', 'me', `c:e${i}`)
+    for (let i = 0; i < 30; i++) rememberEmoji('s', 'me', `i:e${i}`)
     expect(recentEmoji('s', 'me')).toHaveLength(RECENT_LIMIT)
-    expect(recentEmoji('s', 'me')[0]).toBe('c:e29')
+    expect(recentEmoji('s', 'me')[0]).toBe('i:e29')
   })
 })
 
@@ -256,7 +256,7 @@ describe('inserting', () => {
   }).sections[0]!.items[0]!
   const tape = {
     kind: 'custom' as const,
-    key: 'c:tapeloop',
+    key: 'c:id-tapeloop',
     name: 'tapeloop',
     emoji: customEmoji('tapeloop'),
   }

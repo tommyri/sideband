@@ -74,9 +74,12 @@ custom_emoji     (id PK, name UNIQUE /*lowercase*/, attachment_id FK UNIQUE,
 custom_emoji_removed (name PK, removed_at, removed_by FK users NULL)
                   -- 0017: removed names, held 30 days for MANAGE_EMOJI
 message_reactions (message_id FK messages ON DELETE CASCADE, user_id FK users,
-                  emoji TEXT /*1-64 bytes*/, created_at,
+                  emoji TEXT /*1-64 bytes*/, created_at, custom_name TEXT NULL,
                   PRIMARY KEY(message_id, user_id, emoji)) WITHOUT ROWID
-                  -- 0018 (#79, T-123)
+                  -- 0018 (#79, T-123), custom_name in 0019
+message_emoji_refs (message_id FK messages ON DELETE CASCADE, start_byte,
+                  byte_len, emoji_id NULL, PRIMARY KEY(message_id, start_byte))
+                  WITHOUT ROWID -- 0019
 ```
 
 Indexes: `messages(channel_id, id DESC)`, `messages(author_id)`,
@@ -108,11 +111,20 @@ every add and remove and whenever the limits in force or the ceilings
 change; `emoji_advertised` records the limits and ceilings last advertised,
 so a start after a `config.toml` edit can tell.
 
-A `message_reactions` row is one member's reaction to one message. `emoji` is
-a built-in catalog emoji with every U+FE0F removed (the protocol sends the
-catalog's spelling back), or a custom emoji's lowercase name as `:name:`,
-which keeps the row meaningful after the emoji is removed. Deleting a message
-(a soft delete) deletes its rows in the same transaction; the cascade covers
+Migration 0019 records custom emoji by server-local upload ID. Each
+`message_emoji_refs` row names one UTF-8 byte range in the stored message.
+A null ID protects literal text. There is no foreign key to the active
+catalog because deleting an image must preserve its references. After
+the schema change, the server reconstructs upload lifetimes from local
+create/delete audits and the live catalog. It commits the backfill and
+`server_settings.migration.emoji_ids` value `done` together before serving.
+See the [upgrade procedure](../self-hosting.md#custom-emoji-upgrade).
+
+A `message_reactions` row is one member's reaction to one message. Its key
+is a built-in catalog emoji with every U+FE0F removed, `c:<ULID>` for a
+known upload, or `l:<ULID>` for an unresolved group per message and name.
+`custom_name` retains the lowercase fallback spelling for either custom
+key. A soft delete clears both tables for the message. Cascades cover
 a hard delete. A member who leaves keeps their rows. The two limits
 (`reaction_max_emoji`, default 50, and `reaction_max_per_member`, default
 23) are plain values clamped, when read, to the `config.toml` ceilings, and

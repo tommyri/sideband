@@ -287,9 +287,12 @@ async fn reactions_against_a_real_server() {
         counters(v) == vec![("👍".into(), 1, true)]
     })
     .await;
-    let unknown = react_for(&first, input(&server, &message, ":nope:", true))
-        .await
-        .unwrap_err();
+    let unknown = react_for(
+        &first,
+        input(&server, &message, "c:00000000000000000000000001", true),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(unknown.code, ReactionErrorCode::EmojiRemoved);
     react_for(&first, input(&server, &message, "🔥", true))
         .await
@@ -633,13 +636,21 @@ async fn who_reacted_pages_and_marks_reactors_missing_from_the_member_list() {
     // A custom emoji the server lacks, on a message that exists: removed.
     // The same on a message that does not: gone, as the server checks the
     // message first.
-    let removed = react_for(&owner, input(&server, &message, ":gone_logo:", true))
-        .await
-        .unwrap_err();
+    let removed = react_for(
+        &owner,
+        input(&server, &message, "c:00000000000000000000000001", true),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(removed.code, ReactionErrorCode::EmojiRemoved);
     let gone = react_for(
         &owner,
-        input(&server, &Id::generate().to_string(), ":gone_logo:", true),
+        input(
+            &server,
+            &Id::generate().to_string(),
+            "c:00000000000000000000000001",
+            true,
+        ),
     )
     .await
     .unwrap_err();

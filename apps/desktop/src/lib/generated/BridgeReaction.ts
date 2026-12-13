@@ -11,11 +11,11 @@ export type BridgeReaction = {
 emoji: string, 
 /**
  * The same emoji for comparing: Unicode without U+FE0F, or the
- * lowercase `:name:`.
+ * stable custom key (c:ULID or l:ULID).
  */
 key: string, 
 /**
- * A custom emoji of the server, by name; it may have been removed.
+ * A custom emoji of the server, by ID; it may have been removed.
  */
 custom?: boolean, 
 /**

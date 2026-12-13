@@ -19,6 +19,8 @@ export type EmojiSet = {
   list: readonly CustomEmoji[]
   /** By lowercase name. A Map, so names such as `constructor` stay names. */
   byName: ReadonlyMap<string, CustomEmoji>
+  byId: ReadonlyMap<string, CustomEmoji>
+  current: boolean
 }
 
 const noEmoji: readonly EmojiView[] = []
@@ -49,11 +51,18 @@ export function useEmojiSet(server: string): EmojiSet {
   const set = useSyncExternalStore(useWatch(server), () => emojiSetState(server).set)
   const still = useReducedMotion()
   const supported = !!set?.supported
+  const current = !!set?.current
   const emoji = set?.emoji ?? noEmoji
   return useMemo(() => {
     const list = emoji.map((e) => ({ ...e, image: still ? e.stillSrc : e.src }))
-    return { supported, list, byName: new Map(list.map((e) => [e.name.toLowerCase(), e])) }
-  }, [supported, emoji, still])
+    return {
+      supported,
+      current,
+      list,
+      byId: new Map(list.map((e) => [e.id, e])),
+      byName: new Map(list.map((e) => [e.name.toLowerCase(), e])),
+    }
+  }, [supported, current, emoji, still])
 }
 
 export type EmojiSetViewState = {

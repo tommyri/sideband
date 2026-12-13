@@ -9,7 +9,7 @@ import type { ReactorView } from '../../lib/generated/ReactorView'
 import type { EmojiSet } from '../emoji/useEmojiSet'
 import { listReactions } from './api'
 import { ReactionEmoji } from './ReactionEmoji'
-import { customName, reactorName, spokenEmoji, type Counter } from './model'
+import { isRemoved, reactionImage, targetOf, reactorName, spokenEmoji, type Counter } from './model'
 
 type Group =
   { status: 'loading' } | { status: 'failed' } | { status: 'ready'; reactors: ReactorView[] }
@@ -99,7 +99,7 @@ export function EveryoneDialog({
         )
         let group: Group
         try {
-          const reactors = await everyone(server, message, counter.emoji, count, live)
+          const reactors = await everyone(server, message, targetOf(counter), count, live)
           if (!reactors || !active) return
           group = { status: 'ready', reactors }
         } catch {
@@ -180,9 +180,8 @@ export function EveryoneDialog({
       </header>
       <div className="everyone-groups">
         {counters.map((counter) => {
-          const name = customName(counter.emoji)
-          const custom = name === null ? undefined : emoji.byName.get(name.toLowerCase())
-          const removed = name !== null && emoji.supported && !custom
+          const custom = reactionImage(counter, emoji)
+          const removed = isRemoved(counter, emoji)
           const held = groups.get(counter.key)
           const group = held?.group ?? { status: 'loading' }
           const reactors =

@@ -173,7 +173,13 @@ it('keeps Reply direct and returns focus to the originating row after Escape or 
 })
 
 it('copies a message with custom emoji as its :name: text from the message menu', async () => {
-  messages = [{ ...run('01')[0]!, content: 'Mix :tapeloop: is up' }]
+  messages = [
+    {
+      ...run('01')[0]!,
+      emojiRefs: [{ start: 4, length: 10, emojiId: 'e1' }],
+      content: 'Mix :tapeloop: is up',
+    },
+  ]
   const emoji = {
     id: 'e1',
     name: 'tapeloop',
@@ -215,7 +221,16 @@ it('copies a message with custom emoji as its :name: text from the message menu'
 
 it('shows each server’s own custom emoji when the conversation moves to another server', async () => {
   resetEmojiSets()
-  messages = [{ ...run('01')[0]!, content: 'Mix :tapeloop: and :nightshift:' }]
+  messages = [
+    {
+      ...run('01')[0]!,
+      emojiRefs: [
+        { start: 4, length: 10, emojiId: 'e-tapeloop' },
+        { start: 19, length: 12, emojiId: 'e-nightshift' },
+      ],
+      content: 'Mix :tapeloop: and :nightshift:',
+    },
+  ]
   const emoji = (name: string, server: string) => ({
     id: `e-${name}`,
     name,

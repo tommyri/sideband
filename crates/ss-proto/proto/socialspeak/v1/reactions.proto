@@ -16,7 +16,15 @@ import "socialspeak/v1/common.proto";
 // `ListReactions`. Reactions never travel in `Welcome`. The server
 // advertises `reactions` in `ServerInfo.features`.
 
-// A reaction's emoji: one Unicode emoji or a server custom emoji by name.
+// The upload ID or an isolated, read-only legacy group. The server supplies
+// the display name on output, even after deletion.
+message CustomReaction {
+  bytes id = 1;
+  string name = 2;
+  bool legacy = 3;
+}
+
+// One Unicode emoji or a custom reaction keyed by identity.
 message ReactionEmoji {
   // Which kind of emoji.
   oneof kind {
@@ -25,10 +33,9 @@ message ReactionEmoji {
     // of its skin-tone variants. U+FE0F is optional when sending; the server
     // sends the catalog's spelling.
     string unicode = 1;
-    // A custom emoji's name, lowercase, without colons. Adding needs an
-    // emoji of that name on the server; a reaction stays when the emoji is
-    // removed, and clients then show it as `:name:` text.
+    // Legacy name-only input is refused with an upgrade error.
     string custom = 2;
+    CustomReaction custom_id = 3;
   }
 }
 
@@ -63,8 +70,8 @@ message AddReaction {
 message RemoveReaction {
   // 16-byte id of a message the member can see.
   bytes message_id = 1;
-  // The emoji. A Unicode emoji is matched without U+FE0F, and a custom name
-  // need not exist any more.
+  // Unicode matches without U+FE0F. Custom IDs still work after deletion
+  // and legacy groups remain removable.
   ReactionEmoji emoji = 2;
 }
 

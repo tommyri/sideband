@@ -55,7 +55,7 @@ const OWEN = 'owen'
 
 const reaction = (emoji: string, count: number, me = false): BridgeReaction => ({
   emoji,
-  key: reactionKey(emoji),
+  key: emoji.startsWith(':') ? 'c:id-' + emoji.slice(1, -1) : reactionKey(emoji),
   count,
   ...(emoji.startsWith(':') ? { custom: true } : {}),
   ...(me ? { me: true } : {}),
@@ -202,9 +202,9 @@ afterEach(() => {
 })
 
 describe('reaction model', () => {
-  it('keys Unicode emoji without U+FE0F and custom emoji in lower case', () => {
+  it('keys Unicode emoji without U+FE0F and preserves supplied IDs', () => {
     expect(reactionKey('❤️')).toBe('❤')
-    expect(reactionKey(':TapeLoop:')).toBe(':tapeloop:')
+    expect(reactionKey('c:01ARZ3NDEKTSV4RRFFQ69G5FAV')).toBe('c:01ARZ3NDEKTSV4RRFFQ69G5FAV')
   })
   it('applies a pending change by the difference from what the server holds', () => {
     const list = [reaction('🔥', 4, true), reaction('🎉', 2)]
@@ -485,6 +485,32 @@ describe('reaction counters in chat', () => {
     )
   })
 
+  it('keeps old, uncertain and active reactions separate after name reuse', async () => {
+    const own = reaction(':tapeloop:', 1, true)
+    setUp(
+      snapshotOf([
+        message([
+          { ...own, key: 'c:retired' },
+          { ...own, key: 'l:uncertain', me: false, count: 2 },
+          reaction(':tapeloop:', 3),
+        ]),
+      ]),
+    )
+    await renderChat()
+    const retired = await screen.findByRole('button', {
+      name: ':tapeloop:, 1 reaction, including yours, removed emoji',
+    })
+    expect(retired).toHaveTextContent(':tapeloop:')
+    expect(
+      screen.getByRole('img', { name: ':tapeloop:, 2 reactions, removed emoji' }),
+    ).toHaveTextContent(':tapeloop:')
+    expect(counter(':tapeloop:, 3 reactions')).toContainElement(
+      document.querySelector('.reaction-image') as HTMLElement,
+    )
+    fireEvent.click(retired)
+    expect(calls('react')[0]![1]).toMatchObject({ input: { emoji: 'c:retired', add: false } })
+  })
+
   it('hides everything without the reactions feature', async () => {
     setUp(snapshotOf([message([reaction('🎉', 3)])], { reactions: undefined, canReact: undefined }))
     await renderChat()
@@ -517,7 +543,7 @@ describe('add reaction', () => {
       within(picker).getByText('Choose an emoji to react to Owen’s message.'),
     ).toBeInTheDocument()
     fireEvent.click(await within(picker).findByRole('gridcell', { name: /^:tapeloop:/ }))
-    expect(calls('react')[0]![1]).toMatchObject({ input: { emoji: ':tapeloop:', add: true } })
+    expect(calls('react')[0]![1]).toMatchObject({ input: { emoji: 'c:id-tapeloop', add: true } })
   })
 
   it('opens the picker from the toolbar and reacts with the choice', async () => {
@@ -534,7 +560,7 @@ describe('add reaction', () => {
     fireEvent.click(await within(picker).findByRole('gridcell', { name: /^:tapeloop:/ }))
     expect(screen.queryByRole('dialog', { name: 'Add reaction' })).toBeNull()
     expect(add).toHaveFocus()
-    expect(calls('react')[0]![1]).toMatchObject({ input: { emoji: ':tapeloop:', add: true } })
+    expect(calls('react')[0]![1]).toMatchObject({ input: { emoji: 'c:id-tapeloop', add: true } })
     expect(counter(':tapeloop:, 1 reaction, including yours')).toBeInTheDocument()
   })
 

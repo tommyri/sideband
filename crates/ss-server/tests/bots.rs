@@ -94,7 +94,7 @@ impl World {
                 .unwrap();
         let mut stream = common::Stream::open(&mut connection).await;
         let hello = stream.signed(v1::Hello {
-            protocol_version: 1,
+            protocol_version: ss_proto::PROTOCOL_VERSION,
             client_name: "test".into(),
             auth: Some(auth),
             ..Default::default()

@@ -182,9 +182,12 @@ A bot whose token has the `ADD_REACTIONS` scope, and whose roles grant it
 back its own reactions; no bot or member can remove someone else's.
 Listing who reacted needs only `VIEW_CHANNEL`. `{emoji}` in the path is one
 built-in emoji, percent-encoded (`%F0%9F%91%8D` for 👍; with or without
-U+FE0F, which the server ignores), or a custom emoji's name between colons
-(`:partyparrot:`). Text, two emoji, or an emoji the server's catalog lacks is
-`400`; an unknown custom name or a message the bot cannot see is `404`.
+U+FE0F, which the server ignores), or `c:<id>` for a custom upload.
+Use the ID from the emoji list or event. The server accepts ULIDs, URL-safe
+base64 and percent-encoded standard base64. Use `l:<id>` for a migrated
+group with `legacy: true`. Only listing and removal work on these groups
+and on deleted uploads. A name path such as `:partyparrot:` returns
+`400`. Adding an unavailable ID returns `404`.
 Adding a reaction the bot already has, or removing one it does not have,
 changes nothing and answers `204`. Past a limit the answer is `409` with
 `ERROR_CODE_MESSAGE_REACTION_LIMIT` (too many different emoji on the
@@ -198,12 +201,29 @@ curl -X PUT -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \
 
 The event stream carries `reactionAdded` and `reactionRemoved`, each with
 `messageId`, `channelId`, `userId`, `emoji` (`{"unicode": "👍"}` or
-`{"custom": "partyparrot"}`) and `count`, the emoji's count on the message
+`{"customId":{"id":"AQEBAQEBAQEBAQEBAQEBAQ==","name":"partyparrot"}}`) and `count`, the emoji's count on the message
 after the change. They come only for messages in channels the bot can see,
 in the order the changes were made. `messageCreated` and the other message
 events never carry reactions.
 
+Use `customId.id` and `customId.legacy` as the group identity. Keep the
+name for display. For example, given the ID above, add a reaction with
+
+```sh
+curl -X PUT -H "Authorization: Bot $SIDEBAND_BOT_TOKEN" \
+  "https://chat.example.org/api/v1/messages/$MESSAGE_ID/reactions/c:AQEBAQEBAQEBAQEBAQEBAQ"
+```
+
+Plain-text messages still accept `:partyparrot:`. The server resolves
+each occurrence when writing. Message events include `emojiRefs` with
+UTF-8 `startByte` (zero if absent), `byteLen` and optional base64
+`emojiId`. Leave absent or unknown IDs as typed. For explicit selections
+send `emojiBindings.refs`, plus `baseEditedAt` on edits. See the
+[protocol](plan/02-protocol.md#custom-emoji).
+
 ### The event stream
+
+The stream advertises `x-sideband-emoji-version: 2` for ID-based events.
 
 `GET /api/v1/events` answers `text/event-stream`. Each event is one `data:`
 line holding one `ServerEnvelope` as JSON; lines starting with `:` are

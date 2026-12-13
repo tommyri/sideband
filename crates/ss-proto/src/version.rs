@@ -1,14 +1,14 @@
 //! Protocol version range.
 //!
 //! [docs/plan/02-protocol.md](../../../docs/plan/02-protocol.md) section 7:
-//! `Hello.protocol_version` is 1. A server accepts a closed range and rejects
+//! `Hello.protocol_version` is 2. A server accepts a closed range and rejects
 //! anything outside it with `Error` code `PROTOCOL_VERSION` plus `min_version`
 //! and `max_version`.
 
 use crate::v1::{Error, ErrorCode, ServerEnvelope, server_envelope};
 
 /// Protocol version this crate speaks.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Inclusive range of `Hello.protocol_version` values this crate accepts.
 pub const SUPPORTED_RANGE: ProtocolVersionRange = ProtocolVersionRange {
@@ -64,12 +64,12 @@ mod tests {
     use crate::v1::{ErrorCode, server_envelope};
 
     #[test]
-    fn only_version_one_is_supported() {
-        assert_eq!(PROTOCOL_VERSION, 1);
-        assert!(is_supported_version(1));
+    fn only_version_two_is_supported() {
+        assert_eq!(PROTOCOL_VERSION, 2);
+        assert!(is_supported_version(2));
         assert!(!is_supported_version(0));
-        assert!(!is_supported_version(2));
-        assert!(SUPPORTED_RANGE.contains(1));
+        assert!(!is_supported_version(1));
+        assert!(SUPPORTED_RANGE.contains(2));
         assert!(!SUPPORTED_RANGE.contains(0));
     }
 
@@ -82,7 +82,7 @@ mod tests {
         };
         assert_eq!(error.request_id, 4);
         assert_eq!(error.code, i32::from(ErrorCode::ProtocolVersion));
-        assert_eq!(error.min_version, Some(1));
-        assert_eq!(error.max_version, Some(1));
+        assert_eq!(error.min_version, Some(2));
+        assert_eq!(error.max_version, Some(2));
     }
 }

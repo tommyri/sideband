@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use sqlx::SqliteConnection;
-use ss_core::{Id, reaction::ReactionEmoji};
+use ss_core::Id;
 use ss_proto::v1::{self, reaction_emoji::Kind};
 
 use crate::db::{self, reactions::Summary, settings};
@@ -106,26 +106,24 @@ pub async fn store_limits(
     Ok(())
 }
 
-/// The wire form of a stored emoji, in the catalog's spelling.
+/// Send the authoritative fallback name with the immutable group key.
 #[must_use]
-pub fn wire_emoji(emoji: &ReactionEmoji) -> v1::ReactionEmoji {
-    let kind = match emoji {
-        ReactionEmoji::Unicode(_) => Kind::Unicode(emoji.spelling().to_owned()),
-        ReactionEmoji::Custom(name) => Kind::Custom(name.clone()),
+pub fn wire_stored(key: &str, name: Option<&str>) -> v1::ReactionEmoji {
+    let kind = if let Some(custom) = ss_core::reaction::CustomKey::parse(key) {
+        Kind::CustomId(v1::CustomReaction {
+            id: ss_proto::validate::id_to_bytes(custom.id),
+            name: name.unwrap_or_default().to_owned(),
+            legacy: custom.legacy,
+        })
+    } else {
+        Kind::Unicode(
+            ss_core::reaction::catalog()
+                .spelling(key)
+                .unwrap_or(key)
+                .to_owned(),
+        )
     };
     v1::ReactionEmoji { kind: Some(kind) }
-}
-
-/// The wire form of stored emoji text. Text that is not a stored emoji
-/// (it cannot be written) is sent as Unicode as it is.
-#[must_use]
-pub fn wire_stored(text: &str) -> v1::ReactionEmoji {
-    ReactionEmoji::from_stored(text).map_or_else(
-        || v1::ReactionEmoji {
-            kind: Some(Kind::Unicode(text.to_owned())),
-        },
-        |emoji| wire_emoji(&emoji),
-    )
 }
 
 /// Wire summaries of one message's reactions.
@@ -134,7 +132,7 @@ pub fn wire_summaries(summaries: &[Summary]) -> Vec<v1::ReactionSummary> {
     summaries
         .iter()
         .map(|summary| v1::ReactionSummary {
-            emoji: Some(wire_stored(&summary.emoji)),
+            emoji: Some(wire_stored(&summary.emoji, summary.custom_name.as_deref())),
             count: u32::try_from(summary.count).unwrap_or(u32::MAX),
             me: summary.me,
         })

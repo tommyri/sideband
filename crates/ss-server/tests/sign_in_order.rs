@@ -333,7 +333,7 @@ async fn a_bot_signs_in_and_one_revoked_while_signing_in_is_refused() {
     use ss_server::handlers::bots;
     let world = World::new().await;
     let bot_hello = |token: &str| v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         client_name: "test".into(),
         auth: Some(v1::hello::Auth::BotToken(token.into())),
         ..Default::default()
@@ -498,7 +498,7 @@ fn register(code: &str, username: &str) -> v1::Hello {
 
 fn token(token: &str) -> v1::Hello {
     v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         client_name: "test".into(),
         auth: Some(v1::hello::Auth::SessionToken(token.into())),
         ..Default::default()

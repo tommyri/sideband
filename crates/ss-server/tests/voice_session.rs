@@ -495,7 +495,7 @@ async fn resume_token_reattaches_the_same_voice_seat_without_leave_join_events()
     let resumed = hello(
         &mut resumed_stream,
         v1::Hello {
-            protocol_version: 1,
+            protocol_version: ss_proto::PROTOCOL_VERSION,
             client_name: "resumed".into(),
             auth: Some(v1::hello::Auth::ResumeToken(token)),
             ..Default::default()

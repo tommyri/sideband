@@ -9,7 +9,7 @@ import type { SetReactionLimitsInput } from '../../lib/generated/SetReactionLimi
 
 export type { ReactionError, ReactionLimitsView, ReactionPageView, SetReactionLimitsInput }
 
-/** Add (`add`) or remove this member's reaction with `emoji`, a Unicode emoji or `:name:`. */
+/** Toggle a Unicode reaction or an exact c:<upload ID> or l:<legacy ID> group. */
 export const react = (serverId: string, messageId: string, emoji: string, add: boolean) =>
   invokeBridge<void>('react', { input: { serverId, messageId, emoji, add } })
 

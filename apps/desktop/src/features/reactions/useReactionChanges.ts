@@ -9,7 +9,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { showToast } from '../../components/toast-store'
 import { react, reactionError } from './api'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
-import { reactionKey, spokenEmoji, toastText, type Pending } from './model'
+import { refreshEmojiSet } from '../emoji/emojiSets'
+import { spokenEmoji, toastText, type Pending } from './model'
 
 /** How long an accepted change waits for the snapshot to show it. */
 export const HOLD_MS = 5000
@@ -90,8 +91,15 @@ export function useReactionChanges({
           if (!sent || sent.held) return
           const { server } = latest.current
           try {
-            await react(server, message, sent.emoji, sent.want)
+            await react(
+              server,
+              message,
+              key.startsWith('c:') || key.startsWith('l:') ? key : sent.emoji,
+              sent.want,
+            )
           } catch (error) {
+            const refusal = reactionError(error)
+            if (refusal?.code === 'emoji_removed') refreshEmojiSet(server)
             const now = wanted.current.get(id)
             release(id)
             publish()
@@ -99,7 +107,7 @@ export function useReactionChanges({
             // leaves things as wanted: nothing to say.
             if (!now || now.want === sent.want) {
               const { serverName, place } = latest.current
-              showToast(toastText(reactionError(error), sent.emoji, sent.want, serverName, place))
+              showToast(toastText(refusal, sent.emoji, sent.want, serverName, place))
             }
             if (alive.current) void latest.current.refresh()
             return
@@ -132,8 +140,7 @@ export function useReactionChanges({
 
   /** Add (`want`) or remove this member's reaction with `emoji`. */
   const change = useCallback(
-    (message: string, emoji: string, want: boolean) => {
-      const key = reactionKey(emoji)
+    (message: string, emoji: string, want: boolean, key: string) => {
       const id = `${message}\n${key}`
       clearTimeout(holds.current.get(id))
       holds.current.delete(id)

@@ -72,7 +72,7 @@ pub fn credentials(address: &ServerAddr, username: &str, invite: &str) -> Creden
 /// account does not exist yet; pass `""` to sign in.
 pub fn member(username: &str, invite: &str, client_name: &str) -> v1::Hello {
     v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         client_name: client_name.into(),
         auth: Some(v1::hello::Auth::Profile(v1::ProfileAuth {
             register: Some(v1::ProfileRegister {

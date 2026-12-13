@@ -401,6 +401,10 @@ Right-click a server emoji, or press Shift+F10 or the menu key on it, for
 **Copy :name:**. On emoji you added, while you have Create emoji, the menu
 also has **Remove**. Messages that used a removed emoji show its name as
 text, and for 30 days only members with Manage emoji can reuse the name.
+Reusing a name leaves old messages and reactions unchanged. The new image
+gets its own reaction counter. You can still see who used the old one and
+remove your own reaction. Some older messages and counters stay as text
+when the server cannot tell which image they originally used.
 
 A server can also have its own **custom emoji**. Type its name between colons,
 such as `:tapeloop:`, or pick it from the `:` suggestions. There an emoji whose

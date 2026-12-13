@@ -1,9 +1,7 @@
 //! `message_reactions` rows: one per member, message and emoji.
 //!
-//! `emoji` is the stored form of [`ss_core::reaction::ReactionEmoji`]: a
-//! Unicode emoji without U+FE0F, or `:name:` for a custom emoji. Rows are
-//! deleted with their message ([`super::messages::soft_delete`]) and kept
-//! when their member leaves or their custom emoji is removed.
+//! Stored keys are normalized Unicode or a namespaced custom ID. The
+//! custom name is retained independently of the active upload.
 
 use std::collections::HashMap;
 
@@ -17,6 +15,8 @@ use super::{Error, db};
 pub struct Summary {
     /// Stored emoji text.
     pub emoji: String,
+    /// Fallback independent of catalog membership.
+    pub custom_name: Option<String>,
     /// Members who reacted with it.
     pub count: i64,
     /// Whether the viewing member is one of them.
@@ -40,17 +40,54 @@ pub async fn insert(
     emoji: &str,
     created_at: i64,
 ) -> Result<bool, Error> {
+    insert_named(conn, message, user, emoji, None, created_at).await
+}
+
+/// Adds the canonical key and a snapshot of the original spelling.
+pub(crate) async fn insert_named(
+    conn: &mut SqliteConnection,
+    message: Id,
+    user: Id,
+    emoji: &str,
+    name: Option<&str>,
+    created_at: i64,
+) -> Result<bool, Error> {
+    use ss_core::reaction::ReactionEmoji;
+    match (ReactionEmoji::from_stored(emoji), name) {
+        (Some(ReactionEmoji::Unicode(ref key)), None) if key == emoji => {}
+        (Some(ReactionEmoji::Custom(key)), Some(name))
+            if !key.legacy
+                && key.to_string() == emoji
+                && ss_core::emoji::normalize_name(name).as_deref() == Ok(name) => {}
+        _ => return Err(Error::Corrupt("invalid reaction key")),
+    }
     let result = db(sqlx::query(
-        "INSERT OR IGNORE INTO message_reactions (message_id, user_id, emoji, created_at)
-         VALUES (?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO message_reactions (message_id, user_id, emoji, created_at, custom_name)
+         VALUES (?, ?, ?, ?, ?)",
     )
     .bind(message)
     .bind(user)
     .bind(emoji)
     .bind(created_at)
+    .bind(name)
     .execute(&mut *conn)
     .await)?;
     Ok(result.rows_affected() > 0)
+}
+
+/// The original name, even if the emoji has been deleted.
+pub(crate) async fn original_name(
+    conn: &mut SqliteConnection,
+    message: Id,
+    key: &str,
+) -> Result<Option<String>, Error> {
+    Ok(sqlx::query_scalar(
+        "SELECT custom_name FROM message_reactions WHERE message_id=? AND emoji=? LIMIT 1",
+    )
+    .bind(message)
+    .bind(key)
+    .fetch_optional(conn)
+    .await?)
 }
 
 /// Removes a member's reaction. `false` when they did not have it.
@@ -145,19 +182,22 @@ pub async fn summaries(
     for chunk in messages.chunks(500) {
         let marks = vec!["?"; chunk.len()].join(", ");
         let sql = format!(
-            "SELECT message_id, emoji, COUNT(*), MAX(user_id = ?), MIN(created_at) AS first
+            "SELECT message_id, emoji, COUNT(*), MAX(user_id = ?), MIN(created_at) AS first, MIN(custom_name)
              FROM message_reactions WHERE message_id IN ({marks})
              GROUP BY message_id, emoji
              ORDER BY message_id, first, emoji"
         );
-        let mut query =
-            sqlx::query_as::<_, (Id, String, i64, i64, i64)>(sqlx::AssertSqlSafe(sql)).bind(viewer);
+        let mut query = sqlx::query_as::<_, (Id, String, i64, i64, i64, Option<String>)>(
+            sqlx::AssertSqlSafe(sql),
+        )
+        .bind(viewer);
         for id in chunk {
             query = query.bind(*id);
         }
-        for (message, emoji, count, me, _) in db(query.fetch_all(&mut *conn).await)? {
+        for (message, emoji, count, me, _, custom_name) in db(query.fetch_all(&mut *conn).await)? {
             out.entry(message).or_default().push(Summary {
                 emoji,
+                custom_name,
                 count,
                 me: me != 0,
             });
@@ -216,15 +256,21 @@ mod tests {
         let (ada, bea, message) = seed(&mut conn).await;
         assert!(insert(&mut conn, message, ada, "👍", 10).await.unwrap());
         assert!(!insert(&mut conn, message, ada, "👍", 11).await.unwrap());
+        let parrot = format!("c:{}", Id::generate());
         assert!(
             insert(&mut conn, message, bea, ":parrot:", 5)
+                .await
+                .is_err()
+        );
+        assert!(
+            super::insert_named(&mut conn, message, bea, &parrot, Some("parrot"), 5)
                 .await
                 .unwrap()
         );
         assert!(insert(&mut conn, message, bea, "👍", 12).await.unwrap());
         assert_eq!(count(&mut conn, message, "👍").await.unwrap(), 2);
         assert_eq!(distinct_emoji(&mut conn, message).await.unwrap(), 2);
-        assert!(has(&mut conn, message, bea, ":parrot:").await.unwrap());
+        assert!(has(&mut conn, message, bea, &parrot).await.unwrap());
         let seen = summaries(&mut conn, &[message, Id::generate()], ada)
             .await
             .unwrap();
@@ -234,7 +280,7 @@ mod tests {
             list.iter()
                 .map(|s| (s.emoji.as_str(), s.count, s.me))
                 .collect::<Vec<_>>(),
-            [(":parrot:", 1, false), ("👍", 2, true)]
+            [(parrot.as_str(), 1, false), ("👍", 2, true)]
         );
         let first = reactors(&mut conn, message, "👍", None, 1).await.unwrap();
         assert_eq!(

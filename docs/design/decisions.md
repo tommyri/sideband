@@ -403,3 +403,13 @@ voice → Custom emoji · #78, and is its record. The frames keep their names an
 The four “Couldn’t load messages. …” sentences of the chat alert were approved at the same time. No frame draws that
 alert, so none changed; the sentences are in [emoji-and-reactions.md](emoji-and-reactions.md#copy-used) and
 [T-129](../plan/tasks/T-129-real-app-pass-fixes.md).
+
+## 2026-12-13 · Custom emoji identity in messages and reactions
+
+The name-reuse behavior for #78 and #79 changes. A message occurrence
+and a reaction group belong to an upload for their lifetime. Reusing
+the spelling leaves old occurrences in the existing removed-emoji state.
+An unresolved pre-upgrade group uses that same presentation and remains
+inspectable and removable. The original spelling is still copied. The
+30-day hold, image deletion and existing frames stay unchanged. See the
+[protocol](../plan/02-protocol.md#custom-emoji).

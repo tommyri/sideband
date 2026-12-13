@@ -1,4 +1,4 @@
-//! Reaction emoji: one Unicode emoji from the shared catalog, or the name of
+//! Reaction emoji: one Unicode emoji from the shared catalog, or the ID of
 //! a server's custom emoji.
 //!
 //! A Unicode reaction is valid when it is exactly one entry of
@@ -17,14 +17,43 @@
 //! ([`ReactionEmoji::spelling`]). U+FE0E (text presentation) is not removed:
 //! a sequence that asks for text presentation is not an emoji reaction.
 //!
-//! A custom reaction carries the emoji's name under the
-//! [`crate::emoji::normalize_name`] rule, lowercase and without colons. It is
-//! stored as `:name:`, as message text names it, so the reaction outlives
-//! the emoji and shows as `:name:` text after the emoji is removed.
+//! A custom reaction uses [`CustomKey`]. The fallback name is kept separately
+//! for display when the image is unavailable.
 
 use std::{collections::HashMap, sync::LazyLock};
 
-use crate::emoji::{CATALOG_JSON, NameError, normalize_name};
+use crate::emoji::CATALOG_JSON;
+
+/// Custom reaction identity in SQLite, HTTP paths and desktop commands.
+/// A legacy group never becomes a selectable upload, even if IDs coincide.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, PartialOrd, Ord)]
+pub struct CustomKey {
+    /// Upload ID, or the durable ID allocated during migration.
+    pub id: crate::Id,
+    /// Only unresolved pre-v2 groups use this namespace.
+    pub legacy: bool,
+}
+
+impl CustomKey {
+    /// Parse a custom key without allowing a name to act as an ID.
+    #[must_use]
+    pub fn parse(key: &str) -> Option<Self> {
+        let (prefix, value) = key.split_once(':')?;
+        if !matches!(prefix, "c" | "l") || value.len() != 26 {
+            return None;
+        }
+        Some(Self {
+            id: value.parse().ok()?,
+            legacy: prefix == "l",
+        })
+    }
+}
+
+impl std::fmt::Display for CustomKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", if self.legacy { "l" } else { "c" }, self.id)
+    }
+}
 
 /// U+FE0F, the emoji presentation selector, removed when comparing.
 pub const EMOJI_PRESENTATION: char = '\u{FE0F}';
@@ -125,9 +154,6 @@ pub enum ReactionError {
     /// string or a sequence the catalog does not list.
     #[error("a reaction must be a single emoji")]
     NotAnEmoji,
-    /// The custom emoji name does not follow the name rule.
-    #[error(transparent)]
-    Name(#[from] NameError),
 }
 
 /// A reaction's emoji, in its stored form.
@@ -135,8 +161,8 @@ pub enum ReactionError {
 pub enum ReactionEmoji {
     /// A Unicode emoji, by its [`key`].
     Unicode(String),
-    /// A custom emoji, by its lowercase name.
-    Custom(String),
+    /// A custom upload or a durable legacy group.
+    Custom(CustomKey),
 }
 
 impl ReactionEmoji {
@@ -169,49 +195,38 @@ impl ReactionEmoji {
         Ok(Self::Unicode(key))
     }
 
-    /// A custom reaction under the custom emoji name rule. Whether the
-    /// server has such an emoji is the caller's check.
-    pub fn custom(name: &str) -> Result<Self, ReactionError> {
-        Ok(Self::Custom(normalize_name(name)?))
-    }
-
-    /// The stored text: the Unicode [`key`], or `:name:`.
+    /// The canonical database key for this reaction.
     #[must_use]
     pub fn stored(&self) -> String {
         match self {
             Self::Unicode(key) => key.clone(),
-            Self::Custom(name) => format!(":{name}:"),
+            Self::Custom(key) => key.to_string(),
         }
     }
 
     /// Reads [`Self::stored`] text back.
     #[must_use]
     pub fn from_stored(text: &str) -> Option<Self> {
-        if let Some(name) = text
-            .strip_prefix(':')
-            .and_then(|rest| rest.strip_suffix(':'))
-        {
-            return (!name.is_empty()).then(|| Self::Custom(name.to_owned()));
+        if let Some(key) = CustomKey::parse(text) {
+            return Some(Self::Custom(key));
         }
-        (!text.is_empty()).then(|| Self::Unicode(text.to_owned()))
+        Self::unicode_stored(text).ok()
     }
 
-    /// What clients are sent: the shared catalog's spelling of a Unicode
-    /// emoji (its key when the catalog no longer lists it), or the custom
-    /// emoji's name.
+    /// The catalog spelling of a Unicode reaction. For custom reactions
+    /// the caller must use the independently stored display name.
     #[must_use]
-    pub fn spelling(&self) -> &str {
+    pub fn spelling(&self) -> Option<&str> {
         match self {
-            Self::Unicode(key) => catalog().spelling(key).unwrap_or(key),
-            Self::Custom(name) => name,
+            Self::Unicode(key) => Some(catalog().spelling(key).unwrap_or(key)),
+            Self::Custom(_) => None,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Catalog, ReactionEmoji, ReactionError, catalog, key};
-    use crate::emoji::NameError;
+    use super::{Catalog, CustomKey, ReactionEmoji, ReactionError, catalog, key};
 
     /// A catalog with skin tones and an entry spelled without U+FE0F.
     const FIXTURE: &str = r#"{
@@ -276,7 +291,7 @@ mod tests {
         let selected = ReactionEmoji::unicode("\u{2764}\u{FE0F}").unwrap();
         assert_eq!(plain, selected);
         assert_eq!(plain.stored(), "\u{2764}");
-        assert_eq!(plain.spelling(), "\u{2764}\u{FE0F}");
+        assert_eq!(plain.spelling(), Some("\u{2764}\u{FE0F}"));
         // The fixture spells it without; typed with one it still matches.
         let fixture = Catalog::parse(FIXTURE).unwrap();
         assert_eq!(fixture.spelling("\u{2764}\u{FE0F}"), Some("\u{2764}"));
@@ -316,23 +331,16 @@ mod tests {
     }
 
     #[test]
-    fn custom_reactions_follow_the_name_rule_and_store_as_colon_names() {
-        let party = ReactionEmoji::custom("PartyParrot").unwrap();
-        assert_eq!(party, ReactionEmoji::Custom("partyparrot".into()));
-        assert_eq!(party.stored(), ":partyparrot:");
-        assert_eq!(party.spelling(), "partyparrot");
-        assert_eq!(
-            ReactionEmoji::from_stored(":partyparrot:"),
-            Some(party.clone())
-        );
-        assert_eq!(
-            ReactionEmoji::custom(":partyparrot:"),
-            Err(ReactionError::Name(NameError::Shape))
-        );
-        assert_eq!(
-            ReactionEmoji::custom("a"),
-            Err(ReactionError::Name(NameError::Length))
-        );
+    fn custom_reactions_require_stable_namespaced_ids() {
+        let id = crate::Id::generate();
+        for legacy in [true, false] {
+            let group = ReactionEmoji::Custom(CustomKey { id, legacy });
+            assert_eq!(group.spelling(), None);
+            assert_eq!(ReactionEmoji::from_stored(&group.stored()), Some(group));
+        }
+        for bad in [":partyparrot:", "c:partyparrot", "l:", "c:"] {
+            assert_eq!(ReactionEmoji::from_stored(bad), None);
+        }
         let heart = ReactionEmoji::unicode("❤️").unwrap();
         assert_eq!(ReactionEmoji::from_stored(&heart.stored()), Some(heart));
         assert_eq!(ReactionEmoji::from_stored(""), None);
@@ -342,7 +350,7 @@ mod tests {
     fn a_stored_unicode_reaction_can_be_named_after_the_catalog_drops_it() {
         let gone = ReactionEmoji::unicode_stored("🦩\u{FE0F}").unwrap();
         assert_eq!(gone, ReactionEmoji::Unicode("🦩".into()));
-        assert_eq!(gone.spelling(), "🦩");
+        assert_eq!(gone.spelling(), Some("🦩"));
         for refused in ["", "\u{FE0F}", ":x:", "a b", "\n"] {
             assert_eq!(
                 ReactionEmoji::unicode_stored(refused),

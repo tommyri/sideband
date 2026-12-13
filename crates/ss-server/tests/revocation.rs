@@ -272,7 +272,7 @@ async fn resume_rechecks_the_seat_it_restores() {
     let welcome = hello(
         &mut resumed,
         v1::Hello {
-            protocol_version: 1,
+            protocol_version: ss_proto::PROTOCOL_VERSION,
             client_name: "resumed".into(),
             auth: Some(v1::hello::Auth::ResumeToken(seats.bea_token.clone())),
             ..Default::default()

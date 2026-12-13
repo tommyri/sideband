@@ -544,6 +544,7 @@ async fn snapshot_commands_events_persisted_session_and_drop() {
     .await;
     owner
         .edit_message(v1::EditMessage {
+            emoji_bindings: None,
             message_id: wire(sent),
             content: "edited".into(),
         })

@@ -165,7 +165,7 @@ fn saved(storage: &MemoryStorage, address: &ServerAddr) -> String {
 
 fn session_hello(token: &str) -> v1::Hello {
     v1::Hello {
-        protocol_version: 1,
+        protocol_version: ss_proto::PROTOCOL_VERSION,
         auth: Some(v1::hello::Auth::SessionToken(token.into())),
         ..Default::default()
     }

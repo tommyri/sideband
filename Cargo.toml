@@ -135,11 +135,12 @@ objc2-core-audio-types = { version = "0.3.2", default-features = false, features
 parking_lot = "0.13.0"
 # Canonical protobuf JSON for the bot API (camelCase, base64 bytes, string
 # int64, enum names), generated from the same .proto files as prost. Behind
-# ss-proto's `json` feature; only the server enables it.
+# ss-proto's `json` feature for the server and client HTTP contracts.
 pbjson = "0.9"
 pbjson-build = "0.9"
 prost = "0.14"
 prost-build = "0.14"
+pulldown-cmark = { version = "0.13", default-features = false }
 proptest = "1"
 # Custom emoji: read a PNG's IHDR without inflating it. The same version
 # `image` already uses.

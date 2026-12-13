@@ -510,9 +510,17 @@ async fn reactions_leave_the_welcome_unchanged() {
     let before = len().await;
     let mut conn = seeded.pool.write().await;
     for n in 0..100 {
-        db::reactions::insert(&mut conn, message, seeded.viewer, &format!(":{n:a>32}:"), 1)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO message_reactions(message_id,user_id,emoji,created_at,custom_name)
+             VALUES (?,?,?,1,?)",
+        )
+        .bind(message)
+        .bind(seeded.viewer)
+        .bind(format!("c:{}", Id::generate()))
+        .bind(format!("{n:a>32}"))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
     }
     drop(conn);
     assert_eq!(len().await, before);

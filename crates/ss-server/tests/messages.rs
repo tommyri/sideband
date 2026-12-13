@@ -498,6 +498,7 @@ fn send(channel: &Bytes, content: &str, reply_to: Option<Bytes>, nonce: Option<&
 
 fn edit(message: &Bytes, content: &str) -> Msg {
     Msg::EditMessage(v1::EditMessage {
+        emoji_bindings: None,
         message_id: message.clone(),
         content: content.into(),
     })

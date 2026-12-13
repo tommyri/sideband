@@ -20,7 +20,7 @@ ss-input.workspace = true
 ss-net.workspace = true
 ss-video = { workspace = true, optional = true }
 
-ss-proto.workspace = true
+ss-proto = { workspace = true, features = ["json"] }
 bytes.workspace = true
 parking_lot.workspace = true
 rtrb.workspace = true

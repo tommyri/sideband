@@ -165,7 +165,7 @@ fn message_bytes(message_id: &str) -> Result<bytes::Bytes, ReactionError> {
 pub struct ReactInput {
     pub server_id: String,
     pub message_id: String,
-    /// The emoji as a message holds it: a Unicode emoji, or `:name:`.
+    // Unicode, c:<upload ID>, or l:<legacy group ID>.
     pub emoji: String,
     pub add: bool,
 }
@@ -179,7 +179,10 @@ pub(crate) async fn react_for(state: &AppState, input: ReactInput) -> Result<(),
     let client = reaction_client(state, &input.server_id)?;
     let message_id = message_bytes(&input.message_id)?;
     let emoji = reactions::emoji(&input.emoji);
-    let custom = matches!(emoji.kind, Some(v1::reaction_emoji::Kind::Custom(_)));
+    let custom = matches!(
+        emoji.kind,
+        Some(v1::reaction_emoji::Kind::CustomId(_) | v1::reaction_emoji::Kind::Custom(_))
+    );
     let result = if input.add {
         client
             .add_reaction(v1::AddReaction {
@@ -279,7 +282,10 @@ pub(crate) async fn list_for(
     let base64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let client = reaction_client(state, &input.server_id)?;
     let emoji = reactions::emoji(&input.emoji);
-    let custom = matches!(emoji.kind, Some(v1::reaction_emoji::Kind::Custom(_)));
+    let custom = matches!(
+        emoji.kind,
+        Some(v1::reaction_emoji::Kind::CustomId(_) | v1::reaction_emoji::Kind::Custom(_))
+    );
     let cursor = input
         .cursor
         .as_deref()
