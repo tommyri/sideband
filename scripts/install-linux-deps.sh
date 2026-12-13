@@ -5,7 +5,7 @@ set -euo pipefail
 case "${1:-}" in
   desktop) packages=(libasound2-dev libpipewire-0.3-dev libdbus-1-dev libclang-dev pkg-config cmake libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf) ;;
   audio) packages=(libasound2-dev libpipewire-0.3-dev libdbus-1-dev libclang-dev pkg-config cmake) ;;
-  input) packages=(dbus xvfb xdotool gnome-keyring libglib2.0-bin) ;;
+  input) packages=(dbus xvfb xauth xdotool gnome-keyring libglib2.0-bin) ;;
   musl) packages=(musl-tools) ;;
   *) echo 'Usage: install-linux-deps.sh desktop|audio|input|musl' >&2; exit 2 ;;
 esac

@@ -66,7 +66,7 @@ Changing the Rust event contract or the meaning of unread counts.
 
 ### Reaction baseline for T-138
 
-The same Playwright fixture ran against both production web builds. Bytes
+The same Playwright fixture ran against all three production web builds. Bytes
 measure UTF-8 JSON for mocked command replies after startup. They exclude
 transport framing and chat reads.
 
@@ -74,6 +74,8 @@ transport framing and chat reads.
 |---|---:|---:|---:|---:|
 | `3c9d475` | 100 | 28,200 | 1 | 1,891 |
 | T-132 | 2 | 564 | 1 | 1,891 |
+| T-138 | 0 | 0 | 0 | 0 |
 
-Reuse this fixture in [T-138](T-138-scoped-desktop-refresh.md) and tighten
-both read budgets to zero when the scoped events land.
+[T-138](T-138-scoped-desktop-refresh.md) also made zero `get_view_updates`
+requests, including roster reads. Only the open chat was read, twice for
+a total of 1,914 bytes. The test enforces these read counts.

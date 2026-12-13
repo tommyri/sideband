@@ -988,7 +988,10 @@ test('leave the call while keeping the two-line reply ready to send', async (t) 
 
 for (const outcome of ['automatic', 'manual', 'leave while offline']) {
   test(`keep the reply through a dropped call: ${outcome}`, async (t) => {
-    const { page, dock, input, target, send, leave } = await startReply(t)
+    const { page, dock, input, target, send, leave } = await startReply(t, {
+      roomName,
+      scopedViews: true,
+    })
     if (outcome === 'manual') {
       await dock.getByRole('button', { name: 'Mute', exact: true }).click()
       await dock.getByRole('button', { name: 'Unmute', exact: true }).waitFor()
@@ -2493,10 +2496,11 @@ function member(id, name, canMove = false) {
   }
 }
 
-test('a reaction burst bounds directory reads and preserves the call and reply', async (t) => {
+test('a reaction burst reads only the open conversation and preserves the call and reply', async (t) => {
   const { page, input, target, leave } = await startReply(t, {
     roomName,
     extraServers: 1,
+    scopedViews: true,
     members: [member('jules', 'Jules'), member('mina', 'Mina'), member('owen', 'Owen')],
   })
   await page.clock.install()
@@ -2506,10 +2510,13 @@ test('a reaction burst bounds directory reads and preserves the call and reply',
     const reads = (window.burstReads = {
       get_snapshot: { calls: 0, bytes: 0 },
       get_server_view: { calls: 0, bytes: 0 },
+      get_view_updates: { calls: 0, bytes: 0 },
+      chat_snapshot: { calls: 0, bytes: 0, channels: [] },
     })
     bridge.invoke = async (command, ...args) => {
       const value = await invoke(command, ...args)
       if (Object.hasOwn(reads, command)) {
+        if (command === 'chat_snapshot') reads.chat_snapshot.channels.push(args[0].channelId)
         reads[command].calls++
         reads[command].bytes += new TextEncoder().encode(JSON.stringify(value)).byteLength
       }
@@ -2523,8 +2530,11 @@ test('a reaction burst bounds directory reads and preserves the call and reply',
   await page.getByRole('button', { name: 'fire, 2 reactions, including yours' }).waitFor()
   const reads = await page.evaluate(() => window.burstReads)
   t.diagnostic(JSON.stringify(reads))
-  assert.ok(reads.get_snapshot.calls <= 2)
-  assert.ok(reads.get_server_view.calls <= 1)
+  assert.equal(reads.get_snapshot.calls, 0)
+  assert.equal(reads.get_server_view.calls, 0)
+  assert.equal(reads.get_view_updates.calls, 0)
+  assert.deepEqual(reads.chat_snapshot.channels, ['general', 'general'])
+  assert.ok(await input.evaluate((node) => document.activeElement === node))
   assert.equal(await input.inputValue(), draft)
   assert.ok(await target.isVisible())
   await assertReachable(leave)

@@ -26,8 +26,9 @@ records test evidence. In a compact window, open **Channels** to reach the rail.
 
 **Testing on Linux?** Unlock your [Secret Service keyring](testing-app.md#test-linux-profiles)
 before starting. Experimental builds with Linux profile support can create a
-profile or link this computer to an existing one. Defer the backup step.
-Saving and restoring backup files currently requires macOS or Windows.
+profile or link this computer to an existing one. Builds with Linux backup
+support use the system file chooser. Test recovery with a temporary profile
+until both Linux packages have passed the installed checks.
 
 1. On first launch, choose **Get started**, name your profile and choose
    **Continue**. Save a backup or defer it. Already a member? Choose

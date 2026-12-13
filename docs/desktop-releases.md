@@ -18,8 +18,9 @@ refused, and the run waits for approval before building and before publishing; s
 Windows and Apple Silicon macOS are selected by default. Select Linux
 explicitly (`-f linux=true` from the CLI) only to test desktop packaging.
 Profiles require [Secret Service](testing-app.md#test-linux-profiles).
-[T-134](plan/tasks/T-134-linux-profile-recovery.md) tracks native backup
-file recovery and checks for both packages. Linux hosting and CI continue as usual.
+Run the [installed recovery checks](testing-app.md#qualify-the-installed-linux-packages)
+for both packages before revisiting the default in [T-134](plan/tasks/T-134-linux-profile-recovery.md).
+Linux hosting and CI continue as usual.
 
 Results appear under [GitHub Releases](https://github.com/tommyri/sideband/releases)
 as a **prerelease** tagged `vVERSION`. The version must be three integers, e.g.

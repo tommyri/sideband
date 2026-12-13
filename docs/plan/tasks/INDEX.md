@@ -17,11 +17,11 @@ code (the Windows hook fallback, or a waiver in T-106).
 ## Current work order
 
 Follow [From invitation to a reliable call](../06-architecture-review.md).
-T-131, T-132, T-133, T-135 and T-137 are done. Prioritize
-[T-134](T-134-linux-profile-recovery.md) for Linux backup and package
-checks. [T-138](T-138-scoped-desktop-refresh.md) can migrate the desktop
-to scoped reads independently. The [T-087 installed checks](T-058-global-app-shortcuts.md#manual-acceptance-matrix)
-still require a listening peer. The [December tasks](#architecture-review-follow-ups)
+T-131, T-132, T-133, T-135, T-137 and T-138 are done. Prioritize the
+[T-134 installed checks](T-134-linux-profile-recovery.md) on Ubuntu and a
+second OS. The [T-087 installed checks](T-058-global-app-shortcuts.md#manual-acceptance-matrix)
+still require a listening peer. [T-139](T-139-welcome-size-coverage.md)
+can measure Welcome size independently. The [December tasks](#architecture-review-follow-ups)
 extend the [testing-app milestone](../05-testing-app.md). T-018 and T-069
 remain the owners of the listening verdict and VPS measurements.
 
@@ -285,11 +285,11 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-131](T-131-linux-desktop-release-defaults.md) | Make experimental Linux desktop packages opt-in | S | T-075, T-097 | done |
 | [T-132](T-132-desktop-snapshot-ordering.md) | Prevent stale server summaries from overwriting newer state | S | T-043, T-089 | done |
 | [T-133](T-133-linux-profile-vault.md) | Store and reopen profile keys on Linux | M | T-043, T-131 | done |
-| [T-134](T-134-linux-profile-recovery.md) | Support profile backups and qualify Linux desktop builds | M | T-133 | todo |
+| [T-134](T-134-linux-profile-recovery.md) | Support profile backups and qualify Linux desktop builds | M | T-133 | awaiting-acceptance |
 | [T-135](T-135-profile-sign-in-guidance.md) | Align the architecture, guides and interaction plan with profile sign-in | S | T-043, T-131 | done |
 | [T-136](T-136-installed-call-recovery.md) | Verify an hour-long call from invitation through recovery | S | T-074, T-076, T-084, T-085, T-087, T-089, T-132 | todo |
 | [T-137](T-137-versioned-client-views.md) | Publish versioned client views and scoped change events | M | T-089, T-127, T-130, T-132 | done |
-| [T-138](T-138-scoped-desktop-refresh.md) | Refresh only the desktop views affected by a change | M | T-137 | todo |
+| [T-138](T-138-scoped-desktop-refresh.md) | Refresh only the desktop views affected by a change | M | T-137 | done |
 | [T-139](T-139-welcome-size-coverage.md) | Measure the complete Welcome with live video tracks | S | T-074, T-112, T-116, T-121 | todo |
 | [T-140](T-140-paged-welcome-server.md) | Negotiate a bounded Welcome and serve authorized pages | M | T-139 | todo |
 | [T-141](T-141-paged-welcome-client.md) | Merge member and track pages with live client events | M | T-138, T-140 | todo |

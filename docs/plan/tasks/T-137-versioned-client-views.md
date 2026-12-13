@@ -44,7 +44,7 @@ On 13 December 2026 the client core began publishing changes under the same
 write lock that updates the corresponding state. Rust owns account identity,
 membership, permissions, unread counts and conversation revisions. The
 desktop shell owns the directory revision and adds the canonical server ID.
-The webview still uses the existing full refresh until
+The webview switched to scoped reads in
 [T-138](T-138-scoped-desktop-refresh.md). Snapshot stamps are optional in
 the TypeScript bindings for older fixtures. A disconnected directory entry
 has no live server stamp.

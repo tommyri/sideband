@@ -113,12 +113,40 @@ missing or locked, start it or unlock it, then choose **Try again**.
 If the key is missing, check the user account and keyring before retrying.
 Sideband will not generate replacement keys for an existing descriptor.
 
-For the integration tests, install `dbus`, `gnome-keyring` and
-`libglib2.0-bin` alongside the desktop build dependencies. Run
+For the integration tests, install `dbus`, `gnome-keyring`, `xvfb`, `xauth`
+and `libglib2.0-bin` alongside the desktop build dependencies. Run
 `bash scripts/test-linux-profile.sh` from the repository root. This uses
 temporary homes and private buses. It covers create, reopen, device pairing,
 reconnect, key removal and a locked keyring, including a later unlocked login.
-Use [T-134](plan/tasks/T-134-linux-profile-recovery.md) for installed checks.
+It also cancels the native GTK open and save dialogs under Xvfb and restores
+the macOS v1 and Linux v3 test files through the real credential store.
+
+#### Qualify the installed Linux packages
+
+Run the following separately for the deb and AppImage on clean Ubuntu
+24.04 x64 desktops. Use a test server, disposable user accounts and a
+second installation. Keep backup files and recovery words separate.
+
+1. Record build ID, package checksum, desktop session and provider version.
+   Install and launch the package. Record startup or missing library failures
+   separately from keyring or server failures.
+2. Unlock the default keyring. Create a profile, join by invitation and send
+   a recognizable test message. Record the test member ID and roles on the
+   server. Quit, restart, reconnect and confirm the same member and history.
+3. Cancel **Save a backup**. Verify no file appeared. Save to a new file,
+   keep the words privately and verify an existing file cannot be replaced.
+4. On the fresh installation cancel **Restore from backup** at the file
+   chooser. Try a damaged copy and incorrect words. Check that setup remains
+   available. Restore the original with the correct words, reconnect and
+   check the same member ID, roles, message history and ability to send.
+5. Repeat the transfer both from Linux to macOS or Windows and back to a
+   clean Linux account. Lock the keyring before reopening the profile,
+   verify the recovery message, unlock and retry. Confirm the identity
+   survives. Remove temporary accounts and files after the run.
+
+Enter outcomes in [T-134](plan/tasks/T-134-linux-profile-recovery.md) and
+the [acceptance matrix](plan/tasks/ACCEPTANCE.md). Never attach a backup,
+key, recovery words or invitation.
 
 ### Test profile recovery and pairing on Mac and Windows
 
@@ -133,8 +161,8 @@ cargo test -p socialspeak-desktop --lib two_desktop_installations_pair_and_enrol
 
 The pairing check starts two isolated installations and a local HTTPS/QUIC relay. It verifies rejection, replacement, matching phrases and separate sessions with the same membership. The Mac and Windows CI jobs run it with their native credential stores.
 
-The backup check uses a temporary profile directory, restores the macOS-generated
-fixture, exports a new backup and removes its temporary credential. For a
+The backup check uses temporary profile directories, restores the macOS v1
+and Linux v3 fixtures, exports new backups and removes its temporary credentials. For a
 hands-on check, save a backup on one computer, then choose **Restore from
 backup** on a fresh installation on the other with the relay offline. Check
 the server name and username before reconnecting.

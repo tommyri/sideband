@@ -7,23 +7,4 @@ import type { MemberView } from "./MemberView";
 import type { ParticipantView } from "./ParticipantView";
 import type { ViewStamp } from "./ViewStamp";
 
-export type ServerView = { canModerateMembers: boolean, canManageServer: boolean, canManageRoles: boolean, canManageChannels: boolean, canManageWebhooks: boolean, canViewAuditLog: boolean, canCreateInvites: boolean, canManageInvites: boolean, 
-/**
- * `CREATE_EMOJI`: Add emoji in the picker, and Remove on emoji you added.
- */
-canCreateEmoji?: boolean, ownUserId: string, channels: Array<ChannelView>, directMessages: Array<DmView>, 
-/**
- * The server has older conversations than `direct_messages`
- * (`Snapshot.direct_messages_next`); `load_dms` loads the next page.
- */
-moreDirectMessages: boolean, canCreateChannels?: boolean, supportsPrivateRooms?: boolean, 
-/**
- * Manage emoji on a server with custom emoji: the Emoji page in
- * Server administration.
- */
-canManageEmoji?: boolean, 
-/**
- * The server offers reactions (`reactions` in its features): its
- * reaction limits are part of Server settings.
- */
-supportsReactions?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, stamp?: ViewStamp, };
+export type ServerView = { ownUserId: string, channels: Array<ChannelView>, directMessages: Array<DmView>, moreDirectMessages: boolean, supportsPrivateRooms?: boolean, supportsReactions?: boolean, members: Array<MemberView>, participants: Array<ParticipantView>, activeVoice: ActiveVoiceView | null, ownIdentity?: ConnectedIdentity, stamp?: ViewStamp, canModerateMembers: boolean, canManageServer: boolean, canManageRoles: boolean, canManageChannels: boolean, canManageWebhooks: boolean, canViewAuditLog: boolean, canCreateInvites: boolean, canManageInvites: boolean, canCreateEmoji?: boolean, canCreateChannels?: boolean, canManageEmoji?: boolean, };

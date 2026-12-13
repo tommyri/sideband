@@ -46,7 +46,7 @@ pub(crate) fn api_error(error: ClientError) -> ApiError {
     }
 }
 
-fn status(state: &ConnectionState) -> ConnectionStatus {
+pub(crate) fn status(state: &ConnectionState) -> ConnectionStatus {
     match state {
         ConnectionState::Disconnected => ConnectionStatus::Disconnected,
         ConnectionState::Connecting => ConnectionStatus::Connecting,

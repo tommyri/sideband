@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatSnapshot } from '../../lib/generated/ChatSnapshot'
+import { onConversationChange, revisions } from '../../lib/view-revisions'
 import { chatSnapshot, errorText, loadHistory, loadNewer, onChatEvent } from './api'
 
 // The native cache owns ordering, identity and event reconciliation. Fetch a
@@ -34,6 +35,7 @@ export function useChat(server: string, channel: string) {
           try {
             const next = await chatSnapshot(server, channel, around)
             if (!alive) break
+            if (dirty || !revisions.accept(server, next.stamp)) continue
             // Once the jumped-to run reaches the newest, it is the newest run.
             if (next.latest) around = null
             setView(next)
@@ -42,7 +44,7 @@ export function useChat(server: string, channel: string) {
               setError('')
             }
           } catch (e) {
-            if (alive) {
+            if (alive && !dirty) {
               snapshotFailed = true
               setError(errorText(e))
               setView(undefined)
@@ -51,6 +53,8 @@ export function useChat(server: string, channel: string) {
         }
       })().finally(() => {
         running = undefined
+        // A notification can arrive between the last read and this microtask.
+        if (dirty && alive) return update()
       })
       return running
     }
@@ -79,7 +83,7 @@ export function useChat(server: string, channel: string) {
       return update()
     }
     const stop = onChatEvent(({ serverId, event }) => {
-      if (serverId !== server) return
+      if (serverId !== server || revisions.scoped(server)) return
       if (
         (event.kind === 'messagesChanged' && event.channel === channel) ||
         ['resynced', 'readStatesChanged', 'channelsChanged', 'connection'].includes(event.kind)
@@ -87,10 +91,18 @@ export function useChat(server: string, channel: string) {
         void update()
       }
     })
+    const stopScoped = onConversationChange((id, changed, revoked) => {
+      if (id !== server || (changed !== undefined && changed !== channel)) return
+      if (revoked) {
+        alive = false
+        setView(undefined)
+      } else void update()
+    })
     void page.current(null)
     return () => {
       alive = false
       stop()
+      stopScoped()
     }
   }, [server, channel])
   return {

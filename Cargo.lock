@@ -7099,6 +7099,7 @@ dependencies = [
  "data-encoding",
  "font8x8",
  "getrandom 0.4.3",
+ "gtk",
  "image",
  "moq-net",
  "moq-video",

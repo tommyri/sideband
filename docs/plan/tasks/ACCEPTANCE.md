@@ -80,8 +80,8 @@ with the server on the VPS.
 |---|---|---|---|---|---|
 | Onboarding script (6 steps: trust, invite, saved session, second server, restart and replaced certificate, keyboard-only) | [T-043](T-043-onboarding-ui.md) | part | open | open | – |
 | Real credential provider, create and reopen a profile, pair a second installation, recover from a locked provider | [T-133](T-133-linux-profile-vault.md) | – | – | pass | – |
-| Clean deb install, join, restart, back up and restore the same membership on another device | [T-134](T-134-linux-profile-recovery.md) | – | – | open | – |
-| Repeat the complete profile journey with AppImage and verify backups in both directions across platforms | [T-134](T-134-linux-profile-recovery.md) | – | – | open | second OS open |
+| Run the [installed checklist](../../testing-app.md#qualify-the-installed-linux-packages) with a clean deb install, including locked keyring recovery and transfer in both directions | [T-134](T-134-linux-profile-recovery.md) | – | – | open | second OS open |
+| Repeat the [installed checklist](../../testing-app.md#qualify-the-installed-linux-packages) with AppImage, including locked keyring recovery and transfer in both directions | [T-134](T-134-linux-profile-recovery.md) | – | – | open | second OS open |
 | Keyboard-only join and recovery at both reference sizes, approved frames, chat before microphone setup | [T-143](T-143-onboarding-transitions.md) | open | open | open | – |
 | 50×30 fixture scrolls smoothly; moderator moves and reconnect in installed builds; restricted account's disabled actions | [T-044](T-044-channel-voice-ui.md) | open | open | open | – |
 | PTT release, focus loss, mute and deafen silence transmission | [T-044](T-044-channel-voice-ui.md) | open | open | open | – |

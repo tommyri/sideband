@@ -178,6 +178,39 @@ pub async fn get_server_view(
 }
 
 #[tauri::command]
+pub async fn get_view_updates(
+    state: State<'_, AppState>,
+    server_id: String,
+    keys: Vec<crate::views::ViewKey>,
+) -> Result<voice_view::Updates, ApiError> {
+    let server = self::server_id(&server_id)?;
+    let session = state
+        .clients()
+        .session(&server)
+        .cloned()
+        .ok_or_else(disconnected)?;
+    let active = if keys.contains(&crate::views::ViewKey::Call) {
+        state
+            .voice
+            .lock()
+            .await
+            .as_ref()
+            .filter(|a| a.server == server)
+            .map(ActiveVoice::view)
+    } else {
+        None
+    };
+    voice_view::updates(
+        &session.client.state().read(),
+        &server,
+        state.storage.as_ref(),
+        active,
+        session.profile_id,
+        &keys,
+    )
+}
+
+#[tauri::command]
 pub async fn join_voice(
     app: tauri::AppHandle,
     state: State<'_, AppState>,

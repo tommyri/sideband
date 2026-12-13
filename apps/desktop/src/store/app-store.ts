@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { getSnapshot } from '../lib/api'
-import type { AppEvent, ConnectResult, ServerSummary } from '../lib/bindings'
+import type { AppEvent, AppSnapshot, ConnectResult, ServerSummary } from '../lib/bindings'
+import { revisions } from '../lib/view-revisions'
 
 type Theme = 'dark' | 'light'
 
@@ -40,18 +41,19 @@ let pending: DirectoryRead | undefined
 export function refreshServers(): Promise<void> {
   const read: DirectoryRead = { dirty: false }
   const request = getSnapshot().then(
-    ({ servers }) => finish(servers),
+    (snapshot) => finish(snapshot),
     (error) => finish(undefined, error),
   )
   if (pending) pending.supersededBy = request
   pending = read
   return request
 
-  function finish(servers?: ServerSummary[], error?: unknown) {
+  function finish(snapshot?: AppSnapshot, error?: unknown) {
     if (read.supersededBy) return read.supersededBy
     pending = undefined
-    if (read.dirty) return refreshServers()
-    if (!servers) throw error
+    if (read.dirty || (snapshot && !revisions.install(snapshot))) return refreshServers()
+    if (!snapshot) throw error
+    const { servers } = snapshot
     useAppStore.setState((state) => ({
       servers,
       selectedServerId: servers.some((s) => s.id === state.selectedServerId)
@@ -104,9 +106,10 @@ export const useAppStore = create<AppStore>((set) => ({
     }))
   },
   receiveEvent: (incoming) => {
+    const scoped = revisions.scoped(incoming.serverId)
     set((state) => {
       const connectionStatus =
-        incoming.event.kind === 'connection' ? incoming.event.status : undefined
+        !scoped && incoming.event.kind === 'connection' ? incoming.event.status : undefined
       return {
         events: [incoming, ...state.events].slice(0, 100),
         servers: connectionStatus
@@ -117,6 +120,7 @@ export const useAppStore = create<AppStore>((set) => ({
       }
     })
     if (
+      !scoped &&
       ['connection', 'readStatesChanged', 'messagesChanged', 'resynced'].includes(
         incoming.event.kind,
       )

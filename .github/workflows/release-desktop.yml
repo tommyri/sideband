@@ -33,7 +33,7 @@ on:
         type: boolean
         default: false
       linux:
-        description: Experimental Linux x64 deb and AppImage (requires Secret Service, backup restore pending)
+        description: Experimental Linux x64 deb and AppImage (requires Secret Service, installed checks pending)
         type: boolean
         default: false
 

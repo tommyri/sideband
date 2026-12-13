@@ -14,6 +14,7 @@ export function connectRoom(options) {
     talkingMode = 'ptt',
     registrationMode = 'open',
     extraServers = 0,
+    scopedViews = false,
     secondIdentity = null,
     categoryName,
     managedRooms = [],
@@ -65,6 +66,30 @@ export function connectRoom(options) {
     status: { kind: savedProfile ? 'disconnected' : 'connected' },
     unread: 0,
   }
+  let sequence = 1
+  let generation = 1
+  const changes = new Map()
+  const publish = (...keys) => {
+    if (!scopedViews) return
+    if (keys[0].kind === 'reset') {
+      generation++
+      sequence = 1
+      changes.clear()
+    } else sequence++
+    for (const key of keys) changes.set(key.kind, sequence)
+    emit('ss://view-change', { kind: 'server', stamp: stamp(...keys) })
+  }
+  const stamp = (...keys) =>
+    scopedViews
+      ? {
+          serverId: server.id,
+          accountId: 'jules',
+          generation,
+          sequence,
+          views: keys.map((key) => ({ key, revision: changes.get(key.kind) ?? 1 })),
+        }
+      : undefined
+  const conversation = { kind: 'conversation', channel: 'general' }
   const channel = {
     parentId: null,
     profile: 'voice',
@@ -135,6 +160,7 @@ export function connectRoom(options) {
   ]
   let replyOriginal = 'visible'
   function messagesChanged() {
+    publish(conversation)
     emit('ss://event', {
       serverId: server.id,
       event: { kind: 'messagesChanged', channel: 'general' },
@@ -154,6 +180,8 @@ export function connectRoom(options) {
     ready = voice === 'seated'
     inVoice = voice !== 'ended'
     server.status = kind === 'reconnecting' ? { kind, attempt: 1, delayMs: 1000 } : { kind }
+    if (kind === 'connected') publish({ kind: 'status' }, { kind: 'call' })
+    else publish({ kind: 'reset' })
     emit('ss://event', {
       serverId: server.id,
       event: { kind: 'connection', status: server.status },
@@ -226,8 +254,9 @@ export function connectRoom(options) {
         case 'get_snapshot':
           if (!joined) return { servers: [] }
           return {
+            directoryRevision: scopedViews ? 1 : undefined,
             servers: [
-              server,
+              { ...server, stamp: stamp({ kind: 'status' }, { kind: 'unread' }) },
               ...Array.from({ length: extraServers }, (_, i) => ({
                 ...server,
                 id: `server-${i}`,
@@ -236,8 +265,44 @@ export function connectRoom(options) {
               })),
             ],
           }
+        case 'get_view_updates':
+          return {
+            stamp: stamp(...args.keys),
+            data: args.keys.map(({ kind }) => {
+              if (kind === 'status') return { kind, status: server.status }
+              if (kind !== 'call') throw new Error('Unexpected view ' + kind)
+              return {
+                kind,
+                active: inVoice
+                  ? {
+                      stamp: stamp({ kind }),
+                      serverId: server.id,
+                      channelId: voiceRoom,
+                      muted,
+                      deafened: false,
+                      ready,
+                    }
+                  : null,
+                participants: inVoice
+                  ? [
+                      {
+                        userId: 'jules',
+                        connectionId: 'local',
+                        channelId: voiceRoom,
+                        muted,
+                        deafened: false,
+                        serverMuted: false,
+                      },
+                    ]
+                  : [],
+              }
+            }),
+          }
         case 'get_server_view':
           return {
+            stamp: stamp(
+              ...['channels', 'members', 'unread', 'call', 'permissions'].map((kind) => ({ kind })),
+            ),
             ownUserId: 'jules',
             ownIdentity: args.serverId === 'server-0' ? secondIdentity : connectedIdentity,
             channels: channels.filter((room) => !hidden.has(room.id)),
@@ -275,7 +340,14 @@ export function connectRoom(options) {
             canManageInvites: false,
             ...permissions,
             activeVoice: inVoice
-              ? { serverId: server.id, channelId: voiceRoom, muted, deafened: false, ready }
+              ? {
+                  stamp: stamp({ kind: 'call' }),
+                  serverId: server.id,
+                  channelId: voiceRoom,
+                  muted,
+                  deafened: false,
+                  ready,
+                }
               : null,
           }
         case 'create_channel': {
@@ -353,6 +425,7 @@ export function connectRoom(options) {
           return
         case 'chat_snapshot':
           return {
+            stamp: stamp(conversation, { kind: 'permissions' }),
             reactions: !!message.reactions,
             canReact: !!message.reactions,
             messages: messages.flatMap((row) => {
@@ -408,6 +481,7 @@ export function connectRoom(options) {
           return '03'
         case 'voice_control':
           if (args.action === 'mute') muted = args.enabled
+          if (args.action !== 'ptt') publish({ kind: 'call' })
           return
         case 'member_action': {
           window.memberActions.push(args.input)
@@ -427,10 +501,12 @@ export function connectRoom(options) {
           inVoice = true
           ready = true
           muted = args.startMuted ?? false
+          publish({ kind: 'call' })
           return
         case 'leave_voice':
           inVoice = false
           window.compactCall.leaves++
+          publish({ kind: 'call' })
           return
         default:
           return null

@@ -1,4 +1,7 @@
-use crate::types::ApiError;
+use crate::{
+    types::{ApiError, ConnectionStatus},
+    views::{ViewKey, ViewStamp},
+};
 use serde::{Deserialize, Serialize};
 use ss_client_core::{
     State,
@@ -98,9 +101,10 @@ pub struct ConnectedIdentity {
 #[ts(export, export_to = "../../src/lib/generated/")]
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "independent flags serialized for the webview"
+    clippy::struct_field_names,
+    reason = "preserve the existing can* flags in both full and partial webview replies"
 )]
-pub struct ServerView {
+pub struct ServerRights {
     pub can_moderate_members: bool,
     pub can_manage_server: bool,
     pub can_manage_roles: bool,
@@ -109,29 +113,38 @@ pub struct ServerView {
     pub can_view_audit_log: bool,
     pub can_create_invites: bool,
     pub can_manage_invites: bool,
-    /// `CREATE_EMOJI`: Add emoji in the picker, and Remove on emoji you added.
+    // `CREATE_EMOJI`: Add emoji in the picker, and Remove on emoji you added.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_create_emoji: Option<bool>,
-    pub own_user_id: String,
-    pub channels: Vec<ChannelView>,
-    pub direct_messages: Vec<crate::dm::DmView>,
-    /// The server has older conversations than `direct_messages`
-    /// (`Snapshot.direct_messages_next`); `load_dms` loads the next page.
-    pub more_direct_messages: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_create_channels: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub supports_private_rooms: Option<bool>,
-    /// Manage emoji on a server with custom emoji: the Emoji page in
-    /// Server administration.
+    // Manage emoji on a server with custom emoji: the Emoji page in
+    // Server administration.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub can_manage_emoji: Option<bool>,
-    /// The server offers reactions (`reactions` in its features): its
-    /// reaction limits are part of Server settings.
+}
+
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct ServerView {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub rights: ServerRights,
+    pub own_user_id: String,
+    pub channels: Vec<ChannelView>,
+    pub direct_messages: Vec<crate::dm::DmView>,
+    // The server has older conversations than `direct_messages`
+    // (`Snapshot.direct_messages_next`); `load_dms` loads the next page.
+    pub more_direct_messages: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub supports_private_rooms: Option<bool>,
+    // The server offers reactions (`reactions` in its features): its
+    // reaction limits are part of Server settings.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub supports_reactions: Option<bool>,
@@ -289,30 +302,32 @@ fn member_view(
     })
 }
 
-pub fn snapshot(
-    state: &State,
-    server: &ServerId,
-    storage: &dyn Storage,
-    active_voice: Option<ActiveVoiceView>,
-    profile_id: Option<String>,
-) -> Result<ServerView, ApiError> {
-    let authority =
-        Authority::own(state).ok_or_else(|| ApiError::new("disconnected", "Not logged in."))?;
-    let allowed = |permission| authority.allows(permission);
-    let channels = state
+fn channels(state: &State) -> Result<Vec<ChannelView>, ApiError> {
+    state
         .channel_tree()
         .into_iter()
         .map(|channel| channel_view(state, channel))
-        .collect::<Result<Vec<_>, ApiError>>()?;
-    let members = state
+        .collect()
+}
+
+fn members(
+    state: &State,
+    server: &ServerId,
+    storage: &dyn Storage,
+    authority: &Authority,
+) -> Result<Vec<MemberView>, ApiError> {
+    state
         .members
         .iter()
         .filter_map(|(key, member)| member.user.as_ref().map(|user| (*key, member, user)))
         .map(|(key, member, user)| {
-            member_view(state, server, storage, &authority, key, member, user)
+            member_view(state, server, storage, authority, key, member, user)
         })
-        .collect::<Result<Vec<_>, ApiError>>()?;
-    let participants = state
+        .collect()
+}
+
+fn participants(state: &State) -> Result<Vec<ParticipantView>, ApiError> {
+    state
         .voice_states
         .values()
         .filter_map(|v| v.channel_id.as_ref().map(|channel| (v, channel)))
@@ -326,7 +341,176 @@ pub fn snapshot(
                 server_muted: v.server_mute,
             })
         })
-        .collect::<Result<Vec<_>, ApiError>>()?;
+        .collect()
+}
+
+fn identity(state: &State, profile_id: Option<String>) -> Option<ConnectedIdentity> {
+    state.own_user.as_ref().map(|user| ConnectedIdentity {
+        username: user.username.clone(),
+        display_name: user.display_name.clone(),
+        profile_id,
+    })
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct ConversationBadge {
+    id: String,
+    unread: bool,
+    mentions: u32,
+    unread_count: Option<u32>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub enum ViewData {
+    Permissions {
+        rights: ServerRights,
+    },
+    Status {
+        status: ConnectionStatus,
+    },
+    Unread {
+        total: u32,
+        badges: Vec<ConversationBadge>,
+    },
+    Channels {
+        channels: Vec<ChannelView>,
+        dms: Vec<crate::dm::DmView>,
+        more: bool,
+    },
+    Members {
+        members: Vec<MemberView>,
+        identity: Option<ConnectedIdentity>,
+    },
+    Call {
+        participants: Vec<ParticipantView>,
+        active: Option<ActiveVoiceView>,
+    },
+}
+
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct Updates {
+    stamp: ViewStamp,
+    data: Vec<ViewData>,
+}
+
+// A read of one projection must never construct the others. In particular,
+// reading unread counts or seats must never touch per-member storage.
+pub fn updates(
+    state: &State,
+    server: &ServerId,
+    storage: &dyn Storage,
+    active: Option<ActiveVoiceView>,
+    profile_id: Option<String>,
+    keys: &[ViewKey],
+) -> Result<Updates, ApiError> {
+    let mut covered = Vec::new();
+    let mut data = Vec::new();
+    if keys.contains(&ViewKey::Status) {
+        covered.push(View::Status);
+        data.push(ViewData::Status {
+            status: crate::commands::status(&state.connection),
+        });
+    }
+    if keys.contains(&ViewKey::Unread) {
+        covered.push(View::Unread);
+        let direct = state.direct_messages.iter().filter_map(|(key, dm)| {
+            state
+                .own_user
+                .as_ref()
+                .filter(|user| dm.member_ids.contains(&user.id))
+                .map(|_| key)
+        });
+        let badges = state
+            .channels
+            .keys()
+            .chain(direct)
+            .map(|&key| ConversationBadge {
+                id: key.to_string(),
+                unread: unread::is_unread(state, key),
+                mentions: state.read_states.get(&key).map_or(0, |r| r.mention_count),
+                unread_count: unread::unread_count(state, key),
+            })
+            .collect();
+        data.push(ViewData::Unread {
+            total: unread::unread_conversations(state)
+                .try_into()
+                .unwrap_or(u32::MAX),
+            badges,
+        });
+    }
+    if keys.contains(&ViewKey::Channels) {
+        covered.push(View::Channels);
+        data.push(ViewData::Channels {
+            channels: channels(state)?,
+            dms: crate::dm::views(state)?,
+            more: state.direct_messages_next.is_some(),
+        });
+    }
+    if keys.contains(&ViewKey::Members) || keys.contains(&ViewKey::Permissions) {
+        let authority =
+            Authority::own(state).ok_or_else(|| ApiError::new("disconnected", "Not logged in."))?;
+        if keys.contains(&ViewKey::Permissions) {
+            covered.push(View::Permissions);
+            data.push(ViewData::Permissions {
+                rights: rights(state, &authority),
+            });
+        }
+        if keys.contains(&ViewKey::Members) {
+            covered.push(View::Members);
+            data.push(ViewData::Members {
+                members: members(state, server, storage, &authority)?,
+                identity: identity(state, profile_id),
+            });
+        }
+    }
+    if keys.contains(&ViewKey::Call) {
+        covered.push(View::Call);
+        data.push(ViewData::Call {
+            participants: participants(state)?,
+            active,
+        });
+    }
+    Ok(Updates {
+        stamp: ViewStamp::snapshot(server, &state.views, &covered),
+        data,
+    })
+}
+
+fn rights(state: &State, authority: &Authority) -> ServerRights {
+    let allowed = |permission| authority.allows(permission);
+    ServerRights {
+        can_moderate_members: allowed(Permissions::KICK_MEMBERS)
+            || allowed(Permissions::BAN_MEMBERS),
+        can_manage_server: allowed(Permissions::MANAGE_SERVER),
+        can_manage_roles: allowed(Permissions::MANAGE_ROLES),
+        can_create_channels: (supports_room_admin(state) && allowed(Permissions::CREATE_CHANNELS))
+            .then_some(true),
+        can_manage_emoji: (has_feature(state, ss_client_core::emoji::FEATURE)
+            && allowed(Permissions::MANAGE_EMOJI))
+        .then_some(true),
+        can_manage_channels: authority.can_manage_channels(),
+        can_manage_webhooks: allowed(Permissions::MANAGE_SERVER),
+        can_view_audit_log: allowed(Permissions::VIEW_AUDIT_LOG),
+        can_create_invites: allowed(Permissions::CREATE_INVITES),
+        can_manage_invites: allowed(Permissions::MANAGE_SERVER),
+        can_create_emoji: allowed(Permissions::CREATE_EMOJI).then_some(true),
+    }
+}
+
+pub fn snapshot(
+    state: &State,
+    server: &ServerId,
+    storage: &dyn Storage,
+    active_voice: Option<ActiveVoiceView>,
+    profile_id: Option<String>,
+) -> Result<ServerView, ApiError> {
+    let authority =
+        Authority::own(state).ok_or_else(|| ApiError::new("disconnected", "Not logged in."))?;
     Ok(ServerView {
         stamp: crate::views::ViewStamp::snapshot(
             server,
@@ -339,38 +523,16 @@ pub fn snapshot(
                 View::Permissions,
             ],
         ),
-        can_moderate_members: allowed(Permissions::KICK_MEMBERS)
-            || allowed(Permissions::BAN_MEMBERS),
-        can_manage_server: allowed(Permissions::MANAGE_SERVER),
-        can_manage_roles: allowed(Permissions::MANAGE_ROLES),
-        supports_private_rooms: state
-            .server
-            .as_ref()
-            .is_some_and(|s| s.features.iter().any(|f| f == "invite-only-rooms"))
-            .then_some(true),
-        can_create_channels: (supports_room_admin(state) && allowed(Permissions::CREATE_CHANNELS))
-            .then_some(true),
-        can_manage_emoji: (has_feature(state, ss_client_core::emoji::FEATURE)
-            && allowed(Permissions::MANAGE_EMOJI))
-        .then_some(true),
+        rights: rights(state, &authority),
+        supports_private_rooms: has_feature(state, "invite-only-rooms").then_some(true),
         supports_reactions: has_feature(state, ss_client_core::reactions::FEATURE).then_some(true),
-        can_manage_channels: authority.can_manage_channels(),
-        can_manage_webhooks: allowed(Permissions::MANAGE_SERVER),
-        can_view_audit_log: allowed(Permissions::VIEW_AUDIT_LOG),
-        can_create_invites: allowed(Permissions::CREATE_INVITES),
-        can_manage_invites: allowed(Permissions::MANAGE_SERVER),
-        can_create_emoji: allowed(Permissions::CREATE_EMOJI).then_some(true),
         own_user_id: authority.user().to_string(),
-        own_identity: state.own_user.as_ref().map(|user| ConnectedIdentity {
-            username: user.username.clone(),
-            display_name: user.display_name.clone(),
-            profile_id,
-        }),
-        channels,
+        own_identity: identity(state, profile_id),
+        channels: channels(state)?,
         direct_messages: crate::dm::views(state)?,
         more_direct_messages: state.direct_messages_next.is_some(),
-        members,
-        participants,
+        members: members(state, server, storage, &authority)?,
+        participants: participants(state)?,
         active_voice,
     })
 }
@@ -470,7 +632,8 @@ mod tests {
             snapshot(&state, &server, &storage, None, None).unwrap()
         };
         let feature = ss_client_core::emoji::FEATURE;
-        let manage = |permissions, features: &[&str]| view(permissions, features).can_manage_emoji;
+        let manage =
+            |permissions, features: &[&str]| view(permissions, features).rights.can_manage_emoji;
         assert_eq!(manage(Permissions::MANAGE_EMOJI, &[feature]), Some(true));
         assert_eq!(manage(Permissions::ADMINISTRATOR, &[feature]), Some(true));
         assert_eq!(manage(Permissions::MANAGE_EMOJI, &[]), None);
@@ -480,6 +643,77 @@ mod tests {
         let supports = |features: &[&str]| view(Permissions::empty(), features).supports_reactions;
         assert_eq!(supports(&[reactions]), Some(true));
         assert_eq!(supports(&[feature]), None);
+    }
+
+    #[test]
+    fn scoped_updates_match_the_same_fields_in_the_full_snapshot() {
+        let server = ServerId::new("localhost", 443).unwrap();
+        let storage = MemoryStorage::default();
+        let user = Id::generate();
+        let room = Id::generate();
+        let own = v1::User {
+            id: user.as_bytes().to_vec().into(),
+            ..Default::default()
+        };
+        let mut state = State {
+            own_user: Some(own.clone()),
+            ..Default::default()
+        };
+        state.members.insert(
+            user,
+            v1::Member {
+                user: Some(own),
+                ..Default::default()
+            },
+        );
+        state.channels.insert(
+            room,
+            v1::Channel {
+                id: room.as_bytes().to_vec().into(),
+                kind: 2,
+                last_message_id: Some(Id::generate().as_bytes().to_vec().into()),
+                ..Default::default()
+            },
+        );
+        let full =
+            serde_json::to_value(snapshot(&state, &server, &storage, None, None).unwrap()).unwrap();
+        for (key, field) in [
+            (ViewKey::Members, "members"),
+            (ViewKey::Channels, "channels"),
+            (ViewKey::Call, "participants"),
+            (ViewKey::Permissions, "rights"),
+            (ViewKey::Unread, "badges"),
+        ] {
+            let part = updates(
+                &state,
+                &server,
+                &storage,
+                None,
+                None,
+                std::slice::from_ref(&key),
+            )
+            .unwrap();
+            let value = serde_json::to_value(part).unwrap();
+            assert_eq!(value["data"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                value["stamp"]["views"][0]["key"],
+                serde_json::to_value(&key).unwrap()
+            );
+            let data = &value["data"][0];
+            if key != ViewKey::Members {
+                assert!(data.get("members").is_none());
+            }
+            match key {
+                ViewKey::Unread => {
+                    assert_eq!(data["total"], 1);
+                    assert_eq!(data[field][0]["unread"], full["channels"][0]["unread"]);
+                }
+                ViewKey::Permissions => {
+                    assert_eq!(data[field]["canManageRoles"], full["canManageRoles"]);
+                }
+                _ => assert_eq!(data[field], full[field]),
+            }
+        }
     }
 
     #[test]

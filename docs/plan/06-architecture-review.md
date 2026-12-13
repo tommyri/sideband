@@ -12,21 +12,23 @@ using the measurements below.
 
 ## Current priorities
 
-**T-131 and T-132 are complete.** Linux desktop packages are opt-in. The
-[reaction fixture](tasks/T-132-desktop-snapshot-ordering.md#reaction-baseline-for-t-138)
-fell from 100 directory reads to two. **T-087 awaits installed checks.**
-Its Xvfb grab test passed. Keep the [platform checks](tasks/ACCEPTANCE.md)
-open until a listening peer verifies that transmission stops.
+**T-134 awaits installed checks.** Linux profile creation, reopening,
+pairing, backup and restore passed with GNOME Keyring in an isolated
+environment. The approved sign-in guidance is in place. Verify deb and
+AppImage on Ubuntu 24.04 x64, including transfer to and from another OS.
+Keep Linux desktop releases opt-in pending qualification and maintainer approval.
 
-**T-133, T-135 and T-137 are complete.** Linux profile creation, reopening,
-pairing and recovery after unlocking passed with GNOME Keyring. The approved
-sign-in guidance is in place. Rust now publishes versioned view changes.
+**T-087 awaits a listening peer.** Its Xvfb grab test passed. Keep the
+[platform checks](tasks/ACCEPTANCE.md) open until a peer verifies that
+transmission stops on installed builds.
 
-Start **T-134** next for Linux backup dialogs and installed deb and
-AppImage checks. **T-138** can independently switch the desktop to the new
-events and measure refresh costs. Keep Linux desktop releases opt-in
-pending qualification and maintainer approval. Book the listening group
-and VPS early. T-069 can run on the current server while desktop work proceeds.
+**T-138 is complete.** The desktop now consumes versioned view changes.
+For 100 changes the [reaction fixture](tasks/T-132-desktop-snapshot-ordering.md#reaction-baseline-for-t-138)
+went from 100 directory reads to two in T-132 and zero in T-138. Only
+the open conversation was read, twice.
+
+**T-139** can measure Welcome size while installed checks are pending.
+Book the listening group and VPS early. T-069 can run on the current server.
 
 Priority determines what to pick when more than one task is ready.
 The [task index](tasks/INDEX.md#architecture-review-follow-ups) records

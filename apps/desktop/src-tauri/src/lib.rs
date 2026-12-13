@@ -169,6 +169,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         onboarding::reorder_servers,
         onboarding::rename_server,
         voice::get_server_view,
+        voice::get_view_updates,
         voice::join_voice,
         voice::leave_voice,
         voice::voice_control,

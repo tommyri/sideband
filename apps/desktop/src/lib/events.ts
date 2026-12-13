@@ -14,6 +14,9 @@ import {
 } from '../features/voice/store'
 import { deviceRouteText } from '../features/voice/api'
 import type { SpeakingView } from './generated/SpeakingView'
+import type { ViewEvent } from './generated/ViewEvent'
+import { revisions } from './view-revisions'
+import { receiveViewEvent, recoverViews, watchSessions } from '../store/view-sync'
 
 let subscription: Promise<UnlistenFn> | undefined
 
@@ -31,14 +34,20 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               }
             },
           ),
-          listen('ss://profile-defaults', serversChanged),
+          watchSessions(),
+          listen<ViewEvent>('ss://view-change', ({ payload }) => receiveViewEvent(payload)),
+          listen('ss://profile-defaults', () => {
+            if (!useAppStore.getState().servers.some((server) => server.stamp)) serversChanged()
+          }),
           listen<AppEvent>('ss://event', ({ payload }) => {
-            if (payload.event.kind === 'connection')
+            const scoped = revisions.scoped(payload.serverId)
+            if (!scoped && payload.event.kind === 'connection')
               voiceConnectionChanged(payload.serverId, payload.event.status.kind)
             receiveChatEvent(payload)
             receiveNotice(payload)
             observe(payload, useVoiceStore.getState().active?.serverId)
             useAppStore.getState().receiveEvent(payload)
+            if (scoped && payload.event.kind === 'resynced') recoverViews(payload.serverId)
             if (payload.event.kind === 'voiceStats') {
               const stats = payload.event.stats
               useVoiceStore.setState((s) => ({ stats: { ...s.stats, [payload.serverId]: stats } }))
@@ -62,6 +71,7 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               if (message) useVoiceStore.setState({ deviceNotice: message })
             }
             if (
+              !scoped &&
               [
                 'connection',
                 'channelsChanged',
@@ -90,7 +100,9 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
             }))
           }),
           listen('ss://voice-session', () => {
-            for (const server of useAppStore.getState().servers) scheduleVoiceRefresh(server.id)
+            for (const server of useAppStore.getState().servers)
+              if (!server.stamp && server.status.kind === 'connected')
+                scheduleVoiceRefresh(server.id)
           }),
           listen<[string, string]>('ss://viewer-error', ({ payload }) =>
             useVoiceStore.setState({ error: `Screen viewer: ${payload[1]}` }),

@@ -45,6 +45,34 @@ fn sample() -> Body {
 }
 
 #[test]
+fn linux_v3_backup_restores_the_membership_name_and_recovery_grant() {
+    let mut body = sample();
+    let server = body.profile.memberships[0].server_id().unwrap();
+    let writer = crate::profile::selection::actor("linux-fixture");
+    body.profile.names.insert(
+        server.as_str().to_owned(),
+        serde_json::from_value(serde_json::json!({
+            "clock": { (writer.clone()): 1 },
+            "live": { (writer): "Friday on Linux" },
+        }))
+        .unwrap(),
+    );
+    // Only the synthetic fixture uses fixed entropy and a fixed nonce.
+    let (bytes, words) = format::seal_with(&[7; 32], &body, &[0; 16], [5; 12]).unwrap();
+    assert_eq!(words, WORDS);
+    let reference = include_bytes!("fixtures/linux-v3.sideband-backup");
+    assert_eq!(bytes.as_slice(), reference);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("profile.json");
+    let vault = MemoryVault::default();
+    restore(&path, reference, WORDS, &vault).unwrap();
+    let (again, recovery) = export(&path, &vault).unwrap();
+    let (_, restored) = format::open(&again, &recovery).unwrap();
+    assert_eq!(restored.profile, body.profile);
+    assert_eq!(restored.grants, body.grants);
+}
+
+#[test]
 fn v1_backup_interchanges_across_platforms_and_restores_offline() {
     let body = sample();
     let (bytes, words) = format::seal_with(&[7; 32], &body, &[0; 16], [4; 12]).unwrap();
@@ -212,20 +240,26 @@ fn rejected_restores_preserve_local_state_and_report_the_remedy() {
     assert_eq!(fs::read(profile).unwrap(), original);
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 #[test]
 #[ignore = "creates and removes a temporary item in the real OS credential store"]
 fn restore_and_export_the_interoperability_fixture_with_system_credentials() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("profile.json");
-    let reference = include_bytes!("fixtures/v1.sideband-backup");
-    restore(&path, reference, WORDS, &vault::System).unwrap();
-    let item = record(&path).unwrap().unwrap().key_id;
-    let exported = export(&path, &vault::System);
-    vault::System.remove(&item).unwrap();
-    let (file, words) = exported.unwrap();
-    let (_, contents) = format::open(&file, &words).unwrap();
-    assert_eq!(contents.profile, sample().profile);
+    for reference in [
+        include_bytes!("fixtures/v1.sideband-backup").as_slice(),
+        include_bytes!("fixtures/linux-v3.sideband-backup").as_slice(),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.json");
+        let (_, expected) = format::open(reference, WORDS).unwrap();
+        restore(&path, reference, WORDS, &vault::System).unwrap();
+        let item = record(&path).unwrap().unwrap().key_id;
+        let exported = export(&path, &vault::System);
+        vault::System.remove(&item).unwrap();
+        let (file, words) = exported.unwrap();
+        let (_, contents) = format::open(&file, &words).unwrap();
+        assert_eq!(contents.profile, expected.profile);
+        assert_eq!(contents.grants, expected.grants);
+    }
 }
 
 #[test]

@@ -168,8 +168,9 @@ only on `ss-core`; `ss-video` is transport-independent and optionally feeds
   voice session. It projects core state into typed replies and emits both
   legacy `ss://event` notifications and scoped `ss://view-change` updates.
   Moving portable profile policy out of the shell is planned in
-  [T-142](tasks/T-142-portable-profile-policy.md). Switching desktop
-  consumers to scoped reads is planned in [T-138](tasks/T-138-scoped-desktop-refresh.md).
+  [T-142](tasks/T-142-portable-profile-policy.md). The desktop uses
+  [scoped reads](tasks/T-138-scoped-desktop-refresh.md) for live updates.
+  Startup, resync and gaps in the event sequence use full snapshots.
 - The React UI holds a mirror of `StateStore` (Zustand) fed by events, and
   calls commands. It never talks to the network: history, attachments,
   previews and emoji images are Rust commands or the `sideband-emoji:`

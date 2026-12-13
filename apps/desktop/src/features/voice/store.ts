@@ -3,8 +3,15 @@ import type { ServerView } from '../../lib/generated/ServerView'
 import type { ActiveVoiceView } from '../../lib/generated/ActiveVoiceView'
 import type { VoiceStatsPayload } from '../../lib/bindings'
 import { refreshServers, useAppStore } from '../../store/app-store'
-import { loadDmPage } from '../../lib/api'
-import { hasDestination, lastConversation, workspaceDestination } from '../channels/destination'
+import { revisions as stamps } from '../../lib/view-revisions'
+import {
+  workspace,
+  restoreWorkspace,
+  selectDestination,
+  discardWorkspace,
+  type Workspace,
+} from '../channels/workspace'
+import type { Updates } from '../../lib/generated/Updates'
 import type { ApiError } from '../../lib/bindings'
 import { getServerView } from './api'
 import type { ConnectionStatus } from '../../lib/generated/ConnectionStatus'
@@ -15,44 +22,29 @@ interface InterruptedCall extends ActiveVoiceView {
   phase: 'waiting' | 'rejoin'
 }
 
-interface VoiceStore {
-  views: Record<string, ServerView>
+interface VoiceStore extends Workspace {
   recovery: InterruptedCall | null
   active: ActiveVoiceView | null
   speaking: Record<string, string[]>
   stats: Record<string, VoiceStatsPayload>
-  selected: Record<string, string>
   busy: boolean
   joining: Pick<ActiveVoiceView, 'serverId' | 'channelId'> | null
   error: string
   deviceNotice: string
   deviceRoute: string
-  select: (server: string, channel: string) => void
 }
-// A DM creation or message link can arrive before its channel event. Keep
-// that explicit request until the account's view includes it or the user moves on.
-const requested = new Map<string, { id: string; user: string }>()
 
 export const useVoiceStore = create<VoiceStore>((set) => ({
-  views: {},
+  ...workspace(set),
   active: null,
   recovery: null,
   speaking: {},
   stats: {},
-  selected: {},
   busy: false,
   joining: null,
   error: '',
   deviceNotice: '',
   deviceRoute: '',
-  select: (server, channel) =>
-    set((s) => {
-      const view = s.views[server]
-      if (view && channel && !hasDestination(view, channel))
-        requested.set(server, { id: channel, user: view.ownUserId })
-      else requested.delete(server)
-      return { selected: { ...s.selected, [server]: channel } }
-    }),
 }))
 
 // Keep unchanged row objects stable when a membership or channel event arrives.
@@ -65,25 +57,9 @@ function reuse<T extends { id: string }>(old: T[] | undefined, next: T[]): T[] {
 }
 const revisions: Record<string, number> = {}
 
-function currentSelection(server: string, view: ServerView) {
-  const { selected, views } = useVoiceStore.getState()
-  return !views[server] || views[server].ownUserId === view.ownUserId ? selected[server] : undefined
-}
-
-function discardServerView(server: string) {
-  useVoiceStore.setState((s) => {
-    const views = { ...s.views }
-    const selected = { ...s.selected }
-    delete views[server]
-    delete selected[server]
-    return { views, selected }
-  })
-}
-
 export function forgetServerView(server: string) {
   revisions[server] = (revisions[server] ?? 0) + 1
-  requested.delete(server)
-  discardServerView(server)
+  useVoiceStore.setState((s) => discardWorkspace(s, server))
 }
 
 function interruptedCall(active: ActiveVoiceView, view: ServerView): InterruptedCall {
@@ -135,41 +111,37 @@ function reconcileRecovery(recovery: InterruptedCall | null, server: string, vie
 export async function refreshVoice(server: string) {
   const revision = (revisions[server] ?? 0) + 1
   revisions[server] = revision
+  const previous = useVoiceStore.getState().views[server]
   try {
-    let view = await getServerView(server)
-    if (revisions[server] !== revision) return
-    let saved = lastConversation(server, view.ownUserId)
-    // Welcome contains only the newest DMs. Validate an older saved DM against
-    // the account's paged membership list before opening any history.
-    while (
-      saved?.kind === 'dm' &&
-      view.moreDirectMessages &&
-      !view.directMessages.some((dm) => dm.id === saved?.id) &&
-      !hasDestination(view, currentSelection(server, view))
-    ) {
-      // A resync can remove the open DM. Hide the previous account/room
-      // immediately while paging, including when a page fails and needs a retry.
-      if (useVoiceStore.getState().views[server]) discardServerView(server)
-      const more = await loadDmPage(server)
-      if (revisions[server] !== revision) return
-      const next = await getServerView(server)
-      if (revisions[server] !== revision) return
-      view = next
-      saved = lastConversation(server, view.ownUserId)
-      if (!more) break
-    }
-    if (revisions[server] !== revision) return
-    const pending = requested.get(server)
-    const ready = pending?.user === view.ownUserId && hasDestination(view, pending.id)
-    if (ready || pending?.user !== view.ownUserId) requested.delete(server)
-    const selection = workspaceDestination(
-      view,
+    const snapshot = await restoreWorkspace(
       server,
-      ready ? pending.id : currentSelection(server, view),
-      saved,
+      useVoiceStore,
+      getServerView,
+      () => revisions[server] === revision,
     )
+    if (!snapshot || revisions[server] !== revision) return
+    // The shell samples the active call before projecting the server and
+    // it can belong to another session. Only its own server owns that update.
+    const view =
+      snapshot.stamp && snapshot.activeVoice && snapshot.activeVoice.serverId !== server
+        ? { ...snapshot, activeVoice: null }
+        : snapshot
+    if (!stamps.accept(server, view.stamp)) {
+      // A change while the initial view was loading has no mounted rows to patch.
+      if (view.stamp && stamps.scoped(server) && !useVoiceStore.getState().views[server])
+        scheduleVoiceRefresh(server)
+      return
+    }
+    if (view.activeVoice?.stamp && !stamps.accept(server, view.activeVoice.stamp)) {
+      scheduleVoiceRefresh(server)
+      return
+    }
+    const selection = selectDestination(useVoiceStore.getState(), server, view)
     useVoiceStore.setState((s) => ({
-      active: view.activeVoice,
+      active:
+        view.stamp && view.activeVoice?.serverId !== server && s.active?.serverId !== server
+          ? s.active
+          : view.activeVoice,
       recovery: reconcileRecovery(s.recovery, server, view),
       selected:
         s.selected[server] === selection ? s.selected : { ...s.selected, [server]: selection },
@@ -183,7 +155,9 @@ export async function refreshVoice(server: string) {
       },
     }))
   } catch (error) {
-    if (revisions[server] !== revision) return
+    // A newer successful scoped read supersedes an older failed full read.
+    if (revisions[server] !== revision || useVoiceStore.getState().views[server] !== previous)
+      return
     // The shell ends a voice session before it drops the server's client, so
     // only `disconnected` means the session is gone. Any other failure keeps
     // the dock (mute, leave, stop sharing) while the native session runs.
@@ -196,6 +170,89 @@ export async function refreshVoice(server: string) {
   }
 }
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
+export function revokeConversation(server: string, channel: string) {
+  const view = useVoiceStore.getState().views[server]
+  if (!view) return
+  const next = {
+    ...view,
+    channels: view.channels.filter((row) => row.id !== channel),
+    directMessages: view.directMessages.filter((row) => row.id !== channel),
+  }
+  useVoiceStore.setState((s) => ({
+    views: { ...s.views, [server]: next },
+    selected: { ...s.selected, [server]: selectDestination(s, server, next) },
+  }))
+}
+
+export function applyViewUpdates(server: string, { stamp, data }: Updates) {
+  const state = useVoiceStore.getState()
+  const before = state.views[server]
+  let view = before
+  let active = state.active
+  // Apply the channel list before counts when a single commit updates both.
+  const tree = data.find((item) => item.kind === 'channels')
+  if (view && tree)
+    view = {
+      ...view,
+      channels: reuse(view.channels, tree.channels),
+      directMessages: tree.dms,
+      moreDirectMessages: tree.more,
+    }
+  for (const part of data) {
+    if (part.kind === 'call') {
+      if (part.active || active?.serverId === server) active = part.active
+      if (view) view = { ...view, participants: part.participants, activeVoice: part.active }
+    }
+    if (!view) continue
+    if (part.kind === 'permissions') {
+      // The bridge omits optional false flags. Clear any old grants.
+      view = {
+        ...view,
+        canCreateEmoji: false,
+        canCreateChannels: false,
+        canManageEmoji: false,
+        ...part.rights,
+      }
+    } else if (part.kind === 'members') {
+      view = {
+        ...view,
+        members: reuse(view.members, part.members),
+        ownIdentity: part.identity ?? undefined,
+      }
+    } else if (part.kind === 'unread') {
+      const badges = new Map(part.badges.map((row) => [row.id, row]))
+      view = {
+        ...view,
+        channels: view.channels.map((row) => {
+          const badge = badges.get(row.id)
+          return !badge || (row.unread === badge.unread && row.mentions === badge.mentions)
+            ? row
+            : { ...row, unread: badge.unread, mentions: badge.mentions }
+        }),
+        directMessages: view.directMessages.map((row) => {
+          const badge = badges.get(row.id)
+          return badge ? { ...row, ...badge } : row
+        }),
+      }
+    }
+  }
+  if (!view || view.ownUserId !== stamp.accountId) {
+    if (active !== state.active) useVoiceStore.setState({ active })
+    return
+  }
+  if (view === before && !data.some((p) => p.kind === 'status')) return
+  const selection = tree ? selectDestination(state, server, view) : state.selected[server]
+  useVoiceStore.setState({
+    active,
+    recovery: reconcileRecovery(state.recovery, server, view),
+    selected:
+      selection === undefined || selection === state.selected[server]
+        ? state.selected
+        : { ...state.selected, [server]: selection },
+    views: { ...state.views, [server]: view },
+  })
+}
+
 export function scheduleVoiceRefresh(server: string) {
   if (timers.has(server)) return
   timers.set(
@@ -239,11 +296,11 @@ export async function runVoice(
       error: explain ? explain(failure) : room ? `Could not join ${room.name}. ${reason}` : reason,
     })
   } finally {
-    await Promise.all(useAppStore.getState().servers.map((s) => refreshVoice(s.id)))
-    try {
-      await refreshServers()
-    } catch {
-      /* connection event will retry */
+    // Older hosts have no scoped notifications for local playback controls.
+    const servers = useAppStore.getState().servers
+    if (!servers.some((s) => stamps.scoped(s.id))) {
+      await Promise.all(servers.map((s) => refreshVoice(s.id)))
+      await refreshServers().catch(() => {})
     }
     useVoiceStore.setState({ busy: false, joining: null })
   }

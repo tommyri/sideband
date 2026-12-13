@@ -221,7 +221,9 @@ impl StateStore {
         if ended {
             self.reset_views(&mut state);
         } else {
-            self.publish(&mut state, vec![View::Status]);
+            // The same seat becomes ready when restoration completes, even
+            // when the server has no voice membership delta to send.
+            self.publish(&mut state, vec![View::Status, View::Call]);
         }
     }
 
@@ -1486,6 +1488,51 @@ mod tests {
             replacement.read().views.cursor().generation,
             rejoined.cursor.generation
         );
+    }
+
+    #[test]
+    fn restoring_the_connection_also_invalidates_call_readiness() {
+        let (store, _, _) = store();
+        store.connection(ConnectionState::Restoring);
+        let mut changes = store.subscribe_views();
+        store.connection(ConnectionState::Connected);
+        assert_eq!(
+            changes.try_recv().unwrap().views,
+            [View::Status, View::Call]
+        );
+        store.connection(ConnectionState::Connected);
+        assert!(changes.is_empty());
+    }
+
+    #[test]
+    fn desktop_reaction_burst_updates_only_the_open_conversation() {
+        let (store, channel, own) = store();
+        let key = Id::generate();
+        let other = Id::generate();
+        store
+            .apply(Msg::MessageCreated(v1::MessageCreated {
+                message: Some(message(key, channel, "hi")),
+                nonce: None,
+            }))
+            .unwrap();
+        let before = store.read().views.revision(View::Unread);
+        let mut events = store.subscribe_views();
+        // Same sequence as the compact-call browser test.
+        for index in 0..99 {
+            let added = index % 2 == 0;
+            store
+                .apply(reacted(other, key, channel, "🔥", u32::from(added), added))
+                .unwrap();
+        }
+        store
+            .apply(reacted(own, key, channel, "🔥", 2, true))
+            .unwrap();
+        assert_eq!(events.len(), 100);
+        while let Ok(change) = events.try_recv() {
+            assert_eq!(change.views, [View::Conversation(channel)]);
+        }
+        assert_eq!(store.read().views.revision(View::Unread), before);
+        assert_eq!(reactions(&store, channel, key), [("🔥".into(), 2, true)]);
     }
 
     #[test]

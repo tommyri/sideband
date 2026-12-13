@@ -21,6 +21,10 @@ use std::{
 use tauri::State;
 use zeroize::Zeroizing;
 mod format;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::pick;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -283,11 +287,11 @@ async fn pick(window: &tauri::Window, save: bool) -> Result<Option<PathBuf>, Api
     };
     Ok(file.map(|f| f.path().to_owned()))
 }
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn pick(_: &tauri::Window, _: bool) -> std::future::Ready<Result<Option<PathBuf>, ApiError>> {
     std::future::ready(Err(ApiError::new(
         "profile_unavailable",
-        "Profile backups are available on Mac and Windows.",
+        "Profile backups are unavailable on this platform.",
     )))
 }
 
