@@ -49,6 +49,12 @@ servers that do not negotiate paging retain the legacy size limit.
 matched all prior outcomes. New checks cover a refused reconnect and a
 paired computer changing the next default during a live session.
 
+**T-143 is complete.** The desktop accepts one join at a time and ignores
+late responses after cancellation or a server switch. The
+[installed macOS check](tasks/T-143-onboarding-transitions.md#verification)
+covered invitation retry, chat before microphone setup and sign-in after
+restart. T-144 can use this profile-first journey as its baseline.
+
 Book the listening group and VPS early. T-069 can run on the current server.
 
 Priority determines what to pick when more than one task is ready.

@@ -51,9 +51,9 @@
   font-weight: 600;
 }
 .join-progress {
-  margin: 0 0 0 auto;
+  margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 20px;
 }
 .join-header ol {
@@ -333,6 +333,53 @@
 }
 .join-server[data-auth] .profile-access-error + .join-actions {
   margin-top: 11px;
+}
+.join-server[data-auth] .join-content:has(> .profile-access-error):not(:has(.join-certificate)) {
+  padding-top: 32px;
+}
+.join-server[data-setup] .join-header {
+  min-height: 60px;
+  gap: 28px;
+}
+.join-server[data-setup] .join-close {
+  margin-left: auto;
+}
+.join-server[data-setup] .join-content {
+  width: min(588px, calc(100% - 48px));
+  padding-top: 41px;
+}
+.join-server[data-setup] h2 {
+  letter-spacing: normal;
+}
+.join-server[data-setup] .join-intro {
+  margin: 17px 0 32px;
+  min-height: 48px;
+}
+.join-server[data-setup] .join-field {
+  max-width: 478px;
+}
+.join-server[data-setup] .join-actions {
+  gap: 8px;
+  margin-top: 38px;
+}
+.join-server[data-setup] .join-actions button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  line-height: 20px;
+}
+.join-server[data-setup] .join-intro + .join-actions {
+  margin-top: 32px;
+}
+.join-server[data-setup] .join-link {
+  min-width: 200px;
+  min-height: 42px;
+  color: var(--text);
+  background: var(--panel-raised);
+  border-radius: 8px;
+}
+.join-server[data-setup] .join-link:enabled:hover {
+  background: var(--panel-hover);
 }
 @media (max-width: 480px) {
   .join-header {

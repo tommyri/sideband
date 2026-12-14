@@ -14,6 +14,7 @@ import {
 } from '../../lib/api'
 import { accountErrors, parseAddress } from './validation'
 import { createLocalProfile, getLocalProfile } from './localProfile'
+import { ProfileSettings } from '../profile/ProfileSettings'
 
 vi.mock('./localProfile', async (original) => ({
   ...(await original<typeof import('./localProfile')>()),
@@ -52,6 +53,7 @@ beforeEach(() => {
   useAppStore.setState({
     connectOpen: true,
     connectServer: null,
+    pickerIntent: null,
     reconnectAfterTrust: false,
     servers: [],
     selectedServerId: null,
@@ -60,7 +62,20 @@ beforeEach(() => {
   vi.mocked(approveFingerprint).mockResolvedValue()
   vi.mocked(getSnapshot).mockResolvedValue({ servers: [] })
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes
+    reject = no
+  })
+  return { promise, resolve, reject }
+}
 
 async function open() {
   render(<ConnectDialog />)
@@ -115,6 +130,11 @@ describe('onboarding', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Trust this server' }))
     expect(await screen.findByLabelText('Invite code')).toHaveValue('New-Code')
     expect(connect).not.toHaveBeenCalled()
+    vi.mocked(connect).mockResolvedValueOnce({
+      serverId: 'friends.example:9433',
+      label: 'Friends',
+      status: { kind: 'connected' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
     expect(connect).toHaveBeenCalledWith({
       ...address,
@@ -122,6 +142,7 @@ describe('onboarding', () => {
       mode: 'profile',
       inviteCode: 'New-Code',
     })
+    await waitFor(() => expect(useAppStore.getState().connectOpen).toBe(false))
   })
   it('clears the pasted code and HTTPS override when the guest enters a different address', async () => {
     vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
@@ -411,6 +432,19 @@ describe('onboarding', () => {
     expect(screen.getByLabelText(/^Username on /)).toHaveValue('tommy')
     expect(useAppStore.getState().servers).toHaveLength(0)
   })
+  it('submits one join when Enter repeats before the pending state renders', async () => {
+    await trust()
+    const request = deferred<Awaited<ReturnType<typeof connect>>>()
+    vi.mocked(connect).mockReturnValue(request.promise)
+    const form = screen.getByRole('button', { name: 'Join with profile' }).closest('form')!
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+    expect(connect).toHaveBeenCalledTimes(1)
+    await act(async () => request.reject({ code: 'server_1' }))
+    expect(screen.getByRole('button', { name: 'Join with profile' })).toBeEnabled()
+  })
   it('rediscovers identity and capabilities when the certificate changes during sign-in', async () => {
     await trust()
     const fingerprint = 'cd'.repeat(32)
@@ -488,6 +522,24 @@ describe('onboarding', () => {
     await waitFor(() => expect(screen.getByLabelText('Invite code')).toHaveFocus())
     expect(screen.getByLabelText(/^Username on /)).toHaveValue('friend')
   })
+  it.each(['profile_locked', 'profile_key_missing', 'profile_cancelled', 'profile_unavailable'])(
+    'reopens the same destination only on request after %s during join',
+    async (code) => {
+      await trust()
+      fireEvent.change(screen.getByLabelText(/^Username on /), { target: { value: 'tuesday' } })
+      fireEvent.change(screen.getByLabelText('Invite code'), { target: { value: 'invite' } })
+      vi.mocked(connect).mockRejectedValueOnce({ code, message: 'Restore access to your keyring.' })
+      fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
+      await screen.findByRole('heading', { name: 'Sideband can’t open your profile' })
+      expect(getLocalProfile).toHaveBeenCalledTimes(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(await screen.findByLabelText('Username on Friends')).toHaveValue('tuesday')
+      expect(screen.getByLabelText('Invite code')).toHaveValue('invite')
+      expect(probeServer).toHaveBeenCalledTimes(1)
+      expect(connect).toHaveBeenCalledTimes(1)
+      expect(createLocalProfile).not.toHaveBeenCalled()
+    },
+  )
   it('ignores late discovery responses after the address changes', async () => {
     let finish!: (value: typeof metadata) => void
     vi.mocked(probeServer).mockImplementationOnce(
@@ -508,6 +560,129 @@ describe('onboarding', () => {
     await act(async () => finish(metadata))
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Find server' })).toBeEnabled()
+  })
+  it.each([false, true])(
+    'cancels certificate review without writing the pin (replacement %s)',
+    async (changed) => {
+      vi.mocked(probeServer).mockResolvedValue({
+        ...metadata,
+        previousFingerprint: changed ? 'cd'.repeat(32) : null,
+      })
+      await discover()
+      fireEvent.click(screen.getByRole('checkbox', { name: /I compared/ }))
+      fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+      expect(useAppStore.getState().connectOpen).toBe(false)
+      expect(approveFingerprint).not.toHaveBeenCalled()
+      expect(enablePublicCertificate).not.toHaveBeenCalled()
+      expect(connect).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { conflict: false, remember: false },
+    { conflict: true, remember: false },
+    { conflict: true, remember: true },
+  ])(
+    'connects the chosen member once with conflict=$conflict remember=$remember',
+    async ({ conflict, remember }) => {
+      const invoke = vi.fn(async (command: string) => {
+        if (command !== 'server_profile_choices') return null
+        return {
+          profiles: [
+            { id: 'primary', name: 'Tommy', photo: null, username: 'river' },
+            { id: 'studio', name: 'Studio', photo: null, username: 'desk' },
+          ],
+          revision: 'observed',
+          defaultId: null,
+          unavailable: false,
+          unavailableName: null,
+          conflict,
+        }
+      })
+      vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
+      vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
+      vi.mocked(connect).mockRejectedValue({ code: 'membership_changed' })
+      await discover()
+      expect(invoke).toHaveBeenCalledWith(
+        'server_profile_choices',
+        { host: 'friends.example', port: 5781 },
+        undefined,
+      )
+      expect(!!screen.queryByText(/remembered different profiles/)).toBe(conflict)
+      expect(connect).not.toHaveBeenCalled()
+      if (remember)
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Remember for this server' }))
+      fireEvent.click(screen.getByRole('button', { name: /Studio\s*@desk/ }))
+      await screen.findByRole('heading', { name: 'Friends declined sign-in' })
+      expect(connect).toHaveBeenCalledTimes(1)
+      expect(connect).toHaveBeenCalledWith({
+        host: 'friends.example',
+        port: 5781,
+        httpsPort: 5781,
+        profileId: 'studio',
+        mode: 'linkedProfile',
+        username: '',
+        inviteCode: '',
+        ...(remember ? { rememberRevision: 'observed' } : {}),
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Choose a profile' }))
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      expect(screen.getByRole('button', { name: /Tommy\s*@river/ })).toBeVisible()
+      expect(connect).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('ignores dismissal of a restore sheet replaced during its profile check', async () => {
+    const request = deferred<string | null>()
+    vi.mocked(getLocalProfile).mockResolvedValueOnce(null).mockReturnValueOnce(request.promise)
+    const close = vi.fn()
+    const onRestored = vi.fn()
+    const sheet = render(
+      <ProfileSettings initialSection="restore" close={close} onRestored={onRestored} />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Close profile settings' }))
+    expect(getLocalProfile).toHaveBeenCalledTimes(2)
+    sheet.unmount()
+    await act(async () => request.resolve('Old'))
+    expect(onRestored).not.toHaveBeenCalled()
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it('does not start a profile lookup after discovery was cancelled', async () => {
+    const request = deferred<typeof metadata>()
+    const invoke = vi.fn()
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
+    vi.mocked(probeServer).mockReturnValueOnce(request.promise)
+    fireEvent.change(await open(), { target: { value: 'old.example' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await act(async () => request.resolve({ ...metadata, trusted: true }))
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain('server_profile_choices')
+    expect(connect).not.toHaveBeenCalled()
+  })
+
+  it('keeps the newly opened server when the previous join finally succeeds', async () => {
+    await trust()
+    const request = deferred<Awaited<ReturnType<typeof connect>>>()
+    vi.mocked(connect).mockReturnValueOnce(request.promise)
+    fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
+    const other = {
+      id: 'other',
+      host: 'other.example',
+      label: 'Other',
+      port: 443,
+      httpsPort: 443,
+      unread: 0,
+      status: { kind: 'disconnected' as const },
+    }
+    vi.mocked(probeServer).mockResolvedValue({ ...metadata, name: 'Other', trusted: true })
+    act(() => useAppStore.getState().setConnectOpen(true, other))
+    await screen.findByRole('heading', { name: 'Join Other' })
+    await act(async () =>
+      request.resolve({ serverId: 'old', label: 'Old', status: { kind: 'connected' } }),
+    )
+    expect(screen.getByRole('heading', { name: 'Join Other' })).toBeVisible()
+    expect(useAppStore.getState().selectedServerId).not.toBe('old')
   })
   it('validates addresses, IPv6, ports and a required invite', () => {
     expect(parseAddress('host')).toEqual({ host: 'host', port: 443, httpsPort: 443 })
@@ -666,6 +841,21 @@ it.each([
   expect(screen.queryByRole('heading', { name: 'Welcome to Sideband' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await screen.findByLabelText('Server address or invitation')
+  expect(createLocalProfile).not.toHaveBeenCalled()
+})
+
+it('exits a permanently unsupported platform without retrying or creating an identity', async () => {
+  vi.mocked(getLocalProfile).mockRejectedValueOnce({
+    code: 'profile_unsupported',
+    message:
+      'Use Sideband on macOS, Windows or Linux with a Secret Service keyring to open your profile.',
+  })
+  render(<ConnectDialog />)
+  await screen.findByRole('heading', { name: 'Profiles aren’t supported here' })
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  fireEvent.click(screen.getByText('Close'))
+  expect(useAppStore.getState().connectOpen).toBe(false)
+  expect(getLocalProfile).toHaveBeenCalledTimes(1)
   expect(createLocalProfile).not.toHaveBeenCalled()
 })
 

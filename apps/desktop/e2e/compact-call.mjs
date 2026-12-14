@@ -289,6 +289,46 @@ test('browse channels, preview voice, and join from compact and wide Windows lay
   }
 })
 
+for (const firstJoin of [true, false]) {
+  test(`unsupported platform offers Close on ${firstJoin ? 'first launch' : 'saved server'}`, async (t) => {
+    const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName,
+      firstJoin,
+      savedProfile: !firstJoin,
+      serverName: 'Friday Games',
+      serverHost: 'fridaygames.example',
+      profileFailure: {
+        code: 'profile_unsupported',
+        message:
+          'Use Sideband on macOS, Windows or Linux with a Secret Service keyring to open your profile.',
+      },
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const options = page.getByRole('button', { name: 'Sign-in options' })
+    if (!firstJoin) await options.press('Enter')
+    const dialog = page.getByRole('dialog')
+    const heading = dialog.getByRole('heading', { name: 'Profiles aren’t supported here' })
+    await heading.waitFor()
+    assert.ok(await heading.evaluate((el) => el === document.activeElement))
+    assert.equal(await dialog.getByRole('button', { name: 'Try again' }).count(), 0)
+    const close = dialog.locator('.join-primary')
+    await assertReachable(close)
+    if (process.env.PROFILE_ACCESS_SHOT)
+      await page.screenshot({
+        path: `${process.env.PROFILE_ACCESS_SHOT}/unsupported-${firstJoin ? 'first' : 'saved'}.png`,
+      })
+    assert.equal(Math.round((await close.boundingBox()).y), firstJoin ? 189 : 249)
+    if (firstJoin) await close.press('Enter')
+    else await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    if (!firstJoin) assert.ok(await options.evaluate((el) => el === document.activeElement))
+    assert.equal(await page.evaluate(() => window.signInRequest), undefined)
+  })
+}
+
 test('first join identifies the profile and Back preserves both ports at 760 × 600', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
@@ -354,6 +394,24 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
   })
 })
 
+test('a late startup profile check leaves the saved server picker open', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, { roomName, savedProfile: true, deferStartupProfile: true })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.waitForFunction(() => !!window.finishStartupProfile)
+  await page.getByRole('button', { name: 'Sign-in options' }).press('Enter')
+  const heading = page.getByRole('heading', { name: 'Choose a profile' })
+  await heading.waitFor()
+  await page.evaluate(() => {
+    window.finishStartupProfile(null)
+    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+  assert.ok(await heading.isVisible())
+  assert.equal(await page.evaluate(() => window.signInRequest), undefined)
+})
+
 test('keyring failures explain how to retry without starting a new identity', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
@@ -393,7 +451,7 @@ test('keyring failures explain how to retry without starting a new identity', as
       },
       { code, message },
     )
-    await options.click()
+    await options.press('Enter')
     await dialog.getByText(message).waitFor()
     await dialog.getByText('Friday Games', { exact: true }).waitFor()
     const retry = dialog.getByRole('button', { name: 'Try again' })
@@ -401,11 +459,14 @@ test('keyring failures explain how to retry without starting a new identity', as
     assert.equal(Math.round((await retry.boundingBox()).y), 249)
     if (process.env.PROFILE_ACCESS_SHOT)
       await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/${code}.png` })
-    await retry.click()
+    await page.keyboard.press('Tab')
+    assert.ok(await retry.evaluate((el) => el === document.activeElement))
+    await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
     assert.equal(await page.evaluate(() => window.signInRequest), undefined)
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await options.evaluate((el) => el === document.activeElement))
   }
 })
 
@@ -725,6 +786,14 @@ test('first launch requires a profile and offers creating, linking or restoring 
   await page.keyboard.press('Escape')
   const start = dialog.getByRole('button', { name: 'Get started', exact: true })
   await assertReachable(start)
+  if (process.env.PROFILE_ACCESS_SHOT)
+    await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/welcome.png` })
+  await assertActionPair(
+    start,
+    dialog.getByRole('button', { name: 'I already have a profile' }),
+    200,
+    42,
+  )
   await start.click()
   const name = dialog.getByRole('textbox', { name: 'Profile name' })
   await name.waitFor()
@@ -980,7 +1049,11 @@ test('leave the call while keeping the two-line reply ready to send', async (t) 
   const { page, dock, input, target, send, leave } = await startReply(t)
   await leave.click()
   await dock.waitFor({ state: 'hidden' })
-  assert.deepEqual(await page.evaluate(() => window.compactCall), { messagesSent: [], leaves: 1 })
+  assert.deepEqual(await page.evaluate(() => window.compactCall), {
+    messagesSent: [],
+    leaves: 1,
+    audioTests: 0,
+  })
   assert.ok(await target.isVisible())
   assert.equal(await input.inputValue(), draft)
   await assertReachable(send)
@@ -1792,6 +1865,65 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test(`keyboard onboarding reaches chat before microphone setup at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    page.on('console', (message) => {
+      if (['warning', 'error'].includes(message.type())) errors.push(message.text())
+    })
+    await page.addInitScript(connectRoom, {
+      roomName,
+      firstJoin: true,
+      profileName: 'Jules',
+      startInVoice: false,
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    assert.equal(await page.title(), 'Sideband')
+    const dialog = page.getByRole('dialog')
+    const address = dialog.getByLabel('Server address or invitation')
+    await address.waitFor()
+    assert.ok(await address.evaluate((el) => el === document.activeElement))
+    await page.keyboard.type('fridaygames.example')
+    await page.keyboard.press('Enter')
+    await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    const username = dialog.getByLabel(/^Username on /)
+    await username.waitFor()
+    assert.ok(await username.evaluate((el) => el === document.activeElement))
+    await assertReachable(dialog.getByRole('button', { name: 'Join with profile' }))
+    if (process.env.PROFILE_ACCESS_SHOT)
+      await page.screenshot({
+        path: `${process.env.PROFILE_ACCESS_SHOT}/join-${viewport.width}.png`,
+      })
+    await page.keyboard.press('Enter')
+    await dialog.waitFor({ state: 'hidden' })
+    const input = page.getByRole('textbox', { name: 'Message', exact: true })
+    await input.focus()
+    await page.keyboard.type('Hello from chat')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => window.compactCall.messagesSent.length === 1)
+    assert.equal(
+      await page.evaluate(() => window.compactCall.messagesSent[0].content),
+      'Hello from chat',
+    )
+    assert.equal(await page.evaluate(() => window.compactCall.audioTests), 0)
+    if (viewport.width === 760)
+      await page.getByRole('button', { name: 'Channels', exact: true }).press('Enter')
+    await page.getByRole('button', { name: `Preview voice room ${roomName}` }).press('Enter')
+    const joinVoice = page.getByRole('button', { name: 'Join voice', exact: true })
+    await joinVoice.waitFor()
+    assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+    await joinVoice.press('Enter')
+    await page.getByRole('button', { name: 'Leave voice', exact: true }).waitFor()
+    assert.equal(await page.locator('vite-error-overlay').count(), 0)
+    assert.deepEqual(errors, [])
+  })
+
   test(`keyboard visits Remember before profile sign-in at ${viewport.width} × ${viewport.height}`, async (t) => {
     for (const rememberChoice of [false, true]) {
       const page = await browser.newPage({ viewport })

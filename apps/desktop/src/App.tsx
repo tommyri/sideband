@@ -25,6 +25,7 @@ export default function App() {
 
   useEffect(() => {
     let live = true
+    let stopWatching: (() => void) | undefined
     void subscribeToClientEvents()
       .then(() => {
         if (live) return refreshServers()
@@ -32,16 +33,26 @@ export default function App() {
       .then(() => {
         if (!live || !isTauri()) return
         const app = useAppStore.getState()
+        if (app.connectOpen) return
         if (!app.servers.length) app.setConnectOpen(true)
         // Everything in Sideband belongs to a profile, so the first one comes before the app.
-        else
+        else {
+          // An explicit join or server switch supersedes startup, even if the dialog
+          // has already closed by the time the credential store replies.
+          let current = true
+          stopWatching = useAppStore.subscribe((state) => {
+            if (state.connectOpen || state.selectedServerId !== app.selectedServerId)
+              current = false
+          })
           void getLocalProfile()
             .then((name) => {
-              if (live && name === null) useAppStore.getState().setConnectOpen(true)
+              if (live && current && name === null) app.setConnectOpen(true)
             })
             .catch(() => {
               // An unreadable profile is reported where it is needed.
             })
+            .finally(stopWatching)
+        }
       })
       .catch(() => {
         if (live)
@@ -51,6 +62,7 @@ export default function App() {
       })
     return () => {
       live = false
+      stopWatching?.()
     }
   }, [])
 

@@ -4,6 +4,8 @@ export function connectRoom(options) {
     roomName,
     // Sideband always has a profile once it is past first launch.
     profileName = options?.firstJoin ? null : 'Jules',
+    profileFailure = null,
+    deferStartupProfile = false,
     connectedIdentity = {
       username: 'jules',
       displayName: 'Jules',
@@ -180,7 +182,7 @@ export function connectRoom(options) {
     message.reactionsRevision = (message.reactionsRevision ?? 0) + 1
     messagesChanged()
   }
-  window.compactCall = { messagesSent: [], leaves: 0 }
+  window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
   window.roomConnection = (kind, voice) => {
     ready = voice === 'seated'
     inVoice = voice !== 'ended'
@@ -226,6 +228,11 @@ export function connectRoom(options) {
         case 'notification_preferences':
           return { desktop: false, previews: false, dnd: false, mutedServers: [], channels: {} }
         case 'get_local_profile':
+          if (deferStartupProfile && !window.finishStartupProfile)
+            return new Promise((resolve) => {
+              window.finishStartupProfile = resolve
+            })
+          if (profileFailure) throw profileFailure
           return profile?.name ?? null
         case 'get_profile_details':
           if (!args?.profileId || args.profileId === 'primary') return profile
@@ -469,6 +476,9 @@ export function connectRoom(options) {
           }
         case 'save_audio':
           audioPreferences = args.preferences
+          return
+        case 'test_audio':
+          window.compactCall.audioTests++
           return
         case 'audio_level':
           return -40

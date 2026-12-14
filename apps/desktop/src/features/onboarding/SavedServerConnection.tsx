@@ -1,17 +1,20 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ApiError, ServerSummary } from '../../lib/bindings'
 import { useAppStore } from '../../store/app-store'
 import { friendlyError } from './validation'
+import { recoveryIntent } from './joinFlow'
 import { reconnect } from './reconnect'
 
 export function SavedServerConnection({ server }: { server: ServerSummary }) {
+  const connecting = useRef(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   function signInOptions() {
     useAppStore.getState().setConnectOpen(true, server)
   }
   async function enter() {
-    if (pending) return
+    if (connecting.current) return
+    connecting.current = true
     setPending(true)
     setError('')
     const { profileUsername } = server
@@ -26,24 +29,10 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
       const app = useAppStore.getState()
       if (app.selectedServerId !== server.id || app.connectOpen) return
       const failure = e as Partial<ApiError> | null
+      const intent = recoveryIntent(failure?.code)
       if (failure?.fingerprint) {
         app.setConnectOpen(true, server, true)
-      } else if (
-        server.profileSelection &&
-        [
-          'profile_choice_changed',
-          'profile_missing',
-          'membership_missing',
-          'server_1',
-          'membership_changed',
-        ].includes(failure?.code ?? '')
-      ) {
-        const intent =
-          failure?.code === 'profile_choice_changed'
-            ? 'pick'
-            : ['server_1', 'membership_changed'].includes(failure?.code ?? '')
-              ? 'declined'
-              : 'missing'
+      } else if (server.profileSelection && intent) {
         app.setConnectOpen(true, server, false, intent)
       } else if (
         !profileUsername &&
@@ -58,6 +47,7 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
         )
       }
     } finally {
+      connecting.current = false
       setPending(false)
     }
   }

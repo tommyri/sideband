@@ -144,6 +144,8 @@ export function ProfileSettings({
       setError(friendlyError(e))
       return
     }
+    // A different join or pairing link may have replaced this sheet during refresh.
+    if (!content.current) return
     if (onRestored) onRestored(profileName)
     else if (dismiss) close()
     else setSection('home')
@@ -154,6 +156,7 @@ export function ProfileSettings({
       // Closing the success screen should also reveal restored memberships.
       try {
         const current = await getLocalProfile()
+        if (!content.current) return
         if (current) {
           await restored(current, !back)
           return
@@ -162,6 +165,7 @@ export function ProfileSettings({
         setError(friendlyError(e))
       }
     }
+    if (!content.current) return
     if (back) setSection('home')
     else close()
   }

@@ -13,11 +13,16 @@ pub(super) fn available(_: Option<&str>) -> Result<(), ApiError> {
     if cfg!(any(target_os = "macos", target_os = "windows")) {
         Ok(())
     } else {
-        Err(ApiError::new(
-            "profile_unavailable",
-            "Local profiles are available on macOS and Windows.",
-        ))
+        Err(unsupported())
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn unsupported() -> ApiError {
+    ApiError::new(
+        "profile_unsupported",
+        "Use Sideband on macOS, Windows or Linux with a Secret Service keyring to open your profile.",
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -109,10 +114,7 @@ impl Vault for System {
         available(None)
     }
     fn read(&self, _: &str) -> Result<Zeroizing<Vec<u8>>, ApiError> {
-        Err(ApiError::new(
-            "profile_unavailable",
-            "System credential storage is unavailable.",
-        ))
+        Err(unsupported())
     }
     fn remove(&self, _: &str) -> Result<(), ApiError> {
         available(None)

@@ -6,9 +6,11 @@ import {
   type ClipboardEvent,
   type FormEvent,
 } from 'react'
+import { useStore } from 'zustand'
+import { accessFailure, createJoinFlow, recoveryIntent } from './joinFlow'
 import { ChevronRight, X } from 'lucide-react'
 import { approveFingerprint, connect, probeServer, enablePublicCertificate } from '../../lib/api'
-import type { ApiError, ProbeInput, ServerProbe, ServerSummary } from '../../lib/bindings'
+import type { ApiError, ProbeInput, ServerSummary } from '../../lib/bindings'
 import { useAppStore } from '../../store/app-store'
 import {
   accountErrors,
@@ -132,32 +134,42 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [httpsPort, setHttpsPort] = useState(
     server && server.httpsPort !== server.port ? String(server.httpsPort) : '',
   )
-  const [target, setTarget] = useState<ProbeInput | null>(null)
-  const [probe, setProbe] = useState<ServerProbe | null>(null)
-  const [shownStep, setStep] = useState<'address' | 'trust' | 'auth' | 'profile'>('address')
-  // undefined while the profile store is being read.
-  const [localProfile, setLocalProfile] = useState<string | null>()
-  const [profileError, setProfileError] = useState('')
+  const [flow] = useState(() => createJoinFlow(server, useAppStore.getState().pickerIntent))
+  const {
+    step,
+    guide,
+    operation,
+    destination,
+    profileError,
+    selected,
+    remember,
+    recovery,
+    alternative,
+    failedId,
+    failureName,
+    localProfile: storedName,
+  } = useStore(flow.state)
+  const { target, probe, choices } = destination ?? {}
+  const localProfile = selected?.name ?? storedName
   const [haveProfile, setHaveProfile] = useState(false)
-  // The first profile is introduced in three steps: welcome, name, keep it safe.
-  const [guide, setGuide] = useState<'welcome' | 'name' | 'safe'>('welcome')
-  const intent = useAppStore((s) => s.pickerIntent)
-  const [choices, setChoices] = useState<ProfileChoices>()
-  const [selected, setSelected] = useState<ProfileChoice>()
-  const [remember, setRemember] = useState(false)
-  const [recovery, setRecovery] = useState<'missing' | 'declined' | null>(
-    intent === 'missing' || intent === 'declined' ? intent : null,
-  )
-  const [alternative, setAlternative] = useState<'missing' | 'declined' | null>(null)
-  const [failedId, setFailedId] = useState(server?.profileSelection?.defaultId)
   const alternatives = choices?.profiles.filter((p) => p.id !== failedId && p.username)
-  const [failureName, setFailureName] = useState(server?.profileUsername)
   const profile = useProfileDetails((s) => s.profile)
   const [profileName, setProfileName] = useState('')
-  const [profileEntry, setProfileEntry] = useState<'restore' | 'join' | 'backup' | null>(null)
-  const [checking, setChecking] = useState(false)
+  const active = operation?.kind
+  const profileEntry =
+    active === 'join' || active === 'restore' || active === 'backup' ? active : null
+  const checking =
+    active === 'discover' ||
+    active === 'domain' ||
+    active === 'choices' ||
+    (active === 'read' && !!server && !destination)
+  const pending =
+    !!active &&
+    !profileEntry &&
+    active !== 'discover' &&
+    active !== 'read' &&
+    !(active === 'choices' && step === 'address')
   const [retryDomain, setRetryDomain] = useState(false)
-  const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [advanced, setAdvanced] = useState(false)
@@ -165,17 +177,12 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [enteredUsername, setUsername] = useState<string | null>(null)
   const [invite, setInvite] = useState('')
   const pastedInvitation = useRef(false)
-  const mounted = useRef(true)
   const retryConnection = useRef(useAppStore.getState().reconnectAfterTrust)
-  const profileRead = useRef<Promise<void> | null>(null)
-  const revision = useRef(0)
   const canRegister = probe?.registrationMode === 'invite' || probe?.registrationMode === 'open'
   const changedPin = !!probe?.previousFingerprint && probe.previousFingerprint !== probe.fingerprint
   const savedServer = target && servers.find((s) => matchesServer(s, target))
   const knownUsername = selected ? selected.username : choices ? null : savedServer?.profileUsername
   const profileCapable = probe?.capabilities?.includes('profileSignIn') === true
-  // A profile comes before the first server.
-  const step = shownStep === 'address' && !server && localProfile === null ? 'profile' : shownStep
   const loadingProfile = !server && localProfile === undefined && !profileError
   const picking = step === 'auth' && !!choices?.profiles.length && !selected && !recovery
   const recovering = step === 'auth' && !!recovery
@@ -186,6 +193,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   // Derived from the value: the form clears stored field errors on every edit.
   const usernameTypingError = returningProfile ? undefined : usernameTypingIssue(username)
   // Certificate review and a saved session's reconnect work without a profile.
+  const unsupportedPlatform = profileError?.code === 'profile_unsupported'
   const profileBlocked = !!profileError && step !== 'trust' && !(step === 'address' && !!server)
   const showForm = !profileBlocked && !loadingProfile
   // The first profile is not optional: this step cannot be dismissed.
@@ -193,30 +201,31 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const invalidFocus = useRef<Field | undefined>(undefined)
   const form = useRef<HTMLFormElement>(null)
 
-  function readProfile() {
-    profileRead.current = getLocalProfile()
-      .then((name) => {
-        if (mounted.current) setLocalProfile(name)
-      })
-      .catch((error: unknown) => {
-        if (!mounted.current) return
-        const failure = error as Partial<ApiError> | null
-        setProfileError(
-          failure?.code?.startsWith('profile_') && failure.message
-            ? failure.message
-            : 'Sideband couldn’t read your profile on this computer. Check that your system credential store is available, then try again.',
-        )
-      })
+  function readProfile(onOpen = false) {
+    function resume() {
+      if (server && onOpen) findServer()
+    }
+    void flow.run(
+      'read',
+      getLocalProfile,
+      (name) => {
+        flow.send({ type: 'profileRead', name, saved: !!server })
+        resume()
+      },
+      (failure) => {
+        flow.send({ type: 'blocked', failure })
+        resume()
+      },
+    )
   }
-  const readProfileOnOpen = useEffectEvent(readProfile)
+  const readProfileOnOpen = useEffectEvent(() => readProfile(true))
   useEffect(() => {
-    mounted.current = true
     readProfileOnOpen()
     const previous = document.activeElement as HTMLElement | null
     const modal = dialog.current
     modal?.showModal()
     return () => {
-      mounted.current = false
+      flow.cancel()
       modal?.close()
       if (previous?.isConnected && previous !== document.body) previous.focus()
       else if (server && useAppStore.getState().selectedServerId === server.id)
@@ -224,7 +233,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       else if (!useAppStore.getState().servers.length)
         document.querySelector<HTMLButtonElement>('.add-server')?.focus()
     }
-  }, [server])
+  }, [server, flow])
 
   function focusField(name: Field) {
     const input = form.current?.elements.namedItem(name)
@@ -268,8 +277,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     setErrors(issues)
   }
   function editAddress(value: string, https = false) {
-    revision.current++
-    setChecking(false)
+    flow.cancel()
     setRetryDomain(false)
     setError('')
     setErrors({})
@@ -300,40 +308,46 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       reportErrors({ address: friendlyError(error) })
     }
   }
-  async function continueSignIn() {
-    if (!server || !retryConnection.current) {
-      setStep('auth')
-      return
-    }
-    setPending(true)
-    try {
-      const result = await reconnect(server)
-      useAppStore.getState().applyReconnectResult(result)
-      if (mounted.current) close(false)
-    } catch (e) {
-      if (!mounted.current) return
-      const failure = e as Partial<ApiError>
-      const changedAgain = !!failure.fingerprint
-      retryConnection.current = changedAgain
-      setStep(changedAgain ? 'address' : 'auth')
-      if (!changedAgain && server.profileSelection) {
-        try {
-          setChoices(await getServerProfiles(server))
-          if (failure.code === 'server_1' || failure.code === 'membership_changed')
-            setRecovery('declined')
-          else if (['profile_missing', 'membership_missing'].includes(failure.code ?? ''))
-            setRecovery('missing')
-          else setError(friendlyError(e))
-        } catch (loadError) {
-          setError(friendlyError(loadError))
-        }
-      } else setError(friendlyError(e))
-    } finally {
-      if (mounted.current) setPending(false)
-    }
+  function refreshChoices(target: ProbeInput, done: (list: ProfileChoices) => void) {
+    void flow.run(
+      'choices',
+      () => getServerProfiles(target),
+      done,
+      (e) => setError(friendlyError(e)),
+    )
   }
-  async function findServer(domain = false) {
-    if (checking || pending) return
+  function continueSignIn() {
+    flow.send({ type: 'approved' })
+    if (!server || !retryConnection.current) return
+    if (server.profileUsername && flow.state.getState().profileError) return
+    void flow.run(
+      'reconnect',
+      () => reconnect(server),
+      (result) => {
+        useAppStore.getState().applyReconnectResult(result)
+        close(false)
+      },
+      (e) => {
+        const failure = e as Partial<ApiError> | null
+        retryConnection.current = !!failure?.fingerprint
+        if (failure?.fingerprint) {
+          changeServer()
+          setError(friendlyError(e))
+        } else if (accessFailure(failure?.code)) {
+          flow.send({ type: 'blocked', failure })
+        } else if (server.profileSelection) {
+          refreshChoices(server, (choices) => {
+            flow.send({ type: 'refresh', choices })
+            const reason = recoveryIntent(failure?.code)
+            if (reason && reason !== 'pick') flow.send({ type: 'recover', reason })
+            else setError(friendlyError(e))
+          })
+        } else setError(friendlyError(e))
+      },
+    )
+  }
+  function findServer(domain = false) {
+    if (flow.state.getState().operation) return
     setError('')
     setErrors({})
     let input: ProbeInput
@@ -349,213 +363,143 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       })
       return
     }
-    const request = ++revision.current
-    setChecking(true)
-    // Switching from a saved pin changes trust on disk. Keep its target fixed until it completes.
-    if (domain) setPending(true)
-    try {
-      const found = await (domain ? enablePublicCertificate(input) : probeServer(input))
-      if (found.capabilities?.includes('profileSignIn')) {
-        await profileRead.current
-        if (isTauri()) {
-          const list = await getServerProfiles(input)
-          if (!mounted.current || request !== revision.current) return
-          setChoices(list)
-          if (list.unavailable && !list.conflict) setRecovery('missing')
+    // Only the address and ports may cross the discovery boundary.
+    void flow.run(
+      domain ? 'domain' : 'discover',
+      () => (domain ? enablePublicCertificate(input) : probeServer(input)),
+      (found) => {
+        const proceed = (list?: ProfileChoices) => {
+          setRetryDomain(false)
+          setCompared(false)
+          flow.send({ type: 'found', destination: { target: input, probe: found, choices: list } })
+          if (found.trusted) continueSignIn()
         }
-      }
-      if (!mounted.current || request !== revision.current) return
-      setRetryDomain(false)
-      setProbe(found)
-      setTarget(input)
-      setCompared(false)
-      if (found.trusted) await continueSignIn()
-      else setStep('trust')
-    } catch (e) {
-      if (mounted.current && request === revision.current) {
+        if (found.capabilities?.includes('profileSignIn') && isTauri()) {
+          refreshChoices(input, proceed)
+        } else proceed()
+      },
+      (e) => {
         setRetryDomain(domain)
         setError(friendlyError(e))
-      }
-    } finally {
-      if (mounted.current && request === revision.current) {
-        setChecking(false)
-        setPending(false)
-      }
-    }
+      },
+    )
   }
-  const checkedOnOpen = useRef(false)
-  const checkSavedAddress = useEffectEvent(() => void findServer())
-  useEffect(() => {
-    if (server && !checkedOnOpen.current) {
-      checkedOnOpen.current = true
-      checkSavedAddress()
-    }
-  }, [server])
-  async function trust() {
+  function trust() {
     if (!probe || !target) return
     if (!compared) {
       reportErrors({ compared: 'Compare the fingerprint with your host before continuing.' })
       return
     }
-    setPending(true)
     setError('')
-    try {
-      await approveFingerprint({
-        host: target.host,
-        port: target.port,
-        fingerprint: probe.fingerprint,
-      })
-      if (mounted.current) await continueSignIn()
-    } catch (e) {
-      if (mounted.current) setError(friendlyError(e))
-    } finally {
-      if (mounted.current) setPending(false)
-    }
+    void flow.run(
+      'trust',
+      () =>
+        approveFingerprint({
+          host: target.host,
+          port: target.port,
+          fingerprint: probe.fingerprint,
+        }),
+      continueSignIn,
+      (e) => setError(friendlyError(e)),
+    )
   }
   function openProfileSetup() {
     setError('')
     setErrors({})
-    setStep('profile')
+    flow.send({ type: 'setup', guide: 'welcome' })
   }
-  async function saveProfile() {
+  function saveProfile() {
     const name = profileName.trim()
     if (!name || [...name].length > 64) {
       reportErrors({ profileName: 'Choose a profile name between 1 and 64 characters.' })
       return
     }
-    setPending(true)
     setError('')
-    try {
-      const created = await createLocalProfile(name)
-      if (mounted.current) {
-        setLocalProfile(created)
-        if (target && choices) {
-          const list = await getServerProfiles(target)
-          if (!mounted.current) return
-          setChoices(list)
-          setSelected(list.profiles.find((p) => p.id === 'primary'))
-        }
-        setGuide('safe')
-        setStep('profile')
-      }
-    } catch (e) {
-      if (mounted.current) setError(friendlyError(e))
-    } finally {
-      if (mounted.current) setPending(false)
-    }
+    void flow.run(
+      'create',
+      () => createLocalProfile(name),
+      (created) => {
+        const ready = (list?: ProfileChoices) =>
+          flow.send({ type: 'created', name: created, choices: list })
+        if (target && choices) refreshChoices(target, ready)
+        else ready()
+      },
+      (e) => setError(friendlyError(e)),
+    )
   }
   function continueAfterProfile() {
-    if (target) setStep('auth')
-    else if (useAppStore.getState().servers.length) close(false)
-    else setStep('address')
+    if (!target && useAppStore.getState().servers.length) close(false)
+    else flow.send({ type: 'continue' })
   }
-  async function authenticate() {
-    if (!target || !probe || pending || unsupported) return
-    if (!localProfile) {
+  function join(member?: ProfileChoice) {
+    if (!target || !probe || unsupported || flow.state.getState().operation) return
+    if (!localProfile && !member) {
       openProfileSetup()
       return
     }
-    // A returning member can prove ownership without another invitation.
-    const invalid = returningProfile ? {} : accountErrors(username, false, invite, probe.name)
+    const chosen = member ?? selected
+    const returning = !!member || returningProfile
+    const invalid = returning ? {} : accountErrors(username, false, invite, probe.name)
     reportErrors(invalid)
     if (Object.keys(invalid).length) return
-    setPending(true)
     setError('')
-    try {
-      const result = await connect({
-        ...target,
-        ...(selected
-          ? {
-              profileId: selected.id,
-              ...(remember && choices ? { rememberRevision: choices.revision } : {}),
-            }
-          : {}),
-        username: returningProfile ? '' : username.trim(),
-        mode: knownUsername ? 'linkedProfile' : 'profile',
-        inviteCode: needsInvite ? invite.trim() : '',
-      })
-      if (mounted.current) add(result, target)
-    } catch (e) {
-      if (!mounted.current) return
-      const failure = e as Partial<ApiError>
-      if (failure.fingerprint) {
-        // Rediscover the replacement certificate's name, logo and capabilities.
-        changeServer()
-        await findServer()
-      } else if (
-        needsInvite &&
-        failure.code === 'server_4' &&
-        /invite/i.test(failure.message ?? '')
-      ) {
-        reportErrors({ invite: 'This invite was rejected. Ask your host for a new code.' })
-      } else if (!returningProfile && failure.code === 'server_6') {
-        reportErrors({ username: friendlyError(e) })
-      } else if (failure.code === 'server_1') {
-        setError(
-          'This server declined your profile. Check with the server admin. If your account there was deleted, remove this server and join again.',
-        )
-      } else setError(friendlyError(e))
-    } finally {
-      if (mounted.current) setPending(false)
-    }
+    void flow.run(
+      'connect',
+      () =>
+        connect({
+          ...target,
+          ...(chosen
+            ? {
+                profileId: chosen.id,
+                ...(remember && choices ? { rememberRevision: choices.revision } : {}),
+              }
+            : {}),
+          username: returning ? '' : username.trim(),
+          mode: member || knownUsername ? 'linkedProfile' : 'profile',
+          inviteCode: !returning && needsInvite ? invite.trim() : '',
+        }),
+      (result) => add(result, target),
+      (e) => {
+        const failure = e as Partial<ApiError> | null
+        const reason = recoveryIntent(failure?.code)
+        if (failure?.fingerprint) {
+          changeServer()
+          findServer()
+        } else if (accessFailure(failure?.code)) {
+          flow.send({ type: 'blocked', failure })
+        } else if (member && reason && reason !== 'pick') {
+          flow.send({ type: 'recover', reason, profile: member })
+        } else if (reason === 'pick' && choices) {
+          setError(friendlyError(e))
+          flow.send({ type: 'remember', checked: false })
+          refreshChoices(target, (list) => flow.send({ type: 'refresh', choices: list }))
+        } else if (
+          !returning &&
+          needsInvite &&
+          failure?.code === 'server_4' &&
+          /invite/i.test(failure.message ?? '')
+        ) {
+          reportErrors({ invite: 'This invite was rejected. Ask your host for a new code.' })
+        } else if (!returning && failure?.code === 'server_6') {
+          reportErrors({ username: friendlyError(e) })
+        } else if (failure?.code === 'server_1') {
+          setError(
+            'This server declined your profile. Check with the server admin. If your account there was deleted, remove this server and join again.',
+          )
+        } else setError(friendlyError(e))
+      },
+    )
   }
-  async function pick(profile: ProfileChoice) {
-    if (!target || !choices || pending) return
+  function pick(profile: ProfileChoice) {
+    if (!target || !choices || flow.state.getState().operation) return
     setError('')
-    setLocalProfile(profile.name)
     setUsername(null)
-    if (!profile.username) {
-      setSelected(profile)
-      return
-    }
-    setPending(true)
-    try {
-      const result = await connect({
-        ...target,
-        mode: 'linkedProfile',
-        profileId: profile.id,
-        username: '',
-        inviteCode: '',
-        ...(remember ? { rememberRevision: choices.revision } : {}),
-      })
-      if (mounted.current) add(result, target)
-    } catch (e) {
-      if (!mounted.current) return
-      const code = (e as Partial<ApiError>).code
-      if (code === 'server_1' || code === 'membership_changed') {
-        setFailedId(profile.id)
-        setFailureName(profile.username)
-        setRecovery('declined')
-      } else if (['profile_missing', 'membership_missing'].includes(code ?? '')) {
-        setFailedId(profile.id)
-        setFailureName(profile.name)
-        setRecovery('missing')
-      } else if ((e as Partial<ApiError>).fingerprint) {
-        changeServer()
-        await findServer()
-      } else {
-        setError(friendlyError(e))
-        if (code === 'profile_choice_changed') {
-          setRemember(false)
-          try {
-            setChoices(await getServerProfiles(target))
-          } catch (loadError) {
-            setError(friendlyError(loadError))
-          }
-        }
-      }
-    } finally {
-      if (mounted.current) setPending(false)
-    }
+    if (profile.username) join(profile)
+    else flow.send({ type: 'select', profile })
   }
   function changeServer() {
-    setSelected(undefined)
-    setChoices(undefined)
-    setRemember(false)
-    setRecovery(null)
-    setStep('address')
-    setProbe(null)
-    setTarget(null)
+    flow.cancel()
+    flow.send({ type: 'address' })
     setCompared(false)
     if (!pastedInvitation.current) setInvite('')
     setError('')
@@ -563,14 +507,14 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   }
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (pending || checking) return
+    if (flow.state.getState().operation || !showForm) return
     if (step === 'profile') {
-      if (guide === 'welcome') setGuide('name')
+      if (guide === 'welcome') flow.send({ type: 'setup', guide: 'name' })
       else if (guide === 'name') void saveProfile()
-      else setProfileEntry('backup')
+      else flow.begin('backup')
     } else if (step === 'address') void findServer(retryDomain)
     else if (step === 'trust') void trust()
-    else if (!picking && !recovering && !profileBlocked) void authenticate()
+    else if (!picking && !recovering && !profileBlocked) join()
   }
 
   const { title, description, action } = {
@@ -632,7 +576,12 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       className="join-server"
       data-first={firstServer || undefined}
       data-picker={picking || recovering || undefined}
-      data-auth={step === 'auth' || (step === 'address' && server) ? true : undefined}
+      data-auth={
+        step === 'auth' || (step === 'address' && (server || unsupportedPlatform))
+          ? true
+          : undefined
+      }
+      data-setup={step === 'profile' || undefined}
       aria-labelledby="connect-title"
       onCancel={(e) => {
         e.preventDefault()
@@ -663,16 +612,15 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         controls[next]?.focus()
       }}
     >
-      {profileEntry && (
+      {profileEntry && operation && (
         <ProfileSettings
           initialSection={profileEntry}
           close={() => {
-            setProfileEntry(null)
-            if (profileEntry === 'backup') continueAfterProfile()
+            if (flow.finish(operation) && profileEntry === 'backup') continueAfterProfile()
           }}
           onRestored={(name) => {
-            setLocalProfile(name)
-            setProfileEntry(null)
+            if (!flow.finish(operation)) return
+            flow.send({ type: 'restored', name })
             if (useAppStore.getState().servers.length > 0) close(false)
           }}
         />
@@ -689,7 +637,12 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         ) : (
           <ol aria-label="Joining a server">
             {['Server', 'Profile', 'Chat'].map((label, i) => (
-              <li key={label} aria-current={(step === 'auth' ? 1 : 0) === i ? 'step' : undefined}>
+              <li
+                key={label}
+                aria-current={
+                  (step === 'auth' || unsupportedPlatform ? 1 : 0) === i ? 'step' : undefined
+                }
+              >
                 {label}
               </li>
             ))}
@@ -736,7 +689,9 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
             )}
             <h2 tabIndex={-1} id="connect-title" className={loadingProfile ? 'sr-only' : undefined}>
               {profileBlocked
-                ? 'Sideband can’t open your profile'
+                ? unsupportedPlatform
+                  ? 'Profiles aren’t supported here'
+                  : 'Sideband can’t open your profile'
                 : recovering
                   ? recovery === 'missing'
                     ? 'Your default profile is unavailable'
@@ -747,17 +702,15 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
             </h2>
             {profileBlocked && (
               <>
-                <p className="join-intro profile-access-error">{profileError}</p>
+                <p className="join-intro profile-access-error">{profileError?.message}</p>
                 <div className="join-actions">
                   <button
                     type="button"
                     className="join-primary"
-                    onClick={() => {
-                      setProfileError('')
-                      readProfile()
-                    }}
+                    disabled={active === 'read'}
+                    onClick={() => (unsupportedPlatform ? close(false) : readProfile())}
                   >
-                    Try again
+                    {unsupportedPlatform ? 'Close' : 'Try again'}
                   </button>
                 </div>
               </>
@@ -786,7 +739,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                       aria-describedby="picker-remember-description"
                       checked={remember}
                       disabled={pending}
-                      onChange={(e) => setRemember(e.target.checked)}
+                      onChange={(e) => flow.send({ type: 'remember', checked: e.target.checked })}
                     />
                     <span id="picker-remember-label">Remember for this server</span>
                     <small id="picker-remember-description">
@@ -798,15 +751,14 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   profiles={alternative ? (alternatives ?? []) : choices.profiles}
                   server={probe?.name ?? ''}
                   disabled={pending}
-                  choose={(p) => void pick(p)}
+                  choose={(p) => pick(p)}
                 />
                 {alternative && (
                   <button
                     type="button"
                     className="join-link"
                     onClick={() => {
-                      setRecovery(alternative)
-                      setAlternative(null)
+                      flow.send({ type: 'back' })
                     }}
                   >
                     Back
@@ -826,7 +778,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                     <button
                       type="button"
                       className="join-primary"
-                      onClick={() => setProfileEntry('join')}
+                      onClick={() => flow.begin('join')}
                     >
                       Link this computer
                     </button>
@@ -836,10 +788,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                       type="button"
                       className={recovery === 'missing' ? 'join-link' : 'join-primary'}
                       onClick={() => {
-                        setAlternative(recovery)
-                        setRecovery(null)
-                        setSelected(undefined)
-                        setRemember(false)
+                        flow.send({ type: 'alternatives' })
                       }}
                     >
                       Choose a profile
@@ -999,7 +948,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   type="checkbox"
                   checked={remember}
                   disabled={pending}
-                  onChange={(e) => setRemember(e.target.checked)}
+                  onChange={(e) => flow.send({ type: 'remember', checked: e.target.checked })}
                 />
                 Remember for this server
               </label>
@@ -1029,7 +978,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                       type="button"
                       className="join-link"
                       disabled={pending}
-                      onClick={() => setGuide('welcome')}
+                      onClick={() => flow.send({ type: 'setup', guide: 'welcome' })}
                     >
                       Back
                     </button>
@@ -1060,7 +1009,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                         type="button"
                         className="join-link"
                         disabled={pending}
-                        onClick={() => setProfileEntry('join')}
+                        onClick={() => flow.begin('join')}
                       >
                         Link this computer
                       </button>
@@ -1068,7 +1017,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                         type="button"
                         className="join-link"
                         disabled={pending}
-                        onClick={() => setProfileEntry('restore')}
+                        onClick={() => flow.begin('restore')}
                       >
                         Restore from backup
                       </button>
@@ -1102,7 +1051,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   disabled={pending}
                   onClick={() => {
                     if (selected && choices) {
-                      setSelected(undefined)
+                      flow.send({ type: 'back' })
                       setUsername(null)
                       setErrors({})
                       setError('')
