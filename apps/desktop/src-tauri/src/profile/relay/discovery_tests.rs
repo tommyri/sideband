@@ -120,7 +120,7 @@ async fn browsing_needs_only_metadata_and_each_explicit_action_unlocks_once() {
     // A catalog entry alone does not authorize the active account.
     let mut record = profile::record(&state.profile_path).unwrap().unwrap();
     let owner_id = std::mem::replace(
-        &mut record.memberships[0].user_id,
+        &mut record.profile.memberships[0].user_id,
         ss_core::Id::generate().to_string(),
     );
     catalog::persist(&state.profile_path, &record).unwrap();
@@ -138,7 +138,7 @@ async fn browsing_needs_only_metadata_and_each_explicit_action_unlocks_once() {
     );
     let client = state.clients().remove(&id).unwrap();
     crate::state::close(client).await;
-    record.memberships[0].user_id = owner_id;
+    record.profile.memberships[0].user_id = owner_id;
     catalog::persist(&state.profile_path, &record).unwrap();
     let list = discover(&state).await.unwrap();
     assert_eq!(list.available, Vec::new());

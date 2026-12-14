@@ -178,7 +178,7 @@ pub async fn pair_start(
     let path = state.profile_path.clone();
     let (selection, key, key_id) = tokio::task::spawn_blocking(move || {
         let rec = record(&path)?.ok_or_else(catalog::missing)?;
-        let choice = relay::chosen(&path, &rec.key_id)?.ok_or_else(|| {
+        let choice = relay::chosen(&path, &rec.profile.key_id)?.ok_or_else(|| {
             ApiError::new(
                 "pair_relay",
                 "Choose a sync server in Profile and devices first.",
@@ -186,7 +186,7 @@ pub async fn pair_start(
         })?;
         let key = RelayKey::new(&*membership_root(&path)?, parse_server_id(&choice.id)?)
             .map_err(api_error)?;
-        Ok::<_, ApiError>((choice, key, rec.key_id))
+        Ok::<_, ApiError>((choice, key, rec.profile.key_id))
     })
     .await
     .map_err(storage_error)??;
@@ -346,9 +346,9 @@ impl Source {
     }
     fn count(&self, path: &Path) -> Result<usize, ApiError> {
         let rec = record(path)?
-            .filter(|r| r.key_id == self.key_id)
+            .filter(|r| r.profile.key_id == self.key_id)
             .ok_or_else(ended)?;
-        Ok(rec.memberships.len())
+        Ok(rec.profile.memberships.len())
     }
     async fn check(&mut self, slot: [u8; 32], path: &Path) -> Result<PairView, ApiError> {
         match self.send(slot, Owner::Inspect).await? {

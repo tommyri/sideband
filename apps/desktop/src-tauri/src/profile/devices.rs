@@ -153,7 +153,8 @@ fn default_name() -> String {
 }
 
 fn servers(rec: &Record) -> BTreeSet<String> {
-    rec.memberships
+    rec.profile
+        .memberships
         .iter()
         .filter_map(|m| m.server_id().ok())
         .map(|id| id.as_str().to_owned())
@@ -162,7 +163,7 @@ fn servers(rec: &Record) -> BTreeSet<String> {
 
 /// Whether this installation's entry lacks a key that needs the device root.
 pub(super) fn needs_roots(rec: &Record) -> bool {
-    let own = rec.devices.get(&actor(&rec.key_id));
+    let own = rec.devices.get(&actor(&rec.profile.key_id));
     servers(rec)
         .iter()
         .any(|server| own.is_none_or(|entry| !entry.keys.contains_key(server)))
@@ -171,7 +172,7 @@ pub(super) fn needs_roots(rec: &Record) -> bool {
 /// Bring this installation's entry up to date. Missing keys are derived only
 /// when `roots` is given. Returns whether the entry changed.
 pub(super) fn refresh_own(rec: &mut Record, roots: Option<&[u8]>) -> Result<bool, ApiError> {
-    let writer = actor(&rec.key_id);
+    let writer = actor(&rec.profile.key_id);
     let wanted = servers(rec);
     let name = rec.device_name.get_or_insert_with(default_name).clone();
     let previous = rec.devices.get(&writer).cloned();
@@ -224,7 +225,7 @@ pub(super) fn apply(rec: &mut Record, acknowledged: &Directory) -> bool {
     merge(&mut rec.devices, acknowledged);
     // Only this computer writes its own name and keys. Keep them over any
     // other writer's, at a revision above it so the next sync replaces it.
-    let own = actor(&rec.key_id);
+    let own = actor(&rec.profile.key_id);
     if let (Some(mine), Some(merged)) = (before.get(&own), rec.devices.get_mut(&own))
         && (merged.name != mine.name
             || merged.platform != mine.platform
@@ -242,7 +243,7 @@ pub(super) fn apply(rec: &mut Record, acknowledged: &Directory) -> bool {
 
 /// Mark `id` removed and queue its removal on every server of the profile.
 fn start_removal(rec: &mut Record, id: &str, now: u64) -> Result<(), ApiError> {
-    if id == actor(&rec.key_id) {
+    if id == actor(&rec.profile.key_id) {
         return Err(ApiError::new(
             "device_current",
             "This computer can’t remove itself. Use another linked computer.",
@@ -277,7 +278,7 @@ fn start_removal(rec: &mut Record, id: &str, now: u64) -> Result<(), ApiError> {
 /// Whether a removal this computer started still waits for the sync server.
 /// Until it applies, the removed computer can read the copy.
 pub(super) fn sync_server_pending(rec: &Record, path: &Path) -> bool {
-    let Ok(Some(relay)) = relay::chosen(path, &rec.key_id) else {
+    let Ok(Some(relay)) = relay::chosen(path, &rec.profile.key_id) else {
         return false;
     };
     rec.removing
@@ -287,7 +288,7 @@ pub(super) fn sync_server_pending(rec: &Record, path: &Path) -> bool {
 
 /// Sync servers first: their copy is how surviving devices hand out grants.
 fn order(rec: &Record, path: &Path, pending: &Queue) -> Vec<String> {
-    let first = relay::chosen(path, &rec.key_id)
+    let first = relay::chosen(path, &rec.profile.key_id)
         .ok()
         .flatten()
         .map(|relay| relay.id);
@@ -304,12 +305,13 @@ fn access(state: &AppState, rec: &Record, server: &ServerId) -> Option<ProfileDe
         return Some(access);
     }
     let member = rec
+        .profile
         .memberships
         .iter()
         .find(|m| m.server_id().ok().as_ref() == Some(server))?;
     let token = state
         .storage
-        .profile_session(server, &rec.key_id, &member.user_id)?;
+        .profile_session(server, &rec.profile.key_id, &member.user_id)?;
     let policy = state.pins.policy(server).ok()??;
     let address = ServerAddr {
         host: member.host.clone(),
@@ -353,7 +355,11 @@ pub(crate) async fn retry_removals(state: &AppState, path: &Path) -> Result<bool
             changed |= pending.remove(server).is_some();
         }
         // Re-sign this device's grant at the new generation on the next sync.
-        let known = rec.grant_generations.entry(server.clone()).or_default();
+        let known = rec
+            .profile
+            .grant_generations
+            .entry(server.clone())
+            .or_default();
         *known = (*known).max(*generation);
     }
     for pending in rec.removing.values_mut() {
@@ -429,7 +435,8 @@ pub struct DevicesView {
 }
 
 fn server_name(rec: &Record, server: &str) -> String {
-    rec.memberships
+    rec.profile
+        .memberships
         .iter()
         .find(|m| m.server_id().is_ok_and(|id| id.as_str() == server))
         .map_or_else(|| server.to_owned(), |m| m.name.clone())
@@ -468,7 +475,7 @@ fn view(
     rec: &Record,
     listed: &BTreeMap<String, Vec<ss_core::profile_devices::MemberDevice>>,
 ) -> DevicesView {
-    let own = actor(&rec.key_id);
+    let own = actor(&rec.profile.key_id);
     // A removed computer's key that a server still lists stays visible as an
     // Unrecognized device, unless this computer's own queue is removing it.
     let mut claimed: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
@@ -537,7 +544,7 @@ fn view(
     }
     let removals = pending_removals(rec);
     DevicesView {
-        profile: rec.name.clone(),
+        profile: rec.profile.name.clone(),
         devices,
         unrecognized,
         removals,
@@ -647,6 +654,7 @@ pub async fn remove_unrecognized_device(
         let _write = state.operations.lock().await;
         let mut rec = record(&state.profile_path)?.ok_or_else(catalog::missing)?;
         let known = rec
+            .profile
             .grant_generations
             .entry(id.as_str().to_owned())
             .or_default();

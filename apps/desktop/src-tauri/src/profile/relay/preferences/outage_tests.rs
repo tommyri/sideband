@@ -40,7 +40,7 @@ async fn join(world: &LoopbackRelay, dev: &AppState, vault: &MemoryVault, mode: 
     catalog::remember_at(&dev.profile_path, &client)
         .await
         .unwrap();
-    let key_id = record(&dev.profile_path).unwrap().unwrap().key_id;
+    let key_id = record(&dev.profile_path).unwrap().unwrap().profile.key_id;
     session
         .bind(&id, &key_id, &member_of(dev, &id).unwrap().user_id)
         .unwrap();
@@ -80,7 +80,7 @@ fn offline_membership(host: &str) -> catalog::Membership {
 }
 
 fn key_id(dev: &AppState) -> String {
-    record(&dev.profile_path).unwrap().unwrap().key_id
+    record(&dev.profile_path).unwrap().unwrap().profile.key_id
 }
 
 /// Unlock each relay key once, as connecting with the profile does.

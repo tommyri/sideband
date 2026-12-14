@@ -94,7 +94,7 @@ fn v1_backup_interchanges_across_platforms_and_restores_offline() {
     assert_eq!(restore(&new, &bytes, WORDS, &vault).unwrap(), "Sam");
     assert_eq!(catalog::snapshot(&new).unwrap(), body.profile);
     let record = super::record(&new).unwrap().unwrap();
-    let roots = vault.read(&record.key_id).unwrap();
+    let roots = vault.read(&record.profile.key_id).unwrap();
     assert_eq!(&roots[..32], &[7; 32]);
     assert_ne!(&roots[32..], &[9; 32]);
     let serialized = fs::read(&new).unwrap();
@@ -252,7 +252,7 @@ fn restore_and_export_the_interoperability_fixture_with_system_credentials() {
         let path = dir.path().join("profile.json");
         let (_, expected) = format::open(reference, WORDS).unwrap();
         restore(&path, reference, WORDS, &vault::System).unwrap();
-        let item = record(&path).unwrap().unwrap().key_id;
+        let item = record(&path).unwrap().unwrap().profile.key_id;
         let exported = export(&path, &vault::System);
         vault::System.remove(&item).unwrap();
         let (file, words) = exported.unwrap();
@@ -260,6 +260,42 @@ fn restore_and_export_the_interoperability_fixture_with_system_credentials() {
         assert_eq!(contents.profile, expected.profile);
         assert_eq!(contents.grants, expected.grants);
     }
+}
+
+#[tokio::test]
+async fn a_refused_reconnect_cannot_persist_a_requested_default() {
+    use crate::profile::selection::{choices, choose, import_path, paths};
+    let dir = tempfile::tempdir().unwrap();
+    let app = AppState::open(dir.path()).unwrap();
+    let path = &app.profile_path;
+    let vault = MemoryVault::default();
+    let body = sample();
+    let member = body.profile.memberships[0].clone();
+    let server = member.server_id().unwrap();
+    install_portable(path, &[7; 32], body, &vault).unwrap();
+    let other = import_path(path, &[8; 32], &vault).unwrap();
+    crate::profile::create(&other, "Studio", &vault).unwrap();
+    let revision = choices(path, &server).unwrap().revision;
+    choose(path, &server, Some("primary"), &revision).unwrap();
+    let before = choices(path, &server).unwrap();
+    assert_eq!(before.default_id.as_deref(), Some("primary"));
+
+    // Studio has no saved membership. The command refuses the reconnect
+    // before opening the OS vault or contacting a server.
+    let input = crate::types::ConnectInput {
+        host: member.host,
+        port: member.port,
+        https_port: member.https_port,
+        mode: "linkedProfile".into(),
+        username: String::new(),
+        invite_code: String::new(),
+        profile_id: Some(paths(path).unwrap()[1].0.clone()),
+        remember_revision: Some(before.revision.clone()),
+        default_revision: None,
+    };
+    let result = crate::commands::connect_client(&app, input).await;
+    assert_eq!(result.err().unwrap().code, "membership_missing");
+    assert_eq!(choices(path, &server).unwrap(), before);
 }
 
 #[test]
@@ -376,12 +412,20 @@ fn check_relink(
 
 #[test]
 fn grants_keep_their_original_shape_until_a_device_is_removed() {
-    let original = serde_json::to_value(Grant::example()).unwrap();
+    let grant = Grant {
+        source: vec![1; 32],
+        authorization: vec![2; 64],
+        generation: 0,
+    };
+    let original = serde_json::to_value(&grant).unwrap();
     assert!(
         original.get("generation").is_none(),
         "older readers accept it"
     );
-    let reissued = Grant::example_at(2);
+    let reissued = Grant {
+        generation: 2,
+        ..grant
+    };
     let json = serde_json::to_value(&reissued).unwrap();
     assert_eq!(json["generation"], 2);
     let read: Grant = serde_json::from_value(json).unwrap();
@@ -391,7 +435,7 @@ fn grants_keep_their_original_shape_until_a_device_is_removed() {
 
 #[test]
 fn server_names_follow_the_profile_converge_and_travel_in_v3_backups() {
-    use crate::profile::selection::{SelectionIndex, receive, rename, server_name};
+    use crate::profile::selection::{read, receive, rename, server_name};
     assert_eq!(server_name(Some("  ")).unwrap(), None);
     assert_eq!(
         server_name(Some(" Crew ")).unwrap().as_deref(),
@@ -415,11 +459,11 @@ fn server_names_follow_the_profile_converge_and_travel_in_v3_backups() {
         receive(&pc, &left.preferences, &left.names).unwrap();
     };
     let name = |dev: &Path| {
-        SelectionIndex::read(dev)
+        read(dev)
             .unwrap()
             .server_name(&server, Some("on this computer".into()))
     };
-    assert!(SelectionIndex::read(&pc).unwrap().names_sync(&server));
+    assert!(read(&pc).unwrap().names_sync(&server));
     // Clearing a name that was never set leaves the profile without names.
     assert!(!rename(&mac, &server, None).unwrap());
     assert!(catalog::snapshot(&mac).unwrap().names.is_empty());

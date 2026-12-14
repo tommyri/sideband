@@ -1,6 +1,13 @@
 //! Profile authentication scoped to one server's canonical QUIC address.
 
 pub mod devices;
+mod policy;
+pub mod roster;
+pub mod selection;
+
+pub use policy::{
+    Grant, Grants, Membership, PolicyError, ProfileState, parse_server_id, valid_name,
+};
 
 use crate::Error;
 use ring::{

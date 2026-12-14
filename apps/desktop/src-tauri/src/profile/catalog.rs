@@ -4,23 +4,15 @@ use super::{Record, record, storage_error};
 use crate::{persistence::SavedServer, types::ApiError};
 use serde::{Deserialize, Serialize};
 use ss_client_core::Client;
-use ss_net::pins::{PinStore, ServerId, TrustPolicy};
+#[cfg(test)]
+use ss_net::pins::TrustPolicy;
+use ss_net::pins::{PinStore, ServerId};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Membership {
-    pub host: String,
-    pub port: u16,
-    pub https_port: u16,
-    pub name: String,
-    pub username: String,
-    pub user_id: String,
-    pub trust: TrustPolicy,
-}
+pub(crate) use ss_client_core::profile::{Membership, valid_name};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -58,12 +50,6 @@ fn invalid() -> ApiError {
     )
 }
 
-pub(crate) fn valid_name(value: &str, limit: usize) -> bool {
-    !value.trim().is_empty()
-        && value.chars().count() <= limit
-        && !value.chars().any(char::is_control)
-}
-
 pub(super) fn valid_photo(photo: Option<&str>) -> bool {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     let Some(photo) = photo else {
@@ -82,24 +68,6 @@ pub(super) fn valid_photo(photo: Option<&str>) -> bool {
         image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Jpeg);
     matches!(reader.into_dimensions(), Ok((w, h)) if w == h && (1..=128).contains(&w))
         && image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).is_ok()
-}
-
-impl Membership {
-    pub(crate) fn server_id(&self) -> Result<ServerId, ApiError> {
-        ServerId::new(&self.host, self.port).map_err(|_| invalid())
-    }
-    pub(super) fn validate(&self) -> Result<ServerId, ApiError> {
-        if self.port == 0
-            || self.https_port == 0
-            || self.host.len() > 255
-            || !valid_name(&self.name, 256)
-            || !valid_name(&self.username, 32)
-            || self.user_id.parse::<ss_core::Id>().is_err()
-        {
-            return Err(invalid());
-        }
-        self.server_id()
-    }
 }
 
 impl PortableProfile {
@@ -132,10 +100,10 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
     let result = PortableProfile {
         preferences: super::selection::effective(path, &current)?,
         names: super::selection::effective_names(path, &current)?,
-        name: current.name,
-        photo: current.photo,
-        memberships: current.memberships,
-        roster: current.roster,
+        name: current.profile.name,
+        photo: current.profile.photo,
+        memberships: current.profile.memberships,
+        roster: current.profile.roster,
         relays: None,
         devices: current.devices,
     };
@@ -144,7 +112,9 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
 }
 
 pub(crate) fn memberships(path: &Path) -> Result<Vec<Membership>, ApiError> {
-    Ok(record(path)?.map(|p| p.memberships).unwrap_or_default())
+    Ok(record(path)?
+        .map(|p| p.profile.memberships)
+        .unwrap_or_default())
 }
 
 /// Names and addresses from a restored profile are available immediately,
@@ -217,54 +187,18 @@ pub(super) fn remember_signed_in(
     membership: Membership,
     generation: Option<u64>,
 ) -> Result<String, ApiError> {
-    let id = membership.validate()?;
     let mut current = record(path)?.ok_or_else(missing)?;
-    let mut changed = current.recovery_grants.remove(id.as_str()).is_some();
-    if let Some(generation) = generation
-        && current.grant_generations.get(id.as_str()) != Some(&generation)
-    {
-        current
-            .grant_generations
-            .insert(id.as_str().to_owned(), generation);
-        changed = true;
+    if current.profile.remember_signed_in(membership, generation)? {
+        persist(path, &current)?;
     }
-    if let Some(existing) = current
-        .memberships
-        .iter_mut()
-        .find(|m| m.server_id().ok().as_ref() == Some(&id))
-    {
-        if existing.user_id != membership.user_id {
-            return Err(ApiError::new(
-                "membership_changed",
-                "This server returned a different member for your profile. Verify the server with its host.",
-            ));
-        }
-        if *existing == membership && !changed {
-            return Ok(current.key_id);
-        }
-        *existing = membership;
-    } else {
-        if current.memberships.len() >= 4096 {
-            return Err(invalid());
-        }
-        current.memberships.push(membership);
-    }
-    persist(path, &current)?;
-    Ok(current.key_id)
+    Ok(current.profile.key_id)
 }
 
 pub(crate) fn forget(path: &Path, id: &ServerId) -> Result<(), ApiError> {
     let Some(mut current) = record(path)? else {
         return Ok(());
     };
-    let count = current.memberships.len();
-    let pending = current.recovery_grants.remove(id.as_str()).is_some()
-        | current.grant_generations.remove(id.as_str()).is_some()
-        | current.synced_grants.remove(id.as_str()).is_some();
-    current
-        .memberships
-        .retain(|m| m.server_id().ok().as_ref() != Some(id));
-    if count != current.memberships.len() || pending {
+    if current.profile.forget(id) {
         persist(path, &current)?;
     }
     Ok(())

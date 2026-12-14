@@ -83,9 +83,9 @@ pub(super) async fn stage(
     let locked = state.profile_sync.locked.load(Ordering::Relaxed);
     let refused = tokio::task::spawn_blocking(move || {
         let mut rec = record(&path)?.ok_or_else(catalog::missing)?;
-        rec.hold_grants = devices::sync_server_pending(&rec, &path);
-        let edits = roster::edits(&rec)?;
-        let enrolled = |id: &ServerId| !rec.recovery_grants.contains_key(id.as_str());
+        rec.profile.hold_grants = devices::sync_server_pending(&rec, &path);
+        let edits = roster::edits(&rec.profile)?;
+        let enrolled = |id: &ServerId| !rec.profile.recovery_grants.contains_key(id.as_str());
         let signs = edits.iter().any(|(id, m)| m.is_some() && enrolled(id));
         // This computer's device-list entry needs its key for a new server.
         let describes = devices::needs_roots(&rec);
@@ -93,7 +93,7 @@ pub(super) async fn stage(
         if reads && locked {
             return Ok(false);
         }
-        let Ok(roots) = reads.then(|| vault.read(&rec.key_id)).transpose() else {
+        let Ok(roots) = reads.then(|| vault.read(&rec.profile.key_id)).transpose() else {
             return Ok(true);
         };
         let mut grants = BTreeMap::new();
@@ -101,14 +101,14 @@ pub(super) async fn stage(
             if let (Some(member), Some(roots)) = (member, &roots)
                 && enrolled(id)
             {
-                let generation = rec.grant_generation(id);
+                let generation = rec.profile.grant_generation(id);
                 grants.insert(
                     id.clone(),
-                    backup::Grant::sign(roots, id, &member.user_id, generation)?,
+                    backup::sign_grant(roots, id, &member.user_id, generation)?,
                 );
             }
         }
-        let staged = roster::stage(&mut rec, |id, _| Ok(grants.remove(id)))?;
+        let staged = roster::stage(&mut rec.profile, |id, _| Ok(grants.remove(id)))?;
         let entry_changed = devices::refresh_own(&mut rec, roots.as_deref().map(Vec::as_slice))?;
         if staged || entry_changed {
             catalog::persist(&path, &rec)?;
@@ -165,7 +165,7 @@ pub(super) async fn exchange(
     loop {
         let copy = access.read(key).await.map_err(relay_failure)?;
         let local = catalog::snapshot(path)?;
-        let key_id = record(path)?.ok_or_else(catalog::missing)?.key_id;
+        let key_id = record(path)?.ok_or_else(catalog::missing)?.profile.key_id;
         let local_set = servers::load(path, &key_id)?
             .map(|c| c.set())
             .filter(RelaySet::published);
@@ -239,14 +239,14 @@ async fn reconcile(
     let _write = state.operations.lock().await;
     let mut rec = record(path)?.ok_or_else(catalog::missing)?;
     let (previous, listed, synced) = (
-        rec.roster.clone(),
-        rec.memberships.clone(),
-        rec.synced.clone(),
+        rec.profile.roster.clone(),
+        rec.profile.memberships.clone(),
+        rec.profile.synced.clone(),
     );
-    let removed = roster::apply(&mut rec, &held.roster)?;
+    let removed = roster::apply(&mut rec.profile, &held.roster)?;
     let listed_devices = devices::apply(&mut rec, &held.devices);
-    let joined = rec.memberships != listed;
-    if joined || listed_devices || rec.roster != previous || rec.synced != synced {
+    let joined = rec.profile.memberships != listed;
+    if joined || listed_devices || rec.profile.roster != previous || rec.profile.synced != synced {
         catalog::persist(path, &rec)?;
         if joined {
             state.directory_changed();
@@ -280,7 +280,7 @@ fn acknowledge(
     relay: &ServerId,
     held: &Exchanged,
 ) -> Result<bool, ApiError> {
-    let Some(mut choice) = servers::load(path, &rec.key_id)? else {
+    let Some(mut choice) = servers::load(path, &rec.profile.key_id)? else {
         return Ok(false);
     };
     let before = choice.set();
@@ -292,9 +292,9 @@ fn acknowledge(
         changed = true;
     }
     let mut covered = held.roster.clone();
-    roster::merge(&mut covered, &rec.roster);
+    roster::merge(&mut covered, &rec.profile.roster);
     if covered == held.roster {
-        changed |= choice.acknowledge(relay.as_str(), &rec.roster)?;
+        changed |= choice.acknowledge(relay.as_str(), &rec.profile.roster)?;
     }
     // Most polls change nothing. Rewrite the file only when they do.
     if changed {
@@ -344,25 +344,27 @@ async fn endpoints(state: &AppState, path: &Path) -> Result<Vec<Endpoint>, ApiEr
     let Some(rec) = record(path)? else {
         return Ok(Vec::new());
     };
-    let Some(choice) = servers::load(path, &rec.key_id)? else {
+    let Some(choice) = servers::load(path, &rec.profile.key_id)? else {
         return Ok(Vec::new());
     };
     let mut endpoints = Vec::new();
     for relay in choice.servers() {
         let id = parse_server_id(&relay.id)?;
         let session = rec
+            .profile
             .memberships
             .iter()
             .find(|m| m.server_id().ok().as_ref() == Some(&id))
             .and_then(|member| {
-                let token = state
-                    .storage
-                    .profile_session(&id, &rec.key_id, &member.user_id)?;
+                let token =
+                    state
+                        .storage
+                        .profile_session(&id, &rec.profile.key_id, &member.user_id)?;
                 Some((member, token))
             });
         let link = match (session, state.pins.policy(&id).map_err(storage_error)?) {
             (Some((member, token)), Some(policy)) => {
-                match state.relay_keys.get(rec.key_id.clone(), id).await {
+                match state.relay_keys.get(rec.profile.key_id.clone(), id).await {
                     Ok(Some(key)) => {
                         let address = ServerAddr {
                             host: member.host.clone(),
@@ -400,7 +402,7 @@ pub(super) async fn sync_relays(
         let Some(rec) = record(path)? else {
             break;
         };
-        let Some(choice) = servers::load(path, &rec.key_id)? else {
+        let Some(choice) = servers::load(path, &rec.profile.key_id)? else {
             break;
         };
         for (i, endpoint) in endpoints.iter().enumerate() {
@@ -432,7 +434,7 @@ pub(super) async fn sync_relays(
                     // Reached, but its copy could not be confirmed.
                     if reach == RelayReach::Available {
                         let _write = state.operations.lock().await;
-                        if let Some(mut choice) = servers::load(path, &rec.key_id)?
+                        if let Some(mut choice) = servers::load(path, &rec.profile.key_id)?
                             && choice.forget(&endpoint.id)
                         {
                             servers::save(path, &choice)?;
@@ -497,7 +499,7 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
         let pending = record(&state.profile_path)
             .ok()
             .flatten()
-            .is_some_and(|rec| roster::pending(&rec).unwrap_or(true));
+            .is_some_and(|rec| roster::pending(&rec.profile).unwrap_or(true));
         if state.profile_sync.attempted(reached, pending) {
             let _ = app.emit("ss://profile-sync", ());
         }
@@ -569,12 +571,12 @@ mod tests {
                 .await
                 .unwrap();
             let member = catalog::memberships(&dev.profile_path).unwrap().remove(0);
-            let owner = record(&dev.profile_path).unwrap().unwrap().key_id;
+            let owner = record(&dev.profile_path).unwrap().unwrap().profile.key_id;
             session.bind(&id, &owner, &member.user_id).unwrap();
             assert!(dev.storage.session(&id).unwrap().is_none());
             let rec = record(&dev.profile_path).unwrap().unwrap();
             let key = RelayKey::new(
-                &read_membership_root(&rec.key_id, vault).unwrap(),
+                &read_membership_root(&rec.profile.key_id, vault).unwrap(),
                 id.clone(),
             )
             .unwrap();
@@ -597,7 +599,10 @@ mod tests {
                     .unwrap();
                 servers::save(
                     &dev.profile_path,
-                    &Choice::from_set(rec.key_id.clone(), Choice::first_set(&rec.key_id, relay)),
+                    &Choice::from_set(
+                        rec.profile.key_id.clone(),
+                        Choice::first_set(&rec.profile.key_id, relay),
+                    ),
                 )
                 .unwrap();
                 backup::install_transfer(
@@ -608,7 +613,10 @@ mod tests {
                 .unwrap();
             } else {
                 assert_eq!(
-                    chosen(&dev.profile_path, &rec.key_id).unwrap().unwrap().id,
+                    chosen(&dev.profile_path, &rec.profile.key_id)
+                        .unwrap()
+                        .unwrap()
+                        .id,
                     id.as_str()
                 );
             }
@@ -682,7 +690,7 @@ mod tests {
 
         // A server name alone is a change worth syncing and reporting.
         let name = |dev: &AppState| {
-            selection::SelectionIndex::read(&dev.profile_path)
+            selection::read(&dev.profile_path)
                 .unwrap()
                 .server_name(&id, None)
         };

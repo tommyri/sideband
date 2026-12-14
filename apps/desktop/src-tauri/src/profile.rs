@@ -21,41 +21,42 @@ pub(crate) mod devices;
 mod loopback_relay;
 pub(crate) mod pairing;
 pub(crate) mod relay;
-pub(crate) mod roster;
 pub(crate) mod selection;
 mod vault;
 
+pub(crate) use ss_client_core::profile::roster;
+use ss_client_core::profile::{PolicyError, ProfileState};
+
+impl From<PolicyError> for ApiError {
+    fn from(error: PolicyError) -> Self {
+        let code = match &error {
+            PolicyError::InvalidProfile => "invalid_profile",
+            PolicyError::InvalidPreference => "invalid_preference",
+            PolicyError::InvalidServerName => "invalid_server_name",
+            PolicyError::ChoiceChanged => "profile_choice_changed",
+            PolicyError::MissingProfile => return catalog::missing(),
+            PolicyError::MembershipChanged => "membership_changed",
+            PolicyError::InvalidServer | PolicyError::Server(_) => "invalid_server",
+            PolicyError::InvalidPort(detail) => {
+                return ApiError::new("invalid_server", error.to_string())
+                    .with_detail(detail.to_string());
+            }
+            PolicyError::Encoding(detail) => return storage_error(detail),
+        };
+        ApiError::new(code, error.to_string())
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct Record {
-    name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    photo: Option<String>,
+    // Keep existing profile.json keys at the top level.
+    #[serde(flatten)]
+    profile: ProfileState,
     // Local comparison point for an explicit sync after editing this device's profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous_appearance: Option<String>,
-    key_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    identity: Option<String>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    preferences: selection::Preferences,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    names: selection::Names,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paired_relay: Option<relay::SyncServer>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    memberships: Vec<catalog::Membership>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    recovery_grants: backup::Grants,
-    // The recovery-grant generation each server last reported for this
-    // installation's membership. Grants this device signs carry it, and a
-    // removal on that server advances it (see `roster::edits`).
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    grant_generations: std::collections::BTreeMap<String, u64>,
-    // The generation of the grant the sync copy offered for each membership
-    // in the last history the server acknowledged. Local history keeps only
-    // this device's grants, so this is how it sees a cancelled one.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    synced_grants: std::collections::BTreeMap<String, u64>,
     // This computer's name in the device list. Chosen once from the system.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     device_name: Option<String>,
@@ -69,33 +70,8 @@ struct Record {
     // A removal cancelled earlier backups; cleared by saving a new one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     backup_after_removal: bool,
-    // Not stored: set while this computer's own removal still waits for the
-    // sync server, so re-signed grants don't reach a copy the removed
-    // computer can still read.
-    #[serde(skip)]
-    hold_grants: bool,
-    // Causal membership history shared through the sync server, and a digest
-    // of the last history it acknowledged. Local edits stay pending until then.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    roster: roster::Roster,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    synced: Option<String>,
 }
 
-impl Record {
-    fn choice_key(&self) -> &str {
-        self.identity.as_deref().unwrap_or(&self.key_id)
-    }
-
-    /// The generation to sign this device's grants at for `server`. Servers
-    /// that predate generations, and servers not reached yet, use 0.
-    fn grant_generation(&self, server: &ServerId) -> u64 {
-        self.grant_generations
-            .get(server.as_str())
-            .copied()
-            .unwrap_or_default()
-    }
-}
 // Local-only association for a reinstalled profile. It never leaves in a
 // portable snapshot, pairing transfer, server sign-in or encrypted relay copy.
 fn local_identity(root: &[u8]) -> String {
@@ -134,8 +110,8 @@ fn record(path: &Path) -> Result<Option<Record>, ApiError> {
 }
 
 fn existing(record: Record, requested: &str) -> Result<String, ApiError> {
-    if record.name == requested {
-        Ok(record.name)
+    if record.profile.name == requested {
+        Ok(record.profile.name)
     } else {
         Err(ApiError::new(
             "profile_exists",
@@ -198,34 +174,36 @@ fn install(
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(storage_error)?;
     let mut id = [0; 16];
     getrandom::fill(&mut id).map_err(storage_error)?;
-    let profile = Record {
-        name: portable.name,
-        photo: portable.photo,
+    let descriptor = Record {
+        profile: ProfileState {
+            name: portable.name,
+            photo: portable.photo,
+            key_id: URL_SAFE_NO_PAD.encode(id),
+            identity: Some(local_identity(&roots[..32])),
+            memberships: portable.memberships,
+            preferences: portable.preferences,
+            names: portable.names,
+            recovery_grants,
+            grant_generations: std::collections::BTreeMap::new(),
+            synced_grants: std::collections::BTreeMap::new(),
+            hold_grants: false,
+            roster: portable.roster,
+            synced: None,
+        },
         previous_appearance: None,
-        key_id: URL_SAFE_NO_PAD.encode(id),
-        identity: Some(local_identity(&roots[..32])),
-        memberships: portable.memberships,
-        preferences: portable.preferences,
-        names: portable.names,
         paired_relay,
-        recovery_grants,
-        grant_generations: std::collections::BTreeMap::new(),
-        synced_grants: std::collections::BTreeMap::new(),
         device_name: None,
         devices: portable.devices,
         removing: std::collections::BTreeMap::new(),
         backup_after_removal: false,
-        hold_grants: false,
-        roster: portable.roster,
-        synced: None,
     };
-    serde_json::to_writer(file.as_file_mut(), &profile).map_err(storage_error)?;
+    serde_json::to_writer(file.as_file_mut(), &descriptor).map_err(storage_error)?;
     file.as_file().sync_all().map_err(storage_error)?;
-    vault.put(&profile.key_id, roots)?;
+    vault.put(&descriptor.profile.key_id, roots)?;
     match file.persist_noclobber(path) {
-        Ok(_) => Ok(profile.name),
+        Ok(_) => Ok(descriptor.profile.name),
         Err(error) => {
-            vault.remove(&profile.key_id)?;
+            vault.remove(&descriptor.profile.key_id)?;
             if error.error.kind() == ErrorKind::AlreadyExists {
                 return Err(backup::already_exists());
             }
@@ -258,10 +236,7 @@ fn unlock_credentials(
 ) -> Result<Credentials, ApiError> {
     let record = record(path)?
         .ok_or_else(|| ApiError::new("profile_missing", "Create a local profile first."))?;
-    let member = record
-        .memberships
-        .iter()
-        .find(|m| m.server_id().ok().as_ref() == Some(server));
+    let member = record.profile.membership(server);
     let (username, invite) = match sign_in {
         SignIn::WithUsername { username, invite } => (username, invite),
         SignIn::SavedMembership => {
@@ -271,25 +246,25 @@ fn unlock_credentials(
             (member.username.clone(), String::new())
         }
     };
-    let roots = vault.read(&record.key_id)?;
+    let roots = vault.read(&record.profile.key_id)?;
     let (membership, device) = roots.split_first_chunk::<32>().ok_or_else(locked)?;
     let device = device.try_into().map_err(|_| locked())?;
     let mut scoped = ProfileCredentials::new(membership, device, server, username, invite)
         .map_err(crate::commands::api_error)?;
     if let Some(member) = member {
         let user = member.user_id.parse().map_err(storage_error)?;
-        scoped = if let Some(grants) = record.recovery_grants.get(server.as_str()) {
+        scoped = if let Some(grants) = record.profile.recovery_grants.get(server.as_str()) {
             scoped.recovering(user, grants.to_wire())
         } else {
             scoped.existing_member(user)
         };
     }
     if let Some(cache) = cache {
-        for chosen in relay::chosen_all(path, &record.key_id).unwrap_or_default() {
+        for chosen in relay::chosen_all(path, &record.profile.key_id).unwrap_or_default() {
             if let Ok(id) = crate::commands::parse_server_id(&chosen.id)
                 && let Ok(key) = ss_client_core::profile_sync::RelayKey::new(membership, id.clone())
             {
-                cache.remember(record.key_id.clone(), id, key);
+                cache.remember(record.profile.key_id.clone(), id, key);
             }
         }
     }
@@ -298,8 +273,8 @@ fn unlock_credentials(
 
 /// Read only the recoverable half. The device root remains installation-local.
 pub(crate) fn membership_root(path: &Path) -> Result<Zeroizing<[u8; 32]>, ApiError> {
-    let profile = record(path)?.ok_or_else(catalog::missing)?;
-    read_membership_root(&profile.key_id, &vault::System)
+    let rec = record(path)?.ok_or_else(catalog::missing)?;
+    read_membership_root(&rec.profile.key_id, &vault::System)
 }
 
 fn read_membership_root(key_id: &str, vault: &impl Vault) -> Result<Zeroizing<[u8; 32]>, ApiError> {
@@ -315,8 +290,8 @@ pub async fn get_local_profile(state: State<'_, AppState>) -> Result<Option<Stri
     let path = state.profile_path.clone();
     tokio::task::spawn_blocking(move || {
         let profile = record(&path)?;
-        vault::available(profile.as_ref().map(|p| p.key_id.as_str()))?;
-        Ok(profile.map(|p| p.name))
+        vault::available(profile.as_ref().map(|p| p.profile.key_id.as_str()))?;
+        Ok(profile.map(|p| p.profile.name))
     })
     .await
     .map_err(storage_error)?
@@ -348,8 +323,8 @@ pub async fn get_profile_details(
             Some(slot) => selection::path_for(&path, slot)?,
         };
         Ok(record(&path)?.map(|p| ProfileDetails {
-            name: p.name,
-            photo: p.photo,
+            name: p.profile.name,
+            photo: p.profile.photo,
         }))
     })
     .await
@@ -379,13 +354,16 @@ pub async fn edit_local_profile(
             ));
         }
         let mut current = record(&path)?.ok_or_else(catalog::missing)?;
-        if current.previous_appearance.is_none() && (current.name != name || current.photo != photo)
+        if current.previous_appearance.is_none()
+            && (current.profile.name != name || current.profile.photo != photo)
         {
-            current.previous_appearance =
-                Some(appearance_id(&current.name, current.photo.as_deref()));
+            current.previous_appearance = Some(appearance_id(
+                &current.profile.name,
+                current.profile.photo.as_deref(),
+            ));
         }
-        current.name.clone_from(&name);
-        current.photo.clone_from(&photo);
+        current.profile.name.clone_from(&name);
+        current.profile.photo.clone_from(&photo);
         catalog::persist(&path, &current)?;
         Ok(ProfileDetails { name, photo })
     })
@@ -444,6 +422,23 @@ mod tests {
             self.0.lock().unwrap().remove(id);
             Ok(())
         }
+    }
+
+    #[test]
+    fn existing_flat_profile_metadata_round_trips_with_host_device_fields() {
+        let stored = serde_json::json!({
+            "name": "Studio", "key_id": "vault-item", "identity": "stable",
+            "device_name": "Laptop", "previous_appearance": "previous",
+            "backup_after_removal": true,
+            "grant_generations": {"friends.example:443": 2},
+            "synced_grants": {"friends.example:443": 1},
+            "synced": "roster-digest"
+        });
+        let mut record: Record = serde_json::from_value(stored.clone()).unwrap();
+        assert_eq!(record.profile.choice_key(), "stable");
+        assert_eq!(record.device_name.as_deref(), Some("Laptop"));
+        record.profile.hold_grants = true;
+        assert_eq!(serde_json::to_value(record).unwrap(), stored);
     }
 
     #[test]

@@ -7,6 +7,15 @@ Tokio runtime, certificate `PinStore`, and optionally a session `Storage`.
 `Credentials::Bot` token) and last server. Unknown or changed certificates
 return an actionable error; only the host can approve.
 
+For profile sign-in, supply local slots in primary-first order and device
+choices to [`SelectionIndex`](src/profile/selection.rs). Resolve the choice
+before connecting. If it yields a pending change, call `record_success`
+with a fresh index after authentication and persist the returned choices.
+Discard the pending change on cancellation or refusal. [`ProfileState`](src/profile/policy.rs)
+tracks confirmed accounts and recovery grants. [`roster`](src/profile/roster.rs)
+stages and merges membership edits. The host manages files, credential
+access and running sessions.
+
 Subscribe to `ClientEvent`, then read `client.state()`: events describe
 applied changes, so on broadcast lag read the state again, and never hold a
 read guard across await. `channel_tree()` gives stable order;

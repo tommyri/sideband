@@ -130,7 +130,10 @@ async fn discover(state: &AppState) -> Result<SyncOptions, ApiError> {
         let Some(record) = record(&path)? else {
             return Ok::<_, ApiError>((Vec::new(), Vec::new()));
         };
-        Ok((record.memberships, chosen_all(&path, &record.key_id)?))
+        Ok((
+            record.profile.memberships,
+            chosen_all(&path, &record.profile.key_id)?,
+        ))
     })
     .await
     .map_err(storage_error)??;
@@ -278,7 +281,7 @@ async fn save_copy(
     let (mut profile, key_id, previous_appearance, before) =
         tokio::task::spawn_blocking(move || {
             let record = record(&path)?.ok_or_else(catalog::missing)?;
-            let before = servers::load(&path, &record.key_id)?;
+            let before = servers::load(&path, &record.profile.key_id)?;
             if before.as_ref().is_some_and(|c| {
                 !c.contains(server.as_str()) && c.servers().len() >= servers::MAX_RELAYS
             }) {
@@ -289,7 +292,7 @@ async fn save_copy(
             }
             Ok::<_, ApiError>((
                 catalog::snapshot(&path)?,
-                record.key_id,
+                record.profile.key_id,
                 record.previous_appearance,
                 before,
             ))
@@ -357,8 +360,9 @@ fn record_choice(
     profile: &PortableProfile,
 ) -> Result<(), ApiError> {
     let mut current = record(path)?.ok_or_else(catalog::missing)?;
-    if current.key_id != key_id
+    if current.profile.key_id != key_id
         || !current
+            .profile
             .memberships
             .iter()
             .any(|m| m.server_id().ok().as_ref() == Some(id))
@@ -385,8 +389,8 @@ fn record_choice(
     servers::save(path, &choice)?;
     if current.previous_appearance.is_some() {
         // A concurrent edit remains a successor to the just-saved snapshot.
-        current.previous_appearance = (current.name != profile.name
-            || current.photo != profile.photo)
+        current.previous_appearance = (current.profile.name != profile.name
+            || current.profile.photo != profile.photo)
             .then(|| super::appearance_id(&profile.name, profile.photo.as_deref()));
         catalog::persist(path, &current)?;
     }
@@ -447,7 +451,7 @@ pub(super) async fn sync_status(state: &AppState) -> Result<ProfileSyncStatus, A
         let Some(rec) = record(&path)? else {
             return Ok((None, None));
         };
-        Ok::<_, ApiError>((servers::load(&path, &rec.key_id)?, Some(rec)))
+        Ok::<_, ApiError>((servers::load(&path, &rec.profile.key_id)?, Some(rec)))
     })
     .await
     .map_err(storage_error)??;
@@ -471,7 +475,7 @@ pub(super) async fn sync_status(state: &AppState) -> Result<ProfileSyncStatus, A
         });
     }
     status.pending = if status.servers.is_empty() {
-        super::roster::pending(&rec)?
+        super::roster::pending(&rec.profile)?
     } else {
         !status.servers.iter().any(|s| s.current)
     };
@@ -499,9 +503,10 @@ async fn verify_copy(
     let (relays, key_id) = tokio::task::spawn_blocking(move || {
         let record = record(&path)?.ok_or_else(catalog::missing)?;
         let mut relays = Vec::new();
-        for server in chosen_all(&path, &record.key_id)? {
+        for server in chosen_all(&path, &record.profile.key_id)? {
             let id = parse_server_id(&server.id)?;
             if let Some(member) = record
+                .profile
                 .memberships
                 .iter()
                 .find(|m| m.server_id().ok().as_ref() == Some(&id))
@@ -509,7 +514,7 @@ async fn verify_copy(
                 relays.push((id, member.clone()));
             }
         }
-        Ok::<_, ApiError>((relays, record.key_id))
+        Ok::<_, ApiError>((relays, record.profile.key_id))
     })
     .await
     .map_err(storage_error)??;

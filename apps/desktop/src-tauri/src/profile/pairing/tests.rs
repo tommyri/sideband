@@ -65,7 +65,11 @@ fn only_the_reviewed_transcript_and_requester_can_open_the_transfer() {
     );
     assert!(backup::install_transfer(&new, &clear, &vault).is_err());
     clear.fill(0);
-    let secrets = |p| vault.read(&record(p).unwrap().unwrap().key_id).unwrap();
+    let secrets = |p| {
+        vault
+            .read(&record(p).unwrap().unwrap().profile.key_id)
+            .unwrap()
+    };
     let (first, second) = (secrets(&old), secrets(&new));
     assert_eq!(&first[..32], &second[..32]);
     assert_ne!(&first[32..], &second[32..]);
@@ -154,7 +158,8 @@ mod desktop {
             if let Ok(Some(rec)) = record(&self.dir.path().join("profile.json")) {
                 // Drop can run on the test's only async worker. Keep blocking
                 // keyring I/O off that worker, including during unwinding.
-                let _ = std::thread::spawn(move || vault::System.remove(&rec.key_id)).join();
+                let _ =
+                    std::thread::spawn(move || vault::System.remove(&rec.profile.key_id)).join();
             }
         }
     }
@@ -198,7 +203,11 @@ mod desktop {
             .storage
             .profile_session(
                 id,
-                &record(&pc.state().profile_path).unwrap().unwrap().key_id,
+                &record(&pc.state().profile_path)
+                    .unwrap()
+                    .unwrap()
+                    .profile
+                    .key_id,
                 &user,
             )
             .unwrap();
@@ -207,7 +216,11 @@ mod desktop {
             .storage
             .profile_session(
                 id,
-                &record(&mac.state().profile_path).unwrap().unwrap().key_id,
+                &record(&mac.state().profile_path)
+                    .unwrap()
+                    .unwrap()
+                    .profile
+                    .key_id,
                 &user,
             )
             .unwrap();

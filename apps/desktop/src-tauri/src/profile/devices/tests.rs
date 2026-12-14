@@ -27,8 +27,8 @@ fn each_computer_lists_its_own_keys_and_a_removal_outlives_later_writes() {
     let (mut mac, mut pc) = (record("mac"), record("pc"));
     let north = member("north.example");
     let tape = member("tape.example");
-    mac.memberships = vec![north.clone(), tape.clone()];
-    pc.memberships = vec![north.clone()];
+    mac.profile.memberships = vec![north.clone(), tape.clone()];
+    pc.profile.memberships = vec![north.clone()];
     mac.device_name = Some("MacBook".into());
     pc.device_name = Some("Gaming PC".into());
     assert!(needs_roots(&mac));
@@ -81,7 +81,7 @@ fn each_computer_lists_its_own_keys_and_a_removal_outlives_later_writes() {
     merge(&mut copy, &pc.devices);
 
     // The Mac writes again (a late copy) and an old replica comes back.
-    mac.memberships.pop();
+    mac.profile.memberships.pop();
     refresh_own(&mut mac, Some(&roots(2))).unwrap();
     for late in [&mac.devices, &stale] {
         merge(&mut copy, late);
@@ -134,7 +134,7 @@ fn keys_no_computer_names_are_unrecognized_and_the_current_device_comes_first() 
     let mut pc = record("pc");
     let north = member("north.example");
     let server = north.server_id().unwrap().as_str().to_owned();
-    pc.memberships = vec![north];
+    pc.profile.memberships = vec![north];
     pc.device_name = Some("Gaming PC".into());
     refresh_own(&mut pc, Some(&roots(3))).unwrap();
     let own = URL_SAFE_NO_PAD
@@ -171,7 +171,7 @@ fn a_key_another_computer_lists_is_never_removed_and_leftovers_stay_visible() {
     let mut pc = record("pc");
     let north = member("north.example");
     let server = north.server_id().unwrap().as_str().to_owned();
-    pc.memberships = vec![north];
+    pc.profile.memberships = vec![north];
     pc.device_name = Some("Gaming PC".into());
     refresh_own(&mut pc, Some(&roots(3))).unwrap();
     let pc_key = pc.devices[&actor("pc")].keys[&server].clone();
@@ -213,7 +213,7 @@ fn a_key_another_computer_lists_is_never_removed_and_leftovers_stay_visible() {
 fn another_writer_cannot_change_this_computers_own_entry() {
     let mut pc = record("pc");
     let north = member("north.example");
-    pc.memberships = vec![north];
+    pc.profile.memberships = vec![north];
     pc.device_name = Some("Gaming PC".into());
     refresh_own(&mut pc, Some(&roots(3))).unwrap();
     let mine = pc.devices[&actor("pc")].clone();

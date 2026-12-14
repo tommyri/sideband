@@ -6,9 +6,9 @@
 flowchart LR
     subgraph Client["Desktop client (Tauri 2)"]
         UI["React UI<br/>(webview)"]
-        Shell["Tauri shell (Rust)<br/>profiles, pins, sessions, saved servers"]
+        Shell["Tauri shell (Rust)<br/>profile files, pins, sessions, saved servers"]
         Vault["System credential store<br/>membership and device roots"]
-        Core["ss-client-core<br/>connection, state, voice session"]
+        Core["ss-client-core<br/>profile rules, connection, state, voice session"]
         Audio["ss-audio<br/>cpal → opus → datagrams<br/>jitter buffer → decode → mix"]
         Input["ss-input<br/>raw PTT listener"]
         Video["ss-video<br/>native capture → H.264"]
@@ -51,7 +51,7 @@ sideband/                      # repository root (crates keep the ss- prefix)
 │   ├── ss-audio/              # device I/O, resampling, opus wrapper, jitter buffer, mixer, processing chain
 │   ├── ss-input/              # global raw input listener (PTT) per OS
 │   ├── ss-video/              # native screen/window capture, scale, H.264 encode
-│   ├── ss-client-core/        # headless client: connection manager, state store, voice session, events
+│   ├── ss-client-core/        # profile rules, connection manager, state store, voice session, events
 │   ├── ss-cli/                # headless test client (spike, load tests, diagnostics)
 │   └── ss-server/             # the server binary
 ├── apps/
@@ -171,12 +171,18 @@ only on `ss-core`; `ss-video` is transport-independent and optionally feeds
   so `ss-cli` pays nothing for emoji. The desktop shell saves each set,
   caches images on disk and serves them to the webview through the
   `sideband-emoji:` scheme (T-121).
-- The Tauri shell coordinates profile selection, pairing, recovery, local
-  credentials, certificate approval, the saved directory and the active
-  voice session. It projects core state into typed replies and emits both
-  legacy `ss://event` notifications and scoped `ss://view-change` updates.
-  Moving portable profile policy out of the shell is planned in
-  [T-142](tasks/T-142-portable-profile-policy.md). The desktop uses
+- [Client core](../../crates/ss-client-core/src/profile.rs) owns the
+  [T-142](tasks/T-142-portable-profile-policy.md) profile rules. `policy`
+  tracks each server's confirmed member and grant generation. `roster`
+  merges membership history and `selection` resolves defaults, conflicts
+  and personal server names. A remembered choice requires a successful
+  sign-in and a second check of the observed revision. Sync can change
+  the next sign-in choice without changing a running session.
+- The Tauri shell reads profile slots, persists changes, accesses the
+  credential store and coordinates pairing, backup, relay transport,
+  certificate approval, the saved directory and active sessions. It
+  projects core state into typed replies and emits both legacy
+  `ss://event` notifications and scoped `ss://view-change` updates. The desktop uses
   [scoped reads](tasks/T-138-scoped-desktop-refresh.md) for live updates.
   Startup, resync and sequence gaps read the current Rust snapshot.
   Later sign-in pages reach the same views through scoped notifications.

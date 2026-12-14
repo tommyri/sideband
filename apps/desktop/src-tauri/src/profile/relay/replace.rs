@@ -54,8 +54,8 @@ pub(super) async fn replace(
     let path = state.profile_path.clone();
     let (profile, key_id, choice) = tokio::task::spawn_blocking(move || {
         let rec = record(&path)?.ok_or_else(catalog::missing)?;
-        let choice = servers::load(&path, &rec.key_id)?.ok_or_else(unavailable)?;
-        Ok::<_, ApiError>((catalog::snapshot(&path)?, rec.key_id, choice))
+        let choice = servers::load(&path, &rec.profile.key_id)?.ok_or_else(unavailable)?;
+        Ok::<_, ApiError>((catalog::snapshot(&path)?, rec.profile.key_id, choice))
     })
     .await
     .map_err(storage_error)??;
@@ -160,7 +160,7 @@ pub(super) fn commit(
     covered: &roster::Roster,
 ) -> Result<(), ApiError> {
     let rec = record(path)?.ok_or_else(catalog::missing)?;
-    let mut choice = servers::load(path, &rec.key_id)?.ok_or_else(unavailable)?;
+    let mut choice = servers::load(path, &rec.profile.key_id)?.ok_or_else(unavailable)?;
     if choice.set() != *before {
         return Err(changed_elsewhere());
     }

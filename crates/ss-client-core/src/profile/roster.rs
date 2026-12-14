@@ -12,20 +12,19 @@
 //! A device keeps only its own grants in its history. It moves a grant it
 //! receives to its pending recovery grants, used once to enroll. A lost or
 //! removed device therefore holds no other device's grant to enroll a new key.
-use super::{Record, backup::Grant, catalog::Membership, selection::actor, storage_error};
-use crate::{commands::parse_server_id, types::ApiError};
+use super::{Grant, Membership, PolicyError, ProfileState, parse_server_id, selection::actor};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use ss_net::pins::ServerId;
 use std::{cmp::Ordering, collections::BTreeMap};
 
-pub(crate) type Roster = BTreeMap<String, Entry>;
+pub type Roster = BTreeMap<String, Entry>;
 
 /// A membership and the writer's recovery grant. Another installation of the
 /// profile presents the grant once to enroll its own device key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Joined {
+pub struct Joined {
     pub membership: Membership,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grant: Option<Grant>,
@@ -33,16 +32,16 @@ pub(crate) struct Joined {
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Entry {
+pub struct Entry {
     clock: BTreeMap<String, u64>,
     // `None` records a removal.
     live: BTreeMap<String, Option<Joined>>,
 }
 
 impl Entry {
-    fn set(&mut self, actor: &str, value: Option<Joined>) -> Result<(), ApiError> {
+    fn set(&mut self, actor: &str, value: Option<Joined>) -> Result<(), PolicyError> {
         let counter = self.clock.entry(actor.into()).or_default();
-        *counter = counter.checked_add(1).ok_or_else(invalid)?;
+        *counter = counter.checked_add(1).ok_or(PolicyError::InvalidProfile)?;
         self.live = BTreeMap::from([(actor.into(), value)]);
         Ok(())
     }
@@ -74,7 +73,7 @@ impl Entry {
     }
 
     /// The membership this history settles on, if it is still joined.
-    pub(super) fn winner(&self) -> Option<&Joined> {
+    pub fn winner(&self) -> Option<&Joined> {
         if self.live.values().any(Option::is_none) {
             return None;
         }
@@ -95,25 +94,21 @@ impl Entry {
     }
 }
 
-fn invalid() -> ApiError {
-    ApiError::new(
-        "invalid_profile",
-        "The profile contains invalid membership details.",
-    )
-}
-
-pub(super) fn merge(into: &mut Roster, other: &Roster) {
+pub fn merge(into: &mut Roster, other: &Roster) {
     for (server, remote) in other {
         into.entry(server.clone()).or_default().merge(remote);
     }
 }
 
-pub(super) fn validate(roster: &Roster) -> Result<(), ApiError> {
+pub fn validate(roster: &Roster) -> Result<(), PolicyError> {
     if roster.len() > 4096 {
-        return Err(invalid());
+        return Err(PolicyError::InvalidProfile);
     }
     for (server, entry) in roster {
-        if parse_server_id(server).map_err(|_| invalid())?.as_str() != server
+        if parse_server_id(server)
+            .map_err(|_| PolicyError::InvalidProfile)?
+            .as_str()
+            != server
             || entry.clock.len() > 4096
             || entry.live.is_empty()
             || entry
@@ -122,13 +117,13 @@ pub(super) fn validate(roster: &Roster) -> Result<(), ApiError> {
                 .any(|(a, n)| a.len() != 64 || !a.bytes().all(|b| b.is_ascii_hexdigit()) || *n == 0)
             || entry.live.keys().any(|a| !entry.clock.contains_key(a))
         {
-            return Err(invalid());
+            return Err(PolicyError::InvalidProfile);
         }
         for joined in entry.live.values().flatten() {
             if joined.membership.validate()?.as_str() != server
                 || joined.grant.as_ref().is_some_and(|g| !g.is_well_formed())
             {
-                return Err(invalid());
+                return Err(PolicyError::InvalidProfile);
             }
         }
     }
@@ -136,7 +131,7 @@ pub(super) fn validate(roster: &Roster) -> Result<(), ApiError> {
 }
 
 /// Memberships this history keeps, ordered by server.
-pub(super) fn memberships(roster: &Roster) -> Vec<Membership> {
+pub fn memberships(roster: &Roster) -> Vec<Membership> {
     roster
         .values()
         .filter_map(Entry::winner)
@@ -151,7 +146,7 @@ fn joined(roster: &Roster, server: &str) -> Option<Membership> {
         .map(|j| j.membership.clone())
 }
 
-fn local(rec: &Record, server: &str) -> Option<Membership> {
+fn local(rec: &ProfileState, server: &str) -> Option<Membership> {
     rec.memberships
         .iter()
         .find(|m| m.server_id().is_ok_and(|id| id.as_str() == server))
@@ -163,7 +158,7 @@ fn local(rec: &Record, server: &str) -> Option<Membership> {
 // generation writes the membership again with a fresh grant, so a computer
 // that was offline can still enroll. A grant from a newer generation than
 // this device knows is left alone until it signs in again.
-fn stale_grant(rec: &Record, id: &ServerId) -> bool {
+fn stale_grant(rec: &ProfileState, id: &ServerId) -> bool {
     let Some(&current) = rec.grant_generations.get(id.as_str()) else {
         return false;
     };
@@ -177,7 +172,7 @@ fn stale_grant(rec: &Record, id: &ServerId) -> bool {
 
 /// Local joins, updates and removals the history has not recorded yet, and
 /// memberships whose grant a device removal cancelled.
-pub(super) fn edits(rec: &Record) -> Result<Vec<(ServerId, Option<Membership>)>, ApiError> {
+pub fn edits(rec: &ProfileState) -> Result<Vec<(ServerId, Option<Membership>)>, PolicyError> {
     let mut edits = Vec::new();
     for member in &rec.memberships {
         let id = member.server_id()?;
@@ -195,10 +190,10 @@ pub(super) fn edits(rec: &Record) -> Result<Vec<(ServerId, Option<Membership>)>,
 
 /// Record local edits under this installation's actor. Each join carries the
 /// grant `grant` returns for it, if any.
-pub(super) fn stage(
-    rec: &mut Record,
-    mut grant: impl FnMut(&ServerId, &Membership) -> Result<Option<Grant>, ApiError>,
-) -> Result<bool, ApiError> {
+pub fn stage(
+    rec: &mut ProfileState,
+    mut grant: impl FnMut(&ServerId, &Membership) -> Result<Option<Grant>, PolicyError>,
+) -> Result<bool, PolicyError> {
     let writer = actor(&rec.key_id);
     let edits = edits(rec)?;
     for (id, member) in &edits {
@@ -218,13 +213,13 @@ pub(super) fn stage(
     Ok(!edits.is_empty())
 }
 
-fn digest(roster: &Roster) -> Result<String, ApiError> {
-    let bytes = serde_json::to_vec(roster).map_err(storage_error)?;
+pub fn digest(roster: &Roster) -> Result<String, PolicyError> {
+    let bytes = serde_json::to_vec(roster)?;
     Ok(URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref()))
 }
 
 /// Whether this device holds changes the sync server has not acknowledged.
-pub(super) fn pending(rec: &Record) -> Result<bool, ApiError> {
+pub fn pending(rec: &ProfileState) -> Result<bool, PolicyError> {
     Ok(!edits(rec)?.is_empty()
         || (!rec.roster.is_empty() && rec.synced.as_deref() != Some(&*digest(&rec.roster)?)))
 }
@@ -232,7 +227,7 @@ pub(super) fn pending(rec: &Record) -> Result<bool, ApiError> {
 /// Merge the history the sync server acknowledged. Apply each membership it
 /// changed unless this device edited that membership meanwhile; the next sync
 /// records that edit as a successor. Returns the servers this removed.
-pub(super) fn apply(rec: &mut Record, acknowledged: &Roster) -> Result<Vec<ServerId>, ApiError> {
+pub fn apply(rec: &mut ProfileState, acknowledged: &Roster) -> Result<Vec<ServerId>, PolicyError> {
     let mut removed = Vec::new();
     for (server, remote) in acknowledged {
         let before = joined(&rec.roster, server);
@@ -272,11 +267,8 @@ pub(super) fn apply(rec: &mut Record, acknowledged: &Roster) -> Result<Vec<Serve
                 }
                 rec.memberships.push(j.membership);
             }
-            (None, Some(i)) => {
-                rec.memberships.remove(i);
-                rec.recovery_grants.remove(server);
-                rec.grant_generations.remove(server);
-                rec.synced_grants.remove(server);
+            (None, Some(_)) => {
+                rec.forget(&id);
                 removed.push(id);
             }
             (None, None) => {}
@@ -292,7 +284,7 @@ pub(super) fn apply(rec: &mut Record, acknowledged: &Roster) -> Result<Vec<Serve
     }
     validate(&rec.roster)?;
     if rec.memberships.len() > 4096 {
-        return Err(invalid());
+        return Err(PolicyError::InvalidProfile);
     }
     // Later local edits stay pending until a server acknowledges them.
     let mut confirmed = acknowledged.clone();
@@ -308,7 +300,7 @@ mod tests {
     use super::*;
     use ss_net::{pins::TrustPolicy, tls::Fingerprint};
 
-    fn record(key_id: &str) -> Record {
+    fn record(key_id: &str) -> ProfileState {
         serde_json::from_value(serde_json::json!({"name": "Tommy", "key_id": key_id})).unwrap()
     }
     fn member(host: &str) -> Membership {
@@ -325,16 +317,16 @@ mod tests {
         }
     }
     #[allow(clippy::unnecessary_wraps)] // The signature `stage` takes.
-    fn grant(_: &ServerId, _: &Membership) -> Result<Option<Grant>, ApiError> {
+    fn grant(_: &ServerId, _: &Membership) -> Result<Option<Grant>, PolicyError> {
         Ok(Some(Grant::example()))
     }
     // Stage local edits, then exchange histories through a shared copy.
-    fn sync(rec: &mut Record, relay: &mut Roster) -> Vec<ServerId> {
+    fn sync(rec: &mut ProfileState, relay: &mut Roster) -> Vec<ServerId> {
         stage(rec, grant).unwrap();
         merge(relay, &rec.roster);
         apply(rec, &relay.clone()).unwrap()
     }
-    fn hosts(rec: &Record) -> Vec<&str> {
+    fn hosts(rec: &ProfileState) -> Vec<&str> {
         let mut v: Vec<_> = rec.memberships.iter().map(|m| m.host.as_str()).collect();
         v.sort_unstable();
         v
@@ -390,6 +382,59 @@ mod tests {
         sync(&mut pc, &mut relay);
         sync(&mut mac, &mut relay);
         assert!(mac.memberships.contains(&tape));
+    }
+
+    #[test]
+    fn a_removal_beats_an_independent_join_in_either_delivery_order() {
+        let north = member("north.example");
+        let id = north.server_id().unwrap();
+        let mut old = record("old");
+        old.remember_signed_in(north.clone(), Some(1)).unwrap();
+        stage(&mut old, grant).unwrap();
+        let original = old.roster.clone();
+        assert!(old.forget(&id));
+        stage(&mut old, grant).unwrap();
+
+        // The other installation has never seen the original join or removal.
+        let mut fresh = record("fresh");
+        fresh.remember_signed_in(north, Some(1)).unwrap();
+        stage(&mut fresh, grant).unwrap();
+        let mut expected = old.roster.clone();
+        merge(&mut expected, &fresh.roster);
+        for (first, second) in [(&old.roster, &fresh.roster), (&fresh.roster, &old.roster)] {
+            let mut relay = first.clone();
+            for copy in [second, first, &original, second] {
+                merge(&mut relay, copy);
+                assert_eq!(memberships(&relay), []);
+            }
+            assert_eq!(relay, expected);
+            let mut reader = record("reader");
+            for copy in [first, second, &original, first] {
+                apply(&mut reader, copy).unwrap();
+            }
+            assert!(reader.memberships.is_empty() && reader.recovery_grants.is_empty());
+        }
+    }
+
+    #[test]
+    fn only_the_confirmed_member_can_consume_a_pending_grant() {
+        let mut reader = record("reader");
+        let north = member("north.example");
+        let id = north.server_id().unwrap();
+        reader.memberships.push(north.clone());
+        reader
+            .recovery_grants
+            .insert(id.as_str().into(), Grant::example());
+        assert!(matches!(
+            reader.remember_signed_in(member("north.example"), Some(1)),
+            Err(PolicyError::MembershipChanged)
+        ));
+        assert!(reader.recovery_grants.contains_key(id.as_str()));
+        assert_eq!(reader.grant_generation(&id), 0);
+        assert!(reader.remember_signed_in(north.clone(), Some(1)).unwrap());
+        assert!(reader.recovery_grants.is_empty());
+        assert_eq!(reader.grant_generation(&id), 1);
+        assert!(!reader.remember_signed_in(north, Some(1)).unwrap());
     }
 
     #[test]

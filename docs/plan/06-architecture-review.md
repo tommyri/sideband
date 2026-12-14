@@ -44,6 +44,11 @@ the legacy refusal, the same sign-in with paging, live changes during
 delayed pages and voice recovery through repeated outages. Clients and
 servers that do not negotiate paging retain the legacy size limit.
 
+**T-142 moved profile rules to client core.** The
+[fixture comparison](tasks/T-142-portable-profile-policy.md#verification)
+matched all prior outcomes. New checks cover a refused reconnect and a
+paired computer changing the next default during a live session.
+
 Book the listening group and VPS early. T-069 can run on the current server.
 
 Priority determines what to pick when more than one task is ready.
@@ -97,6 +102,7 @@ Use these focused checks during implementation.
 | T-087, T-136 | Run `cargo test -p ss-input -p ss-client-core -p ss-audio --lib`. Test the native backends and remote listener separately. |
 | T-139 to T-141 | Run `cargo test -p ss-server --test welcome_bound -- --nocapture` and `cargo test -p ss-server --test client_core`. |
 | T-136, T-141 | Run `cargo test -p ss-server --test client_core two_minute_random_outages_leave_no_stuck_client_or_voice_tracks -- --ignored --exact` explicitly. The default suite skips it. |
+| T-142 | Run `cargo test -p ss-client-core --lib profile::` for the portable rules and `cargo test -p socialspeak-desktop --lib profile::` for persistence, backup, pairing and relay integration. |
 | T-143 | Run `pnpm run test:compact` in `apps/desktop` and repeat the join on installed builds with native credentials. |
 
 ## Ownership and rollout

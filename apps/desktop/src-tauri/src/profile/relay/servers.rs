@@ -185,7 +185,7 @@ impl Choice {
         if !self.contains(relay) {
             return Ok(false);
         }
-        let digest = digest(roster)?;
+        let digest = roster::digest(roster)?;
         Ok(self.acknowledged.insert(relay.into(), digest.clone()) != Some(digest))
     }
 
@@ -196,15 +196,10 @@ impl Choice {
 
     /// Whether `relay` holds this device's latest membership history.
     pub(super) fn current(&self, relay: &str, rec: &Record) -> Result<bool, ApiError> {
-        Ok(roster::edits(rec)?.is_empty()
-            && self.acknowledged.get(relay).map(String::as_str) == Some(&*digest(&rec.roster)?))
+        Ok(roster::edits(&rec.profile)?.is_empty()
+            && self.acknowledged.get(relay).map(String::as_str)
+                == Some(&*roster::digest(&rec.profile.roster)?))
     }
-}
-
-fn digest(roster: &roster::Roster) -> Result<String, ApiError> {
-    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    let bytes = serde_json::to_vec(roster).map_err(storage_error)?;
-    Ok(URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref()))
 }
 
 fn file(path: &Path) -> std::path::PathBuf {
@@ -219,7 +214,7 @@ pub(super) fn load(path: &Path, key_id: &str) -> Result<Option<Choice>, ApiError
             Ok((choice.key_id == key_id).then_some(choice))
         }
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(record(path)?
-            .filter(|r| r.key_id == key_id)
+            .filter(|r| r.profile.key_id == key_id)
             .and_then(|r| r.paired_relay)
             .map(|server| Choice {
                 key_id: key_id.into(),

@@ -8,7 +8,7 @@ use crate::{
     types::ApiError,
 };
 use serde::{Deserialize, Serialize};
-use ss_client_core::{profile::ProfileCredentials, v1};
+use ss_client_core::profile::ProfileCredentials;
 use ss_core::Id;
 use ss_net::pins::ServerId;
 use std::{
@@ -26,76 +26,28 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux::pick;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Grant {
-    source: Vec<u8>,
-    authorization: Vec<u8>,
-    // Omitted at 0 so files and copies with older grants keep their shape.
-    #[serde(default, skip_serializing_if = "is_zero")]
+pub(crate) use ss_client_core::profile::{Grant, Grants};
+
+/// Sign a recovery grant for `user` with this installation's device key,
+/// at the server's latest grant generation as this device knows it.
+pub(super) fn sign_grant(
+    roots: &[u8],
+    server: &ServerId,
+    user: &str,
     generation: u64,
+) -> Result<Grant, ApiError> {
+    let (root, device) = roots.split_first_chunk::<32>().ok_or_else(locked)?;
+    let device = device.try_into().map_err(|_| locked())?;
+    let user = user.parse().map_err(storage_error)?;
+    let keys = ProfileCredentials::new(root, device, server, String::new(), String::new())
+        .map_err(crate::commands::api_error)?;
+    let proof = keys.recovery_grant(user, generation);
+    Ok(Grant {
+        source: proof.source.to_vec(),
+        authorization: proof.authorization.to_vec(),
+        generation,
+    })
 }
-
-#[allow(clippy::trivially_copy_pass_by_ref)] // The signature serde requires.
-const fn is_zero(value: &u64) -> bool {
-    *value == 0
-}
-
-impl Grant {
-    /// Sign a recovery grant for `user` with this installation's device key,
-    /// at the server's latest grant generation as this device knows it.
-    pub(super) fn sign(
-        roots: &[u8],
-        server: &ServerId,
-        user: &str,
-        generation: u64,
-    ) -> Result<Self, ApiError> {
-        let (root, device) = roots.split_first_chunk::<32>().ok_or_else(locked)?;
-        let device = device.try_into().map_err(|_| locked())?;
-        let user = user.parse().map_err(storage_error)?;
-        let keys = ProfileCredentials::new(root, device, server, String::new(), String::new())
-            .map_err(crate::commands::api_error)?;
-        let proof = keys.recovery_grant(user, generation);
-        Ok(Self {
-            source: proof.source.to_vec(),
-            authorization: proof.authorization.to_vec(),
-            generation,
-        })
-    }
-    /// A removal on the server cancels grants from older generations.
-    pub(super) const fn generation(&self) -> u64 {
-        self.generation
-    }
-    pub(super) fn is_well_formed(&self) -> bool {
-        // The server stores generations as signed 64-bit integers.
-        self.source.len() == 32
-            && self.authorization.len() == 64
-            && i64::try_from(self.generation).is_ok()
-    }
-    #[cfg(test)]
-    pub(super) fn example() -> Self {
-        Self {
-            source: vec![1; 32],
-            authorization: vec![2; 64],
-            generation: 0,
-        }
-    }
-    #[cfg(test)]
-    pub(super) fn example_at(generation: u64) -> Self {
-        Self {
-            generation,
-            ..Self::example()
-        }
-    }
-    pub(super) fn to_wire(&self) -> v1::RecoveryGrant {
-        v1::RecoveryGrant {
-            source: self.source.clone().into(),
-            authorization: self.authorization.clone().into(),
-            generation: self.generation,
-        }
-    }
-}
-pub(super) type Grants = BTreeMap<String, Grant>;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -150,22 +102,22 @@ fn file_error(_: impl std::fmt::Display) -> ApiError {
 
 fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Body), ApiError> {
     let record = record(path)?.ok_or_else(catalog::missing)?;
-    let roots = vault.read(&record.key_id)?;
+    let roots = vault.read(&record.profile.key_id)?;
     let root: &[u8; 32] = roots.first_chunk().ok_or_else(locked)?;
     let mut grants = BTreeMap::new();
-    for member in &record.memberships {
+    for member in &record.profile.memberships {
         let server = member.server_id()?;
         let grant = current_grant(&record, &roots, &server, member)?;
         grants.insert(server.as_str().to_owned(), grant);
     }
     let body = Body {
-        relay: super::relay::chosen(path, &record.key_id)?,
+        relay: super::relay::chosen(path, &record.profile.key_id)?,
         profile: PortableProfile {
             preferences: super::selection::effective(path, &record)?,
             names: super::selection::effective_names(path, &record)?,
-            name: record.name,
-            photo: record.photo,
-            memberships: record.memberships,
+            name: record.profile.name,
+            photo: record.profile.photo,
+            memberships: record.profile.memberships,
             // Membership history stays with the sync server. A restored or
             // paired installation starts its own from these memberships.
             roster: BTreeMap::default(),
@@ -187,13 +139,13 @@ pub(super) fn current_grant(
     server: &ServerId,
     member: &catalog::Membership,
 ) -> Result<Grant, ApiError> {
-    match record.recovery_grants.get(server.as_str()) {
+    match record.profile.recovery_grants.get(server.as_str()) {
         Some(pending) => Ok(pending.clone()),
-        None => Grant::sign(
+        None => sign_grant(
             roots,
             server,
             &member.user_id,
-            record.grant_generation(server),
+            record.profile.grant_generation(server),
         ),
     }
 }

@@ -64,7 +64,7 @@ impl Pair {
 }
 
 fn pending(dev: &AppState) -> bool {
-    roster::pending(&record(&dev.profile_path).unwrap().unwrap()).unwrap()
+    roster::pending(&record(&dev.profile_path).unwrap().unwrap().profile).unwrap()
 }
 fn member_of(dev: &AppState, id: &ServerId) -> Option<catalog::Membership> {
     catalog::memberships(&dev.profile_path)
@@ -124,6 +124,37 @@ fn own_id(client: &Client) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn a_synced_default_change_leaves_the_connected_account_in_place() {
+    let world = LoopbackRelay::new().await;
+    let pair = Pair::on(&world).await;
+    let id = world.address.id().unwrap();
+    let client = sign_in(&world, &pair.pc, &pair.vault, SignIn::SavedMembership).await;
+    let user = own_id(&client);
+    pair.pc
+        .clients()
+        .insert_session(client, Some("primary".into()))
+        .unwrap();
+    let original = pair.pc.client(&id).unwrap();
+    for choice in [Some("primary"), None] {
+        let path = &pair.mac.profile_path;
+        let observed = selection::choices(path, &id).unwrap();
+        selection::choose(path, &id, choice, &observed.revision).unwrap();
+        pair.sync_mac().await.unwrap();
+        pair.sync_pc().await.unwrap();
+        let next = selection::choices(&pair.pc.profile_path, &id).unwrap();
+        assert_eq!(next.default_id.as_deref(), choice);
+        let clients = pair.pc.clients();
+        let live = clients.session(&id).unwrap();
+        assert!(Arc::ptr_eq(&original, &live.client));
+        assert_eq!(live.profile_id.as_deref(), Some("primary"));
+        assert_eq!(own_id(&live.client), user);
+    }
+    drop(original);
+    let client = pair.pc.clients().remove(&id).unwrap();
+    crate::state::close(client).await;
+}
+
+#[tokio::test]
 async fn a_server_joined_on_windows_reaches_the_mac_after_windows_closes() {
     let relay = LoopbackRelay::new().await;
     let tape = LoopbackRelay::new().await;
@@ -171,7 +202,7 @@ async fn a_server_joined_on_windows_reaches_the_mac_after_windows_closes() {
     assert!(mac.client(&tape_id).is_none());
     let rec = record(&mac.profile_path).unwrap().unwrap();
     assert!(
-        !rec.recovery_grants.contains_key(tape_id.as_str()),
+        !rec.profile.recovery_grants.contains_key(tape_id.as_str()),
         "the Mac now signs in with its own enrolled device"
     );
     entered.close().await;
@@ -198,7 +229,7 @@ async fn an_unsent_join_survives_failed_retries_and_a_restart() {
         .await
         .unwrap();
         let rec = record(&pair.pc.profile_path).unwrap().unwrap();
-        assert_eq!(roster::edits(&rec).unwrap().len(), 1);
+        assert_eq!(roster::edits(&rec.profile).unwrap().len(), 1);
         assert!(pair.pc.profile_sync.locked.load(Ordering::Relaxed));
     }
     // Joining again follows an unlock, so the next sync may sign.
@@ -234,7 +265,7 @@ async fn an_unsent_join_survives_failed_retries_and_a_restart() {
     drop(pair.pc);
     let pc = AppState::open(&pair.folder.join("pc")).unwrap();
     let rec = record(&path).unwrap().unwrap();
-    assert!(roster::edits(&rec).unwrap().is_empty() && pending(&pc));
+    assert!(roster::edits(&rec.profile).unwrap().is_empty() && pending(&pc));
     let (access, key) = &pair.relay[1];
     reconcile(&pc, &pc.profile_path, access, key, pair.vault.clone())
         .await
@@ -321,20 +352,25 @@ async fn a_computer_offline_during_a_removal_joins_with_the_reissued_grant() {
     // The Mac receives the membership with the PC's grant, then goes offline.
     pair.sync_mac().await.unwrap();
     let pending_grant = |dev: &AppState| {
-        record(&dev.profile_path).unwrap().unwrap().recovery_grants[tape_id.as_str()].generation()
+        record(&dev.profile_path)
+            .unwrap()
+            .unwrap()
+            .profile
+            .recovery_grants[tape_id.as_str()]
+        .generation()
     };
     assert_eq!(pending_grant(&pair.mac), 0);
 
     // A lost computer read the same grant from the copy and enrolled a key.
     let lost = AppState::open(&pair.folder.join("lost")).unwrap();
     let pc = record(&pair.pc.profile_path).unwrap().unwrap();
-    let roots = pair.vault.read(&pc.key_id).unwrap();
+    let roots = pair.vault.read(&pc.profile.key_id).unwrap();
     let user: ss_core::Id = member_of(&pair.pc, &tape_id)
         .unwrap()
         .user_id
         .parse()
         .unwrap();
-    let kept = backup::Grant::sign(&roots, &tape_id, &user.to_string(), 0).unwrap();
+    let kept = backup::sign_grant(&roots, &tape_id, &user.to_string(), 0).unwrap();
     let credentials = ss_client_core::profile::ProfileCredentials::new(
         roots[..32].try_into().unwrap(),
         &[9; 32],
@@ -401,8 +437,8 @@ async fn a_computer_offline_during_a_removal_joins_with_the_reissued_grant() {
     assert_eq!(own_id(&entered), member);
     entered.close().await;
     let rec = record(&pair.mac.profile_path).unwrap().unwrap();
-    assert!(!rec.recovery_grants.contains_key(tape_id.as_str()));
-    assert_eq!(rec.grant_generations[tape_id.as_str()], 1);
+    assert!(!rec.profile.recovery_grants.contains_key(tape_id.as_str()));
+    assert_eq!(rec.profile.grant_generations[tape_id.as_str()], 1);
 }
 
 #[tokio::test]
@@ -426,7 +462,13 @@ async fn removing_the_lost_mac_applies_now_and_on_an_unreachable_server_after_it
     pair.sync_mac().await.unwrap();
     pair.sync_pc().await.unwrap();
     let pc = record(&pair.pc.profile_path).unwrap().unwrap();
-    let mac_id = selection::actor(&record(&pair.mac.profile_path).unwrap().unwrap().key_id);
+    let mac_id = selection::actor(
+        &record(&pair.mac.profile_path)
+            .unwrap()
+            .unwrap()
+            .profile
+            .key_id,
+    );
     let mac_entry = &pc.devices[&mac_id];
     assert!(mac_entry.keys.contains_key(tape_id.as_str()));
     assert!(mac_entry.keys.contains_key(relay_id.as_str()));
@@ -474,7 +516,7 @@ async fn removing_the_lost_mac_applies_now_and_on_an_unreachable_server_after_it
     let pc = record(&pair.pc.profile_path).unwrap().unwrap();
     assert!(pc.removing.is_empty());
     assert!(pc.backup_after_removal);
-    assert!(pc.grant_generations[tape_id.as_str()] >= 1);
+    assert!(pc.profile.grant_generations[tape_id.as_str()] >= 1);
     let refused = Client::connect_with_storage(
         tape.address.clone(),
         mac_credentials(&pair.vault),

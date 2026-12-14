@@ -184,20 +184,7 @@ fn duration_ms(duration: std::time::Duration) -> u64 {
 }
 
 pub(crate) fn parse_server_id(value: &str) -> Result<ServerId, ApiError> {
-    let (host, port) = if let Some(rest) = value.strip_prefix('[') {
-        let (host, port) = rest
-            .split_once("]:")
-            .ok_or_else(|| ApiError::new("invalid_server", "Invalid server identity."))?;
-        (host, port)
-    } else {
-        value
-            .rsplit_once(':')
-            .ok_or_else(|| ApiError::new("invalid_server", "Invalid server identity."))?
-    };
-    let port = port.parse::<u16>().map_err(|error| {
-        ApiError::new("invalid_server", "Invalid server port.").with_detail(error.to_string())
-    })?;
-    ServerId::new(host, port).map_err(|error| ApiError::new("invalid_server", error.to_string()))
+    Ok(ss_client_core::profile::parse_server_id(value)?)
 }
 
 /// The next event to forward, or `None` once the client is gone. When the
@@ -227,30 +214,6 @@ fn id_bytes(value: &str) -> Result<bytes::Bytes, ApiError> {
     Ok(id(value)?.as_bytes().to_vec().into())
 }
 
-fn check_profile_selection(
-    state: &AppState,
-    input: &ConnectInput,
-    key: &ServerId,
-    is_profile: bool,
-    profile_id: &str,
-) -> Result<(), ApiError> {
-    if let Some(expected) = input
-        .default_revision
-        .as_ref()
-        .or(input.remember_revision.as_ref())
-    {
-        let choices = crate::profile::selection::choices(&state.profile_path, key)?;
-        if !is_profile
-            || expected != &choices.revision
-            || (input.default_revision.is_some()
-                && choices.default_id.as_deref() != Some(profile_id))
-        {
-            return Err(crate::profile::selection::changed());
-        }
-    }
-    Ok(())
-}
-
 pub(crate) async fn connect_client(
     state: &AppState,
     input: ConnectInput,
@@ -270,7 +233,17 @@ pub(crate) async fn connect_client(
     } else {
         state.profile_path.clone()
     };
-    check_profile_selection(state, &input, &key, is_profile, profile_id)?;
+    let remember = if input.default_revision.is_some() || input.remember_revision.is_some() {
+        crate::profile::selection::read(&state.profile_path)?
+            .choices(&key, false)?
+            .resolve_sign_in(
+                is_profile.then_some(profile_id),
+                input.default_revision.as_deref(),
+                input.remember_revision.as_deref(),
+            )?
+    } else {
+        None
+    };
     let credentials = match input.mode.as_str() {
         "saved" => Credentials::Saved,
         "profile" | "linkedProfile" => {
@@ -310,13 +283,8 @@ pub(crate) async fn connect_client(
             let (owner, user) = crate::profile::catalog::remember_at(&path, &client).await?;
             state.profile_sync.nudge();
             scoped.bind(&key, &owner, &user).map_err(api_error)?;
-            if let Some(revision) = input.remember_revision {
-                crate::profile::selection::choose(
-                    &state.profile_path,
-                    &key,
-                    Some(profile_id),
-                    &revision,
-                )?;
+            if let Some(change) = remember {
+                crate::profile::selection::record_success(&state.profile_path, change)?;
             }
             Ok::<_, ApiError>(())
         }
@@ -460,7 +428,7 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
     use ss_client_core::state::views::View;
     let _operation = state.operations.lock().await;
     let directory_revision = *state.directory.borrow();
-    let index = crate::profile::selection::SelectionIndex::read(&state.profile_path)?;
+    let index = crate::profile::selection::read(&state.profile_path)?;
     let members = index.memberships();
     let saved = crate::profile::catalog::server_list(state.storage.servers(), members)?;
     let clients = state.clients();
