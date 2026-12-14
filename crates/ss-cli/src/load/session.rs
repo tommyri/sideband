@@ -151,6 +151,7 @@ pub async fn open(target: &Target, credential: Credential<'_>) -> Result<Session
         control.request(client_envelope::Msg::Hello(v1::Hello {
             protocol_version: ss_proto::PROTOCOL_VERSION,
             client_name: "ss-cli load".to_owned(),
+            paged_welcome: false,
             client_version: env!("CARGO_PKG_VERSION").to_owned(),
             os: std::env::consts::OS.to_owned(),
             auth: Some(auth),

@@ -132,10 +132,18 @@ only on `ss-core`; `ss-video` is transport-independent and optionally feeds
   as it is read and is never blocked by the control stream. It starts once
   the connection may carry voice (at connect, and on resume right after the
   voice seat is restored) and ends with the connection. The **connection
-  loop** selects over events, the heartbeat, one in-flight command and the
-  message resync. Commands still run one at a time and in order, but the
-  pending Ack is just another branch, so events and the heartbeat keep
-  running while it waits.
+  loop** selects over events, the heartbeat, one application command,
+  one sign-in page and the message resync. Application commands run in
+  order. An outstanding page leaves the other branches free to make progress.
+- Member clients offer [paged sign-in](02-protocol.md#paged-sign-in).
+  When selected, `Connected` means the client can use the authenticated
+  session. Other members and video tracks may still be arriving. The
+  connection worker requests video first. It retains partial presence and
+  grant changes and remembers removals until the roster finishes.
+  `StateStore` checks account and generation, merges new rows and publishes
+  the affected call or member view under one write lock. Dropping the
+  connection cancels outstanding pages. A stale cursor starts a fresh
+  sign-in through the normal reconnect path.
 - The heartbeat compares `Instant` with the wall clock once a second. On
   macOS `Instant` stops while the machine sleeps, so a wall-clock jump of more
   than 3 s reconnects with the resume token.
@@ -170,7 +178,8 @@ only on `ss-core`; `ss-video` is transport-independent and optionally feeds
   Moving portable profile policy out of the shell is planned in
   [T-142](tasks/T-142-portable-profile-policy.md). The desktop uses
   [scoped reads](tasks/T-138-scoped-desktop-refresh.md) for live updates.
-  Startup, resync and gaps in the event sequence use full snapshots.
+  Startup, resync and sequence gaps read the current Rust snapshot.
+  Later sign-in pages reach the same views through scoped notifications.
 - The React UI holds a mirror of `StateStore` (Zustand) fed by events, and
   calls commands. It never talks to the network: history, attachments,
   previews and emoji images are Rust commands or the `sideband-emoji:`

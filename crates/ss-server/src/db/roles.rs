@@ -158,6 +158,21 @@ pub async fn grants(conn: &mut SqliteConnection) -> Result<Vec<(Id, Id)>, Error>
         .collect())
 }
 
+/// The contiguous id range of one roster page, or just the caller at sign-in.
+pub(crate) async fn grants_between(
+    conn: &mut SqliteConnection,
+    first: Id,
+    last: Id,
+) -> Result<Vec<(Id, Id)>, Error> {
+    db(
+        sqlx::query_as("SELECT user_id, role_id FROM user_roles WHERE user_id BETWEEN ? AND ?")
+            .bind(first)
+            .bind(last)
+            .fetch_all(conn)
+            .await,
+    )
+}
+
 /// Removes every grant of `role_id`. Zero rows is success.
 ///
 /// [`delete`] fails the foreign key while any grant remains. Callers that

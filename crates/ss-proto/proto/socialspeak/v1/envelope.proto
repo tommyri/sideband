@@ -88,6 +88,7 @@ message ClientEnvelope {
     ListReactions list_reactions = 58;
     GetReactionLimits get_reaction_limits = 59;
     SetReactionLimits set_reaction_limits = 60;
+    ListWelcomePage list_welcome_page = 61;
   }
 }
 
@@ -179,6 +180,8 @@ message Ack {
     // `GetReactionLimits` or `SetReactionLimits` returned the limits now in
     // force and the ceilings.
     ReactionSettings reaction_limits = 19;
+    // ListWelcomePage returned this part of the sign-in state.
+    WelcomePage welcome_page = 20;
   }
 }
 

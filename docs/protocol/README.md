@@ -24,13 +24,15 @@ server parses.
    fingerprint pinned on first use (§1 and security §3).
 2. Open one bidirectional stream. Every control message travels on it as a
    length-prefixed protobuf `ClientEnvelope` or `ServerEnvelope` (§2).
-3. Send `Hello` with a login, an invite registration, a saved session token,
-   a profile proof, or a bot token.
-   The server answers `Welcome` with a full `Snapshot`, or an `Error` and a
-   close.
+3. Send `Hello` with a profile proof, recovery grant, session or resume
+   token, or bot token. The server answers `Welcome` with a `Snapshot`,
+   or an `Error` and a close. Member clients that support
+   [paged sign-in](../plan/02-protocol.md#paged-sign-in) can offer
+   `paged_welcome`. Only when `Welcome.paging` is present should the client
+   fetch remaining members and video tracks with `ListWelcomePage`.
 4. Send commands with increasing `request_id`s. Each gets exactly one `Ack` or
-   `Error` with the same id. Events arrive with `request_id = 0` at any time;
-   keep reading them, or the server closes you as a slow consumer.
+   `Error` with the same id. Events arrive with `request_id = 0` at any time.
+   Keep reading them during paging. Live changes take precedence over pages.
 5. Send `Ping` when idle (the desktop sends one every 15 seconds); the idle
    timeout is 30 seconds. After a drop, reconnect with `Hello{resume_token}`.
 6. History, uploads, attachments and search use HTTPS with

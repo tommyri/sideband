@@ -64,6 +64,24 @@ pub async fn list_for_user(conn: &mut SqliteConnection, user_id: Id) -> Result<V
     Ok(rows.into_iter().map(BanRow::into_ban).collect())
 }
 
+/// Match the newest active ban without loading moderation history.
+pub(crate) async fn active_for_user(
+    conn: &mut SqliteConnection,
+    user_id: Id,
+    now: Timestamp,
+) -> Result<Option<Ban>, Error> {
+    let row = db(sqlx::query_as::<_, BanRow>(
+        "SELECT id, user_id, banned_by, reason, created_at, expires_at, lifted_at
+         FROM bans WHERE user_id = ? AND lifted_at IS NULL
+         AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(now.as_millis())
+    .fetch_optional(conn)
+    .await)?;
+    Ok(row.map(BanRow::into_ban))
+}
+
 /// Sets `lifted_at` on every open ban for `user_id`. Returns how many changed.
 pub async fn lift_user(
     conn: &mut SqliteConnection,

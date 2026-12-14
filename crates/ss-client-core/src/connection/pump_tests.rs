@@ -12,12 +12,14 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 const FRAME: Duration = Duration::from_millis(20);
 const WAIT: Duration = Duration::from_secs(8);
 
+mod paging;
+
 /// One accepted, welcomed connection as the scripted server sees it.
 struct Session {
     hello: v1::Hello,
     connection: ss_net::Connection,
     events: UnboundedSender<v1::ServerEnvelope>,
-    /// Every command the client sent on this connection, `Ping` excluded.
+    /// Paged scripts also expose idle Ping and let the test answer pages.
     commands: UnboundedReceiver<v1::ClientEnvelope>,
 }
 
@@ -39,6 +41,10 @@ struct Peer {
 
 impl Peer {
     async fn new(ack_delay: Duration, text_channels: usize) -> Self {
+        Self::start(ack_delay, text_channels, false).await
+    }
+
+    async fn start(ack_delay: Duration, text_channels: usize, paged: bool) -> Self {
         let dir = std::env::temp_dir().join(format!("ss-client-core-{}", ss_core::Id::generate()));
         let identity = tls::generate_self_signed(&dir).await.unwrap();
         let fingerprint = tls::fingerprint(identity.certificates[0].as_ref());
@@ -70,6 +76,7 @@ impl Peer {
         let task = tokio::spawn(serve(
             endpoint.clone(),
             Script {
+                paged,
                 ack_delay,
                 snapshot,
                 found,
@@ -117,6 +124,7 @@ impl Drop for Peer {
 }
 
 struct Script {
+    paged: bool,
     ack_delay: Duration,
     snapshot: v1::Snapshot,
     found: UnboundedSender<Session>,
@@ -126,6 +134,7 @@ struct Script {
 
 async fn serve(endpoint: Endpoint, script: Script) {
     let Script {
+        paged,
         ack_delay,
         snapshot,
         found,
@@ -163,21 +172,24 @@ async fn serve(endpoint: Endpoint, script: Script) {
             continue;
         }
         let (events, mut outbound) = unbounded_channel::<v1::ServerEnvelope>();
+        let mut welcome = v1::Welcome {
+            user: Some(v1::User {
+                id: user.as_bytes().to_vec().into(),
+                username: "scripted".into(),
+                display_name: "Scripted".into(),
+                ..Default::default()
+            }),
+            resume_token: "scripted-resume".into(),
+            snapshot: Some(snapshot.clone()),
+            conn_id: ss_core::Id::generate().as_bytes().to_vec().into(),
+            ..Default::default()
+        };
+        if paged && hello.paged_welcome {
+            paging::select(&mut welcome);
+        }
         let _ = events.send(v1::ServerEnvelope {
             request_id: first.request_id,
-            msg: Some(Event::Welcome(v1::Welcome {
-                user: Some(v1::User {
-                    id: user.as_bytes().to_vec().into(),
-                    username: "scripted".into(),
-                    display_name: "Scripted".into(),
-                    ..Default::default()
-                }),
-                server_info: None,
-                resume_token: "scripted-resume".into(),
-                snapshot: Some(snapshot.clone()),
-                conn_id: ss_core::Id::generate().as_bytes().to_vec().into(),
-                profile_grant_generation: None,
-            })),
+            msg: Some(Event::Welcome(welcome)),
         });
         tokio::spawn(async move {
             while let Some(envelope) = outbound.recv().await {
@@ -190,10 +202,13 @@ async fn serve(endpoint: Endpoint, script: Script) {
         let (seen, commands) = unbounded_channel();
         tokio::spawn(async move {
             while let Ok(envelope) = receiver.recv().await {
-                if matches!(envelope.msg, Some(Msg::Ping(_))) {
+                if !paged && matches!(envelope.msg, Some(Msg::Ping(_))) {
                     continue;
                 }
                 let _ = seen.send(envelope.clone());
+                if matches!(envelope.msg, Some(Msg::Ping(_) | Msg::ListWelcomePage(_))) {
+                    continue;
+                }
                 let acks = acks.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(ack_delay).await;

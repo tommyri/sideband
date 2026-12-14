@@ -88,6 +88,25 @@ pub async fn list(conn: &mut SqliteConnection) -> Result<Vec<User>, Error> {
     rows.into_iter().map(UserRow::into_user).collect()
 }
 
+/// Keyset walk for one connection. User ids stay fixed across profile edits.
+pub(crate) async fn page(
+    conn: &mut SqliteConnection,
+    caller: Id,
+    after: Option<Id>,
+    limit: u32,
+) -> Result<Vec<User>, Error> {
+    let rows = db(sqlx::query_as::<_, UserRow>(
+        "SELECT id, username, display_name, avatar_attachment_id, kind, created_at, disabled_at, deleted_at
+         FROM users WHERE id > COALESCE(?, X'') AND id != ? ORDER BY id LIMIT ?",
+    )
+    .bind(after)
+    .bind(caller)
+    .bind(limit)
+    .fetch_all(conn)
+    .await)?;
+    rows.into_iter().map(UserRow::into_user).collect()
+}
+
 /// Loads a user by username. The comparison is case-insensitive.
 pub async fn get_by_username(
     conn: &mut SqliteConnection,

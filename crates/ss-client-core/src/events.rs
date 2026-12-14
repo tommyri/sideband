@@ -14,7 +14,7 @@ pub enum ConnectionState {
     Disconnected,
     /// The initial TLS/authentication exchange is running.
     Connecting,
-    /// Authenticated, with a complete snapshot applied.
+    /// Authenticated and ready for commands. Members and video may still arrive.
     Connected,
     /// Waiting before the next session-resume attempt.
     Reconnecting {
@@ -34,7 +34,7 @@ pub enum ConnectionState {
 /// snapshot again: notifications are invalidations, not the source of truth.
 #[derive(Debug, Clone)]
 pub enum ClientEvent {
-    /// Full snapshot replaced (including after reconnect).
+    /// Initial state replaced (including after reconnect).
     Resynced,
     /// Channel tree, DMs, or resolved permissions changed.
     ChannelsChanged,

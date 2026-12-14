@@ -20,9 +20,9 @@ probes the QUIC certificate and reads `GET /api/v1/server` before sending creden
    verifier.
 2. Client opens **one bidirectional stream**: the *control stream*. All control
    messages flow here, both directions, for the life of the connection.
-3. First client message must be `Hello`. Server replies `Welcome` or `Error`
-   and closes. The reply is the first frame the server sends: events that
-   reach the connection while it signs in follow the `Welcome`. A kick, ban
+3. The client sends `Hello` first. On success the server sends `Welcome`.
+   On failure it sends `Error` and closes. The reply comes first. Events
+   received during sign-in follow the `Welcome`. A kick, ban
    or revoked session that lands before the `Welcome` is written refuses
    the `Hello` instead, and no snapshot is sent: `Error` `FORBIDDEN`
    (kicked), `BANNED` or `UNAUTHENTICATED` (signed out), then the
@@ -159,7 +159,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 
 | Message | Fields | Purpose |
 |---|---|---|
-| `Hello` | `protocol_version`, `client_name`, `client_version`, `os`, `oneof auth { session_token, resume_token, bot_token, ProfileAuth, RecoverProfile }` | Must be first. Tags 7 and 8 (password login and registration) are reserved. `bot_token` (tag 9) signs in a bot. `profile` (tag 10) carries a [profile device proof](../protocol/profile-identity.md). `recover_profile` (tag 12) authorizes a replacement device with an offline backup grant. |
+| `Hello` | `protocol_version`, `client_name`, `client_version`, `os`, `oneof auth { session_token, resume_token, bot_token, ProfileAuth, RecoverProfile }`, `paged_welcome` | Must be first. Tags 7 and 8 (password login and registration) are reserved. `bot_token` (tag 9) signs in a bot. `profile` (tag 10) carries a [profile device proof](../protocol/profile-identity.md). `recover_profile` (tag 12) authorizes a replacement device with an offline backup grant. `paged_welcome` (tag 13) offers [paged sign-in](#paged-sign-in). |
 | `Ping` | `sent_at` | Keepalive / RTT |
 | `JoinVoice` | `channel_id`, `self_mute`, `self_deaf` | Join or switch voice channel |
 | `LeaveVoice` | — | |
@@ -173,6 +173,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `LeaveDm` | `channel_id` | Leave a group DM |
 | `AddDmMembers` | `channel_id`, `user_ids[]` | Group-DM creator adds members, up to nine others in total |
 | `ListDms` | `cursor?`, `limit` | Older conversations than `Welcome` carried (tag 45). Acked with `DmPage` |
+| `ListWelcomePage` | `generation`, `cursor` | Continue a roster or video page sequence (tag 61). Requires `Welcome.paging`. |
 | `CreateWebhook` | `channel_id`, `name` | Token is returned once on the ack |
 | `DeleteWebhook` | `webhook_id` | Later posts with that token are rejected |
 | `CreateChannel` | `kind`, `name`, `parent_id`, `position`, `topic`, `VoiceSettings` | |
@@ -219,8 +220,8 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 
 | Message | Fields | Purpose |
 |---|---|---|
-| `Welcome` | `user`, `server_info{name, version, features[]}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?` | `Snapshot` = full channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, `direct_messages_next?` when there are more, and `emoji_revision?`, the custom emoji set's 16-byte marker (tag 9; never the set itself). `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)) |
-| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17). `ReactionPage{message_id, emoji, reactors[]{user, created_at}, next?, count}` answers `ListReactions` (tag 18); `ReactionSettings{limits, ceilings}` (`ReactionLimits{emoji_per_message, per_member}`) answers `GetReactionLimits` and `SetReactionLimits` (tag 19) |
+| `Welcome` | `user`, `server_info{name, version, features[]}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?`, `paging?` | `Snapshot` = visible channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, `direct_messages_next?` when there are more, and `emoji_revision?`, the custom emoji set's 16-byte marker (tag 9; never the set itself). `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)). `paging` (tag 7) selects [paged sign-in](#paged-sign-in) and defers other members and video tracks. |
+| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits, ReactionPage, ReactionSettings, WelcomePage }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17). `ReactionPage{message_id, emoji, reactors[]{user, created_at}, next?, count}` answers `ListReactions` (tag 18); `ReactionSettings{limits, ceilings}` (`ReactionLimits{emoji_per_message, per_member}`) answers `GetReactionLimits` and `SetReactionLimits` (tag 19). `WelcomePage{generation, members[], tracks[], next?}` answers `ListWelcomePage` (tag 20). |
 | `Error` | `request_id`, `code` (enum), `message`, `min_version?`, `max_version?`, `retry_after_ms?` | Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `RATE_LIMITED`, `CONFLICT`, `BANNED`, `INTERNAL`, `PROTOCOL_VERSION`, `MESSAGE_REACTION_LIMIT` (10) and `MEMBER_REACTION_LIMIT` (11) (section 7, Reactions). `retry_after_ms` is set on every `RATE_LIMITED`: the wait, rounded up, before the same request can succeed |
 | `Pong` | `sent_at`, `server_time` | |
 | `ChannelCreated` / `ChannelUpdated` / `ChannelDeleted` | `Channel` | |
@@ -275,6 +276,65 @@ named channel; `TrackRemoved` carries only the opaque track id. A
 told that connection was in a channel. The actor's own command reply is
 filtered the same way. A member who loses `VIEW_CHANNEL` or `CONNECT` is removed
 from voice with the usual leave events.
+
+### Paged sign-in
+
+A member client that can merge pages with events sets `Hello.paged_welcome`.
+Only the presence of `Welcome.paging` selects this mode. An older server
+ignores the offer. Without selection, use the legacy snapshot and never send
+`ListWelcomePage`. Bots and clients that omit the flag or set it to false
+keep the legacy exchange, including its [size limit](#direct-messages-and-the-welcome-size).
+The protocol version and the 1 MiB frame limit stay the same.
+
+The initial reply still carries identity, session and connection details,
+server information, the caller's membership, grants and presence, all roles,
+visible channels with effective permissions, all visible voice seats and
+audio tracks, read states, the first DM page and the emoji revision.
+The read states and event subscription share the usual [delivery boundary](#delivery).
+The client can resume audio immediately.
+
+Use the opaque 16-byte `generation` with either `member_cursor` or the
+optional `track_cursor` from `Welcome.paging`. Send `ListWelcomePage` on
+the same connection. Match the Ack by request id and check its generation.
+Use `WelcomePage.next` to continue the same sequence. A missing `next`
+ends that sequence, even for an empty page. Fetch video first when in a call.
+
+- Roster pages omit the caller and return up to 128 members in increasing
+  user id order, including presence and grants.
+- Track pages return currently visible video and screen tracks in increasing
+  track id order. The server checks room access again before writing the reply.
+- The whole encoded page envelope, including the Ack and any next cursor,
+  fits 128 KiB. The server halves a batch until it fits and advances only
+  through that batch. A single entry too large to send yields `INVALID`.
+
+The generation identifies one sign-in. Each request reads current state.
+Between requests the server retains the cursor positions and deadline.
+It releases the read transaction and event bus lock. Keep receiving events and
+sending heartbeats during paging. Merge by user id and track id. For each
+field changed by an event since `Welcome`, keep the event value even when
+the page arrives later. Preserve removals until paging ends, including
+departed members, revoked grants, removed tracks and hidden channels.
+Ignore tracks without known viewing rights. Pages never change read counts.
+
+Every page requires an active session for the same enabled, unbanned account.
+Failed authorization invalidates both cursors and returns `UNAUTHENTICATED`.
+A kick or session termination can close the stream. Stop both sequences on
+disconnect or sign-out and discard replies from the old connection.
+Each cursor works once. Both sequences expire five minutes after sign-in,
+even if requests continue. A reused, expired, foreign or unknown cursor or
+generation yields `CONFLICT`. Restart with a fresh `Hello` on a new connection
+and replace the partial state. Even a resume that restores the same voice
+seat gets a fresh generation. A transient database error or rate limit
+leaves the cursor available for retry.
+
+The [Rust client](tasks/T-141-paged-welcome-client.md) offers paging on
+member sign-in and resume. It runs one page request at a time, video first,
+alongside live events, commands and history recovery. It retries explicit
+`RATE_LIMITED` and `INTERNAL` replies up to three times, honoring the
+server's retry delay. A page timeout after 30 seconds or a generation
+mismatch starts a fresh connection. The client never replays a cursor
+whose reply may have been lost. Bots and standalone CLI connections that
+omit the offer keep the legacy size limit.
 
 ### Direct messages and the Welcome size
 
@@ -612,16 +672,18 @@ issued before this layout stop verifying on upgrade.
 
 ## 7. Versioning
 
-`Hello.protocol_version = 2`. Both minimum and maximum are 2. Deploy the
-server and clients together. Version 1 clients would resolve old messages
-by name and merge independent reaction groups. The protobuf package and
+`Hello.protocol_version = 2`. Both minimum and maximum are 2. Upgrade the
+server and clients together when moving from v1. Version 1 clients would
+resolve old messages by name and merge independent reaction groups. The protobuf package and
 HTTP route prefix stay at v1. A mismatch returns `Error
 PROTOCOL_VERSION` with `min`/`max`. Protobuf fields are only ever added; never
 renumbered. Datagram header version bits allow one future header change.
 Clients ignore fields they do not know, such as `Welcome.conn_id` on builds
-older than it. The server has no client capability signal, so this holds for
-every addition:
+older than it. Within version 2 these compatibility rules apply.
 
+- [Paged sign-in](#paged-sign-in) requires both the client's
+  `Hello.paged_welcome` offer and the server's `Welcome.paging` selection.
+  Either side may upgrade first.
 - A server event (request id 0) whose `msg` variant the client does not know
   decodes with no message. The client skips and counts it
   (`ClientControl::unknown_messages`). A reply in an unknown shape still ends
@@ -635,8 +697,8 @@ every addition:
   the known bits, so an unknown grant enables nothing.
 - The server answers a command variant it does not know `INVALID`
   ("unsupported command") and keeps the connection.
-- Video renditions (T-074) degrade both ways. `SubscribeTrack.renditions`
-  is the one capability a viewer declares; without it the viewer only ever
+- Video renditions (T-074) degrade both ways. A viewer declares support
+  through `SubscribeTrack.renditions`. Without it the viewer only ever
   receives rendition 0. A publisher on a server that predates renditions
   gets no `SubscriberStats`, so it never encodes its low rendition.
 

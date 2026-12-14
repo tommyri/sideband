@@ -26,11 +26,15 @@ use tokio::time::timeout;
 
 const WAIT: Duration = Duration::from_secs(15);
 
+#[path = "paging.rs"]
+mod paging;
+
 struct Live {
     seeded: Seeded,
     endpoint: Endpoint,
     pins: Arc<MemoryPinStore>,
     task: tokio::task::JoinHandle<()>,
+    server: Arc<Server>,
     publisher: Id,
     viewer: Id,
     room: Id,
@@ -124,12 +128,13 @@ impl Live {
         tx.commit().await.unwrap();
         drop(guard);
         let server = Arc::new(Server::open(Arc::clone(pool)).await.unwrap());
-        let task = tokio::spawn(server.run(endpoint.clone()));
+        let task = tokio::spawn(Arc::clone(&server).run(endpoint.clone()));
         Self {
             seeded,
             endpoint,
             pins,
             task,
+            server,
             publisher,
             viewer,
             room,
@@ -137,6 +142,10 @@ impl Live {
     }
 
     async fn hello(&self, name: &str) -> (Connection, common::Stream, v1::ServerEnvelope) {
+        self.sign_in(common::member(name, "", name)).await
+    }
+
+    async fn sign_in(&self, hello: v1::Hello) -> (Connection, common::Stream, v1::ServerEnvelope) {
         let mut conn = client::connect(
             "127.0.0.1",
             self.endpoint.local_addr().unwrap().port(),
@@ -145,7 +154,7 @@ impl Live {
         .await
         .unwrap();
         let mut stream = common::Stream::open(&mut conn).await;
-        let hello = stream.signed(common::member(name, "", name));
+        let hello = stream.signed(hello);
         stream
             .send(&v1::ClientEnvelope {
                 request_id: 1,
@@ -163,7 +172,11 @@ impl Live {
     }
 
     async fn join(&self) -> Publisher {
-        let (conn, stream, reply) = self.hello("sender").await;
+        self.join_as("sender").await
+    }
+
+    async fn join_as(&self, name: &str) -> Publisher {
+        let (conn, stream, reply) = self.hello(name).await;
         assert!(matches!(reply.msg, Some(Event::Welcome(_))));
         let mut sender = Publisher {
             _conn: conn,
@@ -220,6 +233,7 @@ impl Live {
             let Some(Event::Welcome(w)) = &reply.msg else {
                 panic!("expected Welcome")
             };
+            assert!(w.paging.is_none());
             assert_eq!(w.user.as_ref().unwrap().id, id_to_bytes(self.viewer));
             assert!(w.profile_grant_generation.is_some());
             assert_ne!(w.resume_token, "");

@@ -31,8 +31,18 @@ the open conversation was read, twice.
 reproduced a legacy refusal at the guild limits. With 18 grants per seeded
 member, a visible screen share left the reply 50,350 bytes over the limit
 after all DMs were deferred. The same viewer could sign in with the room
-hidden. The eight-member group signed in throughout. **T-140** can now
-use these cases to verify negotiated paging.
+hidden. The eight-member group signed in throughout.
+
+**T-140 is complete.** The server supports opt-in paging. With the same 18 grants
+and screen share, the [negotiated sign-in](tasks/T-140-paged-welcome-server.md#measurements)
+kept all 100 DMs in a 399,931-byte first reply. Nine pages completed the
+roster and video state.
+
+**T-141 is complete.** Rust member clients now negotiate paging. The
+[client checks](tasks/T-141-paged-welcome-client.md#verification) cover
+the legacy refusal, the same sign-in with paging, live changes during
+delayed pages and voice recovery through repeated outages. Clients and
+servers that do not negotiate paging retain the legacy size limit.
 
 Book the listening group and VPS early. T-069 can run on the current server.
 
@@ -97,12 +107,9 @@ Use these focused checks during implementation.
 | Tauri host | Native credential access, files, saved server directory, windows and typed command/event delivery |
 | React workspace | Selected conversation, navigation, draft, focus, scroll position and visible panels |
 
-Keep full snapshots for startup and recovery. Migrate the desktop on the
-existing wire protocol first. T-141 uses the ordering rules from T-138.
-Test the server with paging disabled and enabled before clients opt in.
-Preserve the legacy exchange for rollback, including its documented size
-limit. Keep T-140 and T-141 at P2 while the known refusal is confined to
-the large fixture. Raise their priority if ordinary friend groups hit it.
+Keep the legacy exchange available for rollback. Test both server modes
+when changing the [paged sign-in contract](02-protocol.md#paged-sign-in).
+The Rust client follows the ordering rules from T-138 for both modes.
 
 The reference behavior for T-143 is the approved profile-first flow.
 T-144 proposes an experiment. Follow the [FigCraft workflow](../design/README.md#implementing-a-design)

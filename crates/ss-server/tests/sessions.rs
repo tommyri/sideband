@@ -247,17 +247,27 @@ async fn deleting_an_account_ends_every_session_on_quic_and_https() {
     .await
     .unwrap();
     let state = fresh.state();
+    // The replacement account is in Welcome. The deleted author arrives
+    // on a roster page, possibly before we subscribe to the view feed.
+    let mut changes = state.subscribe_views();
+    let old = Id::try_from(old_id.as_ref()).unwrap();
+    timeout(WAIT, async {
+        while !state.read().members.contains_key(&old) {
+            changes.recv().await.unwrap();
+        }
+    })
+    .await
+    .expect("roster page with the deleted author");
     let state = state.read();
     assert_eq!(state.connection, ConnectionState::Connected);
     let own = state.own_user.as_ref().unwrap();
     assert_ne!(own.id, old_id);
     assert_eq!(own.username, "owner");
-    let gone = state
-        .members
-        .values()
-        .find(|member| member.user.as_ref().is_some_and(|user| user.id == old_id))
-        .and_then(|member| member.user.clone())
+    let gone = state.members[&old]
+        .user
+        .as_ref()
         .expect("the deleted account stays listed so its messages keep an author");
+    assert_eq!(gone.id, old_id);
     assert_eq!(gone.display_name, "Deleted member");
     assert!(gone.username.starts_with("deleted-"));
     // Marked, so clients keep it for old messages and leave it out of lists.

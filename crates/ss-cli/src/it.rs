@@ -201,6 +201,7 @@ impl Accounts {
                 snapshot: Some(v1::Snapshot::default()),
                 conn_id: id_to_bytes(conn),
                 profile_grant_generation: None,
+                paging: None,
             })),
         });
         let writer = tokio::spawn(async move {

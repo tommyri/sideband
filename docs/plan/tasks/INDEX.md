@@ -21,8 +21,11 @@ T-131, T-132, T-133, T-135, T-137 and T-138 are done. Prioritize the
 [T-134 installed checks](T-134-linux-profile-recovery.md) on Ubuntu and a
 second OS. The [T-087 installed checks](T-058-global-app-shortcuts.md#manual-acceptance-matrix)
 still require a listening peer. [T-139](T-139-welcome-size-coverage.md#measurements)
-reproduced a sign-in refusal with a visible screen share. The next protocol
-task is [T-140](T-140-paged-welcome-server.md). The [December tasks](#architecture-review-follow-ups)
+reproduced a sign-in refusal with a visible screen share.
+[T-140](T-140-paged-welcome-server.md#measurements) verified that the same
+viewer can sign in with paging. [T-141](T-141-paged-welcome-client.md#verification)
+enabled Rust clients to merge pages with live events during sign-in and
+recovery. The [December tasks](#architecture-review-follow-ups)
 extend the [testing-app milestone](../05-testing-app.md). T-018 and T-069
 remain the owners of the listening verdict and VPS measurements.
 
@@ -292,8 +295,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-137](T-137-versioned-client-views.md) | Publish versioned client views and scoped change events | M | T-089, T-127, T-130, T-132 | done |
 | [T-138](T-138-scoped-desktop-refresh.md) | Refresh only the desktop views affected by a change | M | T-137 | done |
 | [T-139](T-139-welcome-size-coverage.md) | Measure the complete Welcome with live video tracks | S | T-074, T-112, T-116, T-121 | done |
-| [T-140](T-140-paged-welcome-server.md) | Negotiate a bounded Welcome and serve authorized pages | M | T-139 | todo |
-| [T-141](T-141-paged-welcome-client.md) | Merge member and track pages with live client events | M | T-138, T-140 | todo |
+| [T-140](T-140-paged-welcome-server.md) | Negotiate a bounded Welcome and serve authorized pages | M | T-139 | done |
+| [T-141](T-141-paged-welcome-client.md) | Merge member and track pages with live client events | M | T-138, T-140 | done |
 | [T-142](T-142-portable-profile-policy.md) | Move membership and profile selection rules into Rust client core | M | T-134 | todo |
 | [T-143](T-143-onboarding-transitions.md) | Make onboarding transitions explicit and testable | M | T-135, T-138, T-142 | todo |
 | [T-144](T-144-invitation-first-trial.md) | Compare invitation-first entry with profile-first setup | S | T-143 | todo |

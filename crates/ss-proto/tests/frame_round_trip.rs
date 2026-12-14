@@ -290,7 +290,7 @@ fn read_state(sample: &Sample) -> ReadState {
 }
 
 fn ack_result(sample: &Sample) -> Option<ack::Result> {
-    match sample.pick % 9 {
+    match sample.pick % 10 {
         0 => None,
         1 => Some(ack::Result::Empty(ss_proto::v1::Empty {})),
         2 => Some(ack::Result::MessageId(sample.blob.clone())),
@@ -299,6 +299,12 @@ fn ack_result(sample: &Sample) -> Option<ack::Result> {
         5 => Some(ack::Result::DmChannel(channel(sample))),
         6 => Some(ack::Result::Role(role(sample))),
         7 => Some(ack::Result::User(user(sample))),
+        9 => Some(ack::Result::WelcomePage(ss_proto::v1::WelcomePage {
+            generation: sample.blob.clone(),
+            next: opt_blob(sample),
+            members: vec![member(sample)],
+            tracks: vec![track(sample)],
+        })),
         _ => Some(ack::Result::Webhook(ss_proto::v1::Webhook {
             id: sample.blob.clone(),
             channel_id: sample.blob2.clone(),
@@ -318,7 +324,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 46;
+    let which = selector % 47;
     if which == 0 {
         return None;
     }
@@ -338,6 +344,7 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
             client_version: sample.text2.clone(),
             os: sample.text.clone(),
             auth: hello_auth(sample),
+            paged_welcome: sample.flag,
         }),
         2 => client_envelope::Msg::Ping(Ping {
             sent_at: sample.time,
@@ -534,6 +541,10 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             emoji: Some(sample.extra),
             adds_per_10_minutes: None,
         }),
+        46 => client_envelope::Msg::ListWelcomePage(ss_proto::v1::ListWelcomePage {
+            generation: sample.blob.clone(),
+            cursor: sample.blob2.clone(),
+        }),
         _ => client_envelope::Msg::SetPreferredQuality(SetPreferredQuality {
             track_id: sample.pick,
             max_height: sample.extra,
@@ -598,6 +609,11 @@ fn server_msg_low(which: u32, sample: &Sample) -> server_envelope::Msg {
             snapshot: Some(snapshot(sample)),
             conn_id: sample.blob.clone(),
             profile_grant_generation: sample.flag.then_some(u64::from(sample.extra)),
+            paging: sample.flag.then(|| ss_proto::v1::WelcomePaging {
+                generation: sample.blob.clone(),
+                member_cursor: sample.blob.clone(),
+                track_cursor: opt_blob(sample),
+            }),
         }),
         2 => server_envelope::Msg::Ack(Ack {
             request_id: sample.pick,
@@ -851,7 +867,7 @@ fn every_variant_round_trips() {
         .expect("runtime");
     for flag in [false, true] {
         let sample = fixed_sample(flag);
-        for selector in 0..43 {
+        for selector in 0..47 {
             let message = client_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));
@@ -862,6 +878,32 @@ fn every_variant_round_trips() {
             runtime.block_on(assert_async_round_trip(&message));
         }
     }
+}
+
+#[test]
+fn paging_is_additive_and_an_omitted_capability_stays_off() {
+    use prost::Message as _;
+    // A v2 Hello with no paging tag must keep its byte representation.
+    let old = Hello::decode(&[8, 2][..]).unwrap();
+    assert!(!old.paged_welcome);
+    assert_eq!(old.encode_to_vec(), [8, 2]);
+    let offered = Hello {
+        paged_welcome: true,
+        ..old
+    };
+    assert_eq!(offered.encode_to_vec(), [8, 2, 104, 1]);
+    assert!(Welcome::decode(&[][..]).unwrap().paging.is_none());
+    let sample = fixed_sample(true);
+    let reply = ServerEnvelope::ack(
+        7,
+        ack::Result::WelcomePage(ss_proto::v1::WelcomePage {
+            generation: sample.blob.clone(),
+            members: vec![member(&sample)],
+            tracks: vec![track(&sample)],
+            next: Some(sample.blob2.clone()),
+        }),
+    );
+    assert_sync_round_trip(&reply);
 }
 
 proptest! {

@@ -1,10 +1,12 @@
 //! Read-only shared state, updated in control-stream order by the client worker.
 
 mod messages;
+mod paging;
 pub mod views;
 use crate::{ClientEvent, ConnectionState, Error};
 pub(crate) use messages::{Fetch, Span};
 pub use messages::{MessageCache, Segment};
+pub(crate) use paging::WelcomePages;
 use parking_lot::{RwLock, RwLockReadGuard};
 use ss_core::{Id, Permissions};
 use ss_proto::{
@@ -42,7 +44,7 @@ pub struct State {
     pub direct_messages_next: Option<bytes::Bytes>,
     /// Roles keyed by id.
     pub roles: BTreeMap<Id, v1::Role>,
-    /// Members, including current presence and role ids.
+    /// Members received so far, including current presence and role ids.
     pub members: BTreeMap<Id, v1::Member>,
     /// Active voice memberships keyed by connection id.
     pub voice_states: BTreeMap<Id, v1::VoiceState>,
@@ -227,7 +229,7 @@ impl StateStore {
         }
     }
 
-    pub(crate) fn welcome(&self, welcome: &v1::Welcome) -> Result<(), Error> {
+    pub(crate) fn welcome(&self, welcome: &v1::Welcome) -> Result<Option<WelcomePages>, Error> {
         self.install(welcome, ConnectionState::Connected)
     }
 
@@ -235,7 +237,7 @@ impl StateStore {
         &self,
         welcome: &v1::Welcome,
         connection: ConnectionState,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<WelcomePages>, Error> {
         let snapshot = welcome
             .snapshot
             .as_ref()
@@ -244,7 +246,7 @@ impl StateStore {
             .user
             .as_ref()
             .ok_or(Error::Protocol("missing own user"))?;
-        let _ = id(&user.id)?;
+        let account = id(&user.id)?;
         let own_conn = if welcome.conn_id.is_empty() {
             None
         } else {
@@ -284,6 +286,12 @@ impl StateStore {
             next.read_states.insert(key, read.clone());
         }
         let mut state = self.0.write();
+        next.generation = state.generation.wrapping_add(1);
+        let pages = welcome
+            .paging
+            .as_ref()
+            .map(|start| WelcomePages::new(start, account, next.generation))
+            .transpose()?;
         if state.own_user.as_ref().is_some_and(|own| own.id == user.id) {
             next.messages = std::mem::take(&mut state.messages);
             next.messages.retain(|channel, _| {
@@ -291,7 +299,6 @@ impl StateStore {
             });
         }
         next.revision = state.revision.wrapping_add(1);
-        next.generation = state.generation.wrapping_add(1);
         next.emoji = std::mem::take(&mut state.emoji);
         let supported = next
             .server
@@ -301,7 +308,7 @@ impl StateStore {
             .install(supported, snapshot.emoji_revision.as_deref());
         *state = next;
         self.reset_views(&mut state);
-        Ok(())
+        Ok(pages)
     }
 
     /// See [`crate::Client::seed_emoji`].

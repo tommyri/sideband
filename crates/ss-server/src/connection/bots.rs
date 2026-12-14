@@ -102,13 +102,8 @@ impl Server {
         if let Err(wait) = self.commands.check(&bot.user.id) {
             return v1::ServerEnvelope::rate_limited(REQUEST, "too many commands", wait);
         }
-        let context = AuthedContext {
-            user_id: bot.user.id,
-            // A fresh origin, so no session skips the bus copy of these events.
-            conn_id: Id::generate(),
-            session_id: bot.session_id,
-            perms_cache: bot.permissions,
-        };
+        // A fresh origin, so no session skips the bus copy of these events.
+        let context = AuthedContext::new(bot, Id::generate());
         let envelope = v1::ClientEnvelope {
             request_id: REQUEST,
             msg: Some(msg),
@@ -173,12 +168,7 @@ impl Server {
         outbound: mpsc::Sender<v1::ServerEnvelope>,
     ) -> Result<(), Error> {
         let user = bot.user.id;
-        let context = AuthedContext {
-            user_id: user,
-            conn_id: Id::generate(),
-            session_id: bot.session_id,
-            perms_cache: bot.permissions,
-        };
+        let context = AuthedContext::new(&bot, Id::generate());
         let (mut snapshot, mut subscription) =
             snapshot::build_live(&self.perms, &self.bus, user, |id| {
                 self.registry.presence(id)

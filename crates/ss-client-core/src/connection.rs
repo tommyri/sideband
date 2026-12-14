@@ -2,6 +2,7 @@
 
 use crate::{
     ClientEvent, ConnectionState, Error, StateStore,
+    state::WelcomePages,
     storage::{MemoryStorage, Storage},
 };
 use bytes::Bytes;
@@ -295,7 +296,7 @@ impl Client {
             ));
         }
         let store = StateStore::default();
-        store.welcome(&welcome)?;
+        let pages = store.welcome(&welcome)?;
         if !bot {
             persist(&storage, &address, &welcome.resume_token).await?;
         }
@@ -313,6 +314,7 @@ impl Client {
         let clock = Clock::default();
         let release_voice = Arc::new(AtomicBool::new(false));
         let runner = Runner {
+            pages,
             release_voice: release_voice.clone(),
             address: address.clone(),
             pins: pins.clone(),
@@ -375,11 +377,14 @@ impl Client {
         self.worker.abort();
     }
 
-    /// Low-level command escape hatch. Hello/Ping are owned by the connection
+    /// Low-level command escape hatch. Hello, paging and Ping belong to the connection
     /// manager; application commands use correlated Ack/Error replies. Message
     /// sends carry an idempotency nonce and may be queued/replayed on reconnect.
     pub async fn command(&self, mut message: Msg) -> Result<v1::Ack, Error> {
-        if matches!(message, Msg::Hello(_) | Msg::Ping(_)) {
+        if matches!(
+            message,
+            Msg::Hello(_) | Msg::Ping(_) | Msg::ListWelcomePage(_)
+        ) {
             return Err(Error::Protocol("connection-owned command"));
         }
         let replayable = make_replayable(&mut message);
@@ -501,6 +506,7 @@ async fn establish(
         let (control, incoming) = ClientControl::start(live.connection.open_control().await?);
         live.control = Some(control);
         live.incoming = incoming;
+        let paged_welcome = !matches!(auth, v1::hello::Auth::BotToken(_));
         let response = live
             .control()
             .request(Msg::Hello(v1::Hello {
@@ -509,10 +515,14 @@ async fn establish(
                 client_version: env!("CARGO_PKG_VERSION").into(),
                 os: std::env::consts::OS.into(),
                 auth: Some(auth),
+                paged_welcome,
             }))
             .await?;
         match response.msg {
             Some(Event::Welcome(welcome)) if !welcome.resume_token.is_empty() => {
+                if !paged_welcome && welcome.paging.is_some() {
+                    return Err(Error::Protocol("unexpected paged Welcome"));
+                }
                 Ok((live, welcome))
             }
             Some(Event::Error(error)) => Err(error.into()),
@@ -564,6 +574,7 @@ fn is_new_live_message(view: &crate::State, message: &v1::Message) -> bool {
 }
 
 struct Runner {
+    pages: Option<WelcomePages>,
     address: ServerAddr,
     pins: Arc<dyn PinStore>,
     storage: Arc<dyn Storage>,
@@ -600,6 +611,9 @@ impl Runner {
     }
     fn event(&mut self, event: v1::ServerEnvelope) -> Result<bool, Error> {
         let message = event.msg.ok_or(Error::Protocol("empty event"))?;
+        if let Some(pages) = &mut self.pages {
+            pages.observe(&message)?;
+        }
         if let Event::VoiceStateUpdated(update) = &message {
             self.follow_own_voice(update);
         }
@@ -652,6 +666,7 @@ impl Runner {
                 level = 0;
             }
             self.media.connected(None);
+            self.pages = None;
             drop(live);
             match outcome {
                 Ok(()) => {
@@ -752,7 +767,7 @@ impl Runner {
         token: &mut String,
         commands: &mut mpsc::Receiver<Command>,
     ) -> Result<ss_net::pins::TrustPolicy, Error> {
-        self.store.install(welcome, reconnecting)?;
+        self.pages = self.store.install(welcome, reconnecting)?;
         let bot = self.bot();
         if !bot {
             let (storage, address) = (self.storage.clone(), self.address.clone());
@@ -865,6 +880,10 @@ impl Runner {
         let mut heartbeat = tokio::time::interval(Duration::from_secs(1));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_tick = self.clock.sample();
+        // Keep one request alive across select iterations. It borrows this
+        // control stream and is cancelled when we stop serving it.
+        let page = welcome_page(control, self.pages.as_ref().and_then(WelcomePages::request));
+        tokio::pin!(page);
         loop {
             // Covers a leave requested while the resume handshake was already in flight.
             if inflight.is_none() && self.release_voice.load(Ordering::Acquire) {
@@ -881,10 +900,27 @@ impl Runner {
                 _ = quic.closed() => return self.ended(quic, incoming),
                 event = incoming.recv() => {
                     let Some(event) = event else { return self.ended(quic, incoming) };
-                    if let Some(resync) = resync.as_mut() {
-                        resync.observe(&event);
+                    if self.live_event(event, resync)? { return Ok(()); }
+                }
+                result = &mut page, if self.pages.is_some() => {
+                    // The router delivers Acks separately. Apply already
+                    // queued events first, including removal and revocation.
+                    for _ in 0..incoming.len() {
+                        let Ok(event) = incoming.try_recv() else { break };
+                        if self.live_event(event, resync)? { return Ok(()); }
                     }
-                    if self.event(event)? { return Ok(()); }
+                    if quic.close_reason().is_some() {
+                        return self.ended(quic, incoming);
+                    }
+                    // An out-of-process revocation can be found by this
+                    // request before a SessionRevoked notice reaches us.
+                    if matches!(&result, Err(Error::Server { code, .. })
+                        if *code == i32::from(v1::ErrorCode::Unauthenticated)) {
+                        self.removed(false, "signed out: this session was ended");
+                        return Ok(());
+                    }
+                    self.apply_welcome_page(result?)?;
+                    page.set(welcome_page(control, self.pages.as_ref().and_then(WelcomePages::request)));
                 }
                 result = reply(inflight), if inflight.is_some() => {
                     if let Some(InFlight { command, sent, .. }) = inflight.take() {
@@ -913,6 +949,28 @@ impl Runner {
             }
         }
     }
+    fn live_event(
+        &mut self,
+        event: v1::ServerEnvelope,
+        resync: &mut Option<Resync>,
+    ) -> Result<bool, Error> {
+        if let Some(active) = resync {
+            active.observe(&event);
+        }
+        self.event(event)
+    }
+
+    fn apply_welcome_page(&mut self, page: v1::WelcomePage) -> Result<(), Error> {
+        let pages = self.pages.as_mut().ok_or(Error::StateChanged)?;
+        if let Some(event) = self.store.welcome_page(pages, page)? {
+            let _ = self.events.send(event);
+        }
+        if pages.complete() {
+            self.pages = None;
+        }
+        Ok(())
+    }
+
     /// The connection is gone. Frames already read still count (a queued
     /// `Kicked` says more than a close code); then the server's close code
     /// tells a kick, ban or sign-out, which end the session, from a
@@ -933,12 +991,16 @@ impl Runner {
             Some(CLOSE_SIGNED_OUT) => (false, "Signed out"),
             _ => return Err(Error::Disconnected),
         };
+        self.removed(banned, reason);
+        Ok(())
+    }
+
+    fn removed(&self, banned: bool, reason: &str) {
         self.store.removed();
         let _ = self.events.send(ClientEvent::Removed {
             banned,
             reason: reason.to_owned(),
         });
-        Ok(())
     }
     /// Send `command`, or answer it at once when it is stale or throttled.
     fn begin<'a>(&self, control: &'a ClientControl, command: Command) -> Option<InFlight<'a>> {
@@ -1334,6 +1396,55 @@ async fn reply(inflight: &mut Option<InFlight<'_>>) -> Result<v1::Ack, Error> {
     match inflight {
         Some(inflight) => inflight.reply.as_mut().await,
         None => std::future::pending().await,
+    }
+}
+
+/// Only explicit transient refusals leave a cursor reusable. A lost reply
+/// or CONFLICT goes through the usual reconnect path and a fresh Hello.
+async fn welcome_page(
+    control: &ClientControl,
+    request: Option<v1::ListWelcomePage>,
+) -> Result<v1::WelcomePage, Error> {
+    let Some(request) = request else {
+        return std::future::pending().await;
+    };
+    let mut retries = 0;
+    loop {
+        // Allow the independent router to send its 15 s idle Ping even
+        // while a page is delayed. Normal commands keep their own deadline.
+        let response = timeout(
+            Duration::from_secs(30),
+            control.call(Msg::ListWelcomePage(request.clone())),
+        )
+        .await
+        .map_err(|_| Error::Timeout)??;
+        match response {
+            Reply::Ack(v1::Ack {
+                result: Some(v1::ack::Result::WelcomePage(page)),
+                ..
+            }) => return Ok(page),
+            Reply::Ack(_) => return Err(Error::Protocol("expected a Welcome page")),
+            Reply::Error(error) => {
+                let code = v1::ErrorCode::try_from(error.code);
+                if code == Ok(v1::ErrorCode::Invalid) {
+                    return Err(Error::Protocol("server rejected Welcome paging"));
+                }
+                if retries >= RESYNC_RATE_LIMITS
+                    || !matches!(
+                        code,
+                        Ok(v1::ErrorCode::RateLimited | v1::ErrorCode::Internal)
+                    )
+                {
+                    return Err(error.into());
+                }
+                retries += 1;
+                let wait = error.retry_after_ms.map_or_else(
+                    || backoff(retries),
+                    |ms| stated_delay(Duration::from_millis(u64::from(ms.max(100)))),
+                );
+                tokio::time::sleep(wait).await;
+            }
+        }
     }
 }
 

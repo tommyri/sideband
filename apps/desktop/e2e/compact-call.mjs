@@ -986,6 +986,53 @@ test('leave the call while keeping the two-line reply ready to send', async (t) 
   await assertReachable(send)
 })
 
+test('the roster fills after voice resumes without losing an open reply', async (t) => {
+  const member = (id, displayName) => ({
+    id,
+    username: id,
+    displayName,
+    roleName: 'Members',
+    rolePosition: 0,
+    roleColor: null,
+    presence: 'online',
+    activity: '',
+    volume: 100,
+    localMuted: false,
+    canMute: false,
+    canMove: false,
+    canBan: false,
+    canKick: false,
+    bot: false,
+  })
+  const own = member('jules', 'Jules')
+  const { page, dock, input, target, send } = await startReply(t, {
+    roomName,
+    scopedViews: true,
+    members: [own],
+  })
+  await page.evaluate(() => window.roomConnection('reconnecting', 'waiting'))
+  await dock.getByText('Your microphone is off.').waitFor()
+  await page.evaluate(() => window.roomConnection('restoring', 'waiting'))
+  await dock.getByText(/Rejoining voice/).waitFor()
+  await page.evaluate(() => window.roomConnection('connected', 'seated'))
+  await dock.getByText('In voice', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Members', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: 'Members', exact: true })
+  await panel.getByRole('heading', { name: 'Members — 1' }).waitFor()
+  const roster = [own, member('lina', 'Lina')]
+  await page.evaluate((rows) => window.replaceMembers(rows), roster)
+  await panel.getByRole('heading', { name: 'Members — 2' }).waitFor()
+  roster.push(member('kai', 'Kai'))
+  await page.evaluate((rows) => window.replaceMembers(rows), roster)
+  await panel.getByRole('heading', { name: 'Members — 3' }).waitFor()
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'hidden' })
+  assert.equal(await input.inputValue(), draft)
+  assert.ok(await target.isVisible())
+  assert.ok(await dock.isVisible())
+  await assertReachable(send)
+})
+
 for (const outcome of ['automatic', 'manual', 'leave while offline']) {
   test(`keep the reply through a dropped call: ${outcome}`, async (t) => {
     const { page, dock, input, target, send, leave } = await startReply(t, {

@@ -538,10 +538,7 @@ mod tests {
     use super::*;
     use ss_proto::v1::{ack, server_envelope::Msg};
 
-    fn decode_all(
-        decoder: &mut FrameDecoder<ServerEnvelope>,
-        mut input: &[u8],
-    ) -> Vec<ServerEnvelope> {
+    fn decode_all<M: Message + Default>(decoder: &mut FrameDecoder<M>, mut input: &[u8]) -> Vec<M> {
         let mut out = Vec::new();
         while let Some(message) = decoder.feed(&mut input).unwrap() {
             out.push(message);
@@ -550,19 +547,13 @@ mod tests {
         out
     }
 
-    #[test]
-    fn frames_decode_identically_at_every_chunk_size() {
-        let messages = [
-            ServerEnvelope::default(),
-            ServerEnvelope::ack(7, ack::Result::Empty(v1::Empty {})),
-            ServerEnvelope::rate_limited(0, "slow down", std::time::Duration::from_secs(1)),
-        ];
+    fn check_chunks<M: Message + Default + PartialEq + std::fmt::Debug>(messages: &[M]) {
         let mut stream = Vec::new();
-        for message in &messages {
+        for message in messages {
             stream.extend_from_slice(&frame::encode(message).unwrap());
         }
         for size in 1..=stream.len() {
-            let mut decoder = FrameDecoder::default();
+            let mut decoder = FrameDecoder::<M>::default();
             let mut messages_seen = Vec::new();
             for chunk in stream.chunks(size) {
                 messages_seen.extend(decode_all(&mut decoder, chunk));
@@ -570,6 +561,36 @@ mod tests {
             assert_eq!(messages_seen, messages, "chunk size {size}");
             assert_eq!(decoder.wanted().unwrap(), 4);
         }
+    }
+
+    #[test]
+    fn frames_decode_identically_at_every_chunk_size() {
+        let generation = Bytes::from_static(&[7; 16]);
+        let cursor = Bytes::from_static(&[9; 16]);
+        check_chunks(&[
+            ServerEnvelope::default(),
+            ServerEnvelope::ack(7, ack::Result::Empty(v1::Empty {})),
+            ServerEnvelope::rate_limited(0, "slow down", std::time::Duration::from_secs(1)),
+            ServerEnvelope::ack(
+                8,
+                ack::Result::WelcomePage(v1::WelcomePage {
+                    generation: generation.clone(),
+                    members: vec![v1::Member {
+                        roles: vec![cursor.clone(); 12],
+                        ..Default::default()
+                    }],
+                    next: Some(cursor.clone()),
+                    ..Default::default()
+                }),
+            ),
+        ]);
+        check_chunks(&[ClientEnvelope {
+            request_id: 8,
+            msg: Some(client_envelope::Msg::ListWelcomePage(v1::ListWelcomePage {
+                generation,
+                cursor,
+            })),
+        }]);
     }
 
     #[test]

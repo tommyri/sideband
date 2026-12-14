@@ -10,7 +10,7 @@ connection lifecycle, limits and REST are in the
 
 ## Contents
 
-- [auth.proto](#authproto): [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
+- [auth.proto](#authproto): [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`WelcomePaging`](#welcomepaging), [`ListWelcomePage`](#listwelcomepage), [`WelcomePage`](#welcomepage), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo)
@@ -24,7 +24,7 @@ connection lifecycle, limits and REST are in the
 
 ## auth.proto
 
-Session open, keepalive, and the full state snapshot.
+Session open, keepalive, initial state and sign-in pages.
 Spec: docs/plan/02-protocol.md sections 1, 3, and 7.
 
 ### `ProfileAuth`
@@ -85,6 +85,7 @@ First message on the control stream.
 | `bot_token` | 9 | `string` | `oneof auth` | Bot token from `CreateBot` or `ResetBotToken`. Authenticates the bot account; never a user session. `Welcome.resume_token` echoes it. |
 | `profile` | 10 | [`ProfileAuth`](#profileauth) | `oneof auth` | Connection-bound, server-scoped profile credential. |
 | `recover_profile` | 12 | [`RecoverProfile`](#recoverprofile) | `oneof auth` | Enroll a replacement for an existing profile membership. |
+| `paged_welcome` | 13 | `bool` |  | Opt in to bounded initial state. Only Welcome.paging selects this mode. |
 
 Reserved: `7, 8`; `"login", "register"`.
 
@@ -107,15 +108,15 @@ Server reply to `Ping`.
 
 ### `Snapshot`
 
-Full state pushed on a successful `Hello`.
+Initial state on a successful `Hello`. Check `Welcome.paging` for more.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `channels` | 1 | [`Channel`](#channel) | `repeated` | Channel tree. `parent_id` links children to categories. |
 | `roles` | 2 | [`Role`](#role) | `repeated` | Every role, including @everyone. |
-| `members` | 3 | [`Member`](#member) | `repeated` | Members with presence. |
+| `members` | 3 | [`Member`](#member) | `repeated` | Members with presence. In paged mode only the authenticated member. |
 | `voice_states` | 4 | [`VoiceState`](#voicestate) | `repeated` | Current voice sessions. |
-| `tracks` | 5 | [`Track`](#track) | `repeated` | Audio and video tracks used to demux datagrams. |
+| `tracks` | 5 | [`Track`](#track) | `repeated` | Audio and video tracks. In paged mode video follows on track pages. |
 | `read_states` | 6 | [`ReadState`](#readstate) | `repeated` | Read cursors for the connecting user. |
 | `direct_messages` | 7 | [`Channel`](#channel) | `repeated` | DM and group-DM channels this user belongs to, most recently active first. Only the newest page when `direct_messages_next` is set. |
 | `direct_messages_next` | 8 | `bytes` | `optional` | Present when `direct_messages` was cut short. Pass it as `ListDms.cursor` to load older conversations. Read cursors for those come with each `DmPage`, not in `read_states`. |
@@ -149,9 +150,40 @@ Successful `Hello` response. Not an `Ack`.
 | `user` | 1 | [`User`](#user) |  | The authenticated user. |
 | `server_info` | 2 | [`ServerInfo`](#serverinfo) |  | Server name, version, and features. |
 | `resume_token` | 3 | `string` |  | Present this on the next `Hello` after a disconnect. |
-| `snapshot` | 4 | [`Snapshot`](#snapshot) |  | Full channel tree, roles, members, voice, tracks, reads, and DMs. |
+| `snapshot` | 4 | [`Snapshot`](#snapshot) |  | Visible channels, roles, initial members and tracks, seats, reads and DMs. |
 | `conn_id` | 5 | `bytes` |  | 16-byte id of this connection: the `conn_id` on its own voice states and tracks. A resume that restores a leased voice seat keeps the old id. Empty from servers that predate it. |
 | `profile_grant_generation` | 6 | `uint64` | `optional` | Profile sessions only: the membership's current recovery-grant generation. A grant signed at an older one is refused. |
+| `paging` | 7 | [`WelcomePaging`](#welcomepaging) |  | Present only when the server selected paged sign-in for this connection. |
+
+### `WelcomePaging`
+
+Independent walks so a client can fetch media before the full roster.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `generation` | 1 | `bytes` |  | Opaque 16-byte id unique to this successful Hello, including resumes. |
+| `member_cursor` | 2 | `bytes` |  | First roster cursor. The caller is already in the initial snapshot. |
+| `track_cursor` | 3 | `bytes` | `optional` | First video cursor, absent when there were no visible video tracks. |
+
+### `ListWelcomePage`
+
+Continue one walk on the connection that received the Welcome.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `generation` | 1 | `bytes` |  | WelcomePaging.generation. |
+| `cursor` | 2 | `bytes` |  | One unused cursor from WelcomePaging or WelcomePage.next. |
+
+### `WelcomePage`
+
+A partial baseline. Live events since Welcome take precedence by entity.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `generation` | 1 | `bytes` |  | The generation from the request. |
+| `members` | 2 | [`Member`](#member) | `repeated` | Members, including role grants and presence, on roster pages only. |
+| `tracks` | 3 | [`Track`](#track) | `repeated` | Visible video and screen tracks on track pages only. |
+| `next` | 4 | `bytes` | `optional` | Next opaque cursor for this walk. Absent on its last page. |
 
 ### `UpdateProfile`
 
@@ -854,6 +886,7 @@ One client control message.
 | `list_reactions` | 58 | [`ListReactions`](#listreactions) | `oneof msg` |  |
 | `get_reaction_limits` | 59 | [`GetReactionLimits`](#getreactionlimits) | `oneof msg` |  |
 | `set_reaction_limits` | 60 | [`SetReactionLimits`](#setreactionlimits) | `oneof msg` |  |
+| `list_welcome_page` | 61 | [`ListWelcomePage`](#listwelcomepage) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -928,6 +961,7 @@ Positive response to a client request.
 | `emoji_limits` | 17 | [`EmojiLimits`](#emojilimits) | `oneof result` | `SetEmojiLimits` returned the limits now in force. |
 | `reaction_page` | 18 | [`ReactionPage`](#reactionpage) | `oneof result` | `ListReactions` returned this page. |
 | `reaction_limits` | 19 | [`ReactionSettings`](#reactionsettings) | `oneof result` | `GetReactionLimits` or `SetReactionLimits` returned the limits now in force and the ceilings. |
+| `welcome_page` | 20 | [`WelcomePage`](#welcomepage) | `oneof result` | ListWelcomePage returned this part of the sign-in state. |
 
 ### `Error`
 

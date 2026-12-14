@@ -65,6 +65,18 @@ pub async fn build_live(
     user: Id,
     presence: impl Fn(Id) -> v1::Presence,
 ) -> Result<(v1::Snapshot, broadcast::Receiver<ServerEvent>), db::Error> {
+    initial(perms, bus, user, false, presence).await
+}
+
+/// Both modes use the same subscription and read point. Paged sign-in never
+/// materializes the other members or their grants in this transaction.
+pub(crate) async fn initial(
+    perms: &PermissionService,
+    bus: &EventBus,
+    user: Id,
+    paged: bool,
+    presence: impl Fn(Id) -> v1::Presence,
+) -> Result<(v1::Snapshot, broadcast::Receiver<ServerEvent>), db::Error> {
     ensure_defaults(perms, user).await?;
     perms.reload().await?;
     let mut pooled = perms.pool().read().await?;
@@ -91,30 +103,22 @@ pub async fn build_live(
     }
     let page = direct_page(perms, &mut conn, user, None, limits::WELCOME_DMS).await?;
     let role_rows = roles::list(&mut conn).await?;
-    let mut position_of: HashMap<Id, i64> = HashMap::new();
-    let mut wire_roles = Vec::with_capacity(role_rows.len());
-    for role in &role_rows {
-        position_of.insert(role.id, role.position);
-        wire_roles.push(wire_role(role)?);
-    }
-    let grants = roles::grants(&mut conn).await?;
-    let mut roles_of: HashMap<Id, Vec<Id>> = HashMap::new();
-    for (user_id, role_id) in grants {
-        roles_of.entry(user_id).or_default().push(role_id);
-    }
-    let mut members = Vec::new();
-    for account in users::list(&mut conn).await? {
-        let mut role_ids = roles_of.remove(&account.id).unwrap_or_default();
-        if !role_ids.contains(&EVERYONE_ROLE_ID) {
-            role_ids.push(EVERYONE_ROLE_ID);
-        }
-        role_ids.sort_by_key(|id| (position_of.get(id).copied().unwrap_or(0), *id));
-        members.push(v1::Member {
-            user: Some(wire_user(&account)),
-            roles: role_ids.into_iter().map(id_to_bytes).collect(),
-            presence: Some(presence(account.id)),
-        });
-    }
+    let wire_roles = role_rows.iter().map(wire_role).collect::<Result<_, _>>()?;
+    let (accounts, grants) = if paged {
+        let own = users::get(&mut conn, user)
+            .await?
+            .ok_or(db::Error::NotFound)?;
+        (
+            vec![own],
+            roles::grants_between(&mut conn, user, user).await?,
+        )
+    } else {
+        (
+            users::list(&mut conn).await?,
+            roles::grants(&mut conn).await?,
+        )
+    };
+    let members = roster(&accounts, &role_rows, grants, presence);
     let guild: HashSet<Id> = tree
         .iter()
         .filter_map(|channel| id_from_bytes(&channel.id).ok())
@@ -135,6 +139,52 @@ pub async fn build_live(
         emoji_revision,
     };
     Ok((snapshot, subscription))
+}
+
+/// Keep grant ordering and the implicit everyone role identical across modes.
+fn roster(
+    accounts: &[db::User],
+    roles: &[db::Role],
+    grants: Vec<(Id, Id)>,
+    presence: impl Fn(Id) -> v1::Presence,
+) -> Vec<v1::Member> {
+    let position_of: HashMap<_, _> = roles.iter().map(|r| (r.id, r.position)).collect();
+    let mut roles_of: HashMap<Id, Vec<Id>> = HashMap::new();
+    for (user, role) in grants {
+        roles_of.entry(user).or_default().push(role);
+    }
+    accounts
+        .iter()
+        .map(|account| {
+            let mut ids = roles_of.remove(&account.id).unwrap_or_default();
+            if !ids.contains(&EVERYONE_ROLE_ID) {
+                ids.push(EVERYONE_ROLE_ID);
+            }
+            ids.sort_by_key(|id| (position_of.get(id).copied().unwrap_or(0), *id));
+            v1::Member {
+                user: Some(wire_user(account)),
+                roles: ids.into_iter().map(id_to_bytes).collect(),
+                presence: Some(presence(account.id)),
+            }
+        })
+        .collect()
+}
+
+/// Read one bounded batch and its grants at a single SQLite read point.
+pub(crate) async fn member_page(
+    conn: &mut sqlx::SqliteConnection,
+    caller: Id,
+    after: Option<Id>,
+    limit: u32,
+    presence: impl Fn(Id) -> v1::Presence,
+) -> Result<Vec<v1::Member>, db::Error> {
+    let accounts = users::page(conn, caller, after, limit).await?;
+    let (Some(first), Some(last)) = (accounts.first(), accounts.last()) else {
+        return Ok(Vec::new());
+    };
+    let grants = roles::grants_between(conn, first.id, last.id).await?;
+    let roles = roles::list(conn).await?;
+    Ok(roster(&accounts, &roles, grants, presence))
 }
 
 /// Fixes what the open read transaction sees. A deferred SQLite transaction

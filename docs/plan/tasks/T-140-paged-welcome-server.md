@@ -1,10 +1,10 @@
 # T-140 — Negotiate a bounded Welcome and serve authorized pages
 
-Status: todo
+Status: done
 Phase: 4
 Size: M
 Depends on: T-139
-Paths: `crates/ss-proto/`, `crates/ss-server/`, `docs/plan/02-protocol.md`, `docs/protocol/`, `docs/security.md`
+Paths: `crates/ss-proto/`, `crates/ss-net/src/control.rs`, `crates/ss-server/`, `crates/ss-client-core/src/connection.rs`, `crates/ss-client-core/src/connection/pump_tests.rs`, `crates/ss-cli/src/`, `docs/plan/02-protocol.md`, `docs/protocol/`, `docs/security.md`
 
 ## Goal
 A capable client can sign in even when the complete roster and visible
@@ -42,12 +42,56 @@ Changing codecs, database engines or existing clients' frame limits.
 
 ## Notes from implementation
 
+On 13 December 2026 the server gained opt-in paging on the member QUIC
+connection. `Hello.paged_welcome` offers the capability and `Welcome.paging`
+selects it. The server change preserved the legacy behavior for all
+existing clients. [T-141](T-141-paged-welcome-client.md) subsequently
+enabled the offer on Rust member connections.
+
+The initial transaction keeps the original read cursor and event subscription
+boundary. It loads the caller's grants, visible rooms, roles, read states,
+DM page and emoji revision. All visible seats and audio tracks remain in
+the first reply. Roster and video walks have independent cursors. The
+server keeps only the current keys and a five-minute deadline per connection.
+See [paged sign-in](../02-protocol.md#paged-sign-in) for cursor scope,
+restart, access checks and the precedence of live events.
+
+### Measurements
+
+Measured on 13 December 2026 against the working tree based on `cf46ac0`.
+Run `cargo test -p ss-server --test welcome_bound -- --nocapture` to repeat
+the [QUIC fixtures](../../../crates/ss-server/tests/welcome_bound/paging.rs).
+Sizes include the full protobuf envelope. The first reply can use up to
+1,048,576 bytes. Subsequent page replies can use up to 131,072 bytes each.
+
+| Members | Grants per seeded member | Full screen and 100 DMs | Welcome (B) | Pages | Largest page (B) |
+|---:|---:|---|---:|---:|---:|
+| 1,000 | 5 | Yes | 399,931 | 9 | 73,914 |
+| 1,000 | 14 | Yes | 399,931 | 9 | 75,953 |
+| 1,000 | 18 | Yes | 399,931 | 9 | 85,169 |
+| 8,000 | 2 | No | 36,553 | 63 | 13,743 |
+| 262 | 248 | No | 12,289 | 15 | 113,424 |
+
+The first three cases kept all 100 DMs. One track page and eight roster
+pages completed each snapshot. With two maximum-size screen shares, each
+share arrived on a separate page and both audio seats arrived in `Welcome`.
+The dense roster triggered byte-based batch reduction.
+
 ### Regression fixtures from T-139
 
-Reuse [`Live::at_caps`](../../../crates/ss-server/tests/welcome_bound/live.rs)
-with 14 and 18 grants, a live `screen(true)` track and 100 group DMs.
-The [legacy measurements](T-139-welcome-size-coverage.md#measurements)
-include a successful trim and a refusal after all DMs were deferred.
-Keep those outcomes for clients without the capability. In negotiated mode,
-verify the same viewer can sign in at both grant counts, page through all
-authorized entries and lose access to the hidden room and its tracks.
+[`Live::at_caps`](../../../crates/ss-server/tests/welcome_bound/live.rs)
+preserves the [legacy trim and refusal](T-139-welcome-size-coverage.md#measurements)
+when the client omits the offer. With paging selected, the merged roster,
+grants, read states and channels matched a fresh authorized read and the
+screen retained its published codec and renditions.
+
+A concurrent mention arrived once. Later pages reflected a removed grant
+and hid media in a newly inaccessible room. A kick ended the stream and
+a revoked session could read neither sequence. Reuse, a foreign connection,
+expiry and a resume after an abandoned page sequence all rejected stale cursors.
+The authorization audit covers the page reader and the final visibility
+check before writing. Framing tests cover both directions and split reads.
+
+`just check` passed on 13 December 2026 with 1,121 Rust tests passed and
+10 ignored. The run included the bot and CLI suites, formatting, Clippy,
+protocol generation checks, plan validation and documentation link checks.

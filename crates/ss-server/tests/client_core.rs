@@ -2020,6 +2020,11 @@ async fn a_member_kicked_while_reconnecting_stops_reconnecting() {
 async fn two_minute_random_outages_leave_no_stuck_client_or_voice_tracks() {
     let mut world = World::new().await;
     let client = world.owner().await;
+    // Every resume must fetch a non-empty roster page while restoring audio.
+    let guest = world.guest(&client).await;
+    let other = own_id(&guest);
+    guest.close().await;
+    let user = own_id(&client);
     let mut events = client.subscribe();
     let voice = named(&client.state().read(), "General", v1::ChannelKind::Voice);
     let general = named(&client.state().read(), "general", v1::ChannelKind::Text);
@@ -2051,6 +2056,7 @@ async fn two_minute_random_outages_leave_no_stuck_client_or_voice_tracks() {
         tokio::join!(restart, exercise);
         until(&client, &mut events, |state| {
             state.connection == ConnectionState::Connected
+                && state.members.contains_key(&other)
                 && state
                     .voice_states
                     .values()
@@ -2058,6 +2064,8 @@ async fn two_minute_random_outages_leave_no_stuck_client_or_voice_tracks() {
         })
         .await;
         assert_eq!(world.server.voice_members(), 1);
+        assert_eq!(seats(&client.state().read(), user).len(), 1);
+        assert_eq!(audio_tracks(&client.state().read(), user, voice).len(), 1);
         sent += 1;
     }
 

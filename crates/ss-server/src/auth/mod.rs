@@ -515,7 +515,7 @@ async fn load_active(conn: &mut sqlx::SqliteConnection, user_id: Id) -> Result<d
     if user.disabled_at.is_some() {
         return Err(Error::Disabled);
     }
-    if let Some(ban) = active_ban(conn, user.id).await? {
+    if let Some(ban) = db::bans::active_for_user(conn, user.id, Timestamp::now()).await? {
         return Err(banned(ban.expires_at));
     }
     Ok(user)
@@ -532,17 +532,6 @@ pub(crate) async fn load_person(
         return Err(Error::Unauthenticated);
     }
     Ok(user)
-}
-
-async fn active_ban(
-    conn: &mut sqlx::SqliteConnection,
-    user_id: Id,
-) -> Result<Option<db::Ban>, Error> {
-    let now = Timestamp::now();
-    let bans = crate::db::bans::list_for_user(conn, user_id).await?;
-    Ok(bans
-        .into_iter()
-        .find(|ban| ban.lifted_at.is_none() && ban.expires_at.is_none_or(|expires| expires > now)))
 }
 
 async fn permissions_for(

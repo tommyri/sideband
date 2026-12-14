@@ -422,7 +422,7 @@ the voice and text UI tasks require rendering it beside every display name.
 
 **`Welcome` size.** A QUIC sign-in must fit the entire protobuf
 `ServerEnvelope` in 1,048,576 bytes. This includes field tags and nested
-length prefixes. The four-byte transport prefix is separate. The server
+length prefixes. The four-byte transport prefix is separate. A legacy reply
 includes the member list and grants, roles, visible channels, read cursors,
 voice seats and visible audio, video and screen tracks. Track descriptions
 travel at sign-in even if the viewer has not subscribed to the media.
@@ -433,6 +433,16 @@ states and sets a cursor for `ListDms`. Even an empty deferred page keeps a
 cursor. If the remaining envelope exceeds the limit, the first reply is an
 `INVALID` error with “welcome response is too large”. The oversized candidate
 never goes on the wire. Which rooms the viewer can see can change the outcome.
+
+With [paged sign-in](plan/02-protocol.md#paged-sign-in), the server keeps
+the caller's membership and grants, current channel permissions, visible
+seats and audio tracks in the first reply. Other members and visible video
+tracks follow in separate sequences of at most 128 KiB per encoded reply.
+Each cursor is single-use, scoped to one authenticated connection and valid
+for at most five minutes. Each request checks the session, account and bans.
+The server filters video by current room access at page construction and
+again before writing. Resuming always starts a new generation. Neither
+sequence holds a transaction open between requests.
 
 The [size tests](../crates/ss-server/tests/welcome_bound.rs) measure individual
 costs with the production builder. The long example uses four-byte characters
@@ -465,7 +475,11 @@ With 1,000 members and 18 grants on each of 998 background accounts, the
 live test admitted the viewer with audio alone. Adding the visible screen
 left 1,098,926 B even after all 100 DMs were deferred. The same viewer could
 sign in when the room was hidden. With 14 grants instead, the visible screen
-fit after 50 DMs were deferred. The server preserves all stored content.
+fit after 50 DMs were deferred. With paging enabled, [both cases](plan/tasks/T-140-paged-welcome-server.md#measurements)
+kept all 100 DMs in a 399,931-byte first reply. Nine pages completed each
+sign-in, with the largest reply after `Welcome` measuring 85,169 bytes.
+
+The server preserves all stored content.
 Older servers above the channel or topic cap can still rename, move, shrink,
 clear and delete existing channels. They cannot increase an exceeded budget.
 

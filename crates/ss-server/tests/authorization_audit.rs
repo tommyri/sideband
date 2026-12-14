@@ -93,6 +93,12 @@ const COMMANDS: &[(&str, Command)] = &[
         Command::Transport("keepalive answered inline; no state change"),
     ),
     (
+        "ListWelcomePage",
+        Command::Transport(
+            "connection-scoped sign-in continuation guarded by the pager in OUTBOUND",
+        ),
+    ),
+    (
         "JoinVoice",
         Command::Handled(&[(
             "voice/session.rs",
@@ -906,7 +912,7 @@ const NOT_HANDLERS: &[(&str, &str)] = &[
     ("lib.rs", "unauthenticated voice spike, loopback only"),
     (
         "connection.rs",
-        "authenticated dispatcher; Ping and Hello only",
+        "authenticated dispatcher for Hello, Ping and ListWelcomePage",
     ),
 ];
 
@@ -925,6 +931,25 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         &["snapshot::delivers(", "admit_voice("],
     ),
     ("connection.rs", "deliver", &["snapshot::delivers("]),
+    // Only an active member can continue a negotiated sign-in. Voice::fill
+    // filters the page, then the writer checks queued tracks again.
+    ("connection.rs", "read_inbound", &["pager.reply("]),
+    (
+        "connection/paging.rs",
+        "reply",
+        &[
+            "self.accepts(",
+            "session_alive(",
+            "load_person(",
+            "voice.fill(",
+        ],
+    ),
+    ("connection.rs", "run", &["filter_queued_tracks("]),
+    (
+        "connection/paging.rs",
+        "filter_queued_tracks",
+        &[".holds(", "Permissions::VIEW_CHANNEL"],
+    ),
     // A bot's event stream passes the same filter and the voice-state gate.
     (
         "connection/bots.rs",

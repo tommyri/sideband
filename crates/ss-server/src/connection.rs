@@ -58,6 +58,7 @@ use tokio::{
 };
 
 mod bots;
+mod paging;
 
 pub(crate) use bots::StreamFilter;
 
@@ -82,6 +83,17 @@ pub struct AuthedContext {
     /// OR of the user's roles at Hello. Command checks use [`crate::perms`],
     /// so a role change applies on the next command without reconnecting.
     pub perms_cache: Permissions,
+}
+
+impl AuthedContext {
+    fn new(authed: &auth::Authenticated, conn_id: Id) -> Self {
+        Self {
+            user_id: authed.user.id,
+            conn_id,
+            session_id: authed.session_id,
+            perms_cache: authed.permissions,
+        }
+    }
 }
 
 /// Accept loop that authenticates `Hello` before dispatching.
@@ -445,15 +457,18 @@ impl Server {
             resume_token: authed.resume_token.clone(),
             reconnect: false,
         };
-        let context = AuthedContext {
-            user_id: authed.user.id,
-            conn_id,
-            session_id: authed.session_id,
-            perms_cache: authed.permissions,
-        };
+        let context = AuthedContext::new(&authed, conn_id);
+        let paged = hello.paged_welcome && !authed.bot;
         // The bus subscription starts at the snapshot's read point.
         let result = match self
-            .prepare_welcome(&connection, &mut stream, &authed, conn_id, request_id)
+            .prepare_welcome(
+                &connection,
+                &mut stream,
+                &authed,
+                conn_id,
+                request_id,
+                paged,
+            )
             .await
         {
             Ok((welcome, mut subscription)) => {
@@ -579,8 +594,9 @@ impl Server {
         authed: &auth::Authenticated,
         conn_id: Id,
         request_id: u32,
+        paged: bool,
     ) -> Result<(v1::ServerEnvelope, broadcast::Receiver<ServerEvent>), Error> {
-        let built = snapshot::build_live(&self.perms, &self.bus, authed.user.id, |id| {
+        let built = snapshot::initial(&self.perms, &self.bus, authed.user.id, paged, |id| {
             self.registry.presence(id)
         })
         .await;
@@ -613,6 +629,9 @@ impl Server {
             generation,
             snapshot,
         );
+        if paged {
+            paging::select(&mut welcome);
+        }
         // Halve the DM page until the frame fits or only its cursor remains.
         // The client loads deferred conversations with `ListDms`.
         let before = welcome.encoded_len();
@@ -670,10 +689,7 @@ impl Server {
         let checked = async {
             let mut conn = self.pool.read().await?;
             let now = Timestamp::now();
-            let ban = crate::db::bans::list_for_user(&mut conn, authed.user.id)
-                .await?
-                .into_iter()
-                .find(|ban| ban.lifted_at.is_none() && ban.expires_at.is_none_or(|end| end > now));
+            let ban = crate::db::bans::active_for_user(&mut conn, authed.user.id, now).await?;
             // A bot signs in with a token, not a session: `session_id` is its
             // `bot_tokens` row, which must still be the bot's live token.
             let alive = if authed.bot {
@@ -762,7 +778,7 @@ impl Server {
             quic: pump.quic,
             registry: Arc::clone(&self.registry),
         }
-        .run(welcome);
+        .run(welcome, &self.perms, context.user_id);
         let read = read_inbound(
             self,
             context,
@@ -860,6 +876,7 @@ pub fn welcome_envelope(
             snapshot: Some(snapshot),
             conn_id: id_to_bytes(conn_id),
             profile_grant_generation,
+            paging: None,
         })),
     }
 }
@@ -881,6 +898,7 @@ fn wire_user(user: &crate::db::User) -> v1::User {
 
 /// What this session has told its client about channels.
 struct View {
+    pager: Option<paging::Pager>,
     /// Guild channels, as last sent. Diffed by [`sync_channels`].
     guild: BTreeMap<Id, v1::Channel>,
     /// DMs the client was sent, by `Welcome`, `ListDms` or an event.
@@ -892,6 +910,7 @@ struct View {
 impl View {
     fn from_welcome(welcome: &v1::ServerEnvelope) -> Self {
         let mut view = Self {
+            pager: None,
             guild: BTreeMap::new(),
             direct: HashSet::new(),
             refresh_at: None,
@@ -899,6 +918,7 @@ impl View {
         if let Some(server_envelope::Msg::Welcome(value)) = &welcome.msg
             && let Some(snapshot) = &value.snapshot
         {
+            view.pager = value.paging.as_ref().map(paging::Pager::new);
             for channel in &snapshot.channels {
                 if let Ok(id) = id_from_bytes(&channel.id) {
                     view.guild.insert(id, channel.clone());
@@ -921,29 +941,32 @@ impl View {
 /// happen. Only the reply to the closed connection is lost.
 struct Inflight {
     request_id: u32,
-    task: tokio::task::JoinHandle<Answer>,
+    task: tokio::task::JoinHandle<(Answer, Option<paging::Pager>)>,
 }
 
 impl Inflight {
-    async fn answer(&mut self) -> Answer {
+    async fn answer(&mut self) -> (Answer, Option<paging::Pager>) {
         match (&mut self.task).await {
             Ok(answer) => answer,
             Err(error) => {
                 tracing::warn!(%error, "command task failed");
-                Answer {
-                    frames: vec![v1::ServerEnvelope::error(
-                        self.request_id,
-                        v1::ErrorCode::Internal,
-                        "internal error",
-                    )],
-                    events: Vec::new(),
-                }
+                (
+                    Answer {
+                        frames: vec![v1::ServerEnvelope::error(
+                            self.request_id,
+                            v1::ErrorCode::Internal,
+                            "internal error",
+                        )],
+                        events: Vec::new(),
+                    },
+                    None,
+                )
             }
         }
     }
 }
 
-async fn answered(inflight: &mut Option<Inflight>) -> Answer {
+async fn answered(inflight: &mut Option<Inflight>) -> (Answer, Option<paging::Pager>) {
     match inflight {
         Some(inflight) => inflight.answer().await,
         None => std::future::pending().await,
@@ -986,8 +1009,9 @@ async fn read_inbound(
     let mut inflight: Option<Inflight> = None;
     loop {
         tokio::select! {
-            answer = answered(&mut inflight) => {
+            (answer, pager) = answered(&mut inflight) => {
                 inflight = None;
+                view.pager = pager;
                 finish(server, context, &mut view, &outbound, answer).await?;
             }
             inbound = receiver.recv(), if inflight.is_none() => {
@@ -1013,12 +1037,19 @@ async fn read_inbound(
                 }
                 let task_server = Arc::clone(server);
                 let task_context = context.clone();
+                // Commands run serially. Only the active command can advance
+                // this connection's cursors, without a global snapshot cache.
+                let mut pager = view.pager.take();
                 inflight = Some(Inflight {
                     request_id: envelope.request_id,
                     task: tokio::spawn(async move {
-                        let answer = replies(&task_server, &task_context, &envelope).await;
+                        let answer = if let (Some(pager), Some(Msg::ListWelcomePage(request))) = (&mut pager, &envelope.msg) {
+                            pager.reply(&task_server, &task_context, envelope.request_id, request).await
+                        } else {
+                            replies(&task_server, &task_context, &envelope).await
+                        };
                         publish(&task_server, &task_context, answer.events.clone());
-                        answer
+                        (answer, pager)
                     }),
                 });
             }
@@ -1389,7 +1420,12 @@ struct Outbound {
 }
 
 impl Outbound {
-    async fn run(mut self, welcome: v1::ServerEnvelope) -> Result<(), Error> {
+    async fn run(
+        mut self,
+        welcome: v1::ServerEnvelope,
+        perms: &PermissionService,
+        user: Id,
+    ) -> Result<(), Error> {
         // A kick that came while the connection signed in wins over its
         // snapshot: the `Hello` is refused instead, and the notice follows.
         if let Ok(kick) = self.kicks.try_recv() {
@@ -1399,7 +1435,11 @@ impl Outbound {
             return Ok(());
         }
         let mut frame = welcome;
-        while self.write(&frame).await? {
+        loop {
+            paging::filter_queued_tracks(&mut frame, perms, user);
+            if !self.write(&frame).await? {
+                break;
+            }
             let Some(next) = self.next().await else { break };
             frame = next;
         }

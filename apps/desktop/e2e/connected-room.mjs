@@ -19,7 +19,7 @@ export function connectRoom(options) {
     categoryName,
     managedRooms = [],
     privateRooms = [],
-    members = [],
+    members: initialMembers = [],
     startInVoice = true,
     savedProfile = false,
     canCreateInvites = true,
@@ -105,6 +105,11 @@ export function connectRoom(options) {
     ...extraRooms.map((room) => ({ ...channel, kind: 3, ...room })),
   ]
   const seats = occupants.map((seat) => ({ ...seat }))
+  let members = initialMembers
+  window.replaceMembers = (projection) => {
+    members = projection
+    publish({ kind: 'members' })
+  }
   let refusal = refuseMove
   window.memberActions = []
   for (const room of channels) room.canManageRoom = managedRooms.includes(room.id)
@@ -270,6 +275,7 @@ export function connectRoom(options) {
             stamp: stamp(...args.keys),
             data: args.keys.map(({ kind }) => {
               if (kind === 'status') return { kind, status: server.status }
+              if (kind === 'members') return { kind, members, identity: connectedIdentity }
               if (kind !== 'call') throw new Error('Unexpected view ' + kind)
               return {
                 kind,
