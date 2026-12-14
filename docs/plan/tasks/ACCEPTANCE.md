@@ -175,4 +175,4 @@ Not hands-on tests, but they keep tasks open:
 | Review of this reconciliation (plan documents, statuses, this page) | [T-099](T-099-plan-doc-reconciliation.md) |
 | Second-person review of `docs/security.md` | [T-067](T-067-security-acceptance.md) |
 | Decide Linux desktop release defaults after both package checks | [T-134](T-134-linux-profile-recovery.md) |
-| Decide whether to trial invitation-first entry and, if tested, record the outcome before any implementation | [T-144](T-144-invitation-first-trial.md) |
+| Prototype and comparison approved on 14 December. Run the [first-time guest trial](../notes/invitation-trial.md#how-to-run-the-comparison) and review the results before deciding on adoption. | [T-144](T-144-invitation-first-trial.md) |

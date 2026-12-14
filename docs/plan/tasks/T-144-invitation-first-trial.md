@@ -1,6 +1,6 @@
 # T-144 — Compare invitation-first entry with profile-first setup
 
-Status: todo
+Status: awaiting-acceptance
 Phase: 3
 Size: S
 Depends on: T-143
@@ -47,3 +47,28 @@ prototype clicks as proof of two-way audio.
   frames, installed-app comparison and final walkthrough cleanup.
 
 ## Notes from implementation
+
+Started on 14 December 2026 against T-143 in `57ff993`. The workspace
+has separate entry points for guided setup and a copied invitation.
+The desktop check measured these as one continuous path.
+
+The [baseline measurements](../notes/invitation-trial.md#baseline-measurements)
+found 12 actions to a simulated first message at both sizes with backup
+deferred, 16 with a simulated backup and 14 after a restore. Voice required
+a separate join. There are no participant timings yet.
+
+The maintainer approved the prototype and comparison on 14 December 2026.
+Both [FigCraft walkthroughs](../notes/invitation-trial.md#figcraft-walkthroughs)
+are on **Drafts · Invitation-first trial (#144)**. The proposal keeps the
+invitation through creation or restore and offers backup after the first
+message. The [simulated comparison](../notes/invitation-trial.md#simulated-comparison)
+found 12 actions through Send in A and 10 in B for new profiles choosing
+Later. Restore took 13 in either prototype. All 35 frames per route are
+reachable. Replaying the script left the approved pages unchanged.
+
+**Adoption deferred.** Approval covers testing only. The remaining
+[participant trial](../notes/invitation-trial.md#how-to-run-the-comparison)
+needs separate first-time groups and comparable completion, help, trust
+and backup observations. Actual first-message and two-way voice times
+need working peers. Record those results and the maintainer's decision
+before promoting the draft or creating an implementation task.

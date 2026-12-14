@@ -55,6 +55,12 @@ late responses after cancellation or a server switch. The
 covered invitation retry, chat before microphone setup and sign-in after
 restart. T-144 can use this profile-first journey as its baseline.
 
+**T-144 awaits participant testing.** In the [FigCraft comparison](notes/invitation-trial.md#simulated-comparison),
+invitation-first took 10 actions through Send versus 12 for profile-first
+with backup deferred. Restore took 13 in both. Keep profile-first until
+first-time guests test completion, trust and recovery and the maintainer
+decides whether to change the flow.
+
 Book the listening group and VPS early. T-069 can run on the current server.
 
 Priority determines what to pick when more than one task is ready.
