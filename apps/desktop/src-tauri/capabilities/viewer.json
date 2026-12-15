@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "viewer",
+  "description": "Pop-outs only need the notification plugin's page-load permission check.",
+  "windows": ["viewer-*"],
+  "permissions": ["notification:allow-is-permission-granted"]
+}

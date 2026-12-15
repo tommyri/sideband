@@ -4,6 +4,7 @@ import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
+import { checkViewer, checkPopup } from './viewer.mjs'
 import { checkPicker } from './share-picker.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
 import { liveSettings } from './live-settings.mjs'
@@ -21,6 +22,13 @@ after(async () => {
   } finally {
     await server?.close()
   }
+})
+
+test('pop-out has an independent toolbar and hands the same share back', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 960, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkPopup(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })
 
 test('Share picker supports keyboard selection and per-server options at 125% size', async (t) => {
@@ -368,6 +376,13 @@ for (const viewport of [
     await dialog.getByText('Reaction limits saved.', { exact: true }).waitFor()
   })
 
+  test(`room player, mini player and fullscreen at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkViewer(page, 'http://127.0.0.1:' + server.httpServer.address().port, member)
+  })
+
   test(`watch a screen from Channels and Members at ${viewport.width} × ${viewport.height}`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
@@ -397,15 +412,21 @@ for (const viewport of [
       }
       window.__TAURI_INTERNALS__.invoke = async (command, args) => {
         if (command === 'screen_snapshot') return structuredClone(window.shares)
+        if (command === 'position_viewer') return
         if (command !== 'open_stream_viewer') return invoke(command, args)
         window.viewerCalls.push(args)
-        if (!window.shares.watching.includes(args.trackId)) {
+        if (!window.shares.watching.some((v) => v.track === args.trackId)) {
           await new Promise((resolve) => {
             window.viewerReady = resolve
           })
-          window.shares.watching.push(args.trackId)
+          window.shares.watching.push({
+            track: args.trackId,
+            label: 'viewer-7',
+            popped: false,
+            state: 'playing',
+          })
         }
-        return 'viewer-7'
+        return window.shares.watching[0]
       }
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
@@ -459,6 +480,9 @@ for (const viewport of [
       'true',
     )
     await page.evaluate(() => window.viewerReady())
+    await page.getByRole('heading', { name: 'Green Room', exact: true }).waitFor()
+    await page.getByRole('img', { name: 'Mina’s screen' }).waitFor()
+    await button(page, 'Members').click()
     await assertReachable(watching(panel))
     await watching(panel).press('Enter')
     const call = { serverId: 'night', trackId: 7 }
@@ -466,6 +490,8 @@ for (const viewport of [
     await page.evaluate(() => {
       window.shares.watching = []
     })
+    await panel.waitFor({ state: 'hidden' })
+    await button(page, 'Members').click()
     await watch(panel).waitFor()
     await page.evaluate(() => {
       window.shares.tracks = []

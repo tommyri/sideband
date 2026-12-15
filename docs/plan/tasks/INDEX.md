@@ -53,7 +53,9 @@ added ten device-wide switches and local previews to Notifications.
 [T-157](T-157-share-picker.md#verification) added local thumbnails and
 per-server sharing preferences. [T-158](T-158-embedded-viewer-decision.md)
 records approval for an in-room player with optional pop-out.
-[T-159](T-159-in-room-viewer.md) is ready for design.
+[T-159](T-159-in-room-viewer.md) adds the approved in-room viewer, mini
+player and explicit pop-out. [Installed playback and latency checks](ACCEPTANCE.md)
+remain open across window systems.
 [T-147](T-147-installed-call-preparation.md) prepares the T-136 session
 when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
@@ -345,7 +347,7 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-156](T-156-sound-design.md) | Redesign notification sounds (#110) | M | T-041, T-051, T-055 | done |
 | [T-157](T-157-share-picker.md) | Choose a screen or window (#107) | M | T-071, T-073, T-153 | done |
 | [T-158](T-158-embedded-viewer-decision.md) | Decide how to embed watched shares (#100) | M | T-072, T-100, T-150, T-151 | done |
-| [T-159](T-159-in-room-viewer.md) | Watch shares in the room (#104) | L | T-150, T-151, T-158 | todo |
+| [T-159](T-159-in-room-viewer.md) | Watch shares in the room (#104) | L | T-150, T-151, T-158 | awaiting-acceptance |
 
 ## Dependency graph
 

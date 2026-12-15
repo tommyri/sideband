@@ -1,50 +1,23 @@
 //! Compare the production presenter on a standalone window and a child over
 //! a local, blank WKWebView. See docs/plan/notes/embedded-viewer.md.
-use crate::viewer_gpu::Gpu;
+use crate::{
+    viewer_gpu::{Gpu, Target},
+    viewer_host::{Child, Rect},
+};
 use mach2::{
     mach_time::{mach_timebase_info, mach_timebase_info_data_t},
     task::task_info,
     task_info::{TASK_POWER_INFO_V2, TASK_POWER_INFO_V2_COUNT, task_power_info_v2},
     traps::mach_task_self,
 };
-use objc2::{MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSAutoresizingMaskOptions as Mask, NSView};
 use std::{
-    ptr::NonNull,
     sync::Arc,
     time::{Duration, Instant},
 };
-use wgpu::rwh::{AppKitDisplayHandle, AppKitWindowHandle};
 
-#[allow(unsafe_code, reason = "AppKit child creation on the main thread only")]
-fn child_surface(
-    window: &tauri::Window,
-    instance: &wgpu::Instance,
-) -> Result<wgpu::Surface<'static>, Box<dyn std::error::Error>> {
-    let main = MainThreadMarker::new().unwrap();
-    window.add_child(
-        tauri::webview::WebviewBuilder::new(
-            "room",
-            tauri::WebviewUrl::External("about:blank".parse()?),
-        ),
-        tauri::LogicalPosition::new(0, 0),
-        window.inner_size()?,
-    )?;
-    // SAFETY: Tauri returns this live window's content view. AppKit retains the
-    // subview until the window closes. Close is prevented until the worker has
-    // dropped the surface and exited. Neither view is reparented during a run.
-    unsafe {
-        let parent = &*window.ns_view()?.cast::<NSView>();
-        let video = NSView::initWithFrame(NSView::alloc(main), parent.bounds());
-        video.setAutoresizingMask(Mask::ViewWidthSizable | Mask::ViewHeightSizable);
-        parent.addSubview(&video);
-        Ok(
-            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::RawHandle {
-                raw_window_handle: AppKitWindowHandle::new(NonNull::from(&*video).cast()).into(),
-                raw_display_handle: Some(AppKitDisplayHandle::new().into()),
-            })?,
-        )
-    }
+fn position(child: &Arc<Child>, rect: Option<Rect>) {
+    let view = child.clone();
+    dispatch2::run_on_main(move |_| view.place(rect).unwrap());
 }
 
 #[allow(
@@ -182,11 +155,67 @@ fn measure(gpu: &mut Gpu, name: &str) {
     );
 }
 
+fn check_popup(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let owner = app.clone();
+    let (child, surface) = dispatch2::run_on_main(move |_| {
+        let window = tauri::WindowBuilder::new(&owner, "viewer-probe")
+            .title("Sideband · synthetic pop-out")
+            .inner_size(640., 400.)
+            .build()
+            .unwrap();
+        let child = Child::attach(window).unwrap();
+        child
+            .place(Some(Rect {
+                x: 0,
+                y: 46,
+                width: 640,
+                height: 350,
+            }))
+            .unwrap();
+        let surface = child.clone().surface(&wgpu::Instance::default()).unwrap();
+        (child, surface)
+    });
+    child.retire_popup();
+    drop(child);
+    assert!(app.get_window("viewer-probe").is_some());
+    drop(surface);
+    let until = Instant::now() + Duration::from_secs(2);
+    while app.get_window("viewer-probe").is_some() {
+        assert!(Instant::now() < until, "retired pop-out did not close");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    println!("Pop-out survived until the last GPU reference was released");
+}
+
+fn check_layout(gpu: &mut Gpu, child: &Arc<Child>, rect: Rect) {
+    position(child, None);
+    assert!(!gpu.draw_timed(None, None, None).unwrap());
+    position(
+        child,
+        Some(Rect {
+            x: 380,
+            y: 96,
+            width: 640,
+            height: 360,
+        }),
+    );
+    assert_eq!(child.size().unwrap(), tauri::PhysicalSize::new(640, 360));
+    gpu.draw(None, Some("Room tile")).unwrap();
+    gpu.recreate_surface().unwrap();
+    assert!(gpu.draw_timed(None, Some("Restored tile"), None).unwrap());
+    position(child, Some(Rect { x: 1919, ..rect }));
+    assert!(!gpu.draw_timed(None, None, None).unwrap());
+    position(child, Some(rect));
+    println!("Child hide, move, resize and surface recovery passed");
+}
+
 pub fn run(mode: &str, context: tauri::Context<tauri::Wry>) {
     let mode = match mode {
         "child" => "child",
+        "layout" => "layout",
         "window" => "window",
-        _ => panic!("use child or window"),
+        _ => panic!("use child, layout or window"),
     };
     tauri::Builder::default()
         .setup(move |app| {
@@ -203,11 +232,19 @@ pub fn run(mode: &str, context: tauri::Context<tauri::Wry>) {
                     api.prevent_close();
                 }
             });
-            let instance = wgpu::Instance::default();
-            let surface = if mode == "child" {
-                child_surface(&window, &instance)?
+            let child = if mode == "window" {
+                None
             } else {
-                instance.create_surface(window.clone())?
+                window.add_child(
+                    tauri::webview::WebviewBuilder::new(
+                        "room",
+                        tauri::WebviewUrl::External("about:blank".parse()?),
+                    )
+                    .auto_resize(),
+                    tauri::LogicalPosition::new(0, 0),
+                    window.inner_size()?,
+                )?;
+                Some(Child::attach((*window).clone())?)
             };
             let app = app.handle().clone();
             std::thread::spawn(move || {
@@ -224,14 +261,36 @@ pub fn run(mode: &str, context: tauri::Context<tauri::Wry>) {
                         .enable_all()
                         .build()
                         .unwrap();
+                    let rect = Rect {
+                        x: 0,
+                        y: 0,
+                        width: 1920,
+                        height: 1080,
+                    };
+                    let drawable: Arc<dyn Target> = if let Some(child) = &child {
+                        position(child, Some(rect));
+                        child.clone()
+                    } else {
+                        window
+                    };
+                    let instance = wgpu::Instance::default();
+                    let surface = dispatch2::run_on_main({
+                        let target = drawable.clone();
+                        let instance = instance.clone();
+                        move |_| target.surface(&instance).unwrap()
+                    });
                     let mut gpu = runtime
                         .block_on(Gpu::with_features(
-                            window,
+                            drawable,
                             instance,
                             surface,
                             wgpu::Features::TIMESTAMP_QUERY,
                         ))
                         .unwrap();
+                    if mode == "layout" {
+                        check_popup(&app);
+                        check_layout(&mut gpu, child.as_ref().unwrap(), rect);
+                    }
                     measure(&mut gpu, mode);
                 }));
                 app.exit(i32::from(result.is_err()));

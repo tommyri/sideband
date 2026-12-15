@@ -272,11 +272,22 @@ Look for **LIVE** on a person’s avatar in **Channels** or **Members**.
 If you see **Join to watch**, open their room and choose **Join voice**
 first. Reading the room’s chat leaves your audio connection unchanged.
 
-Select **LIVE** or **Watch** to open their screen in a separate window.
-With a keyboard, focus **Watch** and press Enter or Space. **Watching**
-brings the same window back to the front. Close that window to stop
-watching and stay in voice. When you’re sharing, your own row shows
-**LIVE** without a Watch button.
+Select **LIVE** or **Watch** to see the share above the room’s chat.
+With a keyboard, focus **Watch** and press Enter or Space. Your own
+share shows **LIVE** without a Watch button.
+
+- Watch a second share to see a grid. Choose **Focus** to enlarge one,
+  select another name to switch, or choose **Grid** to see them together.
+  Press Escape to exit **Fullscreen**.
+- Open another conversation to keep watching in a mini player. Drag its
+  grip to a corner or focus the grip and use the arrow keys. Select a
+  name to switch shares. Other shares in the mini player pause until
+  you select them or return to the room.
+- **Pop out** moves that share to a separate window. **Watching** takes
+  you to the existing player or brings its window forward.
+  **Return to room** moves the picture back above chat.
+- **Stop watching** or close a pop-out to stop just that share and stay
+  in voice. Leaving voice ends all shares you were watching.
 
 ## Audio settings
 

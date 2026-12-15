@@ -12,6 +12,8 @@ use std::{
 /// a plugin's own init script may ([`INIT_SCRIPT_PERMISSIONS`]).
 const API_PERMISSIONS: &[(&str, &str, &[&str])] = &[
     ("@tauri-apps/api/core", "invoke", &[]),
+    // Reads the label injected into the current page. No window IPC.
+    ("@tauri-apps/api/window", "getCurrentWindow", &[]),
     (
         "@tauri-apps/api/event",
         "listen",
@@ -103,11 +105,16 @@ fn capability_grants_only_what_the_frontend_imports() {
         }
     }
     let shell = std::fs::read_to_string(manifest("src/lib.rs")).unwrap();
+    let mut startup = BTreeSet::new();
     for (registration, permissions) in INIT_SCRIPT_PERMISSIONS {
         if shell.contains(&format!(".plugin({registration})")) {
-            needed.extend(permissions.iter().map(|p| (*p).to_owned()));
+            startup.extend(permissions.iter().copied());
         }
     }
+    let popup = json("capabilities/viewer.json");
+    assert_eq!(popup["windows"], serde_json::json!(["viewer-*"]));
+    assert_eq!(popup["permissions"], serde_json::json!(startup));
+    needed.extend(startup.into_iter().map(str::to_owned));
     let capability = json("capabilities/default.json");
     assert_eq!(capability["windows"], serde_json::json!(["main"]));
     let granted: BTreeSet<String> = capability["permissions"]

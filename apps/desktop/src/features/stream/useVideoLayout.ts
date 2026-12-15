@@ -1,0 +1,154 @@
+import { useLayoutEffect, useRef, useEffectEvent } from 'react'
+import { position, message, type VideoBounds } from './api'
+
+const overlays = [
+  'dialog[open]:not(.viewer-full)',
+  '[role="dialog"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '.toast',
+  '.viewer-notice',
+  '.emoji-picker',
+  '.reaction-picker-anchor',
+  '[popover]:popover-open',
+].join(',')
+
+function visible(node: HTMLElement, masks: DOMRect[]): VideoBounds | null {
+  const { left, top, right, bottom } = node.getBoundingClientRect()
+  if (
+    document.hidden ||
+    left < 0 ||
+    top < 0 ||
+    right > innerWidth ||
+    bottom > innerHeight ||
+    right <= left ||
+    bottom <= top ||
+    masks.some(
+      (rect) => rect.left < right && rect.top < bottom && rect.right > left && rect.bottom > top,
+    )
+  )
+    return null
+  // Native pictures cannot rely on CSS overflow or z-index for clipping.
+  // Sample inside the tile’s rounded lower corners.
+  const inset = Math.min(8, (right - left) / 2)
+  for (const x of [left + inset, right - inset])
+    for (const y of [top + 1, bottom - 1]) {
+      if (!node.contains(document.elementFromPoint(x, y))) return null
+    }
+  return {
+    left: left / innerWidth,
+    top: top / innerHeight,
+    right: right / innerWidth,
+    bottom: bottom / innerHeight,
+  }
+}
+
+// Keep the movable area between the conversation header and the live composer,
+// including reply, upload and multiline editor height changes.
+function miniBounds(root: HTMLElement) {
+  const parent = root.closest('.text-workspace')
+  if (!parent || !root.classList.contains('viewer-float')) return
+  const bounds = parent.getBoundingClientRect()
+  const top =
+    parent.querySelector('.conversation-toolbar')?.getBoundingClientRect().bottom ?? bounds.top
+  const bottom =
+    parent.querySelector('.chat-composer')?.getBoundingClientRect().top ?? bounds.bottom
+  const inset = top - bounds.top + 14 + 'px 20px ' + (bounds.bottom - bottom + 16) + 'px'
+  if (root.style.inset !== inset) root.style.inset = inset
+}
+
+/** Only placement crosses IPC. No frame data is exposed to the webview. */
+export function useVideoLayout(
+  labels: string[],
+  pauseHidden: boolean,
+  report: (message: string) => void,
+) {
+  const ref = useRef<HTMLDivElement>(null)
+  const failure = useEffectEvent(report)
+  const key = labels.join(' ')
+  useLayoutEffect(() => {
+    const root = ref.current
+    if (!root || !key) return
+    const tracks = key.split(' ')
+    const previous = new Map<string, string>()
+    let live = true
+    let composer: Element | null = null
+    const resize = new ResizeObserver(sync)
+    function sync() {
+      if (!root || !live) return
+      const editor = root.closest('.text-workspace')?.querySelector('.chat-composer') ?? null
+      if (editor !== composer) {
+        if (composer) resize.unobserve(composer)
+        if (editor) resize.observe(editor)
+        composer = editor
+      }
+      miniBounds(root)
+      const masks = Array.from(document.querySelectorAll(overlays), (el) =>
+        el.getBoundingClientRect(),
+      )
+      for (const label of tracks) {
+        const node = root.querySelector<HTMLElement>('[data-picture="' + CSS.escape(label) + '"]')
+        const rect = node && !node.hasAttribute('data-waiting') ? visible(node, masks) : null
+        const pause = !node && pauseHidden
+        const layout = JSON.stringify([rect, pause])
+        if (previous.get(label) === layout) continue
+        previous.set(label, layout)
+        void position(label, rect, pause).catch((error) => {
+          if (live && previous.get(label) === layout) {
+            previous.delete(label)
+            failure(message(error))
+          }
+        })
+      }
+    }
+    let frame = 0
+    const schedule = () => {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0
+          sync()
+        })
+    }
+    resize.observe(root)
+    root.querySelectorAll('[data-picture]').forEach((element) => resize.observe(element))
+    // Modal/menu insertion has to invalidate a native picture before paint.
+    const changes = new MutationObserver((records) => {
+      if (records.some((r) => r.type === 'childList' || r.attributeName === 'open')) sync()
+      else schedule()
+    })
+    changes.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        'class',
+        'style',
+        'open',
+        'hidden',
+        'data-waiting',
+        'data-left',
+        'data-top',
+        'data-picture',
+        'data-count',
+      ],
+    })
+    window.addEventListener('resize', sync)
+    document.addEventListener('scroll', schedule, true)
+    document.addEventListener('visibilitychange', sync)
+    sync()
+    return () => {
+      live = false
+      changes.disconnect()
+      resize.disconnect()
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', sync)
+      document.removeEventListener('scroll', schedule, true)
+      document.removeEventListener('visibilitychange', sync)
+      // Keep already paused shares paused through a layout change.
+      for (const label of tracks)
+        if (previous.get(label) !== JSON.stringify([null, true]))
+          void position(label, null, false).catch(() => {})
+    }
+  }, [key, pauseHidden])
+  return ref
+}

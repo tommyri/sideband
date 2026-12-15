@@ -100,6 +100,8 @@ Use the control radius on buttons, fields and selected rows. Use the panel radiu
 
 ## Notification sounds
 
+The [room player](docs/design/room-viewer-preview.png) sits above chat. Keep named controls outside the native video. Focus shows other shares by name. Fullscreen keeps only the chosen picture and controls. The [mini player](docs/design/mini-player-preview.png) stays between the header and composer when browsing. Its grip supports dragging and arrow keys. Pop-out is always explicit. [Approved layouts and interactions](docs/plan/tasks/T-159-in-room-viewer.md#figcraft-review)
+
 The [share picker](docs/design/share-screens-preview.png) starts with no selection. Put **Screens** and **Windows** above the local previews. Keep **Refresh** visible and the quality, cursor and sharing actions outside the scrolling grid. Separate [keyboard focus](docs/design/share-windows-preview.png) from the selected check. Wayland offers a single system picker. Show macOS guidance only when access is missing.
 
 Under **Settings → Notifications**, group the ten device switches by Messages, Voice and Connection. Pair each switch with a named **Preview** button. A muted event can still be previewed. Keep the name and keyboard focus stable during playback. Do not disturb and zero volume disable previews and leave the switches editable. Keep the Save action in view when the list scrolls. [Preview and switch states](docs/design/notification-sounds-preview.png)

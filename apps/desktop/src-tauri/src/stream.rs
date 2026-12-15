@@ -125,7 +125,7 @@ pub struct Snapshot {
     can_share: bool,
     tracks: Vec<TrackView>,
     share: Option<ShareView>,
-    watching: Vec<u32>,
+    watching: Vec<crate::viewer::Watching>,
 }
 #[tauri::command]
 pub async fn screen_snapshot(

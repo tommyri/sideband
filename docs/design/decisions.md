@@ -302,13 +302,17 @@ These rules exist so phase 5 does not require a new voice protocol:
    frame rate. The control messages exist before any encoder does.
 5. Timestamps share the 48 kHz clock used by audio, so a viewer can align
    a stream with the speaker's voice.
-6. Decode and draw watched video natively with wgpu. The current viewer
-   uses a separate window. For [#104](https://github.com/tommyri/sideband/issues/104),
-   Watch will show video above room chat by default. The room page reserves
+6. Decode and draw watched video natively with wgpu. In
+   [#104](https://github.com/tommyri/sideband/issues/104), Watch shows
+   video above room chat by default. The room page reserves
    space and provides accessible controls. A native child view draws the
    picture there. Only **Pop out** opens the separate viewer. Keep the
    subscription and clock when changing targets. Clip or hide video before
    overlapping menus, dialogs or toasts appear.
+   - While reading another conversation, keep the focused or most recently
+     watched share in a movable mini player. Pause other hidden deliveries
+     and keep their slots reserved. Pop-outs keep playing independently.
+     Returning, switching and stopping never join a voice room.
    - Approved 2026-12-15 in [#100](https://github.com/tommyri/sideband/issues/100).
      This keeps decoded pixels off the webview bridge and avoids relying
      on H.264 support across installed webview engines. A docked window

@@ -14,7 +14,8 @@ import {
 import { initials } from '../../lib/initials'
 import { ActionMenu } from '../../components/ActionMenu'
 import { disconnect } from '../../lib/api'
-import { useStreamPolling } from '../stream/store'
+import { useStreamPolling, useStreams } from '../stream/store'
+import { ViewerStage } from '../stream/ViewerStage'
 import { SearchPanel } from '../search/SearchPanel'
 import { DmList } from '../dm/DmList'
 import { DmDialog, type DmMode } from '../dm/DmDialog'
@@ -121,6 +122,17 @@ export function ChannelWorkspace({ server }: { server: string }) {
     previousDetails.current = details
   }, [details])
   const [showChannels, setShowChannels] = useState(false)
+  const viewerRequest = useStreams((s) => (s.request?.server === server ? s.request.sequence : 0))
+  useLayoutEffect(
+    () =>
+      useStreams.subscribe((next, previous) => {
+        if (next.request !== previous.request && next.request?.server === server) {
+          setShowChannels(false)
+          setDetails(false)
+        }
+      }),
+    [server],
+  )
   const channelsButton = useRef<HTMLButtonElement>(null)
   const channelTree = useRef<HTMLElement>(null)
   const destinationHeading = useRef<HTMLHeadingElement>(null)
@@ -643,7 +655,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           >
             <Search size={16} /> <span>Search</span>
           </button>
-          <ChatMembers key={chatChannel?.id ?? ''}>
+          <ChatMembers key={`${chatChannel?.id ?? ''}:${viewerRequest}`}>
             {currentDm ? (
               <DmHeader
                 conversation={currentDm}
@@ -672,6 +684,13 @@ export function ChannelWorkspace({ server }: { server: string }) {
           recoveringVoice={recoveringVoice}
         />
         <ServerNotices server={server} />
+        <ViewerStage
+          key={server}
+          server={server}
+          channel={destination}
+          members={members}
+          connected={connected}
+        />
         {chatChannel ? (
           <Chat
             acceptingSends={connected || status?.kind === 'restoring'}

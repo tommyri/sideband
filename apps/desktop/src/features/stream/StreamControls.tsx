@@ -81,7 +81,9 @@ export function WatchStream({
     (s) => s.active?.ready && s.active.serverId === server && s.active.channelId === channel,
   )
   const busy = useStreams((s) => s.opening.has(`${server}:${track}`))
-  const watching = useStreams((s) => s.views[server]?.watching.includes(track) ?? false)
+  const watching = useStreams(
+    (s) => s.views[server]?.watching.some((v) => v.track === track) ?? false,
+  )
   const [error, setError] = useState<{ message: string; watching: boolean } | null>(null)
   // Retry from any surface and native viewer closes invalidate this row's error.
   if (error && (!eligible || busy || error.watching !== watching)) setError(null)

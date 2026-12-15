@@ -500,6 +500,23 @@ async fn group_budget_drops_oldest_and_membership_cleanup_preserves_newer_groups
     .unwrap();
 }
 
+async fn send_keyframe(
+    sender: &mut ss_client_core::media::VideoTrackSender,
+    timestamp: u32,
+    value: u8,
+) {
+    let mut group = sender.begin_group(timestamp).await.unwrap();
+    group
+        .write_frame(&Frame {
+            timestamp,
+            keyframe: true,
+            payload: Bytes::from(vec![value; 8]),
+        })
+        .await
+        .unwrap();
+    group.finish().unwrap();
+}
+
 #[tokio::test]
 async fn client_viewers_demux_two_tracks_and_release() {
     let world = World::new().await;
@@ -557,22 +574,26 @@ async fn client_viewers_demux_two_tracks_and_release() {
     assert!(viewer.prepare_video(a).is_err());
     let mut send_a = ss_client_core::media::VideoTrackSender::new(&publisher.conn, a).unwrap();
     let mut send_b = ss_client_core::media::VideoTrackSender::new(&second.conn, b).unwrap();
-    for (sender, value) in [(&mut send_a, 1_u8), (&mut send_b, 2_u8)] {
-        let mut group = sender.begin_group(0).await.unwrap();
-        group
-            .write_frame(&Frame {
-                timestamp: 0,
-                keyframe: true,
-                payload: Bytes::from(vec![value; 8]),
-            })
-            .await
-            .unwrap();
-        group.finish().unwrap();
-    }
+    send_keyframe(&mut send_a, 0, 1).await;
+    send_keyframe(&mut send_b, 0, 2).await;
     let mut group = timeout(WAIT, first.next_group()).await.unwrap().unwrap();
     assert_eq!(group.next_frame().await.unwrap().unwrap().payload[0], 1);
     let mut group = timeout(WAIT, other.next_group()).await.unwrap().unwrap();
     assert_eq!(group.next_frame().await.unwrap().unwrap().payload[0], 2);
+    // A mini player pauses the hidden share without surrendering its slot.
+    first.pause().await.unwrap();
+    assert!(first.valid());
+    assert!(viewer.prepare_video(a).is_err());
+    assert!(first.request_keyframe().await.is_err());
+    other.request_keyframe().await.unwrap();
+    send_keyframe(&mut send_b, 48_000, 3).await;
+    let mut group = timeout(WAIT, other.next_group()).await.unwrap().unwrap();
+    assert_eq!(group.next_frame().await.unwrap().unwrap().payload[0], 3);
+    first.subscribe().await.unwrap();
+    first.request_keyframe().await.unwrap();
+    send_keyframe(&mut send_a, 48_000, 4).await;
+    let mut group = timeout(WAIT, first.next_group()).await.unwrap().unwrap();
+    assert_eq!(group.next_frame().await.unwrap().unwrap().payload[0], 4);
     drop(first);
     // Reopening a closed viewer is allowed without starting another accept loop.
     let reopened = viewer.prepare_video(a).unwrap();

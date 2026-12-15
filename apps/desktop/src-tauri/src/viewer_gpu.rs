@@ -4,10 +4,40 @@ use ss_video::{Frame, render};
 use std::sync::Arc;
 use tauri::Manager;
 
+/// The drawable can be smaller than its containing window. Both the initial
+/// surface and any replacement must refer to the same native target.
+pub trait Target: Send + Sync + 'static {
+    fn parent(&self) -> &tauri::Window;
+    fn size(&self) -> Result<tauri::PhysicalSize<u32>, String>;
+    /// Called only on the main thread.
+    fn surface(
+        self: Arc<Self>,
+        instance: &wgpu::Instance,
+    ) -> Result<wgpu::Surface<'static>, String>;
+}
+
+impl Target for tauri::Window {
+    fn parent(&self) -> &tauri::Window {
+        self
+    }
+
+    fn size(&self) -> Result<tauri::PhysicalSize<u32>, String> {
+        self.inner_size().map_err(|e| e.to_string())
+    }
+
+    fn surface(
+        self: Arc<Self>,
+        instance: &wgpu::Instance,
+    ) -> Result<wgpu::Surface<'static>, String> {
+        instance.create_surface(self).map_err(|e| e.to_string())
+    }
+}
+
 pub struct Gpu {
-    window: Arc<tauri::Window>,
-    instance: wgpu::Instance,
+    // Drop the surface before releasing the native target.
     surface: wgpu::Surface<'static>,
+    target: Arc<dyn Target>,
+    instance: wgpu::Instance,
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -91,15 +121,15 @@ fn overlay_pipeline(
 }
 impl Gpu {
     pub async fn new(
-        window: Arc<tauri::Window>,
+        target: Arc<dyn Target>,
         instance: wgpu::Instance,
         surface: wgpu::Surface<'static>,
     ) -> Result<Self, String> {
-        Self::with_features(window, instance, surface, wgpu::Features::empty()).await
+        Self::with_features(target, instance, surface, wgpu::Features::empty()).await
     }
 
     pub async fn with_features(
-        window: Arc<tauri::Window>,
+        target: Arc<dyn Target>,
         instance: wgpu::Instance,
         surface: wgpu::Surface<'static>,
         required_features: wgpu::Features,
@@ -118,7 +148,7 @@ impl Gpu {
             })
             .await
             .map_err(|e| e.to_string())?;
-        let size = window.inner_size().map_err(|e| e.to_string())?;
+        let size = target.size()?;
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("No surface configuration")?;
@@ -142,9 +172,9 @@ impl Gpu {
             ..Default::default()
         });
         Ok(Self {
-            window,
-            instance,
             surface,
+            target,
+            instance,
             device,
             queue,
             config,
@@ -220,6 +250,24 @@ impl Gpu {
         );
         texture
     }
+    pub fn recreate_surface(&mut self) -> Result<(), String> {
+        let instance = self.instance.clone();
+        let target = self.target.clone();
+        let (send, receive) = std::sync::mpsc::sync_channel(1);
+        self.target
+            .parent()
+            .app_handle()
+            .run_on_main_thread(move || {
+                let _ = send.send(target.surface(&instance));
+            })
+            .map_err(|e| e.to_string())?;
+        self.surface = receive
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .map_err(|e| e.to_string())??;
+        self.surface.configure(&self.device, &self.config);
+        Ok(())
+    }
+
     pub fn draw(&mut self, frame: Option<&Frame>, text: Option<&str>) -> Result<(), String> {
         self.draw_timed(frame, text, None).map(drop)
     }
@@ -232,7 +280,7 @@ impl Gpu {
         text: Option<&str>,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) -> Result<bool, String> {
-        let size = self.window.inner_size().map_err(|e| e.to_string())?;
+        let size = self.target.size()?;
         if size.width == 0 || size.height == 0 {
             return Ok(false);
         }
@@ -245,20 +293,7 @@ impl Gpu {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Lost => {
-                let instance = self.instance.clone();
-                let window = self.window.clone();
-                let (send, receive) = std::sync::mpsc::sync_channel(1);
-                self.window
-                    .app_handle()
-                    .run_on_main_thread(move || {
-                        let _ =
-                            send.send(instance.create_surface(window).map_err(|e| e.to_string()));
-                    })
-                    .map_err(|e| e.to_string())?;
-                self.surface = receive
-                    .recv_timeout(std::time::Duration::from_secs(2))
-                    .map_err(|e| e.to_string())??;
-                self.surface.configure(&self.device, &self.config);
+                self.recreate_surface()?;
                 return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Outdated => {

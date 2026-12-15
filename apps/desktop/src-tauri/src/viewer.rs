@@ -1,9 +1,10 @@
-//! Independent native viewer windows; T-073 supplies the channel/source UI.
+//! A playback session belongs to a watched track, independent of its presentation.
 use crate::{
     commands::parse_server_id,
     state::{AppState, lock},
     types::ApiError,
     viewer_gpu::Gpu,
+    viewer_host::Child,
 };
 use serde::Serialize;
 use ss_client_core::media::{Step, Switcher, VideoSubscription};
@@ -16,10 +17,10 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{
-    Emitter, Manager, State, WindowEvent,
-    menu::{CheckMenuItem, Menu, Submenu},
-};
+use tauri::{Emitter, Manager, State};
+use tokio::sync::watch;
+
+pub mod presentation;
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,249 +39,171 @@ pub struct ViewerStats {
     /// Estimated video minus mixed-audio time; hardware output latency is excluded.
     pub skew_ms: Option<i32>,
 }
-#[derive(Default)]
-pub struct Viewers(Mutex<BTreeMap<String, Arc<Mutex<ViewerStats>>>>);
-impl Viewers {
-    fn registry(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Arc<Mutex<ViewerStats>>>> {
-        lock(&self.0)
-    }
-
-    pub(crate) fn watching(&self, server: &str) -> Vec<u32> {
-        self.registry()
-            .values()
-            .filter_map(|stats| {
-                let viewer = lock(stats);
-                (viewer.server == server).then_some(viewer.track)
-            })
-            .collect()
-    }
-
-    fn focus_existing<R: tauri::Runtime>(
-        &self,
-        app: &tauri::AppHandle<R>,
-        server: &str,
-        track: u32,
-    ) -> Result<Option<String>, ApiError> {
-        // Release both locks before dispatching to the window thread.
-        let label = self.registry().iter().find_map(|(label, stats)| {
-            let viewer = lock(stats);
-            (viewer.server == server && viewer.track == track).then(|| label.clone())
-        });
-        let Some(label) = label else {
-            return Ok(None);
-        };
-        let window = app
-            .get_window(&label)
-            .ok_or_else(|| error("The viewer is closing"))?;
-        if window.is_minimized().map_err(error)? {
-            window.unminimize().map_err(error)?;
-        }
-        window.set_focus().map_err(error)?;
-        Ok(Some(label))
-    }
+#[derive(Clone, Debug, Serialize)]
+pub struct Watching {
+    label: String,
+    track: u32,
+    popped: bool,
+    state: String,
 }
-// Close the window and remove diagnostics if any setup step fails.
-struct SetupGuard(Option<Arc<tauri::Window>>);
-impl Drop for SetupGuard {
-    fn drop(&mut self) {
-        if let Some(window) = self.0.take() {
-            window
-                .app_handle()
-                .state::<Viewers>()
-                .registry()
-                .remove(window.label());
-            let _ = window.close();
-        }
-    }
+
+#[derive(Clone, Default)]
+struct Output {
+    target: Option<Arc<Child>>,
+    paused: bool,
+    closed: bool,
 }
-struct Controls {
-    closed: AtomicBool,
+
+struct Viewer {
+    stats: Mutex<ViewerStats>,
+    output: watch::Sender<Output>,
+    popped: AtomicBool,
     overlay: AtomicBool,
 }
+impl Viewer {
+    fn new(server: String, track: u32, label: String) -> Arc<Self> {
+        Arc::new(Self {
+            stats: Mutex::new(ViewerStats {
+                server,
+                track,
+                label,
+                state: "reconnecting".into(),
+                ..Default::default()
+            }),
+            output: watch::Sender::new(Output::default()),
+            popped: AtomicBool::new(false),
+            overlay: AtomicBool::new(false),
+        })
+    }
+
+    fn summary(&self, server: &str) -> Option<Watching> {
+        let stats = lock(&self.stats);
+        (stats.server == server && !self.output.borrow().closed).then(|| Watching {
+            label: stats.label.clone(),
+            track: stats.track,
+            popped: self.popped.load(Ordering::Acquire),
+            state: stats.state.clone(),
+        })
+    }
+
+    fn close(&self) {
+        self.output.send_modify(|out| out.closed = true);
+    }
+}
+
+#[derive(Default)]
+pub struct Viewers(Mutex<BTreeMap<String, Arc<Viewer>>>);
+impl Viewers {
+    pub(crate) fn watching(&self, server: &str) -> Vec<Watching> {
+        lock(&self.0)
+            .values()
+            .filter_map(|v| v.summary(server))
+            .collect()
+    }
+    fn get(&self, label: &str) -> Result<Arc<Viewer>, ApiError> {
+        lock(&self.0)
+            .get(label)
+            .cloned()
+            .ok_or_else(|| error("The share has ended."))
+    }
+}
+
 fn error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new("viewer", e.to_string())
 }
+
 #[tauri::command]
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri extracts command arguments by value"
 )]
 pub fn stream_viewers(state: State<'_, Viewers>) -> Vec<ViewerStats> {
-    state.registry().values().map(|s| lock(s).clone()).collect()
+    lock(&state.0)
+        .values()
+        .map(|v| lock(&v.stats).clone())
+        .collect()
 }
-/// The viewer window's View menu: fullscreen, always on top, statistics.
-fn install_menu(
-    app: &tauri::AppHandle,
-    window: &Arc<tauri::Window>,
-    label: &str,
-    controls: &Arc<Controls>,
-) -> Result<(), ApiError> {
-    let fullscreen = CheckMenuItem::with_id(
-        app,
-        format!("{label}-fullscreen"),
-        "Fullscreen",
-        true,
-        false,
-        Some("F11"),
-    )
-    .map_err(error)?;
-    let top = CheckMenuItem::with_id(
-        app,
-        format!("{label}-top"),
-        "Always on top",
-        true,
-        false,
-        None::<&str>,
-    )
-    .map_err(error)?;
-    let overlay = CheckMenuItem::with_id(
-        app,
-        format!("{label}-stats"),
-        "Show stream statistics",
-        true,
-        true,
-        Some("CmdOrCtrl+I"),
-    )
-    .map_err(error)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &Submenu::with_items(app, "View", true, &[&fullscreen, &top, &overlay])
-                .map_err(error)?,
-        ],
-    )
-    .map_err(error)?;
-    window.set_menu(menu).map_err(error)?;
-    let fullscreen_id = fullscreen.id().as_ref().to_owned();
-    let top_id = top.id().as_ref().to_owned();
-    let stats_id = overlay.id().as_ref().to_owned();
-    let weak = Arc::downgrade(window);
-    let flags = controls.clone();
-    window.on_menu_event(move |_, event| {
-        if let Some(w) = weak.upgrade() {
-            match event.id.as_ref() {
-                id if id == fullscreen_id => {
-                    let next = !w.is_fullscreen().unwrap_or(false);
-                    let _ = w.set_fullscreen(next);
-                    let _ = fullscreen.set_checked(next);
-                }
-                id if id == top_id => {
-                    let next = !top.is_checked().unwrap_or(false);
-                    let _ = w.set_always_on_top(next);
-                    let _ = top.set_checked(next);
-                }
-                id if id == stats_id => {
-                    let next = !flags.overlay.load(Ordering::Relaxed);
-                    flags.overlay.store(next, Ordering::Relaxed);
-                    let _ = overlay.set_checked(next);
-                }
-                _ => {}
-            }
-        }
-    });
-    Ok(())
-}
+
 #[tauri::command]
 pub async fn open_stream_viewer(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     server_id: String,
     track_id: u32,
-) -> Result<String, ApiError> {
+) -> Result<Watching, ApiError> {
     let server = parse_server_id(&server_id)?;
-    let subscription = {
-        let client = state
-            .client(&server)
-            .ok_or_else(|| error("Server disconnected"))?;
-        if let Some(label) = app
-            .state::<Viewers>()
-            .focus_existing(&app, &server_id, track_id)?
-        {
-            return Ok(label);
+    let viewers = app.state::<Viewers>();
+    if let Some(view) = viewers
+        .watching(&server_id)
+        .into_iter()
+        .find(|v| v.track == track_id)
+    {
+        if view.popped {
+            presentation::focus(&app, &view.label)?;
         }
-        client.prepare_video(track_id).map_err(error)?
-    };
+        return Ok(view);
+    }
+    let subscription = state
+        .client(&server)
+        .ok_or_else(|| error("Server disconnected"))?
+        .prepare_video(track_id)
+        .map_err(error)?;
     subscription.subscribe().await.map_err(error)?;
     let label = format!("viewer-{}", ss_core::Id::generate());
-    let window = Arc::new(
-        tauri::WindowBuilder::new(&app, &label)
-            .title("Sideband — screen share")
-            .inner_size(960.0, 600.0)
-            .min_inner_size(320.0, 200.0)
-            .build()
-            .map_err(error)?,
-    );
-    let mut setup = SetupGuard(Some(window.clone()));
-    let controls = Arc::new(Controls {
-        closed: AtomicBool::new(false),
-        overlay: AtomicBool::new(true),
-    });
-    install_menu(&app, &window, &label, &controls)?;
-    let flags = controls.clone();
-    window.on_window_event(move |event| {
-        if matches!(
-            event,
-            WindowEvent::Destroyed | WindowEvent::CloseRequested { .. }
-        ) {
-            flags.closed.store(true, Ordering::Relaxed);
-        }
-    });
-    let shared = Arc::new(Mutex::new(ViewerStats {
-        label: label.clone(),
-        server: server_id,
-        track: track_id,
-        state: "reconnecting".into(),
-        ..Default::default()
-    }));
-    app.state::<Viewers>()
-        .registry()
-        .insert(label.clone(), shared.clone());
-    // Surface/layer creation is main-thread bound on macOS. Decode/render resources
-    // stay on the dedicated viewer thread for their entire lifetime on every OS.
-    let instance = wgpu::Instance::default();
-    let create = instance.clone();
-    let target = window.clone();
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.run_on_main_thread(move || {
-        let _ = tx.send(create.create_surface(target).map_err(|e| e.to_string()));
-    })
-    .map_err(error)?;
-    let surface = rx.await.map_err(error)?.map_err(error)?;
+    let viewer = Viewer::new(server_id.clone(), track_id, label.clone());
     let (ready, started) = tokio::sync::oneshot::channel();
+    let worker = viewer.clone();
+    let handle = app.clone();
     let name = label.clone();
-    std::thread::Builder::new()
+    lock(&viewers.0).insert(label.clone(), viewer.clone());
+    let thread = std::thread::Builder::new()
         .name("screen-viewer".into())
         .spawn(move || {
             let mut ready = Some(ready);
-            let result = (|| {
-                let runtime = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .map_err(|e| e.to_string())?;
-                runtime.block_on(async {
-                    let gpu = Gpu::new(window.clone(), instance, surface).await?;
-                    let mut decoders = Decoders::default();
-                    let backend = decoders.get(&subscription, 0)?.backend().to_owned();
-                    lock(&shared).backend = backend;
-                    if let Some(ready) = ready.take() {
-                        let _ = ready.send(Ok(()));
-                    }
-                    run(subscription, gpu, decoders, controls, shared).await
-                })
-            })();
+            let result = play(subscription, &worker, &mut ready);
             if let Some(ready) = ready {
                 let _ = ready.send(result.clone());
             }
-            if let Err(message) = result {
-                let _ = app.emit("ss://viewer-error", (name.clone(), message));
+            lock(&handle.state::<Viewers>().0).remove(&name);
+            worker.output.send_replace(Output {
+                closed: true,
+                ..Default::default()
+            });
+            if let Some(window) = handle.get_window(&name) {
+                let _ = window.destroy();
             }
-            let _ = window.close();
-            app.state::<Viewers>().registry().remove(&name);
-        })
-        .map_err(error)?;
+            if let Err(message) = result {
+                let _ = handle.emit_to("main", "ss://viewer-error", (name, message));
+            }
+        });
+    if let Err(e) = thread {
+        lock(&viewers.0).remove(&label);
+        return Err(error(e));
+    }
     started.await.map_err(error)?.map_err(error)?;
-    setup.0 = None;
-    Ok(label)
+    viewer
+        .summary(&server_id)
+        .ok_or_else(|| error("The share has ended."))
+}
+
+fn play(
+    subscription: VideoSubscription,
+    viewer: &Viewer,
+    ready: &mut Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
+) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(async {
+        let mut decoders = Decoders::default();
+        let backend = decoders.get(&subscription, 0)?.backend().to_owned();
+        lock(&viewer.stats).backend = backend;
+        if let Some(ready) = ready.take() {
+            let _ = ready.send(Ok(()));
+        }
+        run(subscription, decoders, viewer).await
+    })
 }
 /// One decoder per rendition, opened when that rendition first arrives.
 #[derive(Default)]
@@ -304,7 +227,7 @@ impl Decoders {
     }
 }
 
-/// Decode and presentation state for one viewer window.
+/// Decode and presentation state for one watched track.
 struct Playback {
     switcher: Switcher,
     picture: Option<ss_video::Frame>,
@@ -475,76 +398,105 @@ impl Playback {
     }
 }
 
+async fn renderer(child: Arc<Child>) -> Result<Gpu, String> {
+    use crate::viewer_gpu::Target;
+    let instance = wgpu::Instance::default();
+    let create = instance.clone();
+    let target = child.clone();
+    let (send, receive) = tokio::sync::oneshot::channel();
+    child
+        .parent()
+        .run_on_main_thread(move || {
+            let _ = send.send(target.surface(&create));
+        })
+        .map_err(|e| e.to_string())?;
+    let surface = receive.await.map_err(|e| e.to_string())??;
+    Gpu::new(child, instance, surface).await
+}
+
 async fn run(
     subscription: VideoSubscription,
-    mut gpu: Gpu,
     mut decoders: Decoders,
-    controls: Arc<Controls>,
-    stats: Arc<Mutex<ViewerStats>>,
+    viewer: &Viewer,
 ) -> Result<(), String> {
+    let mut output = viewer.output.subscribe();
+    output.mark_changed();
     let mut playback = Playback::new();
     let mut tick = tokio::time::interval(Duration::from_millis(8));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        if controls.closed.load(Ordering::Relaxed) || !subscription.valid() {
-            return Ok(());
-        }
+    let mut gpu = None;
+    let mut paused = false;
+    let stats = &viewer.stats;
+    while subscription.valid() {
         tokio::select! {
-            next = subscription.next_group() => {
-                let Some(next) = next else { return Ok(()) };
-                // A failed or stalled GOP stream is skipped; the next is accepted.
-                playback.switcher.offer(next);
-            }
-            steps = playback.switcher.next() => {
-                playback.receive(steps, &subscription, &mut decoders, &stats)?;
-            }
-            _ = tick.tick() => {
-                if !subscription.valid() {
-                    return Ok(());
+            changed = output.changed() => {
+                let next = output.borrow_and_update().clone();
+                if changed.is_err() || next.closed { break; }
+                // A placement change only arrives on host or delivery changes.
+                // Resize, scroll and temporary occlusion reuse the surface.
+                gpu = None;
+                if paused != next.paused {
+                    paused = next.paused;
+                    if paused {
+                        playback = Playback::new();
+                        subscription.pause().await.map_err(|e| e.to_string())?;
+                        let mut s = lock(stats);
+                        s.state = "paused".into();
+                        s.fps = 0.;
+                        s.bitrate = 0.;
+                        s.skew_ms = None;
+                    } else {
+                        subscription.subscribe().await.map_err(|e| e.to_string())?;
+                    }
                 }
-                playback.schedule(&subscription, &stats);
-                let text = playback.overlay(&stats, controls.overlay.load(Ordering::Relaxed));
-                gpu.draw(playback.picture.as_ref(), text.as_deref())?;
+                if let Some(target) = next.target {
+                    gpu = Some(renderer(target).await?);
+                }
+            }
+            () = tokio::time::sleep(Duration::from_millis(100)), if paused => {}
+            _ = tick.tick(), if !paused => {
+                if !subscription.valid() { break; }
+                playback.schedule(&subscription, stats);
+                let text = playback.overlay(stats, viewer.overlay.load(Ordering::Relaxed));
+                if let Some(gpu) = &mut gpu {
+                    gpu.draw(playback.picture.as_ref(), text.as_deref())?;
+                }
                 if playback.keyframe_due() {
                     let _ = tokio::time::timeout(
-                        Duration::from_millis(500),
-                        subscription.request_keyframe(),
-                    )
-                    .await;
+                        Duration::from_millis(500), subscription.request_keyframe(),
+                    ).await;
                 }
+            }
+            next = subscription.next_group(), if !paused => {
+                let Some(next) = next else { break };
+                playback.switcher.offer(next);
+            }
+            steps = playback.switcher.next(), if !paused => {
+                playback.receive(steps, &subscription, &mut decoders, stats)?;
             }
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tauri::test::{mock_builder, mock_context, noop_assets};
 
     #[test]
     fn watching_reuses_only_the_matching_server_and_track_until_close() {
-        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
         let viewers = Viewers::default();
-        let focus = |server, track| viewers.focus_existing(app.handle(), server, track);
         for (server, label) in [("night", "viewer-a"), ("day", "viewer-b")] {
-            tauri::WindowBuilder::new(&app, label).build().unwrap();
-            viewers.registry().insert(
-                label.into(),
-                Arc::new(Mutex::new(ViewerStats {
-                    server: server.into(),
-                    track: 7,
-                    ..Default::default()
-                })),
-            );
+            lock(&viewers.0).insert(label.into(), Viewer::new(server.into(), 7, label.into()));
         }
-        assert_eq!(viewers.watching("night"), [7]);
-        assert_eq!(focus("day", 7).unwrap().as_deref(), Some("viewer-b"));
-        assert_eq!(focus("night", 7).unwrap().as_deref(), Some("viewer-a"));
-        assert_eq!(focus("night", 8).unwrap(), None);
-        viewers.registry().remove("viewer-a");
-        assert_eq!(viewers.watching("night"), Vec::<u32>::new());
-        assert_eq!(focus("night", 7).unwrap(), None);
-        assert_eq!(viewers.watching("day"), [7]);
+        let a = viewers.get("viewer-a").unwrap();
+        assert_eq!(viewers.watching("night")[0].label, "viewer-a");
+        assert_eq!(viewers.watching("day")[0].label, "viewer-b");
+        a.popped.store(true, Ordering::Release);
+        assert!(viewers.watching("night")[0].popped);
+        assert!(!viewers.watching("day")[0].popped);
+        a.close();
+        assert!(viewers.watching("night").is_empty());
+        assert_eq!(viewers.watching("day")[0].track, 7);
     }
 }

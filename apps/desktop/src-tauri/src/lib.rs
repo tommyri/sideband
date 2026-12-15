@@ -30,6 +30,7 @@ mod types;
 mod updates;
 mod viewer;
 mod viewer_gpu;
+mod viewer_host;
 mod views;
 mod voice;
 mod voice_view;
@@ -69,6 +70,7 @@ pub fn run() {
         // Wait for the saved appearance before revealing the main window.
         .plugin(
             tauri_plugin_window_state::Builder::default()
+                .with_filter(|label| label == "main")
                 .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
                 .build(),
         )
@@ -90,6 +92,8 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         stream::start_screen_share,
         stream::stop_screen_share,
         viewer::open_stream_viewer,
+        viewer::presentation::position_viewer,
+        viewer::presentation::viewer_action,
         viewer::stream_viewers,
         updates::get_update_channel,
         updates::set_update_channel,

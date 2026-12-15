@@ -1,12 +1,37 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
+import { useVoiceStore } from '../voice/store'
 import { isTauri } from '../../lib/tauri'
-import { snapshot, watch, type Snapshot } from './api'
+import { snapshot, watch, type Snapshot, type Watching } from './api'
 
 export const useStreams = create<{
   views: Record<string, Snapshot>
   opening: ReadonlySet<string>
+  request?: { server: string; track: number; focus: boolean; sequence: number }
+  failure?: { label: string; message: string }
 }>(() => ({ views: {}, opening: new Set() }))
+
+// A reply from a poll started before Watch, Pop out or Stop must not undo it.
+const epochs = new Map<string, number>()
+export function updateWatching(server: string, update: (watching: Watching[]) => Watching[]) {
+  epochs.set(server, (epochs.get(server) ?? 0) + 1)
+  useStreams.setState(({ views }) => {
+    const view = views[server]
+    return view
+      ? { views: { ...views, [server]: { ...view, watching: update(view.watching) } } }
+      : {}
+  })
+}
+
+export function locateViewer(server: string, track: number, focus = true) {
+  const view = useStreams.getState().views[server]
+  const share = view?.tracks.find((item) => item.track === track)
+  if (!share) return
+  useVoiceStore.getState().select(server, share.channel)
+  useStreams.setState((s) => ({
+    request: { server, track, focus, sequence: (s.request?.sequence ?? 0) + 1 },
+  }))
+}
 
 /** The same share can be on screen in Channels, the room and Members. */
 export async function openViewer(server: string, track: number) {
@@ -15,13 +40,12 @@ export async function openViewer(server: string, track: number) {
   if (opening.has(key)) return
   useStreams.setState({ opening: new Set(opening).add(key) })
   try {
-    await watch(server, track)
-    // Show Watching immediately. The next snapshot also covers native closes.
-    useStreams.setState((s) => {
-      const view = s.views[server]
-      if (!view?.tracks.some((t) => t.track === track) || view.watching.includes(track)) return s
-      return { views: { ...s.views, [server]: { ...view, watching: [...view.watching, track] } } }
-    })
+    const result = await watch(server, track)
+    const view = useStreams.getState().views[server]
+    if (!view?.tracks.some((t) => t.track === track)) return
+    const existing = view.watching.some((v) => v.track === track)
+    updateWatching(server, (current) => [...current.filter((v) => v.track !== track), result])
+    if (!result.popped) locateViewer(server, track, existing)
   } finally {
     const pending = new Set(useStreams.getState().opening)
     pending.delete(key)
@@ -38,16 +62,17 @@ export function useStreamPolling(server?: string) {
       let live = true
       let timer: ReturnType<typeof setTimeout> | undefined
       const poll = async () => {
+        const epoch = epochs.get(server)
         try {
           const view = await snapshot(server)
-          if (live)
+          if (live && epoch === epochs.get(server))
             useStreams.setState((s) =>
               JSON.stringify(s.views[server]) === JSON.stringify(view)
                 ? s
                 : { views: { ...s.views, [server]: view } },
             )
         } catch {
-          if (live)
+          if (live && epoch === epochs.get(server))
             useStreams.setState((s) => {
               const views = { ...s.views }
               delete views[server]

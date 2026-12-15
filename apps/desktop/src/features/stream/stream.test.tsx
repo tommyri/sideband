@@ -16,6 +16,7 @@ vi.mock('./api', async (importOriginal) => ({
 }))
 const share = { track: 7, user: 'friend', channel: 'room' }
 const voice = { serverId: 'server', channelId: 'room', muted: false, deafened: false, ready: true }
+const viewer = { label: 'viewer', track: 7, popped: false, state: 'playing' }
 const member = <WatchStream server="server" share={share} name="Mina" />
 beforeEach(() => {
   vi.clearAllMocks()
@@ -109,7 +110,7 @@ it('gates Share screen and exposes aggregate viewer count and Stop', () => {
 it('reports a failed open on the initiating row and allows retry', async () => {
   vi.mocked(api.watch)
     .mockRejectedValueOnce({ message: 'Decoder unavailable' })
-    .mockResolvedValue('viewer')
+    .mockResolvedValue(viewer)
   render(
     <>
       {member}
@@ -124,10 +125,12 @@ it('reports a failed open on the initiating row and allows retry', async () => {
   expect(await screen.findAllByText('Watching')).toHaveLength(2)
 })
 it('shows a failed refocus only on its row until a retry from either surface', async () => {
-  useStreams.setState(({ views }) => ({ views: { server: { ...views.server!, watching: [7] } } }))
+  useStreams.setState(({ views }) => ({
+    views: { server: { ...views.server!, watching: [viewer] } },
+  }))
   vi.mocked(api.watch)
     .mockRejectedValueOnce({ message: 'Cannot focus window' })
-    .mockResolvedValue('viewer')
+    .mockResolvedValue(viewer)
   render(
     <>
       {member}
@@ -156,14 +159,14 @@ it.each([
   expect(api.watch).not.toHaveBeenCalled()
 })
 it('uses one focus stop and shares opening, watching and native close across both rows', async () => {
-  let finish!: (label: string) => void
+  let finish!: (label: api.Watching) => void
   vi.mocked(api.watch)
     .mockReturnValueOnce(
       new Promise((resolve) => {
         finish = resolve
       }),
     )
-    .mockResolvedValue('viewer')
+    .mockResolvedValue(viewer)
   render(
     <>
       {member}
@@ -179,7 +182,7 @@ it('uses one focus stop and shares opening, watching and native close across bot
   expect(buttons[1]).toHaveAttribute('aria-busy', 'true')
   fireEvent.click(buttons[1]!)
   expect(api.watch).toHaveBeenCalledTimes(1)
-  await act(async () => finish('viewer'))
+  await act(async () => finish(viewer))
   const watching = screen.getAllByRole('button', {
     name: 'Watching Mina’s screen. Bring viewer forward',
   })

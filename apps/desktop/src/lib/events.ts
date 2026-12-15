@@ -1,3 +1,4 @@
+import { locateViewer, updateWatching, useStreams } from '../features/stream/store'
 import { navigateMessage } from '../features/chat/navigation'
 import { messageLink } from '../features/chat/rich-model'
 import { receiveChatEvent } from '../features/chat/api'
@@ -35,6 +36,16 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
             },
           ),
           watchSessions(),
+          listen<[string, number]>('ss://viewer-return', ({ payload: [server, track] }) => {
+            updateWatching(server, (views) =>
+              views.map((v) => (v.track === track ? { ...v, popped: false } : v)),
+            )
+            useAppStore.getState().selectServer(server)
+            locateViewer(server, track)
+          }),
+          listen<[string, string]>('ss://viewer-error', ({ payload: [label, message] }) => {
+            useStreams.setState({ failure: { label, message } })
+          }),
           listen<ViewEvent>('ss://view-change', ({ payload }) => receiveViewEvent(payload)),
           listen('ss://profile-defaults', () => {
             if (!useAppStore.getState().servers.some((server) => server.stamp)) serversChanged()
@@ -104,9 +115,6 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               if (!server.stamp && server.status.kind === 'connected')
                 scheduleVoiceRefresh(server.id)
           }),
-          listen<[string, string]>('ss://viewer-error', ({ payload }) =>
-            useVoiceStore.setState({ error: `Screen viewer: ${payload[1]}` }),
-          ),
           listen<string>('ss://voice-error', ({ payload }) =>
             useVoiceStore.setState({ error: payload }),
           ),

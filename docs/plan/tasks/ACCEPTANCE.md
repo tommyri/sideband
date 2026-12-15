@@ -106,6 +106,8 @@ with the server on the VPS.
 |---|---|---|---|---|---|
 | Interactive source picker; 1080p30 with encode under 15 ms and under 25 % of a core (macOS needs a Mac that accepts 1080p sessions) | [T-071](T-071-screen-capture-encode.md) | open | open | X11, Wayland open | – |
 | Keyframe request yields an IDR within 100 ms on hardware | [T-071](T-071-screen-capture-encode.md) | open | open | open | – |
+| Watch two live shares. Check grid, focus, fullscreen and Escape, switching and moving the mini player by pointer and keyboard, pop-out and return. Verify one subscription per track, independent stop, recovery and immediate removal on leave or permission loss. | [T-159](T-159-in-room-viewer.md) | open | open | open | – |
+| Compare room and separate window at matched physical resolution. Record CPU, GPU pass tails, missed deadlines, live latency and A/V skew. Check overlapping menus, dialogs, toasts, display moves, zoom, screen readers and surface recovery. Exercise X11 and Wayland separately. | [T-159](T-159-in-room-viewer.md) | open | open | open | – |
 | Installed decoder backend and window controls; two viewer windows; recovery from decoder or network loss | [T-072](T-072-stream-viewer.md) | open | open | open | – |
 | A/V skew within ±60 ms; latency under 150 ms on a LAN, under 300 ms through the VPS | [T-072](T-072-stream-viewer.md) | open | open | open | VPS |
 | Grant and deny capture permission. Check [picker](T-157-share-picker.md) names, icons, preview refresh, own-window exclusion, keyboard, screen reader and the single Wayland portal. Share a display and a window, watch from another computer, reopen, cancel, stop, leave or switch voice | [T-073](T-073-screen-share-ui.md) | open | open | open | – |

@@ -16,11 +16,35 @@ use tokio::sync::{Notify, mpsc, oneshot};
 
 #[derive(Default)]
 struct Slot {
-    /// Pending group per rendition (full, low).
-    group: Mutex<[Option<GroupReader>; 2]>,
+    pending: Mutex<Pending>,
     notify: Notify,
+}
+
+#[derive(Default)]
+struct Pending {
+    paused: bool,
+    /// Pending group per rendition (full, low).
+    group: [Option<GroupReader>; 2],
     /// Newest group id seen per rendition; each rendition numbers its own.
-    newest: Mutex<[Option<u32>; 2]>,
+    newest: [Option<u32>; 2],
+}
+
+impl Slot {
+    fn offer(&self, group: GroupReader) {
+        let lane = usize::from(group.header.rendition());
+        let id = group.header.group_id;
+        let mut pending = self.pending.lock();
+        if pending.newest[lane].is_some_and(|old| id.wrapping_sub(old).cast_signed() <= 0) {
+            return;
+        }
+        // Media and control travel on different streams. Ignore groups still
+        // in flight after the server acknowledged a pause.
+        pending.newest[lane] = Some(id);
+        if !pending.paused {
+            pending.group[lane] = Some(group);
+            self.notify.notify_one();
+        }
+    }
 }
 /// Shared by the clones of one media link; never creates competing accept loops.
 #[derive(Default)]
@@ -88,7 +112,13 @@ impl VideoSubscription {
             if !self.valid() {
                 return None;
             }
-            let pending = self.slot.group.lock().iter_mut().find_map(Option::take);
+            let pending = self
+                .slot
+                .pending
+                .lock()
+                .group
+                .iter_mut()
+                .find_map(Option::take);
             if let Some(group) = pending {
                 return Some(group);
             }
@@ -112,8 +142,23 @@ impl VideoSubscription {
         }))
         .await
     }
-    /// Complete the server-authorized subscription after releasing any host client lock.
+    /// Pause network delivery while retaining this track's exclusive local slot.
+    /// Discard pending media so the next visible picture starts with a new group.
+    pub async fn pause(&self) -> Result<(), Error> {
+        self.command(Msg::UnsubscribeTrack(v1::UnsubscribeTrack {
+            track_id: self.track.track_id,
+        }))
+        .await?;
+        let mut pending = self.slot.pending.lock();
+        pending.paused = true;
+        pending.group = [None, None];
+        Ok(())
+    }
+
+    /// Start or resume delivery after releasing any host client lock.
     pub async fn subscribe(&self) -> Result<(), Error> {
+        // The first keyframe may arrive before the control reply.
+        self.slot.pending.lock().paused = false;
         self.command(Msg::SubscribeTrack(v1::SubscribeTrack {
             track_id: self.track.track_id,
             renditions: true,
@@ -163,7 +208,7 @@ impl Drop for VideoSubscription {
     }
 }
 impl Client {
-    /// Subscribe through the shared connection demultiplexer. One window per track.
+    /// Reserve one local slot per track, independent of the presentation target.
     pub fn prepare_video(&self, track_id: u32) -> Result<VideoSubscription, Error> {
         let (track, generation) = {
             let state = self.store.read();
@@ -194,11 +239,7 @@ impl Client {
                             let Ok(incoming)=incoming else {break;};
                             if let Ok(Ok(group))=tokio::time::timeout(Duration::from_secs(1),GroupReader::from_stream(incoming)).await
                                 && let Some(slot)=slots.lock().get(&group.header.media.track_id) {
-                                    let lane=usize::from(group.header.rendition());
-                                    let mut newest=slot.newest.lock();
-                                    if newest[lane].is_none_or(|old|group.header.group_id.wrapping_sub(old).cast_signed()>0) {
-                                        newest[lane]=Some(group.header.group_id); slot.group.lock()[lane]=Some(group); slot.notify.notify_one();
-                                    }
+                                    slot.offer(group);
                             }
                         },
                         ()=tokio::time::sleep(Duration::from_millis(100))=>{}

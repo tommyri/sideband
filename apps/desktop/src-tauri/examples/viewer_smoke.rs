@@ -9,6 +9,9 @@ use std::{
 #[cfg(target_os = "macos")]
 #[path = "viewer_smoke/surface.rs"]
 mod surface;
+#[cfg(target_os = "macos")]
+#[path = "../src/viewer_host.rs"]
+mod viewer_host;
 
 fn main() {
     let mut context = tauri::generate_context!();
