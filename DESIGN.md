@@ -100,6 +100,8 @@ Use the control radius on buttons, fields and selected rows. Use the panel radiu
 
 ## Notification sounds
 
+The [share picker](docs/design/share-screens-preview.png) starts with no selection. Put **Screens** and **Windows** above the local previews. Keep **Refresh** visible and the quality, cursor and sharing actions outside the scrolling grid. Separate [keyboard focus](docs/design/share-windows-preview.png) from the selected check. Wayland offers a single system picker. Show macOS guidance only when access is missing.
+
 Under **Settings → Notifications**, group the ten device switches by Messages, Voice and Connection. Pair each switch with a named **Preview** button. A muted event can still be previewed. Keep the name and keyboard focus stable during playback. Do not disturb and zero volume disable previews and leave the switches editable. Keep the Save action in view when the list scrolls. [Preview and switch states](docs/design/notification-sounds-preview.png)
 
 Use the original Wood cues for both notifications and previews. The quieter channel sound distinguishes an ordinary message from a mention. Pair each sound with a visible state so members can use Sideband with sounds off.

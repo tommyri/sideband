@@ -240,6 +240,32 @@ copying their user ID, and the moderation actions your role allows. Closing
 the window hides Sideband to the tray; choose **Quit** in the tray menu to
 stop it. The tray menu also has **Mute microphone** and **Deafen**.
 
+### Share a screen or window
+
+Join voice and choose **Share screen** in the dock. You need permission
+to stream in that room. Under **Screens**, select an entire display.
+Under **Windows**, choose one window by its app and title. A screen
+includes everything visible on it, so choose a window to keep other
+apps out of view.
+
+Previews stay on your device. Choose **Refresh** to update them after
+opening or moving a window. Refreshing or changing tabs clears your
+selection. If a preview is unavailable, check the title before sharing.
+On macOS, if access is missing, allow Sideband under **System Settings →
+Privacy & Security → Screen & System Audio Recording**. Reopen the app
+if prompted. On Wayland, select **System picker** and then **Share** to
+choose and approve a source in the system dialog.
+
+Use **Quality** and **Show cursor**, then choose **Share**. The first
+share defaults to 1080p at 30 FPS with the cursor visible. Sideband
+remembers those two settings on this device for each server after a
+successful start. You always choose the source again.
+
+With a keyboard, use Left and Right on the tabs. Tab past **Refresh**
+to the sources. Use the arrow keys or Space to select one, then Enter
+to share. Escape closes the picker. Choose **Stop sharing** in the
+dock to end the stream. Sharing video leaves microphone settings alone.
+
 ### Watch a screen share
 
 Look for **LIVE** on a person’s avatar in **Channels** or **Members**.

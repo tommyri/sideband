@@ -6,9 +6,17 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+#[cfg(target_os = "macos")]
+#[path = "viewer_smoke/surface.rs"]
+mod surface;
+
 fn main() {
     let mut context = tauri::generate_context!();
     context.config_mut().app.windows.clear();
+    #[cfg(target_os = "macos")]
+    if let Some(mode) = std::env::args().nth(1) {
+        return surface::run(&mode, context);
+    }
     tauri::Builder::default()
         .setup(|app| {
             let window = Arc::new(

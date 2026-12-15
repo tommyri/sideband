@@ -38,7 +38,9 @@ unsubscribe, native presentation and window controls.
 Implemented the desktop flow:
 - Voice dock Share screen button gated by connection, current voice membership
   and effective STREAM permission. Source picker enumerates displays/windows,
-  previews the selected source, offers 1080p60/1080p30/720p30 and a cursor toggle.
+  previews the active tab locally and offers 1080p60/1080p30/720p30 and a cursor
+  toggle. [T-157](T-157-share-picker.md) adds keyboard navigation, readable
+  window labels and per-server quality and cursor settings.
   No source is selected automatically. Wayland uses the system picker at start;
   macOS permission failures include recovery guidance and Refresh.
 - Native capture runs on a dedicated local executor without retaining the client

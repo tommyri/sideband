@@ -4,6 +4,7 @@ import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
+import { checkPicker } from './share-picker.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
 import { liveSettings } from './live-settings.mjs'
 
@@ -20,6 +21,13 @@ after(async () => {
   } finally {
     await server?.close()
   }
+})
+
+test('Share picker supports keyboard selection and per-server options at 125% size', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 608, height: 480 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkPicker(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })
 
 // A locator click can scroll a clipped control into view. Check the original viewport first.

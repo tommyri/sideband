@@ -20,6 +20,8 @@ pub struct Source {
     pub id: String,
     /// User-visible display or window name.
     pub label: String,
+    /// Application name for a window, if the platform supplies it.
+    pub app: Option<String>,
     /// Source kind.
     pub kind: SourceKind,
     /// Native width before preset scaling.
@@ -51,55 +53,57 @@ pub struct Thumbnail {
 
 /// List displays and on-screen windows. Permission failures remain explicit.
 pub async fn list_sources() -> Result<Vec<Source>, Error> {
+    // XWayland may also have DISPLAY set. The compositor owns selection
+    // for the whole desktop, including windows invisible to X11.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return Ok(vec![Source {
+            id: "portal".into(),
+            label: "System picker".into(),
+            app: None,
+            kind: SourceKind::Portal,
+            width: 0,
+            height: 0,
+        }]);
+    }
     let (displays, windows) = tokio::join!(
         moq_video::capture::displays(),
         moq_video::capture::windows()
     );
-    let mut sources = match displays {
-        Ok(displays) => displays
-            .into_iter()
-            .map(|display| Source {
-                id: display.id,
-                label: display.name,
-                kind: SourceKind::Display,
-                width: display.width,
-                height: display.height,
-            })
-            .collect::<Vec<_>>(),
-        #[cfg(target_os = "linux")]
-        Err(moq_video::Error::Unsupported(_)) => vec![Source {
-            id: "portal".to_owned(),
-            label: "Choose with system picker…".to_owned(),
-            kind: SourceKind::Portal,
-            width: 0,
-            height: 0,
-        }],
-        Err(error) => return Err(error.into()),
-    };
-    let windows = match windows {
-        Ok(windows) => windows,
-        #[cfg(target_os = "linux")]
-        Err(moq_video::Error::Unsupported(_)) => Vec::new(),
-        Err(error) => return Err(error.into()),
-    };
-    sources.extend(windows.into_iter().map(|window| Source {
-        id: window.id,
-        label: if window.title.is_empty() {
-            window.app
-        } else {
-            format!("{} — {}", window.title, window.app)
-        },
-        kind: SourceKind::Window,
-        width: window.width,
-        height: window.height,
-    }));
+    let mut sources = displays?
+        .into_iter()
+        .map(|display| Source {
+            id: display.id,
+            label: display.name,
+            app: None,
+            kind: SourceKind::Display,
+            width: display.width,
+            height: display.height,
+        })
+        .collect::<Vec<_>>();
+    sources.extend(windows?.into_iter().filter_map(window_source));
     Ok(sources)
 }
 
-/// Capture one frame and return a 320-pixel-wide source preview.
+fn window_source(window: moq_video::capture::Window) -> Option<Source> {
+    let title = window.title.trim();
+    let app = window.app.trim();
+    if title.is_empty() || window.width == 0 || window.height == 0 {
+        return None;
+    }
+    Some(Source {
+        id: window.id,
+        label: title.to_owned(),
+        app: (!app.is_empty()).then(|| app.to_owned()),
+        kind: SourceKind::Window,
+        width: window.width,
+        height: window.height,
+    })
+}
+
+/// Capture one frame and return a preview bounded to 320 pixels on either axis.
 pub async fn thumbnail(source: &Source) -> Result<Thumbnail, Error> {
-    let width = 320;
-    let height = even_scaled_height(source.width, source.height, width);
+    let (width, height) = thumbnail_size(source.width, source.height);
     let mut config = moq_video::capture::Config::default();
     config.source = source.native();
     config.width = Some(width);
@@ -120,15 +124,15 @@ pub async fn thumbnail(source: &Source) -> Result<Thumbnail, Error> {
     })
 }
 
-fn even_scaled_height(source_width: u32, source_height: u32, width: u32) -> u32 {
-    if source_width == 0 || source_height == 0 {
-        return 180;
+fn thumbnail_size(width: u32, height: u32) -> (u32, u32) {
+    if width == 0 || height == 0 {
+        return (320, 180);
     }
-    let scaled = u64::from(source_height)
-        .saturating_mul(u64::from(width))
-        .checked_div(u64::from(source_width))
-        .unwrap_or(180);
-    u32::try_from(scaled).unwrap_or(180).max(2) & !1
+    let scale = |axis: u32| {
+        let value = u64::from(axis) * 320 / u64::from(width.max(height));
+        u32::try_from(value).expect("bounded by 320").max(2) & !1
+    };
+    (scale(width), scale(height))
 }
 
 #[cfg(test)]
@@ -137,9 +141,29 @@ mod tests {
 
     #[test]
     fn thumbnail_geometry_is_even_and_keeps_aspect() {
-        assert_eq!(even_scaled_height(1920, 1080, 320), 180);
-        assert_eq!(even_scaled_height(1024, 768, 320), 240);
-        assert_eq!(even_scaled_height(0, 0, 320), 180);
+        assert_eq!(thumbnail_size(1920, 1080), (320, 180));
+        assert_eq!(thumbnail_size(768, 1024), (240, 320));
+        assert_eq!(thumbnail_size(1, u32::MAX), (2, 320));
+        assert_eq!(thumbnail_size(0, 0), (320, 180));
+    }
+
+    #[test]
+    fn only_named_windows_with_area_are_offered() {
+        let window = |title: &str, width, height| {
+            window_source(moq_video::capture::Window {
+                id: "42".into(),
+                title: title.into(),
+                app: " Studio ".into(),
+                width,
+                height,
+            })
+        };
+        assert!(window(" ", 800, 600).is_none());
+        assert!(window("Mixer", 0, 600).is_none());
+        assert!(window("Mixer", 800, 0).is_none());
+        let source = window(" Mix — 1 ", 800, 600).unwrap();
+        assert_eq!(source.label, "Mix — 1");
+        assert_eq!(source.app.as_deref(), Some("Studio"));
     }
 
     #[tokio::test]

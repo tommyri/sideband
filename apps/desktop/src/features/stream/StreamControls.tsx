@@ -56,6 +56,7 @@ export function StreamControls({
       {(error || share?.error) && <p role="alert">{error || share?.error}</p>}
       {picker && (
         <SourcePicker
+          key={server}
           server={server}
           channel={channel}
           allowed={allowed}

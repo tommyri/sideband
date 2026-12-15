@@ -4,7 +4,9 @@ use crate::{
     state::{AppState, lock},
     types::ApiError,
 };
+mod sources;
 use serde::Serialize;
+use sources::SourceView;
 use ss_client_core::{
     authority::can_publish,
     media::{ScreenShareHandle, ScreenShareSession},
@@ -22,13 +24,6 @@ use std::{
 use tauri::{Manager, State};
 use tokio::sync::{oneshot, watch};
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceView {
-    id: String,
-    label: String,
-    kind: String,
-}
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShareView {
@@ -75,38 +70,29 @@ where
     receive.await.map_err(error)?
 }
 #[tauri::command]
-pub async fn screen_sources(state: State<'_, Sharing>) -> Result<Vec<SourceView>, ApiError> {
-    let sources = native(|| async { ss_video::list_sources().await.map_err(error) }).await?;
-    let mut registry = lock(&state.sources);
-    registry.clear();
-    let mut result = Vec::new();
-    for source in sources {
-        let kind = match source.kind {
-            ss_video::SourceKind::Display => "display",
-            ss_video::SourceKind::Window => "window",
-            ss_video::SourceKind::Portal => "portal",
-        };
-        let key = format!("{kind}:{}", source.id);
-        result.push(SourceView {
-            id: key.clone(),
-            label: source.label.clone(),
-            kind: kind.into(),
-        });
-        registry.insert(key, source);
-    }
-    Ok(result)
-}
-#[derive(Serialize)]
-pub struct Preview {
-    width: u32,
-    height: u32,
-    rgba: Vec<u8>,
-}
-#[tauri::command]
-pub async fn screen_preview(
+pub async fn screen_sources(
+    app: tauri::AppHandle,
     state: State<'_, Sharing>,
-    source: String,
-) -> Result<Preview, ApiError> {
+) -> Result<Vec<SourceView>, ApiError> {
+    let items = native(|| async { ss_video::list_sources().await.map_err(error) }).await;
+    #[cfg(target_os = "macos")]
+    if items.as_ref().map_or(true, Vec::is_empty)
+        && !objc2_core_graphics::CGPreflightScreenCaptureAccess()
+    {
+        return Err(ApiError::new(
+            "screen_recording",
+            "Screen Recording access needed",
+        ));
+    }
+    let (registry, views) = sources::prepare(&app, items?).await?;
+    *lock(&state.sources) = registry;
+    Ok(views)
+}
+
+#[tauri::command]
+pub async fn screen_preview(state: State<'_, Sharing>, source: String) -> Result<String, ApiError> {
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let permit = SLOTS.acquire().await.map_err(error)?;
     let source = lock(&state.sources)
         .get(&source)
         .cloned()
@@ -117,15 +103,12 @@ pub async fn screen_preview(
         ));
     }
     native(move || async move {
+        let _permit = permit;
         let preview = tokio::time::timeout(Duration::from_secs(8), ss_video::thumbnail(&source))
             .await
             .map_err(error)?
             .map_err(error)?;
-        Ok(Preview {
-            width: preview.width,
-            height: preview.height,
-            rgba: preview.rgba,
-        })
+        sources::preview_url(preview)
     })
     .await
 }
@@ -201,22 +184,33 @@ struct Publisher {
     status: Arc<Mutex<ShareView>>,
 }
 impl Publisher {
-    fn run(self, stopped: watch::Receiver<bool>) {
+    fn run(self, stopped: watch::Receiver<bool>, started: oneshot::Sender<Result<(), String>>) {
+        let mut started = Some(started);
         let status = self.status.clone();
         let result = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| e.to_string())
-            .and_then(|runtime| runtime.block_on(self.share(stopped)));
+            .and_then(|runtime| runtime.block_on(self.share(stopped, &mut started)));
         let mut status = lock(&status);
         status.state = "stopped".into();
         status.viewers = 0;
-        status.error = result.err();
+        if let Some(pending) = started {
+            let _ = pending.send(Err(result
+                .err()
+                .unwrap_or_else(|| "Screen sharing was cancelled.".into())));
+        } else {
+            status.error = result.err();
+        }
     }
 
-    async fn share(self, mut stopped: watch::Receiver<bool>) -> Result<(), String> {
+    async fn share(
+        self,
+        mut stopped: watch::Receiver<bool>,
+        started: &mut Option<oneshot::Sender<Result<(), String>>>,
+    ) -> Result<(), String> {
         let result = tokio::select! {
-            result = self.publish() => result,
+            result = self.publish(started) => result,
             _ = stopped.changed() => Ok(()),
             () = self.invalidated() => Ok(()),
         };
@@ -230,12 +224,18 @@ impl Publisher {
         result
     }
 
-    async fn publish(&self) -> Result<(), String> {
+    async fn publish(
+        &self,
+        started: &mut Option<oneshot::Sender<Result<(), String>>>,
+    ) -> Result<(), String> {
         let (mut session, _) =
             ScreenShareSession::start_owned(self.handle.clone(), self.config.clone())
                 .await
                 .map_err(|e| e.to_string())?;
         lock(&self.status).state = "sharing".into();
+        if let Some(pending) = started.take() {
+            let _ = pending.send(Ok(()));
+        }
         loop {
             session.publish_next().await.map_err(|e| e.to_string())?;
             let mut status = lock(&self.status);
@@ -318,40 +318,45 @@ pub async fn start_screen_share(
         .get(&source)
         .cloned()
         .ok_or_else(|| error("Refresh the source list."))?;
-    let mut active = lock(&sharing.active);
-    if active.as_ref().is_some_and(|a| !a.stop.is_closed()) {
-        return Err(error("Stop the current screen share first."));
+    let (started, ready) = oneshot::channel();
+    {
+        let mut active = lock(&sharing.active);
+        if active.as_ref().is_some_and(|a| !a.stop.is_closed()) {
+            return Err(error("Stop the current screen share first."));
+        }
+        let (stop, stopped) = watch::channel(false);
+        let status = Arc::new(Mutex::new(ShareView {
+            server: server_id,
+            channel: channel_id,
+            source: source.label.clone(),
+            state: "starting".into(),
+            ..Default::default()
+        }));
+        let worker = Publisher {
+            app: app.clone(),
+            handle,
+            store,
+            server,
+            channel,
+            connection,
+            config: ss_video::PublisherConfig {
+                source,
+                preset,
+                cursor,
+                hardware_only: false,
+                low: ss_video::LowRendition::Auto,
+            },
+            status: status.clone(),
+        };
+        std::thread::Builder::new()
+            .name("screen-publisher".into())
+            .spawn(move || worker.run(stopped, started))
+            .map_err(error)?;
+        *active = Some(Active { stop, status });
     }
-    let (stop, stopped) = watch::channel(false);
-    let status = Arc::new(Mutex::new(ShareView {
-        server: server_id,
-        channel: channel_id,
-        source: source.label.clone(),
-        state: "starting".into(),
-        ..Default::default()
-    }));
-    let worker = Publisher {
-        app: app.clone(),
-        handle,
-        store,
-        server,
-        channel,
-        connection,
-        config: ss_video::PublisherConfig {
-            source,
-            preset,
-            cursor,
-            hardware_only: false,
-            low: ss_video::LowRendition::Auto,
-        },
-        status: status.clone(),
-    };
-    std::thread::Builder::new()
-        .name("screen-publisher".into())
-        .spawn(move || worker.run(stopped))
-        .map_err(error)?;
-    *active = Some(Active { stop, status });
-    Ok(())
+    // First wait for native capture (including any portal consent) and
+    // server acceptance. Only then should the picker remember preferences.
+    ready.await.map_err(error)?.map_err(error)
 }
 #[tauri::command]
 #[allow(

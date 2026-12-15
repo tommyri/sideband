@@ -302,8 +302,20 @@ These rules exist so phase 5 does not require a new voice protocol:
    frame rate. The control messages exist before any encoder does.
 5. Timestamps share the 48 kHz clock used by audio, so a viewer can align
    a stream with the speaker's voice.
-6. The decoded picture is drawn in a native window. The webview is not the
-   video surface. WebCodecs inside the webview is unreliable on Linux.
+6. Decode and draw watched video natively with wgpu. The current viewer
+   uses a separate window. For [#104](https://github.com/tommyri/sideband/issues/104),
+   Watch will show video above room chat by default. The room page reserves
+   space and provides accessible controls. A native child view draws the
+   picture there. Only **Pop out** opens the separate viewer. Keep the
+   subscription and clock when changing targets. Clip or hide video before
+   overlapping menus, dialogs or toasts appear.
+   - Approved 2026-12-15 in [#100](https://github.com/tommyri/sideband/issues/100).
+     This keeps decoded pixels off the webview bridge and avoids relying
+     on H.264 support across installed webview engines. A docked window
+     cannot follow room geometry reliably on Wayland.
+   - The [macOS comparison](../plan/notes/embedded-viewer.md) sustained
+     60 FPS with both targets. Check live latency, GPU tail times, overlay
+     ordering and teardown on each window system before shipping #104.
 7. Screen sharing stays on this transport. LiveKit was measured and not
    adopted (T-100, 2026-11-16).
    - On macOS it added 30–90 ms of latency and lost two thirds of the frame

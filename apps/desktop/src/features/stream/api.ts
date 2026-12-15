@@ -2,6 +2,8 @@ import { invokeBridge } from '../../lib/tauri'
 export interface Source {
   id: string
   label: string
+  detail: string
+  icon: string | null
   kind: 'display' | 'window' | 'portal'
 }
 export interface Share {
@@ -20,8 +22,7 @@ export interface Snapshot {
   watching: number[]
 }
 export const sources = () => invokeBridge<Source[]>('screen_sources')
-export const preview = (source: string) =>
-  invokeBridge<{ width: number; height: number; rgba: number[] }>('screen_preview', { source })
+export const preview = (source: string) => invokeBridge<string>('screen_preview', { source })
 export const snapshot = (serverId: string) =>
   invokeBridge<Snapshot>('screen_snapshot', { serverId })
 export const start = (

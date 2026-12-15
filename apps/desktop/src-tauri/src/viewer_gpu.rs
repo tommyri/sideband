@@ -8,8 +8,8 @@ pub struct Gpu {
     window: Arc<tauri::Window>,
     instance: wgpu::Instance,
     surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(super) device: wgpu::Device,
+    pub(super) queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     renderer: render::Renderer,
     pipeline: wgpu::RenderPipeline,
@@ -95,6 +95,15 @@ impl Gpu {
         instance: wgpu::Instance,
         surface: wgpu::Surface<'static>,
     ) -> Result<Self, String> {
+        Self::with_features(window, instance, surface, wgpu::Features::empty()).await
+    }
+
+    pub async fn with_features(
+        window: Arc<tauri::Window>,
+        instance: wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+        required_features: wgpu::Features,
+    ) -> Result<Self, String> {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 compatible_surface: Some(&surface),
@@ -103,7 +112,10 @@ impl Gpu {
             .await
             .map_err(|e| e.to_string())?;
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default())
+            .request_device(&wgpu::DeviceDescriptor {
+                required_features,
+                ..Default::default()
+            })
             .await
             .map_err(|e| e.to_string())?;
         let size = window.inner_size().map_err(|e| e.to_string())?;
@@ -209,9 +221,20 @@ impl Gpu {
         texture
     }
     pub fn draw(&mut self, frame: Option<&Frame>, text: Option<&str>) -> Result<(), String> {
+        self.draw_timed(frame, text, None).map(drop)
+    }
+
+    /// Record optional GPU timestamps for the final pass. False indicates
+    /// that the surface could not present this frame.
+    pub fn draw_timed(
+        &mut self,
+        frame: Option<&Frame>,
+        text: Option<&str>,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) -> Result<bool, String> {
         let size = self.window.inner_size().map_err(|e| e.to_string())?;
         if size.width == 0 || size.height == 0 {
-            return Ok(());
+            return Ok(false);
         }
         if (size.width, size.height) != (self.config.width, self.config.height) {
             self.config.width = size.width;
@@ -236,14 +259,14 @@ impl Gpu {
                     .recv_timeout(std::time::Duration::from_secs(2))
                     .map_err(|e| e.to_string())??;
                 self.surface.configure(&self.device, &self.config);
-                return Ok(());
+                return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.config);
-                return Ok(());
+                return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return Ok(());
+                return Ok(false);
             }
             wgpu::CurrentSurfaceTexture::Validation => {
                 return Err("GPU surface validation failed".into());
@@ -275,7 +298,7 @@ impl Gpu {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes,
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -296,7 +319,7 @@ impl Gpu {
         }
         self.queue.submit([encoder.finish()]);
         self.queue.present(output);
-        Ok(())
+        Ok(true)
     }
 }
 /// A pixel dimension as a float. Exact: window and video sizes are far below

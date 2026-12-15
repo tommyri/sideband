@@ -50,6 +50,10 @@ activation and updated voice terminology.
 with the approved Wood sounds. [T-155](T-155-notification-sounds.md#verification)
 added ten device-wide switches and local previews to Notifications.
 [T-055](T-055-notifications-sounds.md) retains the installed checks.
+[T-157](T-157-share-picker.md#verification) added local thumbnails and
+per-server sharing preferences. [T-158](T-158-embedded-viewer-decision.md)
+records approval for an in-room player with optional pop-out.
+[T-159](T-159-in-room-viewer.md) is ready for design.
 [T-147](T-147-installed-call-preparation.md) prepares the T-136 session
 when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
@@ -339,6 +343,9 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-154](T-154-microphone-controls.md) | Simplify microphone controls and voice terminology (#105, #131) | M | T-058, T-087, T-150 | done |
 | [T-155](T-155-notification-sounds.md) | Individual notification sounds (#111) | M | T-055, T-102, T-153 | done |
 | [T-156](T-156-sound-design.md) | Redesign notification sounds (#110) | M | T-041, T-051, T-055 | done |
+| [T-157](T-157-share-picker.md) | Choose a screen or window (#107) | M | T-071, T-073, T-153 | done |
+| [T-158](T-158-embedded-viewer-decision.md) | Decide how to embed watched shares (#100) | M | T-072, T-100, T-150, T-151 | done |
+| [T-159](T-159-in-room-viewer.md) | Watch shares in the room (#104) | L | T-150, T-151, T-158 | todo |
 
 ## Dependency graph
 
@@ -495,6 +502,9 @@ flowchart TD
     T058 & T087 & T150 --> T154
     T055 & T102 & T153 --> T155
     T041 & T051 & T055 --> T156
+    T071 & T073 & T153 --> T157
+    T072 & T100 & T150 & T151 --> T158
+    T150 & T151 & T158 --> T159
 ```
 <!-- plan-index:graph:end -->
 
@@ -528,8 +538,8 @@ The generator uses the tables above and ignores status. Use the
 | 17 | T-140, T-144, T-149 |
 | 18 | T-141, T-150 |
 | 19 | T-145, T-147, T-151, T-152, T-154 |
-| 20 | T-153 |
-| 21 | T-155 |
+| 20 | T-153, T-158 |
+| 21 | T-155, T-157, T-159 |
 <!-- plan-index:waves:end -->
 
 Release gate: T-018 must record a "go" before voice quality is approved for

@@ -19,6 +19,7 @@ const voice = { serverId: 'server', channelId: 'room', muted: false, deafened: f
 const member = <WatchStream server="server" share={share} name="Mina" />
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute('open', '')
   }
@@ -26,7 +27,7 @@ beforeEach(() => {
     this.removeAttribute('open')
   }
   vi.mocked(api.sources).mockResolvedValue([
-    { id: 'portal', label: 'Choose with system picker', kind: 'portal' },
+    { id: 'portal', label: 'System picker', kind: 'portal', detail: '', icon: null },
   ])
   vi.mocked(api.start).mockResolvedValue()
   useStreams.setState({
@@ -45,9 +46,9 @@ afterEach(cleanup)
 it('requires an explicit source and sends quality/cursor choices', async () => {
   const close = vi.fn()
   render(<SourcePicker server="server" channel="room" allowed close={close} />)
-  const start = screen.getByRole('button', { name: 'Share selected source' })
+  const start = screen.getByRole('button', { name: 'Share' })
   expect(start).toBeDisabled()
-  fireEvent.click(await screen.findByLabelText(/Choose with system picker/))
+  fireEvent.click(await screen.findByLabelText(/System picker/))
   fireEvent.change(screen.getByLabelText('Quality'), { target: { value: '720p30' } })
   fireEvent.click(screen.getByLabelText('Show cursor'))
   fireEvent.click(start)
@@ -60,9 +61,9 @@ it('requires an explicit source and sends quality/cursor choices', async () => {
 it('blocks sharing after permission loss while the picker is open', async () => {
   const props = { server: 'server', channel: 'room', close: vi.fn() }
   const { rerender } = render(<SourcePicker {...props} allowed />)
-  fireEvent.click(await screen.findByLabelText(/Choose with system picker/))
+  fireEvent.click(await screen.findByLabelText(/System picker/))
   rerender(<SourcePicker {...props} allowed={false} />)
-  expect(screen.getByRole('button', { name: 'Share selected source' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled()
   expect(screen.getByRole('alert')).toHaveTextContent('STREAM permission')
   expect(api.start).not.toHaveBeenCalled()
 })
@@ -70,8 +71,8 @@ it('surfaces capture permission errors and permits retry', async () => {
   vi.mocked(api.sources).mockRejectedValueOnce({ message: 'Screen Recording access denied' })
   render(<SourcePicker server="server" channel="room" allowed close={vi.fn()} />)
   expect(await screen.findByRole('alert')).toHaveTextContent('Screen Recording access denied')
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh sources' }))
-  expect(await screen.findByLabelText(/Choose with system picker/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByLabelText(/System picker/)).toBeVisible()
 })
 it('gates Share screen and exposes aggregate viewer count and Stop', () => {
   useStreams.setState({
@@ -190,4 +191,88 @@ it('uses one focus stop and shares opening, watching and native close across bot
     useStreams.setState(({ views }) => ({ views: { server: { ...views.server!, watching: [] } } })),
   )
   expect(screen.getAllByRole('button', { name: 'Watch Mina’s screen' })).toHaveLength(2)
+})
+const displays: api.Source[] = [
+  {
+    id: 'display:1',
+    kind: 'display',
+    label: 'Screen 1 · Built-in display',
+    detail: '1920 × 1080',
+    icon: null,
+  },
+  {
+    id: 'window:8',
+    kind: 'window',
+    label: 'Studio',
+    detail: 'Night Shift',
+    icon: 'data:image/png;base64,iVBORw0KGgo=',
+  },
+]
+
+it('requests previews only on the active tab, clears selection and ignores old results', async () => {
+  vi.mocked(api.sources).mockResolvedValue(displays)
+  let finish!: (url: string) => void
+  const old = new Promise<string>((resolve) => {
+    finish = resolve
+  })
+  vi.mocked(api.preview).mockReturnValueOnce(old).mockRejectedValueOnce(new Error('Closed'))
+  const close = vi.fn()
+  render(<SourcePicker server="server" channel="room" allowed close={close} />)
+  fireEvent.click(await screen.findByRole('radio', { name: /Built-in display/ }))
+  expect(api.preview).toHaveBeenCalledExactlyOnceWith('display:1')
+  fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
+  expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled()
+  expect(await screen.findByText('Preview unavailable')).toBeVisible()
+  expect(api.preview).toHaveBeenLastCalledWith('window:8')
+  await act(async () => finish('data:image/jpeg;base64,late'))
+  expect(screen.getByText('Preview unavailable')).toBeVisible()
+  const window = screen.getByRole('radio', { name: /Studio, Night Shift/ })
+  fireEvent.click(window)
+  fireEvent.keyDown(window, { key: 'Enter' })
+  await waitFor(() => expect(close).toHaveBeenCalledOnce())
+  expect(api.start).toHaveBeenCalledWith('server', 'room', 'window:8', '1080p30', true)
+  expect(JSON.parse(localStorage.getItem('sideband.share.server')!)).toEqual({
+    preset: '1080p30',
+    cursor: true,
+  })
+})
+
+it('does not remember a cancelled portal request or restore a source on another server', async () => {
+  const open = (server: string) =>
+    render(<SourcePicker server={server} channel="room" allowed close={vi.fn()} />)
+  localStorage.setItem('sideband.share.first', JSON.stringify({ preset: '720p30', cursor: false }))
+  const a = open('first')
+  expect(await screen.findByRole('radio')).not.toBeChecked()
+  expect(screen.getByLabelText('Quality')).toHaveValue('720p30')
+  expect(screen.getByLabelText('Show cursor')).not.toBeChecked()
+  expect(screen.queryByRole('tab')).toBeNull()
+  a.unmount()
+  localStorage.setItem('sideband.share.second', '{')
+  const b = open('second')
+  expect(await screen.findByRole('radio')).not.toBeChecked()
+  expect(screen.getByLabelText('Quality')).toHaveValue('1080p30')
+  expect(screen.getByLabelText('Show cursor')).toBeChecked()
+  vi.mocked(api.start).mockRejectedValueOnce(new Error('Portal cancelled'))
+  fireEvent.change(screen.getByLabelText('Quality'), { target: { value: '1080p60' } })
+  fireEvent.click(screen.getByRole('radio'))
+  fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Portal cancelled')
+  expect(api.preview).not.toHaveBeenCalled()
+  b.unmount()
+  open('second')
+  expect(await screen.findByRole('radio')).not.toBeChecked()
+  expect(screen.getByLabelText('Quality')).toHaveValue('1080p30')
+})
+
+it('shows macOS instructions only for a missing grant and removes them on refresh', async () => {
+  vi.mocked(api.sources)
+    .mockRejectedValueOnce({ code: 'screen_recording' })
+    .mockRejectedValueOnce({ code: 'screen_share', message: 'Source disconnected' })
+  render(<SourcePicker server="server" channel="room" allowed close={vi.fn()} />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('System Settings')
+  expect(screen.queryByRole('tab')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Source disconnected')
+  expect(screen.queryByText(/System Settings/)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled()
 })
