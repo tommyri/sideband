@@ -39,6 +39,8 @@ pub mod frame;
 pub mod profile;
 pub mod validate;
 pub mod version;
+#[cfg(feature = "json")]
+pub mod welcome;
 
 pub use crate::{
     frame::{FrameError, HEADER_LEN, MAX_FRAME_LEN, decode, encode, read_frame, write_frame},

@@ -21,6 +21,8 @@ use sqlx::Connection;
 use ss_core::{Id, Permissions};
 use ss_proto::v1;
 use std::sync::Arc;
+mod welcome;
+
 const MAX_ICON: usize = 2 * 1024 * 1024;
 #[derive(Clone)]
 struct SettingsState {
@@ -36,6 +38,7 @@ pub fn router(
     bus: EventBus,
 ) -> Router {
     Router::new()
+        .merge(welcome::routes())
         .route("/api/v1/server/settings", get(read))
         .route("/api/v1/server/settings", put(update))
         .route("/api/v1/server/icon", get(public_icon))
@@ -173,7 +176,7 @@ async fn validate_icon(
     conn: &mut sqlx::SqliteConnection,
     user: Id,
     icon: &str,
-    current: &ServerProfile,
+    current: Option<&str>,
 ) -> Result<(), Failure> {
     let id = icon
         .parse::<Id>()
@@ -182,7 +185,7 @@ async fn validate_icon(
         .await
         .map_err(internal)?
         .ok_or_else(|| invalid("Icon no longer exists"))?;
-    if current.icon_id.as_deref() != Some(icon) && file.uploader_id != user {
+    if current != Some(icon) && file.uploader_id != user {
         return Err(Failure(
             StatusCode::FORBIDDEN,
             "Upload your own server icon",
@@ -220,7 +223,7 @@ async fn update(
         ));
     }
     if let Some(icon) = &input.icon_id {
-        validate_icon(&mut tx, user, icon, &current).await?;
+        validate_icon(&mut tx, user, icon, current.icon_id.as_deref()).await?;
     }
     let audit_id = Id::generate();
     let revision = audit_id.to_string();

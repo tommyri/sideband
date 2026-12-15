@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
+import { checkWelcomePage } from './welcome-page.mjs'
 import { liveSettings } from './live-settings.mjs'
 
 const roomName = 'Field recording and late-night listening with the whole production crew'
@@ -180,6 +181,15 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test(`publishing Welcome at ${viewport.width} × ${viewport.height}`, async (t) => {
+    await checkWelcomePage(
+      t,
+      browser,
+      viewport,
+      `http://127.0.0.1:${server.httpServer.address().port}`,
+    )
+  })
+
   test(`live settings preserve focus, scroll and independent drafts at ${viewport.width} × ${viewport.height}`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())

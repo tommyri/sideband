@@ -49,7 +49,7 @@ function unchanged(a: Value, b: Value) {
 
 /** Compare one independently saved resource. A decision belongs to the exact
  * draft value and server revision the administrator reviewed. */
-function comparison<K extends string>(
+export function comparison<K extends string>(
   revision: string,
   editors?: SettingsFieldChangeView[],
   choices?: Choices<K>,

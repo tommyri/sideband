@@ -276,6 +276,25 @@ export function connectRoom(options) {
           window.signInRequest = args.input
           server.status = { kind: 'connected' }
           return { serverId: server.id, label: server.label, status: server.status }
+        case 'welcome_page':
+          return (
+            window.welcomeRequest?.(args.update) ?? {
+              revision: '0',
+              page: {
+                accent: 'mint',
+                greeting: '',
+                cover: null,
+                announcement: null,
+                shortcuts: [],
+                sections: {},
+                order: ['introduction', 'announcement', 'shortcuts'],
+              },
+              coverImage: null,
+              author: null,
+              change: null,
+              fieldChanges: [],
+            }
+          )
         case 'get_snapshot':
           if (!joined) return { servers: [] }
           return {

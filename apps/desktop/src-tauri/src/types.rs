@@ -323,6 +323,7 @@ pub enum ClientEventPayload {
     // The authorized dialog reads its latest snapshot on invalidation.
     ServerSettingsChanged,
     ReactionLimitsChanged,
+    WelcomePageChanged,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

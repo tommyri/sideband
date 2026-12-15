@@ -675,6 +675,36 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         ),
     ),
     (
+        "http/server_settings/welcome.rs",
+        "get",
+        "/api/v1/server/welcome",
+        perms_and(
+            &["VIEW_CHANNEL"],
+            &[
+                "caller(",
+                ".is_bot(",
+                "snapshot(",
+                "can_see_settings_editor(",
+            ],
+        ),
+    ),
+    (
+        "http/server_settings/welcome.rs",
+        "put",
+        "/api/v1/server/welcome",
+        // The parent module owns MANAGE_SERVER and the bearer session.
+        // Require both the initial check and the recheck under the writer lock.
+        perms_and(
+            &["VIEW_CHANNEL"],
+            &[
+                "manager(",
+                "require_manager(",
+                "merge_shortcuts(",
+                "validate_icon(",
+            ],
+        ),
+    ),
+    (
         "http/server_settings.rs",
         "get",
         "/api/v1/server/settings",
@@ -924,6 +954,18 @@ const CHECK_CALLS: &[&str] = &[".check(", ".require(", ".allow(", ".holds("];
 /// found, where a command was authorized but its output or its leftovers
 /// were not.
 const OUTBOUND: &[(&str, &str, &[&str])] = &[
+    // Profile and Welcome share a bearer check and manager guard across modules.
+    (
+        "http/server_settings.rs",
+        "manager",
+        &[
+            "caller(",
+            "require_manager(",
+            ".is_bot(",
+            ".check(",
+            "Permissions::MANAGE_SERVER",
+        ],
+    ),
     // The actor's own reply passes the fan-out filter and the voice-state gate.
     (
         "connection.rs",

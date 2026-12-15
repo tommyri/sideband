@@ -323,8 +323,8 @@ function ServerAdministration({ server, view }: { server: ServerSummary; view: S
             </button>
           ))}
         </div>
-        <AdminDialog tool={tool} summary={server} view={view} close={() => setTool(null)} />
       </section>
+      <AdminDialog tool={tool} summary={server} view={view} close={() => setTool(null)} />
     </>
   )
 }

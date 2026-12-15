@@ -118,6 +118,16 @@ Use a disposable community and a profile whose name differs from its server user
 | J5 · No password path | On a saved server, select **Sign-in options**. Then add a server on a fresh installation. | **Sign-in options** opens the profile choice with the server identified. No screen offers a password field, **Create an account** or **Link existing accounts**. A fresh installation asks for a profile first and that step cannot be closed. |
 | J6 · Go back or dismiss | While adding a server, enter an address and a custom HTTPS port. Go forward, then back. Separately, open sign-in options on a saved server and dismiss with Escape or the close button. | Back preserves both address and port. Dismissing returns to the same selected server and restores keyboard focus. At 760 × 600 you can reach every required field and the primary action. |
 
+## Mac and Windows · customize Welcome
+
+Use a disposable server, two managers and a member. Check the [Welcome editor](user-guide.md#customize-welcome) at 760 × 600 and the [published layout](design/welcome-custom-preview.png) at 1440 × 900.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| WP1 · Preview | Format `{{username}}` in the greeting. Add a cover with alt text, a room shortcut, a resource and an event before Introduction. Preview and return. | The greeting uses the viewer’s username. Preview leaves links and shortcuts inactive. Returning preserves the draft and keyboard focus. |
+| WP2 · Publish | Publish while a member is in a call with a chat draft. Have the member open Welcome, then select the room shortcut. | Publishing preserves the call and draft. The member sees the event in local time and only permitted destinations. The shortcut opens messages and leaves audio alone. |
+| WP3 · Review and reset | Edit the same section on both computers. Publish one draft. Review on the second, keep one version and apply. Publish separately. Cancel a reset, then confirm it. | The section identifies the editor. Applying the choice leaves the published page unchanged. Only confirmed reset restores the default for everyone. |
+
 ## Mac and Windows · create channels from the channel list
 
 Run C1–C5 when the alpha includes [issue #62](https://github.com/tommyri/sideband/issues/62). Use a disposable category, one account with **Manage channels**, and one ordinary member on a second computer. Try the list at 760 × 600 and 1440 × 900, using both the mouse and keyboard.

@@ -1,4 +1,5 @@
 import { MemberManager } from '../admin/MemberManager'
+import { WelcomeEditor } from '../welcome/WelcomeEditor'
 import { ServerSettings } from '../admin/ServerSettings'
 import { RoleManager } from '../admin/RoleManager'
 import { ChannelManager } from '../admin/ChannelManager'
@@ -40,6 +41,14 @@ export function AdminDialog({
           server={server}
           connected={connected}
           permitted={view.canModerateMembers}
+          close={close}
+        />
+      )}
+      {tool === 'welcome' && (
+        <WelcomeEditor
+          key={server + ':' + view.ownUserId}
+          server={summary}
+          view={view}
           close={close}
         />
       )}

@@ -1,0 +1,261 @@
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  Bold,
+  ChevronDown,
+  Code,
+  Ellipsis,
+  Italic,
+  Link,
+  List,
+  ListOrdered,
+  Quote,
+  Smile,
+  Strikethrough,
+} from 'lucide-react'
+import { ActionMenu } from '../../components/ActionMenu'
+import { EmojiPicker } from '../emoji/picker/EmojiPicker'
+import { Dialog } from './Dialog'
+import { webLink } from './model'
+
+function Tool({ label, icon, onClick }: { label: string; icon: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" title={label} aria-label={label} onClick={onClick}>
+      {icon}
+    </button>
+  )
+}
+
+function LinkForm({
+  initial,
+  cancel,
+  insert,
+}: {
+  initial: string
+  cancel: () => void
+  insert: (source: string) => void
+}) {
+  const [text, setText] = useState(initial)
+  const [url, setUrl] = useState('')
+  const target = webLink(url)
+  return (
+    <Dialog title="Insert link" close={cancel}>
+      <h2>Insert link</h2>
+      <label>
+        Link text
+        <input value={text} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <label>
+        Address
+        <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} />
+      </label>
+      {url && !target ? (
+        <p role="alert">Enter a complete HTTP or HTTPS address.</p>
+      ) : (
+        <p>Members open this link in their browser.</p>
+      )}
+      <footer>
+        <button className="button secondary" onClick={cancel}>
+          Cancel
+        </button>
+        <button
+          className="button primary"
+          disabled={!text.trim() || !target}
+          onClick={() => {
+            insert(
+              '[' +
+                text.replace(/[\\[\]]/g, '\\$&') +
+                '](' +
+                target.replaceAll('(', '%28').replaceAll(')', '%29') +
+                ')',
+            )
+          }}
+        >
+          Insert link
+        </button>
+      </footer>
+    </Dialog>
+  )
+}
+
+export function MarkdownField({
+  name,
+  value,
+  onChange,
+  server,
+  placeholder,
+}: {
+  name: string
+  value: string
+  onChange: (v: string) => void
+  server: string
+  placeholder?: string
+}) {
+  const id = useId()
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const selection = useRef<[number, number] | null>(null)
+  useLayoutEffect(() => {
+    if (!selection.current || !ref.current) return
+    ref.current.focus()
+    ref.current.setSelectionRange(...selection.current)
+    selection.current = null
+  })
+  const [popup, setPopup] = useState<string | null>(null)
+  const [linkText, setLinkText] = useState('')
+  function change(format: (s: string) => string, startOffset?: number) {
+    const el = ref.current!
+    const a = el.selectionStart,
+      b = el.selectionEnd
+    const selected = value.slice(a, b)
+    const result = format(selected)
+    const next = value.slice(0, a) + result + value.slice(b)
+    if (next.length > 4096) return
+    onChange(next)
+    const start = a + (startOffset ?? result.length)
+    selection.current = [start, start + (startOffset === undefined ? 0 : selected.length)]
+  }
+  const insert = (text: string) => {
+    setPopup(null)
+    change(() => text)
+  }
+  function wrap(marker: string) {
+    const input = ref.current!
+    const start = input.selectionStart,
+      end = input.selectionEnd
+    if (
+      start >= marker.length &&
+      value.slice(start - marker.length, start) === marker &&
+      value.slice(end, end + marker.length) === marker
+    ) {
+      onChange(
+        value.slice(0, start - marker.length) +
+          value.slice(start, end) +
+          value.slice(end + marker.length),
+      )
+      selection.current = [start - marker.length, end - marker.length]
+    } else change((s) => marker + s + marker, marker.length)
+  }
+  function lines(prefix: string) {
+    const el = ref.current!
+    el.selectionStart = value.lastIndexOf('\n', el.selectionStart - 1) + 1
+    change((s) =>
+      s
+        .split('\n')
+        .map((line, i) => (prefix === '1.' ? String(i + 1) + '. ' : prefix) + line)
+        .join('\n'),
+    )
+  }
+  const tick = '`'
+  return (
+    <div className="welcome-field">
+      <label htmlFor={id}>
+        {name}
+        <span aria-hidden="true">Markdown</span>
+      </label>
+      <div className="welcome-format">
+        <div
+          role="toolbar"
+          aria-label={name + ' formatting'}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+            const buttons = [...e.currentTarget.querySelectorAll('button')]
+            const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+            buttons[
+              (index + buttons.length + (e.key === 'ArrowLeft' ? -1 : 1)) % buttons.length
+            ]?.focus()
+            e.preventDefault()
+          }}
+        >
+          <ActionMenu
+            label="Headings"
+            className="heading-tool"
+            actions={[
+              { label: 'Heading', onSelect: () => lines('# ') },
+              { label: 'Subheading', onSelect: () => lines('## ') },
+            ]}
+          >
+            H <ChevronDown size={14} />
+          </ActionMenu>
+          <i />
+          <Tool label="Bold" icon={<Bold />} onClick={() => wrap('**')} />
+          <Tool label="Italic" icon={<Italic />} onClick={() => wrap('*')} />
+          <Tool label="Strikethrough" icon={<Strikethrough />} onClick={() => wrap('~~')} />
+          <i />
+          <Tool label="Bulleted list" icon={<List />} onClick={() => lines('- ')} />
+          <Tool label="Numbered list" icon={<ListOrdered />} onClick={() => lines('1.')} />
+          <Tool label="Quote" icon={<Quote />} onClick={() => lines('> ')} />
+          <Tool label="Inline code" icon={<Code />} onClick={() => wrap(tick)} />
+          <Tool
+            label="Link"
+            icon={<Link />}
+            onClick={() => {
+              setLinkText(value.slice(ref.current?.selectionStart, ref.current?.selectionEnd))
+              setPopup('link')
+            }}
+          />
+          <i />
+          <Tool label="Emoji" icon={<Smile />} onClick={() => setPopup('emoji')} />
+          <ActionMenu
+            label="More formatting"
+            className="more-tool"
+            actions={[
+              {
+                label: 'Code block',
+                onSelect: () =>
+                  change((s) => '\n' + tick.repeat(3) + '\n' + s + '\n' + tick.repeat(3) + '\n', 5),
+              },
+              { label: 'Divider', onSelect: () => insert('\n\n---\n\n') },
+            ]}
+          >
+            <Ellipsis />
+          </ActionMenu>
+          <i />
+          <ActionMenu
+            label="Personalize"
+            className="personal-tool"
+            actions={[
+              { label: 'Member username     {{username}}', onSelect: () => insert('{{username}}') },
+              {
+                label: 'Server name     {{server_name}}',
+                onSelect: () => insert('{{server_name}}'),
+              },
+            ]}
+          >
+            <span>{'{ }'}</span> Personalize <ChevronDown size={14} />
+          </ActionMenu>
+        </div>
+        <textarea
+          id={id}
+          ref={ref}
+          value={value}
+          placeholder={placeholder}
+          maxLength={4096}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+              const mark: Record<string, string> = { b: '**', i: '*', e: tick }
+              const marker = mark[e.key.toLowerCase()]
+              if (marker) {
+                e.preventDefault()
+                e.stopPropagation()
+                wrap(marker)
+              }
+            }
+          }}
+        />
+      </div>
+      {popup === 'link' && (
+        <LinkForm initial={linkText} cancel={() => setPopup(null)} insert={insert} />
+      )}
+      {popup === 'emoji' && (
+        <Dialog title="Emoji" kind="welcome-emoji" close={() => setPopup(null)}>
+          <EmojiPicker
+            server={server}
+            standardOnly
+            onChoose={(c) => insert(c.text)}
+            onClose={() => setPopup(null)}
+          />
+        </Dialog>
+      )}
+    </div>
+  )
+}

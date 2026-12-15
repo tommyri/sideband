@@ -1,17 +1,19 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsChangeView } from '../../lib/generated/SettingsChangeView'
 import { reactionLimitFields, type ReactionLimitKey } from './reactions/model'
 import type { Change, Choices, Comparison, SettingsKey } from './settingsMerge'
 import './settings-conflict.css'
 
 type Key = SettingsKey | ReactionLimitKey
-type Review<K extends Key, T> = {
-  resource: 'server settings' | 'reaction limits'
+type Review<K extends string, T> = {
+  resource: 'server settings' | 'reaction limits' | 'Welcome page'
+  fieldLabel?: (key: K) => string
+  renderValue?: (key: K, item: Change<K>['mine']) => ReactNode
   compare: (choices?: Choices<K>) => Comparison<K, T>
   apply: (draft: T) => void
 }
 
-const labels: Record<Key, string> = {
+const labels: Record<string, string> = {
   name: 'Server name',
   description: 'Description',
   iconId: 'Server icon',
@@ -37,7 +39,7 @@ function when(ms: number) {
     : `on ${date.toLocaleDateString(undefined, { dateStyle: 'medium' })} at ${time}`
 }
 
-function value(key: Key, item: Change<Key>['mine']) {
+function value(key: string, item: Change<Key>['mine']) {
   if (typeof item === 'boolean') return item ? 'On' : 'Off'
   if (typeof item === 'object') {
     if (item.preview) return <img src={item.preview} alt="Server icon preview" />
@@ -48,12 +50,17 @@ function value(key: Key, item: Change<Key>['mine']) {
   return item || 'Empty'
 }
 
-export function SettingsConflict<K extends Key, T>({
+export function SettingsConflict<K extends string, T>({
   change,
   ...review
 }: Review<K, T> & { change?: SettingsChangeView }) {
   const [open, setOpen] = useState(false)
-  const subject = review.resource === 'server settings' ? 'these settings' : 'reaction limits'
+  const welcome = review.resource === 'Welcome page'
+  const subject = welcome
+    ? 'the Welcome page'
+    : review.resource === 'server settings'
+      ? 'these settings'
+      : 'reaction limits'
   return (
     <>
       <div className="settings-conflict">
@@ -61,9 +68,11 @@ export function SettingsConflict<K extends Key, T>({
           <strong>
             {change?.actorName
               ? `${change.actorName} changed ${subject} ${when(change.changedAtMs)}.`
-              : `${review.resource === 'server settings' ? 'Server settings' : 'Reaction limits'} changed. Editor unknown.`}
+              : `${welcome ? 'Welcome page' : review.resource === 'server settings' ? 'Server settings' : 'Reaction limits'} changed. Editor unknown.`}
           </strong>
-          <span>Your edits are still here. Compare them before saving.</span>
+          <span>
+            Your edits are still here. Compare them before {welcome ? 'publishing' : 'saving'}.
+          </span>
         </div>
         <button type="button" className="button secondary" onClick={() => setOpen(true)}>
           Review changes
@@ -74,7 +83,9 @@ export function SettingsConflict<K extends Key, T>({
   )
 }
 
-function ReviewDialog<K extends Key, T>({
+function ReviewDialog<K extends string, T>({
+  fieldLabel,
+  renderValue,
   resource,
   compare,
   apply,
@@ -82,6 +93,8 @@ function ReviewDialog<K extends Key, T>({
 }: Review<K, T> & { cancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
+  const show = (key: K, v: Change<K>['mine']) => (renderValue ? renderValue(key, v) : value(key, v))
+  const welcome = resource === 'Welcome page'
   const [choices, setChoices] = useState<Choices<K>>()
   const { changes, choose, merged } = compare(choices)
   useLayoutEffect(() => {
@@ -100,14 +113,18 @@ function ReviewDialog<K extends Key, T>({
         cancel()
       }}
     >
-      <h3 id={title}>Review {resource}</h3>
-      <p>Choose what to keep. You can save after reviewing your draft.</p>
+      <h3 id={title}>Review {welcome ? 'Welcome changes' : resource}</h3>
+      <p>
+        Choose what to keep. You can{' '}
+        {welcome ? 'publish after reviewing the combined draft' : 'save after reviewing your draft'}
+        .
+      </p>
       {changes.map(({ key, opening, mine, server, source, selected, editor, remote }) => (
         <fieldset key={key}>
-          <legend>{labels[key]}</legend>
+          <legend>{fieldLabel ? fieldLabel(key) : labels[key]}</legend>
           <div className="settings-review-details">
             <span>
-              {changedBy[source]} · Was {value(key, opening)}
+              {changedBy[source]} · Was {show(key, opening)}
             </span>
             {remote && (
               <span className="settings-field-editor">
@@ -119,7 +136,7 @@ function ReviewDialog<K extends Key, T>({
           </div>
           <div className="settings-review-options">
             {source === 'combined' || source === 'unavailable' ? (
-              <span>Server · {value(key, server)}</span>
+              <span>Server · {show(key, server)}</span>
             ) : (
               (['mine', 'server'] as const).map((side) => (
                 <label key={side}>
@@ -131,7 +148,7 @@ function ReviewDialog<K extends Key, T>({
                   />
                   <span>
                     {side === 'mine' ? 'Mine' : 'Server'} ·{' '}
-                    {value(key, side === 'mine' ? mine : server)}
+                    {show(key, side === 'mine' ? mine : server)}
                   </span>
                 </label>
               ))

@@ -137,6 +137,8 @@ message ServerEnvelope {
     ReactionRemoved reaction_removed = 38;
     ServerSettingsChanged server_settings_changed = 39;
     ReactionLimitsChanged reaction_limits_changed = 40;
+    // Refetch the authenticated, viewer-specific Welcome page.
+    Empty welcome_page_changed = 41;
   }
 }
 

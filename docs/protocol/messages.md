@@ -971,6 +971,7 @@ One server control message.
 | `reaction_removed` | 38 | [`ReactionRemoved`](#reactionremoved) | `oneof msg` |  |
 | `server_settings_changed` | 39 | [`ServerSettingsChanged`](#serversettingschanged) | `oneof msg` |  |
 | `reaction_limits_changed` | 40 | [`ReactionLimitsChanged`](#reactionlimitschanged) | `oneof msg` |  |
+| `welcome_page_changed` | 41 | [`Empty`](#empty) | `oneof msg` | Refetch the authenticated, viewer-specific Welcome page. |
 
 ### `Ack`
 

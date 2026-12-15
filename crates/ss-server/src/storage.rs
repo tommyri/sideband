@@ -544,12 +544,15 @@ async fn gc_loop(
 
 async fn remove_orphans(pool: &db::Pool, data_dir: &Path, cutoff: i64) -> Result<usize, db::Error> {
     let mut guard = pool.write().await;
-    let protected = icon_id(&mut guard).await?;
+    let protected = [
+        settings::image_id(&mut guard, settings::ICON).await?,
+        settings::image_id(&mut guard, settings::WELCOME_COVER).await?,
+    ];
     let mut rows = attachments::unlinked_before(&mut guard, cutoff).await?;
     rows.extend(attachments::on_deleted_messages(&mut guard).await?);
     let mut removed = 0_usize;
     for row in rows {
-        if Some(row.id) == protected {
+        if protected.contains(&Some(row.id)) {
             continue;
         }
         let path = row.storage_path.clone();
@@ -598,13 +601,6 @@ async fn remove_blob(data_dir: &Path, storage_path: &str) {
         Err(error) if error.kind() == ErrorKind::NotFound => {}
         Err(error) => tracing::warn!(%error, %storage_path, "orphan file remained on disk"),
     }
-}
-
-async fn icon_id(conn: &mut sqlx::SqliteConnection) -> Result<Option<Id>, db::Error> {
-    let Some(setting) = settings::get(conn, settings::ICON).await? else {
-        return Ok(None);
-    };
-    Ok(setting.value.parse().ok())
 }
 
 async fn measured(path: &Path, mime: &str) -> Option<(u32, u32)> {

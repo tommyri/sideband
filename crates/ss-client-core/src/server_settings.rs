@@ -36,7 +36,7 @@ pub struct ServerSettingsSnapshot {
     /// Latest known editor for each field with an audit record.
     pub field_changes: Vec<ss_proto::v1::SettingsFieldChange>,
 }
-async fn response(response: reqwest::Response) -> Result<Vec<u8>, Error> {
+async fn response(response: reqwest::Response, limit: usize) -> Result<Vec<u8>, Error> {
     match response.status().as_u16() {
         403 => return Err(Error::Protocol("Manage server permission is required")),
         409 => {
@@ -50,12 +50,12 @@ async fn response(response: reqwest::Response) -> Result<Vec<u8>, Error> {
         }
         400 | 413 => {
             return Err(Error::Protocol(
-                "Settings or icon are invalid. Check the name, description and image limits.",
+                "Check the submitted settings, links and image limits.",
             ));
         }
         _ => {}
     }
-    read_bounded(response, 32 * 1024).await
+    read_bounded(response, limit).await
 }
 impl Client {
     /// Read manager-only settings over the authenticated connection.
@@ -90,7 +90,7 @@ impl crate::http::HttpSession {
             .timeout(std::time::Duration::from_secs(10))
             .send()
             .await?;
-        Ok(serde_json::from_slice(&response(reply).await?)?)
+        Ok(serde_json::from_slice(&response(reply, 32 * 1024).await?)?)
     }
     /// Save all fields atomically, only if the revision still matches.
     pub async fn save_server_settings(
@@ -112,7 +112,7 @@ impl crate::http::HttpSession {
             .body(serde_json::to_vec(settings)?)
             .send()
             .await?;
-        Ok(serde_json::from_slice(&response(reply).await?)?)
+        Ok(serde_json::from_slice(&response(reply, 32 * 1024).await?)?)
     }
     /// Upload a raster icon; it is not applied until settings are saved.
     pub async fn upload_server_icon(&self, bytes: Vec<u8>) -> Result<String, Error> {
@@ -129,7 +129,7 @@ impl crate::http::HttpSession {
             .timeout(std::time::Duration::from_secs(30))
             .send()
             .await?;
-        let uploaded: Uploaded = serde_json::from_slice(&response(reply).await?)?;
+        let uploaded: Uploaded = serde_json::from_slice(&response(reply, 32 * 1024).await?)?;
         let _ = uploaded
             .icon_id
             .parse::<ss_core::Id>()
@@ -142,4 +142,27 @@ impl crate::http::HttpSession {
 #[serde(rename_all = "camelCase")]
 struct Uploaded {
     icon_id: String,
+}
+impl crate::http::HttpSession {
+    /// Read the viewer's filtered Welcome page, or atomically publish/reset it.
+    pub async fn welcome_page(
+        &self,
+        update: Option<&crate::welcome::Update>,
+    ) -> Result<crate::welcome::Snapshot, Error> {
+        let endpoint = self.base.join("api/v1/server/welcome").expect("static URL");
+        let request = match update {
+            None => self.http.get(endpoint),
+            Some(input) => self
+                .http
+                .put(endpoint)
+                .header("content-type", "application/json")
+                .body(serde_json::to_vec(input)?),
+        };
+        let reply = request
+            .bearer_auth(&self.token)
+            .timeout(std::time::Duration::from_secs(10))
+            .send()
+            .await?;
+        Ok(serde_json::from_slice(&response(reply, 128 * 1024).await?)?)
+    }
 }

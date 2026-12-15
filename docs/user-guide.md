@@ -147,6 +147,11 @@ Each new connection takes you to **Welcome**, even if you were reading a
 conversation when you disconnected. You choose what to open. Connecting
 leaves unread messages alone and keeps your microphone off.
 
+A server can show a greeting, an announcement, resources and events on
+Welcome. Event times use your device’s time zone. A room shortcut opens
+the chat and leaves your microphone and current call alone. Resource
+buttons and web links open in your browser when you select them.
+
 In a compact window, choose **Open Channels** or **Channels**. Select a
 text channel or direct message to read it. To read a voice room’s messages
 without joining audio, choose the **chat bubble** beside its name. You can
@@ -505,11 +510,46 @@ Open **Settings → Server administration** or select the server name above the 
 | **Emoji** | Manage emoji | See every custom emoji on the server, remove any of them and change the emoji limits. Only in Settings |
 | **Manage channels** | Manage channels | Create, edit, move and delete channels and categories |
 | **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, registration (invite only or closed) and, on servers with reactions, the **Reactions** limits: different emoji per message and reactions per member, each up to the maximum the operator sets |
+| **Welcome page** | Manage server | Customize the [page members see when they connect](#customize-welcome) |
 | **Webhooks** | Manage server | Incoming webhooks that let another service post into a channel |
 | **Audit log** | View audit log | Filtered history of administrative actions |
 
 Moderation of a person in voice (server mute, move to another channel,
 disconnect, ban) is also in that member's menu.
+
+### Customize Welcome
+
+Open **Personal settings → Server administration → Welcome page**.
+You can leave any section empty.
+
+- **Greeting and cover** sets the introduction. Add a PNG, JPEG or WebP
+  up to 2 MiB and 4096 × 4096 pixels. Describe the image in **Alt text**.
+- **Announcement** features one update, credited to the last person who
+  edited it. Clear both title and message to remove it.
+- **Shortcuts** links to chats. Members see only chats they can open.
+  Editing the page preserves shortcuts you cannot see.
+- **Layout** lets you choose Mint, Lilac, Sky or Sand and move any section,
+  including the introduction. Choose **Add section** for formatted text,
+  resource buttons or an event. Enter its date, time and time zone. If a
+  clock change skips that time or repeats it, choose an unambiguous time
+  or use UTC. **Apply to draft** returns to Layout.
+
+In a greeting, announcement message or text section, type Markdown or
+select text and use the toolbar. Try **Ctrl+B**, **Ctrl+I** or **Ctrl+E**
+for bold, italic or inline code. On Mac use **Command**. **Personalize**
+inserts `{{username}}` or `{{server_name}}`. Each reader sees their own
+username and the server’s name. Code and addresses keep the literal text.
+Web links must use HTTP or HTTPS. Use the cover for images.
+
+**Preview** shows how the page will look. Links and shortcuts stay
+inactive. Choose **Back to editor** to keep working. **Publish** updates
+Welcome for connected members without moving anyone out of a chat or call.
+If another admin publishes while you edit, choose **Review changes**.
+Compare each section and its editor, select **Mine** or **Server** for
+conflicts and choose **Apply choices**. Publish the combined draft separately.
+
+To clear the whole page, including shortcuts you cannot see, choose
+**Reset to default** and confirm. Cancel leaves your draft intact.
 
 ### Edit settings with another administrator
 

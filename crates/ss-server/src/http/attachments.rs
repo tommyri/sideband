@@ -278,20 +278,16 @@ async fn may_read(state: &FilesState, user: Id, file: &db::Attachment) -> Result
     {
         return Ok(());
     }
-    if is_icon(&mut conn, file.id)
-        .await
-        .map_err(|_| HttpError::Internal)?
-    {
-        return Ok(());
+    for key in [settings::ICON, settings::WELCOME_COVER] {
+        if settings::image_id(&mut conn, key)
+            .await
+            .map_err(|_| HttpError::Internal)?
+            == Some(file.id)
+        {
+            return Ok(());
+        }
     }
     Err(HttpError::NotFound)
-}
-
-async fn is_icon(conn: &mut sqlx::SqliteConnection, id: Id) -> Result<bool, db::Error> {
-    let Some(setting) = settings::get(conn, settings::ICON).await? else {
-        return Ok(false);
-    };
-    Ok(setting.value.parse::<Id>().ok() == Some(id))
 }
 
 async fn load_file(state: &FilesState, id: Id) -> Result<db::Attachment, HttpError> {

@@ -85,6 +85,7 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         ClientEvent::ReadStatesChanged => ClientEventPayload::ReadStatesChanged,
         ClientEvent::InvitesChanged => ClientEventPayload::InvitesChanged,
         ClientEvent::ServerSettingsChanged(_) => ClientEventPayload::ServerSettingsChanged,
+        ClientEvent::WelcomePageChanged => ClientEventPayload::WelcomePageChanged,
         ClientEvent::ReactionLimitsChanged(_) => ClientEventPayload::ReactionLimitsChanged,
         ClientEvent::Typing { channel, user } => ClientEventPayload::Typing {
             channel: channel.to_string(),

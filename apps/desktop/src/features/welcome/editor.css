@@ -1,0 +1,422 @@
+dialog.welcome-dialog {
+  width: min(720px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: auto;
+  background: var(--panel);
+  padding: 24px;
+  box-shadow: 0 16px 48px #0004;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+}
+.welcome-dialog::backdrop {
+  background: #0008;
+}
+.welcome-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.welcome-dialog > h2,
+.welcome-dialog > header h2 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+}
+.welcome-dialog > header h3,
+.welcome-body h3,
+.welcome-dialog.welcome-reset h2 {
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 600;
+}
+.welcome-dialog strong,
+.welcome-dialog button,
+.welcome-dialog label {
+  font-weight: 600;
+}
+.welcome-dialog button:not([disabled]) {
+  cursor: pointer;
+}
+.welcome-dialog button:not([disabled]):not(.primary):hover {
+  background-color: var(--panel-hover);
+}
+.welcome-dialog p:not(:where(.welcome-content *, .server-welcome *)),
+.welcome-dialog label span,
+.welcome-row span,
+.welcome-add span {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+}
+.welcome-dialog [role='alert'] {
+  color: var(--alert);
+  font-weight: 600;
+}
+.welcome-dialog input:not([type='file'], [type='radio']),
+.welcome-dialog select,
+.welcome-dialog textarea {
+  display: block;
+  background: var(--canvas);
+  color: var(--text);
+  width: 100%;
+  font-weight: 400;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  min-height: 42px;
+  font-size: 13px;
+  line-height: 20px;
+  color-scheme: dark;
+}
+.welcome-dialog textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+.welcome-dialog :is(button, input, textarea, select):focus-visible,
+.welcome-format:focus-within {
+  outline: 2px solid #a5cfff;
+  outline-offset: 1px;
+}
+.welcome-dialog footer,
+.welcome-dialog > header,
+.welcome-row,
+.accent-choices,
+.cover-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.welcome-dialog footer {
+  margin-top: auto;
+  justify-content: flex-end;
+  flex: none;
+}
+.welcome-dialog footer > :nth-last-child(3) {
+  margin-right: auto;
+}
+.welcome-editor > footer,
+.welcome-section > footer {
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.welcome-dialog.welcome-editor {
+  height: min(560px, calc(100vh - 40px));
+  padding-top: 19px;
+  gap: 12px;
+}
+.welcome-editor > header {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.welcome-editor > header p {
+  margin-top: 2px;
+}
+.welcome-editor > header span,
+.welcome-editor .byline {
+  color: var(--mint);
+}
+.welcome-editor > header span {
+  margin-left: 32px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.welcome-editor > header button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--secondary);
+  border-radius: 8px;
+}
+.welcome-editor [role='tablist'] {
+  display: flex;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.welcome-editor [role='tab'] {
+  border-radius: 8px 8px 0 0;
+  min-width: 98px;
+  height: 42px;
+  padding: 0 17px;
+  color: var(--secondary);
+  border-bottom: 2px solid transparent;
+}
+.welcome-editor [role='tab'][aria-selected='true'] {
+  color: var(--mint);
+  background: var(--panel-raised);
+  border-color: var(--mint);
+}
+.welcome-editor > footer .primary {
+  min-width: 120px;
+}
+.welcome-editor > footer .secondary {
+  min-width: 106px;
+}
+.welcome-body {
+  min-height: 0;
+  overflow: auto;
+  flex: 1;
+  scrollbar-width: thin;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+.welcome-body > fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0 6px;
+}
+.welcome-body > fieldset:has(.welcome-order) {
+  gap: 4px;
+  padding: 0;
+}
+.welcome-body > fieldset > label,
+.welcome-body > fieldset > .byline,
+.welcome-body label + .welcome-field {
+  margin-top: 6px;
+}
+.welcome-body .welcome-field + strong {
+  margin-top: 4px;
+}
+.welcome-field > label {
+  display: flex;
+  justify-content: space-between;
+}
+.welcome-format {
+  margin-top: 5px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--canvas);
+}
+.welcome-format [role='toolbar'] {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  background: var(--panel-raised);
+  border-bottom: 1px solid var(--border);
+}
+.welcome-format [role='toolbar'] button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 7px;
+  border-radius: 6px;
+}
+.welcome-format [role='toolbar'] svg {
+  width: 18px;
+  height: 18px;
+}
+.welcome-format [role='toolbar'] i {
+  height: 20px;
+  width: 1px;
+  background: var(--border);
+  margin: 0 6px;
+}
+.welcome-format .personal-tool span {
+  color: var(--mint);
+}
+.welcome-dialog .welcome-format textarea {
+  border: 0;
+  outline: none;
+  margin: 0;
+  resize: none;
+  min-height: 52px;
+  height: 52px;
+  padding: 7px 12px;
+}
+.welcome-body label + .welcome-field textarea {
+  height: 76px;
+}
+.welcome-section .welcome-format textarea {
+  height: 180px;
+}
+.cover-tools {
+  gap: 20px;
+}
+.cover-tools img {
+  width: 232px;
+  height: 59px;
+  object-fit: cover;
+  border-radius: 10px;
+}
+.cover-tools button + button {
+  margin-left: 10px;
+}
+.cover-tools div {
+  display: flex;
+  align-items: center;
+}
+.cover-tools p {
+  margin-left: 16px;
+}
+.cover-tools img + div {
+  display: block;
+}
+.cover-tools img + div p {
+  margin: 5px 0 0;
+}
+.welcome-row {
+  justify-content: space-between;
+}
+.welcome-row.chat-order {
+  background: var(--panel-raised);
+  border-radius: 8px;
+  padding: 11px 12px;
+}
+.chat-order strong,
+.welcome-order span {
+  margin-right: auto;
+}
+.accent-choices {
+  gap: 8px;
+}
+.accent-choices strong {
+  min-width: 78px;
+}
+.accent-choices button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 112px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+.accent-choices button[aria-pressed='true'] {
+  background: var(--panel-raised);
+}
+.accent-choices i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.welcome-order {
+  display: grid;
+  gap: 4px;
+}
+.welcome-order .welcome-row {
+  background: var(--panel-raised);
+  padding: 0 8px 0 14px;
+  min-height: 37px;
+  border-radius: 8px;
+  gap: 4px;
+}
+.welcome-order strong {
+  width: 30%;
+}
+.welcome-order span,
+.chat-order strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.welcome-order button {
+  min-width: 72px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+.welcome-order .order-step {
+  min-width: 36px;
+  color: var(--secondary);
+}
+.welcome-order .order-step[aria-disabled='true']:not(:focus) {
+  opacity: 0;
+  pointer-events: none;
+}
+.welcome-dialog.welcome-add {
+  width: 612px;
+}
+.welcome-dialog .add-section {
+  display: grid;
+  grid-template-columns: 1fr 28px;
+  gap: 3px;
+  text-align: left;
+  background: var(--panel-raised);
+  border-radius: 8px;
+  padding: 10px 16px;
+}
+.add-section svg {
+  grid-column: 2;
+  grid-row: 1/3;
+  align-self: center;
+}
+.event-fields,
+.resource-fields {
+  display: grid;
+  grid-template-columns: 187px 120px 1fr;
+  gap: 14px;
+}
+.resource-fields {
+  grid-template-columns: 200px 1fr 80px;
+  align-items: end;
+}
+.resource-fields button {
+  height: 42px;
+}
+.welcome-section .button.secondary {
+  align-self: start;
+}
+.welcome-dialog.welcome-section {
+  min-height: min(520px, calc(100vh - 40px));
+}
+.welcome-dialog.welcome-reset {
+  width: 496px;
+  min-height: 238px;
+}
+.welcome-dialog.welcome-emoji {
+  width: fit-content;
+  padding: 0;
+}
+.welcome-dialog.welcome-preview {
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+  max-height: 100vh;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: var(--canvas);
+}
+.welcome-preview > header {
+  background: var(--panel);
+  padding: 14px 25px;
+  min-height: 66px;
+  gap: 30px;
+  border-bottom: 1px solid var(--border);
+}
+.welcome-preview > header button {
+  margin-left: auto;
+}
+.welcome-preview > header > button {
+  min-width: 150px;
+}
+.app-shell[data-theme='light'] .welcome-dialog :is(input, textarea, select) {
+  color-scheme: light;
+}
+.app-shell[data-theme='light'] .welcome-dialog :is(button, input, textarea, select):focus-visible,
+.app-shell[data-theme='light'] .welcome-format:focus-within {
+  outline-color: #165c4e;
+}
+.welcome-dialog .welcome-format textarea:focus-visible {
+  outline: none;
+}
+.welcome-editor .action-menu {
+  max-height: 45vh;
+  overflow: auto;
+}

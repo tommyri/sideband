@@ -96,6 +96,42 @@ impl From<ServerSettingsFields> for ServerSettings {
         }
     }
 }
+async fn raster_preview(
+    session: &AttachmentSession,
+    id: &str,
+    filename: &str,
+    mime: &str,
+) -> Option<String> {
+    if !matches!(mime, "image/png" | "image/jpeg" | "image/webp") {
+        return None;
+    }
+    let bytes = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        session.download(id.parse().ok()?, filename),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if bytes.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+fn settings_error(error: ss_client_core::Error) -> ApiError {
+    match error {
+        ss_client_core::Error::Server { code, message, .. }
+            if code == ss_client_core::v1::ErrorCode::Conflict as i32 =>
+        {
+            ApiError::new("conflict", message)
+        }
+        other => api_error(other),
+    }
+}
+
 async fn project(
     session: &AttachmentSession,
     version: String,
@@ -110,27 +146,9 @@ async fn project(
         &snapshot.icon_mime,
     ) {
         if matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/webp") {
-            let result = async {
-                let id = id
-                    .parse::<ss_core::Id>()
-                    .map_err(|_| ApiError::new("icon", "Invalid icon"))?;
-                tokio::time::timeout(
-                    std::time::Duration::from_secs(10),
-                    session.download(id, filename),
-                )
-                .await
-                .map_err(|_| ApiError::new("icon", "Preview timed out"))?
-                .map_err(api_error)
-            }
-            .await;
-            match result {
-                Ok(bytes) if bytes.len() <= 2 * 1024 * 1024 => {
-                    icon = Some(format!(
-                        "data:{mime};base64,{}",
-                        base64::engine::general_purpose::STANDARD.encode(bytes)
-                    ));
-                }
-                _ => icon_warning = Some("The saved icon preview could not be loaded.".into()),
+            icon = raster_preview(session, id, filename, mime).await;
+            if icon.is_none() {
+                icon_warning = Some("The saved icon preview could not be loaded.".into());
             }
         } else {
             icon_warning = Some("The saved icon uses an unsupported image format.".into());
@@ -185,14 +203,7 @@ async fn load(
         Some(fields) => session.save_server_settings(&fields.into()).await,
         None => session.server_settings().await,
     }
-    .map_err(|error| match error {
-        ss_client_core::Error::Server { code, message, .. }
-            if code == ss_client_core::v1::ErrorCode::Conflict as i32 =>
-        {
-            ApiError::new("conflict", message)
-        }
-        other => api_error(other),
-    })?;
+    .map_err(settings_error)?;
     project(&session, version, fingerprint, snapshot).await
 }
 #[tauri::command]
@@ -228,4 +239,48 @@ pub async fn upload_server_icon(
         .ok_or_else(|| ApiError::new("disconnected", "Server is disconnected"))?;
     let session = client.attachment_session().await.map_err(api_error)?;
     session.upload_server_icon(bytes).await.map_err(api_error)
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WelcomeView {
+    revision: String,
+    page: ss_client_core::welcome::Page,
+    author: Option<String>,
+    cover_image: Option<String>,
+    change: Option<SettingsChangeView>,
+    field_changes: Vec<SettingsFieldChangeView>,
+}
+
+#[tauri::command]
+pub async fn welcome_page(
+    state: State<'_, AppState>,
+    server_id: String,
+    update: Option<ss_client_core::welcome::Update>,
+) -> Result<WelcomeView, ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let client = state
+        .client(&server)
+        .ok_or_else(|| ApiError::new("disconnected", "Server is disconnected"))?;
+    let session = client.attachment_session().await.map_err(api_error)?;
+    let snapshot = session
+        .welcome_page(update.as_ref())
+        .await
+        .map_err(settings_error)?;
+    let cover_image = if let (Some(cover), Some(filename), Some(mime)) = (
+        &snapshot.page.cover,
+        &snapshot.cover_filename,
+        &snapshot.cover_mime,
+    ) {
+        raster_preview(&session, &cover.id, filename, mime).await
+    } else {
+        None
+    };
+    Ok(WelcomeView {
+        revision: snapshot.revision,
+        page: snapshot.page,
+        author: snapshot.author,
+        cover_image,
+        change: snapshot.change.map(Into::into),
+        field_changes: snapshot.field_changes.into_iter().map(Into::into).collect(),
+    })
 }

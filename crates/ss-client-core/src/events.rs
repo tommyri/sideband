@@ -117,4 +117,6 @@ pub enum ClientEvent {
     ServerSettingsChanged(v1::ServerSettingsChanged),
     /// Current reaction limits after a save.
     ReactionLimitsChanged(v1::ReactionLimitsChanged),
+    /// The viewer-specific Welcome page needs an authenticated refresh.
+    WelcomePageChanged,
 }

@@ -247,6 +247,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `ReactionAdded` / `ReactionRemoved` | `message_id`, `channel_id`, `user_id`, `emoji`, `count` | A member added or took back a reaction; `count` is that emoji's count on the message after the change. Only to sessions and bot streams that can see the channel, the actor's own included (tags 37 and 38) |
 | `ServerSettingsChanged` | `name`, `has_public_icon`, `profile_sync`, `change?` | Current public identity and sync availability after a profile save (tag 39). See [Live settings](#live-settings) |
 | `ReactionLimitsChanged` | `settings: ReactionSettings` | Current limits, ceilings and revision after a limits save (tag 40). See [Live settings](#live-settings) |
+| `Empty` | No fields | On `welcome_page_changed`, refetch the member’s [Welcome page](#welcome-page) after publish or reset (tag 41) |
 
 `Welcome.conn_id` (bytes, tag 5) is the receiving connection's 16-byte id: the
 `conn_id` on its own `VoiceState` and tracks. A user may be signed in on several
@@ -531,18 +532,19 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/me/profile-devices` | Active devices on the profile session's own membership: key, client name, enrollment time, current |
 | POST | `/api/v1/me/profile-devices/remove` | Remove another device of the membership by key, end its sessions and cancel outstanding recovery grants; repeating it for a revoked key changes nothing |
 | GET / PUT | `/api/v1/server/settings` | MANAGE_SERVER profile: name, description, iconId, publicIcon, profileSync, registrationMode, revision and optional change and fieldChanges metadata in replies. Stale PUT returns 409 |
+| GET / PUT | `/api/v1/server/welcome` | Signed-in member reads a filtered [Welcome page](#welcome-page). MANAGE_SERVER to publish or reset. A stale revision returns 409 |
 | POST | `/api/v1/pairing/owner` | Start, inspect, approve or cancel a five-minute request using the originating profile-device session |
 | POST | `/api/v1/pairing/device` | Claim an invitation, collect its encrypted delivery or finish using the requesting computer’s credential |
 | GET | `/api/v1/profile-sync/status` | 204 for an eligible enrolled device when the operator offers sync |
 | GET / PUT | `/api/v1/profile-sync/copy` | Read or conditionally replace the signed-in member’s encrypted profile copy |
 | GET | `/api/v1/server/icon` | Public raster logo when the operator enables it and a valid icon exists. Otherwise 404 |
-| POST | `/api/v1/server/icon` | MANAGE_SERVER raw raster upload, up to 2 MiB; returns iconId, applied only by settings PUT |
+| POST | `/api/v1/server/icon` | MANAGE_SERVER raw raster upload, up to 2 MiB. Returns iconId for a later profile or Welcome PUT |
 | GET | `/api/v1/channels/{id}/messages?before=<id>&limit=50` | History page before cursor, ascending ULID order. `after=<id>` instead returns the page after the cursor; `before` and `after` together are `400` |
 | GET | `/api/v1/channels/{id}/messages/around/{message_id}?limit=` | Jump to message |
 | GET | `/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries?cursor=` | Continue a history or search result with more than 100 reaction groups |
 | GET | `/api/v1/search?q=&channel=&from=&before=&after=&has=&limit=` | Message search (FTS5, T-065), below |
 | POST | `/api/v1/attachments` | multipart upload → `{attachment_id, url, mime, size, width?, height?}` |
-| GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the server icon to any signed-in member. Never a custom emoji image (`404`) |
+| GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the active server icon and Welcome cover to signed-in members. Never a custom emoji image (`404`) |
 | POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |
 | GET | `/api/v1/emoji/images/{attachment_id}` | A custom emoji's image, to a member bearer or a `Bot` token; no signed links, no anonymous access |
 | GET | `/api/v1/channels/{channel_id}/overrides` | A server channel manager or room administrator with VIEW_CHANNEL can read role overrides. Each row contains `roleId`, `allow` and `deny`. |
@@ -1106,6 +1108,38 @@ Use the purpose (including its terminal NUL) as AEAD associated data. The
 plaintext contains the profile name and the portable member records,
 including addresses, usernames, local member IDs and certificate trust.
 Recovery secrets, device keys and sessions stay on the client.
+
+### Welcome page
+
+The [Welcome document](../../crates/ss-proto/src/welcome.rs) is fetched over
+authenticated HTTPS after sign-in. The connection’s `Welcome` message stays
+independent of this page. GET returns `page`, a separate opaque `revision`,
+the announcement’s `author`, and optional `coverFilename` and `coverMime`.
+Managers can also receive `change` and `fieldChanges` as in [live settings](#live-settings).
+A publication stores the latest audit ID for each changed field, including
+`order`, `accent` and `section.<id>`. The audit entries contain no page content.
+
+PUT accepts `{action: "publish", revision, page}` or `{action: "reset", revision}`.
+Check permission and revision in the write transaction. A successful write
+returns the resulting snapshot and broadcasts an empty `welcome_page_changed`.
+Refresh on that event, resync and channel visibility changes. A conflict
+requires a fresh read, a review of the draft and an explicit new publish.
+
+- The page is bounded to 64 KiB of JSON. Its order contains `introduction`,
+  `announcement`, `shortcuts` and each of up to 12 additional section IDs
+  exactly once. Accents are `mint`, `lilac`, `sky` and `sand`.
+- Greeting, announcement body and text sections each allow 4,096 characters
+  of Markdown. Titles and button labels allow 120 plain characters. Events
+  carry `startsAtMs` as Unix milliseconds, the input time zone and up to
+  512 characters of description. Each resource section has 1–8 buttons.
+  Destinations are HTTP(S) URLs without credentials, up to 2,048 bytes.
+- A cover references an uploaded PNG, JPEG or WebP with alt text up to
+  512 characters. Retrieve the active asset through authenticated attachment
+  download. Publishing a cover does not opt into the public server logo.
+- Resolve up to 12 text or room chat shortcuts with current VIEW_CHANNEL
+  permission on every read, including manager reads. Keep inaccessible
+  destinations in their slots when replacing an editor’s visible list.
+  Deleted channels disappear. A reset clears the entire publication.
 
 ### Live settings
 

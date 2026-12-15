@@ -692,6 +692,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
         ) : (
           summary && (
             <ServerWelcome
+              key={server + ':' + view.ownUserId}
+              view={view}
+              openChat={openDestination}
               server={summary}
               hasVoice={rooms.length > 0}
               hasText={hasText}

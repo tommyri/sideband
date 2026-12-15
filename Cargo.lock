@@ -7648,6 +7648,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "png",
  "prost",
+ "pulldown-cmark",
  "quinn",
  "rcgen 0.14.10",
  "reqwest",

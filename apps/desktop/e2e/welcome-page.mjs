@@ -1,0 +1,293 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { connectRoom } from './connected-room.mjs'
+
+function installWelcome(coverImage) {
+  const initial = {
+    accent: 'lilac',
+    greeting: 'Hey **{{username}}**, bring a rough mix to {{server_name}} or just listen in.',
+    cover: { id: 'image', alt: 'A lakeside radio studio and its antenna at sunset.' },
+    announcement: {
+      title: 'Winter sample swap',
+      body: 'Record **one sound** from your neighborhood. Trade it for a sound from someone else.',
+    },
+    shortcuts: ['general', 'voice'],
+    sections: {
+      event: {
+        kind: 'event',
+        startsAtMs: Date.UTC(2026, 11, 18, 19),
+        zone: 'Europe/Oslo',
+        title: 'Friday listening session',
+        description: 'Bring a track in progress for a group listen.',
+      },
+      guide: {
+        kind: 'text',
+        body: '## First night here?\n- Post a short clip in general.\n- Tell us what you’d like feedback on.',
+      },
+      resources: {
+        kind: 'resources',
+        buttons: [
+          { label: 'Studio handbook', url: 'https://nightshift.example/handbook' },
+          { label: 'Community radio', url: 'https://nightshift.example/radio' },
+        ],
+      },
+    },
+    order: ['introduction', 'event', 'announcement', 'guide', 'shortcuts', 'resources'],
+  }
+  const empty = {
+    accent: 'mint',
+    greeting: '',
+    cover: null,
+    announcement: null,
+    shortcuts: [],
+    sections: {},
+    order: ['introduction', 'announcement', 'shortcuts'],
+  }
+  let current = {
+    revision: '1',
+    page: initial,
+    author: 'Mina',
+    coverImage,
+    change: null,
+    fieldChanges: [],
+  }
+  const publish = (page, actorName) => {
+    const change = { actorName, actorUsername: actorName.toLowerCase(), changedAtMs: Date.now() }
+    current = {
+      ...current,
+      page,
+      revision: String(Number(current.revision) + 1),
+      change,
+      fieldChanges: [{ ...change, field: 'greeting' }],
+      coverImage: page.cover ? coverImage : null,
+    }
+    window.emitRoomEvent('welcomePageChanged')
+  }
+  window.otherEditor = (greeting) => publish({ ...current.page, greeting }, 'Owen')
+  window.welcomeRequest = (update) => {
+    if (update) {
+      if (update.revision !== current.revision) throw { code: 'conflict' }
+      publish(update.action === 'reset' ? empty : update.page, 'Alex')
+    }
+    return structuredClone(current)
+  }
+}
+
+export async function checkWelcomePage(t, browser, viewport, url) {
+  const compact = viewport.width === 760
+  const page = await browser.newPage({
+    viewport,
+    timezoneId: compact ? 'America/New_York' : 'Europe/Oslo',
+  })
+  t.after(() => page.close())
+  page.setDefaultTimeout(4500)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const capture = async (name) => {
+    const dir = process.env.WELCOME_SCREENSHOTS
+    if (dir)
+      await page.screenshot({ path: dir + '/welcome-' + viewport.width + '-' + name + '.png' })
+  }
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    startInVoice: false,
+    connectedIdentity: { username: 'alex', displayName: 'Alex Morgan', profileId: null },
+    extraRooms: [{ id: 'backstage', name: 'Backstage' }],
+    permissions: { canManageServer: true },
+  })
+  const cover = process.env.WELCOME_COVER
+    ? readFileSync(process.env.WELCOME_COVER).toString('base64')
+    : 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  await page.addInitScript(installWelcome, 'data:image/png;base64,' + cover)
+  await page.goto(url)
+  const button = (name, root = page) => root.getByRole('button', { name, exact: true })
+  const member = page.locator('.welcome-content').first()
+  await member.getByText('alex', { exact: true }).waitFor()
+  assert.match(await member.locator('time').innerText(), compact ? /14:00/ : /20:00/)
+  await page.evaluate(() => document.fonts.ready)
+  await capture('member')
+  await button('Green Room chat', member).click()
+  await page.getByRole('heading', { name: 'Green Room', exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+  if (compact) await button('Channels').click()
+  await button('Welcome').click()
+  await member.waitFor()
+  await button('Personal settings').click()
+  await button('Server administration').click()
+  await button('Welcome page').click()
+  const dialog = page.getByRole('dialog', { name: 'Welcome page', exact: true })
+  const greeting = dialog.locator('textarea')
+  await greeting.waitFor()
+  const original = await greeting.inputValue()
+  await greeting.fill('abc')
+  await greeting.selectText()
+  await button('Bold').press('Enter')
+  assert.equal(await greeting.inputValue(), '**abc**')
+  assert.ok(
+    await greeting.evaluate(
+      (el) => document.activeElement === el && el.selectionStart === 2 && el.selectionEnd === 5,
+    ),
+  )
+  await greeting.press('Control+b')
+  await greeting.press('Control+i')
+  assert.equal(await greeting.inputValue(), '*abc*')
+  await greeting.press('Control+i')
+  await greeting.press('Control+e')
+  assert.equal(await greeting.inputValue(), '`abc`')
+  await greeting.selectText()
+  await button('Personalize').click()
+  await page.getByRole('menuitem', { name: /Member username/ }).press('Enter')
+  assert.equal(await greeting.inputValue(), '{{username}}')
+  await button('Link').click()
+  const link = page.getByRole('dialog', { name: 'Insert link' })
+  await link.getByLabel('Link text').fill('https://example.org/' + 'x'.repeat(1000))
+  await link.getByLabel('Address').fill('file:///test')
+  assert.ok(await button('Insert link').isDisabled())
+  await link.getByLabel('Address').fill('https://example.org/' + 'x'.repeat(1000))
+  await button('Insert link').click()
+  await button('Preview').click()
+  const long = page.locator('.welcome-preview .welcome-content')
+  await long.waitFor()
+  assert.ok(await long.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await button('Back to editor').click()
+  await greeting.fill(original)
+  await greeting.press('Control+End')
+  await greeting.press('Space')
+  await capture('editor')
+  await greeting.press('Control+b')
+  await page.keyboard.type('Tonight')
+  assert.match(await greeting.inputValue(), /\*\*Tonight\*\*$/)
+  await dialog.getByRole('tab', { name: 'Layout' }).click()
+  assert.ok(
+    await dialog.locator('.welcome-body').evaluate((el) => el.scrollHeight <= el.clientHeight),
+  )
+  await capture('layout')
+  for (const color of ['Mint', 'Sand', 'Lilac', 'Sky']) {
+    await button(color).click()
+    assert.equal(await button(color).getAttribute('aria-pressed'), 'true')
+  }
+  await button('Edit Event').click()
+  const event = page.getByRole('dialog', { name: 'Event', exact: true })
+  await event.getByLabel('Date').fill('2026-03-29')
+  await event.getByLabel('Time', { exact: true }).fill('02:30')
+  assert.ok(await button('Apply to draft').isDisabled())
+  await event.getByLabel('Time', { exact: true }).fill('03:30')
+  assert.ok(await button('Apply to draft').isEnabled())
+  await button('Cancel').click()
+  await button('Edit Resources').click()
+  await page.getByLabel('Address', { exact: true }).first().fill('file:///test')
+  assert.ok(await button('Apply to draft').isDisabled())
+  await button('Cancel').click()
+  await button('Add section').click()
+  await page.getByRole('button', { name: /^Text Use Markdown/ }).click()
+  const text = page.getByRole('dialog', { name: 'Text section' })
+  await text.getByRole('textbox').fill('## Additional guide')
+  await button('Apply to draft').click()
+  await dialog.getByText('Additional guide', { exact: true }).waitFor()
+  await button('Edit Text').last().click()
+  await button('Remove section').click()
+  await button('Move Introduction down').press('Enter')
+  await button('Preview').click()
+  const preview = page.getByRole('dialog', { name: 'Preview' })
+  await preview.getByText('Tonight').waitFor()
+  assert.ok(await button('Green Room chat', preview).isDisabled())
+  assert.ok(await button('Studio handbook', preview).isDisabled())
+  assert.equal(
+    await preview.locator('article > :first-child').getAttribute('class'),
+    'welcome-event',
+  )
+  await capture('preview')
+  await button('Back to editor').click()
+  await page.evaluate(() => window.otherEditor('Remote'))
+  await button('Review changes').click()
+  const review = page.getByRole('dialog', { name: 'Review Welcome changes' })
+  await review.getByText(/Owen \(@owen\)/).waitFor()
+  await capture('review')
+  assert.ok(await button('Apply choices').isDisabled())
+  await review.getByRole('radio', { name: /Mine .*Tonight/ }).check()
+  await page.evaluate(() => window.otherEditor('Second remote edit'))
+  await review.getByText('Server · Second remote edit', { exact: true }).waitFor()
+  assert.ok(await button('Apply choices').isDisabled())
+  await review.getByRole('radio', { name: /Mine .*Tonight/ }).check()
+  await button('Apply choices').click()
+  assert.equal(
+    await page.evaluate(() => window.welcomeRequest().page.greeting),
+    'Second remote edit',
+  )
+  await button('Publish').click()
+  await member.getByText('Tonight').waitFor()
+  const saved = await page.evaluate(() => window.welcomeRequest().page)
+  assert.equal(saved.accent, 'sky')
+  assert.equal(saved.order[0], 'event')
+  // An admin deletes the event while another has its editor open.
+  await button('Edit Event').click()
+  await event.getByLabel('Title').fill('Local session')
+  await page.evaluate(() => {
+    const { revision, page } = window.welcomeRequest()
+    delete page.sections.event
+    page.order = page.order.filter((id) => id !== 'event')
+    window.welcomeRequest({ action: 'publish', revision, page })
+  })
+  await button('Apply to draft').click()
+  await button('Review changes').click()
+  assert.ok(await button('Apply choices').isDisabled())
+  await review
+    .getByRole('group', { name: 'Event · Local session' })
+    .getByRole('radio', { name: /^Mine/ })
+    .check()
+  await button('Apply choices').click()
+  await dialog.getByText('Local session', { exact: true }).waitFor()
+  await button('Publish').click()
+  await member.getByText('Local session').waitFor()
+  const restored = await page.evaluate(() => window.welcomeRequest().page)
+  assert.equal(restored.order.filter((id) => id === 'event').length, 1)
+  assert.equal(restored.sections.event.title, 'Local session')
+
+  await button('Reset to default', dialog).click()
+  await button('Cancel').click()
+  await button('Reset to default', dialog).click()
+  await button('Reset to default', page.getByRole('dialog', { name: 'Reset to default?' })).click()
+  await dialog.getByText('Default restored').waitFor()
+  await member.waitFor({ state: 'detached' })
+  await button('Preview').click()
+  await preview.getByRole('heading', { name: 'Welcome to Night Shift' }).waitFor()
+  await button('Back to editor').click()
+  await page.evaluate(() => window.otherEditor('Clean refresh'))
+  await page.waitForFunction(
+    () => document.querySelector('.welcome-editor textarea')?.value === 'Clean refresh',
+  )
+  const image = dialog.locator('input[type=file]')
+  await image.setInputFiles({
+    name: 'large.png',
+    mimeType: 'image/png',
+    buffer: Buffer.alloc(2 * 1024 * 1024 + 1),
+  })
+  await dialog.getByText(/This image is too large/).waitFor()
+  assert.equal(await greeting.inputValue(), 'Clean refresh')
+  await image.setInputFiles({
+    name: 'lake.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(cover, 'base64'),
+  })
+  const alt = dialog.getByLabel('Alt text')
+  await alt.waitFor()
+  await button('Publish').click()
+  await dialog.getByText(/Add alt text/).waitFor()
+  await page.waitForFunction(
+    () => document.activeElement?.placeholder === 'Describe what the image shows',
+  )
+  await alt.fill('Evening at the lake')
+  await page.evaluate(() => {
+    const { invoke } = window.__TAURI_INTERNALS__
+    window.__TAURI_INTERNALS__.invoke = (command, args) => {
+      if (command === 'upload_server_icon') return Promise.reject({ message: 'Upload failed' })
+      return invoke(command, args)
+    }
+  })
+  await button('Publish').click()
+  await dialog.getByText('Upload failed').waitFor()
+  assert.equal(await alt.inputValue(), 'Evening at the lake')
+  assert.equal(await page.evaluate(() => window.welcomeRequest().page.cover), null)
+  assert.deepEqual(errors, [])
+  assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+}

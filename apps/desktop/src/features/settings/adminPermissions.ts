@@ -39,6 +39,12 @@ const destinations = [
     permissions: ['canManageServer'],
   },
   {
+    tool: 'welcome',
+    label: 'Welcome page',
+    description: 'Edit what members see when they connect.',
+    permissions: ['canManageServer'],
+  },
+  {
     tool: 'webhooks',
     label: 'Webhooks',
     description: 'Manage incoming webhooks for channels.',

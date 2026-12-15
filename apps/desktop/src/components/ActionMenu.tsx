@@ -234,7 +234,7 @@ export function ActionMenu({
               )
             })}
           </div>,
-          anchor.closest('.app-shell') ?? document.body,
+          anchor.closest('dialog[open], .app-shell') ?? document.body,
         )}
     </>
   )

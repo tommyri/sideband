@@ -6,6 +6,7 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
+use ss_core::Id;
 use ss_proto::v1::{SettingsChange, SettingsFieldChange};
 
 use super::{Error, convert::changed, db, model::Setting};
@@ -20,6 +21,8 @@ pub const ICON: &str = "icon";
 pub const PUBLIC_ICON: &str = "public_icon";
 /// Whether this server accepts encrypted profile copies from its members.
 pub const PROFILE_SYNC: &str = "profile_sync";
+/// Published Welcome cover, retained during orphan cleanup.
+pub const WELCOME_COVER: &str = "welcome.cover";
 /// Latest profile save, or an operator configuration revision.
 pub const PROFILE_REVISION: &str = "profile_revision";
 /// Latest reaction limits save, independent of the profile.
@@ -84,6 +87,21 @@ pub(crate) async fn record_edits<T: ToString + Eq, const N: usize>(
     Ok(())
 }
 
+pub(crate) async fn field_editor(
+    conn: &mut SqliteConnection,
+    field: &str,
+    revision: &str,
+) -> Result<Option<SettingsFieldChange>, Error> {
+    Ok(editor(conn, revision)
+        .await?
+        .map(|actor| SettingsFieldChange {
+            field: field.to_owned(),
+            actor_name: actor.display_name,
+            actor_username: actor.username,
+            changed_at_ms: actor.created_at,
+        }))
+}
+
 pub(crate) async fn field_changes<T: ToString, const N: usize>(
     conn: &mut SqliteConnection,
     fields: [(&'static str, T); N],
@@ -93,14 +111,9 @@ pub(crate) async fn field_changes<T: ToString, const N: usize>(
         if let Some(marker) = get(conn, &format!("editor.{field}")).await?
             && let Some((revision, hash)) = marker.value.split_once(':')
             && hash == digest(&value)
-            && let Some(actor) = editor(conn, revision).await?
+            && let Some(change) = field_editor(conn, field, revision).await?
         {
-            changes.push(SettingsFieldChange {
-                field: field.to_owned(),
-                actor_name: actor.display_name,
-                actor_username: actor.username,
-                changed_at_ms: actor.created_at,
-            });
+            changes.push(change);
         }
     }
     Ok(changes)
@@ -224,6 +237,13 @@ impl SettingRow {
             value: self.value,
         }
     }
+}
+
+pub(crate) async fn image_id(conn: &mut SqliteConnection, key: &str) -> Result<Option<Id>, Error> {
+    let Some(setting) = get(conn, key).await? else {
+        return Ok(None);
+    };
+    Ok(setting.value.parse().ok())
 }
 
 #[cfg(test)]

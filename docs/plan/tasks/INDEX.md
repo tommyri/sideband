@@ -38,8 +38,10 @@ added live updates and per-field settings review.
 [T-151](T-151-watch-screen-shares.md#verification) added Watch and viewer
 focus in Channels and Members. [T-150](T-150-chat-first-voice-rooms.md#verification)
 added Welcome and independent room chat and voice actions.
-[T-152](T-152-customize-server-welcome.md) follows with admin publishing and
-customized member content.
+[T-152](T-152-customize-server-welcome.md#verification) added a Welcome
+editor with Markdown, personalized greetings, covers, announcements,
+shortcuts, movable sections, accents, local event times and resources.
+Admins can preview the page and review concurrent changes before publishing.
 [T-147](T-147-installed-call-preparation.md) prepares the T-136 session
 when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
@@ -324,7 +326,7 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-149](T-149-voice-room-chat.md) | Text chat in voice rooms (#101) | L | T-044, T-045C, T-055, T-065, T-146 | done |
 | [T-150](T-150-chat-first-voice-rooms.md) | Server welcome and voice room navigation (#103) | M | T-149 | done |
 | [T-151](T-151-watch-screen-shares.md) | Show live shares and Watch on member rows (#102) | M | T-073, T-141 | done |
-| [T-152](T-152-customize-server-welcome.md) | Customize the server welcome page | L | T-148, T-150 | todo |
+| [T-152](T-152-customize-server-welcome.md) | Customize the server welcome page | L | T-148, T-150 | done |
 
 ## Dependency graph
 

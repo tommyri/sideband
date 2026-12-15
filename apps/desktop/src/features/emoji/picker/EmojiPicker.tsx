@@ -55,6 +55,7 @@ export type EmojiPickerProps = {
   onClose: () => void
   /** The picker's accessible name. */
   label?: string
+  standardOnly?: boolean
   /** The footer line while no emoji is under the keyboard or the pointer. */
   hint?: string
 }
@@ -75,6 +76,7 @@ export function EmojiPicker({
   server,
   onChoose,
   onClose,
+  standardOnly = false,
   label = 'Emoji picker',
   hint = 'Type to search. Arrow keys move through the grid.',
 }: EmojiPickerProps) {
@@ -83,9 +85,9 @@ export function EmojiPicker({
   const serverName = summary ? nameOf(summary) : 'This server'
   const view = useVoiceStore((s) => s.views[server])
   const user = view?.ownUserId ?? ''
-  const canCreate = !!view?.canCreateEmoji
+  const canCreate = !standardOnly && !!view?.canCreateEmoji
   const { set, loading } = useEmojiSetView(server)
-  const supported = !!set?.supported
+  const supported = !standardOnly && !!set?.supported
   const custom = useMemo(() => (supported ? (set?.emoji ?? []) : null), [supported, set])
   const tone = useDefaultSkinTone(server, user)
   const recents = useRecentEmoji(server, user)

@@ -3,7 +3,7 @@ import { onChatEvent } from '../chat/api'
 
 type Updates<T> = {
   server: string
-  kind: 'serverSettingsChanged' | 'reactionLimitsChanged'
+  kind: 'serverSettingsChanged' | 'reactionLimitsChanged' | 'welcomePageChanged'
   read: (server: string) => Promise<T>
   enabled?: boolean
   busy: boolean
@@ -48,7 +48,13 @@ export function useSettingsUpdates<T>({
     completed.current = -1
     if (!enabled) return
     return onChatEvent(({ serverId, event }) => {
-      if (serverId === server && (event.kind === kind || event.kind === 'resynced')) refresh()
+      if (
+        serverId === server &&
+        (event.kind === kind ||
+          event.kind === 'resynced' ||
+          (kind === 'welcomePageChanged' && event.kind === 'channelsChanged'))
+      )
+        refresh()
     })
   }, [enabled, kind, server])
   useEffect(() => {
