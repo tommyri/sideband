@@ -328,7 +328,10 @@ viewer can share the first Mac as two installed clients.
    controls show a status line, for example `low rendition ready · 4.0 Mb/s`.
    If it says `one rendition (no second hardware encoder)`, note it: that
    machine only has the single-stream fallback.
-4. **Watch.** Open the stream on both viewers. The statistics line in the
+4. **Watch.** Select **LIVE** in Channels on one viewer and **Watch** in
+   Members on the other. Minimize a viewer, then select **Watching**.
+   Check that the same window comes forward and the sharer still sees
+   two viewers. The statistics line in the
    viewer window (**View → Show stream statistics**, Cmd+I) shows which
    version is on screen (`full` or `low`), the frame rate and `dropped`.
 5. **Slow one viewer down.** Turn the profile on on the second Mac. Check:

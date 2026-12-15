@@ -1,4 +1,5 @@
 import { WatchStream } from '../stream/StreamControls'
+import { useStreams } from '../stream/store'
 import { memo, useId } from 'react'
 import type { MemberView } from '../../lib/generated/MemberView'
 import type { ParticipantView } from '../../lib/generated/ParticipantView'
@@ -27,6 +28,13 @@ export const MemberRow = memo(function MemberRow({
 }) {
   const speaking = useVoiceStore((s) => s.speaking[server]?.includes(member.id) ?? false)
   const seat = useVoiceStore((s) => (s.active?.serverId === server ? s.active.channelId : null))
+  const share = useStreams(
+    (s) =>
+      participant &&
+      s.views[server]?.tracks.find(
+        (t) => t.user === member.id && t.channel === participant.channelId,
+      ),
+  )
   const drag =
     onDrag && ownUserId !== undefined
       ? memberDrag(server, member, participant, ownUserId, seat)
@@ -46,7 +54,7 @@ export const MemberRow = memo(function MemberRow({
   )
   return (
     <div
-      className={`live-member ${dragging ? 'dragging' : ''}`}
+      className={`live-member${dragging ? ' dragging' : ''}${share ? ' has-share' : ''}`}
       draggable={!!drag}
       onDragStart={(event) => {
         if (!drag) return
@@ -87,11 +95,12 @@ export const MemberRow = memo(function MemberRow({
           <span aria-hidden="true">
             {inChatRoster ? Array.from(name)[0]?.toUpperCase() : name.slice(0, 2).toUpperCase()}
           </span>
-          {inChatRoster && presence}
+          {(inChatRoster || share) && presence}
         </span>
         <span className="member-names">
           <strong>
             {name}
+            {share && <span className="sr-only"> is sharing their screen</span>}
             {member.bot && (
               <span className="member-bot-tag" title="Bot account">
                 BOT
@@ -122,10 +131,10 @@ export const MemberRow = memo(function MemberRow({
             </span>
           )}
         </span>
-        {!inChatRoster && presence}
+        {!inChatRoster && !share && presence}
       </button>
-      {participant && (
-        <WatchStream server={server} user={member.id} channel={participant.channelId} />
+      {share && (
+        <WatchStream key={`${server}:${share.track}`} server={server} share={share} name={name} />
       )}
       {!inChatRoster && (
         <span className="member-hover-card" role="tooltip" id={tooltip}>

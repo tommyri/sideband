@@ -104,23 +104,164 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.stream-controls > p,
-.stream-watch small {
+.stream-controls > p {
   color: #ffb4b4;
   font-size: 12px;
 }
-.stream-watch {
-  display: flex;
+
+/* The badge belongs to the Watch button, positioned over the avatar so
+   both hits share one focus stop without nesting member and viewer buttons. */
+.live-member.has-share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
 }
-.stream-watch button {
-  font-size: 11px;
-  padding: 4px;
+/* Give the name the entire first line. Keep flags on the second line
+   and truncate the handle before either control would be squeezed. */
+.live-member.has-share .live-member-button {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr) auto;
+  grid-template-rows: 22px 22px;
+  gap: 0;
+  min-width: 0;
+  padding: 0 4px 0 13px;
+}
+.chat-members-list .has-share .live-member-button {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  grid-template-rows: 28px 28px;
+  padding: 0 8px;
+}
+.has-share .live-avatar {
+  grid-row: 1 / 3;
+  position: relative;
+  align-self: flex-start;
+  margin-top: 3px;
+}
+.has-share .live-avatar .member-presence {
+  position: absolute;
+  inset: -2px -2px auto auto;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--panel);
+}
+.has-share .live-avatar .member-presence.online {
+  background: var(--mint);
 }
 .stream-live {
-  color: #b2a3ff;
+  position: absolute;
+  top: 40px;
+  left: 10px;
+  width: 32px;
+  border-radius: 4px;
+  background: var(--coral);
+  color: var(--on-coral);
+  text-align: center;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 700;
+}
+
+.live-channels .has-share .live-avatar {
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  background: var(--avatar-sage);
+  color: var(--on-coral);
   font-size: 10px;
   font-weight: 700;
+}
+.has-share .member-names {
+  display: contents;
+}
+.has-share .member-names > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.has-share .member-names strong {
+  grid-column: 2 / -1;
+  align-self: end;
+}
+.has-share .member-names small,
+.has-share .member-flags {
+  align-self: start;
+}
+.has-share .member-flags {
+  grid-column: 3;
+}
+.has-share .member-flags:not(:empty) {
+  padding-left: 4px;
+}
+@container (max-width: 86px) {
+  .has-share .member-names:has(+ .member-flags:not(:empty)) small {
+    display: none;
+  }
+  .has-share .member-flags:not(:empty) {
+    grid-column: 2 / -1;
+    padding-left: 0;
+  }
+}
+.live-channels .has-share .member-names strong {
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 600;
+}
+.live-channels .has-share .member-names small {
+  font-size: 11px;
+}
+.live-channels .stream-live {
+  top: 28px;
+}
+.stream-watch {
+  width: 62px;
+  height: 32px;
+  margin-right: 6px;
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stream-watch[data-watching] {
+  width: 84px;
+  border-color: var(--mint);
+  background: var(--voice-tint);
+  color: var(--mint);
+}
+.stream-watch[aria-busy] {
+  width: 86px;
+  border-color: var(--border);
+  color: var(--secondary);
+  cursor: progress;
+}
+.stream-watch:disabled {
+  width: 104px;
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  cursor: default;
+}
+.stream-watch:enabled:not([aria-busy]):hover {
+  border-color: var(--secondary);
+  background: var(--panel-hover);
+}
+.has-share .stream-watch:focus-visible,
+.stream-watch:focus-visible .stream-live {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+.has-share:has(.stream-watch:is(:hover, :focus)) .member-hover-card {
+  display: none;
+}
+.stream-error {
+  grid-column: 1 / -1;
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
+  color: var(--alert);
+  font-size: 12px;
 }

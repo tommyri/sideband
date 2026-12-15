@@ -25,7 +25,7 @@ export function ServerIdentity({ name, target, hasPublicIcon, iconRevision }: Pr
   )
 }
 
-function ServerMark({ name, target, hasPublicIcon }: Props) {
+export function ServerMark({ name, target, hasPublicIcon }: Props) {
   const [icon, setIcon] = useState<string | null>(null)
   const { host, port, httpsPort } = target
   useEffect(() => {

@@ -180,11 +180,7 @@ pub async fn screen_snapshot(
     let share = lock(&app.state::<Sharing>().active)
         .as_ref()
         .map(|s| lock(&s.status).clone());
-    let watching = crate::viewer::stream_viewers(app.state())
-        .into_iter()
-        .filter(|v| v.server == server_id)
-        .map(|v| v.track)
-        .collect();
+    let watching = app.state::<crate::viewer::Viewers>().watching(&server_id);
     Ok(Snapshot {
         can_share,
         tracks,

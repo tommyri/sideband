@@ -44,6 +44,40 @@ impl Viewers {
     fn registry(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Arc<Mutex<ViewerStats>>>> {
         lock(&self.0)
     }
+
+    pub(crate) fn watching(&self, server: &str) -> Vec<u32> {
+        self.registry()
+            .values()
+            .filter_map(|stats| {
+                let viewer = lock(stats);
+                (viewer.server == server).then_some(viewer.track)
+            })
+            .collect()
+    }
+
+    fn focus_existing<R: tauri::Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+        server: &str,
+        track: u32,
+    ) -> Result<Option<String>, ApiError> {
+        // Release both locks before dispatching to the window thread.
+        let label = self.registry().iter().find_map(|(label, stats)| {
+            let viewer = lock(stats);
+            (viewer.server == server && viewer.track == track).then(|| label.clone())
+        });
+        let Some(label) = label else {
+            return Ok(None);
+        };
+        let window = app
+            .get_window(&label)
+            .ok_or_else(|| error("The viewer is closing"))?;
+        if window.is_minimized().map_err(error)? {
+            window.unminimize().map_err(error)?;
+        }
+        window.set_focus().map_err(error)?;
+        Ok(Some(label))
+    }
 }
 // Close the window and remove diagnostics if any setup step fails.
 struct SetupGuard(Option<Arc<tauri::Window>>);
@@ -158,6 +192,12 @@ pub async fn open_stream_viewer(
         let client = state
             .client(&server)
             .ok_or_else(|| error("Server disconnected"))?;
+        if let Some(label) = app
+            .state::<Viewers>()
+            .focus_existing(&app, &server_id, track_id)?
+        {
+            return Ok(label);
+        }
         client.prepare_video(track_id).map_err(error)?
     };
     subscription.subscribe().await.map_err(error)?;
@@ -474,5 +514,37 @@ async fn run(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+
+    #[test]
+    fn watching_reuses_only_the_matching_server_and_track_until_close() {
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let viewers = Viewers::default();
+        let focus = |server, track| viewers.focus_existing(app.handle(), server, track);
+        for (server, label) in [("night", "viewer-a"), ("day", "viewer-b")] {
+            tauri::WindowBuilder::new(&app, label).build().unwrap();
+            viewers.registry().insert(
+                label.into(),
+                Arc::new(Mutex::new(ViewerStats {
+                    server: server.into(),
+                    track: 7,
+                    ..Default::default()
+                })),
+            );
+        }
+        assert_eq!(viewers.watching("night"), [7]);
+        assert_eq!(focus("day", 7).unwrap().as_deref(), Some("viewer-b"));
+        assert_eq!(focus("night", 7).unwrap().as_deref(), Some("viewer-a"));
+        assert_eq!(focus("night", 8).unwrap(), None);
+        viewers.registry().remove("viewer-a");
+        assert_eq!(viewers.watching("night"), Vec::<u32>::new());
+        assert_eq!(focus("night", 7).unwrap(), None);
+        assert_eq!(viewers.watching("day"), [7]);
     }
 }

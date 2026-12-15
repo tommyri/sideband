@@ -1,6 +1,7 @@
 import { ChevronRight, Mic, Square } from 'lucide-react'
 import { useAppStore } from '../../../store/app-store'
 import { useMicrophoneGuidance } from '../../voice/microphone'
+import { shortcutLabel } from '../../voice/shortcuts'
 import './audio.css'
 import { openDiagnostics } from '../../diagnostics/model'
 import { openSettings, requestSettingsLeave } from '../navigation'
@@ -436,6 +437,22 @@ export function AudioSettings({
                   </div>
                 )}
               </section>
+              <details className="audio-disclosure audio-keys">
+                <summary>
+                  <ChevronRight size={16} /> Keyboard shortcuts
+                </summary>
+                <p>While Sideband is focused, outside text fields and dialogs.</p>
+                <dl>
+                  <dt>Mute</dt>
+                  <dd>{shortcutLabel('mute')}</dd>
+                  <dt>Deafen</dt>
+                  <dd>{shortcutLabel('deafen')}</dd>
+                  <dt>Previous channel</dt>
+                  <dd>{shortcutLabel('previous')}</dd>
+                  <dt>Next channel</dt>
+                  <dd>{shortcutLabel('next')}</dd>
+                </dl>
+              </details>
             </div>
             <details hidden={!advanced} ref={processing} className="audio-disclosure">
               <summary>

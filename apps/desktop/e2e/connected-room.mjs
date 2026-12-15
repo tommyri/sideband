@@ -25,7 +25,7 @@ export function connectRoom(options) {
     startInVoice = true,
     savedProfile = false,
     canCreateInvites = true,
-    roomChat = false,
+    roomChat = true,
     roomId = 'voice',
     permissions = {},
     port = 443,
@@ -106,7 +106,7 @@ export function connectRoom(options) {
   const channels = [
     { ...channel, id: 'general', name: 'general', kind: 2 },
     { ...channel, id: roomId, name: roomName, kind: 3, roomChat },
-    ...extraRooms.map((room) => ({ ...channel, kind: 3, ...room })),
+    ...extraRooms.map((room) => ({ ...channel, kind: 3, roomChat, ...room })),
   ]
   const seats = occupants.map((seat) => ({ ...seat }))
   let members = initialMembers
@@ -381,7 +381,16 @@ export function connectRoom(options) {
           if (!permissions.canManageChannels && !permissions.canCreateChannels)
             throw new Error('Permission denied.')
           const id = `created-${channels.length}`
-          channels.push({ ...channel, id, name, parentId, kind, inviteOnly, canManageRoom: true })
+          channels.push({
+            ...channel,
+            id,
+            name,
+            parentId,
+            kind,
+            inviteOnly,
+            roomChat: kind === 3,
+            canManageRoom: true,
+          })
           return id
         }
         case 'room_settings_snapshot': {

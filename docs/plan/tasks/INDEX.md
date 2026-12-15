@@ -35,6 +35,11 @@ and seat ownership across moderator moves. [T-146](T-146-live-history-pages.md#v
 verified history loads during live activity. [T-149](T-149-voice-room-chat.md#verification)
 added room chat without joining audio. [T-148](T-148-live-server-settings.md#verification)
 added live updates and per-field settings review.
+[T-151](T-151-watch-screen-shares.md#verification) added Watch and viewer
+focus in Channels and Members. [T-150](T-150-chat-first-voice-rooms.md#verification)
+added Welcome and independent room chat and voice actions.
+[T-152](T-152-customize-server-welcome.md) follows with admin publishing and
+customized member content.
 [T-147](T-147-installed-call-preparation.md) prepares the T-136 session
 when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
@@ -317,6 +322,9 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-147](T-147-installed-call-preparation.md) | Prepare installed-call validation | S | T-076, T-087, T-141 | todo |
 | [T-148](T-148-live-server-settings.md) | Live server settings and conflict handling (#156) | L | T-056F, T-127, T-138 | done |
 | [T-149](T-149-voice-room-chat.md) | Text chat in voice rooms (#101) | L | T-044, T-045C, T-055, T-065, T-146 | done |
+| [T-150](T-150-chat-first-voice-rooms.md) | Server welcome and voice room navigation (#103) | M | T-149 | done |
+| [T-151](T-151-watch-screen-shares.md) | Show live shares and Watch on member rows (#102) | M | T-073, T-141 | done |
+| [T-152](T-152-customize-server-welcome.md) | Customize the server welcome page | L | T-148, T-150 | todo |
 
 ## Dependency graph
 
@@ -466,6 +474,9 @@ flowchart TD
     T076 & T087 & T141 --> T147
     T056F & T127 & T138 --> T148
     T044 & T045C & T055 & T065 & T146 --> T149
+    T149 --> T150
+    T073 & T141 --> T151
+    T148 & T150 --> T152
 ```
 <!-- plan-index:graph:end -->
 
@@ -497,8 +508,8 @@ The generator uses the tables above and ignores status. Use the
 | 15 | T-104, T-105, T-116, T-138, T-142 |
 | 16 | T-108, T-139, T-143, T-146, T-148 |
 | 17 | T-140, T-144, T-149 |
-| 18 | T-141 |
-| 19 | T-145, T-147 |
+| 18 | T-141, T-150 |
+| 19 | T-145, T-147, T-151, T-152 |
 <!-- plan-index:waves:end -->
 
 Release gate: T-018 must record a "go" before voice quality is approved for

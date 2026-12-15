@@ -6,7 +6,6 @@ import { refreshServers, useAppStore } from '../../store/app-store'
 import { revisions as stamps } from '../../lib/view-revisions'
 import {
   workspace,
-  restoreWorkspace,
   selectDestination,
   discardWorkspace,
   type Workspace,
@@ -113,13 +112,8 @@ export async function refreshVoice(server: string) {
   revisions[server] = revision
   const previous = useVoiceStore.getState().views[server]
   try {
-    const snapshot = await restoreWorkspace(
-      server,
-      useVoiceStore,
-      getServerView,
-      () => revisions[server] === revision,
-    )
-    if (!snapshot || revisions[server] !== revision) return
+    const snapshot = await getServerView(server)
+    if (revisions[server] !== revision) return
     // The shell samples the active call before projecting the server and
     // it can belong to another session. Only its own server owns that update.
     const view =

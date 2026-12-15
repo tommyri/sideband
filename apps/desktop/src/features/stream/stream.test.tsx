@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SourcePicker } from './SourcePicker'
 import { StreamControls, WatchStream } from './StreamControls'
@@ -14,6 +14,9 @@ vi.mock('./api', async (importOriginal) => ({
   stop: vi.fn(),
   watch: vi.fn(),
 }))
+const share = { track: 7, user: 'friend', channel: 'room' }
+const voice = { serverId: 'server', channelId: 'room', muted: false, deafened: false, ready: true }
+const member = <WatchStream server="server" share={share} name="Mina" />
 beforeEach(() => {
   vi.clearAllMocks()
   HTMLDialogElement.prototype.showModal = function () {
@@ -30,16 +33,13 @@ beforeEach(() => {
     views: {
       server: {
         canShare: true,
-        tracks: [{ track: 7, user: 'friend', channel: 'room' }],
+        tracks: [share],
         share: null,
         watching: [],
       },
     },
   })
-  useVoiceStore.setState({
-    active: { serverId: 'server', channelId: 'room', muted: false, deafened: false, ready: true },
-    views: {},
-  })
+  useVoiceStore.setState({ active: voice, views: {} })
 })
 afterEach(cleanup)
 it('requires an explicit source and sends quality/cursor choices', async () => {
@@ -105,15 +105,89 @@ it('gates Share screen and exposes aggregate viewer count and Stop', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }))
   expect(api.stop).toHaveBeenCalledOnce()
 })
-it('opens a native viewer for the selected track and reports failure', async () => {
-  vi.mocked(api.watch).mockRejectedValue({ message: 'Decoder unavailable' })
-  render(<WatchStream server="server" user="friend" channel="room" />)
-  fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
+it('reports a failed open on the initiating row and allows retry', async () => {
+  vi.mocked(api.watch)
+    .mockRejectedValueOnce({ message: 'Decoder unavailable' })
+    .mockResolvedValue('viewer')
+  render(
+    <>
+      {member}
+      {member}
+    </>,
+  )
+  fireEvent.click(screen.getAllByRole('button', { name: 'Watch Mina’s screen' })[0]!)
   expect(api.watch).toHaveBeenCalledWith('server', 7)
   expect(await screen.findByRole('alert')).toHaveTextContent('Decoder unavailable')
+  fireEvent.click(screen.getAllByRole('button', { name: 'Watch Mina’s screen' })[0]!)
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  expect(await screen.findAllByText('Watching')).toHaveLength(2)
 })
-it('requires joining the same channel before watching', () => {
-  useVoiceStore.setState({ active: null })
-  render(<WatchStream server="server" user="friend" channel="room" />)
-  expect(screen.getByRole('button', { name: 'Watch' })).toBeDisabled()
+it('shows a failed refocus only on its row until a retry from either surface', async () => {
+  useStreams.setState(({ views }) => ({ views: { server: { ...views.server!, watching: [7] } } }))
+  vi.mocked(api.watch)
+    .mockRejectedValueOnce({ message: 'Cannot focus window' })
+    .mockResolvedValue('viewer')
+  render(
+    <>
+      {member}
+      {member}
+    </>,
+  )
+  const [first, second] = screen.getAllByRole('button', { name: /Bring viewer forward/ })
+  fireEvent.click(first!)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot focus window')
+  await act(async () => fireEvent.click(second!))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getAllByText('Watching')).toHaveLength(2)
+})
+it.each([
+  null,
+  { ...voice, channelId: 'other' },
+  { ...voice, serverId: 'other' },
+  { ...voice, ready: false },
+])('requires a live seat in this room (%j)', (active) => {
+  useVoiceStore.setState({ active })
+  render(member)
+  const control = screen.getByRole('button', { name: 'Join to watch Mina’s screen' })
+  expect(control).toBeDisabled()
+  expect(control).toHaveTextContent('Join to watch')
+  fireEvent.click(screen.getByText('LIVE'))
+  expect(api.watch).not.toHaveBeenCalled()
+})
+it('uses one focus stop and shares opening, watching and native close across both rows', async () => {
+  let finish!: (label: string) => void
+  vi.mocked(api.watch)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    .mockResolvedValue('viewer')
+  render(
+    <>
+      {member}
+      {member}
+    </>,
+  )
+  const buttons = screen.getAllByRole('button', { name: 'Watch Mina’s screen' })
+  const badge = screen.getAllByText('LIVE')[0]!
+  expect(badge.closest('button')).toBe(buttons[0])
+  expect(badge.tabIndex).toBe(-1)
+  fireEvent.click(badge)
+  expect(screen.getAllByText('Opening…')).toHaveLength(2)
+  expect(buttons[1]).toHaveAttribute('aria-busy', 'true')
+  fireEvent.click(buttons[1]!)
+  expect(api.watch).toHaveBeenCalledTimes(1)
+  await act(async () => finish('viewer'))
+  const watching = screen.getAllByRole('button', {
+    name: 'Watching Mina’s screen. Bring viewer forward',
+  })
+  expect(watching).toHaveLength(2)
+  await act(async () => fireEvent.click(watching[1]!))
+  expect(api.watch).toHaveBeenCalledTimes(2)
+  expect(api.watch).toHaveBeenLastCalledWith('server', 7)
+  act(() =>
+    useStreams.setState(({ views }) => ({ views: { server: { ...views.server!, watching: [] } } })),
+  )
+  expect(screen.getAllByRole('button', { name: 'Watch Mina’s screen' })).toHaveLength(2)
 })

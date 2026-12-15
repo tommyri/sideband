@@ -351,3 +351,26 @@
 .personal-audio > footer p {
   width: 100%;
 }
+.audio-keys {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+  margin-top: 8px;
+  font-size: 14px;
+}
+.audio-keys p {
+  color: var(--secondary);
+  margin: 4px 12px;
+}
+.audio-keys dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 16px 12px;
+}
+.audio-keys dt {
+  font-weight: 600;
+}
+.audio-keys dd {
+  margin: 0;
+  color: var(--secondary);
+}

@@ -114,12 +114,21 @@ test('sidebar tools keep their spacing and position while servers scroll', async
   }
 })
 
+async function openGeneral(page) {
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
+  if (page.viewportSize().width <= 900) await button('Channels').press('Enter')
+  await button('Open text channel general').press('Enter')
+  await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+}
+
 async function startReply(t, options = roomName) {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
   await page.addInitScript(connectRoom, options)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await openGeneral(page)
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const dock = page.getByRole('region', { name: 'Voice controls' })
   await dock.getByText(roomName, { exact: true }).waitFor()
@@ -160,11 +169,9 @@ test('a search result opens the room conversation at its message without joining
     .selectOption({ label: 'Voice · Green Room' })
   await button('Search').click()
   await button('Jump to message by Mina').click()
-  await assertReachable(button('Voice room'))
   await page.waitForFunction(
     () => document.activeElement?.getAttribute('data-message-id') === '01J123456789ABCDEFGHJKMNPR',
   )
-  await button('Voice room').click()
   await assertReachable(button('Join voice'))
   assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
 })
@@ -255,6 +262,201 @@ for (const viewport of [
     await dialog.getByText('Reaction limits saved.', { exact: true }).waitFor()
   })
 
+  test(`watch a screen from Channels and Members at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    const longName = 'Owen with a very long display name'
+    await page.addInitScript(connectRoom, {
+      roomName: 'Green Room',
+      members: [member('jules', 'Jules'), member('mina', 'Mina', true), member('owen', longName)],
+      extraRooms: [{ id: 'other', name: 'Backstage' }],
+      occupants: [
+        { userId: 'mina', channelId: 'voice' },
+        { userId: 'owen', channelId: 'other', muted: true, deafened: true, serverMuted: true },
+      ],
+    })
+    await page.addInitScript(() => {
+      const invoke = window.__TAURI_INTERNALS__.invoke
+      window.viewerCalls = []
+      window.shares = {
+        canShare: true,
+        share: null,
+        tracks: [
+          { track: 7, user: 'mina', channel: 'voice' },
+          { track: 8, user: 'owen', channel: 'other' },
+          { track: 9, user: 'jules', channel: 'voice' },
+        ],
+        watching: [],
+      }
+      window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+        if (command === 'screen_snapshot') return structuredClone(window.shares)
+        if (command !== 'open_stream_viewer') return invoke(command, args)
+        window.viewerCalls.push(args)
+        if (!window.shares.watching.includes(args.trackId)) {
+          await new Promise((resolve) => {
+            window.viewerReady = resolve
+          })
+          window.shares.watching.push(args.trackId)
+        }
+        return 'viewer-7'
+      }
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const tree = page.locator('#channel-tree')
+    const panel = page.getByRole('dialog', { name: 'Members', exact: true })
+    const button = (root, name) => root.getByRole('button', { name, exact: true })
+    const watch = (root) => button(root, 'Watch Mina’s screen')
+    const watching = (root) => button(root, 'Watching Mina’s screen. Bring viewer forward')
+    async function checkRows(root) {
+      const outside = button(root, `Join to watch ${longName}’s screen`)
+      await outside.waitFor()
+      assert.ok(await outside.isDisabled())
+      assert.match(await outside.innerText(), /Join to watch/)
+      assert.equal(await root.locator('.stream-live').count(), 3)
+      assert.equal(await root.locator('.stream-watch').count(), 2)
+      for (const row of await root.locator('.has-share').all()) {
+        assert.ok(
+          await row.evaluate((el) => {
+            const bounds = el.getBoundingClientRect()
+            const name = el.querySelector('.member-names strong')
+            if (name.scrollHeight > name.clientHeight) return false
+            return [
+              ...el.querySelectorAll('.stream-watch, .stream-live, .member-names strong'),
+            ].every((part) => {
+              const rect = part.getBoundingClientRect()
+              return (
+                rect.left >= bounds.left &&
+                rect.right <= bounds.right &&
+                rect.top >= bounds.top &&
+                rect.bottom <= bounds.bottom &&
+                rect.width > 0
+              )
+            })
+          }),
+          await row.innerText(),
+        )
+      }
+    }
+    if (viewport.width === 760) await button(page, 'Channels').click()
+    await checkRows(tree)
+    await assertReachable(watch(tree))
+    await watch(tree).getByText('LIVE').click()
+    const opening = tree.getByRole('button', { name: /^Opening/ })
+    assert.equal(await opening.getAttribute('aria-busy'), 'true')
+    await opening.press('Enter')
+    if (viewport.width === 760) await opening.press('Escape')
+    await button(page, 'Members').click()
+    await checkRows(panel)
+    assert.equal(
+      await panel.getByRole('button', { name: /^Opening/ }).getAttribute('aria-busy'),
+      'true',
+    )
+    await page.evaluate(() => window.viewerReady())
+    await assertReachable(watching(panel))
+    await watching(panel).press('Enter')
+    const call = { serverId: 'night', trackId: 7 }
+    assert.deepEqual(await page.evaluate(() => window.viewerCalls), [call, call])
+    await page.evaluate(() => {
+      window.shares.watching = []
+    })
+    await watch(panel).waitFor()
+    await page.evaluate(() => {
+      window.shares.tracks = []
+    })
+    await panel.locator('.stream-live').first().waitFor({ state: 'detached' })
+    assert.equal(await tree.locator('.stream-watch').count(), 0)
+    assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+  })
+
+  test(`Welcome keeps reading, joining and switching independent at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (msg) => {
+      if (['error', 'warning'].includes(msg.type())) errors.push(msg.text())
+    })
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName: 'Green Room',
+      startInVoice: false,
+      extraRooms: [{ id: 'backstage', name: 'Backstage' }],
+      members: [member('mina', 'Mina'), member('owen', 'Owen'), member('jules', 'Jules')],
+      occupants: [
+        { userId: 'mina', channelId: 'voice' },
+        { userId: 'owen', channelId: 'voice' },
+      ],
+    })
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'sideband.conversation.night/jules',
+        JSON.stringify({ id: 'general', kind: 'channel' }),
+      )
+    })
+    const url = `http://127.0.0.1:${server.httpServer.address().port}/`
+    await page.goto(url)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const heading = (name) => page.getByRole('heading', { name, exact: true })
+    const channels = async () => {
+      if (viewport.width === 760) await button('Channels').click()
+    }
+    const shot = async (name) => {
+      if (process.env.WELCOME_SHOT) {
+        await page.evaluate(() => document.fonts.ready)
+        await page.screenshot({ path: `${process.env.WELCOME_SHOT}-${name}-${viewport.width}.png` })
+      }
+    }
+    await heading('Welcome to Night Shift').waitFor()
+    assert.equal(page.url(), url)
+    assert.equal(await page.title(), 'Sideband')
+    assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0)
+    assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+    await shot('welcome')
+    if (viewport.width === 760) await button('Open Channels').press('Enter')
+    await assertReachable(button('Join Green Room'))
+    await button('Join Green Room').focus()
+    if (viewport.width === 760) await shot('drawer')
+    await page.keyboard.press('Tab')
+    assert.ok(await button('Open Green Room chat').evaluate((el) => document.activeElement === el))
+    await page.keyboard.press('Space')
+    await heading('Green Room').waitFor()
+    assert.ok(await heading('Green Room').evaluate((el) => document.activeElement === el))
+    await page.getByText('Ready for soundcheck?').waitFor()
+    await shot('before')
+    assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+    await channels()
+    await button('Join Green Room').press('Enter')
+    const dock = page.getByRole('region', { name: 'Voice controls' })
+    await dock.getByText('Green Room', { exact: true }).waitFor()
+    await heading('Green Room').waitFor()
+    await shot('joined')
+    await channels()
+    await button('Open Backstage chat').click()
+    await page.getByText('Joining Backstage will disconnect you from Green Room.').waitFor()
+    await dock.getByText('Green Room', { exact: true }).waitFor()
+    await shot('switch')
+    await button('Join voice').click()
+    await dock.getByText('Backstage', { exact: true }).waitFor()
+    await channels()
+    await button('Welcome').click()
+    await heading('Welcome to Night Shift').waitFor()
+    await dock.getByText('Backstage', { exact: true }).waitFor()
+    await button('Leave voice').click()
+    await dock.waitFor({ state: 'detached' })
+    await heading('Welcome').waitFor()
+    await page.keyboard.press('Control+Shift+ArrowUp')
+    await heading('Backstage').waitFor()
+    await page.keyboard.press('Control+Shift+ArrowDown')
+    await heading('general').waitFor()
+    assert.equal(await dock.count(), 0)
+    await page.reload()
+    await heading('Welcome to Night Shift').waitFor()
+    assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0)
+    assert.equal(await page.locator('vite-error-overlay').count(), 0)
+    assert.deepEqual(errors, [])
+  })
+
   for (const startInVoice of [false, true]) {
     test(`room chat preserves audio (in call: ${startInVoice}) at ${viewport.width} × ${viewport.height}`, async (t) => {
       const page = await browser.newPage({ viewport })
@@ -269,23 +471,26 @@ for (const viewport of [
       const button = (name) => page.getByRole('button', { name, exact: true })
       const dock = page.getByRole('region', { name: 'Voice controls' })
       const input = page.getByRole('textbox', { name: 'Message', exact: true })
-      const open = button('Room chat')
-      const back = button('Voice room')
-      if (viewport.width === 760) await button('Channels').click()
-      await button('Preview voice room Green Room').click()
-      await assertReachable(open)
+      const tree = async () => {
+        if (viewport.width === 760) await button('Channels').click()
+      }
+      await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
       await assertReachable(button('Search messages'))
       await assertReachable(button('Members'))
       await assertReachable(button('Personal settings'))
+      await tree()
+      const open = button('Open Green Room chat')
+      await assertReachable(open)
       await open.press('Enter')
       await page.getByText('Ready for soundcheck?', { exact: true }).waitFor()
       assert.equal(await page.getByText('Who can bring a recorder?').count(), 0)
       await input.fill('I’ll bring the field recorder.')
-      await assertReachable(back)
       await assertReachable(button('Personal settings'))
-      await back.press('Enter')
-      await assertReachable(open)
       if (!startInVoice) await assertReachable(button('Join voice'))
+      await tree()
+      await button('Welcome').press('Enter')
+      await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
+      await tree()
       await open.click()
       assert.equal(await input.inputValue(), 'I’ll bring the field recorder.')
       await assertReachable(button('Send'))
@@ -305,18 +510,19 @@ for (const viewport of [
       if (startInVoice) await assertReachable(dock.getByRole('button', { name: 'Leave voice' }))
       else {
         await page.evaluate(() => window.setRoomAccess('voice', false))
-        await page.getByText('Who can bring a recorder?', { exact: true }).waitFor()
+        await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
         assert.equal(await page.getByText('Ready for soundcheck?').count(), 0)
       }
     })
   }
 
-  test(`reply drafts survive voice preview and require explicit conversion at ${viewport.width} × ${viewport.height}`, async (t) => {
+  test(`reply drafts survive room chat and require explicit conversion at ${viewport.width} × ${viewport.height}`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await page.addInitScript(connectRoom, { roomName, startInVoice: false })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await openGeneral(page)
     const button = (name) => page.getByRole('button', { name, exact: true })
     const navigate = async (name) => {
       if (viewport.width === 760) await button('Channels').click()
@@ -333,9 +539,8 @@ for (const viewport of [
       await row.hover()
       await row.getByRole('button', { name: 'Reply', exact: true }).click()
       await input.fill(draft)
-      await navigate(`Preview voice room ${roomName}`)
+      await navigate(`Open ${roomName} chat`)
       await button('Join voice').waitFor()
-      assert.equal(await button('Room chat').count(), 0, 'The preview hides chat when unavailable')
       await page.evaluate((value) => window.setReplyOriginal(value), state)
       await navigate('Open text channel general')
       await input.waitFor()
@@ -396,7 +601,7 @@ test('the message box keeps focus and typed text while a message sends', async (
   assert.deepEqual(sent, ['first'])
 })
 
-test('browse channels, preview voice, and join from compact and wide Windows layouts', async (t) => {
+test('connect to Welcome, read chat, and join from compact and wide Windows layouts', async (t) => {
   for (const width of [760, 900, 1024, 1440]) {
     const page = await browser.newPage({
       viewport: { width, height: 600 },
@@ -417,7 +622,8 @@ test('browse channels, preview voice, and join from compact and wide Windows lay
     assert.equal(await page.getByLabel('Password', { exact: true }).count(), 0)
     assert.equal(await page.evaluate(() => window.signInRequest), undefined)
     await connect.click()
-    await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+    await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
+    assert.equal(await page.getByRole('textbox', { name: 'Message' }).count(), 0)
     assert.deepEqual(await page.evaluate(() => window.signInRequest), {
       host: 'nightshift.example',
       port: 443,
@@ -428,12 +634,16 @@ test('browse channels, preview voice, and join from compact and wide Windows lay
     })
     const channels = page.getByRole('button', { name: 'Channels', exact: true })
     const general = page.getByRole('button', { name: 'Open text channel general' })
-    const voice = page.getByRole('button', { name: `Preview voice room ${roomName}` })
+    const voice = page.getByRole('button', { name: `Open ${roomName} chat` })
     if (width <= 900) {
       assert.equal((await channels.innerText()).trim(), 'Channels')
       await assertReachable(channels)
       await channels.click()
-      assert.ok(await general.evaluate((el) => el === document.activeElement))
+      assert.ok(
+        await page
+          .getByRole('button', { name: 'Welcome', exact: true })
+          .evaluate((el) => el === document.activeElement),
+      )
       await page.keyboard.press('Escape')
       assert.ok(await channels.evaluate((el) => el === document.activeElement))
       await page.keyboard.press('Enter')
@@ -850,6 +1060,7 @@ test('navigate settings by keyboard and return to the same draft with the origin
     page.setDefaultTimeout(5000)
     await page.addInitScript(connectRoom, { roomName, canCreateInvites })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await openGeneral(page)
     const message = page.getByRole('textbox', { name: 'Message', exact: true })
     await message.fill(draft)
     const opener = page.getByRole('button', { name: 'Personal settings', exact: true })
@@ -1192,6 +1403,14 @@ test('open dock Audio by keyboard, return to the reply, and send it in the call'
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
   await dialog.waitFor()
+  const keys = dialog.getByText('Keyboard shortcuts', { exact: true })
+  await keys.press('Enter')
+  if (process.env.WELCOME_SHOT) {
+    await dialog.getByText('Ctrl/Cmd+Shift+Down', { exact: true }).scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${process.env.WELCOME_SHOT}-keys-760.png` })
+  }
+  await dialog.getByText('Ctrl/Cmd+Shift+Alt+D', { exact: true }).waitFor()
+  await keys.press('Space')
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   assert.ok(await hasFocus(), 'Escape should return focus to dock Audio')
@@ -1674,7 +1893,7 @@ for (const [width, height] of [
     )
     await list()
     assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
-    assert.equal(await button('Preview voice room Studio').getAttribute('aria-current'), 'page')
+    assert.equal(await button('Open Studio chat').getAttribute('aria-current'), 'page')
   })
 }
 
@@ -1692,6 +1911,7 @@ test('a link preview card uses the Edge token on every side in both themes', asy
     },
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await openGeneral(page)
   const card = page.getByRole('complementary', { name: 'Link preview' })
   await card.waitFor()
   const edges = {}
@@ -1780,6 +2000,7 @@ test('chat Members fits a single row and returns to the same person in a scrolle
         members: many ? [own, ...others] : [own],
       })
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+      await openGeneral(page)
       const opener = page.getByRole('button', { name: 'Members', exact: true })
       const composer = page.getByRole('textbox', { name: 'Message', exact: true })
       await composer.fill('Unsent rehearsal note')
@@ -1985,7 +2206,7 @@ for (const [width, height] of [
     await button('Join voice').waitFor()
     assert.equal(await button('Leave voice').count(), 0)
     if (width === 760) await button('Channels').click()
-    await button('Preview voice room Green Room (invite only)').waitFor()
+    await button('Join Green Room (invite only)').waitFor()
     await button('Room settings for Green Room').click()
     await button('Access').click()
     const settings = page.getByRole('dialog', { name: 'Room settings' })
@@ -2001,7 +2222,7 @@ for (const [width, height] of [
   })
 }
 
-test('a live invitation adds a room, preview waits for Join voice, and removal closes the active room', async (t) => {
+test('a live invitation adds a room, chat waits for Join voice, and removal closes the active room', async (t) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
@@ -2012,13 +2233,13 @@ test('a live invitation adds a room, preview waits for Join voice, and removal c
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
   const button = (name) => page.getByRole('button', { name, exact: true })
-  const row = button('Preview voice room Green Room (invite only)')
+  const row = button('Open Green Room chat')
   await row.waitFor()
   await page.evaluate(() => window.setRoomAccess('voice', false))
   await row.waitFor({ state: 'detached' })
   await page.evaluate(() => window.setRoomAccess('voice', true))
   await row.waitFor()
-  await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
   await row.click()
   await button('Join voice').waitFor()
   assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
@@ -2027,7 +2248,7 @@ test('a live invitation adds a room, preview waits for Join voice, and removal c
   await page.evaluate(() => window.setRoomAccess('voice', false))
   await row.waitFor({ state: 'detached' })
   await button('Leave voice').waitFor({ state: 'detached' })
-  await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
 })
 
 for (const viewport of [
@@ -2071,6 +2292,7 @@ for (const viewport of [
       })
     await page.keyboard.press('Enter')
     await dialog.waitFor({ state: 'hidden' })
+    await openGeneral(page)
     const input = page.getByRole('textbox', { name: 'Message', exact: true })
     await input.focus()
     await page.keyboard.type('Hello from chat')
@@ -2083,7 +2305,7 @@ for (const viewport of [
     assert.equal(await page.evaluate(() => window.compactCall.audioTests), 0)
     if (viewport.width === 760)
       await page.getByRole('button', { name: 'Channels', exact: true }).press('Enter')
-    await page.getByRole('button', { name: `Preview voice room ${roomName}` }).press('Enter')
+    await page.getByRole('button', { name: `Open ${roomName} chat` }).press('Enter')
     const joinVoice = page.getByRole('button', { name: 'Join voice', exact: true })
     await joinVoice.waitFor()
     assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
@@ -2733,6 +2955,7 @@ test('headings, labels and messages render in the bundled Inter at both window s
     page.setDefaultTimeout(5000)
     await page.addInitScript(connectRoom, { roomName, startInVoice: false })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await openGeneral(page)
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('DOM.enable')
     await cdp.send('CSS.enable')
@@ -2762,12 +2985,12 @@ test('headings, labels and messages render in the bundled Inter at both window s
     await assertInter(page.getByRole('button', { name: 'Send', exact: true }))
 
     if (width < 900) await page.getByRole('button', { name: 'Channels', exact: true }).click()
-    await page.getByRole('button', { name: `Preview voice room ${roomName}` }).click()
+    await page.getByRole('button', { name: `Open ${roomName} chat` }).click()
     const room = page.getByRole('heading', { name: roomName, exact: true })
     await room.waitFor()
     await assertInter(room)
     await assertInter(page.getByRole('button', { name: 'Join voice', exact: true }))
-    // The long room name wraps within the conversation instead of widening it.
+    // The header truncates a long name but keeps the full title accessible.
     const wrap = await room.evaluate((el) => ({
       lines: Math.round(
         el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
@@ -2775,7 +2998,8 @@ test('headings, labels and messages render in the bundled Inter at both window s
       overflow:
         el.scrollWidth > el.clientWidth || document.documentElement.scrollWidth > innerWidth,
     }))
-    assert.deepEqual(wrap, { lines: 2, overflow: false })
+    assert.deepEqual(wrap, { lines: 1, overflow: false })
+    assert.equal(await room.getAttribute('title'), roomName)
     await page.close()
   }
 })
@@ -2799,6 +3023,7 @@ test('chat and sidebar headings use the FigCraft text styles at both window size
     page.setDefaultTimeout(5000)
     await page.addInitScript(connectRoom, { roomName })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await openGeneral(page)
     const title = page.getByRole('heading', { name: 'general', exact: true })
     await title.waitFor()
     const compact = width < 900
@@ -3145,6 +3370,7 @@ test('copying custom emoji gives :name: with the page’s own line breaks and sp
   await page.addInitScript(connectRoom, { roomName, startInVoice: false })
   await page.addInitScript(withCustomEmoji)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await openGeneral(page)
   await page.getByText('line two').waitFor()
   await page.waitForFunction(
     () =>
@@ -3254,6 +3480,7 @@ for (const [width, height] of [
     await page.addInitScript(connectRoom, { roomName, startInVoice: false })
     await page.addInitScript(withReactions)
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await openGeneral(page)
     const fire = page.getByRole('button', { name: 'fire, 4 reactions, including yours' })
     await fire.waitFor()
     const box = (locator) => locator.evaluate((el) => el.getBoundingClientRect().toJSON())
@@ -3543,6 +3770,7 @@ test('in a window too short for the picker on either side it shrinks beside its 
   await page.addInitScript(connectRoom, { roomName, startInVoice: false })
   await page.addInitScript(withReactions)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await openGeneral(page)
   await page.getByText('Tonight at nine').hover()
   await page.locator('.chat-actions .chat-add-reaction').click()
   await page.getByPlaceholder('Search emoji').waitFor()

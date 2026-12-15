@@ -91,13 +91,17 @@ export function VoiceDock() {
       if (action === 'previous' || action === 'next') {
         const server = useAppStore.getState().selectedServerId
         const channels = server
-          ? state.views[server]?.channels.filter((c) => c.kind !== 1)
+          ? state.views[server]?.channels.filter((c) => c.kind === 2 || c.roomChat)
           : undefined
         if (!server || !channels?.length) return
         event.preventDefault()
         const index = channels.findIndex((c) => c.id === state.selected[server])
         const next =
-          channels[(index + (action === 'next' ? 1 : -1) + channels.length) % channels.length]
+          channels[
+            action === 'next'
+              ? (index + 1) % channels.length
+              : (Math.max(index, 0) + channels.length - 1) % channels.length
+          ]
         if (next) state.select(server, next.id)
       }
     }

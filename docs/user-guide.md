@@ -143,12 +143,14 @@ has reached every server.
 
 ### After joining
 
-Sideband reopens the last text channel or direct message you viewed with this
-account on this server. On your first visit, or if that conversation is gone,
-it opens **#general** or the first text channel you can read. If there are
-only voice rooms, the lobby shows who’s there. Select a room to preview it,
-or choose **Join voice** to enter the call. If you have no accessible channels
-or conversations, you can switch servers from the same screen.
+Each new connection takes you to **Welcome**, even if you were reading a
+conversation when you disconnected. You choose what to open. Connecting
+leaves unread messages alone and keeps your microphone off.
+
+In a compact window, choose **Open Channels** or **Channels**. Select a
+text channel or direct message to read it. To read a voice room’s messages
+without joining audio, choose the **chat bubble** beside its name. You can
+return to **Welcome** from the top of Channels at any time.
 
 If the app later says **Server certificate changed**, stop and ask the owner.
 It can mean the server was reinstalled, or that someone is intercepting your
@@ -171,9 +173,14 @@ rail.
 
 ## Talk
 
-Select a voice room to see who’s there and how your saved talking mode will work.
-Choose **Join voice** when you’re ready. You can browse other rooms and text
-channels during a call. Choosing **Join voice** in another room switches the call there.
+Check who's in each voice room under its name in **Channels**. Selecting
+the **room name** joins audio and opens its chat. If you're already talking
+in a different room, selecting another room's name switches the call. To
+read first, choose the **chat bubble**. You can then choose **Join voice**
+in the header when you're ready.
+
+You can visit Welcome or read other chats while you talk. Choosing
+**Leave voice** in the dock keeps the page you're reading open.
 You can also drag your own name in the channel list onto another voice room to
 switch to it. While you drag, rooms you can enter are outlined; the room you
 are in and rooms you can’t join are dimmed, with the reason under the room.
@@ -199,6 +206,18 @@ Click or right-click a member for per-person volume, **Mute for me**,
 copying their user ID, and the moderation actions your role allows. Closing
 the window hides Sideband to the tray; choose **Quit** in the tray menu to
 stop it. The tray menu also has **Mute microphone** and **Deafen**.
+
+### Watch a screen share
+
+Look for **LIVE** on a person’s avatar in **Channels** or **Members**.
+If you see **Join to watch**, open their room and choose **Join voice**
+first. Reading the room’s chat leaves your audio connection unchanged.
+
+Select **LIVE** or **Watch** to open their screen in a separate window.
+With a keyboard, focus **Watch** and press Enter or Space. **Watching**
+brings the same window back to the front. Close that window to stop
+watching and stay in voice. When you’re sharing, your own row shows
+**LIVE** without a Watch button.
 
 ## Audio settings
 
@@ -338,6 +357,8 @@ The desktop-by-desktop details are in
 
 ## Keyboard shortcuts
 
+See **Personal settings → Audio → Keyboard shortcuts** for the built-in mute, deafen and channel controls. Previous and next channel open messages without joining audio.
+
 `Ctrl/Cmd` means Ctrl on Windows and Linux, Cmd on macOS.
 
 | Keys | Where | Action |
@@ -375,12 +396,10 @@ mentions, replies, edits, attachments and link previews. **Search messages**
 in the channel header searches conversations you can read. See
 [message search](message-search.md).
 
-On a server that supports room chat, select a voice room and choose
-**Room chat**. Choose **Voice room** to return to the preview. Reading or
-posting messages leaves your current audio connection alone. Choose
-**Join voice** separately when you want to talk. Messages stay available
-when the room empties. Anyone who can see the room can read the chat,
-including members who have never joined its audio.
+Use the chat bubble beside a voice room to read or post without changing
+your call. Message links and search results also open just the conversation.
+Messages stay available when the room empties. Anyone who can see the
+room can read the chat, including members who have never joined its audio.
 
 Type `:` and the start of a name for emoji suggestions. Sideband knows the
 standard emoji up to Emoji 16.0 by Slack's names, such as `:thumbsup:` or
@@ -553,7 +572,7 @@ earlier messages, including those in a voice room’s chat. **Remove**
 withdraws their invitation and closes an active conversation or call in
 that room. Room admins and server administrators already have access.
 
-A text channel opens in chat. A voice channel opens its room preview. Select **Join voice** when you want to enter the call. These channels stay on the server and are available to members with access. Ordinary members start without either permission. A server admin can enable **Create channels** for a role under **Roles and permissions**.
+Creating either kind of channel opens its chat. Creating a voice room leaves your current call alone. Select **Join voice** to enter the new room. These channels stay on the server and are available to members with access. Ordinary members start without either permission. A server admin can enable **Create channels** for a role under **Roles and permissions**.
 
 Select the sliders beside a room you manage to open **Room settings**. You can rename it, change its topic and adjust voice settings. In **Access**, select a role and choose **Inherit**, **Allow** or **Deny** for that room. To delete the room, select **Delete room…** and type its name.
 

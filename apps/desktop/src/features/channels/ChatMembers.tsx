@@ -24,7 +24,10 @@ export function ChatMembers({ children }: { children: ReactNode }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? 'chat-members' : undefined}
-        onClick={() => setOpen(true)}
+        onClick={(event) => {
+          event.currentTarget.focus()
+          setOpen(true)
+        }}
       >
         <Users size={16} /> Members
       </button>

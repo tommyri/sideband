@@ -10,7 +10,6 @@ import type {
   ServerProbe,
 } from './bindings'
 import { invokeBridge, isTauri } from './tauri'
-import { forgetConversations } from '../features/channels/destination'
 
 const previewServer: ServerSummary = {
   id: 'preview.local:5781',
@@ -49,10 +48,17 @@ export function enablePublicCertificate(input: ProbeInput): Promise<ServerProbe>
 }
 export async function removeServer(serverId: string): Promise<void> {
   await invokeBridge('remove_server', { serverId })
-  forgetConversations(serverId)
+  // Removing a server also clears conversation identifiers saved by past builds.
+  const prefix = `sideband.conversation.${encodeURIComponent(serverId)}/`
+  try {
+    for (const entry of Object.keys(localStorage))
+      if (entry.startsWith(prefix)) localStorage.removeItem(entry)
+  } catch {
+    // Local storage may be disabled.
+  }
 }
 
-// The sidebar and conversation restoration can request the same cursor concurrently.
+// The sidebar observer and Load more can request the same cursor concurrently.
 const dmPages = new Map<string, Promise<boolean>>()
 export function loadDmPage(serverId: string) {
   const pending = dmPages.get(serverId)

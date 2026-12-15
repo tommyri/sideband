@@ -1,7 +1,7 @@
 import { MonitorUp } from 'lucide-react'
 import { useState } from 'react'
 import { useVoiceStore } from '../voice/store'
-import { useStreams, useStreamPolling } from './store'
+import { openViewer, useStreams, useStreamPolling } from './store'
 import { SourcePicker } from './SourcePicker'
 import * as api from './api'
 export function StreamControls({
@@ -67,47 +67,58 @@ export function StreamControls({
 }
 export function WatchStream({
   server,
-  user,
-  channel,
+  share,
+  name,
 }: {
   server: string
-  user: string
-  channel: string
+  share: api.Snapshot['tracks'][number]
+  name: string
 }) {
-  const view = useStreams((s) => s.views[server])
-  const voice = useVoiceStore((s) => s.active)
-  const own = useVoiceStore((s) => s.views[server]?.ownUserId)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const track = view?.tracks.find((t) => t.user === user && t.channel === channel)
-  if (!track) return null
-  const watching = view?.watching.includes(track.track)
-  const sameChannel = voice?.serverId === server && voice.channelId === channel
+  const { track, user, channel } = share
+  const own = useVoiceStore((s) => s.views[server]?.ownUserId === user)
+  const eligible = useVoiceStore(
+    (s) => s.active?.ready && s.active.serverId === server && s.active.channelId === channel,
+  )
+  const busy = useStreams((s) => s.opening.has(`${server}:${track}`))
+  const watching = useStreams((s) => s.views[server]?.watching.includes(track) ?? false)
+  const [error, setError] = useState<{ message: string; watching: boolean } | null>(null)
+  // Retry from any surface and native viewer closes invalidate this row's error.
+  if (error && (!eligible || busy || error.watching !== watching)) setError(null)
+  const badge = (
+    <span className="stream-live" aria-hidden="true">
+      LIVE
+    </span>
+  )
+  if (own) return badge
+
+  const label = !eligible ? 'Join to watch' : busy ? 'Opening…' : watching ? 'Watching' : 'Watch'
   async function watch() {
-    if (!track || busy || !sameChannel) return
-    setBusy(true)
-    setError('')
+    if (!eligible || busy) return
     try {
-      await api.watch(server, track.track)
+      await openViewer(server, track)
     } catch (e) {
-      setError(api.message(e))
-    } finally {
-      setBusy(false)
+      setError({ message: api.message(e), watching })
     }
   }
   return (
-    <span className="stream-watch">
-      <span className="stream-live">LIVE</span>
-      {own !== user && (
-        <button
-          disabled={!sameChannel || watching || busy}
-          title={!sameChannel ? 'Join this voice channel to watch' : undefined}
-          onClick={() => void watch()}
-        >
-          {busy ? 'Opening…' : watching ? 'Watching' : 'Watch'}
-        </button>
+    <>
+      <button
+        className="stream-watch"
+        disabled={!eligible}
+        aria-disabled={busy || undefined}
+        aria-busy={busy || undefined}
+        aria-label={`${label} ${name}’s screen${label === 'Watching' ? '. Bring viewer forward' : ''}`}
+        data-watching={(eligible && watching && !busy) || undefined}
+        onClick={() => void watch()}
+      >
+        {badge}
+        {label}
+      </button>
+      {error && (
+        <small className="stream-error" role="alert">
+          {error.message}
+        </small>
       )}
-      {error && <small role="alert">{error}</small>}
-    </span>
+    </>
   )
 }

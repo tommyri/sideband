@@ -8,12 +8,14 @@ import { useVoiceStore } from './store'
 const modes = {
   vad: {
     label: 'Voice activation',
+    sidebar: 'After joining, your mic transmits when it detects speech.',
     beforeJoin: 'After joining, your microphone will transmit when it detects speech.',
     inCall: 'Voice activation is listening for speech.',
     settings: 'Audio transmits when your voice reaches the activation level.',
   },
   open: {
     label: 'Open microphone',
+    sidebar: 'Your microphone will transmit as soon as you join.',
     beforeJoin: 'Your microphone will transmit automatically as soon as you join.',
     inCall: 'Open microphone is on. Audio transmits automatically while you are unmuted.',
     settings: 'Audio transmits automatically while you are unmuted.',
@@ -80,6 +82,7 @@ export function useMicrophoneGuidance(room?: {
     const control = key || 'the talk button'
     return {
       label: 'Hold to talk',
+      sidebar: `Hold ${control} to speak in voice.`,
       guidance: joined
         ? `Hold ${control} to speak${surface === 'settings' ? ' while you are unmuted' : ''}.`
         : `After joining, hold ${control} to speak.`,
@@ -91,6 +94,7 @@ export function useMicrophoneGuidance(room?: {
   if (!configured) return blocked('Mode unavailable', 'Check your talking mode in Audio settings.')
   return {
     label: configured.label,
+    sidebar: configured.sidebar,
     guidance: joined
       ? surface === 'settings'
         ? configured.settings
