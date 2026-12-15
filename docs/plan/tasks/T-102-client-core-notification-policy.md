@@ -1,6 +1,6 @@
 # T-102 — Notification policy moves to ss-client-core
 
-Status: in-progress
+Status: done
 Phase: 3
 Size: M
 Depends on: T-095
@@ -77,3 +77,11 @@ Implemented (2026-11-11). A move with no behaviour change.
   (written and passing before the move).
 
 Files outside Paths: none besides the task file and `INDEX.md`.
+## Verification on 15 December 2026
+
+Commit `31c5843` completed the move. The task and index still listed it
+as in progress when [T-155](T-155-notification-sounds.md) extended the
+policy. Verified the current client-core tests for alert eligibility,
+deduplication, permissions, badge counts and cue selection. The desktop
+tests cover persistence, playback and the events passed to the policy.
+[T-055](T-055-notifications-sounds.md) retains installed checks.

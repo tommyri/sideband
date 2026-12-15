@@ -1,0 +1,178 @@
+.notification-body {
+  scroll-padding-block: 4px;
+}
+.notification-settings fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.notification-settings p,
+.notification-option small,
+.notification-sounds header span {
+  display: block;
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  margin: 0;
+}
+.notification-option,
+.notification-sounds header,
+.notification-channel {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.notification-option,
+.sound-row label,
+.notification-switch {
+  font-weight: 600;
+  cursor: pointer;
+}
+.notification-option {
+  padding-block: 12px;
+}
+.notification-option:first-child {
+  padding-top: 0;
+}
+.notification-option + .notification-option {
+  border-top: 1px solid var(--border);
+}
+.notification-option small {
+  margin-top: 2px;
+}
+.notification-switch {
+  appearance: none;
+  flex: none;
+  margin: 0;
+  padding: 3px;
+  width: 46px;
+  height: 25px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel-raised);
+  color: var(--secondary);
+}
+.notification-switch:checked,
+.sound-preview[aria-busy='true'] {
+  color: var(--mint);
+  background: var(--voice-tint);
+  border-color: var(--mint);
+}
+.notification-switch::before {
+  display: block;
+  content: '';
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.notification-switch:checked::before {
+  margin-left: auto;
+}
+.notification-settings .notification-test {
+  margin: 6px 0 7px;
+  width: min(270px, 100%);
+  color: var(--text);
+}
+.notification-sounds {
+  border-block: 1px solid var(--border);
+  margin: 16px 0;
+  padding: 16px 0;
+}
+.notification-sounds h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.notification-sounds p {
+  margin-top: 4px;
+}
+.notification-settings p[role='alert'] {
+  color: var(--alert);
+}
+.sound-group h4 {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  align-items: center;
+  gap: 14px;
+  margin: 11px 0 5px;
+  color: var(--secondary);
+  font: inherit;
+  font-weight: 600;
+}
+.sound-group:first-of-type h4 {
+  margin-top: 15px;
+}
+.sound-group h4::after {
+  content: '';
+  height: 1px;
+  background: var(--border);
+}
+.sound-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px 46px;
+  gap: 20px;
+  min-height: 41px;
+  align-items: center;
+}
+.sound-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sound-preview:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sound-preview:enabled:hover:not([aria-busy='true']) {
+  background: var(--panel-hover);
+}
+.notification-settings :is(.sound-preview, .notification-switch):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.notification-channel {
+  margin-top: 16px;
+}
+.notification-channel span {
+  overflow-wrap: anywhere;
+}
+.notification-channel small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+.notification-channel select {
+  min-width: 170px;
+  padding: 8px;
+  background: var(--voice-canvas);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.notification-settings footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.notification-settings footer p {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--mint);
+}

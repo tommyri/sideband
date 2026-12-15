@@ -1,8 +1,39 @@
+export const soundGroups = [
+  [
+    'Messages',
+    [
+      ['directMessage', 'Direct messages'],
+      ['mention', 'Mentions'],
+      ['channelMessage', 'Channel messages'],
+    ],
+  ],
+  [
+    'Voice',
+    [
+      ['join', 'Joined voice'],
+      ['leave', 'Left voice'],
+      ['mute', 'Mute'],
+      ['unmute', 'Unmute'],
+      ['deafen', 'Deafen'],
+    ],
+  ],
+  [
+    'Connection',
+    [
+      ['lost', 'Connection lost'],
+      ['restored', 'Connection restored'],
+    ],
+  ],
+] as const
+
+export type Sound = (typeof soundGroups)[number][1][number][0]
+
 export type Level = 'all' | 'mentions' | 'none'
 export type Preferences = {
   desktop: boolean
   previews: boolean
   dnd: boolean
+  disabledSounds?: Sound[]
   mutedServers: string[]
   channels: Record<string, Level>
 }

@@ -145,6 +145,72 @@ for (const [label, check] of [
   })
 }
 
+test('Sound switches save independently of previews, desktop alerts and channel levels', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (message) => {
+    if (['error', 'warning'].includes(message.type())) errors.push(message.text())
+  })
+  await page.addInitScript(connectRoom, { roomName: 'Green Room' })
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const toggle = (name) => page.getByRole('switch', { name, exact: true })
+  await button('Personal settings').click()
+  await button('Notifications').click()
+  const panel = page.getByRole('region', { name: 'Sounds' })
+  assert.equal(await panel.getByRole('switch').count(), 10)
+  const dm = toggle('Direct messages')
+  const listen = button('Preview Direct messages')
+  const save = button('Save settings')
+  await toggle('Desktop notifications').check()
+  await page.getByRole('combobox', { name: 'Notifications for Green Room' }).selectOption('all')
+  await dm.press('Space')
+  assert.ok(!(await dm.isChecked()))
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await listen.evaluate((el) => el.matches(':focus-visible')))
+  await page.evaluate(() => {
+    window.holdPreview = true
+  })
+  await page.keyboard.press('Enter')
+  await panel.getByText('Playing', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.previewedSound), 'directMessage')
+  assert.equal(await page.evaluate(() => window.savedNotifications), undefined)
+  await page.evaluate(() => window.finishPreview())
+  await page.locator('.sound-preview[aria-busy=true]').waitFor({ state: 'detached' })
+  assert.ok(await listen.evaluate((el) => el === document.activeElement))
+  await save.click()
+  await page.getByText('Settings saved.').waitFor()
+  const prefs = await page.evaluate(() => window.savedNotifications)
+  assert.deepEqual(prefs.disabledSounds, ['directMessage'])
+  assert.equal(prefs.desktop, true)
+  assert.deepEqual(Object.values(prefs.channels), ['all'])
+  await button('Display').click()
+  await page.getByRole('radio', { name: 'Light', exact: true }).check()
+  await button('Notifications').click()
+  await page.waitForFunction(
+    () => document.querySelector('#sound-directMessage')?.checked === false,
+  )
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 608, height: 480 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await toggle('Connection restored').focus()
+    await assertReachable(toggle('Connection restored'))
+    await assertReachable(save)
+    assert.ok(
+      await page.locator('.notification-body').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    )
+  }
+  await toggle('Do not disturb').check()
+  assert.ok(await listen.isDisabled())
+  assert.ok(await dm.isEnabled())
+  assert.deepEqual(errors, [])
+})
+
 async function startReply(t, options = roomName) {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())

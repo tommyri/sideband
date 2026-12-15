@@ -1,10 +1,12 @@
 //! Voice-session orchestration for headless and desktop clients.
 
+mod cue;
 mod graph;
 mod host;
 mod membership;
 mod worker;
 
+pub use cue::Cue;
 pub use membership::Membership;
 
 use std::{
@@ -137,62 +139,6 @@ impl Default for AudioConfig {
             jitter_min: Duration::from_millis(20),
             jitter_max: Duration::from_millis(200),
         }
-    }
-}
-
-/// UI sound injected before master gain and limiting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cue {
-    /// Joined voice.
-    Join,
-    /// Left voice.
-    Leave,
-    /// A channel mention.
-    Mention,
-    /// A direct message.
-    DirectMessage,
-    /// Self-deafened.
-    Deafen,
-    /// Connection interrupted.
-    Lost,
-    /// Connection restored.
-    Restored,
-    /// Self-muted.
-    Mute,
-    /// Self-unmuted.
-    Unmute,
-}
-
-impl Cue {
-    /// Self-made 60 ms, 48 kHz stereo cue with a soft envelope. Shared by live
-    /// voice mixing and output-only desktop playback; no microphone is needed.
-    pub fn frames(self) -> Vec<[f32; 960]> {
-        let frequency = match self {
-            Self::Join => 660.0,
-            Self::Leave => 440.0,
-            Self::Mute => 330.0,
-            Self::Unmute => 550.0,
-            Self::Mention => 880.0,
-            Self::DirectMessage => 770.0,
-            Self::Deafen => 220.0,
-            Self::Lost => 165.0,
-            Self::Restored => 990.0,
-        };
-        (0..6)
-            .map(|frame| {
-                let mut samples = [0.0; 960];
-                for (index, pair) in samples.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-                    #[allow(clippy::cast_precision_loss)]
-                    let position = (frame * 480 + index) as f32;
-                    let envelope = (std::f32::consts::PI * position / 2879.0).sin().max(0.0);
-                    let sample = (position * frequency * std::f32::consts::TAU / 48_000.0).sin()
-                        * 0.08
-                        * envelope;
-                    *pair = [sample; 2];
-                }
-                samples
-            })
-            .collect()
     }
 }
 
@@ -447,12 +393,10 @@ impl VoiceSession {
         // JoinVoice here could undo another move or reclaim a lost seat.
         // Supersede outstanding unmute requests before stopping this worker.
         let muted = self.request_self_state(Some(true), Some(config.start_deafened));
-        let cues = self.worker.as_ref().map(|worker| {
-            (
-                worker.shared.cues_enabled.load(Ordering::Relaxed),
-                worker.shared.controls_enabled.load(Ordering::Relaxed),
-            )
-        });
+        let cues = self
+            .worker
+            .as_ref()
+            .map(|worker| worker.shared.cue_mask.load(Ordering::Relaxed));
         match Arc::try_unwrap(self) {
             Ok(mut session) => session.shutdown().await,
             Err(shared) => {
@@ -475,9 +419,8 @@ impl VoiceSession {
             Some(connection),
         )
         .await?;
-        if let Some((cues, controls)) = cues {
-            session.set_cues_enabled(cues);
-            session.set_control_cues_enabled(controls);
+        if let (Some(mask), Some(worker)) = (cues, &session.worker) {
+            worker.shared.cue_mask.store(mask, Ordering::Relaxed);
         }
         Ok(session)
     }
@@ -586,6 +529,14 @@ impl VoiceSession {
         self.worker
             .as_ref()
             .is_some_and(|worker| worker.shared.deaf.load(Ordering::Relaxed))
+    }
+
+    /// Close the microphone before leaving. The departure has its own sound.
+    pub fn mute_for_leave(&self) {
+        if let Some(worker) = &self.worker {
+            worker.shared.muted.store(true, Ordering::Relaxed);
+        }
+        drop(self.set_self_mute(true));
     }
 
     /// Mute or unmute the microphone and tell the server.
@@ -709,33 +660,25 @@ impl VoiceSession {
         Ok(())
     }
 
-    /// Inject a UI cue into the mixer.
-    /// Suppress queued and future UI cues without changing the saved cue volume.
-    pub fn set_cues_enabled(&self, enabled: bool) {
+    /// Apply device preferences and the voice server’s mute in one worker update.
+    pub fn set_sounds(&self, prefs: &crate::notifications::Preferences) {
         if let Some(worker) = &self.worker {
             worker
                 .shared
-                .cues_enabled
-                .store(enabled, std::sync::atomic::Ordering::Relaxed);
+                .cue_mask
+                .store(cue::mask(prefs, self.server.as_str()), Ordering::Relaxed);
         }
     }
 
-    /// Suppress call-specific cues without silencing other servers' alerts.
-    pub fn set_control_cues_enabled(&self, enabled: bool) {
-        if let Some(worker) = &self.worker {
-            worker
-                .shared
-                .controls_enabled
-                .store(enabled, std::sync::atomic::Ordering::Relaxed);
-        }
+    /// Preview on the existing playback stream without changing any switches.
+    pub fn preview_sound(&self, cue: Cue) -> bool {
+        self.worker.as_ref().is_some_and(|worker| {
+            worker.shared.cue_mask.load(Ordering::Relaxed) & cue::PREVIEW != 0
+                && worker.updates.try_send(Update::Preview(cue)).is_ok()
+        })
     }
-    /// An independently policy-approved message alert, still subject to global DND.
-    pub fn play_alert(&self, cue: Cue) {
-        if let Some(worker) = &self.worker {
-            let _ = worker.updates.try_send(Update::Alert(cue));
-        }
-    }
-    /// Play a call-specific UI cue.
+
+    /// Play a voice cue or a message alert authorized by its own server policy.
     pub fn play_cue(&self, cue: Cue) {
         if let Some(worker) = &self.worker {
             let _ = worker.updates.try_send(Update::Cue(cue));

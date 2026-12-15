@@ -46,6 +46,10 @@ Admins can preview the page and review concurrent changes before publishing.
 theme, size, clock and message spacing. [T-154](T-154-microphone-controls.md#verification)
 added first-join push-to-talk setup, moved Open microphone users to Voice
 activation and updated voice terminology.
+[T-156](T-156-sound-design.md#verification) replaced the generated tones
+with the approved Wood sounds. [T-155](T-155-notification-sounds.md#verification)
+added ten device-wide switches and local previews to Notifications.
+[T-055](T-055-notifications-sounds.md) retains the installed checks.
 [T-147](T-147-installed-call-preparation.md) prepares the T-136 session
 when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
@@ -255,7 +259,7 @@ move:
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| [T-102](T-102-client-core-notification-policy.md) | Notification policy moves to ss-client-core | M | T-095 | in-progress |
+| [T-102](T-102-client-core-notification-policy.md) | Notification policy moves to ss-client-core | M | T-095 | done |
 | [T-103](T-103-client-core-voice-following.md) | Voice membership reconciliation moves to ss-client-core | M | T-084, T-089, T-095 | done |
 | [T-104](T-104-download-provenance-marks.md) | Mark saved downloads as coming from the internet | S | T-095, T-096 | awaiting-acceptance |
 | [T-105](T-105-shell-permission-projections.md) | Remaining permission projections use ss-client-core authority | S | T-095, T-096 | in-progress |
@@ -333,6 +337,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-152](T-152-customize-server-welcome.md) | Customize the server welcome page | L | T-148, T-150 | done |
 | [T-153](T-153-display-settings.md) | Display settings (#155) | L | T-042, T-126, T-127, T-152 | done |
 | [T-154](T-154-microphone-controls.md) | Simplify microphone controls and voice terminology (#105, #131) | M | T-058, T-087, T-150 | done |
+| [T-155](T-155-notification-sounds.md) | Individual notification sounds (#111) | M | T-055, T-102, T-153 | done |
+| [T-156](T-156-sound-design.md) | Redesign notification sounds (#110) | M | T-041, T-051, T-055 | done |
 
 ## Dependency graph
 
@@ -487,6 +493,8 @@ flowchart TD
     T148 & T150 --> T152
     T042 & T126 & T127 & T152 --> T153
     T058 & T087 & T150 --> T154
+    T055 & T102 & T153 --> T155
+    T041 & T051 & T055 --> T156
 ```
 <!-- plan-index:graph:end -->
 
@@ -511,7 +519,7 @@ The generator uses the tables above and ignores status. Use the
 | 8 | T-041, T-042, T-061, T-069 |
 | 9 | T-043, T-044, T-045, T-045A, T-055, T-056, T-056A, T-056B, T-056C, T-056D, T-056E, T-056F, T-060, T-066, T-067, T-068, T-071, T-075, T-082, T-090, T-091, T-093, T-101 |
 | 10 | T-045B, T-045C, T-046, T-051, T-056G, T-057, T-072, T-081, T-083, T-092, T-094 |
-| 11 | T-058, T-064, T-065, T-073, T-084, T-086, T-097, T-100, T-109, T-117 |
+| 11 | T-058, T-064, T-065, T-073, T-084, T-086, T-097, T-100, T-109, T-117, T-156 |
 | 12 | T-018, T-074, T-076, T-080, T-085, T-089, T-110, T-112, T-114, T-115, T-131 |
 | 13 | T-063, T-095, T-107, T-111, T-132, T-133, T-135 |
 | 14 | T-096, T-102, T-103, T-113, T-134, T-136, T-137 |
@@ -521,6 +529,7 @@ The generator uses the tables above and ignores status. Use the
 | 18 | T-141, T-150 |
 | 19 | T-145, T-147, T-151, T-152, T-154 |
 | 20 | T-153 |
+| 21 | T-155 |
 <!-- plan-index:waves:end -->
 
 Release gate: T-018 must record a "go" before voice quality is approved for

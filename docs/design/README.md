@@ -16,6 +16,7 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 
 | Editor page | Where to look |
 |---|---|
+| Settings · Notification sounds · #111 | Start **Notifications · Overview**. Select **Sounds**, turn off **Direct messages**, [preview it while off](notification-sounds-preview.png) and choose **Save settings**. Select **Voice** under **Sounds · Messages** for [the remaining controls](notification-voice-preview.png). Check the [light keyboard state](notification-light-preview.png), 125% layout, quiet states and unavailable output. **Interaction plan → Notification sounds · #111** covers preview and save behavior. |
 | Settings · Display · #155 | Start [Display · Dark](display-preview.png), choose [Light](display-light-preview.png), 12-hour and Compact, then close Settings. **Chat and voice → Light theme** includes Welcome, chat, screen sharing, reactions and dialogs. [Frame list](../plan/tasks/T-153-display-settings.md#figcraft-review) · [Replay from `4349457`](replay/display-and-microphone.py) |
 | Chat and voice · Speaking in voice · #105 | Start **First join · before voice**, then **Join voice**. Choose [Set up key or Later](push-to-talk-setup-preview.png). **Transmitting · compact** and **Voice controls** show passive indicators. See **Voice connection · #131** for switching and reconnecting. [Voice frames](../plan/tasks/T-154-microphone-controls.md#figcraft-review) |
 | Settings · Talking mode · #105 | **Audio · updated talking mode** explains the move to Voice activation. Choose **Got it**, open **Talking mode** and select **Push-to-talk**. Select the recording field to simulate Space, apply the change and close Audio. See **Interaction plan → Microphone controls** for keyboard and global bindings. |
@@ -60,7 +61,7 @@ The workspace opens on **Chat and voice**. Expand a named section in **Layers** 
 
 The desktop implements these designs, and the design matches it. #78, #99 and #79 were approved on 2026-12-07 and implemented in T-124 to T-127 ([T-125](../plan/tasks/T-125-emoji-picker.md), [T-127](../plan/tasks/T-127-reactions-desktop.md)); the states the app has beyond those frames, and the places it differed, were drawn from the app and approved as built on 2026-12-11. [Emoji and reactions notes](emoji-and-reactions.md#approved-as-built-2026-12-11) · [Replaced frames](decisions.md#emoji-and-reactions-as-built-2026-12-11) The [backup and microphone checks](../alpha-test-checklist.md#mac-and-windows--keep-the-recovery-words-when-leaving-backup), [reply draft checks](../alpha-test-checklist.md#mac-and-windows--return-to-a-reply-draft) and [avatar card checks](../alpha-test-checklist.md#mac-and-windows--identify-the-profile-in-the-avatar-card) cover both reference sizes.
 
-**Walkthrough index → Settings directory** links to the backup, display, microphone, connected identity, unsaved profile edit and nested page heading flows. **Interaction plan** records the focus, navigation and state transitions for implementation.
+**Walkthrough index → Settings directory** links to the backup, display, notification sounds, microphone, connected identity, unsaved profile edit and nested page heading flows. **Interaction plan** records the focus, navigation and state transitions for implementation.
 
 On **Chat and voice**, choose **Present** and select a starting flow.
 
@@ -200,6 +201,9 @@ figcraft-cli export "$workspace" --node 'Settings · profile and devices' -o doc
 figcraft-cli export "$workspace" --node 'Back up your profile · compact' -o docs/design/nested-settings-task-preview.png
 figcraft-cli export "$workspace" --node 'Discard profile changes? · compact' -o docs/design/profile-edits-exit-preview.png
 figcraft-cli export "$workspace" --node 'Leave before saving the words? · compact' -o docs/design/backup-exit-preview.png
+figcraft-cli export "$workspace" --node 'Sounds · Preview while off' -o docs/design/notification-sounds-preview.png
+figcraft-cli export "$workspace" --node 'Sounds · Voice and connection' -o docs/design/notification-voice-preview.png
+figcraft-cli export "$workspace" --node 'Sounds · Light and keyboard' -o docs/design/notification-light-preview.png
 figcraft-cli export "$workspace" --node 'Display · Dark' -o docs/design/display-preview.png
 figcraft-cli export "$workspace" --node 'Display · Light' -o docs/design/display-light-preview.png
 figcraft-cli export "$workspace" --node 'First join · choose a key' -o docs/design/push-to-talk-setup-preview.png

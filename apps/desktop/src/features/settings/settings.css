@@ -148,7 +148,9 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
-.settings-window .settings-content :is(.profile-settings, .personal-audio, .audio-settings) {
+.settings-window
+  .settings-content
+  :is(.profile-settings, .personal-audio, .audio-settings, .notification-settings) {
   display: block;
   width: 100%;
   max-width: none;

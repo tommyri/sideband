@@ -517,13 +517,31 @@ the participants in a direct message. In a text channel, members are grouped by 
 to return to the Members button. Your draft and reply stay in place. In a
 compact window, **Channels** opens the channel list and server rail.
 
-The bell in the server rail opens **Notification settings**: **Do not
-disturb** (silences sounds and desktop notifications and shows you as Do not
-disturb), desktop notifications while Sideband is in the background, whether
-they show message text (off by default), and **Mute this server**, and a level per text
-channel and DM (**All messages**, **Mentions only**, **None**; channels
-default to mentions). Do not disturb and a muted server override every
-channel. Your operating system can still block notifications.
+Open **Settings → Notifications** or choose the bell in the server rail.
+Turn on **Desktop notifications** to get alerts while Sideband is in the
+background. **Show message text** is off by default. **Save and send test
+notification** saves your changes and checks desktop delivery. Your
+operating system can still block notifications.
+
+Under **Sounds**, choose what you want to hear on this device. Each sound
+starts on. Turn off **Direct messages** to silence the sound while keeping
+desktop alerts. **Preview** plays a sound locally, even with its switch
+off. It uses the output, master volume and cue volume in **Audio**. It
+doesn’t open your microphone, send an alert or save any changes.
+
+- **Messages** separates DMs, mentions and ordinary channel messages. A
+  mention in a DM plays only the DM sound. The quieter channel sound plays
+  for ordinary messages in channels set to **All messages**.
+- **Voice** covers joining, leaving, muting, unmuting and deafening.
+- **Connection** covers losing and restoring the connection during voice.
+
+Below Sounds, use **Mute this server** or choose **All messages**,
+**Mentions only** or **None** for a conversation. Channels default to
+mentions. A server mute silences automatic alerts for that server.
+**Do not disturb** silences Sideband sounds, previews and desktop
+notifications and shows your presence as Do not disturb.
+
+Choose **Save settings** to apply changes. **Close** discards unsaved edits.
 
 **App updates** in the server rail checks for a newer version on builds with
 signed updates. Updating restarts Sideband, so leave voice first. Other

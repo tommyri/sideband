@@ -243,7 +243,27 @@ export function connectRoom(options) {
             args.profileId === 'primary' ? 'riska' : secondaryProfile?.username
           return
         case 'notification_preferences':
-          return { desktop: false, previews: false, dnd: false, mutedServers: [], channels: {} }
+          return {
+            preferences: window.savedNotifications ?? {
+              desktop: false,
+              previews: false,
+              dnd: false,
+              mutedServers: [],
+              channels: {},
+            },
+            volumeOff: window.silentOutput ?? false,
+          }
+        case 'save_notification_preferences':
+          window.savedNotifications = structuredClone(args.preferences)
+          return
+        case 'preview_notification_sound':
+          window.previewedSound = args.cue
+          if (window.failSound) throw { message: 'Output unavailable' }
+          if (window.holdPreview)
+            await new Promise((resolve) => {
+              window.finishPreview = resolve
+            })
+          return
         case 'get_local_profile':
           if (deferStartupProfile && !window.finishStartupProfile)
             return new Promise((resolve) => {

@@ -78,13 +78,23 @@ pub fn init(app: &AppHandle) {
         });
     });
 }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationSettings {
+    preferences: Preferences,
+    volume_off: bool,
+}
+
 #[tauri::command]
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Tauri extracts command arguments by value"
-)]
-pub fn notification_preferences(state: State<'_, AppState>) -> Preferences {
-    state.storage.notifications()
+pub async fn notification_preferences(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<NotificationSettings, ApiError> {
+    let audio = crate::audio::load(&app)?;
+    Ok(NotificationSettings {
+        preferences: state.storage.notifications(),
+        volume_off: audio.master == 0 || audio.cues == 0,
+    })
 }
 #[tauri::command]
 pub async fn save_notification_preferences(
@@ -106,10 +116,7 @@ pub async fn save_notification_preferences(
         .await
         .map_err(api_error)?;
     if let Some(active) = state.voice.lock().await.as_ref() {
-        active.session.set_cues_enabled(!preferences.dnd);
-        active
-            .session
-            .set_control_cues_enabled(preferences.sounds(active.server.as_str()));
+        active.session.set_sounds(&preferences);
     }
     if preferences.dnd {
         let _ = app.notification().remove_all_active();
@@ -248,10 +255,16 @@ async fn notify_message(
     else {
         return;
     };
-    if let Some(active) = active.as_ref() {
-        active.session.play_alert(alert.cue);
-    } else {
-        play_idle(app, server, alert.cue);
+    if let Some(cue) = alert.cue {
+        if let Some(active) = active.as_ref() {
+            active.session.play_cue(cue);
+        } else {
+            let app = app.clone();
+            let server = server.to_owned();
+            tauri::async_runtime::spawn(async move {
+                let _ = play_idle(&app, Some(server), cue).await;
+            });
+        }
     }
     drop(active);
     let Some(body) = alert.desktop else {
@@ -294,65 +307,97 @@ impl Drop for Reset {
         self.0.store(false, Ordering::Release);
     }
 }
-fn play_idle(app: &AppHandle, server: &str, cue: Cue) {
+
+fn playback_error() -> ApiError {
+    ApiError::new(
+        "playback",
+        "Can’t play a preview. Check your output device in Audio settings.",
+    )
+}
+
+/// Play only on the user's output. Never save edits, change presence, or ask
+/// the OS for notification or microphone permission.
+#[tauri::command]
+pub async fn preview_notification_sound(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cue: Cue,
+) -> Result<(), ApiError> {
+    let active = state.voice.lock().await;
+    let Some(voice) = active.as_ref() else {
+        drop(active);
+        return play_idle(&app, None, cue).await;
+    };
+    let audio = crate::audio::load(&app)?;
+    if audio.master == 0 || audio.cues == 0 || !voice.session.preview_sound(cue) {
+        return Err(playback_error());
+    }
+    drop(active);
+    tokio::time::sleep(cue.duration()).await;
+    Ok(())
+}
+
+// A preview has no originating server. Only explicitly requested previews
+// bypass the per-server and per-event switches.
+fn output_gain(
+    audio: &crate::audio::AudioPreferences,
+    prefs: &Preferences,
+    server: Option<&str>,
+    cue: Cue,
+) -> Option<f32> {
+    let allowed = server.map_or(!prefs.dnd, |s| prefs.plays(s, cue));
+    (allowed && audio.master > 0 && audio.cues > 0)
+        .then(|| f32::from(audio.master) * f32::from(audio.cues) / 10000.0)
+}
+
+async fn play_idle(app: &AppHandle, server: Option<String>, cue: Cue) -> Result<(), ApiError> {
     let playing = runtime(app).idle_playing.clone();
     if playing.swap(true, Ordering::AcqRel) {
-        return;
+        return Err(playback_error());
     }
-    let app = app.clone();
-    let server = server.to_owned();
-    tauri::async_runtime::spawn(async move {
-        let _reset = Reset(playing);
-        let state = app.state::<AppState>();
-        let Ok(preferences) = crate::audio::load(&app) else {
-            return;
+    let _reset = Reset(playing);
+    let state = app.state::<AppState>();
+    // Serialize output-only cues with device tests and voice setup.
+    let _operation = state.operations.lock().await;
+    if state.voice.lock().await.is_some() || state.audio_test.lock().await.is_some() {
+        return Err(playback_error());
+    }
+    let audio = crate::audio::load(app)?;
+    let gain = output_gain(
+        &audio,
+        &state.storage.notifications(),
+        server.as_deref(),
+        cue,
+    )
+    .ok_or_else(playback_error)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use ss_audio::device::{DeviceManager, GraphConfig};
+        let output = match audio.output.as_deref() {
+            Some(id) => Some(
+                DeviceManager::available_devices()
+                    .into_iter()
+                    .find(|d| d.output && d.id.as_str() == id)
+                    .ok_or_else(playback_error)?
+                    .id,
+            ),
+            None => None,
         };
-        if preferences.cues == 0
-            || preferences.master == 0
-            || !state.storage.notifications().sounds(&server)
-        {
-            return;
-        }
-        // Serialize output-only cues with device tests and call setup. Never open capture.
-        let _operation = state.operations.lock().await;
-        if state.voice.lock().await.is_some() || state.audio_test.lock().await.is_some() {
-            return;
-        }
-        let target = app.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            use ss_audio::device::{DeviceManager, GraphConfig};
-            let devices = DeviceManager::available_devices();
-            let output = match preferences.output.as_deref() {
-                Some(id) => match devices.iter().find(|d| d.output && d.id.as_str() == id) {
-                    Some(d) => Some(d.id.clone()),
-                    None => return,
-                },
-                None => None,
-            };
-            let Ok((_stream, mut producer)) =
-                DeviceManager::new().open_playback(output.as_ref(), GraphConfig::STEREO)
-            else {
-                return;
-            };
-            let gain = f32::from(preferences.master) * f32::from(preferences.cues) / 10000.0;
-            for frame in cue.frames() {
-                if !target
-                    .state::<AppState>()
-                    .storage
-                    .notifications()
-                    .sounds(&server)
-                {
-                    return;
-                }
-                for sample in frame {
-                    let _ = producer.push((sample * gain).clamp(-1.0, 1.0));
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
+        let (_stream, mut producer) = DeviceManager::new()
+            .open_playback(output.as_ref(), GraphConfig::STEREO)
+            .map_err(|_| playback_error())?;
+        for frame in cue.frames() {
+            for sample in frame {
+                producer
+                    .push((sample * gain).clamp(-1.0, 1.0))
+                    .map_err(|_| playback_error())?;
             }
-            std::thread::sleep(std::time::Duration::from_millis(30));
-        })
-        .await;
-    });
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        Ok(())
+    })
+    .await
+    .map_err(|_| playback_error())?
 }
 
 pub fn presence(store: &StateStore, dnd: bool) -> v1::SetPresence {
@@ -363,6 +408,42 @@ pub fn presence(store: &StateStore, dnd: bool) -> v1::SetPresence {
 mod tests {
     use super::*;
     use ss_client_core::notifications::Level;
+    #[test]
+    fn idle_preview_respects_gains_and_quiet_mode_without_muting_other_alerts() {
+        let mut audio = crate::audio::AudioPreferences {
+            master: 50,
+            cues: 50,
+            ..Default::default()
+        };
+        let mut prefs = Preferences::default();
+        prefs.muted_servers.insert("quiet".into());
+        prefs.disabled_sounds.insert(Cue::DirectMessage);
+        assert_eq!(
+            output_gain(&audio, &prefs, Some("quiet"), Cue::Mention),
+            None
+        );
+        assert_eq!(
+            output_gain(&audio, &prefs, Some("other"), Cue::Mention),
+            Some(0.25)
+        );
+        assert_eq!(
+            output_gain(&audio, &prefs, Some("other"), Cue::DirectMessage),
+            None
+        );
+        assert_eq!(
+            output_gain(&audio, &prefs, None, Cue::DirectMessage),
+            Some(0.25)
+        );
+        prefs.dnd = true;
+        assert_eq!(output_gain(&audio, &prefs, None, Cue::DirectMessage), None);
+        prefs.dnd = false;
+        audio.cues = 0;
+        assert_eq!(output_gain(&audio, &prefs, None, Cue::DirectMessage), None);
+        audio.cues = 50;
+        audio.master = 0;
+        assert_eq!(output_gain(&audio, &prefs, None, Cue::Mention), None);
+    }
+
     /// A reaction reaches the shell as `MessagesChanged` (asserted against
     /// a real server in `ss-server`'s `client_core` tests), which never
     /// alerts; only a received message does.
@@ -390,11 +471,13 @@ mod tests {
             ..Default::default()
         };
         prefs.channels.insert("s/c".into(), Level::None);
+        prefs.disabled_sounds.insert(Cue::Leave);
         storage.save_notifications(prefs).unwrap();
         let restored = crate::persistence::DesktopStorage::open(&path)
             .unwrap()
             .notifications();
         assert!(restored.dnd);
+        assert!(restored.disabled_sounds.contains(&Cue::Leave));
         assert_eq!(restored.channels["s/c"], Level::None);
     }
 }

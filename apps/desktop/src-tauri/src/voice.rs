@@ -120,9 +120,8 @@ pub async fn stop(state: &AppState, only_server: Option<&str>) -> Result<(), Api
         active
     };
     active.session.release_ptt();
-    // Mute applies synchronously, including an open mic. Leave supersedes the
-    // network acknowledgement while other owners finish using the old session.
-    drop(active.session.set_self_mute(true));
+    // Close the microphone synchronously, without playing an extra Mute cue.
+    active.session.mute_for_leave();
     let client = state.client(&active.server);
     let connected = client
         .as_ref()
@@ -130,8 +129,15 @@ pub async fn stop(state: &AppState, only_server: Option<&str>) -> Result<(), Api
     if !connected && let Some(client) = &client {
         client.defer_voice_leave();
     }
-    active.session.play_cue(ss_client_core::voice::Cue::Leave);
-    tokio::time::sleep(Duration::from_millis(70)).await;
+    let leave = ss_client_core::voice::Cue::Leave;
+    if state
+        .storage
+        .notifications()
+        .plays(active.server.as_str(), leave)
+    {
+        active.session.play_cue(leave);
+        tokio::time::sleep(leave.duration() + Duration::from_millis(10)).await;
+    }
     let result = match Arc::try_unwrap(active.session) {
         Ok(session) => session.leave().await,
         Err(session) => {
@@ -274,8 +280,7 @@ async fn join_with_config(
         .await
         .map_err(api_error)?;
     let preferences = state.storage.notifications();
-    session.set_cues_enabled(!preferences.dnd);
-    session.set_control_cues_enabled(preferences.sounds(server.as_str()));
+    session.set_sounds(&preferences);
     session.play_cue(ss_client_core::voice::Cue::Join);
     let mut voice = state.voice.lock().await;
     *voice = Some(ActiveVoice::new(server, session, &client));

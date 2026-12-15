@@ -3,10 +3,20 @@ import { notificationPreferences, saveNotificationPreferences, testNotification 
 import { useAppStore } from '../../store/app-store'
 import { useVoiceStore } from '../voice/store'
 import { defaults, notificationLevel, type Preferences, type Level } from './model'
+import { SoundSettings } from './SoundSettings'
+import './notifications.css'
+
+const options = [
+  ['dnd', 'Do not disturb', 'Silence sounds and desktop notifications.'],
+  ['desktop', 'Desktop notifications', 'Show alerts when Sideband is in the background.'],
+  ['previews', 'Show message text', 'Include message text in desktop notifications.'],
+] as const
 
 export function NotificationSettings({ close }: { close: () => void }) {
   const [draft, setDraft] = useState<Preferences>(defaults)
-  const [loaded, setLoaded] = useState(false)
+  const [savedDnd, setSavedDnd] = useState<boolean>()
+  const [volumeOff, setVolumeOff] = useState(false)
+  const loaded = savedDnd !== undefined
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -16,10 +26,11 @@ export function NotificationSettings({ close }: { close: () => void }) {
   useEffect(() => {
     let live = true
     void notificationPreferences()
-      .then((p) => {
+      .then(({ preferences, volumeOff }) => {
         if (live) {
-          setDraft(p)
-          setLoaded(true)
+          setDraft(preferences)
+          setSavedDnd(preferences.dnd)
+          setVolumeOff(volumeOff)
         }
       })
       .catch((e) => {
@@ -30,27 +41,23 @@ export function NotificationSettings({ close }: { close: () => void }) {
       live = false
     }
   }, [])
-  async function save() {
+  function edit(patch: Partial<Preferences>) {
+    setStatus('')
+    setDraft({ ...draft, ...patch })
+  }
+
+  async function save(test = false) {
     setBusy(true)
     setError('')
     setStatus('')
     try {
       await saveNotificationPreferences(draft)
-      setStatus('Notification settings saved.')
-    } catch (e) {
-      setError(e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  async function test() {
-    setBusy(true)
-    setError('')
-    try {
-      await saveNotificationPreferences(draft)
-      await testNotification()
+      setSavedDnd(draft.dnd)
+      if (test) await testNotification()
       setStatus(
-        'Test sent. If it does not appear, check your operating system notification settings.',
+        test
+          ? 'Test sent. If it does not appear, check your operating system notification settings.'
+          : 'Settings saved.',
       )
     } catch (e) {
       setError(e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e))
@@ -59,56 +66,39 @@ export function NotificationSettings({ close }: { close: () => void }) {
     }
   }
   return (
-    <section className="audio-settings notification-settings settings-form">
+    <section className="notification-settings settings-form">
       <div className="notification-body">
-        <p>
-          Choose when Sideband gets your attention. Notification previews are private by default.
-        </p>
-        {error && (
-          <p role="alert" className="form-error">
-            {error}
-          </p>
-        )}
         <fieldset disabled={!loaded || busy}>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.dnd}
-              onChange={(e) => setDraft({ ...draft, dnd: e.target.checked })}
-            />{' '}
-            Do not disturb
-          </label>
-          <p>
-            Silence sounds and desktop notifications. Your presence is shown as Do not disturb on
-            connected servers.
-          </p>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.desktop}
-              onChange={(e) => setDraft({ ...draft, desktop: e.target.checked })}
-            />{' '}
-            Desktop notifications when Sideband is in the background
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.previews}
-              onChange={(e) => setDraft({ ...draft, previews: e.target.checked })}
-            />{' '}
-            Show message text in desktop notifications
-          </label>
+          {options.map(([key, title, detail]) => (
+            <label key={key} className="notification-option">
+              <span>
+                {title}
+                <small>{detail}</small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                className="notification-switch"
+                aria-label={title}
+                checked={draft[key]}
+                onChange={(e) => edit({ [key]: e.target.checked })}
+              />
+            </label>
+          ))}
           <button
-            className="button secondary"
-            onClick={() => void test()}
+            className="button secondary notification-test"
+            onClick={() => void save(true)}
             disabled={!draft.desktop || draft.dnd}
           >
             Save and send test notification
           </button>
-          <p>
-            Operating system settings can block notifications. Sound volume and output follow Audio
-            settings, even when you’re outside voice.
-          </p>
+          <p>Your system can block desktop notifications.</p>
+          <SoundSettings
+            disabled={draft.disabledSounds}
+            dnd={draft.dnd || !!savedDnd}
+            volumeOff={volumeOff}
+            onChange={(disabledSounds) => edit({ disabledSounds })}
+          />
           {server && (
             <>
               <h3>{label ?? 'Selected server'}</h3>
@@ -117,8 +107,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
                   type="checkbox"
                   checked={draft.mutedServers.includes(server)}
                   onChange={(e) =>
-                    setDraft({
-                      ...draft,
+                    edit({
                       mutedServers: e.target.checked
                         ? [...draft.mutedServers, server]
                         : draft.mutedServers.filter((id) => id !== server),
@@ -145,8 +134,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
                     aria-label={`Notifications for ${c.name}`}
                     value={draft.channels[`${server}/${c.id}`] ?? 'mentions'}
                     onChange={(e) =>
-                      setDraft({
-                        ...draft,
+                      edit({
                         channels: {
                           ...draft.channels,
                           [`${server}/${c.id}`]: e.target.value as Level,
@@ -164,9 +152,15 @@ export function NotificationSettings({ close }: { close: () => void }) {
             </>
           )}
         </fieldset>
-        <p role="status">{status}</p>
       </div>
       <footer>
+        {error ? (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        ) : (
+          <p role="status">{status}</p>
+        )}
         <button className="button secondary" onClick={close}>
           Close
         </button>

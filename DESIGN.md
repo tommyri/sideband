@@ -98,6 +98,12 @@ At **760 × 600**, navigation moves behind a header button. Search, Members and 
 
 Use the control radius on buttons, fields and selected rows. Use the panel radius on the composer and settings sheets. Circular initials identify people, while server tiles use rounded squares. Standard desktop actions are 36 px high, composer icon tools occupy 40 × 40 px, and onboarding fields and actions are 42 px high.
 
+## Notification sounds
+
+Under **Settings → Notifications**, group the ten device switches by Messages, Voice and Connection. Pair each switch with a named **Preview** button. A muted event can still be previewed. Keep the name and keyboard focus stable during playback. Do not disturb and zero volume disable previews and leave the switches editable. Keep the Save action in view when the list scrolls. [Preview and switch states](docs/design/notification-sounds-preview.png)
+
+Use the original Wood cues for both notifications and previews. The quieter channel sound distinguishes an ordinary message from a mention. Pair each sound with a visible state so members can use Sideband with sounds off.
+
 ## Voice terminology
 
 Members **join voice** in a **voice room**. Use **In voice** for the connected state, **voice controls** for the dock actions and **Leave voice** to stop audio. Opening a room’s **chat** only opens messages.

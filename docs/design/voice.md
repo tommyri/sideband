@@ -193,6 +193,27 @@ one `Unavailable` notice per outage. Apple's VoiceProcessingIO unit follows
 the defaults and has no fallback. It is reopened on the worker, so each
 failed retry costs the worker a short stall while no device is there.
 
+## Notification sounds
+
+Sideband uses the original [Wood score](replay/wood.py) for ten local
+sounds. Each strike combines four damped partials with a short pitch
+bend. Join and leave use opposite intervals. A channel message is 2 LU
+quieter than a mention. The main set targets −34 LUFS
+and ordinary channel messages target −36 LUFS, measured in a 400 ms window
+with zero padding and the mono signal on both stereo channels.
+
+Run `python3 -B docs/design/replay/wood.py` to compare the score with
+the [bundled samples](../../crates/ss-client-core/src/voice/wood/).
+The script’s `--write` option regenerates them after an approved change.
+Sideband synthesizes all sounds from the score. No third-party samples are used.
+
+The voice mixer and output-only player read the same PCM in 10 ms frames.
+The voice worker holds one playback cursor. Repeated alerts coalesce,
+while mute, unmute, deafen, leave and explicit previews take priority.
+Do not disturb stops previews and automatic cues. Muting a server leaves
+alerts from other servers alone. See [T-155](../plan/tasks/T-155-notification-sounds.md)
+for the distinction between desktop delivery and audible alerts.
+
 ## Playback queue
 
 The audio worker renders one 10 ms quantum every 10 ms of the monotonic

@@ -35,6 +35,9 @@ pub struct Preferences {
     pub previews: bool,
     /// Do not disturb: no alerts, sounds or notifications anywhere.
     pub dnd: bool,
+    /// Device-wide sound switches. An empty set keeps all sounds enabled.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub disabled_sounds: BTreeSet<Cue>,
     /// Servers that never alert or play sounds.
     pub muted_servers: BTreeSet<String>,
     /// Per-channel levels keyed by `"{server}/{channel}"`.
@@ -52,7 +55,7 @@ impl Preferences {
     /// Whether a message in `channel` on `server` alerts. Do not disturb and a
     /// muted server win over the channel's level.
     pub fn allows(&self, server: &str, channel: &str, mentioned: bool, dm: bool) -> bool {
-        if self.dnd || self.muted_servers.contains(server) {
+        if !self.sounds(server) {
             return false;
         }
         match self
@@ -70,6 +73,11 @@ impl Preferences {
     /// Whether cues for `server` may play.
     pub fn sounds(&self, server: &str) -> bool {
         !self.dnd && !self.muted_servers.contains(server)
+    }
+
+    /// Check a single automatic cue, including quiet modes.
+    pub fn plays(&self, server: &str, cue: Cue) -> bool {
+        self.sounds(server) && !self.disabled_sounds.contains(&cue)
     }
 
     /// Whether desktop notifications are on and not silenced by do not disturb.
@@ -144,8 +152,8 @@ pub const PREVIEW_CHARS: usize = 180;
 /// What a host does for one new message.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Alert {
-    /// The cue to play.
-    pub cue: Cue,
+    /// The cue to play, independent of desktop delivery.
+    pub cue: Option<Cue>,
     /// The desktop notification body, when one should be shown.
     pub desktop: Option<String>,
 }
@@ -187,10 +195,16 @@ pub fn alert(
     if !prefs.allows(server, &channel.to_string(), mentioned, dm) {
         return None;
     }
-    Some(Alert {
-        cue: if dm { Cue::DirectMessage } else { Cue::Mention },
-        desktop: (prefs.desktop && !focused).then(|| body(prefs, message, dm)),
-    })
+    let cue = if dm {
+        Cue::DirectMessage
+    } else if mentioned {
+        Cue::Mention
+    } else {
+        Cue::ChannelMessage
+    };
+    let cue = (!prefs.disabled_sounds.contains(&cue)).then_some(cue);
+    let desktop = (prefs.desktop && !focused).then(|| body(prefs, message, dm));
+    (cue.is_some() || desktop.is_some()).then_some(Alert { cue, desktop })
 }
 
 fn body(prefs: &Preferences, message: &v1::Message, dm: bool) -> String {
@@ -279,10 +293,7 @@ impl Tracker {
             .insert(server.into(), (call, members.clone()))
             .filter(|(channel, _)| *channel == call)
             .map(|(_, members)| members);
-        if !prefs.sounds(server) {
-            return None;
-        }
-        match event {
+        let cue = match event {
             ClientEvent::VoiceChanged => {
                 let previous = previous?;
                 if members.difference(&previous).next().is_some() {
@@ -298,7 +309,8 @@ impl Tracker {
             }
             ClientEvent::Resynced => Some(Cue::Restored),
             _ => None,
-        }
+        }?;
+        prefs.plays(server, cue).then_some(cue)
     }
 }
 
@@ -499,29 +511,34 @@ mod tests {
     }
 
     #[test]
-    fn mentions_and_direct_messages_alert_with_their_own_cue() {
+    fn channel_messages_mentions_and_dms_have_distinct_cues() {
         let f = Fixture::new();
         let mention = f.receive(f.channel, f.other, "hi", &[f.own]);
         let everyone = f.receive(f.channel, f.other, "hi @everyone", &[]);
         let plain = f.receive(f.channel, f.other, "hi", &[]);
         let direct = f.receive(f.dm, f.other, "psst", &[]);
+        let direct_mention = f.receive(f.dm, f.other, "hi", &[f.own]);
         let state = f.state();
         let prefs = opted_in();
         let alert = |channel, message| alert(&state, &prefs, SERVER, channel, message, false);
-        assert_eq!(alert(f.channel, mention).unwrap().cue, Cue::Mention);
-        assert_eq!(alert(f.channel, everyone).unwrap().cue, Cue::Mention);
+        assert_eq!(alert(f.channel, mention).unwrap().cue, Some(Cue::Mention));
+        assert_eq!(alert(f.channel, everyone).unwrap().cue, Some(Cue::Mention));
         assert_eq!(alert(f.channel, plain), None);
-        assert_eq!(alert(f.dm, direct).unwrap().cue, Cue::DirectMessage);
+        assert_eq!(alert(f.dm, direct).unwrap().cue, Some(Cue::DirectMessage));
         let all = Preferences {
             channels: [(format!("{SERVER}/{}", f.channel), Level::All)].into(),
             ..opted_in()
         };
-        assert_eq!(
-            super::alert(&state, &all, SERVER, f.channel, plain, false)
+        let sound = |channel, message| {
+            super::alert(&state, &all, SERVER, channel, message, false)
                 .unwrap()
-                .cue,
-            Cue::Mention
-        );
+                .cue
+                .unwrap()
+        };
+        assert_eq!(sound(f.channel, plain), Cue::ChannelMessage);
+        assert_eq!(sound(f.channel, mention), Cue::Mention);
+        assert_eq!(sound(f.channel, everyone), Cue::Mention);
+        assert_eq!(sound(f.dm, direct_mention), Cue::DirectMessage);
         let silenced = Preferences {
             channels: [(format!("{SERVER}/{}", f.dm), Level::None)].into(),
             ..opted_in()
@@ -530,6 +547,35 @@ mod tests {
             super::alert(&state, &silenced, SERVER, f.dm, direct, false),
             None
         );
+    }
+
+    #[test]
+    fn disabled_sounds_persist_without_muting_the_desktop_notification() {
+        let f = Fixture::new();
+        let plain = f.receive(f.channel, f.other, "hi", &[]);
+        let mention = f.receive(f.channel, f.other, "hi", &[f.own]);
+        let dm = f.receive(f.dm, f.other, "psst", &[f.own]);
+        let state = f.state();
+        for (channel, message, cue) in [
+            (f.channel, plain, Cue::ChannelMessage),
+            (f.channel, mention, Cue::Mention),
+            (f.dm, dm, Cue::DirectMessage),
+        ] {
+            let mut prefs = opted_in();
+            prefs
+                .channels
+                .insert(format!("{SERVER}/{}", f.channel), Level::All);
+            let expected = alert(&state, &prefs, SERVER, channel, message, false).unwrap();
+            prefs.disabled_sounds.insert(cue);
+            let saved = serde_json::to_string(&prefs).unwrap();
+            let loaded: Preferences = serde_json::from_str(&saved).unwrap();
+            assert_eq!(loaded, prefs);
+            let silent = alert(&state, &loaded, SERVER, channel, message, false).unwrap();
+            assert!(silent.cue.is_none());
+            assert!(silent.desktop.is_some());
+            assert_eq!(silent.desktop, expected.desktop);
+            assert!(alert(&state, &loaded, SERVER, channel, message, true).is_none());
+        }
     }
 
     #[test]

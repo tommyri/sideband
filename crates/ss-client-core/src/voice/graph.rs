@@ -94,7 +94,7 @@ pub(super) struct VoiceGraph {
     tracks: HashMap<u32, Track>,
     unknown: HashMap<u32, VecDeque<Pending>>,
     mixer: Mixer,
-    cues: VecDeque<StereoFrame>,
+    cue: Option<super::cue::Playback>,
     preferences: super::AudioConfig,
     profile: VoiceProfile,
     snapshot: GraphSnapshot,
@@ -127,7 +127,7 @@ impl VoiceGraph {
             tracks: HashMap::new(),
             unknown: HashMap::new(),
             mixer: Mixer::new(),
-            cues: VecDeque::new(),
+            cue: None,
             preferences: super::AudioConfig::default(),
             profile,
             snapshot: GraphSnapshot {
@@ -316,13 +316,25 @@ impl VoiceGraph {
     }
 
     pub fn play_cue(&mut self, cue: Cue) {
-        // A burst must not create a seconds-long backlog of stale sounds.
-        if self.cues.len() <= 12 {
-            self.cues.extend(cue.frames());
+        // Coalesce notification bursts. Direct feedback takes priority over
+        // a message so that a mute or a departure is always heard promptly.
+        if self.cue.is_none() || matches!(cue, Cue::Mute | Cue::Unmute | Cue::Deafen | Cue::Leave) {
+            self.cue = Some(cue.playback(false));
         }
     }
-    pub fn clear_cues(&mut self) {
-        self.cues.clear();
+
+    pub fn preview(&mut self, cue: Cue) {
+        self.cue = Some(cue.playback(true));
+    }
+
+    pub fn restrict_cues(&mut self, mask: u16) {
+        if self
+            .cue
+            .as_ref()
+            .is_some_and(|clip| clip.enabled_by & mask == 0)
+        {
+            self.cue = None;
+        }
     }
 
     pub fn render(&mut self, now: Duration, deaf: bool) -> StereoFrame {
@@ -355,8 +367,15 @@ impl VoiceGraph {
                 },
             );
         }
-        if let Some(cue) = self.cues.pop_front() {
-            let _ = self.mixer.add_track(&cue, self.preferences.cue_gain);
+        if let Some(clip) = &mut self.cue {
+            if let Some(samples) = clip.remaining.next() {
+                let _ = self
+                    .mixer
+                    .add_track(&super::cue::stereo(samples), self.preferences.cue_gain);
+            }
+            if clip.remaining.len() == 0 {
+                self.cue = None;
+            }
         }
         let output = *self.mixer.finish();
         self.unknown.retain(|_, packets| {
@@ -584,13 +603,16 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn cue_queue_is_bounded_and_dnd_clear_discards_pending_samples() {
+    fn a_burst_plays_one_sound_and_dnd_clears_pending_samples() {
         let mut graph = VoiceGraph::new(VoiceProfile::Voice, 80_000).unwrap();
         for _ in 0..100 {
             graph.play_cue(Cue::Mention);
         }
-        assert!(graph.cues.len() <= 18);
-        graph.clear_cues();
+        assert_eq!(
+            graph.cue.as_ref().unwrap().remaining.len(),
+            Cue::Mention.frames().len()
+        );
+        graph.restrict_cues(0);
         assert!(
             graph
                 .render(Duration::ZERO, false)
@@ -600,6 +622,25 @@ pub(super) mod tests {
         graph.play_cue(Cue::Deafen);
         assert!(graph.render(Duration::ZERO, true).iter().any(|s| *s != 0.0));
     }
+    #[test]
+    fn preview_bypasses_switches_but_silencing_cuts_it_short() {
+        let mut graph = VoiceGraph::new(VoiceProfile::Voice, 80_000).unwrap();
+        graph.play_cue(Cue::Mention);
+        graph.play_cue(Cue::Mute);
+        graph.restrict_cues(!Cue::Mute.bit());
+        assert!(graph.cue.is_none());
+        graph.preview(Cue::Mute);
+        graph.restrict_cues(!Cue::Mute.bit());
+        assert!(
+            graph
+                .render(Duration::ZERO, false)
+                .iter()
+                .any(|s| *s != 0.0)
+        );
+        graph.restrict_cues(0);
+        assert!(graph.cue.is_none());
+    }
+
     #[test]
     fn master_and_cue_volume_apply_before_playback() {
         let mut graph = VoiceGraph::new(VoiceProfile::Voice, 80_000).unwrap();

@@ -89,7 +89,7 @@ with the server on the VPS.
 | Installed-app keyboard navigation and native link opening | [T-045B](T-045B-rich-chat-composer.md) | open | open | open | – |
 | File picker and drag/drop uploads, clipboard files, `Downloads/Sideband downloads`, audio/video playback | [T-045C](T-045C-chat-attachments.md) | open | open | open | – |
 | Notifications from the background (mention, DM, click-through, badges), then DND, server mute, channel levels, reconnect, revoked access, multiple servers | [T-055](T-055-notifications-sounds.md) | open | open | open | – |
-| Every cue heard (DM outside voice, output device, zero volume, deafen, lost/restored); trigger to onset under 50 ms | [T-055](T-055-notifications-sounds.md) | open | open | open | – |
+| Hear all ten [Wood sounds](T-156-sound-design.md) and [previews](T-155-notification-sounds.md) in and out of voice. Check disabled switches, DM alerts from a second server, selected output, zero volume, deafen, lost/restored and onset under 50 ms | [T-055](T-055-notifications-sounds.md) | open | open | open | – |
 | Chat, rings, level meter and notifications still update with no ACL denial; window size and position survive restart; packaged build has no event inspector | [T-095](T-095-desktop-shell-hardening.md) | open | open | open | – |
 | Dropping a file on the composer attaches it; middle-clicking a link opens no window | [T-095](T-095-desktop-shell-hardening.md) | – | open | – | – |
 | Jump to an old reply, load through the gap and return to latest without marking intervening messages read | [T-096](T-096-chat-history-notices-redaction.md) | open | open | open | – |
