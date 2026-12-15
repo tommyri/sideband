@@ -1024,18 +1024,8 @@ async fn changed(session: &VoiceSession) -> Membership {
     .expect("the call stayed seated")
 }
 
-/// A moderator moves a member. The call reports the move, and following it
-/// restarts the call muted in the destination with that channel's profile,
-/// as every host does.
-#[tokio::test]
-async fn a_moved_member_follows_muted_into_the_new_channel_and_its_profile() {
-    let world = World::new().await;
-    let owner = world.owner().await;
-    let guest = world.guest(&owner).await;
-    let user = own_id(&guest);
-    let general = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
-    let mut events = guest.subscribe();
-    let stage = owner
+async fn music_channel(owner: &Client) -> Id {
+    owner
         .create_channel(v1::CreateChannel {
             name: "Stage".into(),
             kind: v1::ChannelKind::Voice.into(),
@@ -1046,12 +1036,37 @@ async fn a_moved_member_follows_muted_into_the_new_channel_and_its_profile() {
             ..Default::default()
         })
         .await
-        .unwrap();
+        .unwrap()
+}
+
+async fn press_and_wait_for_speech(session: &VoiceSession, user: Id) {
+    session.set_ptt(true);
+    timeout(WAIT, async {
+        while !session.speaking_users().contains(&user) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a fresh press should transmit");
+}
+
+/// A moderator moves a member. The call reports the move, and following it
+/// restarts the call muted in the destination with that channel's profile.
+#[tokio::test]
+async fn a_moved_member_follows_muted_into_the_new_channel_and_its_profile() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let user = own_id(&guest);
+    let general = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut events = guest.subscribe();
+    let stage = music_channel(&owner).await;
     // Channel diffs are debounced: the guest must know the destination.
     until(&guest, &mut events, |s| s.channels.contains_key(&stage)).await;
     let session = Arc::new(VoiceSession::start(&guest, general, tone()).await.unwrap());
     assert_eq!(session.reconcile(), Membership::Seated);
     assert!(!session.self_muted());
+    session.set_self_deaf(true).await.unwrap();
 
     owner
         .move_user(v1::MoveUser {
@@ -1064,14 +1079,19 @@ async fn a_moved_member_follows_muted_into_the_new_channel_and_its_profile() {
         changed(&session).await,
         Membership::Follow { channel: stage }
     );
+    let conn = session.connection();
     let session = session.follow(&guest, stage, tone()).await.unwrap();
     assert_eq!(session.channel(), stage);
     assert!(session.self_muted(), "a moved member follows muted");
+    assert!(
+        session.self_deafened(),
+        "live deafen overrides saved settings"
+    );
     assert_eq!(session.reconcile(), Membership::Seated);
     until(&guest, &mut events, |s| {
         s.voice_states
-            .values()
-            .any(|v| v.user_id == wire(user) && v.channel_id == Some(wire(stage)) && v.self_mute)
+            .get(&conn)
+            .is_some_and(|v| v.channel_id == Some(wire(stage)) && v.self_mute && v.self_deaf)
     })
     .await;
     // The music profile's default bitrate, not the voice profile's 80 kb/s.
@@ -1084,6 +1104,115 @@ async fn a_moved_member_follows_muted_into_the_new_channel_and_its_profile() {
     .unwrap_or_else(|_| panic!("encoder at {}", session.stats().encoder_bitrate));
     assert_transmission_stopped(&session, user).await;
     session.leave().await.unwrap();
+}
+
+/// The UI observed the first move but was busy until a second one arrived.
+#[tokio::test]
+async fn delayed_follow_uses_the_latest_room_and_releases_held_ptt() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let user = own_id(&guest);
+    let general = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut events = guest.subscribe();
+    let first = voice_channel(&owner, "First").await;
+    let last = music_channel(&owner).await;
+    until(&guest, &mut events, |s| s.channels.contains_key(&last)).await;
+    let saved = AudioConfig {
+        source: AudioSource::Test,
+        start_deafened: true,
+        ..AudioConfig::default()
+    };
+    let session = Arc::new(
+        VoiceSession::start(&guest, general, saved.clone())
+            .await
+            .unwrap(),
+    );
+    let conn = session.connection();
+    session.set_self_deaf(false).await.unwrap();
+    press_and_wait_for_speech(&session, user).await;
+    for room in [first, last] {
+        owner
+            .move_user(v1::MoveUser {
+                user_id: wire(user),
+                channel_id: wire(room),
+            })
+            .await
+            .unwrap();
+        until(&guest, &mut events, |s| {
+            seats(s, user) == [(wire(conn), wire(room))]
+        })
+        .await;
+        assert!(
+            guest.state().read().voice_states[&conn].self_mute,
+            "the server must mute the destination before the host can follow"
+        );
+        assert_eq!(session.reconcile(), Membership::Follow { channel: room });
+    }
+    // A concurrent host operation may still hold the old session.
+    let previous = Arc::clone(&session);
+    let session = session.follow(&guest, first, saved).await.unwrap();
+    assert!(previous.self_muted());
+    assert_eq!(session.channel(), last);
+    assert_eq!(session.reconcile(), Membership::Seated);
+    assert!(!session.self_deafened());
+    assert!(session.self_muted());
+    assert_eq!(
+        seats(&guest.state().read(), user),
+        [(wire(conn), wire(last))]
+    );
+    assert_eq!(world.server.voice_members(), 1);
+    until(&guest, &mut events, |s| {
+        s.voice_states
+            .get(&conn)
+            .is_some_and(|v| v.self_mute && !v.self_deaf)
+    })
+    .await;
+    session.set_self_mute(false).await.unwrap();
+    assert_transmission_stopped(&session, user).await;
+    assert_eq!(session.stats().encoder_bitrate, 128_000);
+    press_and_wait_for_speech(&session, user).await;
+    session.leave().await.unwrap();
+}
+
+#[tokio::test]
+async fn delayed_follow_cannot_take_a_seat_back_from_another_device() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let user = own_id(&guest);
+    let general = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut events = guest.subscribe();
+    let other = voice_channel(&owner, "Other").await;
+    until(&guest, &mut events, |s| s.channels.contains_key(&other)).await;
+    let phone = Client::connect(
+        world.address.clone(),
+        common::credentials(&world.address, "guest", ""),
+        world.pins.clone(),
+    )
+    .await
+    .unwrap();
+    let session = Arc::new(VoiceSession::start(&guest, general, tone()).await.unwrap());
+    owner
+        .move_user(v1::MoveUser {
+            user_id: wire(user),
+            channel_id: wire(other),
+        })
+        .await
+        .unwrap();
+    until(&guest, &mut events, |s| {
+        seats(s, user) == [(wire(session.connection()), wire(other))]
+    })
+    .await;
+    let active = VoiceSession::start(&phone, general, silent())
+        .await
+        .unwrap();
+    let seat = [(wire(active.connection()), wire(general))];
+    until(&guest, &mut events, |s| seats(s, user) == seat).await;
+    assert!(session.follow(&guest, other, tone()).await.is_err());
+    assert_eq!(seats(&guest.state().read(), user), seat);
+    assert_eq!(active.reconcile(), Membership::Seated);
+    active.leave().await.unwrap();
 }
 
 /// The call ends when its seat goes while the connection stays up (the

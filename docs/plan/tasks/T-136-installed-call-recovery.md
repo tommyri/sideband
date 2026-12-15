@@ -12,7 +12,9 @@ two people on separate machines. Use [T-076](T-076-guided-voice-testing.md)
 reports and keep [T-018](T-018-spike-evaluation.md) as the listening verdict.
 
 ## Scope
-- Add a repeatable session to the alpha checklist. Start with Mac and Windows.
+- Run the two-person session from the alpha checklist.
+  [T-147](T-147-installed-call-preparation.md) covers preparation of the
+  checklist and run record. Start with Mac and Windows.
   Repeat on Linux once T-134 permits a clean join. Record each platform
   separately. Run the applicable T-081 through T-085 checks first.
 - Install matching labelled builds, join by invitation, exchange messages,

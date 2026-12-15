@@ -1,6 +1,6 @@
 # T-096 — Chat history robustness, user-visible notices, export redaction
 
-Status: in-progress
+Status: awaiting-acceptance
 Phase: 3
 Size: M
 Depends on: T-045A, T-076, T-095
@@ -164,10 +164,9 @@ are redacted too; that is the cost of catching bare host names.
   for `struct_excessive_bools`.
 
 **Open questions and follow-ups**
-- A live event in the same channel during a fetch still refuses the page,
-  so "Load older" in a very busy channel can need a retry. Merging the page
-  while skipping ids touched since the ticket (as the resync's `live` map
-  does) would remove that.
+- [T-146](T-146-live-history-pages.md) owns merging a page during activity
+  in the same channel. The original T-096 scope merged in `cb19c9f`.
+  Its [manual checks](ACCEPTANCE.md#desktop-app) remain open.
 - Coverage is not cut at a reconnect: until the resync's first page lands,
   and if the resync is deferred, the newest run is assumed gapless, as
   before this task.

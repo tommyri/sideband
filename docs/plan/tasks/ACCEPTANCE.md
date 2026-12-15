@@ -92,6 +92,9 @@ with the server on the VPS.
 | Every cue heard (DM outside voice, output device, zero volume, deafen, lost/restored); trigger to onset under 50 ms | [T-055](T-055-notifications-sounds.md) | open | open | open | – |
 | Chat, rings, level meter and notifications still update with no ACL denial; window size and position survive restart; packaged build has no event inspector | [T-095](T-095-desktop-shell-hardening.md) | open | open | open | – |
 | Dropping a file on the composer attaches it; middle-clicking a link opens no window | [T-095](T-095-desktop-shell-hardening.md) | – | open | – | – |
+| Jump to an old reply, load through the gap and return to latest without marking intervening messages read | [T-096](T-096-chat-history-notices-redaction.md) | open | open | open | – |
+| Kick and ban reasons appear on the server home. A refused voice rejoin shows a notice | [T-096](T-096-chat-history-notices-redaction.md) | open | open | open | – |
+| Export report notes containing an `ss://` link and a host name and verify both are redacted | [T-096](T-096-chat-history-notices-redaction.md) | open | open | open | – |
 | More than 100 DMs: scrolling the DM list loads the older ones; a resync over its page budget while reading older chat lands on the oldest kept message, at the newest when at the bottom | [T-108](T-108-desktop-followups.md) | open | open | open | – |
 | A received `.command` and a zipped `.app` show the Gatekeeper prompt when opened; a `.bat` and an `.exe` from a received `.zip` show SmartScreen or the "downloaded from the internet" warning | [T-104](T-104-download-provenance-marks.md) | open | open | – | – |
 | Fresh install of a labelled test build; downloaded-artifact Gatekeeper result; AppImage on older distributions | [T-075](T-075-installable-test-builds.md) | open | open | open | – |

@@ -158,11 +158,10 @@ impl Rooms {
             .count()
     }
 
-    /// Connection and local mute flags for a user who is in voice.
-    pub(crate) fn placed(&self, user: Id) -> Option<(Id, bool, bool)> {
+    /// Connection and current seat for a user who is in voice.
+    pub(crate) fn placed(&self, user: Id) -> Option<(Id, Seat)> {
         let conn = *self.by_user.get(&user)?;
-        let seat = self.seat(conn)?;
-        Some((conn, seat.flags.self_mute(), seat.flags.self_deaf()))
+        Some((conn, self.seat(conn)?))
     }
 
     /// Hot-path lookup. Copies the seat so the caller can borrow the channel set.

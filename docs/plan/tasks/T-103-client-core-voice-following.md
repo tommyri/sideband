@@ -1,6 +1,6 @@
 # T-103 — Voice membership reconciliation moves to ss-client-core
 
-Status: in-progress
+Status: done
 Phase: 3
 Size: M
 Depends on: T-084, T-089, T-095
@@ -112,10 +112,7 @@ cues came back on after a move until the preferences changed.
   merge a crate-root re-export into the existing `pub use voice::{…}`,
   which edits that line instead of adding one.
 
-**Open questions:**
-- The follow still takes its deafen state from the saved config, as before,
-  not from the call. That is the follow rule, which was out of scope.
-- If a second move lands while a follow is starting, the follow's
-  `JoinVoice` puts the seat back in the first destination, which undoes the
-  second move. This was already so. Reading the seat inside `follow`
-  would close most of that window.
+**Follow-up.** T-103 moved reconciliation into the core in `ef4e1d7`.
+It retained the previous follow rule. [T-145](T-145-moderator-move-state.md)
+owns preserving live deafen and preventing a delayed `JoinVoice` from
+undoing a second moderator move.

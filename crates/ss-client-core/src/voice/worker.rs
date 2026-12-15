@@ -126,8 +126,12 @@ impl WorkerHandle {
         }
     }
 
-    pub async fn shutdown(mut self) {
+    pub fn stop(&self) {
         self.stop.store(true, Ordering::Release);
+    }
+
+    pub async fn shutdown(mut self) {
+        self.stop();
         if let Some(thread) = self.thread.take() {
             let _ = tokio::task::spawn_blocking(move || thread.join()).await;
         }
@@ -136,7 +140,7 @@ impl WorkerHandle {
 
 impl Drop for WorkerHandle {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop();
     }
 }
 

@@ -68,9 +68,7 @@ pub struct State {
     /// The custom emoji set and whether it is current ([`crate::emoji`]).
     /// Kept across snapshots and checked against each one's marker.
     pub emoji: crate::emoji::EmojiState,
-    /// Monotonic local revision, advanced by every change. A history page
-    /// fetched at one revision is refused only when a live event changed
-    /// that channel's messages since (see [`MessageCache`]).
+    /// Monotonic local revision, advanced by every change.
     pub revision: u64,
 }
 
@@ -171,11 +169,10 @@ impl State {
     }
 }
 
-/// Where a history fetch started: the snapshot and the revision.
-#[derive(Debug, Clone, Copy)]
+/// The session and the live updates for one history request.
 pub(crate) struct Ticket {
     generation: u64,
-    revision: u64,
+    page: messages::PageTicket,
 }
 
 /// Cloneable read handle. Callers cannot mutate the mirror.
@@ -385,34 +382,26 @@ impl StateStore {
         let input = views::Input::capture(&state, &message);
         let event = state.apply(message)?;
         state.revision = state.revision.wrapping_add(1);
-        // Only a change to this channel's messages can make a history page
-        // for it stale; typing, presence and voice cannot.
-        if let ClientEvent::MessagesChanged { channel } = &event {
-            let revision = state.revision;
-            if let Some(cache) = state.messages.get_mut(channel) {
-                cache.changed = revision;
-            }
-        }
         input.commit(self, &mut state, &event);
         Ok(event)
     }
 
     /// Note where a history fetch starts, for [`Self::history`].
-    pub(crate) fn ticket(&self) -> Result<Ticket, Error> {
-        let state = self.0.read();
+    pub(crate) fn ticket(&self, channel: Id) -> Result<Ticket, Error> {
+        let mut state = self.0.write();
         if state.connection != ConnectionState::Connected {
             return Err(Error::Disconnected);
         }
+        if !crate::authority::holds_in(&state, channel, Permissions::VIEW_CHANNEL) {
+            return Err(Error::StateChanged);
+        }
         Ok(Ticket {
-            generation: state.generation,
-            revision: state.revision,
+            generation: state.views.cursor().generation,
+            page: state.messages.entry(channel).or_default().ticket(),
         })
     }
 
-    /// Merge a history page fetched since `ticket`. Refused when a new
-    /// snapshot was installed or a live event changed this channel's
-    /// messages meanwhile: the page might bring back a deleted message or
-    /// an old text. Events about anything else do not matter.
+    /// Merge and return the same reconciled rows under the store lock.
     pub(crate) fn history(
         &self,
         channel: Id,
@@ -420,29 +409,24 @@ impl StateStore {
         fetch: Fetch,
         page: Vec<v1::Message>,
         partial: bool,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<v1::Message>, Error> {
         let mut state = self.0.write();
-        if state.generation != ticket.generation
+        if state.views.cursor().generation != ticket.generation
             || state.connection != ConnectionState::Connected
-            || (!state.channels.contains_key(&channel)
-                && !state.direct_messages.contains_key(&channel))
-            || state
-                .messages
-                .get(&channel)
-                .is_some_and(|cache| cache.changed > ticket.revision)
+            || !crate::authority::holds_in(&state, channel, Permissions::VIEW_CHANNEL)
         {
             return Err(Error::StateChanged);
         }
         let before = views::Badge::read(&state, channel);
-        state
+        let rows = state
             .messages
-            .entry(channel)
-            .or_default()
-            .load(page, fetch, partial)?;
+            .get_mut(&channel)
+            .ok_or(Error::StateChanged)?
+            .merge(ticket.page, page, fetch, partial)?;
         state.revision = state.revision.wrapping_add(1);
         let changed = before.conversation(&state, channel);
         self.publish(&mut state, changed);
-        Ok(())
+        Ok(rows)
     }
 
     /// Channels with cached messages and the oldest cached id: how far back
@@ -502,6 +486,14 @@ impl State {
         // Masks stay raw, unknown bits included (`02-protocol.md` §7): a
         // newer server may grant bits this build has no name for.
         let key = id(&channel.id)?;
+        if self.permissions(key)
+            != channel
+                .effective_permissions
+                .map(Permissions::from_bits_truncate)
+            && let Some(cache) = self.messages.get_mut(&key)
+        {
+            cache.invalidate_pages();
+        }
         self.channels.remove(&key);
         self.direct_messages.remove(&key);
         if matches!(
@@ -1383,7 +1375,7 @@ mod tests {
             store
                 .history(
                     room,
-                    store.ticket().unwrap(),
+                    store.ticket(room).unwrap(),
                     Fetch::Before(None),
                     vec![message(Id::generate(), room, "history")],
                     false,
@@ -1786,7 +1778,7 @@ mod tests {
                 wire_message
             })
             .collect();
-        let ticket = store.ticket().unwrap();
+        let ticket = store.ticket(channel).unwrap();
         store
             .history(channel, ticket, Fetch::Before(None), page, true)
             .unwrap();
@@ -1812,7 +1804,7 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(store.read().messages[&channel].recent_len(), 200);
-        let ticket = store.ticket().unwrap();
+        let ticket = store.ticket(channel).unwrap();
         store
             .history(
                 channel,
@@ -1826,6 +1818,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.read().messages[&channel].ordered().len(), 205);
+        let ticket = store.ticket(channel).unwrap();
         let first = keys[0];
         let last = keys[204];
         for key in [first, last] {
@@ -1854,16 +1847,18 @@ mod tests {
             }))
             .unwrap();
         assert_eq!(store.read().messages[&channel].ordered().len(), 204);
-        assert!(matches!(
-            store.history(
-                channel,
-                ticket,
-                Fetch::Before(None),
-                vec![message(first, channel, "stale")],
-                false
-            ),
-            Err(Error::StateChanged)
-        ));
+        assert_eq!(
+            store
+                .history(
+                    channel,
+                    ticket,
+                    Fetch::Before(None),
+                    vec![message(first, channel, "stale")],
+                    false
+                )
+                .unwrap(),
+            []
+        );
     }
     #[test]
     fn visibility_revocation_purges_private_cache_and_media() {
@@ -2101,6 +2096,197 @@ mod tests {
         assert_eq!(contents(), ["final", "live", "missed"]);
     }
     #[test]
+    fn history_merges_live_changes_for_cached_and_unloaded_rows() {
+        let (store, room, own) = store();
+        let keys: Vec<_> = (1u128..=52)
+            .map(|n| Id::from_bytes(n.to_be_bytes()))
+            .collect();
+        let mut page = serve(&keys[..50], room, Fetch::Before(None));
+        for row in &mut page {
+            row.reactions.push(v1::ReactionSummary {
+                emoji: Some(unicode("👍")),
+                count: 1,
+                me: false,
+            });
+        }
+        store
+            .history(
+                room,
+                store.ticket(room).unwrap(),
+                Fetch::Around(keys[1]),
+                page[1..3].to_vec(),
+                true,
+            )
+            .unwrap();
+        let ticket = store.ticket(room).unwrap();
+        for key in [keys[1], keys[3]] {
+            store.apply(reacted(own, key, room, "👍", 2, true)).unwrap();
+            store
+                .apply(Msg::MessageUpdated(v1::MessageUpdated {
+                    message: Some(message(key, room, "edited")),
+                    nonce: None,
+                }))
+                .unwrap();
+            store
+                .apply(reacted(Id::generate(), key, room, "👍", 3, true))
+                .unwrap();
+        }
+        store
+            .apply(reacted(own, keys[4], room, "👍", 0, false))
+            .unwrap();
+        for key in [keys[0], keys[2]] {
+            store
+                .apply(Msg::MessageDeleted(v1::MessageDeleted {
+                    message: Some(message(key, room, "")),
+                    nonce: None,
+                }))
+                .unwrap();
+        }
+        store
+            .apply(Msg::MessageCreated(v1::MessageCreated {
+                message: Some(message(keys[50], room, "new")),
+                nonce: None,
+            }))
+            .unwrap();
+        let reads = store.read().read_states.clone();
+        let mut views = store.subscribe_views();
+        let rows = store
+            .history(room, ticket, Fetch::Before(None), page, false)
+            .unwrap();
+        assert_eq!(rows.len(), 48);
+        assert_eq!(rows[0].content, "edited");
+        assert_eq!(rows[1].content, "edited");
+        assert_eq!(rows[1].reactions[0].count, 3);
+        assert!(rows[1].reactions[0].me);
+        assert_eq!(rows[2].reactions, []);
+        assert_eq!(views.try_recv().unwrap().views, [View::Conversation(room)]);
+        assert_eq!(store.read().read_states, reads);
+        for key in [keys[1], keys[3]] {
+            assert_eq!(reactions(&store, room, key), [("👍".into(), 3, true)]);
+            assert_eq!(
+                store.read().messages[&room].get(key).unwrap().content,
+                "edited"
+            );
+        }
+        assert_eq!(reactions(&store, room, keys[4]), []);
+        let mut expected = keys[..51].to_vec();
+        let _ = expected.remove(2);
+        let _ = expected.remove(0);
+        assert_eq!(shown(&store, room, None), (expected, false, true));
+    }
+
+    #[test]
+    fn overlapping_history_closes_a_jump_gap_without_undoing_the_newer_response() {
+        let (store, room, own) = store();
+        let keys: Vec<_> = (1u128..=140)
+            .map(|n| Id::from_bytes(n.to_be_bytes()))
+            .collect();
+        fetch(&store, &keys, room, Fetch::Before(None));
+        let jump = Fetch::Around(keys[24]);
+        let ticket = store.ticket(room).unwrap();
+        store
+            .apply(reacted(own, keys[24], room, "👍", 1, true))
+            .unwrap();
+        store
+            .history(room, ticket, jump, serve(&keys, room, jump), false)
+            .unwrap();
+        assert_eq!(shown(&store, room, Some(keys[24])).0, keys[..50]);
+        assert_eq!(shown(&store, room, None).0, keys[90..]);
+        assert_eq!(reactions(&store, room, keys[24]), [("👍".into(), 1, true)]);
+
+        let forward = Fetch::After(keys[49]);
+        let back = Fetch::Before(Some(keys[90]));
+        let slow = store.ticket(room).unwrap();
+        let fast = store.ticket(room).unwrap();
+        let mut fresh = serve(&keys, room, back);
+        fresh[20].content = "newer response".into();
+        store
+            .apply(reacted(own, keys[60], room, "👍", 1, true))
+            .unwrap();
+        store.history(room, fast, back, fresh, false).unwrap();
+        store
+            .apply(reacted(own, keys[60], room, "👍", 0, false))
+            .unwrap();
+        let reply = store
+            .history(room, slow, forward, serve(&keys, room, forward), false)
+            .unwrap();
+        assert_eq!(reply[10].content, "newer response");
+        assert_eq!(reply[10].reactions, []);
+        assert_eq!(shown(&store, room, Some(keys[24])), (keys, false, true));
+    }
+
+    #[test]
+    fn history_must_not_cross_a_loss_of_access_or_resync() {
+        let (store, room, _) = store();
+        let stale = |ticket| {
+            assert!(matches!(
+                store.history(
+                    room,
+                    ticket,
+                    Fetch::Before(None),
+                    vec![message(Id::generate(), room, "private")],
+                    false
+                ),
+                Err(Error::StateChanged)
+            ));
+        };
+        let ticket = store.ticket(room).unwrap();
+        store
+            .apply(Msg::ChannelDeleted(v1::ChannelDeleted {
+                channel: Some(channel(room, 0)),
+            }))
+            .unwrap();
+        assert!(store.ticket(room).is_err());
+        store
+            .apply(Msg::ChannelCreated(v1::ChannelCreated {
+                channel: Some(channel(room, 0)),
+            }))
+            .unwrap();
+        // Regranting even the same room id must not revive an older request.
+        let live = store.ticket(room).unwrap();
+        stale(ticket);
+        let update = |permissions| {
+            let mut value = channel(room, 0);
+            value.effective_permissions = permissions;
+            store
+                .apply(Msg::ChannelUpdated(v1::ChannelUpdated {
+                    channel: Some(value),
+                }))
+                .unwrap();
+        };
+        update(Some(0));
+        assert!(store.ticket(room).is_err());
+        update(None);
+        assert!(store.ticket(room).is_err());
+        update(Some(Permissions::EVERYONE.bits()));
+        stale(live);
+
+        let generation = store.read().generation;
+        let ticket = store.ticket(room).unwrap();
+        store
+            .resync(
+                generation,
+                room,
+                Span {
+                    from: None,
+                    before: None,
+                },
+                Vec::new(),
+                |_| false,
+            )
+            .unwrap();
+        stale(ticket);
+        assert_eq!(
+            store.read().messages[&room].ordered(),
+            [] as [&v1::Message; 0]
+        );
+        let ticket = store.ticket(room).unwrap();
+        store.removed();
+        stale(ticket);
+        assert!(store.read().messages.is_empty());
+    }
+
+    #[test]
     fn history_loads_while_unrelated_events_arrive_continuously() {
         let (store, channel, user) = store();
         let other = Id::generate();
@@ -2149,7 +2335,7 @@ mod tests {
         keys.sort();
         let mut before = None;
         for page in keys.rchunks(50) {
-            let ticket = store.ticket().unwrap();
+            let ticket = store.ticket(channel).unwrap();
             // The HTTPS request is in flight while events keep arriving.
             let seen = applied.load(std::sync::atomic::Ordering::Relaxed);
             while applied.load(std::sync::atomic::Ordering::Relaxed) < seen + 8 {
@@ -2170,27 +2356,29 @@ mod tests {
         let segment = state.messages[&channel].segment(None);
         assert_eq!(segment.messages.len(), 120);
         assert!(segment.start && segment.latest);
-        // A change to this channel's own messages still refuses the page.
+        // A deletion in this channel removes only the deleted row.
         drop(state);
-        let ticket = store.ticket().unwrap();
+        let ticket = store.ticket(channel).unwrap();
         store
             .apply(Msg::MessageDeleted(v1::MessageDeleted {
                 message: Some(message(keys[0], channel, "")),
                 nonce: None,
             }))
             .unwrap();
-        assert!(matches!(
-            store.history(
-                channel,
-                ticket,
-                Fetch::Around(keys[0]),
-                vec![message(keys[0], channel, "deleted meanwhile")],
-                false
-            ),
-            Err(Error::StateChanged)
-        ));
-        // So does a new snapshot.
-        let ticket = store.ticket().unwrap();
+        assert_eq!(
+            store
+                .history(
+                    channel,
+                    ticket,
+                    Fetch::Around(keys[0]),
+                    vec![message(keys[0], channel, "deleted meanwhile")],
+                    false
+                )
+                .unwrap(),
+            []
+        );
+        // A new snapshot invalidates the entire response.
+        let ticket = store.ticket(channel).unwrap();
         let welcome = v1::Welcome {
             user: store.read().own_user.clone(),
             snapshot: Some(v1::Snapshot {
@@ -2232,7 +2420,7 @@ mod tests {
             .collect()
     }
     fn fetch(store: &StateStore, all: &[Id], channel: Id, fetch: Fetch) -> usize {
-        let ticket = store.ticket().unwrap();
+        let ticket = store.ticket(channel).unwrap();
         let page = serve(all, channel, fetch);
         let len = page.len();
         store.history(channel, ticket, fetch, page, false).unwrap();

@@ -406,22 +406,22 @@ impl Voice {
             Permissions::VIEW_CHANNEL,
             "missing view channel",
         )?;
-        let placed = self.rooms.read().placed(target);
-        let (conn, self_mute, self_deaf) = placed
-            .filter(|(conn, _, _)| {
-                let current = self.rooms.read().seat(*conn);
-                current.is_some_and(|seat| self.sees(actor, seat.channel))
-            })
+        // Read the source and place the new seat under one guard. A leave,
+        // deafen or transfer cannot slip between the two.
+        let mut rooms = self.rooms.write();
+        let (conn, seat) = rooms
+            .placed(target)
+            .filter(|(_, seat)| self.sees(actor, seat.channel))
             .ok_or(Error::Invalid("not in a voice channel"))?;
         let profile = channel.voice_profile.unwrap_or(VoiceProfile::Voice);
-        let events = self
-            .rooms
-            .write()
+        let events = rooms
             .join(JoinPlan {
                 conn,
                 channel: channel_id,
-                self_mute,
-                self_deaf,
+                // Close the microphone before any media can reach a new
+                // audience, even if the client has yet to observe the move.
+                self_mute: seat.channel != channel_id || seat.flags.self_mute(),
+                self_deaf: seat.flags.self_deaf(),
                 codec_channels: rooms::codec_channels(profile),
                 max_bitrate_bps: profile.encoder_params().max_bitrate_bps,
                 can_speak: self

@@ -61,6 +61,16 @@ with backup deferred. Restore took 13 in both. Keep profile-first until
 first-time guests test completion, trust and recovery and the maintainer
 decides whether to change the flow.
 
+**15 December follow-ups.** [T-145](tasks/T-145-moderator-move-state.md#verification)
+verified that moderator moves preserve live deafen and leave the member
+muted in the final room. [T-146](tasks/T-146-live-history-pages.md#verification)
+verified that history pages merge with live edits, reactions and deletions.
+The combined `just check` run passed 1,145 Rust tests with 10 ignored.
+The ignored two-minute outage test passed separately. `just check-deps`
+also passed.
+[T-147](tasks/T-147-installed-call-preparation.md) is next while the
+trial is pending. T-136 still owns the installed results.
+
 Book the listening group and VPS early. T-069 can run on the current server.
 
 Priority determines what to pick when more than one task is ready.
@@ -74,6 +84,9 @@ evidence or a maintainer decision.
 | **P0 · Restore first-run access** | [T-131](tasks/T-131-linux-desktop-release-defaults.md) make Linux desktop packages opt-in → [T-133](tasks/T-133-linux-profile-vault.md) implement the credential store → [T-134](tasks/T-134-linux-profile-recovery.md) support backups and qualify both packages | A clean deb and AppImage installation can join, restart and restore the same membership. Linux server releases continue unchanged. |
 | **P0 · Keep the microphone under user control** | [T-087](tasks/T-087-input-stuck-key-reconcile.md) reconcile lost releases and verify packaged behavior on each backend | A remote listener confirms silence after release, including across grabs, sleep and input loss. |
 | **P0 · Preserve the latest desktop state** | [T-132](tasks/T-132-desktop-snapshot-ordering.md) guard all server summary refreshes | An older snapshot cannot undo a disconnect, removal or profile switch. |
+| **P0 · Respect voice controls during moves** | [T-145](tasks/T-145-moderator-move-state.md) follow the current seat and preserve live deafen | The final destination wins, the microphone stays muted and a removed seat stays absent. |
+| **P1 · Keep chat history usable** | [T-146](tasks/T-146-live-history-pages.md) merge pages during live activity | A busy channel loads on the first response without undoing edits, reactions or deletions. |
+| **P1 · Prepare installed checks** | [T-147](tasks/T-147-installed-call-preparation.md) prepare the T-136 checklist, evidence record and preflight | A dry run identifies missing checks and keeps all hands-on results open. |
 | **P1 · Verify a real call** | [T-136](tasks/T-136-installed-call-recovery.md) run the installed journey. [T-018](tasks/T-018-spike-evaluation.md) owns the blind comparison. [T-069](tasks/T-069-vps-load-validation.md) owns load and soak tests. | Separate evidence for call recovery, listening quality and server capacity. See the thresholds below. |
 | **P1 · Reduce desktop refresh work** | [T-137](tasks/T-137-versioned-client-views.md) version Rust views → [T-138](tasks/T-138-scoped-desktop-refresh.md) subscribe by account and view | 100 reaction changes cause zero full server, directory or roster reads. A missed event still recovers. |
 | **P1 · Correct sign-in instructions** | [T-135](tasks/T-135-profile-sign-in-guidance.md) align the architecture, instructions and active walkthroughs | A tester can follow the profile flow without encountering a retired password step. |
@@ -116,6 +129,8 @@ Use these focused checks during implementation.
 | T-136, T-141 | Run `cargo test -p ss-server --test client_core two_minute_random_outages_leave_no_stuck_client_or_voice_tracks -- --ignored --exact` explicitly. The default suite skips it. |
 | T-142 | Run `cargo test -p ss-client-core --lib profile::` for the portable rules and `cargo test -p socialspeak-desktop --lib profile::` for persistence, backup, pairing and relay integration. |
 | T-143 | Run `pnpm run test:compact` in `apps/desktop` and repeat the join on installed builds with native credentials. |
+| T-145 | Run `cargo test -p ss-client-core --lib voice::` and `cargo test -p ss-server --test client_core --test revocation --test voice_session --test moderation`. |
+| T-146 | Run `cargo test -p ss-client-core --lib state::` and `cargo test -p ss-client-core --lib history` for overlapping pages, revocation and bounded retries. |
 
 ## Ownership and rollout
 

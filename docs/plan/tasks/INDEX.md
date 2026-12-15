@@ -30,6 +30,10 @@ membership and profile choices to client core. [T-143](T-143-onboarding-transiti
 verified profile-first onboarding and recovery. [T-144](T-144-invitation-first-trial.md)
 has two [playable routes](../notes/invitation-trial.md#figcraft-walkthroughs).
 Keep profile-first pending first-time guest results and an adoption decision.
+[T-145](T-145-moderator-move-state.md#verification) verified mute, deafen
+and seat ownership across moderator moves. [T-146](T-146-live-history-pages.md#verification)
+verified history loads during live activity. Next, [T-147](T-147-installed-call-preparation.md)
+prepares the T-136 session.
 The [December tasks](#architecture-review-follow-ups)
 extend the [testing-app milestone](../05-testing-app.md). T-018 and T-069
 remain the owners of the listening verdict and VPS measurements.
@@ -225,7 +229,7 @@ T-100 the open screen-share decision. Phase is in each task file.
 | [T-093](T-093-session-revocation.md) | Session revocation, logout and expiry | S | T-021, T-061 | awaiting-acceptance |
 | [T-094](T-094-server-event-correctness.md) | Member events, deleted content, cache races, media lock | M | T-024, T-025, T-026, T-029, T-091 | done |
 | [T-095](T-095-desktop-shell-hardening.md) | Desktop shell: capabilities, lints, locks, scaffold leftovers | M | T-042, T-085 | awaiting-acceptance |
-| [T-096](T-096-chat-history-notices-redaction.md) | Chat history robustness, user-visible notices, export redaction | M | T-045A, T-076, T-095 | in-progress |
+| [T-096](T-096-chat-history-notices-redaction.md) | Chat history robustness, user-visible notices, export redaction | M | T-045A, T-076, T-095 | awaiting-acceptance |
 | [T-097](T-097-release-pipeline-gating.md) | Gate releases: main only, tested commit, isolated signing, provenance | M | T-057, T-034 | awaiting-acceptance |
 | [T-098](T-098-deploy-ci-hygiene.md) | Deploy and CI hygiene: fail-closed checks, compose/NGINX limits, backups | M | T-034, T-001 | awaiting-acceptance |
 | [T-099](T-099-plan-doc-reconciliation.md) | Reconcile the plan with the code; acceptance status page | S | — | awaiting-acceptance |
@@ -238,7 +242,7 @@ move:
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
 | [T-102](T-102-client-core-notification-policy.md) | Notification policy moves to ss-client-core | M | T-095 | in-progress |
-| [T-103](T-103-client-core-voice-following.md) | Voice membership reconciliation moves to ss-client-core | M | T-084, T-089, T-095 | in-progress |
+| [T-103](T-103-client-core-voice-following.md) | Voice membership reconciliation moves to ss-client-core | M | T-084, T-089, T-095 | done |
 | [T-104](T-104-download-provenance-marks.md) | Mark saved downloads as coming from the internet | S | T-095, T-096 | awaiting-acceptance |
 | [T-105](T-105-shell-permission-projections.md) | Remaining permission projections use ss-client-core authority | S | T-095, T-096 | in-progress |
 
@@ -305,6 +309,9 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-142](T-142-portable-profile-policy.md) | Move membership and profile selection rules into Rust client core | M | T-134 | done |
 | [T-143](T-143-onboarding-transitions.md) | Make onboarding transitions explicit and testable | M | T-135, T-138, T-142 | done |
 | [T-144](T-144-invitation-first-trial.md) | Compare invitation-first entry with profile-first setup | S | T-143 | awaiting-acceptance |
+| [T-145](T-145-moderator-move-state.md) | Preserve voice state during moderator moves | M | T-085, T-103, T-141 | done |
+| [T-146](T-146-live-history-pages.md) | Load chat history during live activity | M | T-096, T-138 | done |
+| [T-147](T-147-installed-call-preparation.md) | Prepare installed-call validation | S | T-076, T-087, T-141 | todo |
 
 ## Dependency graph
 
@@ -449,6 +456,9 @@ flowchart TD
     T134 --> T142
     T135 & T138 & T142 --> T143
     T143 --> T144
+    T085 & T103 & T141 --> T145
+    T096 & T138 --> T146
+    T076 & T087 & T141 --> T147
 ```
 <!-- plan-index:graph:end -->
 
@@ -478,9 +488,10 @@ The generator uses the tables above and ignores status. Use the
 | 13 | T-063, T-095, T-107, T-111, T-132, T-133, T-135 |
 | 14 | T-096, T-102, T-103, T-113, T-134, T-136, T-137 |
 | 15 | T-104, T-105, T-116, T-138, T-142 |
-| 16 | T-108, T-139, T-143 |
+| 16 | T-108, T-139, T-143, T-146 |
 | 17 | T-140, T-144 |
 | 18 | T-141 |
+| 19 | T-145, T-147 |
 <!-- plan-index:waves:end -->
 
 Release gate: T-018 must record a "go" before voice quality is approved for

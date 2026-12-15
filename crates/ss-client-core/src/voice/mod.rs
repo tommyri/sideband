@@ -317,13 +317,9 @@ impl SelfState {
 impl VoiceSession {
     /// Join a channel, start devices/codecs, and bind them to this client.
     pub async fn start(client: &Client, channel: Id, config: AudioConfig) -> Result<Self, Error> {
-        let (profile, bitrate) = channel_profile(&client.store, channel)?;
-        let requested = Arc::new(Mutex::new(SelfState {
-            muted: config.start_muted,
-            deaf: config.start_deafened,
-            revision: 0,
-        }));
-        let mut events = client.subscribe();
+        // Validate the destination before changing membership.
+        channel_profile(&client.store, channel)?;
+        let events = client.subscribe();
         client
             .join_voice(v1::JoinVoice {
                 channel_id: id_to_bytes(channel),
@@ -331,8 +327,23 @@ impl VoiceSession {
                 self_deaf: config.start_deafened,
             })
             .await?;
+        Self::attach(client, channel, config, events, None).await
+    }
+
+    /// Bind audio to a seat already granted by the server. Only an explicit
+    /// join may wait for a new seat. A follow stays on the same connection.
+    async fn attach(
+        client: &Client,
+        mut channel: Id,
+        config: AudioConfig,
+        mut events: broadcast::Receiver<ClientEvent>,
+        following: Option<Id>,
+    ) -> Result<Self, Error> {
         let deadline = tokio::time::Instant::now() + super::connection::DEADLINE;
         let (initial, connection) = loop {
+            if let Some(conn) = following {
+                channel = current_seat(&client.store, conn)?;
+            }
             let tracks = load_tracks(
                 &client.store,
                 client.storage.clone(),
@@ -340,6 +351,18 @@ impl VoiceSession {
                 channel,
             )
             .await?;
+            if let Some(conn) = following {
+                // Resolving per-user audio settings can yield to another move.
+                if current_seat(&client.store, conn)? != channel {
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(Error::Timeout);
+                    }
+                    continue;
+                }
+                if tracks.own_conn.is_some_and(|own| own != conn) {
+                    return Err(Error::Voice("voice seat changed connection".into()));
+                }
+            }
             if let Some(conn) = tracks.own_conn {
                 break (tracks, conn);
             }
@@ -348,6 +371,12 @@ impl VoiceSession {
                 .map_err(|_| Error::Timeout)?
                 .map_err(|_| Error::Disconnected)?;
         };
+        let (profile, bitrate) = channel_profile(&client.store, channel)?;
+        let requested = Arc::new(Mutex::new(SelfState {
+            muted: config.start_muted,
+            deaf: config.start_deafened,
+            revision: 0,
+        }));
         let worker = match worker::start(
             profile,
             bitrate,
@@ -392,10 +421,9 @@ impl VoiceSession {
         })
     }
 
-    /// Follow a moderator move reported by [`Self::reconcile`]: stop this
-    /// call and start one in `channel`, muted, with that channel's profile
-    /// and bitrate. The rest of `config` (devices, gate, deafen) applies as
-    /// given, and the host's cue switches carry over.
+    /// Follow a moderator move reported by [`Self::reconcile`]. The reported
+    /// `channel` can already be stale. Bind to the current seat, muted, with
+    /// its profile and bitrate. Keep live deafen and the host's cue switches.
     ///
     /// Devices are released first when no one else holds the session.
     pub async fn follow(
@@ -404,9 +432,21 @@ impl VoiceSession {
         channel: Id,
         config: AudioConfig,
     ) -> Result<Self, Error> {
-        if client.address.id()? != self.server {
+        if !self.commands.same_channel(&client.commands) {
             return Err(Error::Protocol("follow needs the call's own client"));
         }
+        let connection = self.connection();
+        let _ = current_seat(&client.store, connection)?;
+        let config = AudioConfig {
+            start_muted: true,
+            start_deafened: self.self_deafened(),
+            ..config
+        };
+        self.release_ptt();
+        // SetVoiceState targets only this connection's existing seat. A
+        // JoinVoice here could undo another move or reclaim a lost seat.
+        // Supersede outstanding unmute requests before stopping this worker.
+        let muted = self.request_self_state(Some(true), Some(config.start_deafened));
         let cues = self.worker.as_ref().map(|worker| {
             (
                 worker.shared.cues_enabled.load(Ordering::Relaxed),
@@ -415,13 +455,26 @@ impl VoiceSession {
         });
         match Arc::try_unwrap(self) {
             Ok(mut session) => session.shutdown().await,
-            Err(shared) => drop(shared),
+            Err(shared) => {
+                // A host may still hold a snapshot of the previous session.
+                // It must not replay its flags on a later reconnect.
+                for task in &shared.tasks {
+                    task.abort();
+                }
+                if let Some(worker) = &shared.worker {
+                    worker.stop();
+                }
+            }
         }
-        let config = AudioConfig {
-            start_muted: true,
-            ..config
-        };
-        let session = Self::start(client, channel, config).await?;
+        muted.await?;
+        let session = Self::attach(
+            client,
+            channel,
+            config,
+            client.subscribe(),
+            Some(connection),
+        )
+        .await?;
         if let Some((cues, controls)) = cues {
             session.set_cues_enabled(cues);
             session.set_control_cues_enabled(controls);
@@ -870,6 +923,21 @@ fn reconcile_after_reconnect(client: &Client, requested: Arc<Mutex<SelfState>>) 
             }
         }
     })
+}
+
+fn current_seat(store: &StateStore, connection: Id) -> Result<Id, Error> {
+    let state = store.read();
+    if state.connection != ConnectionState::Connected
+        || state.own_conn.is_some_and(|own| own != connection)
+    {
+        return Err(Error::Disconnected);
+    }
+    let channel = state
+        .voice_states
+        .get(&connection)
+        .and_then(|seat| seat.channel_id.as_ref())
+        .ok_or_else(|| Error::Voice("voice seat is gone".into()))?;
+    id(channel)
 }
 
 fn channel_profile(store: &StateStore, channel: Id) -> Result<(VoiceProfile, u32), Error> {

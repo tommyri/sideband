@@ -2,13 +2,38 @@ use super::id;
 use crate::Error;
 use ss_core::Id;
 use ss_proto::v1;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Weak},
+};
+use tokio::sync::broadcast;
 
 /// A history page holds at most this many messages; a shorter one reached
 /// the end of the channel in the direction it was read.
 const PAGE: usize = 50;
 /// Above every message id: a range ending here is complete up to now.
 const LATEST: Id = Id::from_bytes([0xff; 16]);
+
+/// One ring per channel with outstanding HTTPS requests. A slow request
+/// that falls behind this many changes must fetch again.
+const PAGE_CHANGES: usize = 512;
+
+#[derive(Clone)]
+enum Change {
+    Edit(Id, Arc<v1::Message>),
+    Delete(Id),
+    Reaction(Id, v1::ReactionEmoji, u32, Option<bool>),
+    Evicted(Id),
+    Loaded(u64, Arc<Vec<Id>>),
+}
+
+/// Each request sees only changes after it began. Tickets own the ring,
+/// so completing, cancelling or failing the last fetch frees all payloads.
+pub(super) struct PageTicket {
+    source: Arc<broadcast::Sender<Change>>,
+    changes: broadcast::Receiver<Change>,
+    sequence: u64,
+}
 
 /// Sets one emoji's count on `message`. An emoji new to it goes last; a
 /// count of 0 removes it.
@@ -123,8 +148,8 @@ pub struct MessageCache {
     /// message adds a range apart from the newest one; the messages between
     /// them are not loaded.
     known: BTreeMap<Id, Id>,
-    /// The store revision of the last live event that changed this cache.
-    pub(super) changed: u64,
+    pending: Weak<broadcast::Sender<Change>>,
+    next_page: u64,
     /// How many reaction events each message has had. Who reacted can
     /// change while every count stays the same (one member takes theirs
     /// back as another adds the same emoji), so a list of names is read
@@ -132,6 +157,30 @@ pub struct MessageCache {
     reacted: BTreeMap<Id, u32>,
 }
 impl MessageCache {
+    pub(super) fn ticket(&mut self) -> PageTicket {
+        let source = self.pending.upgrade().unwrap_or_else(|| {
+            let source = Arc::new(broadcast::Sender::new(PAGE_CHANGES));
+            self.pending = Arc::downgrade(&source);
+            source
+        });
+        self.next_page = self.next_page.wrapping_add(1);
+        PageTicket {
+            changes: source.subscribe(),
+            source,
+            sequence: self.next_page,
+        }
+    }
+
+    pub(super) fn invalidate_pages(&mut self) {
+        self.pending = Weak::new();
+    }
+
+    fn record(&self, change: impl FnOnce() -> Change) {
+        if let Some(source) = self.pending.upgrade() {
+            let _ = source.send(change());
+        }
+    }
+
     /// All loaded messages in ascending ULID order, without duplicate echoes.
     pub fn ordered(&self) -> Vec<&v1::Message> {
         let mut merged: BTreeMap<_, _> = self.history.iter().collect();
@@ -164,6 +213,7 @@ impl MessageCache {
         count: u32,
         mine: Option<bool>,
     ) {
+        self.record(|| Change::Reaction(key, emoji.clone(), count, mine));
         if self.get(key).is_none() {
             return;
         }
@@ -210,6 +260,7 @@ impl MessageCache {
         self.deleted.insert(key, message);
     }
     pub(super) fn remove(&mut self, key: Id) {
+        self.record(|| Change::Delete(key));
         self.recent.remove(&key);
         self.history.remove(&key);
         self.unannounced.remove(&key);
@@ -222,6 +273,8 @@ impl MessageCache {
         }
         if created {
             self.unannounced.remove(&key);
+        } else {
+            self.record(|| Change::Edit(key, Arc::new(message.clone())));
         }
         if let Some(old) = self.history.get_mut(&key) {
             *old = message.clone();
@@ -237,29 +290,45 @@ impl MessageCache {
             if let Some((evicted, _)) = self.recent.pop_first()
                 && !self.history.contains_key(&evicted)
             {
+                self.record(|| Change::Evicted(evicted));
                 self.uncover(evicted);
                 self.reacted.remove(&evicted);
             }
         }
         Ok(())
     }
-    /// Merges a history page. `partial` says the server cut the page short
-    /// to stay within its byte budget, so it did not reach the end of the
-    /// channel even if it holds fewer than a page of messages.
+    #[cfg(test)]
     pub(super) fn load(
         &mut self,
         page: Vec<v1::Message>,
         fetch: Fetch,
         partial: bool,
     ) -> Result<(), Error> {
+        let ticket = self.ticket();
+        self.merge(ticket, page, fetch, partial).map(|_| ())
+    }
+
+    /// Use the original response to determine coverage, before live
+    /// deletions shorten the page or remove one of its endpoints.
+    /// A partial page hit the server's byte budget, not the end of history.
+    pub(super) fn merge(
+        &mut self,
+        mut ticket: PageTicket,
+        page: Vec<v1::Message>,
+        fetch: Fetch,
+        partial: bool,
+    ) -> Result<Vec<v1::Message>, Error> {
+        if !self.pending.ptr_eq(&Arc::downgrade(&ticket.source)) {
+            return Err(Error::StateChanged);
+        }
         // Validate the complete page before changing anything.
-        let page: Vec<_> = page
+        let mut page: BTreeMap<_, _> = page
             .into_iter()
             .map(|message| Ok((id(&message.id)?, message)))
             .collect::<Result<_, Error>>()?;
         let full = partial || page.len() >= PAGE;
-        let first = page.first().map(|(key, _)| *key);
-        let last = page.last().map(|(key, _)| *key);
+        let first = page.first_key_value().map(|(key, _)| *key);
+        let last = page.last_key_value().map(|(key, _)| *key);
         // A short page reached the end of the channel in its direction.
         let (from, to) = match fetch {
             Fetch::Before(before) => (
@@ -270,15 +339,69 @@ impl MessageCache {
             Fetch::Around(_) if full => (first, last),
             Fetch::Around(_) => (Some(Id::nil()), Some(LATEST)),
         };
-        for (key, message) in page {
-            if !self.recent.contains_key(&key) && !self.deleted.contains_key(&key) {
-                self.history.insert(key, message);
+        let mut evicted = BTreeSet::new();
+        // Replay absolute counts in control-stream order. An edit carries
+        // the message body but no reactions. Even rows not yet cached when
+        // the event arrived must reflect both kinds of change.
+        loop {
+            match ticket.changes.try_recv() {
+                Ok(Change::Edit(key, edited)) => {
+                    if let Some(row) = page.get_mut(&key) {
+                        let reactions = std::mem::take(&mut row.reactions);
+                        row.clone_from(&edited);
+                        row.reactions = reactions;
+                    }
+                }
+                Ok(Change::Delete(key)) => {
+                    page.remove(&key);
+                }
+                Ok(Change::Reaction(key, emoji, count, mine)) => {
+                    if let Some(row) = page.get_mut(&key) {
+                        react(row, &emoji, count, mine);
+                    }
+                }
+                Ok(Change::Evicted(key)) => {
+                    evicted.insert(key);
+                }
+                Ok(Change::Loaded(sequence, keys)) => {
+                    if sequence > ticket.sequence {
+                        for &key in keys.iter() {
+                            if let Some(row) = page.get_mut(&key)
+                                && let Some(current) = self.get(key)
+                            {
+                                row.clone_from(current);
+                            }
+                        }
+                    }
+                }
+                Err(broadcast::error::TryRecvError::Empty) => break,
+                Err(_) => return Err(Error::StateChanged),
+            }
+        }
+        page.retain(|key, _| !self.deleted.contains_key(key));
+        for (&key, message) in &mut page {
+            if let Some(current) = self.recent.get(&key) {
+                message.clone_from(current);
+            } else {
+                self.history.insert(key, message.clone());
             }
         }
         if let (Some(from), Some(to)) = (from, to) {
             self.cover(from, to);
         }
-        Ok(())
+        // A burst may have pushed live rows out of the rolling window
+        // between the server snapshot and this response.
+        for key in evicted {
+            if self.get(key).is_none() {
+                self.uncover(key);
+            }
+        }
+        if ticket.source.receiver_count() > 1 {
+            self.record(|| {
+                Change::Loaded(ticket.sequence, Arc::new(page.keys().copied().collect()))
+            });
+        }
+        Ok(page.into_values().collect())
     }
 
     /// Record that every message in `from..=to` is cached, merging the
@@ -378,6 +501,7 @@ impl MessageCache {
             .map(|message| Ok((id(&message.id)?, message)))
             .collect::<Result<_, Error>>()?;
         let fetched: BTreeSet<Id> = page.iter().map(|(key, _)| *key).collect();
+        self.invalidate_pages();
         let first = page.first().map(|(key, _)| *key);
         let gone: Vec<Id> = self
             .recent
@@ -465,6 +589,65 @@ mod tests {
             .map(|m| u128::from_be_bytes(m.id[..].try_into().unwrap()))
             .collect()
     }
+    #[test]
+    fn only_outstanding_pages_retain_changes_and_lag_never_partially_applies() {
+        let mut cache = MessageCache::default();
+        let cancelled = cache.ticket();
+        cache.remove(key(1));
+        drop(cancelled);
+        assert!(cache.pending.upgrade().is_none());
+
+        let failed = cache.ticket();
+        assert!(
+            cache
+                .merge(
+                    failed,
+                    vec![v1::Message::default()],
+                    Fetch::Before(None),
+                    false
+                )
+                .is_err()
+        );
+        assert!(cache.pending.upgrade().is_none());
+
+        let lagged = cache.ticket();
+        for _ in 0..PAGE_CHANGES {
+            cache.remove(key(1));
+        }
+        let current = cache.ticket();
+        cache.remove(key(2));
+        assert!(matches!(
+            cache.merge(lagged, page(1..4), Fetch::Before(None), false),
+            Err(Error::StateChanged)
+        ));
+        assert_eq!(cache.history_len(), 0);
+        assert!(!cache.segment(None).latest);
+        cache
+            .merge(current, page(2..4), Fetch::Before(None), false)
+            .unwrap();
+        assert_eq!(run(&cache, 3), [3]);
+        assert!(cache.pending.upgrade().is_none());
+    }
+
+    #[test]
+    fn history_does_not_hide_a_gap_left_by_live_eviction() {
+        let mut cache = MessageCache::default();
+        let ticket = cache.ticket();
+        for row in page(51..252) {
+            cache.upsert(row, true).unwrap();
+        }
+        cache
+            .merge(ticket, page(1..51), Fetch::Before(None), false)
+            .unwrap();
+        assert_eq!(run(&cache, 10), (1..51).collect::<Vec<_>>());
+        assert!(!cache.segment(Some(key(10))).latest);
+        assert_eq!(run(&cache, 200), (52..252).collect::<Vec<_>>());
+        cache
+            .load(page(51..101), Fetch::After(key(50)), false)
+            .unwrap();
+        assert_eq!(run(&cache, 10), (1..252).collect::<Vec<_>>());
+    }
+
     #[test]
     fn a_resync_that_drops_older_messages_forgets_their_coverage() {
         let mut cache = MessageCache::default();

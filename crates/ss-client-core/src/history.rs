@@ -15,8 +15,8 @@ impl Client {
     /// Redirects and environment proxies are disabled. HTTP and QUIC must
     /// use the same trust policy (the same leaf only in pinned mode).
     /// Pages are retained until reconnect.
-    /// If a live event changes this channel's messages while the request
-    /// runs, returns `StateChanged` for a retry.
+    /// Rows reflect live changes received during the request. A deleted
+    /// message is absent even when it was present in the HTTPS response.
     pub async fn load_older(
         &self,
         channel: Id,
@@ -36,15 +36,14 @@ impl Client {
         self.load_page(channel, Fetch::Around(around)).await
     }
 
-    /// A live event for the channel while a page is on its way (a reaction
-    /// in a busy channel, say) makes the page stale; it is read again, up to
-    /// [`PAGE_ATTEMPTS`] times in all, before `StateChanged` reaches the host.
+    /// Retry a stale session, resync, expired reaction cursor or overflow
+    /// of the bounded live changes, up to [`PAGE_ATTEMPTS`] times in all.
     async fn load_page(&self, channel: Id, fetch: Fetch) -> Result<Vec<v1::Message>, Error> {
         retry_stale(PAGE_ATTEMPTS, || self.load_page_once(channel, fetch)).await
     }
 
     async fn load_page_once(&self, channel: Id, fetch: Fetch) -> Result<Vec<v1::Message>, Error> {
-        let ticket = self.store.ticket()?;
+        let ticket = self.store.ticket(channel)?;
         let session = self.auth.read().clone().ok_or(Error::Disconnected)?;
         let (before, after, around) = match fetch {
             Fetch::Before(before) => (before, None, None),
@@ -61,10 +60,11 @@ impl Client {
             around,
         )
         .await?;
-        self.store
-            .history(channel, ticket, fetch, page.messages.clone(), page.partial)?;
+        let messages = self
+            .store
+            .history(channel, ticket, fetch, page.messages, page.partial)?;
         let _ = self.events.send(ClientEvent::MessagesChanged { channel });
-        Ok(page.messages)
+        Ok(messages)
     }
 }
 
