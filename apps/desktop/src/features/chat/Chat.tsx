@@ -468,6 +468,8 @@ export function Chat({
                   )}
                   {!message.deleted && (
                     <MessageFiles
+                      key={draftId}
+                      conversation={draftId}
                       server={server}
                       message={message.id}
                       attachments={message.attachments}

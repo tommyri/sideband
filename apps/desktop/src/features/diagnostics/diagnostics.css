@@ -1,0 +1,224 @@
+.diagnostics-wait {
+  padding: 24px;
+}
+.diagnostics {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary);
+}
+.diagnostics > header,
+.diagnostics > nav,
+.diagnostics > footer,
+.diagnostic-group > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.diagnostics > header {
+  height: 69px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+.diagnostics h1 {
+  flex: 0 0 clamp(142px, 24vw, 209px);
+  font-size: 24px;
+  line-height: 32px;
+}
+.diagnostics h1,
+.diagnostics h2,
+.diagnostic-graphs strong,
+.diagnostics dd {
+  font-weight: 600;
+  color: var(--text);
+}
+.diagnostics > header span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.diagnostics-live {
+  flex: none;
+  color: var(--mint);
+  margin-left: auto;
+}
+.diagnostics > nav {
+  padding: 15px 24px 10px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.diagnostics button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 6px 18px;
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  color: var(--text);
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.diagnostics nav button:not(:only-child) {
+  background: transparent;
+  color: var(--secondary);
+  border-color: transparent;
+}
+.diagnostics button:not(.primary):enabled:hover {
+  background: var(--panel-hover);
+}
+.diagnostics button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.diagnostics nav button[aria-current]:not(:only-child) {
+  background: var(--voice-tint);
+  color: var(--mint);
+}
+.diagnostics button.primary {
+  background: var(--coral);
+  color: var(--on-coral);
+  border-color: transparent;
+  min-width: 156px;
+}
+.diagnostics button.primary:enabled:hover {
+  filter: brightness(1.08);
+}
+.diagnostics-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: stretch;
+  overflow: auto;
+  padding: 14px 24px 24px;
+  overflow-wrap: anywhere;
+}
+.diagnostics h2,
+.diagnostic-graphs strong {
+  font-size: 19px;
+  line-height: 26px;
+}
+.diagnostics-body h2 {
+  margin-bottom: 2px;
+}
+.diagnostic-graphs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.diagnostic-graphs figure,
+.diagnostic-group,
+.diagnostics pre {
+  margin: 0;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 10px;
+}
+.diagnostic-graphs figure {
+  padding: 11px 14px;
+  min-height: 116px;
+}
+.diagnostic-graphs strong {
+  display: block;
+  margin-top: 4px;
+}
+.diagnostic-graphs svg,
+.diagnostic-graphs p {
+  width: 100%;
+  height: 36px;
+  margin-top: 6px;
+}
+.diagnostic-graphs path {
+  fill: none;
+  stroke: var(--mint);
+  stroke-width: 2;
+}
+.diagnostic-group {
+  padding: 8px 17px 10px;
+}
+.diagnostic-group > header {
+  justify-content: space-between;
+  min-height: 32px;
+}
+.diagnostic-group h3 {
+  color: var(--mint);
+  font-weight: 600;
+}
+.diagnostic-group dl > div {
+  display: grid;
+  grid-template-columns: min(178px, 30%) minmax(0, 1fr);
+  padding: 8px 0;
+}
+.diagnostic-group dd {
+  white-space: pre-line;
+}
+.diagnostics p,
+.diagnostic-graphs figcaption,
+.diagnostics dt {
+  font-size: 13px;
+}
+.diagnostics pre {
+  background: var(--rail);
+  padding: 16px 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  user-select: text;
+  overflow-y: auto;
+  min-height: 100px;
+  flex: 1;
+}
+.diagnostics > footer {
+  padding: 16px 24px;
+  min-height: 80px;
+  border-top: 1px solid var(--border);
+  justify-content: flex-end;
+}
+.diagnostics > footer p {
+  margin-right: auto;
+}
+.diagnostics [role='status'] {
+  color: var(--mint);
+}
+.diagnostics [role='alert'] {
+  color: var(--alert);
+}
+@media (max-width: 730px) {
+  .diagnostics > nav,
+  .diagnostics > footer,
+  .diagnostics > header,
+  .diagnostics-body {
+    padding-inline: 16px;
+  }
+  .diagnostics button {
+    padding-inline: 10px;
+  }
+  .diagnostics > footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .diagnostic-graphs {
+    gap: 8px;
+  }
+}
+@media (max-width: 540px) {
+  .diagnostic-graphs {
+    grid-template-columns: 1fr;
+  }
+  .diagnostics > footer {
+    padding-block: 8px;
+  }
+  .diagnostics > footer p {
+    flex-basis: 100%;
+  }
+  .diagnostics > header {
+    height: 54px;
+  }
+}

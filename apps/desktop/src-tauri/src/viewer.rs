@@ -94,6 +94,25 @@ impl Viewer {
 #[derive(Default)]
 pub struct Viewers(Mutex<BTreeMap<String, Arc<Viewer>>>);
 impl Viewers {
+    /// Keep one row per track, including paused mini-player alternatives.
+    /// The server address and native window label stay local.
+    pub(crate) fn diagnostics(&self, server: &str) -> Vec<serde_json::Value> {
+        lock(&self.0)
+            .values()
+            .filter_map(|view| {
+                let s = lock(&view.stats);
+                (s.server == server && !view.output.borrow().closed).then(|| {
+                    serde_json::json!({
+                        "track":s.track,"state":s.state,"backend":s.backend,"fps":s.fps,
+                        "bitrate":s.bitrate,"dropped":s.dropped,"decodeErrors":s.decode_errors,
+                        "rendition":s.rendition,"skewMs":s.skew_ms,
+                        "popped":view.popped.load(Ordering::Acquire)
+                    })
+                })
+            })
+            .collect()
+    }
+
     pub(crate) fn watching(&self, server: &str) -> Vec<Watching> {
         lock(&self.0)
             .values()
@@ -165,6 +184,14 @@ pub async fn open_stream_viewer(
                 let _ = ready.send(result.clone());
             }
             lock(&handle.state::<Viewers>().0).remove(&name);
+            handle
+                .state::<AppState>()
+                .diagnostics
+                .record(if result.is_ok() {
+                    "Stopped watching a share"
+                } else {
+                    "Share playback interrupted"
+                });
             worker.output.send_replace(Output {
                 closed: true,
                 ..Default::default()
@@ -181,6 +208,7 @@ pub async fn open_stream_viewer(
         return Err(error(e));
     }
     started.await.map_err(error)?.map_err(error)?;
+    state.diagnostics.record("Watching a share");
     viewer
         .summary(&server_id)
         .ok_or_else(|| error("The share has ended."))
@@ -493,9 +521,20 @@ mod tests {
         assert_eq!(viewers.watching("night")[0].label, "viewer-a");
         assert_eq!(viewers.watching("day")[0].label, "viewer-b");
         a.popped.store(true, Ordering::Release);
+        lock(&a.stats).skew_ms = Some(-13);
+        let rows = viewers.diagnostics("night");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["skewMs"], -13);
+        assert_eq!(rows[0]["popped"], true);
+        assert!(!rows[0].to_string().contains("night"));
+        assert!(!rows[0].to_string().contains("viewer-a"));
         assert!(viewers.watching("night")[0].popped);
         assert!(!viewers.watching("day")[0].popped);
         a.close();
+        assert_eq!(
+            viewers.diagnostics("night"),
+            Vec::<serde_json::Value>::new()
+        );
         assert!(viewers.watching("night").is_empty());
         assert_eq!(viewers.watching("day")[0].track, 7);
     }

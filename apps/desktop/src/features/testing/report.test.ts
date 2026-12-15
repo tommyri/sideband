@@ -24,6 +24,14 @@ it('versions reports and defaults to human not-run outcomes', () => {
   )
   expect(report.recording).toEqual({ capturedByApp: false, included: false })
 })
+it('keeps recorder timestamps intact while redacting hosts alongside them', () => {
+  const recorder = new Recorder('diagnostics', {}, {})
+  recorder.finish({ host: 'studio.local:8080' })
+  const report = preview(recorder.run) as Record<string, unknown>
+  expect(report.startedAt).toBe(recorder.run.startedAt)
+  expect(report.endedAt).toBe(recorder.run.endedAt)
+  expect(JSON.stringify(report)).not.toContain('studio.local')
+})
 it('bounds and orders retention and freezes finished runs', () => {
   const r = new Recorder('device-recovery', {}, {}, 100)
   for (let i = 0; i < LIMIT + 20; i++)

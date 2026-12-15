@@ -1,5 +1,11 @@
+import { Channel } from '@tauri-apps/api/core'
+import { createContext } from 'react'
+import type { BridgeAttachment } from '../../lib/generated/BridgeAttachment'
 import { invokeBridge } from '../../lib/tauri'
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
+export const DownloadScope = createContext('')
+export const previewLimits = { image: 5, video: 10 } as const
+export type AutoPreview = keyof typeof previewLimits
 export type FileRequest = {
   transfer: string
   server: string
@@ -8,10 +14,30 @@ export type FileRequest = {
   filename: string
   data?: string
   preview?: string
-  save: boolean
+  autoPreview?: AutoPreview
+  save: false
 }
 export const transferFile = (request: FileRequest) =>
   invokeBridge<string>('attachment_transfer', { request })
+export type Receipt = { id: string; filename: string; canOpen: boolean }
+export const saveFile = (
+  transfer: string,
+  server: string,
+  file: BridgeAttachment,
+  progress: (bytes: number) => void,
+) =>
+  invokeBridge<Receipt>('attachment_transfer', {
+    request: {
+      transfer,
+      server,
+      attachment: file.id,
+      filename: file.filename,
+      save: true,
+      progress: new Channel<number>(progress),
+    },
+  })
+export const savedFile = (id: string, action: 'open' | 'reveal') =>
+  invokeBridge<void>('saved_attachment', { id, action })
 export const cancelFile = (transfer: string) =>
   invokeBridge<void>('cancel_attachment', { transfer }).catch(() => {})
 export async function fileData(file: File) {
@@ -28,6 +54,14 @@ export function mediaKind(mime: string) {
     return 'audio'
   return null
 }
+export function autoKind(file: BridgeAttachment) {
+  const kind = mediaKind(file.mime)
+  if (!kind || kind === 'audio' || file.size <= 0) return null
+  return file.size <= previewLimits[kind] * 1024 * 1024 ? kind : null
+}
+export function errorCode(error: unknown) {
+  return typeof error === 'object' && error && 'code' in error ? error.code : null
+}
 export function fileSize(size: number) {
   return size < 1024
     ? `${size} B`
@@ -37,6 +71,10 @@ export function fileSize(size: number) {
 }
 export function mediaBlob(data: string, mime: string) {
   if (!mediaKind(mime)) throw new Error('This file type cannot be previewed.')
-  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+  // Decode directly into the byte buffer. Uint8Array.from(string, callback)
+  // first materializes a potentially multi-million-element list of characters.
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
   return URL.createObjectURL(new Blob([bytes], { type: mime }))
 }

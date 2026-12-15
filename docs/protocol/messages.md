@@ -15,7 +15,7 @@ connection lifecycle, limits and REST are in the
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo), [`SettingsChange`](#settingschange), [`SettingsFieldChange`](#settingsfieldchange), [`ServerSettingsChanged`](#serversettingschanged)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
-- [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
+- [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`GetConnectionStats`](#getconnectionstats), [`ConnectionStats`](#connectionstats), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
 - [messages.proto](#messagesproto): [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
@@ -922,6 +922,7 @@ One client control message.
 | `get_reaction_limits` | 59 | [`GetReactionLimits`](#getreactionlimits) | `oneof msg` |  |
 | `set_reaction_limits` | 60 | [`SetReactionLimits`](#setreactionlimits) | `oneof msg` |  |
 | `list_welcome_page` | 61 | [`ListWelcomePage`](#listwelcomepage) | `oneof msg` |  |
+| `get_connection_stats` | 62 | [`GetConnectionStats`](#getconnectionstats) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -1000,6 +1001,22 @@ Positive response to a client request.
 | `reaction_page` | 18 | [`ReactionPage`](#reactionpage) | `oneof result` | `ListReactions` returned this page. |
 | `reaction_limits` | 19 | [`ReactionSettings`](#reactionsettings) | `oneof result` | `GetReactionLimits` or `SetReactionLimits` returned the limits now in force and the ceilings. |
 | `welcome_page` | 20 | [`WelcomePage`](#welcomepage) | `oneof result` | ListWelcomePage returned this part of the sign-in state. |
+| `connection_stats` | 21 | [`ConnectionStats`](#connectionstats) | `oneof result` | The server's sending path to this authenticated connection only. |
+
+### `GetConnectionStats`
+
+No selector: callers cannot inspect another session.
+
+No fields.
+
+### `ConnectionStats`
+
+Cumulative QUIC path counters, not voice frames or UDP datagrams.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `sent_packets` | 1 | `uint64` |  |  |
+| `lost_packets` | 2 | `uint64` |  |  |
 
 ### `Error`
 

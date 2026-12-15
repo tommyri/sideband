@@ -7105,6 +7105,7 @@ dependencies = [
  "getrandom 0.4.3",
  "gtk",
  "image",
+ "infer",
  "mach2 0.6.0",
  "moq-net",
  "moq-video",

@@ -7,7 +7,13 @@ vi.mock('../../lib/tauri', () => ({
   invokeBridge: vi.fn(async () => {}),
 }))
 
-const defaults = { theme: 'dark', size: 100, clock: '24-hour', spacing: 'comfortable' }
+const defaults = {
+  theme: 'dark',
+  size: 100,
+  clock: '24-hour',
+  spacing: 'comfortable',
+  autoMedia: true,
+}
 const key = 'sideband.display.v1'
 let stop: (() => void) | undefined
 let media: EventTarget & { matches: boolean }
@@ -43,7 +49,13 @@ it('applies the saved appearance before revealing the window, including after re
     size: 100,
     reveal: true,
   })
-  const changed = { theme: 'light', size: 125, spacing: 'compact', clock: '12-hour' } as const
+  const changed = {
+    theme: 'light',
+    size: 125,
+    spacing: 'compact',
+    clock: '12-hour',
+    autoMedia: false,
+  } as const
   useDisplay.setState(changed)
   expect(invokeBridge).toHaveBeenLastCalledWith('apply_display', {
     theme: 'light',
@@ -82,6 +94,15 @@ it('tracks OS changes only in system mode and clears the native override', () =>
   media.dispatchEvent(new Event('change'))
   expect(theme()).toBe('light')
   expect(readDisplay().theme).toBe('light')
+})
+it('applies changes from another window without persisting them again', () => {
+  stop = installDisplay()
+  localStorage.setItem(key, JSON.stringify({ ...defaults, theme: 'light', autoMedia: false }))
+  const write = vi.spyOn(Storage.prototype, 'setItem')
+  window.dispatchEvent(new StorageEvent('storage', { key }))
+  expect(useDisplay.getState().autoMedia).toBe(false)
+  expect(document.documentElement.dataset.theme).toBe('light')
+  expect(write).not.toHaveBeenCalled()
 })
 
 it('keeps the interface usable without writable storage', () => {

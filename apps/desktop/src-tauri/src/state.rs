@@ -27,6 +27,7 @@ pub struct AppState {
     pub close_to_tray: AtomicBool,
     /// Custom emoji sets and their image cache, under `emoji/`.
     pub emoji: crate::emoji::Emoji,
+    pub(crate) diagnostics: crate::diagnostics::Diagnostics,
 }
 
 impl AppState {
@@ -50,6 +51,7 @@ impl AppState {
             audio_test: Mutex::new(None),
             close_to_tray: AtomicBool::new(true),
             emoji: crate::emoji::Emoji::open(path.join("emoji")),
+            diagnostics: crate::diagnostics::Diagnostics::new(),
         })
     }
 

@@ -290,7 +290,13 @@ fn read_state(sample: &Sample) -> ReadState {
 }
 
 fn ack_result(sample: &Sample) -> Option<ack::Result> {
-    match sample.pick % 11 {
+    match sample.pick % 12 {
+        11 => Some(ack::Result::ConnectionStats(
+            ss_proto::v1::ConnectionStats {
+                sent_packets: sample.bits,
+                lost_packets: u64::from(sample.pick),
+            },
+        )),
         0 => None,
         1 => Some(ack::Result::Empty(ss_proto::v1::Empty {})),
         2 => Some(ack::Result::MessageId(sample.blob.clone())),
@@ -336,7 +342,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 48;
+    let which = selector % 49;
     if which == 0 {
         return None;
     }
@@ -562,6 +568,7 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             per_member: Some(sample.extra),
             expected_revision: sample.text.clone(),
         }),
+        48 => client_envelope::Msg::GetConnectionStats(ss_proto::v1::GetConnectionStats {}),
         _ => client_envelope::Msg::SetPreferredQuality(SetPreferredQuality {
             track_id: sample.pick,
             max_height: sample.extra,
@@ -916,7 +923,7 @@ fn every_variant_round_trips() {
         .expect("runtime");
     for flag in [false, true] {
         let sample = fixed_sample(flag);
-        for selector in 0..48 {
+        for selector in 0..49 {
             let message = client_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));

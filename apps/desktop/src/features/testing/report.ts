@@ -5,7 +5,7 @@ import type { Snapshot } from '../settings/shortcuts/store'
 export const definitions = {
   diagnostics: {
     title: 'Diagnostics snapshot',
-    tasks: ['T-063'],
+    tasks: ['T-063', 'T-160'],
     steps: [
       'Review the diagnostics with a listener and record the observed problem; statistics alone do not prove audible quality.',
     ],
@@ -253,7 +253,12 @@ export function redact(text: string): string {
   )
 }
 function clean(value: Json, omit: boolean): Json {
-  if (typeof value === 'string') return redact(value)
+  if (typeof value === 'string') {
+    // A complete ISO instant from the recorder also contains what looks
+    // like a host:port. Keep it intact so two reports can be aligned.
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return value
+    return redact(value)
+  }
   if (Array.isArray(value)) return value.map((v) => clean(v, omit))
   if (value && typeof value === 'object')
     return Object.fromEntries(

@@ -4,8 +4,10 @@ import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
+import { checkDiagnostics } from './diagnostics.mjs'
 import { checkViewer, checkPopup } from './viewer.mjs'
 import { checkPicker } from './share-picker.mjs'
+import { checkAttachments } from './attachments.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
 import { liveSettings } from './live-settings.mjs'
 
@@ -37,6 +39,22 @@ test('Share picker supports keyboard selection and per-server options at 125% si
   page.setDefaultTimeout(5000)
   await checkPicker(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })
+
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`Chat attachments preview, browse and download at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkAttachments(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      openGeneral,
+    )
+  })
+}
 
 // A locator click can scroll a clipped control into view. Check the original viewport first.
 async function assertReachable(control) {
@@ -3966,4 +3984,11 @@ test('in a window too short for the picker on either side it shrinks beside its 
   // Search, the footer and at least a row of emoji still show.
   assert.ok(await page.getByPlaceholder('Search emoji').isVisible())
   assert.ok(await page.getByText('Choose an emoji to react to Owen’s message.').isVisible())
+})
+
+test('Diagnostics follows active streams, previews a private report and clears on disconnect', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 960, height: 704 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkDiagnostics(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })

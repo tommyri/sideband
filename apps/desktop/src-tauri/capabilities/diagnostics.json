@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "diagnostics",
+  "description": "Diagnostics uses app commands and only the notification plugin's startup check.",
+  "windows": ["diagnostics"],
+  "permissions": ["notification:allow-is-permission-granted"]
+}

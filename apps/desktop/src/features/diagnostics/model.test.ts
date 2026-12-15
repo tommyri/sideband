@@ -22,10 +22,9 @@ it('breaks graphs at unavailable data and delayed polls', () => {
 })
 it('exports the shared schema, redaction, no recordings and truthful missing latency', () => {
   const value = report(
-    { commit: 'test' },
+    { commit: 'test', origin: 'password=seed-password token=seed-token invite=seed-invite' },
     { devices: [{ name: 'Private device' }], audio: { input: 'private' } },
     [{ at: 10, snapshot: fixture }],
-    'password=seed-password token=seed-token invite=seed-invite',
     20,
   ) as Record<string, unknown>
   const text = JSON.stringify(value)

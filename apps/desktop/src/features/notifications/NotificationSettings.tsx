@@ -78,7 +78,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
               <input
                 type="checkbox"
                 role="switch"
-                className="notification-switch"
+                className="settings-switch"
                 aria-label={title}
                 checked={draft[key]}
                 onChange={(e) => edit({ [key]: e.target.checked })}

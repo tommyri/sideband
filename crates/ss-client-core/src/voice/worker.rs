@@ -58,6 +58,9 @@ pub(super) enum Update {
 #[derive(Debug, Clone, Default)]
 pub(super) struct WorkerStats {
     pub graph: GraphSnapshot,
+    pub gate: TalkGate,
+    pub device_backend: DeviceBackend,
+    pub processing: ss_audio::processing::ProcessingConfig,
     pub input_dbfs: f32,
     pub underruns: u64,
     pub overruns: u64,
@@ -1366,6 +1369,9 @@ impl Runtime {
         });
         *self.shared.stats.write() = WorkerStats {
             graph,
+            gate: self.config.gate,
+            device_backend: self.config.device_backend,
+            processing: self.config.processing,
             input_dbfs: self.input_dbfs,
             underruns,
             overruns,

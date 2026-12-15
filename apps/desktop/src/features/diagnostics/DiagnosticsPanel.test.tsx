@@ -2,36 +2,70 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DiagnosticsPanel } from './DiagnosticsPanel'
+import { DiagnosticsLauncher } from './DiagnosticsLauncher'
 import { invokeBridge } from '../../lib/tauri'
-import { fixture } from './fixture'
+import { useAppStore } from '../../store/app-store'
+import { fixture, local } from './fixture'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
+let reading = { snapshot: fixture, local }
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 beforeEach(() => {
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true
-  }
+  reading = { snapshot: fixture, local }
   vi.mocked(invokeBridge).mockImplementation(async (command) => {
-    if (command === 'diagnostics_snapshot') return fixture
+    if (command === 'diagnostics_snapshot') return reading
     if (command === 'test_build_identity') return { commit: 'test' }
     if (command === 'export_test_report') return '/Downloads/report.zip'
+    if (command === 'diagnostics_selection' || command === 'open_diagnostics') return
+    if (command === 'audio_environment')
+      return {
+        preferences: { input: 'secret-input', binding: 'secret-key' },
+        devices: [{ id: 'secret-input', name: 'private microphone' }],
+      }
     throw new Error('No environment')
   })
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.clearAllMocks()
 })
-it('opens on the diagnostic shortcut, shows core values, exports redacted JSON and stops polling on close', async () => {
+it('routes the exact shortcut to the native window, forwards selection and never polls in main', async () => {
+  render(<DiagnosticsLauncher />)
+  act(() => useAppStore.getState().selectServer('second'))
+  expect(invokeBridge).toHaveBeenCalledWith('diagnostics_selection', { serverId: 'second' })
+  const key = { code: 'KeyD', ctrlKey: true, shiftKey: true }
+  for (const other of [{ repeat: true }, { altKey: true }, { metaKey: true }, { shiftKey: false }])
+    fireEvent.keyDown(window, { ...key, ...other })
+  expect(invokeBridge).not.toHaveBeenCalledWith('open_diagnostics')
+  fireEvent.keyDown(window, key)
+  expect(invokeBridge).toHaveBeenCalledWith('open_diagnostics')
+  expect(invokeBridge).not.toHaveBeenCalledWith('diagnostics_snapshot')
+})
+it('isolates local values and exports the same frozen report that was previewed', async () => {
   render(<DiagnosticsPanel />)
-  fireEvent.keyDown(window, { code: 'KeyD', ctrlKey: true, shiftKey: true, altKey: true })
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  fireEvent.keyDown(window, { code: 'KeyD', ctrlKey: true, shiftKey: true })
   await screen.findByText('24 ms')
-  expect(screen.getByText('1350 bytes')).toBeInTheDocument()
-  fireEvent.change(screen.getByLabelText(/Notes/), { target: { value: 'token=seed-secret' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Preview redacted diagnostics' }))
-  expect(screen.getByLabelText('Diagnostics export preview')).not.toHaveTextContent('seed-secret')
-  fireEvent.click(screen.getByRole('button', { name: 'Save log bundle' }))
-  await screen.findByRole('status')
+  click('Connection')
+  expect(screen.getByText(local.host)).toBeVisible()
+  expect(screen.getByText(/2 of 100 outbound · 1 of 208 inbound/)).toBeVisible()
+  click('Voice')
+  expect(screen.getByText('private microphone')).toBeVisible()
+  click('Preview report')
+  const preview = screen.getByLabelText('Diagnostics export preview').textContent!
+  const latest = JSON.parse(preview).finalContext.latest
+  for (const key of [
+    'app',
+    'connection',
+    'transport',
+    'voice',
+    'details',
+    'sending',
+    'watching',
+    'storage',
+    'events',
+  ])
+    expect(latest).toHaveProperty(key)
+  click('Save log bundle')
+  await screen.findByText('Saved to Downloads.')
   const call = vi.mocked(invokeBridge).mock.calls.find(([c]) => c === 'export_test_report')
   const files = call?.[1]?.files as { name: string; bytes: number[] }[]
   expect(files.map((f) => f.name)).toEqual([
@@ -40,29 +74,49 @@ it('opens on the diagnostic shortcut, shows core values, exports redacted JSON a
     'diagnostics.log',
     'notes.txt',
   ])
-  for (const file of files)
-    expect(new TextDecoder().decode(new Uint8Array(file.bytes))).not.toContain('seed-secret')
-  fireEvent.click(screen.getByRole('button', { name: 'Close diagnostics' }))
-  const before = vi.mocked(invokeBridge).mock.calls.length
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 600))
-  })
-  expect(vi.mocked(invokeBridge).mock.calls).toHaveLength(before)
+  const contents = files.map((file) => new TextDecoder().decode(new Uint8Array(file.bytes)))
+  expect(contents[0]).toBe(preview)
+  expect(JSON.parse(contents[2]!)).toEqual(fixture.events)
+  for (const text of contents)
+    for (const secret of [
+      'secret-input',
+      'secret-key',
+      'private microphone',
+      ...Object.values(local).flat(),
+    ])
+      expect(text).not.toContain(secret)
 })
-it('reports the native reason when saving the bundle fails', async () => {
-  vi.mocked(invokeBridge).mockImplementation(async (command) => {
-    if (command === 'diagnostics_snapshot') return fixture
-    if (command === 'test_build_identity') return { commit: 'test' }
-    if (command === 'export_test_report')
-      throw { code: 'io', message: 'Could not create the reports folder.' }
-    throw new Error('No environment')
-  })
+it('keeps sampling behind the preview, resets on reconnect and stops on unmount', async () => {
+  vi.useFakeTimers()
+  const view = render(<DiagnosticsPanel />)
+  await act(() => vi.advanceTimersByTimeAsync(0))
+  click('Preview report')
+  const initial = screen.getByLabelText('Diagnostics export preview').textContent
+  reading = { local, snapshot: { ...fixture, transport: { ...fixture.transport!, rttMs: 91 } } }
+  await act(() => vi.advanceTimersByTimeAsync(500))
+  expect(screen.getByLabelText('Diagnostics export preview').textContent).toEqual(initial)
+  reading = { ...reading, local: { ...local, sessionKey: 'new connection' } }
+  await act(() => vi.advanceTimersByTimeAsync(500))
+  expect(screen.queryByLabelText('Diagnostics export preview')).toBeNull()
+  expect(screen.getByText('91 ms')).toBeVisible()
+  click('Preview report')
+  expect(
+    JSON.parse(screen.getByLabelText('Diagnostics export preview').textContent!).events,
+  ).toHaveLength(1)
+  view.unmount()
+  vi.clearAllMocks()
+  await act(() => vi.advanceTimersByTimeAsync(12000))
+  expect(invokeBridge).not.toHaveBeenCalled()
+})
+it('keeps the preview available after a save failure', async () => {
   render(<DiagnosticsPanel />)
-  fireEvent.keyDown(window, { code: 'KeyD', ctrlKey: true, shiftKey: true })
   await screen.findByText('24 ms')
-  fireEvent.click(screen.getByRole('button', { name: 'Preview redacted diagnostics' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Save log bundle' }))
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Could not create the reports folder.',
-  )
+  click('Preview report')
+  vi.mocked(invokeBridge).mockRejectedValueOnce({
+    code: 'io',
+    message: 'Could not create the reports folder.',
+  })
+  click('Save log bundle')
+  await screen.findByText(/Could not create the reports folder/)
+  expect(screen.getByLabelText('Diagnostics export preview')).toBeVisible()
 })

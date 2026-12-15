@@ -1676,6 +1676,13 @@ async fn handle(
     msg: &Msg,
 ) -> Option<Result<crate::handlers::CommandReply, crate::handlers::Error>> {
     let user = context.user_id;
+    if matches!(msg, Msg::GetConnectionStats(_)) {
+        let counters = server.registry.sending_path(context.conn_id)?;
+        return Some(Ok(crate::handlers::CommandReply {
+            ack: v1::ack::Result::ConnectionStats(counters),
+            events: Vec::new(),
+        }));
+    }
     if let Some(result) = server.presence.dispatch(user, msg) {
         return Some(result);
     }

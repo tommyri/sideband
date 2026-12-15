@@ -152,6 +152,8 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
                     filename: a.filename.clone(),
                     mime: a.mime.clone(),
                     size: a.size,
+                    width: a.width,
+                    height: a.height,
                 })
             })
             .collect::<Result<_, ApiError>>()?,
@@ -484,6 +486,31 @@ pub fn open_chat_link(app: tauri::AppHandle, url: String) -> Result<(), ApiError
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn message_view_preserves_attachment_dimensions_when_known() {
+        let picture = v1::Attachment {
+            id: bytes::Bytes::copy_from_slice(&Id::generate().as_bytes()),
+            width: Some(1200),
+            height: Some(900),
+            ..Default::default()
+        };
+        let document = v1::Attachment {
+            id: bytes::Bytes::copy_from_slice(&Id::generate().as_bytes()),
+            ..Default::default()
+        };
+        let view = message_view(&v1::Message {
+            id: bytes::Bytes::copy_from_slice(&Id::generate().as_bytes()),
+            channel_id: bytes::Bytes::copy_from_slice(&Id::generate().as_bytes()),
+            attachments: vec![picture, document],
+            ..Default::default()
+        })
+        .unwrap();
+        let files = serde_json::to_value(view.attachments).unwrap();
+        assert_eq!(files[0]["width"], 1200);
+        assert_eq!(files[0]["height"], 900);
+        assert!(files[1].get("width").is_none());
+        assert!(files[1].get("height").is_none());
+    }
     #[test]
     fn bindings_round_trip_trimmed_utf8_and_skip_code() {
         let key = Id::generate().to_string();

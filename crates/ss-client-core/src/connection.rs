@@ -135,6 +135,7 @@ pub(crate) struct TransportStats {
 
 #[derive(Clone)]
 pub(crate) struct MediaLink {
+    pub(crate) diagnostics: Arc<parking_lot::Mutex<crate::diagnostics::History>>,
     pub(crate) video: Arc<parking_lot::Mutex<crate::media::viewer::Hub>>,
     pub(crate) audio_clocks: Arc<parking_lot::Mutex<BTreeMap<u32, crate::media::AudioClock>>>,
     pub(crate) capture_clock: Arc<parking_lot::Mutex<Option<crate::media::AudioClock>>>,
@@ -150,6 +151,7 @@ impl MediaLink {
         let (incoming, _) = broadcast::channel(512);
         Self {
             video: Arc::default(),
+            diagnostics: Arc::default(),
             audio_clocks: Arc::default(),
             capture_clock: Arc::default(),
             outgoing,
@@ -653,6 +655,19 @@ impl Runner {
                 .await;
             // Read first: quinn's `close` replaces the peer's reason.
             let code = close_code(live.connection.quic());
+            let cause = match (code, &outcome) {
+                (Some(CLOSE_SHUTDOWN), _) => "Server shut down",
+                (Some(CLOSE_RATE_LIMITED), _) => "Media rate limited",
+                (Some(CLOSE_KICKED), _) => "Removed from server",
+                (Some(CLOSE_BANNED), _) => "Banned from server",
+                (Some(CLOSE_SIGNED_OUT), _) => "Session revoked",
+                (_, Ok(())) => "Session ended",
+                (_, Err(Error::Timeout)) => "Request timed out",
+                (_, Err(Error::Protocol(_))) => "Protocol error",
+                (_, Err(Error::Server { .. })) => "Server refused session",
+                _ => "Connection interrupted",
+            };
+            self.media.diagnostics.lock().disconnected(cause);
             if outcome.as_ref().is_err_and(|error| !terminal(error)) {
                 live.connection
                     .close(RECONNECT_CLOSE_CODE, b"client reconnecting");
@@ -802,6 +817,7 @@ impl Runner {
         // Publish the live state as media starts, even if an older send still awaits its Ack.
         self.typing.clear();
         self.media.connected(Some(&next.connection));
+        self.media.diagnostics.lock().reconnected();
         next.start_media(&self.media);
         let _ = self.events.send(ClientEvent::Resynced);
         self.status(ConnectionState::Connected);

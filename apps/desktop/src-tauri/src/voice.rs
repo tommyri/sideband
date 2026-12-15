@@ -122,6 +122,7 @@ pub async fn stop(state: &AppState, only_server: Option<&str>) -> Result<(), Api
     active.session.release_ptt();
     // Close the microphone synchronously, without playing an extra Mute cue.
     active.session.mute_for_leave();
+    state.diagnostics.record("Voice disconnected");
     let client = state.client(&active.server);
     let connected = client
         .as_ref()
@@ -284,6 +285,7 @@ async fn join_with_config(
     session.play_cue(ss_client_core::voice::Cue::Join);
     let mut voice = state.voice.lock().await;
     *voice = Some(ActiveVoice::new(server, session, &client));
+    state.diagnostics.record("Voice connected");
     client.state().local_call_changed();
     Ok(())
 }
@@ -751,6 +753,9 @@ mod tests {
         let transport = client.diagnostics().expect("live transport diagnostics");
         assert!(transport.path_mtu_bytes >= 1200);
         assert!(transport.congestion_window_bytes > 0);
+        assert!(transport.sent_bytes > 0 && transport.received_bytes > 0);
+        assert!(transport.sent_datagrams > 0 && transport.received_datagrams > 0);
+        assert_eq!(client.connection_diagnostics().reconnects, 0);
         state.clients().insert(client).unwrap();
         let config = || AudioConfig {
             source: AudioSource::Test,
@@ -780,6 +785,11 @@ mod tests {
             );
             assert!(details["inputRateHz"].is_null());
             assert!(details["encoderFec"].is_boolean());
+            assert_eq!(details["codec"], "Opus");
+            assert_eq!(details["talkMode"], "Push-to-talk");
+            assert!(details["frameMs"].is_number());
+            assert!(details["inputDbfs"].is_number());
+            assert_eq!(details["transmitting"], true);
             active.release_ptt();
             tokio::time::timeout(Duration::from_millis(100), async {
                 while !active.session.speaking_users().is_empty() {

@@ -289,6 +289,8 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   font-size: 12px;
 }
 .chat-body {
+  /* Keep paragraph margins inside the body when reactions follow it directly. */
+  display: flow-root;
   color: var(--text);
   font-size: 16px;
   line-height: 24px;
@@ -699,12 +701,6 @@ html[data-theme='light'] .chat-rich {
   color: var(--muted);
 }
 
-.chat-files {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
-  gap: 10px;
-}
-.chat-file,
 .chat-link-card {
   border: 1px solid var(--border);
   padding: 12px;
@@ -712,20 +708,8 @@ html[data-theme='light'] .chat-rich {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.chat-file-label,
-.chat-file-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-}
-.chat-file-label {
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.chat-file button,
 .chat-upload-list button,
-.chat-link-card button:not(.chat-inline-link),
+.chat-link-card > button:not(.chat-inline-link),
 .chat-preview-show {
   color: inherit;
   background: transparent;
@@ -733,34 +717,6 @@ html[data-theme='light'] .chat-rich {
   border-radius: 4px;
   padding: 5px 8px;
   cursor: pointer;
-}
-.chat-file button:disabled {
-  opacity: 0.5;
-}
-.chat-file img,
-.chat-file video {
-  display: block;
-  max-height: 240px;
-  max-width: 100%;
-  object-fit: contain;
-}
-.chat-file audio {
-  max-width: 100%;
-}
-.chat-lightbox {
-  max-width: 90vw;
-  max-height: 90vh;
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-.chat-lightbox::backdrop {
-  background: #000b;
-}
-.chat-lightbox img {
-  max-width: 85vw;
-  max-height: 75vh;
-  margin-top: 12px;
 }
 .chat-upload-list {
   max-height: 120px;
@@ -778,8 +734,7 @@ html[data-theme='light'] .chat-rich {
   padding: 4px;
   overflow-wrap: anywhere;
 }
-.chat-upload-list progress,
-.chat-file progress {
+.chat-upload-list progress {
   width: 80px;
 }
 .chat-link-card {

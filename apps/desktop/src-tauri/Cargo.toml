@@ -17,6 +17,7 @@ serde_json.workspace = true
 
 [dependencies]
 image.workspace = true
+infer.workspace = true
 bytes.workspace = true
 getrandom.workspace = true
 data-encoding = "2"

@@ -1,14 +1,16 @@
-//! Explicit, cancellable transfers. No bearer tokens or server URLs reach the webview.
+//! Cancellable attachment transfers. No bearer tokens or server URLs reach the webview.
+mod downloads;
 use crate::{
     commands::{api_error, parse_server_id},
     state::AppState,
     types::ApiError,
 };
 use base64::Engine;
-use serde::Deserialize;
+pub use downloads::Downloads;
+use serde::{Deserialize, Serialize};
 use ss_client_core::attachments::MAX_FILE_BYTES;
 use ss_core::Id;
-use std::{io::Write, path::Path};
+use std::time::{Duration, Instant};
 use tauri::{Manager, State};
 use tokio::sync::watch;
 
@@ -23,6 +25,8 @@ pub struct FileRequest {
     data: Option<String>,
     save: bool,
     preview: Option<String>,
+    auto_preview: Option<AutoPreview>,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
 }
 fn error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new("attachment", e.to_string())
@@ -30,128 +34,138 @@ fn error(e: impl std::fmt::Display) -> ApiError {
 fn id(value: Option<&str>) -> Result<Id, ApiError> {
     value.unwrap_or_default().parse().map_err(error)
 }
-fn safe_filename(value: &str) -> String {
-    let name: String = value
-        .chars()
-        .map(|c| {
-            if c.is_control() || "/\\:<>\"|?*".contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .take(180)
-        .collect();
-    let name = name.trim_matches([' ', '.']);
-    if name.is_empty() {
-        "file".into()
-    } else {
-        name.to_owned()
+
+fn transfer_error(err: ss_client_core::Error) -> ApiError {
+    use reqwest::StatusCode as Status;
+    use ss_client_core::Error as E;
+    let too_large = || ApiError::new("attachment_too_large", "This file exceeds the size limit.");
+    match err {
+        E::ResponseTooLarge => too_large(),
+        E::Http(http) => match http.status() {
+            Some(Status::NOT_FOUND | Status::GONE) => ApiError::new(
+                "attachment_unavailable",
+                "This file has expired or was removed.",
+            ),
+            Some(Status::UNAUTHORIZED | Status::FORBIDDEN) => ApiError::new(
+                "attachment_forbidden",
+                "You do not have permission to transfer this file.",
+            ),
+            Some(Status::PAYLOAD_TOO_LARGE) => too_large(),
+            Some(Status::TOO_MANY_REQUESTS) => busy(),
+            None if http.is_timeout() => error("The transfer timed out. Try again."),
+            _ => error("The file transfer failed. Try again."),
+        },
+        other => api_error(other),
     }
 }
-fn save_file(folder: &Path, filename: &str, data: &[u8]) -> Result<String, ApiError> {
-    std::fs::create_dir_all(folder).map_err(error)?;
-    // Prefix avoids reserved Windows names and collisions; never overwrite a local file.
-    let path = folder.join(format!("{}-{}", Id::generate(), safe_filename(filename)));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(error)?;
-    // Marked before the first byte, so no complete unmarked copy ever exists.
-    // A file that cannot be marked is removed rather than left unchecked.
-    let written = mark_downloaded(&path, &file)
-        .map_err(|e| error(format!("Could not mark the file as downloaded: {e}")))
-        .and_then(|()| file.write_all(data).map_err(error));
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&path);
-        return Err(e);
-    }
-    Ok(path.to_string_lossy().into_owned())
+
+fn busy() -> ApiError {
+    ApiError::new(
+        "attachment_busy",
+        "Too many transfers. Try again in a moment.",
+    )
 }
-/// Sets `com.apple.quarantine` in the format Apple's downloaders use, so
-/// Gatekeeper checks the file when it is opened. Per file rather than
-/// `LSFileQuarantineEnabled`, which would also quarantine the app's own
-/// storage and the updater's files, and does not apply to unbundled builds.
-#[cfg(target_os = "macos")]
-fn mark_downloaded(_path: &Path, file: &std::fs::File) -> std::io::Result<()> {
-    use std::fmt::Write as _;
-    use xattr::FileExt;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_secs();
-    // Flags 0x83, as on browser downloads. The event id is a
-    // fresh ULID in UUID form; no Launch Services event record is written.
-    let mut value = format!("0083;{now:08x};Sideband;");
-    for (i, byte) in Id::generate().as_bytes().iter().enumerate() {
-        if matches!(i, 4 | 6 | 8 | 10) {
-            value.push('-');
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum AutoPreview {
+    Image,
+    Video,
+}
+
+impl AutoPreview {
+    fn limit(self) -> usize {
+        match self {
+            Self::Image => 5 * 1024 * 1024,
+            Self::Video => 10 * 1024 * 1024,
         }
-        let _ = write!(value, "{byte:02X}");
     }
-    file.set_xattr("com.apple.quarantine", value.as_bytes())
 }
-/// Writes the Mark of the Web (Internet zone), which SmartScreen and the
-/// "downloaded from the internet" prompt read. First written on a Mac
-/// without a Windows target, so it was not compiled there (T-104).
-#[cfg(windows)]
-fn mark_downloaded(path: &Path, _file: &std::fs::File) -> std::io::Result<()> {
-    let mut stream = path.as_os_str().to_owned();
-    stream.push(":Zone.Identifier");
-    std::fs::write(stream, b"[ZoneTransfer]\r\nZoneId=3\r\n")
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum FileReply {
+    Data(String),
+    Saved(downloads::Receipt),
 }
-/// Linux has no download mark that the desktop checks before running a file.
-#[cfg(not(any(target_os = "macos", windows)))]
-#[allow(clippy::unnecessary_wraps)] // Same signature as the macOS and Windows marks.
-fn mark_downloaded(_path: &Path, _file: &std::fs::File) -> std::io::Result<()> {
-    Ok(())
-}
+
 #[tauri::command]
 pub async fn attachment_transfer(
-    app: tauri::AppHandle,
+    webview: tauri::Webview,
     state: State<'_, AppState>,
+    downloads: State<'_, Downloads>,
     request: FileRequest,
-) -> Result<String, ApiError> {
-    if request.transfer.is_empty() || request.transfer.len() > 100 {
+) -> Result<FileReply, ApiError> {
+    // Dropping the channel releases its callback in the webview. Bind it even
+    // for requests that fail before a network read (offline or no free slot).
+    let progress = request
+        .progress
+        .as_ref()
+        .map(|id| id.channel_on(webview.clone()));
+    if request.auto_preview.is_some()
+        && (request.save || request.preview.is_some() || request.data.is_some())
+    {
+        return Err(error("Invalid automatic preview request"));
+    }
+    match cancellable(
+        &state,
+        &request.transfer,
+        transfer(&state, &request, webview, progress),
+    )
+    .await?
+    {
+        Transferred::Reply(reply) => Ok(FileReply::Data(reply)),
+        Transferred::Save(pending) => {
+            let file = tauri::async_runtime::spawn_blocking(move || pending.publish())
+                .await
+                .map_err(error)??;
+            Ok(FileReply::Saved(downloads.remember(file)))
+        }
+    }
+}
+
+async fn cancellable(
+    state: &AppState,
+    key: &str,
+    operation: impl Future<Output = Result<Transferred, ApiError>>,
+) -> Result<Transferred, ApiError> {
+    if key.is_empty() || key.len() > 100 {
         return Err(error("Invalid transfer identifier"));
     }
     let (cancel, mut cancelled) = watch::channel(false);
     {
         let mut transfers = state.transfers.lock().await;
-        if transfers.len() >= 10 || transfers.contains_key(&request.transfer) {
-            return Err(error("Too many active transfers"));
+        if transfers.len() >= 10 || transfers.contains_key(key) {
+            return Err(busy());
         }
-        transfers.insert(request.transfer.clone(), cancel);
+        transfers.insert(key.to_owned(), cancel);
     }
     let result = tokio::select! {
-        _ = cancelled.changed() => Err(error("Transfer cancelled")),
-        result = transfer(&state, &request) => result,
+        biased;
+        _ = cancelled.changed() => None,
+        result = operation => Some(result),
     };
-    state.transfers.lock().await.remove(&request.transfer);
-    match result? {
-        Transferred::Reply(reply) => Ok(reply),
-        // Saving a completed download is not cancelled: once the bytes are
-        // here the file is written whole, on a blocking worker.
-        Transferred::Save(bytes) => {
-            let folder = app
-                .path()
-                .download_dir()
-                .map_err(error)?
-                .join("Sideband downloads");
-            let filename = request.filename;
-            tauri::async_runtime::spawn_blocking(move || save_file(&folder, &filename, &bytes))
-                .await
-                .map_err(error)?
-        }
+    // The registry lock orders the final commit with cancel_attachment. A
+    // cancellation before this point drops any staged file, even if the
+    // blocking writer was still running when its future was dropped.
+    state.transfers.lock().await.remove(key);
+    match result {
+        Some(outcome) if !*cancelled.borrow() => outcome,
+        _ => Err(ApiError::new("attachment_cancelled", "Transfer cancelled.")),
     }
 }
-/// A finished transfer: the reply for the webview, or a download to save.
+
 enum Transferred {
     Reply(String),
-    Save(Vec<u8>),
+    Save(downloads::Pending),
 }
-async fn transfer(state: &AppState, request: &FileRequest) -> Result<Transferred, ApiError> {
+
+async fn transfer(
+    state: &AppState,
+    request: &FileRequest,
+    webview: tauri::Webview,
+    progress: Option<tauri::ipc::Channel<usize>>,
+) -> Result<Transferred, ApiError> {
     if let Some(url) = &request.preview {
         return preview_image(url).await.map(Transferred::Reply);
     }
@@ -179,18 +193,63 @@ async fn transfer(state: &AppState, request: &FileRequest) -> Result<Transferred
             )
             .await
             .map(|id| Transferred::Reply(id.to_string()))
-            .map_err(api_error);
+            .map_err(transfer_error);
     }
+
+    let mut last: Option<(Instant, usize)> = None;
     let bytes = session
-        .download(id(request.attachment.as_deref())?, &request.filename)
+        .download_with_progress(
+            id(request.attachment.as_deref())?,
+            &request.filename,
+            request
+                .auto_preview
+                .map_or(MAX_FILE_BYTES, AutoPreview::limit),
+            |received| {
+                if let Some(channel) = &progress
+                    && last.is_none_or(|(at, _)| at.elapsed() >= Duration::from_millis(100))
+                {
+                    let _ = channel.send(received);
+                    last = Some((Instant::now(), received));
+                }
+            },
+        )
         .await
-        .map_err(api_error)?;
+        .map_err(transfer_error)?;
+    if let Some(channel) = progress
+        && last.is_none_or(|(_, count)| count != bytes.len())
+    {
+        let _ = channel.send(bytes.len());
+    }
     Ok(if request.save {
-        Transferred::Save(bytes)
+        let folder = webview
+            .path()
+            .download_dir()
+            .map_err(error)?
+            .join("Sideband downloads");
+        let filename = request.filename.clone();
+        let pending = tauri::async_runtime::spawn_blocking(move || {
+            downloads::Pending::write(&folder, &filename, &bytes)
+        })
+        .await
+        .map_err(error)??;
+        Transferred::Save(pending)
     } else {
         Transferred::Reply(base64::engine::general_purpose::STANDARD.encode(bytes))
     })
 }
+
+#[tauri::command]
+pub async fn saved_attachment(
+    downloads: State<'_, Downloads>,
+    id: Id,
+    action: downloads::Action,
+) -> Result<(), ApiError> {
+    let file = downloads.lookup(id)?;
+    tauri::async_runtime::spawn_blocking(move || file.perform(action))
+        .await
+        .map_err(error)?
+}
+
 #[tauri::command]
 pub async fn cancel_attachment(
     state: State<'_, AppState>,
@@ -288,55 +347,50 @@ async fn preview_image(value: &str) -> Result<String, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn downloads_cannot_escape_the_folder_or_overwrite_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let first = save_file(dir.path(), "../../CON:<bad>\\name", b"first").unwrap();
-        let second = save_file(dir.path(), "../../CON:<bad>\\name", b"second").unwrap();
-        assert_ne!(first, second);
-        assert_eq!(Path::new(&first).parent(), Some(dir.path()));
-        assert_eq!(std::fs::read(first).unwrap(), b"first");
-        assert_eq!(safe_filename("..."), "file");
-    }
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn saved_downloads_carry_the_quarantine_mark() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = save_file(dir.path(), "run me.command", b"#!/bin/sh\n").unwrap();
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        let value = xattr::get(&path, "com.apple.quarantine")
-            .unwrap()
-            .expect("a saved download has com.apple.quarantine");
-        let value = String::from_utf8(value).unwrap();
-        let fields: Vec<&str> = value.split(';').collect();
-        assert_eq!(fields.len(), 4, "{value}");
-        assert_eq!(fields[0], "0083", "{value}");
-        let at = u64::from_str_radix(fields[1], 16).unwrap();
-        assert!(at <= now && now - at < 60, "{value}");
-        assert_eq!(fields[1], format!("{at:08x}"), "{value}");
-        assert_eq!(fields[2], "Sideband", "{value}");
-        let groups: Vec<usize> = fields[3].split('-').map(str::len).collect();
-        assert_eq!(groups, [8, 4, 4, 4, 12], "{value}");
-        assert!(
-            fields[3]
-                .chars()
-                .all(|c| c == '-' || c.is_ascii_digit() || c.is_ascii_uppercase()),
-            "{value}"
+    fn automatic_limits_and_transfer_failures_are_distinct() {
+        assert_eq!(AutoPreview::Image.limit(), 5 * 1024 * 1024);
+        assert_eq!(AutoPreview::Video.limit(), 10 * 1024 * 1024);
+        for (status, expected) in [
+            (404, "attachment_unavailable"),
+            (410, "attachment_unavailable"),
+            (403, "attachment_forbidden"),
+            (413, "attachment_too_large"),
+            (429, "attachment_busy"),
+            (500, "attachment"),
+        ] {
+            let response = tauri::http::Response::builder()
+                .status(status)
+                .body(Vec::<u8>::new())
+                .unwrap();
+            let err = reqwest::Response::from(response)
+                .error_for_status()
+                .unwrap_err();
+            assert_eq!(transfer_error(err.into()).code, expected);
+        }
+        assert_eq!(
+            transfer_error(ss_client_core::Error::ResponseTooLarge).code,
+            "attachment_too_large"
         );
-        assert_eq!(std::fs::read(&path).unwrap(), b"#!/bin/sh\n");
     }
-    #[cfg(windows)]
-    #[test]
-    fn saved_downloads_carry_the_mark_of_the_web() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = save_file(dir.path(), "setup.exe", b"MZ").unwrap();
-        let stream = std::fs::read(format!("{path}:Zone.Identifier")).unwrap();
-        assert_eq!(stream, b"[ZoneTransfer]\r\nZoneId=3\r\n");
-        assert_eq!(std::fs::read(&path).unwrap(), b"MZ");
+
+    #[tokio::test]
+    async fn cancellation_at_completion_discards_the_staged_file_and_releases_the_slot() {
+        let folder = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let state = AppState::open(data.path()).unwrap();
+        let result = cancellable(&state, "notes", async {
+            let file = downloads::Pending::write(folder.path(), "notes.txt", b"abc")?;
+            state.transfers.lock().await["notes"].send(true).unwrap();
+            Ok(Transferred::Save(file))
+        })
+        .await;
+        assert!(matches!(result, Err(e) if e.code == "attachment_cancelled"));
+        assert!(state.transfers.lock().await.is_empty());
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
     }
+
     #[tokio::test]
     async fn preview_images_reject_credentials_schemes_and_private_hosts() {
         for url in [

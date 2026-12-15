@@ -1,0 +1,265 @@
+import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { BridgeAttachment } from '../../lib/generated/BridgeAttachment'
+import { cancelFile, fileSize, previewLimits } from './attachments'
+import { Download } from './FileDownload'
+import { usePreviews, useVisibleMedia, type Previews } from './useMedia'
+
+type Images = { server: string; files: BridgeAttachment[]; external?: string }
+
+function Tile({
+  file,
+  previews,
+  open,
+  grouped,
+  server,
+  external,
+}: {
+  file: BridgeAttachment
+  previews: Previews
+  open?: () => void
+  grouped?: boolean
+  server: string
+  external?: string
+}) {
+  const { container, automatic } = useVisibleMedia(file, previews)
+  const item = previews.media[file.id]
+  const large = file.size > previewLimits.image * 1024 * 1024
+  const picture = item?.url && (
+    <img
+      src={item.url}
+      alt={file.filename}
+      onError={() => previews.unsupported(file.id, 'image')}
+    />
+  )
+  return (
+    <div className="chat-image-tile" ref={container}>
+      {picture ? (
+        open ? (
+          <button
+            className="chat-image-button"
+            aria-label={`Enlarge ${file.filename}`}
+            onClick={open}
+          >
+            {picture}
+          </button>
+        ) : (
+          picture
+        )
+      ) : (
+        <div className="chat-image-prompt" role="group" aria-label={file.filename}>
+          {automatic || item?.loading ? (
+            <>
+              <span role="status">Loading…</span>
+              {!automatic && item?.loading && (
+                <button onClick={() => void cancelFile(item.loading!)}>Cancel</button>
+              )}
+            </>
+          ) : (
+            <>
+              {item?.error ? (
+                <span role="status">{item.error}</span>
+              ) : (
+                large &&
+                !grouped && (
+                  <span>
+                    {fileSize(file.size)} · Above the {previewLimits.image} MiB automatic preview
+                    limit
+                  </span>
+                )
+              )}
+              {!item?.unavailable && !item?.unsupported && (
+                <button onClick={() => void previews.load(file)}>Load image</button>
+              )}
+              {grouped && item?.error && !item.unavailable && !external && (
+                <Download server={server} file={file} />
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Viewer({
+  server,
+  files,
+  external,
+  previews,
+  initial,
+  close,
+}: Images & {
+  previews: Previews
+  initial: number
+  close: () => void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const [index, setIndex] = useState(initial)
+  const [zoom, setZoom] = useState(100)
+  const file = files[index]!
+  const ratio = file.width && file.height ? file.width / file.height : null
+  const canMove = files.length > 1
+  const loaded = !!previews.media[file.id]?.url
+  useLayoutEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    return () => node.close()
+  }, [])
+  useLayoutEffect(() => {
+    const view = stage.current!
+    view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2
+    view.scrollTop = (view.scrollHeight - view.clientHeight) / 2
+  }, [index, zoom])
+  function move(by: number) {
+    setIndex((i) => (i + by + files.length) % files.length)
+    setZoom(100)
+  }
+  function resize(by: number) {
+    if (loaded) setZoom((z) => Math.min(400, Math.max(100, z + by)))
+  }
+  return (
+    <dialog
+      ref={dialog}
+      className="chat-lightbox"
+      aria-label="Image viewer"
+      onCancel={(event) => {
+        event.stopPropagation()
+        event.preventDefault()
+        close()
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation()
+        if (event.altKey || event.ctrlKey || event.metaKey) return
+        switch (event.key) {
+          case 'Escape':
+            close()
+            break
+          case 'ArrowLeft':
+            move(-1)
+            break
+          case 'ArrowRight':
+            move(1)
+            break
+          case '=':
+          case '+':
+            resize(50)
+            break
+          case '-':
+            resize(-50)
+            break
+          default:
+            return
+        }
+        event.preventDefault()
+      }}
+    >
+      <div className="image-viewer-bar">
+        <div aria-live="polite" className="image-viewer-name">
+          <strong title={file.filename}>{file.filename}</strong>
+          <span>
+            {index + 1} of {files.length}
+          </span>
+        </div>
+        {!external && !previews.media[file.id]?.unavailable && (
+          <Download file={file} server={server} label="Save" />
+        )}
+        <button autoFocus onClick={close}>
+          Close
+        </button>
+      </div>
+      <div className="image-viewer-content">
+        {canMove && (
+          <button aria-label="Previous" onClick={() => move(-1)}>
+            <ChevronLeft />
+          </button>
+        )}
+        <div
+          className="image-viewer-stage"
+          ref={stage}
+          style={
+            ratio
+              ? {
+                  maxWidth: `calc((100vh - 180px) * ${ratio})`,
+                  maxHeight: `calc((100vw - 158px) / ${ratio})`,
+                }
+              : undefined
+          }
+        >
+          <div style={{ width: zoom + '%', height: zoom + '%' }}>
+            <Tile
+              key={file.id}
+              server={server}
+              file={file}
+              previews={previews}
+              external={external}
+            />
+          </div>
+        </div>
+        {canMove && (
+          <button aria-label="Next" onClick={() => move(1)}>
+            <ChevronRight />
+          </button>
+        )}
+      </div>
+      <div className="image-viewer-tools">
+        <button aria-label="Zoom out" disabled={zoom === 100} onClick={() => resize(-50)}>
+          <Minus size={18} />
+        </button>
+        <button title="Fit" onClick={() => setZoom(100)}>
+          {zoom === 100 ? 'Fit' : zoom + '%'}
+        </button>
+        <button aria-label="Zoom in" disabled={!loaded || zoom === 400} onClick={() => resize(50)}>
+          <Plus size={18} />
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
+export function ImageGallery({ server, files, external }: Images) {
+  const previews = usePreviews(server, external)
+  const [selected, select] = useState<number | null>(null)
+  const single = files.length === 1 ? files[0] : null
+  const ratio = single?.width && single.height ? single.width / single.height : 16 / 9
+  return (
+    <div className="chat-pictures">
+      <div
+        className="chat-gallery"
+        data-count={files.length}
+        style={single ? { aspectRatio: Math.max(0.6, Math.min(3, ratio)) } : undefined}
+      >
+        {files.map((file, i) => (
+          <Tile
+            key={file.id}
+            server={server}
+            file={file}
+            grouped={!single}
+            external={external}
+            previews={previews}
+            open={() => select(i)}
+          />
+        ))}
+      </div>
+      {single && !external && (
+        <div className="chat-media-footer">
+          <span>
+            {single.filename} · {fileSize(single.size)}
+          </span>
+          {!previews.media[single.id]?.unavailable && <Download file={single} server={server} />}
+        </div>
+      )}
+      {selected !== null && (
+        <Viewer
+          server={server}
+          files={files}
+          initial={selected}
+          external={external}
+          previews={previews}
+          close={() => select(null)}
+        />
+      )}
+    </div>
+  )
+}

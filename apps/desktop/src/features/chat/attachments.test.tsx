@@ -14,7 +14,8 @@ import { Composer } from './Composer'
 import { MessageFiles } from './MessageFiles'
 import { invokeBridge } from '../../lib/tauri'
 import { sendMessage } from '../../lib/api'
-import { fileSize, mediaKind, MAX_FILE_BYTES } from './attachments'
+import { autoKind, fileSize, mediaKind, MAX_FILE_BYTES } from './attachments'
+import { useDisplay } from '../display/preferences'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn(async () => 'uploaded-id') }))
 vi.mock('../../lib/api', () => ({ sendMessage: vi.fn(async () => 'sent') }))
 function file(name = 'notes.txt') {
@@ -28,7 +29,11 @@ beforeEach(() => {
   vi.mocked(invokeBridge).mockReset().mockResolvedValue('uploaded-id')
   vi.mocked(sendMessage).mockClear()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  useDisplay.setState({ autoMedia: true })
+})
 it('uploads file-only messages and keeps uploads when sending fails', async () => {
   vi.mocked(sendMessage).mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValue('sent')
   render(
@@ -116,14 +121,13 @@ it('retains ready attachments by draft identity across navigation', async () => 
   expect(other.result.current.items).toHaveLength(0)
 })
 it('loads media explicitly, revokes blob URLs, downloads natively and hides previews', async () => {
-  const revoke = vi.fn()
-  vi.stubGlobal(
-    'URL',
-    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: revoke }),
-  )
+  const { revoke } = mockUrls()
+  mockChannel()
+  useDisplay.setState({ autoMedia: false })
   vi.mocked(invokeBridge).mockResolvedValue(btoa('image'))
   const props = {
     server: 's',
+    conversation: 'channel',
     message: 'm',
     attachments: [{ id: 'a', filename: 'photo.png', mime: 'image/png', size: 1024 }],
     previews: [
@@ -140,9 +144,19 @@ it('loads media explicitly, revokes blob URLs, downloads natively and hides prev
   expect(invokeBridge).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Load image' }))
   await screen.findByAltText('photo.png')
-  vi.mocked(invokeBridge).mockResolvedValue('/Downloads/Sideband downloads/photo.png')
+  vi.mocked(invokeBridge).mockResolvedValue({
+    id: 'receipt',
+    filename: 'local-photo.png',
+    canOpen: true,
+  })
   fireEvent.click(screen.getByRole('button', { name: 'Download' }))
-  await screen.findByText(/Saved to/)
+  await screen.findByText(/Saved photo.png/)
+  fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+  expect(invokeBridge).toHaveBeenCalledWith('saved_attachment', { id: 'receipt', action: 'open' })
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'attachment_missing', message: 'Missing' })
+  fireEvent.click(screen.getByRole('button', { name: 'Show in folder' }))
+  await screen.findByText('Missing')
+  expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
   fireEvent.click(screen.getByRole('button', { name: 'Hide link preview' }))
   expect(screen.queryByText('Example card')).not.toBeInTheDocument()
   view.unmount()
@@ -152,4 +166,171 @@ it('loads media explicitly, revokes blob URLs, downloads natively and hides prev
   expect(mediaKind('image/svg+xml')).toBeNull()
   expect(mediaKind('text/html')).toBeNull()
   expect(fileSize(1024)).toBe('1.0 KiB')
+})
+
+function mockChannel() {
+  vi.stubGlobal('__TAURI_INTERNALS__', { transformCallback: () => 42 })
+}
+function mockUrls() {
+  const create = vi.fn(() => 'blob:test')
+  const revoke = vi.fn()
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = create
+      static revokeObjectURL = revoke
+    },
+  )
+  return { create, revoke }
+}
+function observeTiles() {
+  const callbacks: ((visible: boolean) => void)[] = []
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: (items: { isIntersecting: boolean }[]) => void) {
+        callbacks.push((isIntersecting) => callback([{ isIntersecting }]))
+      }
+      observe() {}
+      disconnect() {}
+    },
+  )
+  return callbacks
+}
+const MiB = 1024 * 1024
+const image = { id: 'sun', filename: 'Sun.jpg', mime: 'image/jpeg', size: 5 * MiB }
+const movie = { id: 'take', filename: 'Take.mp4', mime: 'video/mp4', size: 10 * MiB }
+
+it('limits automatic requests to recognized image and video types and inclusive byte caps', () => {
+  expect(autoKind(image)).toBe('image')
+  expect(autoKind(movie)).toBe('video')
+  for (const file of [image, movie]) {
+    expect(autoKind({ ...file, size: file.size + 1 })).toBeNull()
+    expect(autoKind({ ...file, size: 0 })).toBeNull()
+  }
+  for (const mime of ['audio/mpeg', 'text/html', 'image/svg+xml', 'video/unknown']) {
+    expect(autoKind({ ...image, mime })).toBeNull()
+  }
+})
+it('starts visible previews in a bounded queue and drops queued work when a tile leaves view', async () => {
+  const { create, revoke } = mockUrls()
+  const tiles = observeTiles()
+  const files = Array.from({ length: 5 }, (_, index) => ({ ...image, id: String(index) }))
+  const finish: (() => void)[] = []
+  vi.mocked(invokeBridge).mockImplementation(async (command) => {
+    if (command === 'attachment_transfer')
+      await new Promise<void>((resolve) => finish.push(resolve))
+    return btoa('image')
+  })
+  const view = render(
+    <MessageFiles
+      server="s"
+      conversation="channel"
+      message="m"
+      attachments={files}
+      previews={[]}
+    />,
+  )
+  expect(invokeBridge).not.toHaveBeenCalled()
+  expect(tiles).toHaveLength(5)
+  act(() => tiles.forEach((show) => show(true)))
+  expect(finish).toHaveLength(3)
+  act(() => tiles[3]!(false))
+  await act(async () => finish[0]!())
+  expect(finish).toHaveLength(4)
+  expect(invokeBridge).toHaveBeenLastCalledWith('attachment_transfer', {
+    request: expect.objectContaining({ attachment: '4', autoPreview: 'image' }),
+  })
+  view.unmount()
+  expect(
+    vi.mocked(invokeBridge).mock.calls.filter(([c]) => c === 'cancel_attachment'),
+  ).toHaveLength(3)
+  await act(async () => finish.slice(1).forEach((resolve) => resolve()))
+  expect(create).toHaveBeenCalledTimes(1)
+  expect(revoke).toHaveBeenCalledWith('blob:test')
+})
+
+it('stops observing when auto loading is disabled and never fetches audio or external previews on sight', async () => {
+  mockUrls()
+  const tiles = observeTiles()
+  const audio = { id: 'track', filename: 'Track.mp3', size: MiB, mime: 'audio/mpeg' }
+  const link = {
+    url: 'https://example.org',
+    imageUrl: 'https://example.org/thumb.png',
+    title: 'Post',
+    description: null,
+    siteName: null,
+  }
+  render(
+    <MessageFiles
+      server="s"
+      conversation="channel"
+      message="manual"
+      attachments={[audio, movie]}
+      previews={[link]}
+    />,
+  )
+  expect(tiles).toHaveLength(1)
+  act(() => useDisplay.setState({ autoMedia: false }))
+  act(() => tiles[0]!(true))
+  expect(invokeBridge).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Load video' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Load audio' })).toBeEnabled()
+  vi.mocked(invokeBridge).mockResolvedValue(
+    JSON.stringify({ mime: 'image/png', data: btoa('thumb') }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Load image' }))
+  await screen.findByAltText('Post')
+  expect(invokeBridge).toHaveBeenCalledWith('attachment_transfer', {
+    request: expect.objectContaining({ preview: link.imageUrl, autoPreview: undefined }),
+  })
+})
+
+it('keeps downloads across virtual row unmount and accepts native completion racing cancel', async () => {
+  mockChannel()
+  const file = { id: 'notes', filename: 'notes.zip', mime: 'application/zip', size: 100 }
+  const row = (
+    <MessageFiles
+      server="s"
+      conversation="channel"
+      message="zip"
+      attachments={[file]}
+      previews={[]}
+    />
+  )
+  let finish!: () => void
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+    if (command === 'attachment_transfer') {
+      const request = args!.request as { progress: { onmessage: (bytes: number) => void } }
+      request.progress.onmessage(58)
+      await new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      return { id: 'local-copy', filename: 'notes.zip', canOpen: false }
+    }
+  })
+  const view = render(row)
+  fireEvent.click(screen.getByRole('button', { name: 'Download' }))
+  view.unmount()
+  const resumed = render(row)
+  expect(screen.getByRole('progressbar', { name: 'Downloading notes.zip' })).toHaveValue(58)
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(invokeBridge).toHaveBeenLastCalledWith('cancel_attachment', {
+    transfer: expect.any(String),
+  })
+  await act(async () => finish())
+  expect(screen.getByRole('button', { name: 'Show in folder' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  resumed.rerender(
+    <MessageFiles
+      server="s"
+      conversation="other account"
+      message="zip"
+      attachments={[file]}
+      previews={[]}
+    />,
+  )
+  expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Show in folder' })).not.toBeInTheDocument()
 })

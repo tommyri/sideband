@@ -12,6 +12,8 @@ use std::{
 /// a plugin's own init script may ([`INIT_SCRIPT_PERMISSIONS`]).
 const API_PERMISSIONS: &[(&str, &str, &[&str])] = &[
     ("@tauri-apps/api/core", "invoke", &[]),
+    // Receives byte counts through a callback on the existing app command.
+    ("@tauri-apps/api/core", "Channel", &[]),
     // Reads the label injected into the current page. No window IPC.
     ("@tauri-apps/api/window", "getCurrentWindow", &[]),
     (
@@ -114,6 +116,9 @@ fn capability_grants_only_what_the_frontend_imports() {
     let popup = json("capabilities/viewer.json");
     assert_eq!(popup["windows"], serde_json::json!(["viewer-*"]));
     assert_eq!(popup["permissions"], serde_json::json!(startup));
+    let diagnostics = json("capabilities/diagnostics.json");
+    assert_eq!(diagnostics["windows"], serde_json::json!(["diagnostics"]));
+    assert_eq!(diagnostics["permissions"], serde_json::json!(startup));
     needed.extend(startup.into_iter().map(str::to_owned));
     let capability = json("capabilities/default.json");
     assert_eq!(capability["windows"], serde_json::json!(["main"]));

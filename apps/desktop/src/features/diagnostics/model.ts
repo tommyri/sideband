@@ -1,9 +1,35 @@
 import { Recorder, preview, type Json } from '../testing/report'
+// Only Snapshot is eligible for the recorder. Keep identifying data in LocalInfo.
+export type LocalInfo = {
+  sessionKey: string | null
+  serverName: string | null
+  room: string | null
+  host: string | null
+  data: string | null
+  cache: string | null
+  logs: string | null
+  serverNames: string[]
+}
 export interface Snapshot {
+  app: { os: string; arch: string; uptimeSeconds: number }
+  connection: {
+    status: string
+    protocolVersion: number
+    reconnects: number
+    lastDisconnect: string | null
+  } | null
   transport: {
     rttMs: number
     lostPackets: number
     sentPackets: number
+    sentDatagrams: number
+    receivedDatagrams: number
+    sentBytes: number
+    receivedBytes: number
+    sendBps: number | null
+    receiveBps: number | null
+    peerSentPackets: number | null
+    peerLostPackets: number | null
     congestionWindowBytes: number
     pathMtuBytes: number
     maxDatagramBytes: number | null
@@ -25,6 +51,16 @@ export interface Snapshot {
     }[]
   } | null
   details: {
+    codec: string
+    frameMs: number | null
+    inputDbfs: number
+    talkMode: string
+    transmitting: boolean
+    muted: boolean
+    deafened: boolean
+    echoCancellation: boolean
+    noiseSuppression: string
+    gainControl: boolean
     backend: string | null
     inputRateHz: number | null
     outputRateHz: number | null
@@ -39,6 +75,40 @@ export interface Snapshot {
       maxMs: number
     }[]
   } | null
+  sending: {
+    state: string
+    source: string
+    width: number
+    height: number
+    encoder: string
+    fps: number
+    bitrate: number
+    targetBitrate: number
+    renditions: string
+    viewers: number
+  } | null
+  watching: {
+    track: number
+    state: string
+    backend: string
+    fps: number
+    bitrate: number
+    dropped: number
+    decodeErrors: number
+    rendition: number
+    skewMs: number | null
+    popped: boolean
+  }[]
+  storage: {
+    ready: boolean
+    dataBytes: number | null
+    cacheBytes: number | null
+    logBytes: number | null
+    serverBytes: (number | null)[]
+    databaseBytes: number | null
+    attachmentBytes: number | null
+  }
+  events: { atMs: number; atSeconds: number; message: string }[]
   unavailable: Record<string, string>
 }
 export interface Sample {
@@ -56,7 +126,7 @@ export const metrics = [
     read: (s: Snapshot) => (s.voice ? s.voice.encoderBitrate / 1000 : null),
   },
   {
-    name: 'Maximum speaker buffer delay',
+    name: 'Speaker buffer',
     unit: 'ms',
     read: (s: Snapshot) =>
       s.details?.speakers.length
@@ -89,13 +159,7 @@ export function graphPaths(samples: Sample[], read: (s: Snapshot) => number | nu
   if (path) paths.push(path)
   return { paths, maximum }
 }
-export function report(
-  build: Json,
-  context: Json,
-  samples: Sample[],
-  notes: string,
-  now = performance.now(),
-) {
+export function report(build: Json, context: Json, samples: Sample[], now = performance.now()) {
   const r = new Recorder('diagnostics', build, context, samples[0]?.at ?? now)
   r.run.startedAt = new Date(Date.now() - (now - (samples[0]?.at ?? now))).toISOString()
   for (const { at, snapshot } of samples) {
@@ -104,6 +168,8 @@ export function report(
       'diagnostics-sample',
       {
         transport: snapshot.transport,
+        sending: snapshot.sending,
+        watching: snapshot.watching,
         voice: snapshot.voice
           ? { ...snapshot.voice, speakers: snapshot.voice.speakers.slice(0, 16) }
           : null,
@@ -111,7 +177,6 @@ export function report(
       at,
     )
   }
-  r.run.notes = notes
   r.finish({
     latest: samples.at(-1)?.snapshot ?? null,
     windowMs: 60000,
@@ -133,5 +198,3 @@ export function report(
   }
   return result
 }
-
-export const openDiagnostics = () => window.dispatchEvent(new Event('ss:open-diagnostics'))

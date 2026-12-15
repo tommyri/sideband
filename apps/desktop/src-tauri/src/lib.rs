@@ -64,6 +64,7 @@ pub fn run() {
         .manage(profile::pairing::Pairings::default())
         .manage(viewer::Viewers::default())
         .manage(stream::Sharing::default())
+        .manage(attachments::Downloads::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
@@ -104,6 +105,9 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         notifications::test_notification,
         notifications::preview_notification_sound,
         diagnostics::diagnostics_snapshot,
+        diagnostics::diagnostics_selection,
+        diagnostics::open_diagnostics,
+        diagnostics::open_diagnostics_folder,
         testing::test_build_identity,
         testing::export_test_report,
         profile::pairing::current_pair_link,
@@ -165,6 +169,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         admin::revoke_server_invite,
         attachments::attachment_transfer,
         attachments::cancel_attachment,
+        attachments::saved_attachment,
         dm::dm_action,
         dm::load_dms,
         emoji::get_emoji,
@@ -241,8 +246,25 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         Some(build_identity::about()),
     )?;
     let app_menu = Menu::default(app.handle())?;
-    app_menu.append(&Submenu::with_items(app, "Build", true, &[&about])?)?;
+    let diagnostics = MenuItem::with_id(app, "diagnostics", "Diagnostics", true, None::<&str>)?;
+    app_menu.append(&Submenu::with_items(
+        app,
+        "Build",
+        true,
+        &[&about, &diagnostics],
+    )?)?;
     app.set_menu(app_menu)?;
+    app.on_menu_event(|app, event| {
+        if event.id.as_ref() == "diagnostics" {
+            // Webview creation must not block the menu callback on Windows.
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if diagnostics::open_diagnostics(app).await.is_err() {
+                    eprintln!("Could not open Diagnostics");
+                }
+            });
+        }
+    });
     let show = MenuItem::with_id(app, "show", "Show Sideband", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let mute = CheckMenuItem::with_id(app, "mute", "Mute microphone", false, false, None::<&str>)?;

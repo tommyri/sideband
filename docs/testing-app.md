@@ -41,34 +41,49 @@ need real-machine validation.
 
 ## Live diagnostics
 
-Open **Audio settings → Diagnostics**, or press **Ctrl+Shift+D**. The built-in
-deafen shortcut is now **Ctrl/Cmd+Shift+Alt+D** to avoid that conflict. Configured
-global bindings are unchanged. The panel inspects your voice connection or,
-if you’re outside voice, the selected server. Changing servers resets history.
-Closing the panel stops collection. It does not request microphone or global-input permission.
+Open **Build → Diagnostics**, choose **Diagnostics** in Audio settings or
+press **Ctrl+Shift+D**. The same window comes forward each time. Keep it
+beside the main window as you switch conversations. The measurements follow
+the voice connection first and then the selected server outside voice.
+Closing the window stops polling. No microphone or shortcut permissions
+are requested. The built-in deafen shortcut remains **Ctrl/Cmd+Shift+Alt+D**.
 
-The panel keeps up to 120 samples over the last 60 seconds, polling about every
-500 ms. Graph gaps denote unavailable or delayed samples. QUIC RTT, cumulative
-path packet loss/sent counts, congestion window, UDP-payload path MTU and application
-datagram ceiling come from the live transport. They are different quantities from
-audio frame loss/PLC/late counts and per-speaker applied jitter delay. Counters reset
-on reconnect or stream reopen. Encoder bitrate is the configured/adapted encoder
-rate, not measured wire throughput. FEC shows the active channel profile's setting.
+- **Overview** keeps up to 120 samples from the last minute. The client
+  polls about every 500 ms. Missing or delayed samples leave gaps. Changing
+  connections clears history. Record the build and commit on both computers.
+- **Connection** shows round-trip time, path MTU, datagram ceiling,
+  congestion window, UDP datagrams, byte totals and throughput. Each endpoint
+  reports how many QUIC packets it sent and marked lost. Sideband asks the
+  server at most once per second for your connection alone. A missing sample
+  has no loss estimate. For an independent check, the operator can use
+  `ss-server conn list --data-dir ./data` and the dashboard in `deploy/grafana/`.
+- **Voice** shows the active codec, frame size, encoder bitrate, FEC, input
+  level, global input, selected devices, sample rates, processing and buffer
+  counters. For each speaker check jitter delay, missing and late frames and
+  concealment. Software stage timings measure work per 10 ms frame. Use the
+  calibrated guided test for mouth-to-ear latency.
+- **Screen sharing** separates sending from watching. Sender FPS and
+  bitrate are averages over the full-resolution stream. Check each viewer’s
+  rendition, drops, decode errors and video minus mixed-audio time. This skew
+  excludes hardware output latency. Compare the same track in the room and
+  popped out. Check a second stream while switching between conversations.
+- **Storage** measures file sizes in the background. Choose **Open folder**
+  to inspect a location. Desktop settings use files and attachment previews
+  stay in memory. **Logs** retains up to 64 categorized events. Copy logs
+  copies the displayed lines.
 
-Actual CPAL device sample rates and backend, software stage timing, ring overruns
-and underruns, selected devices/settings, and the input backend's last ten semantic
-events are shown. CPU figures are last/mean/max processing time per 10 ms frame,
-not total process CPU. Apple system-stage CPU and device rates are unavailable
-when the native API does not expose them. Hardware buffer sizes and migration count
-are explicitly unavailable. Mouth-to-ear latency is unmeasured unless you perform
-the separate calibrated guided test; no transport estimate substitutes for it.
+**Preview report** freezes the measurements while live sampling continues.
+**Copy diagnostics** copies the preview. **Save log bundle** writes a local ZIP
+with the T-076 report, schema, diagnostic events and an empty notes file.
+The report excludes server names and addresses, paths, device identities,
+messages, credentials, arbitrary log text and recordings. Review before
+sharing. A report leaves listening outcomes unscored.
 
-**Preview redacted diagnostics** freezes a report for **Copy diagnostics** or
-**Save log bundle**. It reuses the T-076 versioned schema, bounded recorder,
-redaction and local ZIP export; raw logs, account identities, addresses, arbitrary
-keys and recordings are excluded. Review free text before sharing. Notes and
-measurements never auto-mark an audible test passed. Server operators can use
-`ss-server conn list --data-dir ./data` and the dashboard in `deploy/grafana/`.
+For the installed performance check, repeat the same voice and screen sharing
+sequence with Diagnostics closed, open and closed again. Record process CPU,
+audio underruns, dropped frames, network conditions and what the listener
+heard on each run. Keep each platform open in the
+[acceptance matrix](plan/tasks/ACCEPTANCE.md) until the comparison is recorded.
 
 ## Build locally
 

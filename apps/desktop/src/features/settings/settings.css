@@ -560,3 +560,33 @@ button.rail-avatar {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+.settings-switch {
+  appearance: none;
+  cursor: pointer;
+  flex: none;
+  margin: 0;
+  padding: 3px;
+  width: 46px;
+  height: 25px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel-raised);
+  color: var(--secondary);
+}
+.settings-switch:checked {
+  color: var(--mint);
+  background: var(--voice-tint);
+  border-color: var(--mint);
+}
+.settings-switch::before {
+  display: block;
+  content: '';
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.settings-switch:checked::before {
+  margin-left: auto;
+}

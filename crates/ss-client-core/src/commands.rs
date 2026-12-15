@@ -40,6 +40,7 @@ macro_rules! resource_commands {
     )* } };
 }
 resource_commands! {
+    get_connection_stats: GetConnectionStats => ConnectionStats, v1::ConnectionStats,
     create_dm: CreateDm => DmChannel, v1::Channel,
     create_invite: CreateInvite => Invite, v1::Invite,
     create_role: CreateRole => Role, v1::Role,

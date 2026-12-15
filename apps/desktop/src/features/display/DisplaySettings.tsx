@@ -73,7 +73,7 @@ function Choices<T extends string | number>({
 }
 
 export function DisplaySettings() {
-  const { theme, size, clock, spacing } = useDisplay()
+  const { theme, size, clock, spacing, autoMedia } = useDisplay()
   const time = useTime()
   return (
     <div className="display-settings">
@@ -105,6 +105,24 @@ export function DisplaySettings() {
         choose={(spacing) => useDisplay.setState({ spacing })}
         preview
       />
+      <div className="display-group">
+        <label className="display-media">
+          Automatically load media
+          <input
+            className="settings-switch"
+            type="checkbox"
+            role="switch"
+            aria-describedby="media-limits"
+            checked={autoMedia}
+            onChange={(e) => useDisplay.setState({ autoMedia: e.target.checked })}
+          />
+        </label>
+        <p id="media-limits">
+          Images up to 5 MiB and videos up to 10 MiB in chat and DMs.
+          <br />
+          Videos stay paused. Larger files load on request.
+        </p>
+      </div>
     </div>
   )
 }

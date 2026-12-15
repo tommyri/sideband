@@ -197,6 +197,16 @@ pub struct ConnectionRegistry {
 }
 
 impl ConnectionRegistry {
+    /// Only the authenticated control handler supplies the session id.
+    pub(crate) fn sending_path(&self, session: Id) -> Option<v1::ConnectionStats> {
+        let connection = self.inner.lock().peers.get(&session)?.connection.clone();
+        let path = connection.stats().path;
+        Some(v1::ConnectionStats {
+            sent_packets: path.sent_packets,
+            lost_packets: path.lost_packets,
+        })
+    }
+
     /// Internal operator diagnostics. No client-supplied strings, tokens or addresses.
     pub fn diagnostics(&self) -> Vec<serde_json::Value> {
         let inner = self.inner.lock();

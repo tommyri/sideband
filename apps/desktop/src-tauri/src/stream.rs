@@ -35,15 +35,43 @@ pub struct ShareView {
     /// Rendition diagnostics: whether the low rendition exists and is used.
     renditions: String,
     error: Option<String>,
+    #[serde(skip)]
+    encoder: ss_video::EncoderStats,
 }
 struct Active {
     stop: watch::Sender<bool>,
     status: Arc<Mutex<ShareView>>,
+    source: ss_video::SourceKind,
+    preset: ss_video::Preset,
 }
 #[derive(Default)]
 pub struct Sharing {
     sources: Mutex<BTreeMap<String, ss_video::Source>>,
     active: Mutex<Option<Active>>,
+}
+
+impl Sharing {
+    /// The source title and capture errors may contain private document names.
+    pub(crate) fn diagnostics(&self, server: &str) -> Option<serde_json::Value> {
+        let active = lock(&self.active);
+        let active = active.as_ref()?;
+        let status = lock(&active.status);
+        if status.server != server || status.state != "sharing" {
+            return None;
+        }
+        let source = match active.source {
+            ss_video::SourceKind::Display => "Screen",
+            ss_video::SourceKind::Window => "Window",
+            ss_video::SourceKind::Portal => "System picker",
+        };
+        let encoder = &status.encoder;
+        Some(serde_json::json!({
+            "state":status.state,"source":source,"width":active.preset.width(),
+            "height":active.preset.height(),"encoder":encoder.backend,"fps":encoder.fps,
+            "bitrate":encoder.bitrate,"targetBitrate":encoder.target_bitrate,
+            "renditions":status.renditions,"viewers":status.viewers,
+        }))
+    }
 }
 fn error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new("screen_share", e.to_string())
@@ -187,12 +215,20 @@ impl Publisher {
     fn run(self, stopped: watch::Receiver<bool>, started: oneshot::Sender<Result<(), String>>) {
         let mut started = Some(started);
         let status = self.status.clone();
+        let app = self.app.clone();
         let result = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| e.to_string())
             .and_then(|runtime| runtime.block_on(self.share(stopped, &mut started)));
         let mut status = lock(&status);
+        app.state::<AppState>()
+            .diagnostics
+            .record(if result.is_ok() {
+                "Screen sharing stopped"
+            } else {
+                "Screen sharing interrupted"
+            });
         status.state = "stopped".into();
         status.viewers = 0;
         if let Some(pending) = started {
@@ -232,7 +268,16 @@ impl Publisher {
             ScreenShareSession::start_owned(self.handle.clone(), self.config.clone())
                 .await
                 .map_err(|e| e.to_string())?;
-        lock(&self.status).state = "sharing".into();
+        {
+            let mut status = lock(&self.status);
+            status.state = "sharing".into();
+            status.encoder = session.stats();
+            status.renditions = renditions(&status.encoder, session.low_viewers());
+        }
+        self.app
+            .state::<AppState>()
+            .diagnostics
+            .record("Screen sharing started");
         if let Some(pending) = started.take() {
             let _ = pending.send(Ok(()));
         }
@@ -240,7 +285,8 @@ impl Publisher {
             session.publish_next().await.map_err(|e| e.to_string())?;
             let mut status = lock(&self.status);
             status.viewers = session.subscriber_hint().viewer_count;
-            status.renditions = renditions(&session.stats(), session.low_viewers());
+            status.encoder = session.stats();
+            status.renditions = renditions(&status.encoder, session.low_viewers());
         }
     }
 
@@ -332,6 +378,7 @@ pub async fn start_screen_share(
             state: "starting".into(),
             ..Default::default()
         }));
+        let kind = source.kind;
         let worker = Publisher {
             app: app.clone(),
             handle,
@@ -352,7 +399,12 @@ pub async fn start_screen_share(
             .name("screen-publisher".into())
             .spawn(move || worker.run(stopped, started))
             .map_err(error)?;
-        *active = Some(Active { stop, status });
+        *active = Some(Active {
+            stop,
+            status,
+            source: kind,
+            preset,
+        });
     }
     // First wait for native capture (including any portal consent) and
     // server acceptance. Only then should the picker remember preferences.
@@ -376,6 +428,36 @@ pub fn stop_screen_share(state: State<'_, Sharing>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sender_diagnostics_never_export_capture_names_or_errors() {
+        let sharing = Sharing::default();
+        let (stop, _rx) = watch::channel(false);
+        let status = ShareView {
+            server: "private host".into(),
+            channel: "private channel".into(),
+            source: "private window title".into(),
+            error: Some("private capture error".into()),
+            state: "sharing".into(),
+            encoder: ss_video::EncoderStats {
+                low: ss_video::LowState::Unavailable("private driver error".into()),
+                bitrate: 3_000_000.,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        *lock(&sharing.active) = Some(Active {
+            stop,
+            status: Arc::new(Mutex::new(status)),
+            source: ss_video::SourceKind::Window,
+            preset: ss_video::Preset::FullHd30,
+        });
+        assert!(sharing.diagnostics("other").is_none());
+        let sender = sharing.diagnostics("private host").unwrap();
+        assert!(!sender.to_string().contains("private"));
+        assert_eq!(sender["width"], 1920);
+        assert_eq!(sender["source"], "Window");
+        assert_eq!(sender["bitrate"], 3_000_000.);
+    }
     #[test]
     fn capture_requires_live_membership_and_permissions_for_the_exact_connection() {
         let channel = Id::generate();

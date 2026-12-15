@@ -44,19 +44,28 @@ pub(crate) async fn read_bounded(
     response: reqwest::Response,
     limit: usize,
 ) -> Result<Vec<u8>, Error> {
+    read_with_progress(response, limit, |_| {}).await
+}
+
+pub(crate) async fn read_with_progress(
+    response: reqwest::Response,
+    limit: usize,
+    mut progress: impl FnMut(usize),
+) -> Result<Vec<u8>, Error> {
     let mut response = response.error_for_status()?;
     if !response.status().is_success() {
         return Err(Error::Protocol("attachment redirect rejected"));
     }
     if response.content_length().is_some_and(|n| n > limit as u64) {
-        return Err(Error::Protocol("attachment response is too large"));
+        return Err(Error::ResponseTooLarge);
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         if body.len().saturating_add(chunk.len()) > limit {
-            return Err(Error::Protocol("attachment response is too large"));
+            return Err(Error::ResponseTooLarge);
         }
         body.extend_from_slice(&chunk);
+        progress(body.len());
     }
     Ok(body)
 }

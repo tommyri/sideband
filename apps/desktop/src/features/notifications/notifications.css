@@ -28,8 +28,7 @@
   justify-content: space-between;
 }
 .notification-option,
-.sound-row label,
-.notification-switch {
+.sound-row label {
   font-weight: 600;
   cursor: pointer;
 }
@@ -45,34 +44,10 @@
 .notification-option small {
   margin-top: 2px;
 }
-.notification-switch {
-  appearance: none;
-  flex: none;
-  margin: 0;
-  padding: 3px;
-  width: 46px;
-  height: 25px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--panel-raised);
-  color: var(--secondary);
-}
-.notification-switch:checked,
 .sound-preview[aria-busy='true'] {
   color: var(--mint);
   background: var(--voice-tint);
   border-color: var(--mint);
-}
-.notification-switch::before {
-  display: block;
-  content: '';
-  width: 17px;
-  height: 17px;
-  background: currentColor;
-  border-radius: 50%;
-}
-.notification-switch:checked::before {
-  margin-left: auto;
 }
 .notification-settings .notification-test {
   margin: 6px 0 7px;
@@ -142,7 +117,7 @@
 .sound-preview:enabled:hover:not([aria-busy='true']) {
   background: var(--panel-hover);
 }
-.notification-settings :is(.sound-preview, .notification-switch):focus-visible {
+.notification-settings .sound-preview:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

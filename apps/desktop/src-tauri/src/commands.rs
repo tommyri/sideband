@@ -369,6 +369,7 @@ pub async fn connect(
         )
     };
     crate::views::watch_server(app.clone(), key.clone(), source.clone(), view_events);
+    state.diagnostics.record("Server connected");
     state.directory_changed();
     crate::emoji::watch(app.clone(), key.clone(), source.clone(), emoji_events);
     tauri::async_runtime::spawn(async move {
@@ -389,6 +390,7 @@ pub async fn connect(
             {
                 continue;
             }
+            app.state::<AppState>().diagnostics.observe(&incoming);
             crate::notifications::observe(&app, &event_server_id, &notification_store, &incoming)
                 .await;
             // Per-second publisher reports stay inside the capture worker.

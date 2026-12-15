@@ -39,6 +39,9 @@ pub enum Error {
     /// HTTPS transport failed.
     #[error(transparent)]
     Http(#[from] reqwest::Error),
+    /// A bounded download exceeded its byte limit, before or during transfer.
+    #[error("the server response exceeds the size limit")]
+    ResponseTooLarge,
     /// Invalid HTTP JSON payload.
     #[error(transparent)]
     Json(#[from] serde_json::Error),

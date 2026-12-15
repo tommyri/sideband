@@ -719,15 +719,51 @@ impl VoiceSession {
             })
             .collect();
         speakers.sort_by_key(|s| s["track"].as_u64());
+        let encoder = channel_profile(&self.store, self.channel)
+            .ok()
+            .map(|(profile, _)| profile.encoder_params());
+        let talk_mode = match stats.gate {
+            TalkGate::VoiceActivation(_) => "Voice activation",
+            TalkGate::PushToTalk => "Push-to-talk",
+            TalkGate::OpenMic => "Open microphone",
+        };
+        let (echo, suppression, gain) = match stats.device_backend {
+            DeviceBackend::Portable => (
+                stats.processing.echo_cancellation,
+                stats
+                    .processing
+                    .noise_suppression
+                    .backend()
+                    .map_or_else(|| "Off".to_owned(), |backend| backend.to_string()),
+                stats.processing.gain_control,
+            ),
+            DeviceBackend::AppleVoiceProcessing {
+                bypass,
+                automatic_gain_control,
+            } => (
+                !bypass,
+                if bypass {
+                    "Off"
+                } else {
+                    "Apple voice processing"
+                }
+                .to_owned(),
+                !bypass && automatic_gain_control,
+            ),
+        };
         Some(
             serde_json::json!({"speakers":speakers,"processingStages":stages,
+                "codec":"Opus","frameMs":encoder.map(|params|params.frame_size.as_millis()),
+                "inputDbfs":stats.input_dbfs,"talkMode":talk_mode,"transmitting":stats.graph.talking,
+                "muted":self.self_muted(),"deafened":self.self_deafened(),
+                "echoCancellation":echo,"noiseSuppression":suppression,"gainControl":gain,
                 "inputRateHz":stats.input_rate,"outputRateHz":stats.output_rate,"backend":stats.backend,
                 "playback":{"queueMs":stats.playback.queue.as_secs_f64()*1000.0,
                     "overflow":stats.playback.overflow,"trimmed":stats.playback.trimmed,
                     "padded":stats.playback.padded,"forced":stats.playback.forced},
                 "workerRealtime":stats.realtime,
-                "workerRealtimeError":stats.realtime_error.as_deref(),
-                "encoderFec":channel_profile(&self.store,self.channel).ok().map(|(p,_)|p.encoder_params().inband_fec)
+                "workerRealtimeError":stats.realtime_error.as_ref().map(|_|"OS denied real-time priority"),
+                "encoderFec":encoder.map(|params|params.inband_fec)
             }),
         )
     }

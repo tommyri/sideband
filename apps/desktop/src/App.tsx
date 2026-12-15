@@ -12,7 +12,7 @@ import { ServerHome } from './features/onboarding/ServerHome'
 import { getLocalProfile } from './features/onboarding/localProfile'
 import { ChannelWorkspace } from './features/channels/ChannelWorkspace'
 import { ShortcutGuard } from './features/settings/shortcuts/ShortcutGuard'
-import { DiagnosticsPanel } from './features/diagnostics/DiagnosticsPanel'
+import { DiagnosticsLauncher } from './features/diagnostics/DiagnosticsLauncher'
 import { VoiceDock } from './features/voice/VoiceDock'
 
 import { SettingsWindow } from './features/settings/SettingsWindow'
@@ -97,7 +97,7 @@ export default function App() {
       {isTauri() && (
         <>
           <ShortcutGuard />
-          <DiagnosticsPanel />
+          <DiagnosticsLauncher />
           <VoiceDock />
         </>
       )}

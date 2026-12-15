@@ -44,12 +44,25 @@ impl AttachmentSession {
     }
     /// Download a server attachment; arbitrary URLs and redirects are never followed.
     pub async fn download(&self, id: Id, filename: &str) -> Result<Vec<u8>, Error> {
+        self.download_with_progress(id, filename, MAX_FILE_BYTES, |_| {})
+            .await
+    }
+
+    /// Report cumulative received bytes. Previews can lower the ceiling even
+    /// when the server omitted or misreported the attachment's size.
+    pub async fn download_with_progress(
+        &self,
+        id: Id,
+        filename: &str,
+        limit: usize,
+        progress: impl FnMut(usize),
+    ) -> Result<Vec<u8>, Error> {
         let mut url = self.base.clone();
         url.path_segments_mut()
             .map_err(|()| Error::Protocol("invalid attachment origin"))?
             .extend(["api", "v1", "attachments", &id.to_string(), filename]);
         let response = self.http.get(url).bearer_auth(&self.token).send().await?;
-        read_bounded(response, MAX_FILE_BYTES).await
+        crate::http::read_with_progress(response, limit.min(MAX_FILE_BYTES), progress).await
     }
 }
 #[derive(Deserialize)]

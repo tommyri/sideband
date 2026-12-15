@@ -93,6 +93,12 @@ const COMMANDS: &[(&str, Command)] = &[
         Command::Transport("keepalive answered inline; no state change"),
     ),
     (
+        "GetConnectionStats",
+        Command::Transport(
+            "only the authenticated connection's counters, scoped by its connection ID in OUTBOUND",
+        ),
+    ),
+    (
         "ListWelcomePage",
         Command::Transport(
             "connection-scoped sign-in continuation guarded by the pager in OUTBOUND",
@@ -942,7 +948,7 @@ const NOT_HANDLERS: &[(&str, &str)] = &[
     ("lib.rs", "unauthenticated voice spike, loopback only"),
     (
         "connection.rs",
-        "authenticated dispatcher for Hello, Ping and ListWelcomePage",
+        "transport dispatcher for Hello, Ping, ListWelcomePage and GetConnectionStats",
     ),
 ];
 
@@ -973,6 +979,12 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         &["snapshot::delivers(", "admit_voice("],
     ),
     ("connection.rs", "deliver", &["snapshot::delivers("]),
+    // The peer cannot select a different connection for its loss counters.
+    (
+        "connection.rs",
+        "handle",
+        &["sending_path(context.conn_id)"],
+    ),
     // Only an active member can continue a negotiated sign-in. Voice::fill
     // filters the page, then the writer checks queued tracks again.
     ("connection.rs", "read_inbound", &["pager.reply("]),

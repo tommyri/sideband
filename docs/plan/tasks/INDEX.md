@@ -56,6 +56,12 @@ records approval for an in-room player with optional pop-out.
 [T-159](T-159-in-room-viewer.md) adds the approved in-room viewer, mini
 player and explicit pop-out. [Installed playback and latency checks](ACCEPTANCE.md)
 remain open across window systems.
+[T-160](T-160-live-diagnostics.md#verification) added a separate Diagnostics
+window with live screen sharing measurements and private reports.
+[T-161](T-161-chat-media.md#verification) added media previews, a gallery
+and cancellable downloads in conversations. Both were implemented in parallel.
+[Installed checks](ACCEPTANCE.md) remain open for performance during calls,
+playback and native file actions.
 [T-147](T-147-installed-call-preparation.md) prepares the T-136 session
 when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
@@ -348,6 +354,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-157](T-157-share-picker.md) | Choose a screen or window (#107) | M | T-071, T-073, T-153 | done |
 | [T-158](T-158-embedded-viewer-decision.md) | Decide how to embed watched shares (#100) | M | T-072, T-100, T-150, T-151 | done |
 | [T-159](T-159-in-room-viewer.md) | Watch shares in the room (#104) | L | T-150, T-151, T-158 | awaiting-acceptance |
+| [T-160](T-160-live-diagnostics.md) | Live diagnostics and private support reports (#106) | L | T-063, T-076, T-096, T-159 | awaiting-acceptance |
+| [T-161](T-161-chat-media.md) | Media previews and file cards in chat and DMs (#112) | L | T-045C, T-149, T-153 | awaiting-acceptance |
 
 ## Dependency graph
 
@@ -507,6 +515,8 @@ flowchart TD
     T071 & T073 & T153 --> T157
     T072 & T100 & T150 & T151 --> T158
     T150 & T151 & T158 --> T159
+    T063 & T076 & T096 & T159 --> T160
+    T045C & T149 & T153 --> T161
 ```
 <!-- plan-index:graph:end -->
 
@@ -541,7 +551,8 @@ The generator uses the tables above and ignores status. Use the
 | 18 | T-141, T-150 |
 | 19 | T-145, T-147, T-151, T-152, T-154 |
 | 20 | T-153, T-158 |
-| 21 | T-155, T-157, T-159 |
+| 21 | T-155, T-157, T-159, T-161 |
+| 22 | T-160 |
 <!-- plan-index:waves:end -->
 
 Release gate: T-018 must record a "go" before voice quality is approved for

@@ -71,7 +71,7 @@ export function SoundSettings({ disabled = [], dnd, volumeOff, onChange }: Props
                 <input
                   type="checkbox"
                   role="switch"
-                  className="notification-switch"
+                  className="settings-switch"
                   id={'sound-' + sound}
                   checked={!disabled.includes(sound)}
                   onChange={(e) =>

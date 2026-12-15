@@ -193,6 +193,9 @@ your choices.
   format. Welcome events still show the time in your own time zone.
 - **Message spacing** starts on Comfortable. Compact shows more messages
   by reducing the gaps without shrinking the text.
+- **Automatically load media** starts on. Sideband loads visible images
+  up to 5 MiB and videos up to 10 MiB in conversations. Turn it off to
+  choose each file yourself. Videos stay paused either way.
 
 Emoji motion follows your computer’s reduced motion setting. Choose a
 skin tone for each server in the emoji picker.
@@ -354,9 +357,12 @@ These options are in **More audio controls**.
   rides out an unsteady network at the cost of delay. Changes take effect at
   the next pause in speech. The channel's profile and current bitrate are
   shown here while you’re in voice.
-- **Diagnostics** (Ctrl+Shift+D): live network and audio statistics, and a
-  redacted log bundle to share. See
-  [live diagnostics](testing-app.md#live-diagnostics).
+- **Diagnostics** opens a separate window that you can leave beside chat.
+  Press **Ctrl+Shift+D** or choose **Build → Diagnostics** to bring it back.
+  Check Connection, Voice and Screen sharing while a problem is happening.
+  **Preview report** lets you review what **Copy diagnostics** or **Save log
+  bundle** will include. Nothing is sent automatically.
+  See [live diagnostics](testing-app.md#live-diagnostics).
 
 ## Push-to-talk outside the app
 
@@ -440,7 +446,7 @@ See **Personal settings → Audio → Keyboard shortcuts** for the built-in mute
 | Ctrl/Cmd+Shift+M | In voice, outside text fields and dialogs | Toggle mute |
 | Ctrl/Cmd+Shift+Alt+D | In voice, outside text fields and dialogs | Toggle deafen |
 | Ctrl/Cmd+Shift+Up / Down | Outside text fields and dialogs | Previous or next channel |
-| Ctrl+Shift+D | Anywhere (Ctrl on macOS too) | Open or close diagnostics |
+| Ctrl+Shift+D | Main window (Ctrl on macOS too) | Open or refocus Diagnostics |
 | Hold your assigned key or mouse button | In voice, outside text fields and dialogs for an in-app key | Push-to-talk |
 | Enter / Shift+Enter | Message box | Send / new line |
 | Ctrl/Cmd+B, I, E | Message box | Bold, italic, code |
@@ -474,6 +480,23 @@ Use the chat bubble beside a voice room to read or post without changing
 your voice connection. Message links and search results also open just the conversation.
 Messages stay available when the room empties. Anyone who can see the
 room can read the chat, including members who have never joined its audio.
+
+**Pictures and video.** Open a picture to see it full size. Use Left and
+Right to browse pictures from that message, + and − to zoom, and the
+percentage button to fit the picture again. Choose **Save** to download
+it or **Close** or Escape to return. Select Play on a video to watch it
+inline. The player also offers fullscreen.
+
+Larger attachments wait for **Load image** or **Load video**. See
+[Display settings](#display-settings) to switch off automatic loading.
+Audio and images from external link previews always wait for your choice.
+If this device can’t play a file, download it to use another player.
+
+**Files.** Choose **Download** to save a file in **Downloads → Sideband
+downloads**. Cancel stops a transfer in progress. After saving, choose
+**Show in folder** to find it. **Open** is available for recognized
+documents and media. Only open files you trust. If a file has expired or
+been removed, ask the sender to share it again.
 
 Type `:` and the start of a name for emoji suggestions. Sideband knows the
 standard emoji up to Emoji 16.0 by Slack's names, such as `:thumbsup:` or

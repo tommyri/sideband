@@ -11,6 +11,7 @@ export interface DisplayPreferences {
   size: (typeof sizes)[number]
   clock: ClockFormat
   spacing: (typeof spacings)[number]
+  autoMedia: boolean
 }
 
 const storageKey = 'sideband.display.v1'
@@ -27,6 +28,7 @@ export function readDisplay(): DisplayPreferences {
     size: sizes.find((value) => value === saved.size) ?? 100,
     clock: clocks.find((value) => value === saved.clock) ?? '24-hour',
     spacing: spacings.find((value) => value === saved.spacing) ?? 'comfortable',
+    autoMedia: saved.autoMedia !== false,
   }
 }
 
@@ -63,16 +65,23 @@ export function installDisplay() {
   }
 
   apply(useDisplay.getState())
+  // Keep open secondary windows in sync without writing their changes back.
+  function sync(event: StorageEvent) {
+    if (event.key === storageKey || event.key === null) useDisplay.setState(readDisplay())
+  }
+  window.addEventListener('storage', sync)
   const unsubscribe = useDisplay.subscribe((next, previous) => {
     apply(next, previous)
     try {
-      localStorage.setItem(storageKey, JSON.stringify(next))
+      const value = JSON.stringify(next)
+      if (localStorage.getItem(storageKey) !== value) localStorage.setItem(storageKey, value)
     } catch {
       // A full or read-only store should not block an accessibility change.
     }
   })
   return () => {
     unsubscribe()
+    window.removeEventListener('storage', sync)
     system.removeEventListener('change', applyTheme)
   }
 }

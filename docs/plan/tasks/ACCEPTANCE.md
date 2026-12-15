@@ -57,6 +57,7 @@ with the server on the VPS.
 | Device switch mid-call under 1 s; loopback and cues listened to; permission denial; unplug/replug | [T-051](T-051-audio-settings-ui.md) | open | open | open | – |
 | Apple voice processing mode from settings | [T-051](T-051-audio-settings-ui.md) | open | – | – | – |
 | Diagnostics panel matches `ss-cli` stats on the same real call; hardware routes | [T-063](T-063-diagnostics.md) | open | open | open | – |
+| Open and refocus Diagnostics from Build, Audio settings and Ctrl+Shift+D. Verify device changes, peer loss, two live streams, pop-out, reconnection, folder actions and a redacted ZIP. Compare CPU, underruns, audio and playback with the window open and closed. | [T-160](T-160-live-diagnostics.md) | open | open | open | – |
 | Platform audio verification (latency, IAudioClient3, ducking, MMCSS; PipeWire properties, fallback) | [T-011](T-011-audio-windows-verification.md), [T-012](T-012-audio-linux-verification.md) | – | open | open | – |
 | macOS acoustic round trip, AirPods, USB interface, stored "Don't Allow", VoiceIO A/B, timestamp decision | [T-019](T-019-audio-macos-acceptance.md) | open | – | – | – |
 | Voice-quality release gate: blind A/B against TS3, latency, impairment, lock defaults (≥ 3 people) | [T-018](T-018-spike-evaluation.md) | open | open | open | VPS |
@@ -88,6 +89,7 @@ with the server on the VPS.
 | 10k cached messages scroll at 60 fps on a mid laptop | [T-045](T-045-text-chat-ui.md), [T-045B](T-045B-rich-chat-composer.md) | open | open | open | – |
 | Installed-app keyboard navigation and native link opening | [T-045B](T-045B-rich-chat-composer.md) | open | open | open | – |
 | File picker and drag/drop uploads, clipboard files, `Downloads/Sideband downloads`, audio/video playback | [T-045C](T-045C-chat-attachments.md) | open | open | open | – |
+| In chat and DMs check the media switch, screen reader names, poster, inline and fullscreen playback for MP4 and WebM, unsupported codecs, a cancelled download, Open, Show in folder and platform download marks. | [T-161](T-161-chat-media.md) | open | open | open | – |
 | Notifications from the background (mention, DM, click-through, badges), then DND, server mute, channel levels, reconnect, revoked access, multiple servers | [T-055](T-055-notifications-sounds.md) | open | open | open | – |
 | Hear all ten [Wood sounds](T-156-sound-design.md) and [previews](T-155-notification-sounds.md) in and out of voice. Check disabled switches, DM alerts from a second server, selected output, zero volume, deafen, lost/restored and onset under 50 ms | [T-055](T-055-notifications-sounds.md) | open | open | open | – |
 | Chat, rings, level meter and notifications still update with no ACL denial; window size and position survive restart; packaged build has no event inspector | [T-095](T-095-desktop-shell-hardening.md) | open | open | open | – |

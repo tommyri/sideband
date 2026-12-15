@@ -881,6 +881,64 @@ async fn reconnected(client: &Client, events: &mut broadcast::Receiver<ClientEve
     .await;
 }
 
+#[tokio::test]
+async fn diagnostics_only_sample_the_authenticated_path_and_reset_on_resume() {
+    let mut world = World::new().await;
+    let owner = world.owner().await;
+    let guest = Arc::new(world.guest(&owner).await);
+    let mut events = guest.subscribe();
+    let id = guest.state().read().own_conn.unwrap().to_string();
+    let generation = guest.state().read().generation;
+    let path = || {
+        world
+            .server
+            .registry()
+            .diagnostics()
+            .into_iter()
+            .find(|row| row["connectionId"] == id)
+            .unwrap()
+    };
+    let before = path();
+    assert!(
+        guest
+            .diagnostics()
+            .and_then(|s| s.peer_sent_packets)
+            .is_none()
+    );
+    guest.request_peer_stats();
+    let (sent, lost) = timeout(WAIT, async {
+        loop {
+            if let Some(counts) = guest
+                .diagnostics()
+                .and_then(|s| s.peer_sent_packets.zip(s.peer_lost_packets))
+            {
+                break counts;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let after = path();
+    assert!(before["sentPackets"].as_u64().unwrap() <= sent);
+    assert!(sent > 0 && sent <= after["sentPackets"].as_u64().unwrap());
+    assert!(before["lostPackets"].as_u64().unwrap() <= lost);
+    assert!(lost <= after["lostPackets"].as_u64().unwrap());
+
+    world.restart().await;
+    until(&guest, &mut events, |state| {
+        state.generation != generation && state.connection == ConnectionState::Connected
+    })
+    .await;
+    let resumed = guest.diagnostics().unwrap();
+    assert_eq!(resumed.peer_sent_packets, None);
+    assert_eq!(resumed.peer_lost_packets, None);
+    assert_eq!(resumed.receive_bps, None);
+    let summary = guest.connection_diagnostics();
+    assert_eq!(summary.reconnects, 1);
+    assert_eq!(summary.last_disconnect, Some("Server shut down"));
+}
+
 /// The server keeps one voice seat per user: joining on a second device
 /// takes the seat from the first. A device that lost the seat, while away or
 /// while connected, must not take it back when it reconnects. The device
@@ -2431,10 +2489,28 @@ async fn attachment_roundtrip(world: &World, fresh: &Client, owner: &Client, cha
         .upload(channel, "notes with spaces.txt".into(), contents.clone())
         .await
         .unwrap();
+    let mut received = Vec::new();
+    let mut progress = |bytes| received.push(bytes);
+    assert!(matches!(
+        files
+            .download_with_progress(
+                file,
+                "notes with spaces.txt",
+                contents.len() - 1,
+                &mut progress
+            )
+            .await,
+        Err(Error::ResponseTooLarge)
+    ));
     assert_eq!(
-        files.download(file, "notes with spaces.txt").await.unwrap(),
+        files
+            .download_with_progress(file, "notes with spaces.txt", contents.len(), &mut progress)
+            .await
+            .unwrap(),
         contents
     );
+    assert!(received.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(received.last(), Some(&contents.len()));
     let guest = world.guest(owner).await;
     let guest_files = guest.attachment_session().await.unwrap();
     assert!(

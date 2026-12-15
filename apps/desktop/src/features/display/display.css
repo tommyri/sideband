@@ -11,6 +11,21 @@
   gap: 20px;
 }
 
+.display-media {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+.display-media + p {
+  margin-top: 6px;
+  color: var(--secondary);
+  font:
+    400 13px/20px Inter,
+    sans-serif;
+}
+
 .display-group {
   min-width: 0;
   font-size: 14px;

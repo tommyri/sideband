@@ -221,6 +221,8 @@ export function connectRoom(options) {
       callbacks.set(++callbackId, callback)
       return callbackId
     },
+    runCallback: (id, value) => callbacks.get(id)?.(value),
+    unregisterCallback: (id) => callbacks.delete(id),
     invoke: async (command, args) => {
       switch (command) {
         case 'server_profile_choices':
