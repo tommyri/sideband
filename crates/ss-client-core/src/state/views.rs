@@ -276,6 +276,7 @@ impl Input {
             (ClientEvent::MembersChanged, Self::Left) => vec![Members, Call],
             (ClientEvent::MembersChanged, _) => vec![Members],
             (ClientEvent::VoiceChanged, _) => vec![Call],
+            (ClientEvent::ServerSettingsChanged(_), _) => vec![View::Status],
             _ => return,
         };
         store.publish(state, views);

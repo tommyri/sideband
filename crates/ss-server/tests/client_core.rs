@@ -3045,7 +3045,7 @@ async fn public_logo_is_scoped_to_the_current_opted_in_icon() {
     let bytes = settings_icon();
     let icon = owner.upload_server_icon(bytes.clone()).await.unwrap();
     let mut settings = owner.server_settings().await.unwrap().settings;
-    assert_eq!(settings.public_icon, Some(false));
+    assert!(!settings.public_icon);
     settings.icon_id = Some(icon.clone());
     settings = owner
         .save_server_settings(&settings)
@@ -3055,7 +3055,7 @@ async fn public_logo_is_scoped_to_the_current_opted_in_icon() {
     assert!(metadata().await.get("iconUrl").is_none());
     assert_eq!(visit(route).await.unwrap().status(), StatusCode::NOT_FOUND);
 
-    settings.public_icon = Some(true);
+    settings.public_icon = true;
     settings = owner
         .save_server_settings(&settings)
         .await
@@ -3075,15 +3075,7 @@ async fn public_logo_is_scoped_to_the_current_opted_in_icon() {
     let private = format!("/api/v1/attachments/{icon}/server-icon");
     assert!(!visit(&private).await.unwrap().status().is_success());
 
-    // An older client editing another field omits the opt-in.
-    settings.public_icon = None;
-    settings = owner
-        .save_server_settings(&settings)
-        .await
-        .unwrap()
-        .settings;
-    assert_eq!(settings.public_icon, Some(true));
-    settings.public_icon = Some(false);
+    settings.public_icon = false;
     settings = owner
         .save_server_settings(&settings)
         .await
@@ -3091,7 +3083,7 @@ async fn public_logo_is_scoped_to_the_current_opted_in_icon() {
         .settings;
     assert!(metadata().await.get("iconUrl").is_none());
     assert_eq!(visit(route).await.unwrap().status(), StatusCode::NOT_FOUND);
-    settings.public_icon = Some(true);
+    settings.public_icon = true;
     settings.icon_id = None;
     owner.save_server_settings(&settings).await.unwrap();
     assert!(metadata().await.get("iconUrl").is_none());
@@ -3099,6 +3091,9 @@ async fn public_logo_is_scoped_to_the_current_opted_in_icon() {
     owner.close().await;
     task.abort();
 }
+
+#[path = "client_core/live_settings.rs"]
+mod live_settings;
 
 #[tokio::test]
 async fn server_settings_are_authorized_atomic_audited_and_pin_checked() {
@@ -3126,7 +3121,7 @@ async fn server_settings_are_authorized_atomic_audited_and_pin_checked() {
     assert_eq!(saved.settings.icon_id, Some(icon));
     assert_eq!(saved.icon_mime.as_deref(), Some("image/png"));
     assert!(
-        matches!(owner.save_server_settings(&original).await,Err(Error::Protocol(message)) if message.contains("Reload"))
+        matches!(owner.save_server_settings(&original).await,Err(Error::Server{code, message, ..}) if code == i32::from(v1::ErrorCode::Conflict) && message.contains("Reload"))
     );
     let mut bad = saved.settings.clone();
     bad.registration_mode = "open".into();
@@ -3555,6 +3550,9 @@ mod profile_sync;
 
 #[path = "client_core/profile_devices.rs"]
 mod profile_devices;
+
+#[path = "client_core/voice_room_chat.rs"]
+mod voice_room_chat;
 
 #[tokio::test]
 #[allow(

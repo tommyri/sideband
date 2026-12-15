@@ -187,8 +187,7 @@ impl SearchSession {
             if !(-8_640_000_000_000_000..=8_640_000_000_000_000).contains(&stamp) {
                 return Err(Error::Protocol("invalid search date"));
             }
-            if state.channels.contains_key(&channel) || state.direct_messages.contains_key(&channel)
-            {
+            if crate::authority::visible_conversation(&state, channel) {
                 result.push(row);
             }
         }

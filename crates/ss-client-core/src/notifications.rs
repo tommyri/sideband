@@ -7,7 +7,7 @@
 
 use crate::{ClientEvent, ConnectionState, State, v1, voice::Cue};
 use serde::{Deserialize, Serialize};
-use ss_core::{Id, Permissions};
+use ss_core::Id;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How much one channel or conversation notifies.
@@ -89,9 +89,7 @@ impl Preferences {
 /// view it. Alerts, badge counts and notification activation all require it.
 pub fn can_open(state: &State, channel: Id) -> bool {
     state.connection == ConnectionState::Connected
-        && state
-            .permissions(channel)
-            .is_some_and(|p| p.contains(Permissions::VIEW_CHANNEL))
+        && crate::authority::ChatRights::of(state, channel).is_some()
 }
 
 /// Unread mentions on this server, over the channels the user can open.
@@ -308,6 +306,7 @@ impl Tracker {
 mod tests {
     use super::*;
     use crate::StateStore;
+    use ss_core::Permissions;
     use ss_proto::{v1::server_envelope::Msg, validate::id_to_bytes as wire};
     use std::time::Duration;
 

@@ -50,6 +50,9 @@ pub enum Error {
     /// The name, id, or permission bits are not valid.
     #[error("{0}")]
     Invalid(&'static str),
+    /// The editor's revision no longer matches the resource.
+    #[error("{0}")]
+    Conflict(&'static str),
     /// The command arrived faster than its quota. The duration is how long
     /// until the next one would be accepted.
     #[error("{0}")]
@@ -70,6 +73,7 @@ impl Error {
             Self::Forbidden(_) => ErrorCode::Forbidden,
             Self::NotFound(_) => ErrorCode::NotFound,
             Self::Invalid(_) => ErrorCode::Invalid,
+            Self::Conflict(_) => ErrorCode::Conflict,
             Self::RateLimited(..) => ErrorCode::RateLimited,
             Self::Limit(code, _) => *code,
             Self::Database(_) => ErrorCode::Internal,

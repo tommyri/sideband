@@ -25,6 +25,8 @@ export function connectRoom(options) {
     startInVoice = true,
     savedProfile = false,
     canCreateInvites = true,
+    roomChat = false,
+    roomId = 'voice',
     permissions = {},
     port = 443,
     httpsPort = port,
@@ -45,7 +47,7 @@ export function connectRoom(options) {
     (profileName ? { name: profileName, photo: null } : null)
   let audioPreferences = { version: 1, mode: talkingMode, binding: 'Space' }
   let inVoice = startInVoice
-  let voiceRoom = 'voice'
+  let voiceRoom = roomId
   let trusted = !selfSigned
   let joined = !firstJoin
   let callbackId = 0
@@ -103,7 +105,7 @@ export function connectRoom(options) {
   }
   const channels = [
     { ...channel, id: 'general', name: 'general', kind: 2 },
-    { ...channel, id: 'voice', name: roomName, kind: 3 },
+    { ...channel, id: roomId, name: roomName, kind: 3, roomChat },
     ...extraRooms.map((room) => ({ ...channel, kind: 3, ...room })),
   ]
   const seats = occupants.map((seat) => ({ ...seat }))
@@ -126,7 +128,7 @@ export function connectRoom(options) {
     if (granted) hidden.delete(id)
     else {
       hidden.add(id)
-      if (id === 'voice') inVoice = false
+      if (id === voiceRoom) inVoice = false
     }
     changed()
   }
@@ -155,6 +157,16 @@ export function connectRoom(options) {
   }
   const messages = [
     message,
+    ...(roomChat
+      ? [
+          {
+            ...message,
+            channelId: roomId,
+            id: '01J123456789ABCDEFGHJKMNPR',
+            content: 'Ready for soundcheck?',
+          },
+        ]
+      : []),
     {
       ...message,
       id: '02',
@@ -166,11 +178,11 @@ export function connectRoom(options) {
     },
   ]
   let replyOriginal = 'visible'
-  function messagesChanged() {
-    publish(conversation)
+  function messagesChanged(channel = 'general') {
+    publish({ ...conversation, channel })
     emit('ss://event', {
       serverId: server.id,
-      event: { kind: 'messagesChanged', channel: 'general' },
+      event: { kind: 'messagesChanged', channel },
     })
   }
   window.setReplyOriginal = (state) => {
@@ -183,6 +195,7 @@ export function connectRoom(options) {
     messagesChanged()
   }
   window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
+  window.emitRoomEvent = (kind) => emit('ss://event', { serverId: server.id, event: { kind } })
   window.roomConnection = (kind, voice) => {
     ready = voice === 'seated'
     inVoice = voice !== 'ended'
@@ -436,12 +449,19 @@ export function connectRoom(options) {
           if (args.messageId === message.id && ['missing', 'deleted'].includes(replyOriginal))
             throw { code: 'not_found', message: 'The message is unavailable.' }
           return
+        case 'search_messages':
+          return messages
+            .filter(
+              (row) => row.channelId === args.query.channel && row.content.includes(args.query.q),
+            )
+            .map((row) => ({ ...row, excerpt: row.content }))
         case 'chat_snapshot':
           return {
-            stamp: stamp(conversation, { kind: 'permissions' }),
+            stamp: stamp({ ...conversation, channel: args.channelId }, { kind: 'permissions' }),
             reactions: !!message.reactions,
             canReact: !!message.reactions,
             messages: messages.flatMap((row) => {
+              if (roomChat && row.channelId !== args.channelId) return []
               if (row.id !== message.id || replyOriginal === 'visible') return [row]
               if (replyOriginal === 'deleted') return [{ ...row, content: '', deleted: true }]
               return []
@@ -487,6 +507,7 @@ export function connectRoom(options) {
           window.compactCall.messagesSent.push(args.input)
           messages.push({
             ...message,
+            channelId: args.input.channelId,
             id: '03',
             authorId: 'jules',
             authorName: 'Jules',
@@ -494,6 +515,7 @@ export function connectRoom(options) {
             content: args.input.content,
             replyTo: args.input.replyTo,
           })
+          if (roomChat) messagesChanged(args.input.channelId)
           return '03'
         case 'voice_control':
           if (args.action === 'mute') muted = args.enabled

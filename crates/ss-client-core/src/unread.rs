@@ -27,6 +27,9 @@ pub fn newest_message(state: &State, channel: Id) -> Option<&Bytes> {
 /// Whether a conversation has a message newer than the user's read cursor.
 #[must_use]
 pub fn is_unread(state: &State, channel: Id) -> bool {
+    if !crate::authority::visible_conversation(state, channel) {
+        return false;
+    }
     newest_message(state, channel).is_some_and(|newest| {
         state
             .read_states

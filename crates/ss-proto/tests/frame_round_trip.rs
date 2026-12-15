@@ -290,7 +290,7 @@ fn read_state(sample: &Sample) -> ReadState {
 }
 
 fn ack_result(sample: &Sample) -> Option<ack::Result> {
-    match sample.pick % 10 {
+    match sample.pick % 11 {
         0 => None,
         1 => Some(ack::Result::Empty(ss_proto::v1::Empty {})),
         2 => Some(ack::Result::MessageId(sample.blob.clone())),
@@ -305,6 +305,18 @@ fn ack_result(sample: &Sample) -> Option<ack::Result> {
             members: vec![member(sample)],
             tracks: vec![track(sample)],
         })),
+        10 => {
+            let mut settings = reaction_settings(sample);
+            settings
+                .field_changes
+                .push(ss_proto::v1::SettingsFieldChange {
+                    field: "emojiPerMessage".into(),
+                    actor_name: sample.text.clone(),
+                    actor_username: sample.text2.clone(),
+                    changed_at_ms: sample.time,
+                });
+            Some(ack::Result::ReactionLimits(settings))
+        }
         _ => Some(ack::Result::Webhook(ss_proto::v1::Webhook {
             id: sample.blob.clone(),
             channel_id: sample.blob2.clone(),
@@ -324,7 +336,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 47;
+    let which = selector % 48;
     if which == 0 {
         return None;
     }
@@ -545,6 +557,11 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             generation: sample.blob.clone(),
             cursor: sample.blob2.clone(),
         }),
+        47 => client_envelope::Msg::SetReactionLimits(ss_proto::v1::SetReactionLimits {
+            emoji_per_message: Some(sample.pick),
+            per_member: Some(sample.extra),
+            expected_revision: sample.text.clone(),
+        }),
         _ => client_envelope::Msg::SetPreferredQuality(SetPreferredQuality {
             track_id: sample.pick,
             max_height: sample.extra,
@@ -580,7 +597,7 @@ fn server_envelope(selector: u32, sample: &Sample) -> ServerEnvelope {
 }
 
 fn server_msg(selector: u32, sample: &Sample) -> Option<server_envelope::Msg> {
-    let which = selector % 33;
+    let which = selector % 35;
     if which == 0 {
         return None;
     }
@@ -599,6 +616,8 @@ fn server_msg_low(which: u32, sample: &Sample) -> server_envelope::Msg {
             server_info: Some(ServerInfo {
                 name: sample.text.clone(),
                 version: sample.text2.clone(),
+                has_public_icon: sample.flag,
+                profile_sync: !sample.flag,
                 features: if sample.flag {
                     vec![sample.text.clone()]
                 } else {
@@ -762,9 +781,39 @@ fn server_msg_high(which: u32, sample: &Sample) -> server_envelope::Msg {
             revision: sample.blob2.clone(),
             previous_revision: sample.blob.clone(),
         }),
+        32 => server_envelope::Msg::ServerSettingsChanged(ss_proto::v1::ServerSettingsChanged {
+            name: sample.text.clone(),
+            has_public_icon: sample.flag,
+            profile_sync: !sample.flag,
+            change: Some(settings_change(sample)),
+        }),
+        33 => server_envelope::Msg::ReactionLimitsChanged(ss_proto::v1::ReactionLimitsChanged {
+            settings: Some(reaction_settings(sample)),
+        }),
         _ => server_envelope::Msg::ServerNotice(ServerNotice {
             text: sample.text.clone(),
         }),
+    }
+}
+
+fn reaction_settings(sample: &Sample) -> ss_proto::v1::ReactionSettings {
+    ss_proto::v1::ReactionSettings {
+        revision: sample.text.clone(),
+        change: Some(settings_change(sample)),
+        field_changes: vec![],
+        limits: Some(ss_proto::v1::ReactionLimits {
+            per_member: sample.pick,
+            emoji_per_message: sample.extra,
+        }),
+        ceilings: None,
+    }
+}
+
+fn settings_change(sample: &Sample) -> ss_proto::v1::SettingsChange {
+    ss_proto::v1::SettingsChange {
+        revision: sample.text.clone(),
+        actor_name: sample.text2.clone(),
+        changed_at_ms: i64::from(sample.pick),
     }
 }
 
@@ -867,12 +916,12 @@ fn every_variant_round_trips() {
         .expect("runtime");
     for flag in [false, true] {
         let sample = fixed_sample(flag);
-        for selector in 0..47 {
+        for selector in 0..48 {
             let message = client_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));
         }
-        for selector in 0..29 {
+        for selector in 0..35 {
             let message = server_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));

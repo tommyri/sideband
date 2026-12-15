@@ -65,7 +65,9 @@ pub async fn build_live(
     user: Id,
     presence: impl Fn(Id) -> v1::Presence,
 ) -> Result<(v1::Snapshot, broadcast::Receiver<ServerEvent>), db::Error> {
-    initial(perms, bus, user, false, presence).await
+    initial(perms, bus, user, false, presence)
+        .await
+        .map(|(snapshot, _, subscription)| (snapshot, subscription))
 }
 
 /// Both modes use the same subscription and read point. Paged sign-in never
@@ -76,7 +78,14 @@ pub(crate) async fn initial(
     user: Id,
     paged: bool,
     presence: impl Fn(Id) -> v1::Presence,
-) -> Result<(v1::Snapshot, broadcast::Receiver<ServerEvent>), db::Error> {
+) -> Result<
+    (
+        v1::Snapshot,
+        v1::ServerSettingsChanged,
+        broadcast::Receiver<ServerEvent>,
+    ),
+    db::Error,
+> {
     ensure_defaults(perms, user).await?;
     perms.reload().await?;
     let mut pooled = perms.pool().read().await?;
@@ -126,6 +135,9 @@ pub(crate) async fn initial(
     let mut reads = read_states_for(&mut conn, user, &guild, false).await?;
     reads.extend(page.read_states);
     let emoji_revision = Some(crate::emoji::revision(&mut conn).await?.into());
+    // Read the identity at the same point as the subscription. A concurrent
+    // rename belongs either here or on the stream that follows Welcome.
+    let identity = server_identity(&mut conn).await?;
     conn.commit().await?;
     let snapshot = v1::Snapshot {
         channels: tree,
@@ -138,7 +150,24 @@ pub(crate) async fn initial(
         direct_messages_next: page.next,
         emoji_revision,
     };
-    Ok((snapshot, subscription))
+    Ok((snapshot, identity, subscription))
+}
+
+async fn server_identity(
+    conn: &mut sqlx::SqliteConnection,
+) -> Result<v1::ServerSettingsChanged, db::Error> {
+    use db::settings;
+    let name = settings::get(conn, settings::NAME)
+        .await?
+        .map(|setting| setting.value)
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "Sideband".to_owned());
+    Ok(v1::ServerSettingsChanged {
+        name,
+        has_public_icon: settings::public_icon(conn).await?.is_some(),
+        profile_sync: settings::offers_profile_sync(conn).await?,
+        change: None,
+    })
 }
 
 /// Keep grant ordering and the implicit everyone role identical across modes.

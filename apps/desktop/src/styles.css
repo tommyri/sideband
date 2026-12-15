@@ -1500,6 +1500,15 @@ textarea:focus-visible {
   color: var(--secondary);
   background: var(--panel);
 }
+.room-chat-toolbar .room-chat-switch {
+  min-width: 122px;
+}
+.room-preview-title {
+  display: none;
+}
+.room-chat-toolbar .conversation-title h1 svg {
+  color: var(--mint);
+}
 .room-preview,
 .server-landing,
 .has-voice-room .voice-ui-settings {
@@ -2158,6 +2167,25 @@ textarea:focus-visible {
 }
 
 @media (max-width: 900px) {
+  .app-workspace:has(> [data-room-chat]:not([data-channels-open])) > .server-rail,
+  .room-chat-toolbar > .voice-rooms-context,
+  .room-chat-toolbar .room-channels-toggle span,
+  .room-chat-toolbar .conversation-title h1 svg {
+    display: none;
+  }
+  .live-workspace[data-room-chat]:not([data-channels-open]) {
+    grid-column: 1 / -1;
+  }
+  .live-workspace[data-room-chat] .voice-ui-settings {
+    margin-top: 8px;
+  }
+  .room-preview-title,
+  .room-preview-title > span {
+    display: block;
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 26px;
+  }
   .room-toolbar .button.room-channels-toggle,
   .live-workspace:not([data-channels-open]) .room-toolbar .button.personal-settings-compact {
     display: inline-flex;

@@ -3,7 +3,10 @@
 //! The migration seeds [`NAME`], [`DESCRIPTION`], [`ICON`], and
 //! [`REGISTRATION_MODE`]. Registration starts as [`REGISTRATION_INVITE`].
 
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
+use ss_proto::v1::{SettingsChange, SettingsFieldChange};
 
 use super::{Error, convert::changed, db, model::Setting};
 
@@ -17,6 +20,102 @@ pub const ICON: &str = "icon";
 pub const PUBLIC_ICON: &str = "public_icon";
 /// Whether this server accepts encrypted profile copies from its members.
 pub const PROFILE_SYNC: &str = "profile_sync";
+/// Latest profile save, or an operator configuration revision.
+pub const PROFILE_REVISION: &str = "profile_revision";
+/// Latest reaction limits save, independent of the profile.
+pub const REACTION_REVISION: &str = "reaction_revision";
+
+#[derive(sqlx::FromRow)]
+struct Editor {
+    username: String,
+    display_name: String,
+    created_at: i64,
+}
+
+/// Resolve identities at read time. A deleted account, pruned audit row or
+/// operator revision has no attributable editor.
+async fn editor(conn: &mut SqliteConnection, revision: &str) -> Result<Option<Editor>, Error> {
+    let Ok(id) = revision.parse::<ss_core::Id>() else {
+        return Ok(None);
+    };
+    db(sqlx::query_as::<_, Editor>(
+        "SELECT u.username, u.display_name, a.created_at
+         FROM audit_log a JOIN users u ON u.id = a.actor_id
+         WHERE a.id = ? AND u.deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await)
+}
+
+pub(crate) async fn change(
+    conn: &mut SqliteConnection,
+    revision: &str,
+) -> Result<Option<SettingsChange>, Error> {
+    Ok(editor(conn, revision).await?.map(|actor| SettingsChange {
+        revision: revision.to_owned(),
+        actor_name: actor.display_name,
+        changed_at_ms: actor.created_at,
+    }))
+}
+
+// Bind the audit id to the effective value without retaining a second copy
+// of the description or other private settings. An operator override or a
+// lower reaction ceiling must not be credited to an earlier manager.
+fn digest(value: &impl ToString) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(value.to_string()))
+}
+
+/// Both arrays come from the same field projection before and after a save.
+/// Keep the last actual edit across later saves of unrelated fields.
+pub(crate) async fn record_edits<T: ToString + Eq, const N: usize>(
+    conn: &mut SqliteConnection,
+    revision: &str,
+    before: [(&'static str, T); N],
+    after: [(&'static str, T); N],
+) -> Result<(), Error> {
+    for ((key, old), (field, new)) in before.into_iter().zip(after) {
+        debug_assert_eq!(key, field);
+        if old != new {
+            let marker = format!("{revision}:{}", digest(&new));
+            set(conn, &format!("editor.{field}"), &marker).await?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn field_changes<T: ToString, const N: usize>(
+    conn: &mut SqliteConnection,
+    fields: [(&'static str, T); N],
+) -> Result<Vec<SettingsFieldChange>, Error> {
+    let mut changes = Vec::new();
+    for (field, value) in fields {
+        if let Some(marker) = get(conn, &format!("editor.{field}")).await?
+            && let Some((revision, hash)) = marker.value.split_once(':')
+            && hash == digest(&value)
+            && let Some(actor) = editor(conn, revision).await?
+        {
+            changes.push(SettingsFieldChange {
+                field: field.to_owned(),
+                actor_name: actor.display_name,
+                actor_username: actor.username,
+                changed_at_ms: actor.created_at,
+            });
+        }
+    }
+    Ok(changes)
+}
+
+/// A direct operator rename supersedes the manager's edit, even if a
+/// subsequent configuration change happens to restore the old spelling.
+pub(crate) async fn clear_name_editor(conn: &mut SqliteConnection) -> Result<(), Error> {
+    db(
+        sqlx::query("DELETE FROM server_settings WHERE key = 'editor.name'")
+            .execute(conn)
+            .await,
+    )?;
+    Ok(())
+}
 
 /// The operator opts in explicitly. Upgrading an existing database keeps sync off.
 pub async fn offers_profile_sync(conn: &mut SqliteConnection) -> Result<bool, Error> {

@@ -181,7 +181,30 @@ pub fn holds_in(state: &State, channel: Id, permissions: Permissions) -> bool {
         .is_some_and(|held| held.contains(permissions))
 }
 
-/// What the signed-in user may do in one text channel they can see.
+/// Whether this server advertises text chat in voice rooms.
+#[must_use]
+pub fn voice_room_chat(state: &State) -> bool {
+    state.server.as_ref().is_some_and(|server| {
+        server
+            .features
+            .iter()
+            .any(|feature| feature == "voice-room-chat")
+    })
+}
+
+/// Whether a conversation can appear in search, unread or mention results.
+/// Voice rooms require chat support and resolved view permission. Existing
+/// text channels and direct conversations follow the visible channel list.
+#[must_use]
+pub fn visible_conversation(state: &State, channel: Id) -> bool {
+    if let Some(room) = state.channels.get(&channel) {
+        room.kind != i32::from(v1::ChannelKind::Voice) || ChatRights::of(state, channel).is_some()
+    } else {
+        state.direct_messages.contains_key(&channel)
+    }
+}
+
+/// What the signed-in user may do in one visible conversation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -204,7 +227,13 @@ impl ChatRights {
     #[must_use]
     pub fn of(state: &State, channel: Id) -> Option<Self> {
         let held = state.permissions(channel)?;
-        if !held.contains(Permissions::VIEW_CHANNEL) {
+        if !held.contains(Permissions::VIEW_CHANNEL)
+            || (state
+                .channels
+                .get(&channel)
+                .is_some_and(|room| room.kind == i32::from(v1::ChannelKind::Voice))
+                && !voice_room_chat(state))
+        {
             return None;
         }
         let send = held.contains(Permissions::SEND_MESSAGES);
@@ -547,6 +576,44 @@ mod tests {
         // ones it does.
         state.channels.get_mut(&open).unwrap().effective_permissions = Some(all.bits() | 1 << 63);
         assert!(holds_in(&state, open, all));
+    }
+
+    #[test]
+    fn room_chat_needs_server_support_and_text_permissions_but_no_voice_seat() {
+        let mut state = State {
+            connection: ConnectionState::Connected,
+            ..State::default()
+        };
+        let room = channel(
+            &mut state,
+            Some(Permissions::VIEW_CHANNEL | Permissions::SEND_MESSAGES),
+        );
+        let record = state.channels.get_mut(&room).unwrap();
+        record.kind = v1::ChannelKind::Voice.into();
+        record.last_message_id = Some(bytes(Id::generate()));
+        state.read_states.insert(
+            room,
+            v1::ReadState {
+                mention_count: 1,
+                ..Default::default()
+            },
+        );
+        assert_eq!(ChatRights::of(&state, room), None);
+        assert!(!crate::unread::is_unread(&state, room));
+        assert_eq!(crate::notifications::mention_count(&state), 0);
+        state.server = Some(v1::ServerInfo {
+            features: vec!["voice-room-chat".into()],
+            ..Default::default()
+        });
+        let rights = ChatRights::of(&state, room).unwrap();
+        assert!(rights.send);
+        assert!(!rights.attach);
+        assert!(crate::unread::is_unread(&state, room));
+        assert_eq!(crate::notifications::mention_count(&state), 1);
+        state.channels.get_mut(&room).unwrap().effective_permissions = Some(0);
+        assert_eq!(ChatRights::of(&state, room), None);
+        assert!(!crate::unread::is_unread(&state, room));
+        assert_eq!(crate::notifications::mention_count(&state), 0);
     }
 
     #[test]

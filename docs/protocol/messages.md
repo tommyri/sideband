@@ -13,12 +13,12 @@ connection lifecycle, limits and REST are in the
 - [auth.proto](#authproto): [`ProfileAuth`](#profileauth), [`ProfileRegister`](#profileregister), [`RecoveryGrant`](#recoverygrant), [`RecoverProfile`](#recoverprofile), [`Hello`](#hello), [`Ping`](#ping), [`Pong`](#pong), [`Snapshot`](#snapshot), [`ListDms`](#listdms), [`DmPage`](#dmpage), [`Welcome`](#welcome), [`WelcomePaging`](#welcomepaging), [`ListWelcomePage`](#listwelcomepage), [`WelcomePage`](#welcomepage), [`UpdateProfile`](#updateprofile), [`Logout`](#logout), [`ListSessions`](#listsessions), [`RevokeSession`](#revokesession), [`SessionInfo`](#sessioninfo), [`SessionList`](#sessionlist), [`SessionRevoked`](#sessionrevoked)
 - [bots.proto](#botsproto): [`CreateBot`](#createbot), [`ResetBotToken`](#resetbottoken), [`RevokeBotToken`](#revokebottoken), [`ListBots`](#listbots), [`Bot`](#bot), [`BotList`](#botlist)
 - [channels.proto](#channelsproto): [`ChannelKind`](#channelkind), [`VoiceProfile`](#voiceprofile), [`VoiceSettings`](#voicesettings), [`Channel`](#channel), [`SetChannelAdmin`](#setchanneladmin), [`CreateChannel`](#createchannel), [`UpdateChannel`](#updatechannel), [`DeleteChannel`](#deletechannel), [`MoveChannel`](#movechannel), [`CreateDm`](#createdm), [`LeaveDm`](#leavedm), [`AddDmMembers`](#adddmmembers), [`ChannelCreated`](#channelcreated), [`ChannelUpdated`](#channelupdated), [`ChannelDeleted`](#channeldeleted), [`CreatePrivateChannel`](#createprivatechannel), [`SetRoomInvitation`](#setroominvitation)
-- [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo)
+- [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo), [`SettingsChange`](#settingschange), [`SettingsFieldChange`](#settingsfieldchange), [`ServerSettingsChanged`](#serversettingschanged)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
 - [messages.proto](#messagesproto): [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice)
-- [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
+- [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`SetChannelOverride`](#setchanneloverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
 - [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
 
@@ -335,7 +335,7 @@ How a channel behaves.
 | `CHANNEL_KIND_UNSPECIFIED` | 0 |  |
 | `CHANNEL_KIND_CATEGORY` | 1 |  |
 | `CHANNEL_KIND_TEXT` | 2 |  |
-| `CHANNEL_KIND_VOICE` | 3 |  |
+| `CHANNEL_KIND_VOICE` | 3 | With the voice-room-chat server feature, this room also holds persistent messages. Chat uses text permissions independently of audio membership. |
 | `CHANNEL_KIND_DM` | 4 |  |
 | `CHANNEL_KIND_GROUP_DM` | 5 |  |
 
@@ -673,6 +673,41 @@ Public server description carried on `Welcome`.
 | `name` | 1 | `string` |  | Display name from server settings. |
 | `version` | 2 | `string` |  | Server build version string. |
 | `features` | 3 | `string` | `repeated` | Feature flags the server wants clients to know about. |
+| `has_public_icon` | 4 | `bool` |  | Public invitation icon available via GET /api/v1/server/icon. |
+| `profile_sync` | 5 | `bool` |  | Public profileSync capability. |
+
+### `SettingsChange`
+
+Last manager edit. Only delivered to members with MANAGE_SERVER.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `revision` | 1 | `string` |  | Opaque revision of this resource. |
+| `actor_name` | 2 | `string` |  | Editor's display name. |
+| `changed_at_ms` | 3 | `int64` |  | Server time of the change, Unix milliseconds. |
+
+### `SettingsFieldChange`
+
+Last known edit to one setting. Only on manager reads and save replies,
+never in events. Omitted for fields without a matching audit record.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `field` | 1 | `string` |  | Editable field key in lowerCamelCase. |
+| `actor_name` | 2 | `string` |  | Editor's current display name. |
+| `actor_username` | 3 | `string` |  | Editor's username without the @ prefix. |
+| `changed_at_ms` | 4 | `int64` |  | Server time of the edit, Unix milliseconds. |
+
+### `ServerSettingsChanged`
+
+Public identity after a save. Managers reload private fields over HTTPS.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `name` | 1 | `string` |  | Server name, independent of any locally chosen name. |
+| `has_public_icon` | 2 | `bool` |  | Whether the invitation icon is currently public. |
+| `profile_sync` | 3 | `bool` |  | Whether encrypted profile copies are supported. |
+| `change` | 4 | [`SettingsChange`](#settingschange) |  | Omitted for non-managers and bots. |
 
 ## emoji.proto
 
@@ -934,6 +969,8 @@ One server control message.
 | `emoji_limits_changed` | 36 | [`EmojiLimitsChanged`](#emojilimitschanged) | `oneof msg` |  |
 | `reaction_added` | 37 | [`ReactionAdded`](#reactionadded) | `oneof msg` |  |
 | `reaction_removed` | 38 | [`ReactionRemoved`](#reactionremoved) | `oneof msg` |  |
+| `server_settings_changed` | 39 | [`ServerSettingsChanged`](#serversettingschanged) | `oneof msg` |  |
+| `reaction_limits_changed` | 40 | [`ReactionLimitsChanged`](#reactionlimitschanged) | `oneof msg` |  |
 
 ### `Ack`
 
@@ -1465,6 +1502,17 @@ The limits in force and the ceilings. Answers `GetReactionLimits` and
 |---|---|---|---|---|
 | `limits` | 1 | [`ReactionLimits`](#reactionlimits) |  | The limits in force, already clamped to `ceilings`. |
 | `ceilings` | 2 | [`ReactionLimits`](#reactionlimits) |  | The operator's ceilings from `config.toml`. |
+| `revision` | 3 | `string` |  | Opaque token for SetReactionLimits. |
+| `change` | 4 | [`SettingsChange`](#settingschange) |  | Last change, if known and the viewer has MANAGE_SERVER. |
+| `field_changes` | 5 | [`SettingsFieldChange`](#settingsfieldchange) | `repeated` | Manager replies only. Field keys are emojiPerMessage and perMember. |
+
+### `ReactionLimitsChanged`
+
+Current reaction settings after a save. Same visibility as GetReactionLimits.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `settings` | 1 | [`ReactionSettings`](#reactionsettings) |  | Applied values and current revision. |
 
 ### `GetReactionLimits`
 
@@ -1484,6 +1532,7 @@ Lowering a limit keeps existing reactions. Answered with
 |---|---|---|---|---|
 | `emoji_per_message` | 1 | `uint32` | `optional` | Most different emoji on one message. |
 | `per_member` | 2 | `uint32` | `optional` | Most emoji one member may add to one message. |
+| `expected_revision` | 3 | `string` |  | Revision from the last read or save. A missing or stale token refuses the entire update with CONFLICT. |
 
 ### `ReactionAdded`
 

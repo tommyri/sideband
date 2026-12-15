@@ -84,6 +84,36 @@ pub struct ServerSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stamp: Option<crate::views::ViewStamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub appearance: Option<ServerAppearance>,
+}
+
+/// Public identity projected from the same read as the status stamp. The
+/// revision also changes when an icon is replaced by another public icon.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct ServerAppearance {
+    pub name: String,
+    pub has_public_icon: bool,
+    pub revision: String,
+}
+
+impl ServerAppearance {
+    pub fn read(state: &ss_client_core::State) -> Option<Self> {
+        let server = state.server.as_ref()?;
+        let views = &state.views;
+        Some(Self {
+            name: server.name.clone(),
+            has_public_icon: server.has_public_icon,
+            revision: format!(
+                "{}:{}",
+                views.cursor().generation,
+                views.revision(ss_client_core::state::views::View::Status)
+            ),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -289,6 +319,10 @@ pub enum ClientEventPayload {
         #[serde(rename = "retryAfterMs")]
         retry_after_ms: Option<u32>,
     },
+    // Keep privileged settings and actor names out of the general event log.
+    // The authorized dialog reads its latest snapshot on invalidation.
+    ServerSettingsChanged,
+    ReactionLimitsChanged,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

@@ -7,10 +7,12 @@ Use Channel, From, After/Before (exclusive UTC midnight boundaries), or Contains
 (link, file, image) to narrow the newest 50 matches. Select a result to open its
 conversation at that message. Attachment contents are not indexed.
 
-Search includes readable text channels and DMs you belong to, including group
-DMs. Administrator status does not reveal other people's DMs. Edits and deletions
-update the index transactionally. The desktop clears results when messages,
-permissions, or connection state change; search again to see current matches.
+Search includes readable text channels, voice room chats on supporting servers
+and DMs you belong to, including group DMs. Opening a room result leaves
+your audio connection alone. Administrator status does not reveal other
+people's DMs. Edits and deletions update the index transactionally. The
+desktop clears results when messages, permissions, or connection state
+change. Search again to see current matches.
 Searches and result snippets are not stored in the client's message cache.
 
 ## Server API

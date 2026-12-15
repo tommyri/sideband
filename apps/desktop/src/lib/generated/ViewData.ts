@@ -7,6 +7,7 @@ import type { ConversationBadge } from "./ConversationBadge";
 import type { DmView } from "./DmView";
 import type { MemberView } from "./MemberView";
 import type { ParticipantView } from "./ParticipantView";
+import type { ServerAppearance } from "./ServerAppearance";
 import type { ServerRights } from "./ServerRights";
 
-export type ViewData = { "kind": "permissions", rights: ServerRights, } | { "kind": "status", status: ConnectionStatus, } | { "kind": "unread", total: number, badges: Array<ConversationBadge>, } | { "kind": "channels", channels: Array<ChannelView>, dms: Array<DmView>, more: boolean, } | { "kind": "members", members: Array<MemberView>, identity: ConnectedIdentity | null, } | { "kind": "call", participants: Array<ParticipantView>, active: ActiveVoiceView | null, };
+export type ViewData = { "kind": "permissions", rights: ServerRights, } | { "kind": "status", status: ConnectionStatus, appearance?: ServerAppearance, } | { "kind": "unread", total: number, badges: Array<ConversationBadge>, } | { "kind": "channels", channels: Array<ChannelView>, dms: Array<DmView>, more: boolean, } | { "kind": "members", members: Array<MemberView>, identity: ConnectedIdentity | null, } | { "kind": "call", participants: Array<ParticipantView>, active: ActiveVoiceView | null, };

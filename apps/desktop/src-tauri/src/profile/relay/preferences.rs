@@ -582,7 +582,7 @@ mod tests {
             .unwrap();
             if index == 0 {
                 let mut settings = client.server_settings().await.unwrap().settings;
-                settings.profile_sync = Some(true);
+                settings.profile_sync = true;
                 client.save_server_settings(&settings).await.unwrap();
                 prepare_copy(
                     &client,

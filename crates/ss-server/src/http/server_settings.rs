@@ -3,6 +3,7 @@ use super::audit::{AuditState, caller};
 use crate::{
     auth::Auth,
     db::{self, settings},
+    events::EventBus,
     perms::PermissionService,
     storage::Store,
 };
@@ -18,16 +19,22 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Connection;
 use ss_core::{Id, Permissions};
+use ss_proto::v1;
 use std::sync::Arc;
-const REVISION: &str = "profile_revision";
 const MAX_ICON: usize = 2 * 1024 * 1024;
 #[derive(Clone)]
 struct SettingsState {
     access: AuditState,
     files: Store,
+    bus: EventBus,
 }
 /// Settings are distinct from operator configuration and never expose arbitrary DB keys.
-pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>, files: Store) -> Router {
+pub fn router(
+    auth: Arc<Auth>,
+    perms: Arc<PermissionService>,
+    files: Store,
+    bus: EventBus,
+) -> Router {
     Router::new()
         .route("/api/v1/server/settings", get(read))
         .route("/api/v1/server/settings", put(update))
@@ -37,27 +44,42 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>, files: Store) -> R
         .with_state(SettingsState {
             access: AuditState { auth, perms },
             files,
+            bus,
         })
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Profile {
+struct ServerProfile {
     name: String,
     description: String,
     icon_id: Option<String>,
-    public_icon: Option<bool>,
-    #[serde(rename = "profileSync")]
-    offer_sync: Option<bool>,
+    public_icon: bool,
+    profile_sync: bool,
     registration_mode: String,
     revision: String,
+}
+impl ServerProfile {
+    fn fields(&self) -> [(&'static str, &str); 6] {
+        let flag = |value| if value { "true" } else { "false" };
+        [
+            ("name", &self.name),
+            ("description", &self.description),
+            ("iconId", self.icon_id.as_deref().unwrap_or("")),
+            ("registrationMode", &self.registration_mode),
+            ("publicIcon", flag(self.public_icon)),
+            ("profileSync", flag(self.profile_sync)),
+        ]
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
     #[serde(flatten)]
-    profile: Profile,
+    profile: ServerProfile,
     icon_filename: Option<String>,
     icon_mime: Option<String>,
+    change: Option<v1::SettingsChange>,
+    field_changes: Vec<v1::SettingsFieldChange>,
 }
 struct Failure(StatusCode, &'static str);
 impl IntoResponse for Failure {
@@ -78,17 +100,18 @@ async fn manager(state: &SettingsState, headers: &HeaderMap) -> Result<Id, Failu
     let user = caller(&state.access, headers)
         .await
         .map_err(|_| Failure(StatusCode::UNAUTHORIZED, "Sign in again"))?;
-    state
-        .access
-        .perms
-        .check(user, None, Permissions::MANAGE_SERVER)
-        .map_err(|_| {
-            Failure(
-                StatusCode::FORBIDDEN,
-                "Manage server permission is required",
-            )
-        })?;
+    require_manager(state, user)?;
     Ok(user)
+}
+fn require_manager(state: &SettingsState, user: Id) -> Result<(), Failure> {
+    let perms = &state.access.perms;
+    if perms.is_bot(user) || perms.check(user, None, Permissions::MANAGE_SERVER).is_err() {
+        return Err(Failure(
+            StatusCode::FORBIDDEN,
+            "Manage server permission is required",
+        ));
+    }
+    Ok(())
 }
 async fn value(
     conn: &mut sqlx::SqliteConnection,
@@ -100,28 +123,36 @@ async fn value(
         .map_err(internal)?
         .map_or_else(|| default.into(), |s| s.value))
 }
-async fn snapshot(conn: &mut sqlx::SqliteConnection) -> Result<Snapshot, Failure> {
+async fn profile(conn: &mut sqlx::SqliteConnection) -> Result<ServerProfile, Failure> {
     let icon = value(conn, settings::ICON, "").await?;
-    let file = if icon.is_empty() {
-        None
-    } else {
+    Ok(ServerProfile {
+        name: value(conn, settings::NAME, "Sideband").await?,
+        description: value(conn, settings::DESCRIPTION, "").await?,
+        icon_id: (!icon.is_empty()).then_some(icon),
+        profile_sync: settings::offers_profile_sync(conn)
+            .await
+            .map_err(internal)?,
+        public_icon: value(conn, settings::PUBLIC_ICON, "false").await? == "true",
+        registration_mode: value(conn, settings::REGISTRATION_MODE, "invite").await?,
+        revision: value(conn, settings::PROFILE_REVISION, "0").await?,
+    })
+}
+async fn snapshot(conn: &mut sqlx::SqliteConnection) -> Result<Snapshot, Failure> {
+    let profile = profile(conn).await?;
+    let file = if let Some(icon) = &profile.icon_id {
         let id = icon.parse::<Id>().map_err(internal)?;
         db::attachments::get(conn, id).await.map_err(internal)?
+    } else {
+        None
     };
     Ok(Snapshot {
-        profile: Profile {
-            name: value(conn, settings::NAME, "Sideband").await?,
-            description: value(conn, settings::DESCRIPTION, "").await?,
-            icon_id: (!icon.is_empty()).then_some(icon),
-            offer_sync: Some(
-                settings::offers_profile_sync(conn)
-                    .await
-                    .map_err(internal)?,
-            ),
-            public_icon: Some(value(conn, settings::PUBLIC_ICON, "false").await? == "true"),
-            registration_mode: value(conn, settings::REGISTRATION_MODE, "invite").await?,
-            revision: value(conn, REVISION, "0").await?,
-        },
+        change: settings::change(conn, &profile.revision)
+            .await
+            .map_err(internal)?,
+        field_changes: settings::field_changes(conn, profile.fields())
+            .await
+            .map_err(internal)?,
+        profile,
         icon_filename: file.as_ref().map(|f| f.filename.clone()),
         icon_mime: file.as_ref().map(|f| f.mime.clone()),
     })
@@ -130,17 +161,44 @@ async fn read(
     State(state): State<SettingsState>,
     headers: HeaderMap,
 ) -> Result<Json<Snapshot>, Failure> {
-    let _ = manager(&state, &headers).await?;
+    let user = manager(&state, &headers).await?;
     let mut conn = state.access.perms.pool().read().await.map_err(internal)?;
     let mut tx = conn.begin().await.map_err(internal)?;
     let result = snapshot(&mut tx).await?;
     tx.commit().await.map_err(internal)?;
+    require_manager(&state, user)?;
     Ok(Json(result))
+}
+async fn validate_icon(
+    conn: &mut sqlx::SqliteConnection,
+    user: Id,
+    icon: &str,
+    current: &ServerProfile,
+) -> Result<(), Failure> {
+    let id = icon
+        .parse::<Id>()
+        .map_err(|_| invalid("Invalid icon identifier"))?;
+    let file = db::attachments::get(conn, id)
+        .await
+        .map_err(internal)?
+        .ok_or_else(|| invalid("Icon no longer exists"))?;
+    if current.icon_id.as_deref() != Some(icon) && file.uploader_id != user {
+        return Err(Failure(
+            StatusCode::FORBIDDEN,
+            "Upload your own server icon",
+        ));
+    }
+    // A custom emoji's image goes with its emoji; it is never the icon.
+    let emoji = db::custom_emoji::is_image(conn, id).await;
+    if emoji.map_err(internal)? || !settings::valid_icon(&file) {
+        return Err(invalid("Choose a PNG, JPEG or WebP icon up to 2 MiB"));
+    }
+    Ok(())
 }
 async fn update(
     State(state): State<SettingsState>,
     headers: HeaderMap,
-    Json(mut input): Json<Profile>,
+    Json(mut input): Json<ServerProfile>,
 ) -> Result<Json<Snapshot>, Failure> {
     let user = manager(&state, &headers).await?;
     input.name = crate::text::name(&input.name, 100)
@@ -153,59 +211,26 @@ async fn update(
     }
     let mut guard = state.access.perms.pool().write().await;
     let mut tx = guard.begin().await.map_err(internal)?;
-    state
-        .access
-        .perms
-        .check(user, None, Permissions::MANAGE_SERVER)
-        .map_err(|_| {
-            Failure(
-                StatusCode::FORBIDDEN,
-                "Manage server permission is required",
-            )
-        })?;
-    let current = snapshot(&mut tx).await?;
-    if current.profile.revision != input.revision {
+    require_manager(&state, user)?;
+    let current = profile(&mut tx).await?;
+    if current.revision != input.revision {
         return Err(Failure(
             StatusCode::CONFLICT,
             "Settings changed. Reload before saving.",
         ));
     }
     if let Some(icon) = &input.icon_id {
-        let id = icon
-            .parse::<Id>()
-            .map_err(|_| invalid("Invalid icon identifier"))?;
-        let file = db::attachments::get(&mut tx, id)
-            .await
-            .map_err(internal)?
-            .ok_or_else(|| invalid("Icon no longer exists"))?;
-        if current.profile.icon_id.as_ref() != Some(icon) && file.uploader_id != user {
-            return Err(Failure(
-                StatusCode::FORBIDDEN,
-                "Upload your own server icon",
-            ));
-        }
-        // A custom emoji's image goes with its emoji; it is never the icon.
-        let emoji = db::custom_emoji::is_image(&mut tx, id).await;
-        if emoji.map_err(internal)? || !settings::valid_icon(&file) {
-            return Err(invalid("Choose a PNG, JPEG or WebP icon up to 2 MiB"));
-        }
+        validate_icon(&mut tx, user, icon, &current).await?;
     }
-    let public_icon = input
-        .public_icon
-        .or(current.profile.public_icon)
-        .unwrap_or(false);
-    let profile_sync = input
-        .offer_sync
-        .or(current.profile.offer_sync)
-        .unwrap_or(false);
-    let revision = Id::generate().to_string();
+    let audit_id = Id::generate();
+    let revision = audit_id.to_string();
     for (key, val) in [
         (settings::NAME, input.name.as_str()),
         (settings::DESCRIPTION, input.description.as_str()),
         (settings::ICON, input.icon_id.as_deref().unwrap_or("")),
         (
             settings::PUBLIC_ICON,
-            if public_icon { "true" } else { "false" },
+            if input.public_icon { "true" } else { "false" },
         ),
         (
             settings::REGISTRATION_MODE,
@@ -213,33 +238,48 @@ async fn update(
         ),
         (
             settings::PROFILE_SYNC,
-            if profile_sync { "true" } else { "false" },
+            if input.profile_sync { "true" } else { "false" },
         ),
-        (REVISION, revision.as_str()),
+        (settings::PROFILE_REVISION, revision.as_str()),
     ] {
         settings::set(&mut tx, key, val).await.map_err(internal)?;
     }
     db::audit_log::insert(
         &mut tx,
         db::NewAuditEntry {
-            id: Id::generate(),
+            id: audit_id,
             actor_id: Some(user),
             action: "server.update".into(),
             target_kind: "server".into(),
             target_id: None,
             details: json!({
                 "registrationMode": input.registration_mode,
-                "iconChanged": input.icon_id != current.profile.icon_id,
-                "publicIcon": public_icon,
-                "profileSync": profile_sync,
+                "iconChanged": input.icon_id != current.icon_id,
+                "publicIcon": input.public_icon,
+                "profileSync": input.profile_sync,
             })
             .to_string(),
         },
     )
     .await
     .map_err(internal)?;
+    settings::record_edits(&mut tx, &revision, current.fields(), input.fields())
+        .await
+        .map_err(internal)?;
     let result = snapshot(&mut tx).await?;
+    // A sign-in must see this change either in Welcome or on its stream.
+    let _hold = state.bus.hold().await;
     tx.commit().await.map_err(internal)?;
+    // Remain under the writer so changes reach each client in commit order.
+    state.bus.publish(
+        None,
+        v1::server_envelope::Msg::ServerSettingsChanged(v1::ServerSettingsChanged {
+            name: result.profile.name.clone(),
+            has_public_icon: result.profile.public_icon && result.profile.icon_id.is_some(),
+            profile_sync: result.profile.profile_sync,
+            change: result.change.clone(),
+        }),
+    );
     Ok(Json(result))
 }
 async fn public_icon(State(state): State<SettingsState>) -> Result<Response, Failure> {

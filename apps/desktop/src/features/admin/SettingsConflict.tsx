@@ -1,0 +1,161 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import type { SettingsChangeView } from '../../lib/generated/SettingsChangeView'
+import { reactionLimitFields, type ReactionLimitKey } from './reactions/model'
+import type { Change, Choices, Comparison, SettingsKey } from './settingsMerge'
+import './settings-conflict.css'
+
+type Key = SettingsKey | ReactionLimitKey
+type Review<K extends Key, T> = {
+  resource: 'server settings' | 'reaction limits'
+  compare: (choices?: Choices<K>) => Comparison<K, T>
+  apply: (draft: T) => void
+}
+
+const labels: Record<Key, string> = {
+  name: 'Server name',
+  description: 'Description',
+  iconId: 'Server icon',
+  publicIcon: 'Show logo before people join',
+  profileSync: 'Offer profile sync to members',
+  registrationMode: 'Registration',
+  emojiPerMessage: reactionLimitFields[0].label,
+  perMember: reactionLimitFields[1].label,
+}
+const changedBy = {
+  mine: 'You changed',
+  server: 'Server changed',
+  conflict: 'Both changed',
+  combined: 'Both changed',
+  unavailable: 'Unavailable',
+}
+
+function when(ms: number) {
+  const date = new Date(ms)
+  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return date.toDateString() === new Date().toDateString()
+    ? `at ${time}`
+    : `on ${date.toLocaleDateString(undefined, { dateStyle: 'medium' })} at ${time}`
+}
+
+function value(key: Key, item: Change<Key>['mine']) {
+  if (typeof item === 'boolean') return item ? 'On' : 'Off'
+  if (typeof item === 'object') {
+    if (item.preview) return <img src={item.preview} alt="Server icon preview" />
+    return item.id ? 'Saved icon' : 'No icon'
+  }
+  if (key === 'registrationMode' && item === 'invite') return 'Invite only'
+  if (key === 'registrationMode' && item === 'closed') return 'Closed'
+  return item || 'Empty'
+}
+
+export function SettingsConflict<K extends Key, T>({
+  change,
+  ...review
+}: Review<K, T> & { change?: SettingsChangeView }) {
+  const [open, setOpen] = useState(false)
+  const subject = review.resource === 'server settings' ? 'these settings' : 'reaction limits'
+  return (
+    <>
+      <div className="settings-conflict">
+        <div role="status">
+          <strong>
+            {change?.actorName
+              ? `${change.actorName} changed ${subject} ${when(change.changedAtMs)}.`
+              : `${review.resource === 'server settings' ? 'Server settings' : 'Reaction limits'} changed. Editor unknown.`}
+          </strong>
+          <span>Your edits are still here. Compare them before saving.</span>
+        </div>
+        <button type="button" className="button secondary" onClick={() => setOpen(true)}>
+          Review changes
+        </button>
+      </div>
+      {open && <ReviewDialog {...review} cancel={() => setOpen(false)} />}
+    </>
+  )
+}
+
+function ReviewDialog<K extends Key, T>({
+  resource,
+  compare,
+  apply,
+  cancel,
+}: Review<K, T> & { cancel: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useId()
+  const [choices, setChoices] = useState<Choices<K>>()
+  const { changes, choose, merged } = compare(choices)
+  useLayoutEffect(() => {
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+  return (
+    <dialog
+      ref={dialog}
+      className="settings-review"
+      aria-labelledby={title}
+      onCancel={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        cancel()
+      }}
+    >
+      <h3 id={title}>Review {resource}</h3>
+      <p>Choose what to keep. You can save after reviewing your draft.</p>
+      {changes.map(({ key, opening, mine, server, source, selected, editor, remote }) => (
+        <fieldset key={key}>
+          <legend>{labels[key]}</legend>
+          <div className="settings-review-details">
+            <span>
+              {changedBy[source]} · Was {value(key, opening)}
+            </span>
+            {remote && (
+              <span className="settings-field-editor">
+                {editor?.actorUsername
+                  ? `${editor.actorName} (@${editor.actorUsername}) ${when(editor.changedAtMs)}`
+                  : 'Editor unknown'}
+              </span>
+            )}
+          </div>
+          <div className="settings-review-options">
+            {source === 'combined' || source === 'unavailable' ? (
+              <span>Server · {value(key, server)}</span>
+            ) : (
+              (['mine', 'server'] as const).map((side) => (
+                <label key={side}>
+                  <input
+                    type="radio"
+                    name={`${title}-${key}`}
+                    checked={selected === side}
+                    onChange={() => setChoices(choose(key, side))}
+                  />
+                  <span>
+                    {side === 'mine' ? 'Mine' : 'Server'} ·{' '}
+                    {value(key, side === 'mine' ? mine : server)}
+                  </span>
+                </label>
+              ))
+            )}
+          </div>
+        </fieldset>
+      ))}
+      <div className="settings-review-actions">
+        <button type="button" className="button secondary" onClick={cancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="button primary"
+          disabled={!merged}
+          onClick={() => {
+            if (!merged) return
+            dialog.current?.close()
+            apply(merged)
+          }}
+        >
+          Apply choices
+        </button>
+      </div>
+    </dialog>
+  )
+}

@@ -132,12 +132,12 @@ export function NotificationSettings({ close }: { close: () => void }) {
                 not disturb and server mute override every channel.
               </p>
               {[
-                ...(view?.channels.filter((c) => c.kind === 2) ?? []),
+                ...(view?.channels.filter((c) => c.kind === 2 || c.roomChat) ?? []),
                 ...(view?.directMessages ?? []),
               ].map((c) => (
                 <label className="notification-channel" key={c.id}>
                   <span>
-                    {c.kind === 2 ? '#' : ''}
+                    {c.kind === 2 ? '#' : c.kind === 3 ? 'Voice · ' : ''}
                     {c.name}
                     <small>Effective: {notificationLevel(draft, server, c.id)}</small>
                   </span>

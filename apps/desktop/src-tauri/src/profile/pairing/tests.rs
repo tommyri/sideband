@@ -183,7 +183,7 @@ mod desktop {
                 .connect(&self.target, "profile", "sam", self.invite.clone())
                 .await;
             let mut settings = client.server_settings().await.unwrap().settings;
-            settings.profile_sync = Some(true);
+            settings.profile_sync = true;
             client.save_server_settings(&settings).await.unwrap();
             state.clients().insert(client).unwrap();
             relay::choose_sync_server(mac.state(), id.as_str().into())

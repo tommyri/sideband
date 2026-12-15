@@ -169,8 +169,8 @@ impl Server {
     ) -> Result<(), Error> {
         let user = bot.user.id;
         let context = AuthedContext::new(&bot, Id::generate());
-        let (mut snapshot, mut subscription) =
-            snapshot::build_live(&self.perms, &self.bus, user, |id| {
+        let (mut snapshot, identity, mut subscription) =
+            snapshot::initial(&self.perms, &self.bus, user, false, |id| {
                 self.registry.presence(id)
             })
             .await
@@ -189,10 +189,9 @@ impl Server {
         if let Some(last) = last {
             return ended(&outbound, last).await;
         }
-        let server_name = self.auth.server_name().await;
         // The stream does not hand the token back.
         bot.resume_token.clear();
-        let welcome = welcome_envelope(0, &bot, context.conn_id, &server_name, None, snapshot);
+        let welcome = welcome_envelope(0, &bot, context.conn_id, &identity, None, snapshot);
         let mut view = View::from_welcome(&welcome);
         send(&outbound, welcome).await?;
         let ends = Instant::now() + STREAM_LIFETIME;
@@ -293,7 +292,7 @@ impl Server {
         {
             return Ok(());
         }
-        send(outbound, event_frame(msg.clone())).await
+        send(outbound, event_frame(super::for_viewer(self, context, msg))).await
     }
 }
 

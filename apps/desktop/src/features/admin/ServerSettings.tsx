@@ -5,6 +5,9 @@ import type { ServerSettingsFields } from '../../lib/generated/ServerSettingsFie
 import { saveServerSettings, serverSettings, uploadServerIcon } from './serverSettingsApi'
 import { errorText } from '../chat/api'
 import { ReactionLimits } from './reactions/ReactionLimits'
+import { SettingsConflict } from './SettingsConflict'
+import { compareSettings, type SettingsKey, type StagedIcon } from './settingsMerge'
+import { settingsConflict, useSettingsUpdates } from './useSettingsUpdates'
 import './admin.css'
 type Props = {
   server: string
@@ -14,17 +17,16 @@ type Props = {
   /** The server has reactions (#79): show their limits. */
   reactions?: boolean
 }
-type Icon = { data: string; preview: string }
-const read = serverSettings
 export function ServerSettings(props: Props) {
   return <SettingsPanel key={`${props.server}:${props.connected}:${props.permitted}`} {...props} />
 }
 function SettingsPanel({ server, connected, permitted, close, reactions = false }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const registration = useRef<HTMLSelectElement>(null)
   const alive = useRef(false)
   const [snapshot, setSnapshot] = useState<ServerSettingsView | null>(null)
   const [fields, setFields] = useState<ServerSettingsFields | null>(null)
-  const [icon, setIcon] = useState<Icon | null>(null)
+  const [icon, setIcon] = useState<StagedIcon | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -36,40 +38,42 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
   const settingsDirty =
     !!icon || JSON.stringify(fields) !== JSON.stringify(snapshot?.fields ?? null)
   const dirty = settingsDirty || reactionsDirty
-  const apply = (next: ServerSettingsView) => {
-    setSnapshot(next)
-    setFields(next.fields)
-    setIcon(null)
-  }
+  const { newer, apply, refresh } = useSettingsUpdates({
+    server,
+    kind: 'serverSettingsChanged',
+    read: serverSettings,
+    enabled: allowed,
+    busy,
+    dirty: settingsDirty,
+    revision: snapshot?.fields.revision,
+    revisionOf: (next) => next.fields.revision,
+    loaded: (next) => {
+      setSnapshot(next)
+      setFields(next.fields)
+      setIcon(null)
+      setError('')
+      setNotice('')
+    },
+    failed: (error) => setError(errorText(error)),
+  })
   useEffect(() => {
     alive.current = true
     const previous = document.activeElement as HTMLElement | null
     const element = dialog.current
     element?.showModal()
-    let cancelled = false
-    if (allowed) {
-      void read(server)
-        .then((next) => {
-          if (!cancelled) apply(next)
-        })
-        .catch((e) => {
-          if (!cancelled) setError(errorText(e))
-        })
-    }
     return () => {
-      cancelled = true
       alive.current = false
       element?.close()
       previous?.focus()
     }
-  }, [server, allowed])
+  }, [])
   const reload = async () => {
     if (!allowed || busy) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const next = await read(server)
+      const next = await serverSettings(server)
       if (alive.current) {
         apply(next)
         setReads((n) => n + 1)
@@ -114,7 +118,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
     }
   }
   const save = async () => {
-    if (!allowed || busy || !fields) return
+    if (!allowed || busy || !fields || newer || !settingsDirty) return
     const problem = validServerSettings(fields)
     if (problem) {
       setError(problem)
@@ -126,11 +130,10 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
     try {
       let next = { ...fields, name: fields.name.trim() }
       if (icon) {
-        const iconId = await uploadServerIcon(server, icon.data)
+        const iconId = icon.uploadedId ?? (await uploadServerIcon(server, icon.data))
         if (!alive.current) return
         next = { ...next, iconId }
-        setFields(next)
-        setIcon(null)
+        setIcon({ ...icon, uploadedId: iconId })
       }
       const result = await saveServerSettings(server, next)
       if (alive.current) {
@@ -139,7 +142,11 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
         setDiscard(null)
       }
     } catch (e) {
-      if (alive.current) setError(errorText(e))
+      if (!alive.current) return
+      if (settingsConflict(e)) {
+        setError('Server settings were not saved. Review changes before trying again.')
+        refresh()
+      } else setError(errorText(e))
     } finally {
       if (alive.current) setBusy(false)
     }
@@ -261,34 +268,31 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
                   Remove icon
                 </button>
               </div>
-              {fields.publicIcon != null && (
-                <label className="server-public-icon">
-                  <input
-                    type="checkbox"
-                    checked={fields.publicIcon}
-                    onChange={(e) => setFields({ ...fields, publicIcon: e.target.checked })}
-                  />
-                  Show logo before people join
-                </label>
-              )}
-              {snapshot?.iconWarning && <p role="note">{snapshot.iconWarning}</p>}
-            </section>
-            {fields.profileSync != null && (
               <label className="server-public-icon">
                 <input
                   type="checkbox"
-                  checked={fields.profileSync}
-                  onChange={(e) => setFields({ ...fields, profileSync: e.target.checked })}
+                  checked={fields.publicIcon}
+                  onChange={(e) => setFields({ ...fields, publicIcon: e.target.checked })}
                 />
-                Offer profile sync to members
-                <small>
-                  Members can choose this server to keep an encrypted copy of their profile.
-                </small>
+                Show logo before people join
               </label>
-            )}
+              {snapshot?.iconWarning && <p role="note">{snapshot.iconWarning}</p>}
+            </section>
+            <label className="server-public-icon">
+              <input
+                type="checkbox"
+                checked={fields.profileSync}
+                onChange={(e) => setFields({ ...fields, profileSync: e.target.checked })}
+              />
+              Offer profile sync to members
+              <small>
+                Members can choose this server to keep an encrypted copy of their profile.
+              </small>
+            </label>
             <label>
               Registration
               <select
+                ref={registration}
                 value={fields.registrationMode}
                 onChange={(e) => setFields({ ...fields, registrationMode: e.target.value })}
               >
@@ -308,7 +312,23 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
                   work again if you reopen registration.
                 </p>
               )}
-            <button className="button primary" disabled={!settingsDirty}>
+            {snapshot && newer && (
+              <SettingsConflict<
+                SettingsKey,
+                { fields: ServerSettingsFields; icon: StagedIcon | null }
+              >
+                resource="server settings"
+                change={newer.change}
+                compare={(choices) => compareSettings(snapshot, fields, icon, newer, choices)}
+                apply={(draft) => {
+                  apply(newer)
+                  setFields(draft.fields)
+                  setIcon(draft.icon)
+                  registration.current?.focus({ preventScroll: true })
+                }}
+              />
+            )}
+            <button className="button primary" disabled={!settingsDirty || !!newer}>
               {busy ? 'Saving…' : 'Save settings'}
             </button>
           </fieldset>
@@ -338,8 +358,8 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
             change that trust.
           </p>
           <small>
-            Name changes appear in new connections and refreshed server details. Your local server
-            label is unchanged.
+            Connected members see name and icon changes immediately. Your local server label stays
+            the same.
           </small>
         </section>
       )}

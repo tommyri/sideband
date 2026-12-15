@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import type { AppEvent, AppSnapshot, ServerSummary } from '../lib/bindings'
 import { subscribeToClientEvents } from '../lib/events'
+import { liveIdentity, serverName } from '../lib/serverName'
 import { invokeBridge } from '../lib/tauri'
 import { refreshServers, useAppStore } from './app-store'
 
@@ -50,6 +51,33 @@ beforeEach(() => {
 afterEach(() => {
   unsubscribe()
   vi.useRealTimers()
+})
+
+it('refreshes public appearance without scoped views only for identity changes', async () => {
+  emit({ kind: 'reactionLimitsChanged' })
+  expect(reads).toHaveLength(0)
+  emit({ kind: 'serverSettingsChanged' })
+  const next = {
+    ...a,
+    label: 'Renamed',
+    localName: 'Friends',
+    appearance: { name: 'Renamed', hasPublicIcon: true, revision: '1:2' },
+  }
+  reads[0]!.resolve({ servers: [next, b] })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(useAppStore.getState().servers).toEqual([next, b])
+  expect(useAppStore.getState().selectedServerId).toBe('b')
+  expect(serverName(next)).toBe('Friends')
+  const probe = { name: 'A', hasPublicIcon: false, trusted: true }
+  expect(liveIdentity([next], a, probe)).toEqual({
+    ...probe,
+    name: 'Renamed',
+    hasPublicIcon: true,
+    iconRevision: '1:2',
+  })
+  expect(liveIdentity([next], { ...a, httpsPort: 8443 }, probe)).toBe(probe)
+  expect(liveIdentity([{ ...next, status: { kind: 'disconnected' } }], a, probe)).toBe(probe)
+  expect(liveIdentity([a], a, probe)).toBe(probe)
 })
 
 it('never commits an old connected snapshot after disconnect, even while the next reply waits', async () => {

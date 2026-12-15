@@ -186,14 +186,17 @@ async fn print_invite(pool: &Pool) -> Result<(), Error> {
 }
 
 async fn apply_settings(pool: &Pool, config: &Config) -> Result<(), Error> {
-    let mut conn = pool.write().await;
+    use sqlx::Connection;
+    let mut writer = pool.write().await;
+    let mut conn = writer.begin().await.map_err(db::Error::from)?;
     let previous = settings::get(&mut conn, "configured_server_name").await?;
     if previous.is_none_or(|s| s.value != config.server.name) {
+        settings::clear_name_editor(&mut conn).await?;
         settings::set(&mut conn, settings::NAME, &config.server.name).await?;
         settings::set(&mut conn, "configured_server_name", &config.server.name).await?;
         settings::set(
             &mut conn,
-            "profile_revision",
+            settings::PROFILE_REVISION,
             &ss_core::Id::generate().to_string(),
         )
         .await?;
@@ -202,6 +205,7 @@ async fn apply_settings(pool: &Pool, config: &Config) -> Result<(), Error> {
     settings::set(&mut conn, "link_previews", enabled).await?;
     settings::set(&mut conn, "link_preview_allow", &config.previews.allow).await?;
     settings::set(&mut conn, "link_preview_deny", &config.previews.deny).await?;
+    conn.commit().await.map_err(db::Error::from)?;
     Ok(())
 }
 
@@ -306,10 +310,19 @@ mod settings_tests {
             settings::set(&mut conn, settings::NAME, "Community")
                 .await
                 .unwrap();
+            settings::set(&mut conn, "editor.name", "earlier edit")
+                .await
+                .unwrap();
         }
         apply_settings(&pool, &config).await.unwrap();
         {
             let mut conn = pool.write().await;
+            assert!(
+                settings::get(&mut conn, "editor.name")
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
             assert_eq!(
                 settings::get(&mut conn, settings::NAME)
                     .await
@@ -322,6 +335,12 @@ mod settings_tests {
         config.server.name = "Operator name".into();
         apply_settings(&pool, &config).await.unwrap();
         let mut conn = pool.write().await;
+        assert!(
+            settings::get(&mut conn, "editor.name")
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             settings::get(&mut conn, settings::NAME)
                 .await

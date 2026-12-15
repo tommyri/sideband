@@ -143,8 +143,7 @@ export async function refreshVoice(server: string) {
           ? s.active
           : view.activeVoice,
       recovery: reconcileRecovery(s.recovery, server, view),
-      selected:
-        s.selected[server] === selection ? s.selected : { ...s.selected, [server]: selection },
+      ...selection,
       views: {
         ...s.views,
         [server]: {
@@ -180,7 +179,7 @@ export function revokeConversation(server: string, channel: string) {
   }
   useVoiceStore.setState((s) => ({
     views: { ...s.views, [server]: next },
-    selected: { ...s.selected, [server]: selectDestination(s, server, next) },
+    ...selectDestination(s, server, next),
   }))
 }
 
@@ -241,14 +240,10 @@ export function applyViewUpdates(server: string, { stamp, data }: Updates) {
     return
   }
   if (view === before && !data.some((p) => p.kind === 'status')) return
-  const selection = tree ? selectDestination(state, server, view) : state.selected[server]
   useVoiceStore.setState({
     active,
     recovery: reconcileRecovery(state.recovery, server, view),
-    selected:
-      selection === undefined || selection === state.selected[server]
-        ? state.selected
-        : { ...state.selected, [server]: selection },
+    ...(tree && selectDestination(state, server, view)),
     views: { ...state.views, [server]: view },
   })
 }

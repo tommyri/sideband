@@ -13,6 +13,8 @@ enum ChannelKind {
   CHANNEL_KIND_UNSPECIFIED = 0;
   CHANNEL_KIND_CATEGORY = 1;
   CHANNEL_KIND_TEXT = 2;
+  // With the voice-room-chat server feature, this room also holds persistent
+  // messages. Chat uses text permissions independently of audio membership.
   CHANNEL_KIND_VOICE = 3;
   CHANNEL_KIND_DM = 4;
   CHANNEL_KIND_GROUP_DM = 5;

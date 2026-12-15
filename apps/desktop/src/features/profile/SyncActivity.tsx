@@ -26,7 +26,7 @@ export function SyncActivity({
   const checking = checkedAt === progress
   const [error, setError] = useState('')
   useEffect(() => heading.current?.focus(), [])
-  const summary = syncSummary(progress)
+  const summary = syncSummary(progress, servers)
   const settled = progress.servers.every((s) => s.current)
   async function check() {
     setCheckedAt(progress)

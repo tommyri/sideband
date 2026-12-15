@@ -63,6 +63,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   useStreamPolling(server)
   const view = useVoiceStore((s) => s.views[server])
   const selected = useVoiceStore((s) => s.selected[server])
+  const roomChat = useVoiceStore((s) => s.roomChat[server])
   const select = useVoiceStore((s) => s.select)
   const busy = useVoiceStore((s) => s.busy)
   const active = useVoiceStore((s) => s.active)
@@ -70,8 +71,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
     (c) => c.id === (selected ?? (active?.serverId === server ? active.channelId : undefined)),
   )
   const currentDm = view?.directMessages.find((dm) => dm.id === selected)
-  const chatChannel = currentDm ?? (current?.kind === 2 ? current : undefined)
-  const conversationId = chatChannel?.id
+  const inRoomChat = !!current?.roomChat && roomChat === current.id
+  const chatChannel = currentDm ?? (current?.kind === 2 || inRoomChat ? current : undefined)
+  // Opening a room temporarily keeps the last text channel or DM for startup.
+  const conversationId = inRoomChat ? undefined : chatChannel?.id
   const conversationKind = currentDm ? 'dm' : 'channel'
   const user = view?.ownUserId
   useEffect(() => {
@@ -150,7 +153,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
       document.getElementById(`lobby-preview-${returnToRoom.current}`)?.focus()
     focusDestination.current = false
     returnToRoom.current = null
-  }, [showChannels, selected])
+  }, [showChannels, selected, inRoomChat])
   useLayoutEffect(() => {
     if (current && createdDestination.current === current.id) {
       destinationHeading.current?.focus({ preventScroll: true })
@@ -313,7 +316,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
       : null
   const title = currentDm ? dmName(currentDm, members, view.ownUserId) : current?.name
   const chosenMember = view.members.find((m) => m.id === menu)
-  const voiceRoom = current?.kind === 3 ? current : undefined
+  const voiceRoom = current?.kind === 3 && !inRoomChat ? current : undefined
   const rooms = view.channels.filter((c) => c.kind === 3)
   const voiceOnly = rooms.length > 0 && !view.channels.some((c) => c.kind === 2)
   const canCreate = view.canManageChannels || view.canCreateChannels
@@ -345,6 +348,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   return (
     <section
       className={`live-workspace ${chatChannel ? 'has-chat' : 'has-voice-room'}`}
+      data-room-chat={voiceRoom?.roomChat || undefined}
       data-members-open={showRoomMembers || undefined}
       data-channels-open={showChannels || undefined}
     >
@@ -625,7 +629,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
         {personalSettingsButton}
       </aside>
       <main className={`live-channel-main ${chatChannel ? 'text-workspace' : ''}`}>
-        <header className={chatChannel ? 'room-toolbar conversation-toolbar' : 'room-toolbar'}>
+        <header
+          className={`room-toolbar${chatChannel || current?.roomChat ? ' conversation-toolbar' : ''}${current?.roomChat ? ' room-chat-toolbar' : ''}`}
+        >
           <button
             ref={channelsButton}
             className="button secondary room-channels-toggle"
@@ -636,7 +642,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
             onClick={() => setShowChannels(!showChannels)}
           >
             <PanelLeft size={18} aria-hidden="true" />
-            Channels
+            <span>Channels</span>
           </button>
 
           {chatChannel ? (
@@ -645,6 +651,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
               <h1 ref={destinationHeading} tabIndex={-1} title={title}>
                 {currentDm ? (
                   <MessageCircle aria-hidden="true" size={20} />
+                ) : inRoomChat ? (
+                  <Volume2 aria-hidden="true" size={20} />
                 ) : (
                   <Hash aria-hidden="true" size={20} />
                 )}
@@ -662,14 +670,33 @@ export function ChannelWorkspace({ server }: { server: string }) {
               <ArrowLeft size={16} /> Voice rooms
             </button>
           ) : voiceRoom ? (
-            <span>
-              <Volume2 size={20} /> Voice rooms
-            </span>
+            <>
+              <span className="voice-rooms-context">
+                <Volume2 size={20} /> Voice rooms
+              </span>
+              {voiceRoom.roomChat && (
+                <div className="conversation-title room-preview-title" aria-hidden="true">
+                  <small>{label}</small>
+                  <span>{voiceRoom.name}</span>
+                </div>
+              )}
+            </>
           ) : (
             <span className="landing-context">
               <small>{label}</small>
               {rooms.length ? 'Voice rooms' : 'Channels'}
             </span>
+          )}
+          {current?.roomChat && (
+            <button
+              className="button secondary room-chat-switch"
+              onClick={() => {
+                focusDestination.current = true
+                select(server, current.id, inRoomChat ? undefined : 'chat')
+              }}
+            >
+              {inRoomChat ? 'Voice room' : 'Room chat'}
+            </button>
           )}
           {(voiceRoom || chatChannel) && (
             <button
@@ -683,7 +710,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
               }}
             >
               <Search size={16} />
-              {chatChannel && 'Search'}
+              {(chatChannel || current?.roomChat) && 'Search'}
             </button>
           )}
           {chatChannel ? (
@@ -711,9 +738,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
           )}
           <button
             className="button secondary personal-settings-compact"
+            aria-label="Personal settings"
             onClick={openPersonalSettings}
           >
-            <SlidersHorizontal size={16} /> Personal settings
+            <SlidersHorizontal size={16} /> {current?.roomChat ? 'Settings' : 'Personal settings'}
           </button>
         </header>
         {dmWarning && <p role="alert">{dmWarning}</p>}
@@ -745,7 +773,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
             channel={chatChannel.id}
             name={title ?? 'Conversation'}
             // Reactions name a DM “this conversation”, not by its people.
-            place={currentDm ? 'this conversation' : `#${title ?? 'channel'}`}
+            place={
+              currentDm ? 'this conversation' : inRoomChat ? current.name : `#${title ?? 'channel'}`
+            }
             connected={connected}
           />
         ) : rooms.length ? (

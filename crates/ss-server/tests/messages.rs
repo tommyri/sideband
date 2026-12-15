@@ -326,6 +326,47 @@ async fn history_pages_stop_at_cursors() {
 }
 
 #[tokio::test]
+async fn voice_room_chat_history_rechecks_view_access_on_each_request() {
+    let world = World::new().await;
+    let (owner_id, login) = register_owner(&world, "ada").await;
+    let (_owner_conn, mut owner) = world.connect().await;
+    let admin = hello(&mut owner, login).await;
+    let room = admin
+        .snapshot
+        .unwrap()
+        .channels
+        .into_iter()
+        .find(|channel| channel.kind == i32::from(v1::ChannelKind::Voice))
+        .unwrap()
+        .id;
+    let (_member_conn, mut member) = world.connect().await;
+    hello(&mut member, invite(&world, owner_id, "bea").await).await;
+    let token = login_token(&world, "bea").await;
+    let sent = command(&mut owner, 2, send(&room, "ready", None, None)).await;
+    let message = id_from_bytes(&ack_message(&sent)).unwrap().to_string();
+    let page = history(&world, &token, &room, None, None).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(contents(&page.body), vec!["ready"]);
+
+    let denied = command(
+        &mut owner,
+        3,
+        Msg::SetChannelOverride(v1::SetChannelOverride {
+            channel_id: room.clone(),
+            role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
+            allow: 0,
+            deny: Permissions::VIEW_CHANNEL.bits(),
+        }),
+    )
+    .await;
+    assert!(matches!(denied.msg, Some(Event::Ack(_))));
+    let page = history(&world, &token, &room, None, None).await;
+    assert_eq!(page.status, StatusCode::NOT_FOUND);
+    let around = history_around(&world, &token, &room, &message, None).await;
+    assert_eq!(around.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn typing_and_sends_are_rate_limited() {
     let world = World::new().await;
     let (_admin_id, admin_login) = register_owner(&world, "ada").await;

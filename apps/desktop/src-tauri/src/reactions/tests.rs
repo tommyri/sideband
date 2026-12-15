@@ -60,6 +60,7 @@ fn refusals_map_to_the_reason_the_toast_gives() {
             C::Invalid,
         ),
         (ErrorCode::Internal, "", false, C::Failed),
+        (ErrorCode::Conflict, "", false, C::Conflict),
     ];
     for (code, message, custom, expected) in cases {
         let error = command_error(server_error(code, message), custom);
@@ -339,6 +340,7 @@ async fn reactions_against_a_real_server() {
         &first,
         SetReactionLimitsInput {
             server_id: server.clone(),
+            expected_revision: limits.revision.clone(),
             emoji_per_message: Some(101),
             per_member: None,
         },
@@ -350,6 +352,7 @@ async fn reactions_against_a_real_server() {
         &first,
         SetReactionLimitsInput {
             server_id: server.clone(),
+            expected_revision: limits.revision.clone(),
             emoji_per_message: Some(2),
             per_member: None,
         },
@@ -357,6 +360,28 @@ async fn reactions_against_a_real_server() {
     .await
     .unwrap();
     assert_eq!(set.limits.emoji_per_message, 2);
+    assert!(set.change.is_some());
+    let projection = serde_json::to_value(&set).unwrap();
+    let edits = projection["fieldChanges"].as_array().unwrap();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0]["field"], "emojiPerMessage");
+    assert_eq!(edits[0]["actorUsername"], "owner");
+    assert_eq!(edits[0]["actorName"], "owner");
+    assert!(edits[0]["changedAtMs"].as_i64().unwrap() > 0);
+    assert_ne!(set.revision, limits.revision);
+    let conflict = set_limits_for(
+        &first,
+        SetReactionLimitsInput {
+            server_id: server.clone(),
+            expected_revision: limits.revision,
+            emoji_per_message: None,
+            per_member: Some(7),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(conflict.code, ReactionErrorCode::Conflict);
+    assert_eq!(limits_for(&first, &server).await.unwrap(), set);
     let full = react_for(&first, input(&server, &message, "🎸", true))
         .await
         .unwrap_err();
@@ -368,6 +393,7 @@ async fn reactions_against_a_real_server() {
         &first,
         SetReactionLimitsInput {
             server_id: server.clone(),
+            expected_revision: set.revision,
             emoji_per_message: Some(50),
             per_member: Some(2),
         },

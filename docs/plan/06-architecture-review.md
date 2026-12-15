@@ -68,8 +68,15 @@ verified that history pages merge with live edits, reactions and deletions.
 The combined `just check` run passed 1,145 Rust tests with 10 ignored.
 The ignored two-minute outage test passed separately. `just check-deps`
 also passed.
-[T-147](tasks/T-147-installed-call-preparation.md) is next while the
-trial is pending. T-136 still owns the installed results.
+[T-148](tasks/T-148-live-server-settings.md#verification) added live settings
+and per-field review. [T-149](tasks/T-149-voice-room-chat.md#verification)
+added text chat in voice rooms. On 15 December 2026 the combined verification
+passed 1,162 Rust tests with 10 ignored, 593 frontend tests and 68 Playwright
+tests. The server checks used local clients. Browser checks used the desktop
+bridge fixture at 760 × 600 and 1440 × 900. The participant trial and
+installed tests remain separate.
+[T-147](tasks/T-147-installed-call-preparation.md)
+prepares the two-person session. T-136 owns the installed results.
 
 Book the listening group and VPS early. T-069 can run on the current server.
 

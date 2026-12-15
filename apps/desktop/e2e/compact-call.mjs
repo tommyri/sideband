@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
+import { liveSettings } from './live-settings.mjs'
 
 const roomName = 'Field recording and late-night listening with the whole production crew'
 const draft = 'I can bring the recorder.\nMeet you by the north entrance.'
@@ -140,10 +141,176 @@ async function startReply(t, options = roomName) {
   return { page, dock, input, target, send, leave, audio: button('Audio settings', dock) }
 }
 
+test('a search result opens the room conversation at its message without joining audio', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    roomId: '01J123456789ABCDEFGHJKMNPQ',
+    roomChat: true,
+    startInVoice: false,
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('Search messages').click()
+  await page.getByLabel('Search words').fill('soundcheck')
+  await page
+    .getByRole('combobox', { name: 'Channel' })
+    .selectOption({ label: 'Voice · Green Room' })
+  await button('Search').click()
+  await button('Jump to message by Mina').click()
+  await assertReachable(button('Voice room'))
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('data-message-id') === '01J123456789ABCDEFGHJKMNPR',
+  )
+  await button('Voice room').click()
+  await assertReachable(button('Join voice'))
+  assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+})
+
 for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test(`live settings preserve focus, scroll and independent drafts at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName: 'Green Room',
+      startInVoice: false,
+      permissions: { canManageServer: true, supportsReactions: true },
+    })
+    await page.addInitScript(liveSettings)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await button('Personal settings').click()
+    await button('Server administration').click()
+    await button('Server settings').click()
+    const dialog = page.getByRole('dialog', { name: 'Server settings', exact: true })
+    const field = (name) => dialog.getByRole('textbox', { name, exact: true })
+    const name = field('Server name')
+    const emoji = field('Different emoji per message')
+    const limit = field('Reactions per member')
+    const scroll = () => dialog.evaluate((el) => el.scrollTop)
+    const focused = (input) => input.evaluate((el) => document.activeElement === el)
+    await name.focus()
+    await emoji.waitFor()
+    await page.evaluate(() => window.changeSettings({ name: 'Friday Games' }))
+    await page.waitForFunction(
+      () => document.querySelector('.server-settings input')?.value === 'Friday Games',
+    )
+    assert.ok(await focused(name))
+    await name.fill('My local draft')
+    await emoji.click()
+    await dialog.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+    })
+    const position = await scroll()
+    assert.ok(position > 0)
+    await page.evaluate(() => window.changeLimits({ perMember: 6 }))
+    await page.waitForFunction(
+      () => document.getElementById('reaction-limit-perMember')?.value === '6',
+    )
+    assert.ok(await focused(emoji))
+    assert.equal(await scroll(), position)
+    await emoji.fill('40')
+    await page.evaluate(() => {
+      window.changeLimits({ emojiPerMessage: 24 }, 'Owen')
+      window.changeLimits({ perMember: 4 }, 'Mina')
+    })
+    const review = button('Review changes')
+    const apply = button('Apply choices')
+    await review.waitFor()
+    assert.equal(await emoji.inputValue(), '40')
+    assert.ok(await button('Save reaction limits').isDisabled())
+    await review.click()
+    const limitsDialog = page.getByRole('dialog', { name: 'Review reaction limits' })
+    await limitsDialog.waitFor()
+    await limitsDialog.getByText(/@owen/).waitFor()
+    await limitsDialog.getByText(/@mina/).waitFor()
+    assert.ok(await apply.isDisabled())
+    assert.ok(await limitsDialog.getByRole('radio', { name: /Server · 4$/ }).isChecked())
+    await page.keyboard.press('Escape')
+    assert.equal(await emoji.inputValue(), '40')
+    await review.click()
+    await limitsDialog.getByRole('radio', { name: /Mine.*40/ }).check()
+    await assertReachable(apply)
+    await apply.click()
+    assert.equal(await emoji.inputValue(), '40')
+    assert.equal(await limit.inputValue(), '4')
+    assert.equal(await name.inputValue(), 'My local draft')
+    assert.ok(await button('Save reaction limits').isEnabled())
+    await page.evaluate(() => window.changeSettings({ name: 'Friday Soundcheck' }))
+    await review.waitFor()
+    assert.ok(await button('Save settings').isDisabled())
+    await review.click()
+    const settingsDialog = page.getByRole('dialog', { name: 'Review server settings' })
+    await settingsDialog.getByRole('radio', { name: /Server.*Friday Soundcheck/ }).check()
+    await apply.click()
+    assert.equal(await name.inputValue(), 'Friday Soundcheck')
+    assert.equal(await emoji.inputValue(), '40')
+    await button('Save reaction limits').click()
+    await dialog.getByText('Reaction limits saved.', { exact: true }).waitFor()
+  })
+
+  for (const startInVoice of [false, true]) {
+    test(`room chat preserves audio (in call: ${startInVoice}) at ${viewport.width} × ${viewport.height}`, async (t) => {
+      const page = await browser.newPage({ viewport })
+      t.after(() => page.close())
+      page.setDefaultTimeout(5000)
+      await page.addInitScript(connectRoom, {
+        roomName: 'Green Room',
+        roomChat: true,
+        startInVoice,
+      })
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+      const button = (name) => page.getByRole('button', { name, exact: true })
+      const dock = page.getByRole('region', { name: 'Voice controls' })
+      const input = page.getByRole('textbox', { name: 'Message', exact: true })
+      const open = button('Room chat')
+      const back = button('Voice room')
+      if (viewport.width === 760) await button('Channels').click()
+      await button('Preview voice room Green Room').click()
+      await assertReachable(open)
+      await assertReachable(button('Search messages'))
+      await assertReachable(button('Members'))
+      await assertReachable(button('Personal settings'))
+      await open.press('Enter')
+      await page.getByText('Ready for soundcheck?', { exact: true }).waitFor()
+      assert.equal(await page.getByText('Who can bring a recorder?').count(), 0)
+      await input.fill('I’ll bring the field recorder.')
+      await assertReachable(back)
+      await assertReachable(button('Personal settings'))
+      await back.press('Enter')
+      await assertReachable(open)
+      if (!startInVoice) await assertReachable(button('Join voice'))
+      await open.click()
+      assert.equal(await input.inputValue(), 'I’ll bring the field recorder.')
+      await assertReachable(button('Send'))
+      await button('Send').click()
+      await page
+        .getByRole('listitem')
+        .filter({ hasText: 'I’ll bring the field recorder.' })
+        .waitFor()
+      const calls = await page.evaluate(() => window.compactCall)
+      assert.deepEqual(
+        calls.messagesSent.map((m) => m.channelId),
+        ['voice'],
+      )
+      assert.equal(calls.leaves, 0)
+      assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+      assert.equal(await dock.isVisible(), startInVoice)
+      if (startInVoice) await assertReachable(dock.getByRole('button', { name: 'Leave voice' }))
+      else {
+        await page.evaluate(() => window.setRoomAccess('voice', false))
+        await page.getByText('Who can bring a recorder?', { exact: true }).waitFor()
+        assert.equal(await page.getByText('Ready for soundcheck?').count(), 0)
+      }
+    })
+  }
+
   test(`reply drafts survive voice preview and require explicit conversion at ${viewport.width} × ${viewport.height}`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
@@ -168,6 +335,7 @@ for (const viewport of [
       await input.fill(draft)
       await navigate(`Preview voice room ${roomName}`)
       await button('Join voice').waitFor()
+      assert.equal(await button('Room chat').count(), 0, 'The preview hides chat when unavailable')
       await page.evaluate((value) => window.setReplyOriginal(value), state)
       await navigate('Open text channel general')
       await input.waitFor()
@@ -816,7 +984,8 @@ test('reach sync and recovery backup in compact personal settings', async (t) =>
     const invoke = bridge.invoke
     bridge.invoke = async (command, args) => {
       if (command === 'get_local_profile') return 'Jules'
-      if (command === 'sync_server_list') return { available: [], chosen: null, unchecked: 0 }
+      if (command === 'sync_server_list')
+        return { available: [], chosen: null, servers: [], unchecked: 0 }
       return invoke(command, args)
     }
   })
@@ -2251,7 +2420,8 @@ for (const viewport of [
       const bridge = window.__TAURI_INTERNALS__
       const invoke = bridge.invoke
       bridge.invoke = async (command, args) => {
-        if (command === 'sync_server_list') return { available: [], chosen: null, unchecked: 0 }
+        if (command === 'sync_server_list')
+          return { available: [], chosen: null, servers: [], unchecked: 0 }
         if (command === 'save_profile_backup')
           return {
             filename: 'Jules.sideband-backup',
@@ -3270,12 +3440,14 @@ function withReactionLimits() {
   window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
     if (command === 'get_reaction_limits')
       return {
+        revision: 'one',
         limits: { emojiPerMessage: 50, perMember: 23 },
         ceilings: { emojiPerMessage: 100, perMember: 50 },
       }
     if (command === 'set_reaction_limits') {
       window.limitCalls.push(args.input)
       return {
+        revision: 'two',
         limits: { emojiPerMessage: args.input.emojiPerMessage ?? 50, perMember: 23 },
         ceilings: { emojiPerMessage: 100, perMember: 50 },
       }
@@ -3360,7 +3532,7 @@ test('reaction limits keep the frame’s type and spacing inside Server settings
   await save.click()
   await section.getByText('Reaction limits saved.').waitFor()
   assert.deepEqual(await page.evaluate(() => window.limitCalls), [
-    { serverId: 'night', emojiPerMessage: 40 },
+    { serverId: 'night', expectedRevision: 'one', emojiPerMessage: 40 },
   ])
 })
 

@@ -33,7 +33,9 @@ export function SearchPanel({
   const [error, setError] = useState('')
   const members = new Map(view.members.map((m) => [m.id, m]))
   const channels = new Map([
-    ...view.channels.filter((c) => c.kind === 2).map((c) => [c.id, `#${c.name}`] as const),
+    ...view.channels
+      .filter((c) => c.kind === 2 || c.roomChat)
+      .map((c) => [c.id, c.roomChat ? `Voice · ${c.name}` : `#${c.name}`] as const),
     ...view.directMessages.map((d) => [d.id, dmName(d, members, view.ownUserId)] as const),
   ])
   useEffect(() => {

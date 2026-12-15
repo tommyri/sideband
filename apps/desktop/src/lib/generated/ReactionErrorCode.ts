@@ -3,4 +3,4 @@
 /**
  * Why a reaction command failed.
  */
-export type ReactionErrorCode = "message_limit" | "member_limit" | "forbidden" | "rate_limited" | "disconnected" | "message_gone" | "emoji_removed" | "invalid" | "unsupported" | "timeout" | "failed";
+export type ReactionErrorCode = "message_limit" | "member_limit" | "forbidden" | "rate_limited" | "disconnected" | "message_gone" | "emoji_removed" | "invalid" | "conflict" | "unsupported" | "timeout" | "failed";

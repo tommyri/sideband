@@ -370,9 +370,17 @@ Global shortcuts (previous section) are yours to choose; the app sets none.
 
 ## Chat, messages and notifications
 
-Text channels and direct messages support Markdown, mentions, replies, edits,
-attachments and link previews. **Search messages** in the channel header
-searches text channels and your DMs; see [message search](message-search.md).
+Text channels, voice room chats and direct messages support Markdown,
+mentions, replies, edits, attachments and link previews. **Search messages**
+in the channel header searches conversations you can read. See
+[message search](message-search.md).
+
+On a server that supports room chat, select a voice room and choose
+**Room chat**. Choose **Voice room** to return to the preview. Reading or
+posting messages leaves your current audio connection alone. Choose
+**Join voice** separately when you want to talk. Messages stay available
+when the room empties. Anyone who can see the room can read the chat,
+including members who have never joined its audio.
 
 Type `:` and the start of a name for emoji suggestions. Sideband knows the
 standard emoji up to Emoji 16.0 by Slack's names, such as `:thumbsup:` or
@@ -484,6 +492,25 @@ Open **Settings → Server administration** or select the server name above the 
 Moderation of a person in voice (server mute, move to another channel,
 disconnect, ban) is also in that member's menu.
 
+### Edit settings with another administrator
+
+On a server with live settings, the open **Server settings** page follows
+changes as other administrators save them. The server name and icon update
+on connected devices. A name you gave the server on your device stays in place.
+
+If you have unsaved edits, Sideband keeps them and shows who changed the
+settings and when, if available. Choose **Review changes** to compare the
+original values with **Mine** and **Server**. Each changed server value
+shows its last editor, their @username and the time of the edit. Use that
+username to ask about a change. **Editor unknown** means there is no
+attribution for that field. When just one person changed
+a field, their edit is selected for you. When you both changed it differently,
+choose which value to keep. **Cancel** leaves your draft alone.
+
+**Apply choices** puts the combined draft back in the form. Check it and
+save when ready. If someone else saves in the meantime, review the latest
+changes again. Reaction limits and the rest of the page update independently.
+
 ### Manage custom emoji
 
 With **Manage emoji**, open **Settings → Server administration → Emoji**.
@@ -519,7 +546,12 @@ Without a mouse, select the person and use **Move to** in their menu.
 
 With **Create channels** or **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select **Create channel** for a top-level channel, or the **+** beside a category to create one inside it. Enter a name and choose **Text** or **Voice**. On servers with private rooms, **Access** defaults to **Open**. Choose **Invite only** to create a private room, then select **Create**.
 
-For an invite-only room, open **Room settings → Access**, choose an existing server member, then select **Invite to room**. The locked room appears immediately in their channel list. They can open a text conversation or preview a voice room and choose **Join voice**. **Remove** withdraws their invitation and closes an active conversation or call in that room. Room admins and server administrators already have access.
+For an invite-only room, open **Room settings → Access**, choose an existing
+server member, then select **Invite to room**. The locked room appears
+immediately in their channel list. The invitation gives them access to
+earlier messages, including those in a voice room’s chat. **Remove**
+withdraws their invitation and closes an active conversation or call in
+that room. Room admins and server administrators already have access.
 
 A text channel opens in chat. A voice channel opens its room preview. Select **Join voice** when you want to enter the call. These channels stay on the server and are available to members with access. Ordinary members start without either permission. A server admin can enable **Create channels** for a role under **Roles and permissions**.
 

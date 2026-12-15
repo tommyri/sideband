@@ -638,12 +638,21 @@ mod tests {
         .await
         .unwrap();
     }
+    #[tokio::test]
+    async fn live_bridge_tracks_send_edit_read_and_delete() {
+        exercise_conversation(v1::ChannelKind::Text).await;
+    }
+
+    #[tokio::test]
+    async fn voice_room_bridge_tracks_messages_without_joining_audio() {
+        exercise_conversation(v1::ChannelKind::Voice).await;
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one end-to-end scenario against a real server"
     )]
-    #[tokio::test]
-    async fn live_bridge_tracks_send_edit_read_and_delete() {
+    async fn exercise_conversation(kind: v1::ChannelKind) {
         use ss_client_core::{Client, ServerAddr};
         use ss_net::{pins::PinStore, server::Endpoint, tls};
         use std::sync::Arc;
@@ -679,7 +688,7 @@ mod tests {
             .read()
             .channels
             .iter()
-            .find(|(_, c)| c.kind == v1::ChannelKind::Text as i32)
+            .find(|(_, c)| c.kind == i32::from(kind))
             .unwrap()
             .0;
         let message = client
@@ -753,6 +762,16 @@ mod tests {
             )
             .await
             .is_err()
+        );
+        assert!(state.voice.lock().await.is_none());
+        assert!(
+            state
+                .client(&key)
+                .unwrap()
+                .state()
+                .read()
+                .voice_states
+                .is_empty()
         );
         task.abort();
     }

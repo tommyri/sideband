@@ -1,5 +1,14 @@
 # Sideband repository instructions
 
+## Client and server compatibility
+
+Until the first major release, target clients and servers built from the
+same revision. Change both ends together. Avoid extra negotiation, alternate
+wire formats, fallback paths and tests solely for mixed versions. Incidental
+interoperability is fine. Keep permission checks, support for configurable
+features and protection for persisted data. Revisit this policy before the
+first major release.
+
 ## UI and UX changes
 
 Implement the approved FigCraft design as drawn. Inspect the relevant frame,

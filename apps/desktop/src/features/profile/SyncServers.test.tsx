@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { invokeBridge } from '../../lib/tauri'
+import { useAppStore } from '../../store/app-store'
 import { SyncServers } from './SyncServers'
 import type { SyncOptions } from '../../lib/generated/SyncOptions'
 import type { ProfileSyncStatus } from '../../lib/generated/ProfileSyncStatus'
@@ -27,7 +28,49 @@ beforeEach(() => {
         : undefined,
   )
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  useAppStore.setState({ servers: [] })
+})
+
+it('shows the live public name and refreshes a replaced public logo even while confirming', async () => {
+  let logo = ''
+  const publish = (name: string, hasPublicIcon: boolean, revision: string) => {
+    logo = `data:image/png;base64,${revision}`
+    act(() =>
+      useAppStore.setState({
+        servers: [
+          {
+            ...friday.target,
+            id: friday.id,
+            status: { kind: 'connected' },
+            unread: 0,
+            localName: 'My alias',
+            label: name,
+            appearance: { name, hasPublicIcon, revision },
+          },
+        ],
+      }),
+    )
+  }
+  vi.mocked(invokeBridge).mockImplementation(async (command) => {
+    if (command === 'get_public_server_icon') return logo
+    if (command === 'sync_server_list') return options
+    if (command === 'profile_sync_status') return progress
+  })
+  const { container } = render(<SyncServers />)
+  await screen.findByText('FG')
+  publish('Friday Crew', true, 'one')
+  await waitFor(() => expect(container.querySelector('img')).toHaveAttribute('src', logo))
+  fireEvent.click(screen.getByRole('button', { name: 'Choose Friday Crew' }))
+  expect(screen.getByRole('heading', { name: 'Use Friday Crew for sync?' })).toBeVisible()
+  publish('Sunday Games', true, 'two')
+  await waitFor(() => expect(container.querySelector('img')).toHaveAttribute('src', logo))
+  expect(screen.getByRole('heading', { name: 'Use Sunday Games for sync?' })).toBeVisible()
+  publish('Sunday Games', false, 'three')
+  expect(container.querySelector('img')).toBeNull()
+  expect(screen.getByText('SG')).toBeVisible()
+})
 
 it('previews the community, allows cancelling and acknowledges only a confirmed upload', async () => {
   render(<SyncServers />)

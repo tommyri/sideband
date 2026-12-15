@@ -701,8 +701,9 @@ async fn both_limits_refuse_with_their_own_codes_and_lowering_keeps_reactions() 
     let mut cy_session = world.sign_in(&cy).await;
     let general = ada_session.general();
     let message = ada_session.send(general, "hello").await;
-    ada_session
+    let initial = ada_session
         .limits(Msg::SetReactionLimits(v1::SetReactionLimits {
+            expected_revision: "0".into(),
             emoji_per_message: Some(3),
             per_member: Some(2),
         }))
@@ -728,6 +729,7 @@ async fn both_limits_refuse_with_their_own_codes_and_lowering_keeps_reactions() 
     // emoji stay refused, emoji already there may still be added.
     ada_session
         .limits(Msg::SetReactionLimits(v1::SetReactionLimits {
+            expected_revision: initial.revision,
             emoji_per_message: Some(1),
             per_member: Some(3),
         }))
@@ -774,6 +776,7 @@ async fn limits_default_change_audit_and_stop_at_the_ceilings() {
     // MANAGE_SERVER only.
     let refused = bea_session
         .refused(Msg::SetReactionLimits(v1::SetReactionLimits {
+            expected_revision: settings.revision.clone(),
             emoji_per_message: Some(10),
             per_member: None,
         }))
@@ -787,6 +790,7 @@ async fn limits_default_change_audit_and_stop_at_the_ceilings() {
     ] {
         let refused = ada_session
             .refused(Msg::SetReactionLimits(v1::SetReactionLimits {
+                expected_revision: settings.revision.clone(),
                 emoji_per_message: emoji,
                 per_member: member,
             }))
@@ -799,6 +803,7 @@ async fn limits_default_change_audit_and_stop_at_the_ceilings() {
     }
     let set = ada_session
         .limits(Msg::SetReactionLimits(v1::SetReactionLimits {
+            expected_revision: settings.revision,
             emoji_per_message: Some(100),
             per_member: None,
         }))
@@ -837,6 +842,7 @@ async fn an_operator_ceiling_clamps_the_limits_in_force() {
     assert_eq!(settings.limits.unwrap().per_member, 2);
     let refused = ada_session
         .refused(Msg::SetReactionLimits(v1::SetReactionLimits {
+            expected_revision: settings.revision,
             emoji_per_message: Some(5),
             per_member: None,
         }))
@@ -1609,6 +1615,78 @@ impl Events {
 }
 
 #[tokio::test]
+async fn settings_edits_reach_bots_without_private_fields() {
+    let world = World::new().await;
+    let ada = world.owner("ada").await;
+    let mut editor = world.sign_in(&ada).await;
+    let (viewer_user, _, viewer) = create_account(
+        &world.pool,
+        Some(ada.id),
+        "viewer",
+        "",
+        Permissions::VIEW_CHANNEL,
+    )
+    .await
+    .unwrap();
+    let mut stream = Events::open(&world, &format!("Bot {}", *viewer)).await;
+    let (status, _, _) = world
+        .request(
+            Request::builder()
+                .method("PUT")
+                .uri("/api/v1/server/settings")
+                .header(header::AUTHORIZATION, format!("Bearer {}", ada.bearer))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "name": "New name",
+                        "description": "managers only",
+                        "registrationMode": "invite",
+                        "publicIcon": false,
+                        "profileSync": false,
+                        "revision": "0",
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let profile = stream.next_of("serverSettingsChanged").await;
+    assert_eq!(profile["name"], "New name");
+    assert!(profile.get("change").is_none());
+    assert!(profile.get("fieldChanges").is_none());
+    assert!(profile.get("description").is_none());
+    assert!(profile.get("registrationMode").is_none());
+    let updated = editor
+        .limits(Msg::SetReactionLimits(v1::SetReactionLimits {
+            expected_revision: "0".into(),
+            per_member: Some(3),
+            ..Default::default()
+        }))
+        .await;
+    let limits = stream.next_of("reactionLimitsChanged").await;
+    assert_eq!(limits["settings"]["limits"]["perMember"], 3);
+    assert_eq!(limits["settings"]["revision"], updated.revision);
+    assert!(limits["settings"].get("change").is_none());
+    assert!(limits["settings"].get("fieldChanges").is_none());
+    let mut bot = world
+        .sign_in(&Account {
+            id: viewer_user.id,
+            login: v1::Hello {
+                auth: Some(v1::hello::Auth::BotToken(viewer.to_string())),
+                ..ada.login.clone()
+            },
+            bearer: String::new(),
+        })
+        .await;
+    let read = bot
+        .limits(Msg::GetReactionLimits(v1::GetReactionLimits {}))
+        .await;
+    assert!(read.change.is_none());
+    assert_eq!(read.field_changes, []);
+}
+
+#[tokio::test]
 async fn bots_react_under_their_scope_and_hear_reactions() {
     let world = World::new().await;
     let ada = world.owner("ada").await;
@@ -1698,6 +1776,7 @@ async fn bots_react_under_their_scope_and_hear_reactions() {
     // A limit refusal names its code.
     ada_session
         .limits(Msg::SetReactionLimits(v1::SetReactionLimits {
+            expected_revision: "0".into(),
             emoji_per_message: Some(1),
             per_member: None,
         }))

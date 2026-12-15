@@ -214,14 +214,14 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `RemoveReaction` | `message_id`, `emoji` | Take back the caller's own reaction; needs no `ADD_REACTIONS`. Removing one the caller does not have is a no-op. Empty `Ack` (tag 57) |
 | `ListReactions` | `message_id`, `emoji`, `cursor?`, `limit` | Who reacted with one emoji, oldest first, at most 100 a page. `Ack.reaction_page` (tag 58) |
 | `GetReactionLimits` | — | The limits in force and the operator's ceilings; any signed-in member or bot. `Ack.reaction_limits` (tag 59) |
-| `SetReactionLimits` | `emoji_per_message?`, `per_member?` | `MANAGE_SERVER`. Each present value from 1 to the operator's ceiling. `Ack.reaction_limits` (tag 60) |
+| `SetReactionLimits` | `emoji_per_message?`, `per_member?`, `expected_revision` | `MANAGE_SERVER`. Each present limit from 1 to the operator's ceiling. Missing or stale revision returns `CONFLICT`. `Ack.reaction_limits` (tag 60) |
 
 ### Server → Client
 
 | Message | Fields | Purpose |
 |---|---|---|
-| `Welcome` | `user`, `server_info{name, version, features[]}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?`, `paging?` | `Snapshot` = visible channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, `direct_messages_next?` when there are more, and `emoji_revision?`, the custom emoji set's 16-byte marker (tag 9; never the set itself). `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)). `paging` (tag 7) selects [paged sign-in](#paged-sign-in) and defers other members and video tracks. |
-| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits, ReactionPage, ReactionSettings, WelcomePage }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17). `ReactionPage{message_id, emoji, reactors[]{user, created_at}, next?, count}` answers `ListReactions` (tag 18); `ReactionSettings{limits, ceilings}` (`ReactionLimits{emoji_per_message, per_member}`) answers `GetReactionLimits` and `SetReactionLimits` (tag 19). `WelcomePage{generation, members[], tracks[], next?}` answers `ListWelcomePage` (tag 20). |
+| `Welcome` | `user`, `server_info{name, version, features[], has_public_icon, profile_sync}`, `resume_token` (the session token, section 1.1), `Snapshot`, `conn_id`, `profile_grant_generation?`, `paging?` | `Snapshot` = visible channel tree, roles, members with presence, voice states, tracks, read states, the most recently active DMs with each conversation's last message id, `direct_messages_next?` when there are more, and `emoji_revision?`, the custom emoji set's 16-byte marker (tag 9; never the set itself). `conn_id` names this connection (see below). `profile_grant_generation` is set for profile sessions ([recovery grant generations](../protocol/profile-identity.md#recovery-grant-generations)). `paging` (tag 7) selects [paged sign-in](#paged-sign-in) and defers other members and video tracks. |
+| `Ack` | `request_id`, `oneof result { Empty, MessageId, ChannelId, Invite, DmChannel, Role, User, Webhook, TrackId, Sessions, DmPage, Bot, Bots, EmojiPage, EmojiLimits, ReactionPage, ReactionSettings, WelcomePage }` | `Webhook.token` is only on `CreateWebhook`. `Sessions` answers `ListSessions`. `DmPage{channels[], read_states[], next?}` answers `ListDms` (tag 13). `Bot{user, scopes, active, token_created_by, token_created_at, token?}` answers `CreateBot` and `ResetBotToken`, the only place `token` is set (tag 14); `Bots` answers `ListBots` (tag 15). `EmojiPage{emoji[], next?, revision, limits, ceilings, total}` answers `ListEmoji` (tag 16); `EmojiLimits` answers `SetEmojiLimits` (tag 17). `ReactionPage{message_id, emoji, reactors[]{user, created_at}, next?, count}` answers `ListReactions` (tag 18); `ReactionSettings{limits, ceilings, revision, change?, field_changes[]}` (`ReactionLimits{emoji_per_message, per_member}`) answers `GetReactionLimits` and `SetReactionLimits` (tag 19). `WelcomePage{generation, members[], tracks[], next?}` answers `ListWelcomePage` (tag 20). |
 | `Error` | `request_id`, `code` (enum), `message`, `min_version?`, `max_version?`, `retry_after_ms?` | Codes: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `INVALID`, `RATE_LIMITED`, `CONFLICT`, `BANNED`, `INTERNAL`, `PROTOCOL_VERSION`, `MESSAGE_REACTION_LIMIT` (10) and `MEMBER_REACTION_LIMIT` (11) (section 7, Reactions). `retry_after_ms` is set on every `RATE_LIMITED`: the wait, rounded up, before the same request can succeed |
 | `Pong` | `sent_at`, `server_time` | |
 | `ChannelCreated` / `ChannelUpdated` / `ChannelDeleted` | `Channel` | |
@@ -245,6 +245,8 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `EmojiCreated` / `EmojiDeleted` | `CustomEmoji{id, name, attachment_id, created_by, created_at, mime, size, width, height, animated}`, `revision`, `previous_revision` | A custom emoji was added or removed, with the set's new marker and the one before it. To every connection and bot event stream (tags 34 and 35) |
 | `EmojiLimitsChanged` | `limits`, `ceilings` (`EmojiLimits{image_bytes, frames, emoji, adds_per_10_minutes}`), `revision`, `previous_revision` | A `SetEmojiLimits` changed the limits in force, with the set's new marker and the one before it. To every connection and bot event stream (tag 36) |
 | `ReactionAdded` / `ReactionRemoved` | `message_id`, `channel_id`, `user_id`, `emoji`, `count` | A member added or took back a reaction; `count` is that emoji's count on the message after the change. Only to sessions and bot streams that can see the channel, the actor's own included (tags 37 and 38) |
+| `ServerSettingsChanged` | `name`, `has_public_icon`, `profile_sync`, `change?` | Current public identity and sync availability after a profile save (tag 39). See [Live settings](#live-settings) |
+| `ReactionLimitsChanged` | `settings: ReactionSettings` | Current limits, ceilings and revision after a limits save (tag 40). See [Live settings](#live-settings) |
 
 `Welcome.conn_id` (bytes, tag 5) is the receiving connection's 16-byte id: the
 `conn_id` on its own `VoiceState` and tracks. A user may be signed in on several
@@ -528,7 +530,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/server` | Public identity, cert fingerprint, registration mode, capabilities, optional iconUrl |
 | GET | `/api/v1/me/profile-devices` | Active devices on the profile session's own membership: key, client name, enrollment time, current |
 | POST | `/api/v1/me/profile-devices/remove` | Remove another device of the membership by key, end its sessions and cancel outstanding recovery grants; repeating it for a revoked key changes nothing |
-| GET / PUT | `/api/v1/server/settings` | MANAGE_SERVER profile: name, description, iconId, publicIcon, profileSync, registrationMode and revision; stale PUT returns 409 |
+| GET / PUT | `/api/v1/server/settings` | MANAGE_SERVER profile: name, description, iconId, publicIcon, profileSync, registrationMode, revision and optional change and fieldChanges metadata in replies. Stale PUT returns 409 |
 | POST | `/api/v1/pairing/owner` | Start, inspect, approve or cancel a five-minute request using the originating profile-device session |
 | POST | `/api/v1/pairing/device` | Claim an invitation, collect its encrypted delivery or finish using the requesting computer’s credential |
 | GET | `/api/v1/profile-sync/status` | 204 for an eligible enrolled device when the operator offers sync |
@@ -672,18 +674,22 @@ issued before this layout stop verifying on upgrade.
 
 ## 7. Versioning
 
+Until the first major release, build and upgrade the client and server
+together from the same revision. Mixed builds may work incidentally.
+Change both sides of the protocol in the same task. Reserve negotiation
+for capabilities that can vary between supported peers.
+
 `Hello.protocol_version = 2`. Both minimum and maximum are 2. Upgrade the
 server and clients together when moving from v1. Version 1 clients would
 resolve old messages by name and merge independent reaction groups. The protobuf package and
 HTTP route prefix stay at v1. A mismatch returns `Error
 PROTOCOL_VERSION` with `min`/`max`. Protobuf fields are only ever added; never
 renumbered. Datagram header version bits allow one future header change.
-Clients ignore fields they do not know, such as `Welcome.conn_id` on builds
-older than it. Within version 2 these compatibility rules apply.
+Clients ignore unknown fields. The following behavior describes the
+current implementation and carries no cross-version guarantee.
 
 - [Paged sign-in](#paged-sign-in) requires both the client's
   `Hello.paged_welcome` offer and the server's `Welcome.paging` selection.
-  Either side may upgrade first.
 - A server event (request id 0) whose `msg` variant the client does not know
   decodes with no message. The client skips and counts it
   (`ClientControl::unknown_messages`). A reply in an unknown shape still ends
@@ -708,6 +714,22 @@ Servers advertise `role-management-v2` in Welcome server features for `MoveRole`
 and explicit color clearing. Clients disable those additions on older servers.
 Role moves and deletion compaction emit `RoleUpdated` for every changed position.
 Override reads use the session bearer over pinned HTTPS (section 6).
+
+### Voice room chat
+
+A server advertising `voice-room-chat` in `Welcome.server_info.features`
+accepts chat in channels of kind `VOICE`. The room's channel ID identifies
+both the conversation and the audio destination. Chat uses the existing
+message, typing, attachment, reaction, search and read-state operations.
+There is no extra join command. History is persistent when the room empties.
+Clients hide room chat when the server omits the feature.
+
+The server checks `VIEW_CHANNEL` for reads and `SEND_MESSAGES` for
+posting and typing. Files additionally require `ATTACH_FILES`. The same
+room grants and invitation rules govern visibility in live events, history
+and search. Neither `CONNECT` nor `SPEAK` is required to chat. Voice
+rooms use guild read cursors and mention counts, like text channels.
+Bot and webhook posts remain limited to their existing destinations.
 
 ### DM unread counts
 
@@ -1012,8 +1034,7 @@ message (default 50), refused as `MESSAGE_REACTION_LIMIT` for a new emoji
 `per_member` reactions by one member on a message (default 23), refused as
 `MEMBER_REACTION_LIMIT`. The member limit is checked first. Lowering a limit
 removes nothing. `GetReactionLimits` returns the limits in force and the
-ceilings; no event announces a change, so a client reads them when it needs
-them.
+ceilings. A save publishes [`ReactionLimitsChanged`](#live-settings).
 
 Reactions stay when the member who added them leaves (the account is
 anonymised, and `ListReactions` returns its `User` with `deleted` set) and
@@ -1086,12 +1107,53 @@ plaintext contains the profile name and the portable member records,
 including addresses, usernames, local member IDs and certificate trust.
 Recovery secrets, device keys and sessions stay on the client.
 
+### Live settings
+
+Both settings events go to every session, including the editor, and to bot
+event streams. `Welcome` supplies the current name, public icon flag and sync flag
+on every connection. Refresh the icon from `/api/v1/server/icon` when
+`has_public_icon` is true and clear a previously public icon when false.
+A new image can replace an existing one without changing that flag.
+
+Managers can read the last known `SettingsChange{revision, actor_name, changed_at_ms}`
+in events and settings replies. The HTTP profile snapshot uses
+`change{revision, actorName, changedAtMs}` with Unix milliseconds encoded
+as a decimal string. Metadata can be missing before the first edit or
+when the audit entry is unavailable. The server checks `MANAGE_SERVER` at
+delivery and omits this metadata for other viewers and bots. Profile
+events never carry private settings, filenames or attachment IDs.
+
+Manager reads and save replies also include the last actual edit to each
+field with known history. Profile `fieldChanges` entries carry `field`,
+`actorName`, `actorUsername` (without the leading @) and `changedAtMs`.
+Field keys are `name`, `description`, `iconId`, `registrationMode`,
+`publicIcon` and `profileSync`. Reaction limits use `field_changes` with
+`SettingsFieldChange{field, actor_name, actor_username, changed_at_ms}` and
+keys `emojiPerMessage` and `perMember`. Neither event carries this list.
+
+The server ties each changed field to the corresponding audit row in the
+same transaction. Saving another field or resubmitting an unchanged value
+preserves its editor. A missing entry means the editor is unknown. This
+includes deleted accounts, changes before tracking started,
+operator renames and limits clamped below the manager’s saved value.
+Never infer an individual field’s editor from the most recent form save.
+
+A profile save and a reaction limits save each use a separate opaque
+revision. The server checks it under the database writer lock. A stale
+profile PUT returns HTTP 409. Editors must send the revision
+from `GetReactionLimits` or the last successful save as `expected_revision`.
+A missing or stale revision returns `CONFLICT`, even if different limits
+were edited. Either refusal leaves the entire resource unchanged and
+publishes no event. Editors refresh clean forms on change and after
+reconnect. Preserve unsaved edits until the editor reloads or reapplies
+them against the latest revision.
+
 ### Server settings
 
 Settings GET returns `name`, `description`, nullable `iconId`, `publicIcon`, `profileSync`, `registrationMode`,
-opaque `revision`, nullable `iconFilename` and `iconMime`. PUT sends the editable fields and the revision from the last read.
-The public logo defaults to off. Omitting `publicIcon` preserves the saved choice. Updates are
-atomic and audited. Names are 1–100 visible characters, descriptions at most 2048.
+opaque `revision`, nullable `iconFilename`, `iconMime`, `change` and [`fieldChanges`](#live-settings). PUT sends the editable fields and the revision from the last read.
+Both `publicIcon` and `profileSync` default to false. PUT requires both
+choices. Updates are atomic and audited. Names are 1–100 visible characters, descriptions at most 2048.
 Icons are PNG/JPEG/WebP, at most 2 MiB and 4096×4096 pixels. A new icon must be an
 unattached upload owned by the caller. A null iconId clears the icon.
 

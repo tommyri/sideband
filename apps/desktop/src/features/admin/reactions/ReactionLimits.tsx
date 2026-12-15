@@ -1,25 +1,21 @@
-// Reaction limits (#79), the Reactions part of Server settings, as drawn in
-// “Reaction limits · Server settings”. A field shows the limit in force until
-// it is edited; Save reaction limits reads the limits in force and sends
-// only the edited fields that differ from them, and a saved field follows
-// the server again. The button is off while nothing is edited (the dialog's
-// own Save settings is separate). A value outside the range shows the
-// range's message in Alert, and Save reaction limits moves focus to it.
+// Reaction limits save independently of the server profile. Keep the
+// revision that the admin edited until a save or an explicit merge.
 import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../../../lib/errors'
 import type { ReactionLimitsView } from '../../../lib/generated/ReactionLimitsView'
-import type { SetReactionLimitsInput } from '../../../lib/generated/SetReactionLimitsInput'
 import { getReactionLimits, setReactionLimits } from '../../reactions/api'
+import { SettingsConflict } from '../SettingsConflict'
+import { compareLimits } from '../settingsMerge'
+import { settingsConflict, useSettingsUpdates } from '../useSettingsUpdates'
 import {
   limitError,
   limitRange,
-  parseLimit,
+  limitUpdate,
   reactionLimitFields,
+  type Drafts,
   type ReactionLimitKey,
 } from './model'
 import './reaction-limits.css'
-
-type Drafts = Partial<Record<ReactionLimitKey, string>>
 
 export function ReactionLimits({
   server,
@@ -33,6 +29,7 @@ export function ReactionLimits({
   onDirty: (dirty: boolean) => void
 }) {
   const inputs = useRef<Partial<Record<ReactionLimitKey, HTMLInputElement | null>>>({})
+  const mounted = useRef(false)
   const [view, setView] = useState<ReactionLimitsView | null>(null)
   const [loadError, setLoadError] = useState('')
   const [drafts, setDrafts] = useState<Drafts>({})
@@ -41,13 +38,9 @@ export function ReactionLimits({
   const [outcome, setOutcome] = useState<{ saved: true } | { error: string } | null>(null)
 
   useEffect(() => {
-    let active = true
-    getReactionLimits(server).then(
-      (next) => active && setView(next),
-      (error) => active && setLoadError(errorText(error)),
-    )
+    mounted.current = true
     return () => {
-      active = false
+      mounted.current = false
     }
   }, [server])
 
@@ -57,6 +50,26 @@ export function ReactionLimits({
       )
     : []
   const dirty = edited.length > 0
+  const { newer, apply, refresh } = useSettingsUpdates({
+    server,
+    kind: 'reactionLimitsChanged',
+    read: getReactionLimits,
+    busy,
+    dirty,
+    revision: view?.revision,
+    revisionOf: (next) => next.revision,
+    loaded: (next) => {
+      setLoadError('')
+      setView(next)
+      setDrafts({})
+      setChecked({})
+      setOutcome(null)
+    },
+    failed: (error) => {
+      if (view) setOutcome({ error: errorText(error) })
+      else setLoadError(errorText(error))
+    },
+  })
   useEffect(() => onDirty(dirty), [dirty, onDirty])
   useEffect(() => () => onDirty(false), [onDirty])
 
@@ -94,7 +107,7 @@ export function ReactionLimits({
     })
   }
   async function save() {
-    if (busy || !view) return
+    if (busy || !view || newer || !dirty || disabled) return
     const invalid = reactionLimitFields.filter(({ key }) => errorFor(key))
     if (invalid.length) {
       setChecked(Object.fromEntries(reactionLimitFields.map(({ key }) => [key, true])))
@@ -105,29 +118,25 @@ export function ReactionLimits({
     setOutcome(null)
     setBusy(true)
     try {
-      // Compared with the limits in force now, not when the section opened:
-      // another admin may have changed one, and typing the old value back
-      // must still set it.
-      const fresh = await getReactionLimits(server)
-      setView(fresh)
-      const input: SetReactionLimitsInput = { serverId: server }
-      for (const { key } of reactionLimitFields) {
-        const text = drafts[key]
-        if (text === undefined) continue
-        const value = parseLimit(text)!
-        if (value !== fresh.limits[key]) input[key] = value
-      }
-      if (Object.keys(input).length > 1) {
-        setView(await setReactionLimits(input))
+      const input = limitUpdate(server, view, sent)
+      if (input) {
+        const saved = await setReactionLimits(input)
+        if (!mounted.current) return
+        setView(saved)
         setOutcome({ saved: true })
       }
       settle(sent)
     } catch (error) {
-      setOutcome({ error: errorText(error) })
-      // Show the limits in force after a refusal, when they can be read.
-      getReactionLimits(server).then(setView, () => {})
+      if (!mounted.current) return
+      const conflict = settingsConflict(error)
+      setOutcome({
+        error: conflict
+          ? 'Reaction limits were not saved. Review changes before trying again.'
+          : errorText(error),
+      })
+      if (conflict) refresh()
     } finally {
-      setBusy(false)
+      if (mounted.current) setBusy(false)
     }
   }
 
@@ -183,8 +192,24 @@ export function ReactionLimits({
               )
             })}
           </div>
+          {newer && (
+            <SettingsConflict<ReactionLimitKey, { view: ReactionLimitsView; drafts: Drafts }>
+              resource="reaction limits"
+              change={newer.change}
+              compare={(choices) => compareLimits(view, drafts, newer, choices)}
+              apply={(draft) => {
+                apply(draft.view)
+                setDrafts(draft.drafts)
+                inputs.current.emojiPerMessage?.focus({ preventScroll: true })
+              }}
+            />
+          )}
           <div className="reaction-limits-actions">
-            <button className="button primary" aria-disabled={busy} disabled={!dirty}>
+            <button
+              className="button primary"
+              aria-disabled={busy || !!newer}
+              disabled={!dirty || !!newer}
+            >
               {busy ? 'Saving…' : 'Save reaction limits'}
             </button>
             {outcome && 'error' in outcome ? (

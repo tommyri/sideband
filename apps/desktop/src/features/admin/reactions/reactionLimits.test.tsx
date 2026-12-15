@@ -3,9 +3,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ServerSettings } from '../ServerSettings'
 import { invokeBridge } from '../../../lib/tauri'
+import { receiveChatEvent } from '../../chat/api'
 import type { ReactionLimitsView } from '../../../lib/generated/ReactionLimitsView'
 import type { ServerSettingsView } from '../../../lib/generated/ServerSettingsView'
-import { limitError, parseLimit } from './model'
+import { limitError, limitUpdate, parseLimit } from './model'
 
 vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 
@@ -31,12 +32,14 @@ const calls = (command: string) =>
 
 beforeEach(() => {
   limits = {
+    revision: 'one',
     limits: { emojiPerMessage: 50, perMember: 23 },
     ceilings: { emojiPerMessage: 100, perMember: 50 },
   }
   setLimits = async (input) => {
     limits = {
       ...limits,
+      revision: 'two',
       limits: {
         emojiPerMessage: (input.emojiPerMessage as number) ?? limits.limits.emojiPerMessage,
         perMember: (input.perMember as number) ?? limits.limits.perMember,
@@ -68,6 +71,15 @@ const save = () =>
   within(screen.getByRole('region', { name: 'Reactions' })).getByRole('button', {
     name: 'Save reaction limits',
   })
+
+it('sends only changed limits with the revision that was edited', () => {
+  expect(limitUpdate('s', limits, { emojiPerMessage: '50', perMember: '7' })).toEqual({
+    serverId: 's',
+    expectedRevision: 'one',
+    perMember: 7,
+  })
+  expect(limitUpdate('s', limits, { emojiPerMessage: '50' })).toBeNull()
+})
 
 it('accepts whole numbers in range only', () => {
   expect(parseLimit(' 42 ')).toBe(42)
@@ -123,10 +135,12 @@ it('sends only the changed field and follows the server after saving', async () 
   await screen.findByText('Reaction limits saved.')
   // Nothing is left to discard.
   await act(async () => {})
-  expect(calls('set_reaction_limits')[0]![1]).toEqual({ input: { serverId: 's', perMember: 10 } })
+  expect(calls('set_reaction_limits')[0]![1]).toEqual({
+    input: { serverId: 's', expectedRevision: 'one', perMember: 10 },
+  })
   expect(member).toHaveValue('10')
   // The edit is cleared: a later change on the server shows.
-  limits = { ...limits, limits: { emojiPerMessage: 50, perMember: 12 } }
+  limits = { ...limits, revision: 'three', limits: { emojiPerMessage: 50, perMember: 12 } }
   fireEvent.click(screen.getByRole('button', { name: 'Reload settings' }))
   await waitFor(() => expect(field('Reactions per member')).toHaveValue('12'))
 })
@@ -139,6 +153,7 @@ it('keeps the edits and says why when saving fails', async () => {
   fireEvent.click(save())
   expect(await screen.findByRole('alert')).toHaveTextContent('The server refused the change.')
   expect(member).toHaveValue('10')
+  expect(calls('get_reaction_limits')).toHaveLength(1)
 })
 
 it('says why when the limits cannot load', async () => {
@@ -173,32 +188,105 @@ it('keeps Save reaction limits off until something is edited, beside the dialog�
   expect(save()).toBeDisabled()
 })
 
-it('compares the edits with the limits in force when saving', async () => {
+it('saves without rereading and advances the revision only after success', async () => {
   mount()
-  const emoji = await screen.findByRole('textbox', { name: 'Different emoji per message' })
-  // Another admin lowers the emoji limit while this one edits.
-  limits = { ...limits, limits: { emojiPerMessage: 40, perMember: 23 } }
-  // This admin types 50 again: what the field showed, not what is in force.
-  fireEvent.change(emoji, { target: { value: '5' } })
-  fireEvent.change(emoji, { target: { value: '50' } })
-  fireEvent.change(field('Reactions per member'), { target: { value: '10' } })
+  const member = await screen.findByRole('textbox', { name: 'Reactions per member' })
+  for (const text of ['12', '10']) {
+    fireEvent.change(member, { target: { value: text } })
+    fireEvent.click(save())
+    await screen.findByText('Reaction limits saved.')
+  }
+  expect(calls('get_reaction_limits')).toHaveLength(1)
+  expect(calls('set_reaction_limits').map(([, args]) => args)).toEqual([
+    { input: { serverId: 's', expectedRevision: 'one', perMember: 12 } },
+    { input: { serverId: 's', expectedRevision: 'two', perMember: 10 } },
+  ])
+})
+
+it('offers review after a missed event and refuses retries until the changes are resolved', async () => {
+  const message = 'Reaction limits changed. Reload before saving.'
+  setLimits = () => Promise.reject({ code: 'conflict', message })
+  mount()
+  const member = await screen.findByRole('textbox', { name: 'Reactions per member' })
+  fireEvent.change(member, { target: { value: '10' } })
+  limits = { ...limits, revision: 'two', limits: { ...limits.limits, perMember: 8 } }
+  fireEvent.click(save())
+  await screen.findByText(/Reaction limits were not saved/)
+  const review = await screen.findByRole('button', { name: 'Review changes' })
+  expect(member).toHaveValue('10')
+  expect(save()).toBeDisabled()
+  fireEvent.click(save())
+  expect(calls('set_reaction_limits').map(([, args]) => args)).toEqual([
+    { input: { serverId: 's', expectedRevision: 'one', perMember: 10 } },
+  ])
+  fireEvent.click(review)
+  expect(screen.getByText('Editor unknown')).toBeVisible()
+  fireEvent.click(screen.getByRole('radio', { name: 'Server · 8' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Apply choices' }))
+  expect(member).toHaveValue('8')
+  expect(save()).toBeDisabled()
+})
+
+it('updates clean limits in place and reviews later changes independently of the settings draft', async () => {
+  mount()
+  const member = await screen.findByRole('textbox', { name: 'Reactions per member' })
+  const name = screen.getByLabelText('Server name')
+  fireEvent.change(name, { target: { value: 'Our Friday' } })
+  member.focus()
+  const dialog = screen.getByRole('dialog')
+  dialog.scrollTop = 240
+  const publish = () =>
+    act(() =>
+      receiveChatEvent({
+        serverId: 's',
+        occurredAtMs: 0,
+        event: { kind: 'reactionLimitsChanged' },
+      }),
+    )
+  limits = { ...limits, revision: 'two', limits: { emojiPerMessage: 20, perMember: 5 } }
+  publish()
+  await waitFor(() => expect(member).toHaveValue('5'))
+  expect(member).toHaveFocus()
+  expect(dialog.scrollTop).toBe(240)
+  expect(name).toHaveValue('Our Friday')
+  const emoji = field('Different emoji per message')
+  fireEvent.change(emoji, { target: { value: '40' } })
+  const change = { actorName: 'Mina', changedAtMs: new Date().setHours(14, 32) }
+  limits = {
+    ...limits,
+    revision: 'three',
+    change,
+    limits: { emojiPerMessage: 24, perMember: 4 },
+    fieldChanges: [
+      {
+        field: 'emojiPerMessage',
+        actorName: 'Owen',
+        actorUsername: 'owen',
+        changedAtMs: new Date().setHours(14, 26),
+      },
+      { ...change, field: 'perMember', actorUsername: 'mina' },
+    ],
+  }
+  publish()
+  await screen.findByText('Mina changed reaction limits at 14:32.')
+  expect(save()).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+  const review = within(screen.getByRole('dialog', { name: 'Review reaction limits' }))
+  expect(review.getByText('Owen (@owen) at 14:26')).toBeVisible()
+  expect(review.getByText('Mina (@mina) at 14:32')).toBeVisible()
+  expect(review.getByRole('radio', { name: 'Server · 4' })).toBeChecked()
+  const apply = review.getByRole('button', { name: 'Apply choices' })
+  expect(apply).toBeDisabled()
+  fireEvent.click(review.getByRole('radio', { name: 'Mine · 40' }))
+  fireEvent.click(apply)
+  expect(name).toHaveValue('Our Friday')
+  expect(emoji).toHaveValue('40')
+  expect(member).toHaveValue('4')
+  expect(calls('set_reaction_limits')).toHaveLength(0)
   fireEvent.click(save())
   await screen.findByText('Reaction limits saved.')
   expect(calls('set_reaction_limits')[0]![1]).toEqual({
-    input: { serverId: 's', emojiPerMessage: 50, perMember: 10 },
+    input: { serverId: 's', expectedRevision: 'three', emojiPerMessage: 40 },
   })
-})
-
-it('reads the limits again after a refused save', async () => {
-  setLimits = () => Promise.reject(new Error('The server refused the change.'))
-  mount()
-  const member = await screen.findByRole('textbox', { name: 'Reactions per member' })
-  const reads = calls('get_reaction_limits').length
-  fireEvent.change(member, { target: { value: '10' } })
-  limits = { ...limits, limits: { emojiPerMessage: 45, perMember: 23 } }
-  fireEvent.click(save())
-  await screen.findByRole('alert')
-  await waitFor(() => expect(field('Different emoji per message')).toHaveValue('45'))
-  expect(calls('get_reaction_limits').length).toBeGreaterThan(reads + 1)
-  expect(member).toHaveValue('10')
 })

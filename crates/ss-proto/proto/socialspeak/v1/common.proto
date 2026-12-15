@@ -149,4 +149,43 @@ message ServerInfo {
   string version = 2;
   // Feature flags the server wants clients to know about.
   repeated string features = 3;
+  // Public invitation icon available via GET /api/v1/server/icon.
+  bool has_public_icon = 4;
+  // Public profileSync capability.
+  bool profile_sync = 5;
+}
+
+// Last manager edit. Only delivered to members with MANAGE_SERVER.
+message SettingsChange {
+  // Opaque revision of this resource.
+  string revision = 1;
+  // Editor's display name.
+  string actor_name = 2;
+  // Server time of the change, Unix milliseconds.
+  int64 changed_at_ms = 3;
+}
+
+// Last known edit to one setting. Only on manager reads and save replies,
+// never in events. Omitted for fields without a matching audit record.
+message SettingsFieldChange {
+  // Editable field key in lowerCamelCase.
+  string field = 1;
+  // Editor's current display name.
+  string actor_name = 2;
+  // Editor's username without the @ prefix.
+  string actor_username = 3;
+  // Server time of the edit, Unix milliseconds.
+  int64 changed_at_ms = 4;
+}
+
+// Public identity after a save. Managers reload private fields over HTTPS.
+message ServerSettingsChanged {
+  // Server name, independent of any locally chosen name.
+  string name = 1;
+  // Whether the invitation icon is currently public.
+  bool has_public_icon = 2;
+  // Whether encrypted profile copies are supported.
+  bool profile_sync = 3;
+  // Omitted for non-managers and bots.
+  SettingsChange change = 4;
 }

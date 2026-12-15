@@ -121,9 +121,13 @@ export const useAppStore = create<AppStore>((set) => ({
     })
     if (
       !scoped &&
-      ['connection', 'readStatesChanged', 'messagesChanged', 'resynced'].includes(
-        incoming.event.kind,
-      )
+      [
+        'connection',
+        'readStatesChanged',
+        'messagesChanged',
+        'resynced',
+        'serverSettingsChanged',
+      ].includes(incoming.event.kind)
     )
       serversChanged()
   },

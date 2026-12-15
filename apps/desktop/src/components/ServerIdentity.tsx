@@ -4,15 +4,15 @@ import type { ProbeInput } from '../lib/bindings'
 import { initials } from '../lib/initials'
 import './server-identity.css'
 
-type Props = { name: string; target: ProbeInput; hasPublicIcon: boolean }
+type Props = { name: string; target: ProbeInput; hasPublicIcon: boolean; iconRevision?: string }
 
-export function ServerIdentity({ name, target, hasPublicIcon }: Props) {
+export function ServerIdentity({ name, target, hasPublicIcon, iconRevision }: Props) {
   const host = target.host.includes(':') ? `[${target.host}]` : target.host
   const address = `${host}:${target.port}`
   return (
     <div className="server-preview">
       <ServerMark
-        key={`${address}:${target.httpsPort}:${hasPublicIcon}`}
+        key={`${address}:${target.httpsPort}:${hasPublicIcon}:${iconRevision}`}
         name={name}
         target={target}
         hasPublicIcon={hasPublicIcon}

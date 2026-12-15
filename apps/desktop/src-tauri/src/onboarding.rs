@@ -645,7 +645,7 @@ mod tests {
         let icon = client.upload_server_icon(png.clone()).await.unwrap();
         let mut settings = client.server_settings().await.unwrap().settings;
         settings.icon_id = Some(icon);
-        settings.public_icon = Some(true);
+        settings.public_icon = true;
         client.save_server_settings(&settings).await.unwrap();
         let logo = public_server_icon(input, pins).await.unwrap();
         assert_eq!(

@@ -104,7 +104,13 @@ async function drain(server: string, request: Pending) {
         useAppStore.setState((state) => ({
           servers: state.servers.map((s) =>
             s.id === server
-              ? { ...s, status: status?.status ?? s.status, unread: unread?.total ?? s.unread }
+              ? {
+                  ...s,
+                  status: status?.status ?? s.status,
+                  unread: unread?.total ?? s.unread,
+                  label: status?.appearance?.name ?? s.label,
+                  appearance: status ? status.appearance : s.appearance,
+                }
               : s,
           ),
         }))

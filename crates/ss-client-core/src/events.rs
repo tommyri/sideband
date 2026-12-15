@@ -112,4 +112,9 @@ pub enum ClientEvent {
     /// [`crate::Client::sync_emoji`]). Read the set from
     /// [`crate::State::emoji`].
     EmojiChanged(crate::emoji::EmojiChange),
+    /// Public identity is already updated. Managers should refresh the
+    /// editable snapshot, preserving unsaved changes.
+    ServerSettingsChanged(v1::ServerSettingsChanged),
+    /// Current reaction limits after a save.
+    ReactionLimitsChanged(v1::ReactionLimitsChanged),
 }

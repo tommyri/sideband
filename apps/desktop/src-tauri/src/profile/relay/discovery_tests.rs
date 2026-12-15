@@ -60,7 +60,7 @@ async fn enroll(state: &AppState, keys: &Arc<TestKeys>, relay: &LoopbackRelay) {
     .await
     .unwrap();
     let mut settings = client.server_settings().await.unwrap().settings;
-    settings.profile_sync = Some(true);
+    settings.profile_sync = true;
     client.save_server_settings(&settings).await.unwrap();
     catalog::remember_at(&state.profile_path, &client)
         .await

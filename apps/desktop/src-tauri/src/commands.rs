@@ -84,6 +84,8 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         ClientEvent::MembersChanged => ClientEventPayload::MembersChanged,
         ClientEvent::ReadStatesChanged => ClientEventPayload::ReadStatesChanged,
         ClientEvent::InvitesChanged => ClientEventPayload::InvitesChanged,
+        ClientEvent::ServerSettingsChanged(_) => ClientEventPayload::ServerSettingsChanged,
+        ClientEvent::ReactionLimitsChanged(_) => ClientEventPayload::ReactionLimitsChanged,
         ClientEvent::Typing { channel, user } => ClientEventPayload::Typing {
             channel: channel.to_string(),
             user: user.to_string(),
@@ -297,6 +299,33 @@ pub(crate) async fn connect_client(
     Ok((client, is_profile.then(|| profile_id.to_owned())))
 }
 
+fn public_server_name(store: &ss_client_core::StateStore) -> Option<String> {
+    store.read().server.as_ref().map(|s| s.name.clone())
+}
+
+// Status projections already use the current public name. Keep its offline
+// fallback in sync without changing any local alias.
+async fn sync_server_label(
+    app: &AppHandle,
+    store: &ss_client_core::StateStore,
+    server_id: &str,
+    saved_label: &mut String,
+) {
+    if let Some(name) = public_server_name(store).filter(|name| name != saved_label) {
+        let id = server_id.to_owned();
+        let next = name.clone();
+        if app
+            .state::<AppState>()
+            .storage
+            .write(move |storage| storage.label(&id, next))
+            .await
+            .is_ok()
+        {
+            *saved_label = name;
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn connect(
     app: AppHandle,
@@ -307,12 +336,7 @@ pub async fn connect(
     let (client, profile_id) = connect_client(&state, input).await?;
     let address = client.address();
     let server_id = address.id().map_err(api_error)?.as_str().to_owned();
-    let label = client
-        .state()
-        .read()
-        .server
-        .as_ref()
-        .map_or_else(|| address.host.clone(), |s| s.name.clone());
+    let label = public_server_name(&client.state()).unwrap_or_else(|| address.host.clone());
     let labelled = (server_id.clone(), label.clone());
     state
         .storage
@@ -326,6 +350,7 @@ pub async fn connect(
             .map_err(api_error)?;
     }
     let mut receiver = client.subscribe();
+    let mut saved_label = label.clone();
     let emoji_events = client.subscribe();
     let event_server_id = server_id.clone();
     let notification_store = client.state();
@@ -375,6 +400,10 @@ pub async fn connect(
             ) {
                 continue;
             }
+            let update_label = matches!(
+                incoming,
+                ClientEvent::ServerSettingsChanged(_) | ClientEvent::Resynced
+            );
             let _ = app.emit(
                 "ss://event",
                 AppEvent {
@@ -383,6 +412,15 @@ pub async fn connect(
                     event: event(incoming),
                 },
             );
+            if update_label {
+                sync_server_label(
+                    &app,
+                    &notification_store,
+                    &event_server_id,
+                    &mut saved_label,
+                )
+                .await;
+            }
         }
     });
     if let Some(previous) = previous {
@@ -451,6 +489,9 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
             let store = clients.get(&server).map(|client| client.state());
             let view = store.as_ref().map(ss_client_core::StateStore::read);
             let local_name = index.server_name(&server, saved.local_name.clone());
+            let appearance = view
+                .as_deref()
+                .and_then(crate::types::ServerAppearance::read);
             Ok(ServerSummary {
                 stamp: view.as_ref().map(|v| {
                     crate::views::ViewStamp::snapshot(
@@ -462,7 +503,8 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                 name_syncs: index.names_sync(&server),
                 local_name,
                 id: saved.id,
-                label: saved.label,
+                label: appearance.as_ref().map_or(saved.label, |a| a.name.clone()),
+                appearance,
                 host: saved.host,
                 port: saved.port,
                 https_port: saved.https_port,
@@ -566,6 +608,40 @@ pub(crate) async fn history(
 #[cfg(test)]
 mod tests {
     use super::{ClientEvent, broadcast, next_event, parse_server_id};
+
+    #[test]
+    fn settings_events_only_invalidate_the_webview() {
+        use ss_client_core::v1;
+        let change = v1::SettingsChange {
+            revision: "private".into(),
+            actor_name: "Mina".into(),
+            changed_at_ms: 123,
+        };
+        let settings = ClientEvent::ServerSettingsChanged(v1::ServerSettingsChanged {
+            name: "Live".into(),
+            change: Some(change.clone()),
+            ..Default::default()
+        });
+        let limits = ClientEvent::ReactionLimitsChanged(v1::ReactionLimitsChanged {
+            settings: Some(v1::ReactionSettings {
+                change: Some(change),
+                field_changes: vec![v1::SettingsFieldChange {
+                    actor_username: "private".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        });
+        for (incoming, kind) in [
+            (settings, "serverSettingsChanged"),
+            (limits, "reactionLimitsChanged"),
+        ] {
+            assert_eq!(
+                serde_json::to_value(super::event(incoming)).unwrap(),
+                serde_json::json!({ "kind": kind })
+            );
+        }
+    }
 
     #[tokio::test]
     async fn a_lagged_forwarder_resyncs_the_webview() {

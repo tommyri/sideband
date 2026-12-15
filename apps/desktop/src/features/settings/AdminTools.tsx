@@ -45,6 +45,7 @@ export function AdminDialog({
       )}
       {tool === 'server' && (
         <ServerSettings
+          key={`${server}:${view.ownUserId}`}
           server={server}
           connected={connected}
           permitted={view.canManageServer}

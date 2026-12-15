@@ -16,6 +16,8 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 
 | Editor page | Where to look |
 |---|---|
+| Chat and voice · Room chat · #101 | Start [Room chat · desktop in call](room-chat-preview.png) to see Mina, Owen and yourself in the sidebar. **Voice room** returns to the preview. In **Room preview · compact**, switch to **Room chat** or explicitly **Join voice** to try the same conversation with a call dock. See **Interaction plan → Room chat and voice**. |
+| Server administration · Live settings · #156 | Start **Server settings · changed by Mina** or **Reaction limits · changed by Mina**, then [Review changes](settings-review-preview.png). The author of each server value appears beside the original. Select **Mine** for the first field and **Apply choices** to inspect the combined draft. Saving is separate. See **Interaction plan → Concurrent settings changes**. [Replay both sections](replay/room-chat-live-settings.py) with `--approve-settings`. |
 | Drafts · Invitation-first trial (#144) | In **Prototype**, present **A · Profile first** from **A · Welcome** or **B · Invitation first** from **B · Paste invitation**. Each flow uses sample data. Select a field to fill it. **→ Interaction plan · Invitation trial · #144** has the observer guide and trust rules. [Frame list and results](../plan/notes/invitation-trial.md#figcraft-walkthroughs) · [Replay](replay/invitation-trial.py) |
 | Join a server · Unsupported profiles · #143 | Start **Unsupported profiles · First launch** or **Unsupported profiles · Saved server**. Close or Escape returns to the opener when the platform has no credential backend. [States](unsupported-profiles-preview.png) · [Interaction plan → Profile-first join](profile-first-interaction-preview.png) · [Replay with `--approved`](replay/unsupported-profiles.py) |
 | Join a server · Profile access · #133 | Start **Profile access** for No Secret Service, Locked keyring, Missing key or Cancelled request. **Try again** shows the successful read. [States](profile-access-preview.png) · [Interaction plan → Join a server](join-interaction-preview.png) · [Replay with `--approved`](replay/profile-access.py) |
@@ -145,6 +147,8 @@ workspace="docs/design/Sideband workspace.figcraft"
 figcraft-cli info "$workspace"
 figcraft-cli export "$workspace" --node 'Create role · Moderator starting point' -o docs/design/moderator-role-preview.png
 figcraft-cli export "$workspace" --node 'Room creator · Settings' -o docs/design/room-settings-preview.png
+figcraft-cli export "$workspace" --node 'Room chat · desktop in call' -o docs/design/room-chat-preview.png
+figcraft-cli export "$workspace" --node 'Server settings · review changes' -o docs/design/settings-review-preview.png
 figcraft-cli export "$workspace" --node 'Private room · member invited' -o docs/design/private-room-access.png
 figcraft-cli export "$workspace" --node 'Members · role groups and focused row' -o docs/design/chat-members-preview.png
 figcraft-cli export "$workspace" --node 'In Social · voice · filled · compact' -o docs/design/create-channel-preview.png

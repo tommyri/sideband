@@ -135,6 +135,8 @@ message ServerEnvelope {
     EmojiLimitsChanged emoji_limits_changed = 36;
     ReactionAdded reaction_added = 37;
     ReactionRemoved reaction_removed = 38;
+    ServerSettingsChanged server_settings_changed = 39;
+    ReactionLimitsChanged reaction_limits_changed = 40;
   }
 }
 

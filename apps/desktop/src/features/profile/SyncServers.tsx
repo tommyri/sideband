@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ServerIdentity } from '../../components/ServerIdentity'
+import { liveIdentity } from '../../lib/serverName'
+import { useAppStore } from '../../store/app-store'
 import type { SyncServer } from '../../lib/generated/SyncServer'
 import type { SyncOptions } from '../../lib/generated/SyncOptions'
 import type { ProfileSyncStatus } from '../../lib/generated/ProfileSyncStatus'
@@ -38,7 +40,7 @@ export function SyncServers({
     wasOpen.current = activityOpen
   }, [activityOpen])
   const [options, setOptions] = useState<SyncOptions | null>(null)
-  const [confirm, setConfirm] = useState<SyncServer | null>(null)
+  const [candidate, setConfirm] = useState<SyncServer | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState<'save' | 'verify' | null>(null)
   const [notice, setNotice] = useState('')
@@ -174,9 +176,12 @@ export function SyncServers({
     }
   }
 
-  const chosen = options?.chosen
-  const chosenAll = options?.servers ?? []
-  const available = options?.available ?? []
+  const connected = useAppStore((state) => state.servers)
+  const current = (server: SyncServer) => liveIdentity(connected, server.target, server)
+  const confirm = candidate && current(candidate)
+  const chosen = options?.chosen && current(options.chosen)
+  const chosenAll = options?.servers.map(current) ?? []
+  const available = options?.available.map(current) ?? []
   const online = chosen && available.find((server) => server.id === chosen.id)
   const reachable = chosenAll.filter((s) => available.some((a) => a.id === s.id))
   const unreachable = chosenAll.filter((s) => !available.some((a) => a.id === s.id))
@@ -279,7 +284,7 @@ export function SyncServers({
           </ul>
           {progress && (
             <p role="status">
-              {syncSummary(progress).heading}. {syncSummary(progress).detail}
+              {syncSummary(progress, chosenAll).heading}. {syncSummary(progress, chosenAll).detail}
             </p>
           )}
           <div className="profile-sync-actions">

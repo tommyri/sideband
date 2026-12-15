@@ -71,7 +71,7 @@ async fn a_recovered_device_can_read_the_original_members_relay_copy() {
     let member = super::own_id(&original);
     let keys = super::backup_keys(&world, 2);
     let mut settings = original.server_settings().await.unwrap().settings;
-    settings.profile_sync = Some(true);
+    settings.profile_sync = true;
     original.save_server_settings(&settings).await.unwrap();
     let relay = RelayKey::new(&[1; 32], world.address.id().unwrap()).unwrap();
     let portable = serde_json::to_vec(&serde_json::json!({
@@ -159,12 +159,12 @@ async fn encrypted_copy_is_member_private_atomic_and_survives_restart() {
     let key = RelayKey::new(&[1; 32], id.clone()).unwrap();
     let owner = sign_in_profile(&world, 2, &world.invite).await.unwrap();
     let mut fields = owner.server_settings().await.unwrap().settings;
-    assert_eq!(fields.profile_sync, Some(false));
+    assert!(!fields.profile_sync);
     assert!(!advertised(&world).await);
     assert!(!owner.relay_eligible(&key).await.unwrap());
-    fields.profile_sync = Some(true);
+    fields.profile_sync = true;
     let saved = owner.save_server_settings(&fields).await.unwrap();
-    assert_eq!(saved.settings.public_icon, Some(false));
+    assert!(!saved.settings.public_icon);
     assert!(advertised(&world).await);
     assert!(owner.relay_eligible(&key).await.unwrap());
     let copy = key.seal(b"member's private community").unwrap();
@@ -240,7 +240,7 @@ async fn encrypted_copy_is_member_private_atomic_and_survives_restart() {
             .is_err()
     );
     let mut fields = owner.server_settings().await.unwrap().settings;
-    fields.profile_sync = Some(false);
+    fields.profile_sync = false;
     owner.save_server_settings(&fields).await.unwrap();
     assert!(!advertised(&world).await);
     assert!(owner.relay_copy(&key).await.is_err());
@@ -261,7 +261,7 @@ async fn a_removed_device_cannot_replace_the_copy_its_paired_device_keeps_syncin
     let removed = sign_in_profile(&world, 2, &world.invite).await.unwrap();
     let member = super::own_id(&removed);
     let mut fields = removed.server_settings().await.unwrap().settings;
-    fields.profile_sync = Some(true);
+    fields.profile_sync = true;
     removed.save_server_settings(&fields).await.unwrap();
     let copy = key.seal(b"memberships after removing the PC").unwrap();
     removed

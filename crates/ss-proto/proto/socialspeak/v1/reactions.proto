@@ -127,6 +127,18 @@ message ReactionSettings {
   ReactionLimits limits = 1;
   // The operator's ceilings from `config.toml`.
   ReactionLimits ceilings = 2;
+  // Opaque token for SetReactionLimits.
+  string revision = 3;
+  // Last change, if known and the viewer has MANAGE_SERVER.
+  SettingsChange change = 4;
+  // Manager replies only. Field keys are emojiPerMessage and perMember.
+  repeated SettingsFieldChange field_changes = 5;
+}
+
+// Current reaction settings after a save. Same visibility as GetReactionLimits.
+message ReactionLimitsChanged {
+  // Applied values and current revision.
+  ReactionSettings settings = 1;
 }
 
 // Read the reaction limits and ceilings. Any signed-in member or bot.
@@ -142,6 +154,9 @@ message SetReactionLimits {
   optional uint32 emoji_per_message = 1;
   // Most emoji one member may add to one message.
   optional uint32 per_member = 2;
+  // Revision from the last read or save. A missing or stale token
+  // refuses the entire update with CONFLICT.
+  string expected_revision = 3;
 }
 
 // A member reacted. Sent to every connection and bot event stream that can

@@ -245,7 +245,12 @@ async fn example(guild: Guild) -> v1::ServerEnvelope {
             bot: false,
         },
         Id::generate(),
-        &guild.strings.text(64, "Sideband"),
+        &v1::ServerSettingsChanged {
+            name: guild.strings.text(64, "Sideband"),
+            has_public_icon: true,
+            profile_sync: true,
+            change: None,
+        },
         Some(u64::MAX),
         snapshot,
     )

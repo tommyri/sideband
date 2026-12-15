@@ -129,7 +129,7 @@ impl Messages {
             )?;
         }
         let mut conn = self.perms.pool().write().await;
-        require_text(&mut conn, channel_id).await?;
+        self.require_chat(&mut conn, actor, channel_id).await?;
         if let Some(value) = nonce.as_deref() {
             let cutoff = Timestamp::from_millis(Timestamp::now().as_millis() - NONCE_WINDOW_MS);
             if let Some(id) = messages::get_by_nonce(&mut conn, actor, value, cutoff).await? {
@@ -297,7 +297,7 @@ impl Messages {
             "missing send messages",
         )?;
         let mut conn = self.perms.pool().read().await?;
-        require_text(&mut conn, channel_id).await?;
+        self.require_chat(&mut conn, actor, channel_id).await?;
         drop(conn);
         self.typing
             .check(&(actor, channel_id))
@@ -309,6 +309,23 @@ impl Messages {
                 user_id: id_to_bytes(actor),
             })],
         })
+    }
+
+    async fn require_chat(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        actor: Id,
+        id: Id,
+    ) -> Result<(), Error> {
+        let channel = channels::get(conn, id)
+            .await?
+            .filter(|channel| channel.deleted_at.is_none())
+            .ok_or(Error::NotFound("unknown channel"))?;
+        if self.perms.supports_chat(actor, channel.kind) {
+            Ok(())
+        } else {
+            Err(Error::Invalid("not a text channel"))
+        }
     }
 
     async fn mark_read(&self, actor: Id, command: &v1::MarkRead) -> Result<CommandReply, Error> {
@@ -475,21 +492,6 @@ fn wire_attachment(file: db::Attachment) -> v1::Attachment {
         size: u64::try_from(file.size).unwrap_or(0),
         width: file.width.and_then(|value| u32::try_from(value).ok()),
         height: file.height.and_then(|value| u32::try_from(value).ok()),
-    }
-}
-
-async fn require_text(conn: &mut sqlx::SqliteConnection, id: Id) -> Result<(), Error> {
-    let channel = channels::get(conn, id)
-        .await?
-        .filter(|channel| channel.deleted_at.is_none())
-        .ok_or(Error::NotFound("unknown channel"))?;
-    if matches!(
-        channel.kind,
-        ChannelKind::Text | ChannelKind::Dm | ChannelKind::GroupDm
-    ) {
-        Ok(())
-    } else {
-        Err(Error::Invalid("not a text channel"))
     }
 }
 

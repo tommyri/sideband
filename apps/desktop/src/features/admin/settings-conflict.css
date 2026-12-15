@@ -1,0 +1,172 @@
+/* Live settings · #156 uses the same palette as the reaction limits form. */
+.settings-conflict,
+dialog.settings-review {
+  --panel: #171e26;
+  --panel-raised: #202a34;
+  --border: #34414e;
+  --text: #f2f5f6;
+  --secondary: #b7c2ca;
+  --coral: #ff766d;
+  --on-coral: #17191e;
+  --mint: #86dac3;
+  --voice-canvas: #11161c;
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.app-shell[data-theme='light'] :is(.settings-conflict, dialog.settings-review) {
+  --panel: #f1f2ef;
+  --panel-raised: #fff;
+  --border: #b5bcb9;
+  --text: #1a2026;
+  --secondary: #37444d;
+  --mint: #165c4e;
+  --voice-canvas: #f7f7f5;
+}
+
+.settings-conflict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 9px 13px;
+  background: var(--voice-canvas);
+  border-radius: 8px;
+}
+.settings-conflict strong {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.settings-conflict span,
+dialog.settings-review > p,
+.settings-review-details {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.settings-conflict .button.secondary {
+  color: var(--text);
+  flex: 0 0 154px;
+}
+.server-settings-fields > .settings-conflict {
+  margin-bottom: -6px;
+}
+section.reaction-limits .settings-conflict {
+  margin: 22px 0 -8px;
+}
+
+dialog.settings-review {
+  margin: auto;
+  padding: 23px 24px 24px;
+  width: min(720px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  background: var(--panel);
+  border-radius: 12px;
+  user-select: text;
+}
+dialog.settings-review::backdrop {
+  background: #080a0d;
+}
+dialog.settings-review h3 {
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+  margin: 0;
+}
+dialog.settings-review > p {
+  margin: 10px 0 22px;
+}
+dialog.settings-review fieldset {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+dialog.settings-review fieldset + fieldset {
+  margin-top: 26px;
+}
+dialog.settings-review legend {
+  font-weight: 600;
+  padding: 0;
+}
+.settings-review-options,
+.settings-review-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  white-space: pre-wrap;
+}
+.settings-review-details {
+  margin: 2px 0 8px;
+}
+.settings-field-editor {
+  user-select: text;
+  -webkit-user-select: text;
+}
+dialog.settings-review .settings-review-options label,
+.settings-review-options > span {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--voice-canvas);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-review-options > span {
+  grid-column: 1 / -1;
+  cursor: auto;
+}
+dialog.settings-review .settings-review-options label:has(:checked) {
+  border-color: var(--mint);
+}
+dialog.settings-review input[type='radio'] {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid var(--secondary);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+dialog.settings-review input[type='radio']:checked {
+  border-color: var(--mint);
+  background: radial-gradient(circle, var(--mint) 4px, transparent 4px);
+}
+dialog.settings-review img {
+  display: inline-block;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: contain;
+  vertical-align: middle;
+}
+.settings-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-top: 53px;
+}
+.settings-review-actions .button.secondary {
+  width: 116px;
+  color: var(--text);
+}
+.settings-review-actions .button.primary {
+  width: 158px;
+}

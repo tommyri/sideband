@@ -32,7 +32,7 @@ use base64::Engine;
 use bytes::Bytes;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use ss_core::{ChannelKind, Id, Permissions};
+use ss_core::{Id, Permissions};
 use tokio::{io::AsyncReadExt, sync::mpsc};
 
 use crate::{
@@ -245,10 +245,7 @@ async fn permit_upload(state: &FilesState, user: Id, channel_id: Id) -> Result<(
         .map_err(|_| HttpError::Internal)?
         .filter(|channel| channel.deleted_at.is_none())
         .ok_or(HttpError::NotFound)?;
-    if matches!(
-        channel.kind,
-        ChannelKind::Text | ChannelKind::Dm | ChannelKind::GroupDm
-    ) {
+    if state.perms.supports_chat(user, channel.kind) {
         Ok(())
     } else {
         Err(HttpError::BadRequest("not a text channel"))

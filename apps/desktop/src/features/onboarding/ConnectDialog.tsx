@@ -35,7 +35,7 @@ import type { ProfileChoices } from '../../lib/generated/ProfileChoices'
 import type { ProfileChoice } from '../../lib/generated/ProfileChoice'
 import { isTauri } from '../../lib/tauri'
 import { reconnect } from './reconnect'
-import { serverName } from '../../lib/serverName'
+import { liveIdentity, serverName } from '../../lib/serverName'
 
 type Field = AccountField | 'address' | 'httpsPort' | 'compared' | 'profileName'
 type FieldErrors = Partial<Record<Field, string>>
@@ -149,7 +149,8 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     failureName,
     localProfile: storedName,
   } = useStore(flow.state)
-  const { target, probe, choices } = destination ?? {}
+  const { target, probe: found, choices } = destination ?? {}
+  const probe = step === 'auth' && target && found ? liveIdentity(servers, target, found) : found
   const localProfile = selected?.name ?? storedName
   const [haveProfile, setHaveProfile] = useState(false)
   const alternatives = choices?.profiles.filter((p) => p.id !== failedId && p.username)
@@ -673,13 +674,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       >
         <div className="join-scroll" key={step}>
           <div className="join-content">
-            {step === 'auth' && target && probe && (
-              <ServerIdentity
-                name={probe.name}
-                target={target}
-                hasPublicIcon={probe.hasPublicIcon}
-              />
-            )}
+            {step === 'auth' && target && probe && <ServerIdentity {...probe} target={target} />}
             {step === 'auth' && target && probe && (
               <p className="join-certificate">
                 {probe?.publicCertificate

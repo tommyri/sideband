@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ServerSettings } from './ServerSettings'
 import { validServerSettings } from './serverSettingsModel'
 import { invokeBridge } from '../../lib/tauri'
+import { receiveChatEvent } from '../chat/api'
 import type { ServerSettingsView } from '../../lib/generated/ServerSettingsView'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 const original: ServerSettingsView = {
@@ -50,6 +51,141 @@ beforeEach(() => {
 afterEach(cleanup)
 const mount = (close = vi.fn()) =>
   render(<ServerSettings server="server" connected permitted close={close} />)
+const changed = () =>
+  act(() =>
+    receiveChatEvent({
+      serverId: 'server',
+      occurredAtMs: 0,
+      event: { kind: 'serverSettingsChanged' },
+    }),
+  )
+
+it('applies live identity and logo changes without replacing the focused field or scrolling', async () => {
+  mount()
+  const name = await screen.findByDisplayValue('Friends')
+  const dialog = screen.getByRole('dialog')
+  dialog.scrollTop = 140
+  name.focus()
+  expect(screen.getByText(/^Connected members see name and icon/)).toBeVisible()
+  current = {
+    ...current,
+    fields: {
+      ...current.fields,
+      revision: 'b',
+      name: 'New friends',
+      iconId: 'fresh',
+      profileSync: true,
+    },
+    icon: 'data:image/png;base64,fresh',
+  }
+  changed()
+  await waitFor(() => expect(name).toHaveValue('New friends'))
+  expect(name).toHaveFocus()
+  expect(dialog.scrollTop).toBe(140)
+  expect(screen.getByAltText('Server icon preview')).toHaveAttribute('src', current.icon)
+  expect(screen.getByLabelText(/^Offer profile sync/)).toBeChecked()
+  expect(screen.queryByText('Review changes')).toBeNull()
+})
+
+it('reviews independent and competing changes, cancels, resets later choices, then saves separately', async () => {
+  mount()
+  const name = await screen.findByDisplayValue('Friends')
+  const description = screen.getByLabelText(/^Description/)
+  fireEvent.change(name, { target: { value: 'Friday Crew' } })
+  fireEvent.change(description, { target: { value: 'Weekly rehearsals' } })
+  const change = { actorName: 'Mina', changedAtMs: new Date().setHours(14, 32) }
+  const previous = new Date(2022, 0, 3, 14, 26)
+  current = {
+    ...current,
+    change,
+    fields: { ...current.fields, name: 'Friday Games', revision: 'b', registrationMode: 'closed' },
+    fieldChanges: [
+      { field: 'name', actorName: 'Owen', actorUsername: 'owen', changedAtMs: previous.getTime() },
+      { field: 'registrationMode', ...change, actorUsername: 'mina' },
+    ],
+  }
+  changed()
+  await screen.findByText('Mina changed these settings at 14:32.')
+  const save = screen.getByRole('button', { name: 'Save settings' })
+  expect(save).toBeDisabled()
+  const open = screen.getByRole('button', { name: 'Review changes' })
+  fireEvent.click(open)
+  const review = () => screen.getByRole('dialog', { name: 'Review server settings' })
+  expect(within(review()).getByText(/Owen \(@owen\).*2022.*14:26/)).toBeVisible()
+  expect(within(review()).getByText('Mina (@mina) at 14:32')).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'Mine · Weekly rehearsals' })).toBeChecked()
+  expect(screen.getByRole('radio', { name: 'Server · Closed' })).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(name).toHaveValue('Friday Crew')
+  expect(save).toBeDisabled()
+  fireEvent.click(open)
+  fireEvent(review(), new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog', { name: 'Review server settings' })).toBeNull()
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  fireEvent.click(open)
+  const apply = screen.getByRole('button', { name: 'Apply choices' })
+  expect(apply).toBeDisabled()
+  fireEvent.click(screen.getByRole('radio', { name: 'Server · Friday Games' }))
+  expect(apply).toBeEnabled()
+  current = { ...current, fields: { ...current.fields, name: 'Sunday Games', revision: 'c' } }
+  changed()
+  await screen.findByRole('radio', { name: 'Server · Sunday Games' })
+  expect(apply).toBeDisabled()
+  fireEvent.click(screen.getByRole('radio', { name: 'Mine · Friday Crew' }))
+  fireEvent.click(apply)
+  expect(name).toHaveValue('Friday Crew')
+  expect(description).toHaveValue('Weekly rehearsals')
+  expect(screen.getByLabelText(/^Registration/)).toHaveValue('closed')
+  expect(vi.mocked(invokeBridge).mock.calls.some(([c]) => c === 'save_server_settings')).toBe(false)
+  fireEvent.click(save)
+  await screen.findByText('Server settings saved.')
+  expect(invokeBridge).toHaveBeenCalledWith('save_server_settings', {
+    serverId: 'server',
+    fields: {
+      ...original.fields,
+      name: 'Friday Crew',
+      description: 'Weekly rehearsals',
+      registrationMode: 'closed',
+      revision: 'c',
+    },
+  })
+})
+
+it('retains a staged icon after a save races the server and exposes review without an event', async () => {
+  mount()
+  await screen.findByDisplayValue('Friends')
+  fireEvent.change(screen.getByLabelText(/^Choose icon/), {
+    target: { files: [new File(['mine'], 'icon.png', { type: 'image/png' })] },
+  })
+  const preview = (await screen.findByAltText('Server icon preview')).getAttribute('src')
+  current = {
+    ...current,
+    fields: { ...current.fields, iconId: 'server', revision: 'b' },
+    icon: 'data:image/png;base64,server',
+  }
+  vi.mocked(invokeBridge)
+    .mockResolvedValueOnce('uploaded')
+    .mockRejectedValueOnce({ code: 'conflict' })
+  const save = screen.getByRole('button', { name: 'Save settings' })
+  fireEvent.click(save)
+  await screen.findByText(/Server settings were not saved/)
+  fireEvent.click(await screen.findByRole('button', { name: 'Review changes' }))
+  const review = within(screen.getByRole('dialog', { name: 'Review server settings' }))
+  expect(review.getByText('Editor unknown')).toBeVisible()
+  expect(
+    review.getAllByAltText('Server icon preview').map((img) => img.getAttribute('src')),
+  ).toEqual([preview, current.icon])
+  fireEvent.click(review.getByRole('radio', { name: /Mine ·/ }))
+  fireEvent.click(review.getByRole('button', { name: 'Apply choices' }))
+  expect(screen.getByAltText('Server icon preview')).toHaveAttribute('src', preview)
+  fireEvent.click(save)
+  await screen.findByText('Server settings saved.')
+  expect(
+    vi.mocked(invokeBridge).mock.calls.filter(([c]) => c === 'upload_server_icon'),
+  ).toHaveLength(1)
+  expect(current.fields.iconId).toBe('uploaded')
+})
+
 it('validates character counts and only supported registration policies', () => {
   expect(validServerSettings({ ...original.fields, name: '😀'.repeat(100) })).toBe('')
   expect(validServerSettings({ ...original.fields, name: ' ' })).toContain('Name')
@@ -78,19 +214,15 @@ it('loads identity, saves all fields with the revision and explains closed regis
   })
   expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
 })
-it('offers public invitation artwork only on servers that support it', async () => {
-  const view = mount()
+it('saves the public logo choice independently of profile sync', async () => {
+  mount()
   const checkbox = await screen.findByLabelText('Show logo before people join')
   expect(checkbox).not.toBeChecked()
   fireEvent.click(checkbox)
   fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
   await screen.findByText('Server settings saved.')
   expect(current.fields.publicIcon).toBe(true)
-  view.unmount()
-  current.fields.publicIcon = null
-  mount()
-  await screen.findByDisplayValue('Friends')
-  expect(screen.queryByLabelText('Show logo before people join')).not.toBeInTheDocument()
+  expect(current.fields.profileSync).toBe(false)
 })
 it('enables encrypted relay hosting independently of the public logo', async () => {
   mount()

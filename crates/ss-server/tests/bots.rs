@@ -632,6 +632,42 @@ async fn only_managers_create_bots_and_only_with_bits_they_hold() {
 }
 
 #[tokio::test]
+async fn voice_room_chat_does_not_expand_bot_or_webhook_posting() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let room = named(&owner, "General", v1::ChannelKind::Voice);
+    let (_, token) = create_bot(&owner, "writer", CHAT).await;
+    let (status, _) = world
+        .rest(
+            "POST",
+            &format!("/api/v1/channels/{room}/messages"),
+            &format!("Bot {token}"),
+            Some(post("room")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let bot = world.connect(Credentials::Bot(token)).await.unwrap();
+    let refused = bot
+        .send_message(v1::SendMessage {
+            channel_id: wire(room),
+            content: "room".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), i32::from(v1::ErrorCode::Invalid));
+    assert!(
+        owner
+            .create_webhook(v1::CreateWebhook {
+                channel_id: wire(room),
+                name: "Unsupported".into(),
+            })
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn a_bot_cannot_join_voice() {
     let world = World::new().await;
     let owner = world.owner().await;

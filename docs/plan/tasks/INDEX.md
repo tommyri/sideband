@@ -32,8 +32,11 @@ has two [playable routes](../notes/invitation-trial.md#figcraft-walkthroughs).
 Keep profile-first pending first-time guest results and an adoption decision.
 [T-145](T-145-moderator-move-state.md#verification) verified mute, deafen
 and seat ownership across moderator moves. [T-146](T-146-live-history-pages.md#verification)
-verified history loads during live activity. Next, [T-147](T-147-installed-call-preparation.md)
-prepares the T-136 session.
+verified history loads during live activity. [T-149](T-149-voice-room-chat.md#verification)
+added room chat without joining audio. [T-148](T-148-live-server-settings.md#verification)
+added live updates and per-field settings review.
+[T-147](T-147-installed-call-preparation.md) prepares the T-136 session
+when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
 extend the [testing-app milestone](../05-testing-app.md). T-018 and T-069
 remain the owners of the listening verdict and VPS measurements.
@@ -312,6 +315,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-145](T-145-moderator-move-state.md) | Preserve voice state during moderator moves | M | T-085, T-103, T-141 | done |
 | [T-146](T-146-live-history-pages.md) | Load chat history during live activity | M | T-096, T-138 | done |
 | [T-147](T-147-installed-call-preparation.md) | Prepare installed-call validation | S | T-076, T-087, T-141 | todo |
+| [T-148](T-148-live-server-settings.md) | Live server settings and conflict handling (#156) | L | T-056F, T-127, T-138 | done |
+| [T-149](T-149-voice-room-chat.md) | Text chat in voice rooms (#101) | L | T-044, T-045C, T-055, T-065, T-146 | done |
 
 ## Dependency graph
 
@@ -459,6 +464,8 @@ flowchart TD
     T085 & T103 & T141 --> T145
     T096 & T138 --> T146
     T076 & T087 & T141 --> T147
+    T056F & T127 & T138 --> T148
+    T044 & T045C & T055 & T065 & T146 --> T149
 ```
 <!-- plan-index:graph:end -->
 
@@ -488,8 +495,8 @@ The generator uses the tables above and ignores status. Use the
 | 13 | T-063, T-095, T-107, T-111, T-132, T-133, T-135 |
 | 14 | T-096, T-102, T-103, T-113, T-134, T-136, T-137 |
 | 15 | T-104, T-105, T-116, T-138, T-142 |
-| 16 | T-108, T-139, T-143, T-146 |
-| 17 | T-140, T-144 |
+| 16 | T-108, T-139, T-143, T-146, T-148 |
+| 17 | T-140, T-144, T-149 |
 | 18 | T-141 |
 | 19 | T-145, T-147 |
 <!-- plan-index:waves:end -->

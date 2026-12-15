@@ -6,7 +6,8 @@ import { ChannelWorkspace } from './ChannelWorkspace'
 import { MemberRow } from './MemberRow'
 import { VoiceDock } from '../voice/VoiceDock'
 import { defaults, useAudioStore } from '../settings/audio/store'
-import { refreshVoice, useVoiceStore } from '../voice/store'
+import { forgetServerView, refreshVoice, revokeConversation, useVoiceStore } from '../voice/store'
+import { navigateMessage, useChatNavigation } from '../chat/navigation'
 import { useAppStore } from '../../store/app-store'
 import { getServerView, joinVoice, leaveVoice, memberAction, voiceControl } from '../voice/api'
 import { createChannel, disconnect, loadDmPage } from '../../lib/api'
@@ -140,6 +141,7 @@ beforeEach(() => {
     speaking: {},
     stats: {},
     selected: {},
+    roomChat: {},
     busy: false,
     joining: null,
     error: '',
@@ -155,6 +157,46 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('live channels and voice', () => {
+  it('resolves a message link before the room list arrives and clears it on access loss', async () => {
+    const id = '01J123456789ABCDEFGHJKMNPQ'
+    const view = { ...fixture(), channels: [{ ...channel, id, roomChat: true }] }
+    vi.mocked(getServerView).mockResolvedValue(view)
+    forgetServerView('server')
+    navigateMessage(`sideband://message/server/${id}/01J123456789ABCDEFGHJKMNPR`)
+    await refreshVoice('server')
+    const state = useVoiceStore.getState
+    expect(state().selected.server).toBe(id)
+    expect(state().roomChat.server).toBe(id)
+    expect(state().active).toBe(active)
+    expect(useChatNavigation.getState().request?.channel).toBe(id)
+    revokeConversation('server', id)
+    expect(state().roomChat.server).toBeUndefined()
+    expect(state().selected.server).not.toBe(id)
+    expect(joinVoice).not.toHaveBeenCalled()
+    expect(leaveVoice).not.toHaveBeenCalled()
+    useChatNavigation.setState({ request: null })
+  })
+
+  it('clears a room chat selection on preview, account change or downgrade', async () => {
+    const view = { ...fixture(), channels: [{ ...channel, roomChat: true }] }
+    const state = useVoiceStore.getState
+    useVoiceStore.setState({ views: { server: view } })
+    state().select('server', channel.id, 'chat')
+    expect(state().roomChat.server).toBe(channel.id)
+    state().select('server', channel.id)
+    expect(state().roomChat.server).toBeUndefined()
+    state().select('server', channel.id, 'chat')
+    vi.mocked(getServerView).mockResolvedValue({ ...view, ownUserId: 'other' })
+    await refreshVoice('server')
+    expect(state().roomChat.server).toBeUndefined()
+    state().select('server', channel.id, 'chat')
+    vi.mocked(getServerView).mockResolvedValue({ ...view, ownUserId: 'other', channels: [channel] })
+    await refreshVoice('server')
+    expect(state().roomChat.server).toBeUndefined()
+    state().select('server', channel.id, 'chat')
+    expect(state().roomChat.server).toBeUndefined()
+  })
+
   it('retains the form after rejection and selects the acknowledged room when its event arrives', async () => {
     const view = { ...fixture(), canManageChannels: true }
     vi.mocked(getServerView).mockResolvedValue(view)

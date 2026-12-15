@@ -279,6 +279,19 @@ Settings people usually change:
   level (default `info`). Logs go to standard error and to daily files in
   `<data dir>/logs/`.
 
+### Chat access in voice rooms
+
+On servers advertising `voice-room-chat`, each voice room has a persistent
+conversation. Review role permissions and invite-only access when upgrading.
+Members who can see a room can read its history and find its messages in
+search, even if they cannot join voice. To restrict who can read a room,
+limit **View channel** or use an invite-only room. Denying **Connect** or
+**Speak** affects audio only.
+
+Posting requires **Send messages**. Sharing a file also requires **Attach
+files**. The same upload limits and storage rules apply as in text channels.
+Leaving voice or emptying the room keeps its chat history intact.
+
 ### Offer encrypted profile sync to members
 
 Upgrade your server and desktop to a build with profile sync support. The

@@ -1,5 +1,6 @@
 import type { ProfileSyncStatus } from '../../lib/generated/ProfileSyncStatus'
 import type { RelayStatus } from '../../lib/generated/RelayStatus'
+import type { SyncServer } from '../../lib/generated/SyncServer'
 
 /** A sync server's row label: whether it could be reached, then whether it holds the latest change. */
 export function relayLabel(status: RelayStatus | undefined): string {
@@ -15,12 +16,15 @@ export function relayLabel(status: RelayStatus | undefined): string {
   }
 }
 
-function names(list: RelayStatus[]) {
-  return list.map((s) => s.server.name).join(' and ')
-}
-
 /** How far this computer's latest change has traveled. */
-export function syncSummary(progress: ProfileSyncStatus): { heading: string; detail: string } {
+export function syncSummary(
+  progress: ProfileSyncStatus,
+  current: SyncServer[] = [],
+): { heading: string; detail: string } {
+  const names = (list: RelayStatus[]) =>
+    list
+      .map(({ server }) => current.find((s) => s.id === server.id)?.name ?? server.name)
+      .join(' and ')
   const servers = progress.servers
   const holding = servers.filter((s) => s.current)
   if (progress.pending || !holding.length)

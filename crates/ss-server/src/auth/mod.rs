@@ -251,20 +251,6 @@ impl Auth {
             .flatten()
     }
 
-    /// Display name from settings, or `Sideband` when the row is missing.
-    pub(crate) async fn server_name(&self) -> String {
-        let Ok(mut conn) = self.pool.read().await else {
-            return "Sideband".to_owned();
-        };
-        settings::get(&mut conn, settings::NAME)
-            .await
-            .ok()
-            .flatten()
-            .map(|setting| setting.value)
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "Sideband".to_owned())
-    }
-
     fn limit(&self, peer: IpAddr) -> Result<(), Error> {
         self.limiter
             .check(peer)

@@ -142,6 +142,7 @@ impl Server {
                     name: "Sideband voice spike".into(),
                     version: env!("CARGO_PKG_VERSION").into(),
                     features: vec!["unauthenticated-voice-spike".into()],
+                    ..Default::default()
                 }),
                 resume_token: String::new(),
                 snapshot: Some(v1::Snapshot::default()),

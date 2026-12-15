@@ -3,4 +3,4 @@
 /**
  * Change the limits; an absent value keeps its limit.
  */
-export type SetReactionLimitsInput = { serverId: string, emojiPerMessage?: number, perMember?: number, };
+export type SetReactionLimitsInput = { serverId: string, expectedRevision: string, emojiPerMessage?: number, perMember?: number, };

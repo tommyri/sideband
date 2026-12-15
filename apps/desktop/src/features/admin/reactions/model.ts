@@ -1,7 +1,10 @@
 // The Reactions part of Server settings (#79): two per-message limits.
 import type { ReactionLimitsValues } from '../../../lib/generated/ReactionLimitsValues'
+import type { ReactionLimitsView } from '../../../lib/generated/ReactionLimitsView'
+import type { SetReactionLimitsInput } from '../../../lib/generated/SetReactionLimitsInput'
 
 export type ReactionLimitKey = keyof ReactionLimitsValues
+export type Drafts = Partial<Record<ReactionLimitKey, string>>
 
 /** The fields in page order, as drawn in “Reaction limits · Server settings”. */
 export const reactionLimitFields = [
@@ -26,4 +29,21 @@ export function limitError(text: string, ceiling: number) {
   return value === null || value < 1 || value > ceiling
     ? `Enter a number from 1 to ${ceiling}.`
     : ''
+}
+
+/** Patch only fields changed from the revision the admin edited. */
+export function limitUpdate(
+  serverId: string,
+  base: ReactionLimitsView,
+  drafts: Drafts,
+): SetReactionLimitsInput | null {
+  const changes: Partial<ReactionLimitsValues> = {}
+  for (const { key } of reactionLimitFields) {
+    const text = drafts[key]
+    if (text === undefined) continue
+    const value = parseLimit(text)
+    if (value !== null && value !== base.limits[key]) changes[key] = value
+  }
+  if (!Object.keys(changes).length) return null
+  return { serverId, expectedRevision: base.revision, ...changes }
 }

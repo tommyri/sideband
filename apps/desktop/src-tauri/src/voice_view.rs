@@ -30,6 +30,11 @@ pub struct ChannelView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub invite_only: Option<bool>,
+    // Only a visible voice room on a server offering room chat. Audio
+    // permissions and membership are independent of reading the conversation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub room_chat: Option<bool>,
     pub can_join: bool,
     pub can_speak: bool,
     pub unread: bool,
@@ -232,12 +237,22 @@ fn channel_view(
         .into(),
         user_limit: channel.voice.as_ref().and_then(|v| v.user_limit),
         invite_only: channel.invite_only.then_some(true),
+        room_chat: (channel.kind == i32::from(ss_client_core::v1::ChannelKind::Voice)
+            && authority::ChatRights::of(state, key).is_some())
+        .then_some(true),
         can_manage_room: channel.can_manage_room.then_some(true),
         can_join: perms.contains(Permissions::CONNECT | Permissions::VIEW_CHANNEL),
         can_speak: perms.contains(Permissions::SPEAK),
         unread: unread::is_unread(state, key),
-        mentions: state.read_states.get(&key).map_or(0, |r| r.mention_count),
+        mentions: visible_mentions(state, key),
     })
+}
+
+fn visible_mentions(state: &State, key: Id) -> u32 {
+    if !authority::visible_conversation(state, key) {
+        return 0;
+    }
+    state.read_states.get(&key).map_or(0, |r| r.mention_count)
 }
 
 fn member_view(
@@ -371,6 +386,9 @@ pub enum ViewData {
     },
     Status {
         status: ConnectionStatus,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        appearance: Option<crate::types::ServerAppearance>,
     },
     Unread {
         total: u32,
@@ -414,6 +432,7 @@ pub fn updates(
         covered.push(View::Status);
         data.push(ViewData::Status {
             status: crate::commands::status(&state.connection),
+            appearance: crate::types::ServerAppearance::read(state),
         });
     }
     if keys.contains(&ViewKey::Unread) {
@@ -432,7 +451,7 @@ pub fn updates(
             .map(|&key| ConversationBadge {
                 id: key.to_string(),
                 unread: unread::is_unread(state, key),
-                mentions: state.read_states.get(&key).map_or(0, |r| r.mention_count),
+                mentions: visible_mentions(state, key),
                 unread_count: unread::unread_count(state, key),
             })
             .collect();
@@ -588,6 +607,49 @@ mod tests {
         assert_eq!(mina.presence, "offline");
         assert_eq!(mina.role_name, "Moderator");
         assert_eq!(mina.other_roles, ["Audio crew"]);
+    }
+
+    #[test]
+    fn room_chat_requires_both_the_feature_and_view_but_no_voice_seat() {
+        let room = Id::generate();
+        let project = |feature: bool, permissions: Permissions, kind: v1::ChannelKind| {
+            let mut state = State {
+                server: Some(v1::ServerInfo {
+                    features: feature
+                        .then(|| "voice-room-chat".into())
+                        .into_iter()
+                        .collect(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            state.channels.insert(
+                room,
+                v1::Channel {
+                    id: room.as_bytes().to_vec().into(),
+                    kind: kind.into(),
+                    effective_permissions: Some(permissions.bits()),
+                    ..Default::default()
+                },
+            );
+            channel_view(&state, &state.channels[&room]).unwrap()
+        };
+        let view = Permissions::VIEW_CHANNEL;
+        let visible = project(true, view, v1::ChannelKind::Voice);
+        assert_eq!(visible.room_chat, Some(true));
+        assert!(!visible.can_join);
+        for hidden in [
+            project(false, view, v1::ChannelKind::Voice),
+            project(true, Permissions::CONNECT, v1::ChannelKind::Voice),
+            project(true, view, v1::ChannelKind::Text),
+        ] {
+            assert!(
+                serde_json::to_value(hidden)
+                    .unwrap()
+                    .get("roomChat")
+                    .is_none()
+            );
+        }
     }
 
     #[test]

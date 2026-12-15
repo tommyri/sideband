@@ -77,6 +77,35 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it('keeps the local label and the latest public icon when an older status arrives last', async () => {
+  const status = { kind: 'status' } as const
+  const reply = (sequence: number, name: string, hasPublicIcon: boolean) => ({
+    stamp: stamp(sequence, status),
+    data: [
+      {
+        kind: 'status',
+        status: { kind: 'connected' },
+        appearance: { name, hasPublicIcon, revision: `1:${sequence}` },
+      },
+    ],
+  })
+  useAppStore.setState({ servers: [{ ...server, localName: 'Friday' }] })
+  const slow = pendingReply()
+  invoke.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(reply(3, 'Night Shift', false))
+  event(stamp(2, status))
+  await settle()
+  event(stamp(3, status))
+  slow.resolve(reply(2, 'Old name', true))
+  await settle()
+  expect(useAppStore.getState().servers[0]).toMatchObject({
+    localName: 'Friday',
+    label: 'Night Shift',
+    appearance: { name: 'Night Shift', hasPublicIcon: false, revision: '1:3' },
+  })
+  expect(invoke).toHaveBeenCalledTimes(2)
+  expect(invoke).toHaveBeenCalledWith('get_view_updates', { serverId: 'a', keys: [status] })
+})
+
 it('updates a mention once, ignores a duplicate and clears it on a remote read', async () => {
   const listener = vi.fn()
   const off = onConversationChange(listener)

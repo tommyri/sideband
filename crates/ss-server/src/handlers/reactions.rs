@@ -32,7 +32,7 @@ use ss_proto::{
 };
 
 use crate::{
-    db::{self, NewAuditEntry, audit_log, custom_emoji, messages, reactions, users},
+    db::{self, NewAuditEntry, audit_log, custom_emoji, messages, reactions, settings, users},
     events::EventBus,
     limits::{KeyedLimiter, quota},
     perms::{AccessError, PermissionService},
@@ -78,7 +78,7 @@ impl Reactions {
             Msg::AddReaction(command) => Some(self.add(actor, command).await),
             Msg::RemoveReaction(command) => Some(self.remove(actor, command).await),
             Msg::ListReactions(command) => Some(self.list(actor, command).await),
-            Msg::GetReactionLimits(_) => Some(self.get_limits().await),
+            Msg::GetReactionLimits(_) => Some(self.get_limits(actor).await),
             Msg::SetReactionLimits(command) => Some(self.set_limits(actor, command).await),
             _ => None,
         }
@@ -227,11 +227,32 @@ impl Reactions {
         })
     }
 
-    async fn get_limits(&self) -> Result<CommandReply, Error> {
+    async fn get_limits(&self, actor: Id) -> Result<CommandReply, Error> {
         let ceilings = self.files.reaction_ceilings();
         let mut conn = self.perms.pool().read().await?;
-        let limits = rules::limits(&mut conn, ceilings).await?;
-        Ok(settings_reply(limits, ceilings))
+        let mut tx = conn.begin().await.map_err(db::Error::from)?;
+        let limits = rules::limits(&mut tx, ceilings).await?;
+        let revision = reaction_revision(&mut tx).await?;
+        let (change, field_changes) = if self.perms.can_see_settings_editor(actor) {
+            (
+                settings::change(&mut tx, &revision).await?,
+                settings::field_changes(&mut tx, fields(limits)).await?,
+            )
+        } else {
+            (None, Vec::new())
+        };
+        tx.commit().await.map_err(db::Error::from)?;
+        let mut result = v1::ReactionSettings {
+            limits: Some(limits.to_proto()),
+            ceilings: Some(ceilings.to_proto()),
+            revision,
+            ..Default::default()
+        };
+        if self.perms.can_see_settings_editor(actor) {
+            result.change = change;
+            result.field_changes = field_changes;
+        }
+        Ok(settings_reply(result))
     }
 
     async fn set_limits(
@@ -256,13 +277,22 @@ impl Reactions {
         }
         let mut guard = self.perms.pool().write().await;
         let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        self.perms
+            .check(actor, None, Permissions::MANAGE_SERVER)
+            .map_err(|_| Error::Forbidden("missing manage server"))?;
+        if command.expected_revision != reaction_revision(&mut tx).await? {
+            return Err(Error::Conflict(
+                "Reaction limits changed. Reload before saving.",
+            ));
+        }
         let before = rules::limits(&mut tx, ceilings).await?;
         rules::store_limits(&mut tx, command).await?;
         let after = rules::limits(&mut tx, ceilings).await?;
+        let audit_id = Id::generate();
         audit_log::insert(
             &mut tx,
             NewAuditEntry {
-                id: Id::generate(),
+                id: audit_id,
                 actor_id: Some(actor),
                 action: "reactions.limits".to_owned(),
                 target_kind: "server".to_owned(),
@@ -275,8 +305,32 @@ impl Reactions {
             },
         )
         .await?;
+        let revision = audit_id.to_string();
+        settings::set(&mut tx, settings::REACTION_REVISION, &revision).await?;
+        settings::record_edits(&mut tx, &revision, fields(before), fields(after)).await?;
+        let change = settings::change(&mut tx, &revision).await?;
+        let field_changes = settings::field_changes(&mut tx, fields(after)).await?;
         tx.commit().await.map_err(db::Error::from)?;
-        Ok(settings_reply(after, ceilings))
+        let mut settings = v1::ReactionSettings {
+            limits: Some(after.to_proto()),
+            ceilings: Some(ceilings.to_proto()),
+            revision,
+            change,
+            field_changes: Vec::new(),
+        };
+        self.bus.publish(
+            None,
+            server_envelope::Msg::ReactionLimitsChanged(v1::ReactionLimitsChanged {
+                settings: Some(settings.clone()),
+            }),
+        );
+        // Detailed history is for manager replies only, never on the bus.
+        if self.perms.can_see_settings_editor(actor) {
+            settings.field_changes = field_changes;
+        } else {
+            settings.change = None;
+        }
+        Ok(settings_reply(settings))
     }
 
     /// The channel of a live message `actor` can see. A missing, deleted or
@@ -314,12 +368,22 @@ fn empty() -> CommandReply {
     }
 }
 
-fn settings_reply(limits: Limits, ceilings: Limits) -> CommandReply {
+fn fields(limits: Limits) -> [(&'static str, u32); 2] {
+    [
+        ("emojiPerMessage", limits.emoji_per_message),
+        ("perMember", limits.per_member),
+    ]
+}
+
+async fn reaction_revision(conn: &mut sqlx::SqliteConnection) -> Result<String, Error> {
+    Ok(settings::get(conn, settings::REACTION_REVISION)
+        .await?
+        .map_or_else(|| "0".into(), |row| row.value))
+}
+
+fn settings_reply(settings: v1::ReactionSettings) -> CommandReply {
     CommandReply {
-        ack: ack::Result::ReactionLimits(v1::ReactionSettings {
-            limits: Some(limits.to_proto()),
-            ceilings: Some(ceilings.to_proto()),
-        }),
+        ack: ack::Result::ReactionLimits(settings),
         events: Vec::new(),
     }
 }

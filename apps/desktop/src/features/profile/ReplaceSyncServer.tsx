@@ -26,7 +26,8 @@ export function ReplaceSyncServer({
   onReload: () => void
   onReplaced: (server: SyncServer) => void
 }) {
-  const [old, setOld] = useState<SyncServer | null>(null)
+  const [selected, setOld] = useState<SyncServer | null>(null)
+  const old = servers.find((server) => server.id === selected?.id)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
   const status = (id: string) => progress?.servers.find((s) => s.server.id === id)

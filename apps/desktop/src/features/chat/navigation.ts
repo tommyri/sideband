@@ -12,7 +12,7 @@ export function navigateMessage(value: string) {
   if (!useAppStore.getState().servers.some((s) => s.id === target.server))
     throw new Error('Connect to this message’s server first.')
   useAppStore.getState().selectServer(target.server)
-  useVoiceStore.getState().select(target.server, target.channel)
+  useVoiceStore.getState().select(target.server, target.channel, 'chat')
   useChatNavigation.setState((s) => ({
     request: { ...target, sequence: (s.request?.sequence ?? 0) + 1 },
   }))

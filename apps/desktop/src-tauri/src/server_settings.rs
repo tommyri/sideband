@@ -13,6 +13,48 @@ use ss_client_core::{
 use ss_net::pins::PinStore;
 use tauri::State;
 use ts_rs::TS;
+
+/// Attribution travels through authorized reads only, never the event log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct SettingsChangeView {
+    actor_name: String,
+    #[ts(type = "number")]
+    changed_at_ms: i64,
+}
+
+impl From<ss_client_core::v1::SettingsChange> for SettingsChangeView {
+    fn from(value: ss_client_core::v1::SettingsChange) -> Self {
+        Self {
+            actor_name: value.actor_name,
+            changed_at_ms: value.changed_at_ms,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct SettingsFieldChangeView {
+    field: String,
+    actor_name: String,
+    actor_username: String,
+    #[ts(type = "number")]
+    changed_at_ms: i64,
+}
+
+impl From<ss_client_core::v1::SettingsFieldChange> for SettingsFieldChangeView {
+    fn from(value: ss_client_core::v1::SettingsFieldChange) -> Self {
+        Self {
+            field: value.field,
+            actor_name: value.actor_name,
+            actor_username: value.actor_username,
+            changed_at_ms: value.changed_at_ms,
+        }
+    }
+}
+
 #[derive(Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
@@ -20,8 +62,8 @@ pub struct ServerSettingsFields {
     name: String,
     description: String,
     icon_id: Option<String>,
-    public_icon: Option<bool>,
-    profile_sync: Option<bool>,
+    public_icon: bool,
+    profile_sync: bool,
     registration_mode: String,
     revision: String,
 }
@@ -34,6 +76,12 @@ pub struct ServerSettingsView {
     fingerprint: String,
     icon: Option<String>,
     icon_warning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    change: Option<SettingsChangeView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<SettingsFieldChangeView>>", optional)]
+    field_changes: Vec<SettingsFieldChangeView>,
 }
 impl From<ServerSettingsFields> for ServerSettings {
     fn from(v: ServerSettingsFields) -> Self {
@@ -103,6 +151,8 @@ async fn project(
         fingerprint,
         icon,
         icon_warning,
+        change: snapshot.change.map(Into::into),
+        field_changes: snapshot.field_changes.into_iter().map(Into::into).collect(),
     })
 }
 async fn load(
@@ -135,7 +185,14 @@ async fn load(
         Some(fields) => session.save_server_settings(&fields.into()).await,
         None => session.server_settings().await,
     }
-    .map_err(api_error)?;
+    .map_err(|error| match error {
+        ss_client_core::Error::Server { code, message, .. }
+            if code == ss_client_core::v1::ErrorCode::Conflict as i32 =>
+        {
+            ApiError::new("conflict", message)
+        }
+        other => api_error(other),
+    })?;
     project(&session, version, fingerprint, snapshot).await
 }
 #[tauri::command]

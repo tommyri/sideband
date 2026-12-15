@@ -392,6 +392,21 @@ impl PermissionService {
         self.cache.load().bots.contains_key(&user)
     }
 
+    /// Channel kinds that accept this account's chat commands and uploads.
+    /// View, send and file permissions still apply. Bots keep their existing
+    /// text destinations and webhooks have a separate text-only check.
+    pub(crate) fn supports_chat(&self, user: Id, kind: ChannelKind) -> bool {
+        matches!(
+            kind,
+            ChannelKind::Text | ChannelKind::Dm | ChannelKind::GroupDm
+        ) || (kind == ChannelKind::Voice && !self.is_bot(user))
+    }
+
+    /// Editor metadata is private to signed-in human managers.
+    pub(crate) fn can_see_settings_editor(&self, user: Id) -> bool {
+        !self.is_bot(user) && self.check(user, None, Permissions::MANAGE_SERVER).is_ok()
+    }
+
     /// Every bot account in the snapshot.
     #[must_use]
     pub fn bot_ids(&self) -> Vec<Id> {

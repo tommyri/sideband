@@ -9,7 +9,10 @@ import { hasDestination, lastConversation, workspaceDestination } from './destin
 export interface Workspace {
   views: Record<string, ServerView>
   selected: Record<string, string>
-  select: (server: string, channel: string) => void
+  // A message link may arrive before the first channel list. Only a matching
+  // room with roomChat permission can use this transient selection.
+  roomChat: Record<string, string | undefined>
+  select: (server: string, channel: string, mode?: 'chat') => void
 }
 
 const requested = new Map<string, { id: string; user: string }>()
@@ -18,14 +21,36 @@ export function workspace(set: StoreApi<Workspace>['setState']): Workspace {
   return {
     views: {},
     selected: {},
-    select: (server, channel) =>
+    roomChat: {},
+    select: (server, channel, mode) =>
       set((s) => {
         const view = s.views[server]
         if (view && channel && !hasDestination(view, channel))
           requested.set(server, { id: channel, user: view.ownUserId })
         else requested.delete(server)
-        return { selected: { ...s.selected, [server]: channel } }
+        return selection(s, server, view, channel, mode === 'chat')
       }),
+  }
+}
+
+function selection(
+  state: Workspace,
+  server: string,
+  view: ServerView | undefined,
+  channel: string,
+  chat: boolean,
+) {
+  const room =
+    chat && (!view || view.channels.some((c) => c.id === channel && c.roomChat))
+      ? channel
+      : undefined
+  return {
+    selected:
+      state.selected[server] === channel
+        ? state.selected
+        : { ...state.selected, [server]: channel },
+    roomChat:
+      state.roomChat[server] === room ? state.roomChat : { ...state.roomChat, [server]: room },
   }
 }
 
@@ -33,9 +58,11 @@ export function discardWorkspace(state: Workspace, server: string) {
   requested.delete(server)
   const views = { ...state.views }
   const selected = { ...state.selected }
+  const roomChat = { ...state.roomChat }
   delete views[server]
   delete selected[server]
-  return { views, selected }
+  delete roomChat[server]
+  return { views, selected, roomChat }
 }
 
 function current(state: Workspace, server: string, view: ServerView) {
@@ -47,11 +74,19 @@ export function selectDestination(state: Workspace, server: string, view: Server
   const pending = requested.get(server)
   const ready = pending?.user === view.ownUserId && hasDestination(view, pending.id)
   if (ready || pending?.user !== view.ownUserId) requested.delete(server)
-  return workspaceDestination(
+  const previous = current(state, server, view)
+  const channel = workspaceDestination(
     view,
     server,
-    ready ? pending.id : current(state, server, view),
+    ready ? pending.id : previous,
     lastConversation(server, view.ownUserId),
+  )
+  return selection(
+    state,
+    server,
+    view,
+    channel,
+    previous === channel && state.roomChat[server] === channel,
   )
 }
 

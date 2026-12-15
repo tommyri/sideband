@@ -392,7 +392,7 @@ impl StateStore {
         if state.connection != ConnectionState::Connected {
             return Err(Error::Disconnected);
         }
-        if !crate::authority::holds_in(&state, channel, Permissions::VIEW_CHANNEL) {
+        if crate::authority::ChatRights::of(&state, channel).is_none() {
             return Err(Error::StateChanged);
         }
         Ok(Ticket {
@@ -413,7 +413,7 @@ impl StateStore {
         let mut state = self.0.write();
         if state.views.cursor().generation != ticket.generation
             || state.connection != ConnectionState::Connected
-            || !crate::authority::holds_in(&state, channel, Permissions::VIEW_CHANNEL)
+            || crate::authority::ChatRights::of(&state, channel).is_none()
         {
             return Err(Error::StateChanged);
         }
@@ -849,6 +849,15 @@ impl State {
             Msg::EmojiLimitsChanged(event) => {
                 E::EmojiChanged(self.emoji.event(crate::emoji::EmojiEvent::Limits(event)))
             }
+            Msg::ServerSettingsChanged(event) => {
+                if let Some(server) = &mut self.server {
+                    server.name.clone_from(&event.name);
+                    server.has_public_icon = event.has_public_icon;
+                    server.profile_sync = event.profile_sync;
+                }
+                E::ServerSettingsChanged(event)
+            }
+            Msg::ReactionLimitsChanged(event) => E::ReactionLimitsChanged(event),
             Msg::ReactionAdded(event) => {
                 let emoji = event.emoji.ok_or(Error::Protocol("missing emoji"))?;
                 return self.reaction(

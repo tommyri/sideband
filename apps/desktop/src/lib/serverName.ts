@@ -1,3 +1,4 @@
+import type { ProbeInput } from './generated/ProbeInput'
 import type { ServerSummary } from './generated/ServerSummary'
 
 /**
@@ -6,4 +7,27 @@ import type { ServerSummary } from './generated/ServerSummary'
  */
 export function serverName(server: Pick<ServerSummary, 'label' | 'localName'>): string {
   return server.localName ?? server.label
+}
+
+/** Join and sync use public server identities, including when a local alias
+ * is set. Match both ports to avoid mixing identities from adjacent services. */
+export function liveIdentity<T extends { name: string; hasPublicIcon: boolean }>(
+  servers: ServerSummary[],
+  target: ProbeInput,
+  original: T,
+): T & { iconRevision?: string } {
+  const appearance = servers.find(
+    (server) =>
+      server.status.kind === 'connected' &&
+      server.host === target.host &&
+      server.port === target.port &&
+      server.httpsPort === target.httpsPort,
+  )?.appearance
+  if (!appearance) return original
+  return {
+    ...original,
+    name: appearance.name,
+    hasPublicIcon: appearance.hasPublicIcon,
+    iconRevision: appearance.revision,
+  }
 }

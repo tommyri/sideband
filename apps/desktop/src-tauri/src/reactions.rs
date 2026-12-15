@@ -6,7 +6,11 @@
 //! Commands: `react`, `list_reactions`, `get_reaction_limits`,
 //! `set_reaction_limits`. A refusal is a [`ReactionError`] whose code says
 //! why, for the toast; the two limit refusals carry the limit in force.
-use crate::{commands::parse_server_id, state::AppState};
+use crate::{
+    commands::parse_server_id,
+    server_settings::{SettingsChangeView, SettingsFieldChangeView},
+    state::AppState,
+};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use ss_client_core::{
@@ -45,6 +49,8 @@ pub enum ReactionErrorCode {
     EmojiRemoved,
     /// Not one emoji, or a value out of range.
     Invalid,
+    /// A newer revision of the reaction limits has already been saved.
+    Conflict,
     /// The server has no reactions.
     Unsupported,
     /// No answer in time; the change may still have happened.
@@ -111,6 +117,7 @@ fn command_error(error: ss_client_core::Error, custom: bool) -> ReactionError {
                 }
                 Ok(ErrorCode::NotFound) => C::MessageGone,
                 Ok(ErrorCode::Invalid) => C::Invalid,
+                Ok(ErrorCode::Conflict) => C::Conflict,
                 _ => C::Failed,
             };
             ReactionError {
@@ -200,8 +207,7 @@ pub(crate) async fn react_for(state: &AppState, input: ReactInput) -> Result<(),
     };
     let Err(error) = result else { return Ok(()) };
     let mut error = command_error(error, custom);
-    // The toast names the limit: there is no event when it changes, so read
-    // it now. Failing that, the toast leaves the number out.
+    // Leave the number out of the toast if the effective limit is unavailable.
     if matches!(
         error.code,
         ReactionErrorCode::MessageLimit | ReactionErrorCode::MemberLimit
@@ -353,12 +359,19 @@ pub struct ReactionLimitsValues {
 }
 
 /// The limits in force and the operator's ceilings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct ReactionLimitsView {
     pub limits: ReactionLimitsValues,
     pub ceilings: ReactionLimitsValues,
+    pub revision: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub change: Option<SettingsChangeView>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<SettingsFieldChangeView>>", optional)]
+    pub field_changes: Vec<SettingsFieldChangeView>,
 }
 
 impl ReactionLimitsView {
@@ -376,6 +389,9 @@ impl ReactionLimitsView {
         Ok(Self {
             limits: values(settings.limits)?,
             ceilings: values(settings.ceilings)?,
+            revision: settings.revision,
+            change: settings.change.map(Into::into),
+            field_changes: settings.field_changes.into_iter().map(Into::into).collect(),
         })
     }
 }
@@ -405,6 +421,7 @@ pub(crate) async fn limits_for(
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct SetReactionLimitsInput {
     pub server_id: String,
+    pub expected_revision: String,
     #[ts(optional)]
     pub emoji_per_message: Option<u32>,
     #[ts(optional)]
@@ -425,6 +442,7 @@ pub(crate) async fn set_limits_for(
 ) -> Result<ReactionLimitsView, ReactionError> {
     let settings = reaction_client(state, &input.server_id)?
         .set_reaction_limits(v1::SetReactionLimits {
+            expected_revision: input.expected_revision,
             emoji_per_message: input.emoji_per_message,
             per_member: input.per_member,
         })

@@ -11,12 +11,10 @@ pub struct ServerSettings {
     pub description: String,
     /// Icon attachment ULID, or no icon.
     pub icon_id: Option<String>,
-    /// Public invitation logo opt-in. Older servers omit this field.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub public_icon: Option<bool>,
-    /// Member-only encrypted profile relay opt-in. Older servers omit this field.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_sync: Option<bool>,
+    /// Public invitation logo opt-in.
+    pub public_icon: bool,
+    /// Member-only encrypted profile relay opt-in.
+    pub profile_sync: bool,
     /// `invite` or `closed`.
     pub registration_mode: String,
     /// Token returned by the last read.
@@ -33,14 +31,22 @@ pub struct ServerSettingsSnapshot {
     pub icon_filename: Option<String>,
     /// Sniffed image type.
     pub icon_mime: Option<String>,
+    /// Author and time of the last change, when available.
+    pub change: Option<ss_proto::v1::SettingsChange>,
+    /// Latest known editor for each field with an audit record.
+    pub field_changes: Vec<ss_proto::v1::SettingsFieldChange>,
 }
 async fn response(response: reqwest::Response) -> Result<Vec<u8>, Error> {
     match response.status().as_u16() {
         403 => return Err(Error::Protocol("Manage server permission is required")),
         409 => {
-            return Err(Error::Protocol(
-                "Settings changed on the server. Reload before saving.",
-            ));
+            return Err(Error::Server {
+                code: ss_proto::v1::ErrorCode::Conflict.into(),
+                message: "Settings changed on the server. Reload before saving.".into(),
+                retry_after: None,
+                min_version: None,
+                max_version: None,
+            });
         }
         400 | 413 => {
             return Err(Error::Protocol(

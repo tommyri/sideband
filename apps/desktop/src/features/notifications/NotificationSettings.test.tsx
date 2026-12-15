@@ -2,6 +2,9 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NotificationSettings } from './NotificationSettings'
+import { useAppStore } from '../../store/app-store'
+import { useVoiceStore } from '../voice/store'
+import type { ServerView } from '../../lib/generated/ServerView'
 import { defaults, notificationLevel } from './model'
 import { invokeBridge } from '../../lib/tauri'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
@@ -24,6 +27,26 @@ it('resolves channel defaults with DND and server mute taking precedence', () =>
   expect(notificationLevel({ ...p, dnd: true }, 's', 'c')).toBe('none')
   expect(notificationLevel({ ...p, mutedServers: ['s'] }, 's', 'c')).toBe('none')
   expect(notificationLevel({ ...p, mutedServers: ['other'] }, 's', 'c')).toBe('all')
+})
+it('offers notification levels only for voice rooms with visible chat', async () => {
+  const view = {
+    channels: [
+      { id: 'room', kind: 3, name: 'Green Room', roomChat: true },
+      { id: 'voice-only', kind: 3, name: 'Studio' },
+    ],
+    directMessages: [],
+  } as unknown as ServerView
+  useAppStore.setState({ selectedServerId: 'night' })
+  useVoiceStore.setState({ views: { night: view } })
+  try {
+    render(<NotificationSettings close={() => {}} />)
+    expect(await screen.findByLabelText('Notifications for Green Room')).toHaveValue('mentions')
+    expect(screen.queryByLabelText('Notifications for Studio')).toBeNull()
+  } finally {
+    cleanup()
+    useAppStore.setState({ selectedServerId: null })
+    useVoiceStore.setState({ views: {} })
+  }
 })
 it('does not request permissions or send notifications on opening; saves only explicitly', async () => {
   render(<NotificationSettings close={() => {}} />)

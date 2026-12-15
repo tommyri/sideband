@@ -133,8 +133,8 @@ HTTP status for the protocol error code with
 `{"error": "…", "code": "ERROR_CODE_…"}`: `401` (no or a revoked token),
 `403`, `404`, `400`, `409`, and `429` with `Retry-After` in seconds.
 
-Bots cannot upload message attachments in this version; they can add
-custom emoji, below.
+Bots cannot upload message attachments or post in voice rooms in this
+version. They can add custom emoji, below.
 
 ### Custom emoji
 
@@ -233,6 +233,14 @@ come the events a QUIC session of the bot would get, through the same
 filters: nothing from a channel the bot cannot view, a channel appears
 (`channelCreated`) when the bot gains access, and disappears
 (`channelDeleted`) when it loses it. The bot's own actions appear too.
+
+The stream also announces settings changes. `serverSettingsChanged`
+carries `name`, `hasPublicIcon` and `profileSync`. A missing boolean is
+false. `reactionLimitsChanged.settings` carries the effective `limits`,
+operator `ceilings` and an opaque `revision`. Bots never receive editor
+details (`change` or `fieldChanges`) or private profile fields, including
+when requesting limits directly. QUIC sessions also receive both events
+automatically.
 
 ```text
 data: {"welcome":{"user":{"id":"AZq…","username":"dice","kind":"USER_KIND_BOT"},…}}

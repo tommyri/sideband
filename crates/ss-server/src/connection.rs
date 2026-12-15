@@ -267,6 +267,7 @@ impl Server {
                 Arc::clone(&auth),
                 Arc::clone(&perms),
                 self.files.clone(),
+                self.bus.clone(),
             ))
             .merge(crate::http::role_admin::router(
                 Arc::clone(&auth),
@@ -600,7 +601,7 @@ impl Server {
             self.registry.presence(id)
         })
         .await;
-        let (mut snapshot, subscription) = match built {
+        let (mut snapshot, identity, subscription) = match built {
             Ok(built) => built,
             Err(error) => {
                 tracing::debug!(%error, "snapshot failed");
@@ -619,16 +620,9 @@ impl Server {
             self.bus.publish(None, event);
         }
         self.voice.fill(&mut snapshot, authed.user.id);
-        let server_name = self.auth.server_name().await;
         let generation = self.auth.profile_grant_generation(authed.session_id).await;
-        let mut welcome = welcome_envelope(
-            request_id,
-            authed,
-            conn_id,
-            &server_name,
-            generation,
-            snapshot,
-        );
+        let mut welcome =
+            welcome_envelope(request_id, authed, conn_id, &identity, generation, snapshot);
         if paged {
             paging::select(&mut welcome);
         }
@@ -836,7 +830,7 @@ pub fn welcome_envelope(
     request_id: u32,
     authed: &auth::Authenticated,
     conn_id: Id,
-    server_name: &str,
+    identity: &v1::ServerSettingsChanged,
     profile_grant_generation: Option<u64>,
     snapshot: v1::Snapshot,
 ) -> v1::ServerEnvelope {
@@ -845,7 +839,9 @@ pub fn welcome_envelope(
         msg: Some(server_envelope::Msg::Welcome(v1::Welcome {
             user: Some(wire_user(&authed.user)),
             server_info: Some(v1::ServerInfo {
-                name: server_name.to_owned(),
+                name: identity.name.clone(),
+                has_public_icon: identity.has_public_icon,
+                profile_sync: identity.profile_sync,
                 version: env!("CARGO_PKG_VERSION").into(),
                 features: vec![
                     "auth".into(),
@@ -862,6 +858,7 @@ pub fn welcome_envelope(
                     "webhooks".into(),
                     "dms".into(),
                     "dm-unread-counts".into(),
+                    "voice-room-chat".into(),
                     "previews".into(),
                     "attachments".into(),
                     "sessions".into(),
@@ -1390,11 +1387,33 @@ async fn deliver(
     if !snapshot::delivers(&server.perms, context.user_id, msg) {
         return Ok(());
     }
-    let frame = event_frame(msg.clone());
+    let frame = event_frame(for_viewer(server, context, msg));
     if !server.registry.admit_voice(context.conn_id, &frame) {
         return Ok(());
     }
     send(outbound, frame).await
+}
+
+/// Keep administrative metadata out of public member and bot events.
+fn for_viewer(
+    server: &Server,
+    context: &AuthedContext,
+    msg: &server_envelope::Msg,
+) -> server_envelope::Msg {
+    let mut msg = msg.clone();
+    let change = match &mut msg {
+        server_envelope::Msg::ServerSettingsChanged(profile) => Some(&mut profile.change),
+        server_envelope::Msg::ReactionLimitsChanged(event) => {
+            event.settings.as_mut().map(|settings| &mut settings.change)
+        }
+        _ => None,
+    };
+    if let Some(change) = change
+        && !server.perms.can_see_settings_editor(context.user_id)
+    {
+        *change = None;
+    }
+    msg
 }
 
 /// Writes the session's own queue and frames addressed to it by other tasks,
