@@ -27,6 +27,9 @@ pub struct Preferences {
     allow_evdev: bool,
 }
 impl Preferences {
+    fn has_ptt(&self) -> bool {
+        self.portal || self.ptt.is_some()
+    }
     fn bindings(&self) -> Vec<Binding> {
         [
             (self.ptt, ShortcutAction::PushToTalk),
@@ -38,7 +41,7 @@ impl Preferences {
         .collect()
     }
     fn enabled(&self) -> bool {
-        self.portal || self.ptt.is_some() || self.mute.is_some() || self.deafen.is_some()
+        self.has_ptt() || self.mute.is_some() || self.deafen.is_some()
     }
     fn validate(&self) -> Result<(), ApiError> {
         let bindings = self.bindings();
@@ -101,6 +104,10 @@ pub struct InputManager {
     pub global_enabled: AtomicBool,
 }
 impl InputManager {
+    pub(crate) fn has_global_ptt(&self) -> bool {
+        let rt = self.lock();
+        rt.handle.is_some() && rt.preferences.has_ptt()
+    }
     fn lock(&self) -> std::sync::MutexGuard<'_, Runtime> {
         crate::state::lock(&self.runtime)
     }
@@ -481,6 +488,17 @@ pub async fn save_shortcuts(
     preferences: Preferences,
 ) -> Result<Snapshot, ApiError> {
     preferences.validate()?;
+    let state = app.state::<AppState>();
+    let _op = state.operations.lock().await;
+    if !preferences.has_ptt()
+        && app.state::<InputManager>().lock().preferences.has_ptt()
+        && crate::audio::load(&app)?.needs_global_ptt()
+    {
+        return Err(error(
+            "Set an in-app key or choose Voice activation in Audio before removing your push-to-talk shortcut.",
+        ));
+    }
+    let app = app.clone();
     app.state::<InputManager>()
         .inhibited
         .store(true, Ordering::Release);

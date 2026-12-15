@@ -8,7 +8,7 @@
   color: var(--secondary);
 }
 .profile-sync [role='alert'] {
-  color: var(--coral);
+  color: var(--alert);
 }
 .profile-sync ul {
   list-style: none;

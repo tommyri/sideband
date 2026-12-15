@@ -1,6 +1,6 @@
 # Sideband testing builds
 
-**Use Windows or macOS for the installed call tests.** Linux desktop builds
+**Use Windows or macOS for the installed voice tests.** Linux desktop builds
 are experimental. Builds containing T-133 support creating a profile or
 linking another computer with Secret Service. Older builds can still reject
 profile creation. [T-134](https://github.com/tommyri/sideband/blob/main/docs/plan/tasks/T-134-linux-profile-recovery.md)
@@ -43,9 +43,9 @@ need real-machine validation.
 
 Open **Audio settings → Diagnostics**, or press **Ctrl+Shift+D**. The built-in
 deafen shortcut is now **Ctrl/Cmd+Shift+Alt+D** to avoid that conflict. Configured
-global bindings are unchanged. The panel inspects the active call, or the selected
-server when no call is active. Changing server resets history; closing stops
-collection. It does not request microphone or global-input permission.
+global bindings are unchanged. The panel inspects your voice connection or,
+if you’re outside voice, the selected server. Changing servers resets history.
+Closing the panel stops collection. It does not request microphone or global-input permission.
 
 The panel keeps up to 120 samples over the last 60 seconds, polling about every
 500 ms. Graph gaps denote unavailable or delayed samples. QUIC RTT, cumulative
@@ -213,8 +213,8 @@ stable Developer ID signing and upgrade persistence remain T-057.
 
 Real voice testing will need a reachable test server, its host/ports,
 independently confirmed certificate fingerprint, and account/invite details.
-Keep credentials out of screenshots and reports. A second installed client
-and an audible participant are necessary for actual call acceptance.
+Keep credentials out of screenshots and reports. To verify voice, join the same room
+from a second installed client and check that you can hear the other participant.
 
 Open **Help** in the server rail and, under **Testing**, choose **Guided voice tests**. Select a checklist and **Start run**. The
 available checks cover PTT/fullscreen/focus, devices/permission/recovery,
@@ -271,7 +271,7 @@ also enforces both choices. Export size is limited to 16 MiB.
 For acoustic latency, use a two-channel recorder sharing one clock: channel A at
 the sending microphone, channel B at the receiving output. First capture the same
 impulse on both channels to calibrate channel skew. Record routing, distances,
-sample rate and calibration. Send several impulses through the call, preserve
+sample rate and calibration. Send several impulses through the voice room, preserve
 failures, and locate departure/arrival sample indices in the original waveform.
 Enter rate, indices, skew and an evidence reference per trial; the report calculates
 `(arrival - departure - skew) / sampleRate × 1000` ms and labels it human supplied,
@@ -303,7 +303,7 @@ with each run's figures, are in
 | Full-motion 1080p30 with both versions encoding | 30 fps | 29.1 fps or more |
 | Sharer CPU with both versions | under 25 % of a core | about 4 % |
 | Encode time per frame, both versions together | 15 ms (T-071) | 16–17.5 ms: **over target**, frame rate still held |
-| Only one hardware encoder available | call goes on | passes; the slow viewer still had 9.4 s of gaps over 1 s in 30 s |
+| Only one hardware encoder available | voice stays connected | passes; the slow viewer still had 9.4 s of gaps over 1 s in 30 s |
 | Server upload per viewer | – | see [self-hosting](self-hosting.md#1-what-you-need) |
 
 Not yet tested: the desktop viewer window on a really slow network,

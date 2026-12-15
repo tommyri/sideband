@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { SearchResult } from '../../lib/generated/SearchResult'
@@ -17,6 +18,7 @@ export function SearchPanel({
   view: ServerView
   close: () => void
 }) {
+  const time = useTime()
   const dialog = useRef<HTMLDialogElement>(null)
   const generation = useRef(0)
   const [q, setQ] = useState('')
@@ -192,7 +194,7 @@ export function SearchPanel({
                 <span className="search-meta">
                   <strong>{row.authorName}</strong>
                   <span>{channels.get(row.channelId)}</span>
-                  <time>{new Date(Number(row.createdAt)).toLocaleString()}</time>
+                  <time>{time.dateTime.format(Number(row.createdAt))}</time>
                 </span>
                 <span className="search-excerpt">
                   {row.excerpt

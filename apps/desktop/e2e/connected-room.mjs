@@ -14,6 +14,8 @@ export function connectRoom(options) {
     secondaryProfile = null,
     firstJoin = false,
     talkingMode = 'ptt',
+    talkKey = 'Space',
+    migratedOpen = false,
     registrationMode = 'open',
     extraServers = 0,
     scopedViews = false,
@@ -45,7 +47,8 @@ export function connectRoom(options) {
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
     (profileName ? { name: profileName, photo: null } : null)
-  let audioPreferences = { version: 1, mode: talkingMode, binding: 'Space' }
+  let audioPreferences = { version: 1, mode: talkingMode, binding: talkKey }
+  let openMicrophoneRemoved = migratedOpen
   let inVoice = startInVoice
   let voiceRoom = roomId
   let trusted = !selfSigned
@@ -195,6 +198,7 @@ export function connectRoom(options) {
     messagesChanged()
   }
   window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
+  window.pttEvents = []
   window.emitRoomEvent = (kind) => emit('ss://event', { serverId: server.id, event: { kind } })
   window.roomConnection = (kind, voice) => {
     ready = voice === 'seated'
@@ -506,9 +510,21 @@ export function connectRoom(options) {
           return []
         case 'screen_snapshot':
           return { canShare: true, tracks: [], share: null, watching: [] }
+        case 'input_snapshot':
+          return {
+            preferences: { ptt: null, mute: null, deafen: null, portal: false, allowEvdev: false },
+            running: false,
+            labels: ['Unassigned', 'Unassigned', 'Unassigned'],
+            events: [],
+            limitations: [],
+          }
+        case 'acknowledge_voice_activation':
+          openMicrophoneRemoved = false
+          return
         case 'audio_environment':
           return {
             preferences: audioPreferences,
+            openMicrophoneRemoved,
             devices: [
               { id: 'mic', name: 'Test microphone', input: true, output: false, inputChannels: 1 },
             ],
@@ -524,6 +540,7 @@ export function connectRoom(options) {
           }
         case 'save_audio':
           audioPreferences = args.preferences
+          openMicrophoneRemoved = false
           return
         case 'test_audio':
           window.compactCall.audioTests++
@@ -546,6 +563,7 @@ export function connectRoom(options) {
           if (roomChat) messagesChanged(args.input.channelId)
           return '03'
         case 'voice_control':
+          if (args.action === 'ptt') window.pttEvents.push(args.enabled)
           if (args.action === 'mute') muted = args.enabled
           if (args.action !== 'ptt') publish({ kind: 'call' })
           return

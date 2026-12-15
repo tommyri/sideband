@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { MessageFiles } from './MessageFiles'
@@ -44,6 +45,7 @@ export function Chat({
   /** The conversation in copy, such as “#general” or a DM's name. */
   place?: string
 }) {
+  const time = useTime()
   const { view, error, setError, loading, hasOlder, load, loadNewer, show, refresh } = useChat(
     server,
     channel,
@@ -415,9 +417,9 @@ export function Chat({
                     )}
                     <time
                       dateTime={new Date(message.createdAt).toISOString()}
-                      title={day(message.createdAt)}
+                      title={time.date.format(message.createdAt)}
                     >
-                      {dayLabel(message.createdAt)}
+                      {dayLabel(message.createdAt, time.date)}
                     </time>
                   </div>
                 )}
@@ -437,10 +439,7 @@ export function Chat({
                         {message.username && <span>@{message.username}</span>}
                         {!message.authorId && <span>Integration</span>}
                         <time dateTime={new Date(message.createdAt).toISOString()}>
-                          {new Date(message.createdAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {time.clock.format(message.createdAt)}
                         </time>
                       </header>
                     </>

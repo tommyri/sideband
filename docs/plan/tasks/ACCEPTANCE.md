@@ -166,7 +166,7 @@ server test).
 | Screen reader: inline emoji, the `:` suggestions, the picker grid, the Manage emoji page, reaction counters, who reacted and the toast are all named and reachable | [T-124](T-124-emoji-in-chat.md), [T-125](T-125-emoji-picker.md), [T-126](T-126-manage-emoji-page.md), [T-127](T-127-reactions-desktop.md) | pass | open | open | – |
 | Keyboard only: tab into a reaction row, move with the arrow keys, open who reacted, Escape, and focus returns as the Interaction plan says | [T-127](T-127-reactions-desktop.md) | pass | open | open | – |
 | Add emoji through the native file dialog: a photo with a rotation tag previews upright, and the crop, the preview and the uploaded emoji look the same | [T-125](T-125-emoji-picker.md) | pass | open | open | – |
-| Light theme: the toast, who reacted and both remove dialogs use the light colours (cannot be run until the app has a theme choice, #155) | [T-127](T-127-reactions-desktop.md), [T-126](T-126-manage-emoji-page.md) | open | open | open | – |
+| Select Light in Display. Check the reaction toast, Who reacted and both Remove emoji dialogs in the picker and Manage emoji. See the [browser check](T-153-display-settings.md#verification). | [T-127](T-127-reactions-desktop.md), [T-126](T-126-manage-emoji-page.md) | open | open | open | pass (Chromium) |
 | After the fixes of 2026-12-11: no notification permission error on page load; a bot created with `ss-server bot create` on a running server is not shown as "(left …)"; a history load refused for rate shows a sentence | [T-129](T-129-real-app-pass-fixes.md) | part | – | – | – |
 
 ## Maintainer decisions and reviews

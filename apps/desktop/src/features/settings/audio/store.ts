@@ -60,7 +60,7 @@ export function migratePreferences(value: unknown): AudioPreferences {
     const whole = key !== 'inputChannel' || Number.isInteger(value)
     if (!Number.isFinite(value) || value < min || value > max || !whole) result[key] = defaults[key]
   }
-  if (!['ptt', 'vad', 'open'].includes(result.mode)) result.mode = 'ptt'
+  if (!['ptt', 'vad'].includes(result.mode)) result.mode = 'ptt'
   if (!['off', 'sonora', 'rnnoise'].includes(result.noise)) result.noise = 'off'
   if (result.jitterMin > result.jitterMax) {
     result.jitterMin = 20
@@ -95,6 +95,7 @@ export async function environment() {
   useAudioStore.setState({ preferences, loaded: true })
   return { ...result, preferences }
 }
+export const acknowledgeVoiceActivation = () => invokeBridge<void>('acknowledge_voice_activation')
 export async function save(preferences: AudioPreferences) {
   await invokeBridge('save_audio', { preferences })
   saveRevision++

@@ -1,3 +1,4 @@
+import { useTime } from '../features/display/time'
 import { useState } from 'react'
 import { Activity, CircleCheck, CircleOff, Copy, Radio, Trash2, X } from 'lucide-react'
 import type { AppEvent } from '../lib/bindings'
@@ -42,6 +43,7 @@ function eventDetail(item: AppEvent) {
 }
 
 export function DebugPanel() {
+  const time = useTime()
   const open = useAppStore((state) => state.debugOpen)
   const toggle = useAppStore((state) => state.toggleDebug)
   const events = useAppStore((state) => state.events)
@@ -110,13 +112,7 @@ export function DebugPanel() {
             <div>
               <span className="event-pulse" />
               <strong>{item.event.kind}</strong>
-              <time>
-                {new Date(item.occurredAtMs).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit',
-                })}
-              </time>
+              <time>{time.clockSeconds.format(item.occurredAtMs)}</time>
             </div>
             <code>{eventDetail(item)}</code>
           </article>

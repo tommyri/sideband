@@ -1,36 +1,3 @@
-/* Reactions (#79): Design system → Emoji and reactions · components. The
-   popover and the full list render outside the conversation, so they carry
-   the shared FigCraft colours themselves, as the emoji picker does. */
-.who-reacted,
-.everyone-dialog {
-  --panel: #171e26;
-  --panel-raised: #202a34;
-  --panel-hover: #293641;
-  --border: #34414e;
-  --text: #f2f5f6;
-  --secondary: #b7c2ca;
-  --muted: #98a8b5;
-  --coral: #ff766d;
-  --on-coral: #17191e;
-  --mint: #86dac3;
-  --voice-canvas: #11161c;
-  --voice-tint: #1d3937;
-  --alert: #ffaba5;
-}
-.app-shell[data-theme='light'] :is(.who-reacted, .everyone-dialog) {
-  --panel: #f1f2ef;
-  --panel-raised: #fff;
-  --panel-hover: #e6e8e5;
-  --border: #b5bcb9;
-  --text: #1a2026;
-  --secondary: #37444d;
-  --muted: #55636e;
-  --mint: #165c4e;
-  --voice-canvas: #f7f7f5;
-  --voice-tint: #d8eee8;
-  --alert: #862c34;
-}
-
 /* 8 px under the text, as drawn: the message's paragraphs keep 4 px under
    them (chat.css), and the row adds the rest. */
 .reaction-row {
@@ -38,6 +5,10 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
+}
+
+:root[data-spacing='compact'] .chat-message .reaction-row {
+  margin-top: 0;
 }
 
 .reaction-counter,

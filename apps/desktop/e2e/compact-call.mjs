@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
+import { checkDisplay, checkLightSurfaces } from './display.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
 import { liveSettings } from './live-settings.mjs'
 
@@ -121,6 +122,27 @@ async function openGeneral(page) {
   if (page.viewportSize().width <= 900) await button('Channels').press('Enter')
   await button('Open text channel general').press('Enter')
   await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
+}
+
+for (const [label, check] of [
+  ['Display follows system changes, scales the window and survives reload', checkDisplay],
+  [
+    'Light theme covers the reaction toast, Who reacted and both remove dialogs',
+    checkLightSurfaces,
+  ],
+]) {
+  test(label, async (t) => {
+    const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await check(
+      page,
+      `http://127.0.0.1:${server.httpServer.address().port}`,
+      openGeneral,
+      withCustomEmoji,
+      withReactions,
+    )
+  })
 }
 
 async function startReply(t, options = roomName) {
@@ -898,13 +920,6 @@ test('settings rows leave room for selection and shortcut actions align at both 
     bridge.invoke = (command, args) => {
       if (command === 'get_local_profile') return Promise.resolve('Jules')
       if (command === 'get_profile_details') return Promise.resolve({ name: 'Jules', photo: null })
-      if (command === 'input_snapshot')
-        return Promise.resolve({
-          preferences: { ptt: null, mute: null, deafen: null, portal: false, allowEvdev: false },
-          labels: ['Unassigned', 'Unassigned', 'Unassigned'],
-          limitations: [],
-          events: [],
-        })
       return native(command, args)
     }
   })
@@ -917,7 +932,7 @@ test('settings rows leave room for selection and shortcut actions align at both 
   ]) {
     await page.setViewportSize(viewport)
     for (const theme of ['dark', 'light']) {
-      await page.locator('.app-shell').evaluate((el, theme) => {
+      await page.locator('html').evaluate((el, theme) => {
         el.dataset.theme = theme
       }, theme)
       await sections.getByRole('button', { name: 'Profile and devices' }).click()
@@ -1082,6 +1097,10 @@ test('navigate settings by keyboard and return to the same draft with the origin
     const admin = nav.getByRole('button', { name: 'Server administration' })
     assert.equal(await admin.count(), canCreateInvites ? 1 : 0)
     await nav.getByRole('button', { name: 'Notifications' }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await dialog.getByRole('heading', { name: /^Display/ }).waitFor()
+    assert.equal(await current.textContent(), 'Display')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: 'Updates and build' }).waitFor()
@@ -1482,7 +1501,7 @@ test('the roster fills after voice resumes without losing an open reply', async 
     members: [own],
   })
   await page.evaluate(() => window.roomConnection('reconnecting', 'waiting'))
-  await dock.getByText('Your microphone is off.').waitFor()
+  await dock.getByText('Your microphone is off while voice reconnects.').waitFor()
   await page.evaluate(() => window.roomConnection('restoring', 'waiting'))
   await dock.getByText(/Rejoining voice/).waitFor()
   await page.evaluate(() => window.roomConnection('connected', 'seated'))
@@ -1515,7 +1534,7 @@ for (const outcome of ['automatic', 'manual', 'leave while offline']) {
       await dock.getByRole('button', { name: 'Unmute', exact: true }).waitFor()
     }
     await page.evaluate(() => window.roomConnection('reconnecting', 'waiting'))
-    await dock.getByText('Your microphone is off.').waitFor()
+    await dock.getByText('Your microphone is off while voice reconnects.').waitFor()
     assert.ok(await send.isDisabled())
     assert.ok(await input.isEditable())
     await input.fill(draft + ' Bring headphones.')
@@ -1671,7 +1690,7 @@ test('profile edits survive settings detours and close requires a deliberate cho
     await page.addInitScript(connectRoom, {
       roomName,
       profileName: 'Alex Morgan',
-      talkingMode: 'open',
+      talkingMode: 'vad',
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
@@ -1926,7 +1945,7 @@ test('a link preview card uses the Edge token on every side in both themes', asy
   await card.waitFor()
   const edges = {}
   for (const theme of ['dark', 'light']) {
-    await page.locator('.app-shell').evaluate((el, value) => {
+    await page.locator('html').evaluate((el, value) => {
       el.dataset.theme = value
     }, theme)
     const style = await card.evaluate((el) => {
@@ -2033,7 +2052,7 @@ test('chat Members fits a single row and returns to the same person in a scrolle
       const top = await position()
       assert.equal(top > 0, many)
       for (const theme of ['dark', 'light']) {
-        await page.locator('.app-shell').evaluate((el, value) => {
+        await page.locator('html').evaluate((el, value) => {
           el.dataset.theme = value
         }, theme)
         await row.hover()
@@ -2572,11 +2591,53 @@ for (const viewport of [
     }
   })
 
+  test(`choose a key after joining silently at ${viewport.width} × ${viewport.height}`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, {
+      roomName: 'Green Room',
+      talkKey: '',
+      startInVoice: false,
+    })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    if (viewport.width === 760) await button('Channels').click()
+    await button('Open Green Room chat').click()
+    await page.locator('#join-guidance', { hasText: 'You’ll choose a key after joining' }).waitFor()
+    const prompt = page.getByRole('dialog', { name: 'Set up push-to-talk' })
+    assert.equal(await prompt.count(), 0)
+    await button('Join voice').click()
+    await prompt.waitFor()
+    await assertReachable(button('Set up key'))
+    assert.ok(await button('Set up key').evaluate((el) => document.activeElement === el))
+    await page.keyboard.press('Escape')
+    await prompt.waitFor({ state: 'hidden' })
+    await page.keyboard.press('Space')
+    assert.ok(!(await page.evaluate(() => window.pttEvents.includes(true))))
+    await button('Set up key').click()
+    await button('Press a key').waitFor()
+    await page.keyboard.press('Escape')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('button', { name: 'Set up key' }).click()
+    await page.keyboard.press('Space')
+    await assertReachable(button('Apply settings'))
+    await button('Apply settings').click()
+    await page.getByText('Hold Space to speak while Sideband is focused.').waitFor()
+    await button('Close settings').click()
+    await settings.waitFor({ state: 'hidden' })
+    await page.locator('.microphone-status', { hasText: 'Hold Space' }).waitFor()
+    await page.evaluate(() => document.activeElement?.blur())
+    await page.keyboard.press('Space')
+    await page.waitForFunction(() => window.pttEvents.includes(true))
+    assert.deepEqual(await page.evaluate(() => window.pttEvents.slice(-2)), [true, false])
+  })
+
   test(`keep live microphone guidance and Apply in view at ${viewport.width} × ${viewport.height}`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
-    await page.addInitScript(connectRoom, { roomName, talkingMode: 'open' })
+    await page.addInitScript(connectRoom, { roomName, talkingMode: 'vad', migratedOpen: true })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     await page.evaluate(() => {
       const bridge = window.__TAURI_INTERNALS__
@@ -2593,11 +2654,16 @@ for (const viewport of [
     const button = (name) => page.getByRole('button', { name, exact: true })
     await button('Audio settings').click()
     const mode = page.getByRole('combobox', { name: 'Talking mode' })
+    await button('Got it').click()
+    await button('Close settings').click()
+    await button('Audio settings').click()
+    await mode.waitFor()
+    assert.equal(await button('Got it').count(), 0)
     await mode.selectOption('ptt')
     const panel = page.getByRole('region', { name: 'Microphone mode' })
-    await panel.getByText('Active now · Open microphone').waitFor()
-    await panel.getByText('Audio transmits automatically while you are unmuted.').waitFor()
-    await panel.getByText('Selected · Push-to-talk').waitFor()
+    await panel.getByText('Active now · Voice activation').waitFor()
+    await panel.getByText('Your microphone transmits when it detects speech.').waitFor()
+    await panel.getByText('In-app key · Space').waitFor()
     await assertReachable(button('Apply settings'))
     assert.equal(await page.locator('.settings-content').evaluate((el) => el.scrollTop), 0)
     const guard = page.getByRole('dialog', { name: 'Discard the microphone change?' })
@@ -2614,23 +2680,23 @@ for (const viewport of [
     await button('Advanced audio').click()
     await button('Discard change').click()
     await button('Back to audio').click()
-    assert.equal(await mode.inputValue(), 'open')
-    await mode.selectOption('vad')
+    assert.equal(await mode.inputValue(), 'vad')
+    await mode.selectOption('ptt')
     await button('Profile and devices').click()
     await button('Discard change').click()
     await button('Audio').click()
-    assert.equal(await mode.inputValue(), 'open')
+    assert.equal(await mode.inputValue(), 'vad')
     await mode.selectOption('ptt')
     await button('Apply settings').press('Enter')
     await panel.getByRole('alert').waitFor()
-    await panel.getByText('Active now · Open microphone').waitFor()
+    await panel.getByText('Active now · Voice activation').waitFor()
     assert.equal(await mode.inputValue(), 'ptt')
     await assertReachable(button('Retry'))
     assert.ok(await button('Retry').evaluate((el) => el === document.activeElement))
     await button('Retry').press('Enter')
     await panel.getByText('Active now · Push-to-talk').waitFor()
-    await panel.getByText('Hold Space to speak while you are unmuted.').waitFor()
-    await panel.getByText('This mode is in use.').waitFor()
+    await panel.getByText('Hold Space to speak while Sideband is focused.').waitFor()
+    await panel.getByText('In-app key · Space').waitFor()
     await page.keyboard.press('Escape')
     await button('Audio settings').click()
     assert.equal(await mode.inputValue(), 'ptt')
@@ -3197,7 +3263,7 @@ test('drag members between voice rooms: drop states, a refused move and your own
 })
 
 // Custom emoji (#78) in place of the shell's emoji set and a few messages.
-function withCustomEmoji() {
+function withCustomEmoji(manageOwn = false) {
   const base = window.__TAURI_INTERNALS__.invoke
   // A 1 × 1 PNG; the browser test has no `sideband-emoji:` scheme.
   const src =
@@ -3206,7 +3272,7 @@ function withCustomEmoji() {
     id: `e-${name}`,
     name,
     attachmentId: `a-${name}`,
-    createdBy: 'owen',
+    createdBy: manageOwn ? 'jules' : 'owen',
     createdAt: 0,
     mime: 'image/png',
     size: 1,
@@ -3257,8 +3323,12 @@ function withCustomEmoji() {
     activity: null,
   }
   window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
-    if (command === 'get_emoji')
-      return { supported: true, current: true, emoji, limits: null, ceilings: null }
+    if (command === 'get_emoji') {
+      const limits = manageOwn
+        ? { imageBytes: 524288, frames: 100, emoji: 50, addsPer10Minutes: 10 }
+        : null
+      return { supported: true, current: true, emoji, limits, ceilings: limits }
+    }
     const value = await base(command, args, options)
     if (command === 'chat_snapshot') return { ...value, messages, lastRead: '05' }
     if (command === 'get_server_view')
@@ -3656,9 +3726,7 @@ for (const [width, height] of [
     )
 
     // In the light theme the popover takes the light colours too.
-    await page.evaluate(() =>
-      document.querySelector('.app-shell').setAttribute('data-theme', 'light'),
-    )
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
     await tada.evaluate((el) => el.blur())
     await tada.focus()
     await popover.getByText('and 14 others').waitFor()

@@ -105,6 +105,14 @@
 .settings-navigation button[aria-current='page'] svg {
   color: var(--mint);
 }
+.settings-navigation button[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  width: 3px;
+  height: 16px;
+  background: var(--mint);
+}
 .settings-picker {
   display: none;
 }

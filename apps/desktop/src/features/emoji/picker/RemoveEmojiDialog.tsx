@@ -5,7 +5,7 @@
 // date format (`addedOn`).
 import { useId, useRef, useState } from 'react'
 import type { EmojiView } from '../api'
-import { addedOn } from '../dates'
+import { useTime } from '../../display/time'
 import { removeCustomEmoji } from '../remove'
 import { asEmojiError } from './validation'
 import { Modal } from './Modal'
@@ -19,6 +19,7 @@ export function RemoveEmojiDialog({
   emoji: EmojiView
   onClose: (removed: boolean) => void
 }) {
+  const { addedOn } = useTime()
   const id = useId()
   const keep = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)

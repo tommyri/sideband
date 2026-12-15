@@ -1,22 +1,7 @@
 /* Emoji picker and its dialogs (#78, #99), as drawn on Chat and voice →
-   Emoji picker · #99 and Custom emoji · #78. The picker renders outside the
-   composer, so it carries the shared FigCraft colours itself. */
+   Emoji picker · #99 and Custom emoji · #78. */
 .emoji-picker,
 .emoji-dialog {
-  --panel: #171e26;
-  --panel-raised: #202a34;
-  --panel-hover: #293641;
-  --border: #34414e;
-  --canvas: #11161c;
-  --text: #f2f5f6;
-  --secondary: #b7c2ca;
-  --muted: #98a8b5;
-  --coral: #ff766d;
-  --on-coral: #17191e;
-  --mint: #86dac3;
-  --voice-tint: #1d3937;
-  --alert: #ffaba5;
-  --rose-tint: #432a30;
   color: var(--text);
 }
 
@@ -70,7 +55,7 @@
   padding: 0 8px 0 12px;
   gap: 10px;
   color: var(--muted);
-  background: var(--canvas);
+  background: var(--voice-canvas);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -532,7 +517,7 @@
   width: 200px;
   height: 200px;
   overflow: hidden;
-  background: var(--canvas);
+  background: var(--voice-canvas);
   border: 1px solid var(--border);
   border-radius: 8px;
   touch-action: none;
@@ -641,7 +626,7 @@
   min-height: 128px;
   margin-bottom: 4px;
   padding: 14px;
-  background: var(--canvas);
+  background: var(--voice-canvas);
   border: 1px solid var(--border);
   border-radius: 8px;
 }
@@ -718,7 +703,7 @@
   height: 42px;
   padding: 0 12px;
   color: var(--muted);
-  background: var(--canvas);
+  background: var(--voice-canvas);
   border: 1px solid var(--border);
   border-radius: 8px;
   font-weight: 600;
@@ -768,7 +753,7 @@
 
 .emoji-remove-dialog {
   width: 440px;
-  background: var(--canvas);
+  background: var(--voice-canvas);
 }
 .emoji-remove-dialog h2 {
   padding: 22px 24px 0;

@@ -19,7 +19,6 @@ import { SettingsWindow } from './features/settings/SettingsWindow'
 import { ToastRegion } from './components/Toast'
 
 export default function App() {
-  const theme = useAppStore((state) => state.theme)
   const server = useAppStore((state) => state.servers.find((s) => s.id === state.selectedServerId))
   const [startupError, setStartupError] = useState('')
 
@@ -67,7 +66,7 @@ export default function App() {
   }, [])
 
   return (
-    <div className="app-shell" data-theme={theme}>
+    <div className="app-shell">
       <div className="app-workspace">
         <ServerRail />
         {isTauri() ? (

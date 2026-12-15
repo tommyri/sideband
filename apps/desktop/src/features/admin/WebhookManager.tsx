@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { WebhookView } from '../../lib/generated/WebhookView'
@@ -16,6 +17,7 @@ export function WebhookManager(props: Props) {
   )
 }
 function WebhookPanel({ server, view, connected, close }: Props) {
+  const time = useTime()
   const dialog = useRef<HTMLDialogElement>(null)
   const alive = useRef(false)
   const generation = useRef(0)
@@ -271,7 +273,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
                         {view.members.find((m) => m.id === row.createdBy)?.username ??
                           row.createdBy}
                       </small>
-                      <small>Created {new Date(row.createdAt).toLocaleString()}</small>
+                      <small>Created {time.dateTime.format(row.createdAt)}</small>
                     </td>
                     <td>
                       {view.channels.find((c) => c.id === row.channelId)?.name ??
@@ -281,7 +283,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
                     <td>
                       {row.revokedAt === null ? 'Active' : 'Revoked'}
                       {row.revokedAt !== null && (
-                        <small>{new Date(row.revokedAt).toLocaleString()}</small>
+                        <small>{time.dateTime.format(row.revokedAt)}</small>
                       )}
                     </td>
                     <td>

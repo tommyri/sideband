@@ -121,8 +121,8 @@ export function RoomGuidance({
     (s) => s.joining?.serverId === server && s.joining.channelId === channel?.id,
   )
   const mic = useMicrophoneGuidance()
-  const mode = mic.label === 'Hold to talk' ? 'Push to talk' : mic.label
-  const from = room ?? 'your current call'
+  const mode = mic.label
+  const from = room ?? 'your current voice room'
   if (sidebar) {
     return (
       <div id="room-guidance" className="room-guidance">

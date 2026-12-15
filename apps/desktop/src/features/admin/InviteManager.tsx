@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { useEffect, useRef, useState } from 'react'
 import type { InviteView } from '../../lib/generated/InviteView'
 import type { CreatedInvite } from '../../lib/generated/CreatedInvite'
@@ -15,7 +16,6 @@ import { InvitationResult } from './InvitationResult'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import './admin.css'
 import { serverName } from '../../lib/serverName'
-const date = (value: number | null) => (value === null ? 'Never' : new Date(value).toLocaleString())
 export function InviteManager({
   server,
   view,
@@ -27,6 +27,7 @@ export function InviteManager({
   connected: boolean
   close: () => void
 }) {
+  const time = useTime()
   const dialog = useRef<HTMLDialogElement>(null)
   const [rows, setRows] = useState<InviteView[]>([])
   const [loading, setLoading] = useState(false)
@@ -259,12 +260,14 @@ export function InviteManager({
                         {view.members.find((m) => m.id === invite.createdBy)?.username ??
                           invite.createdBy}
                       </small>
-                      <small>Created {date(invite.createdAt)}</small>
+                      <small>Created {time.dateTime.format(invite.createdAt)}</small>
                     </td>
                     <td>
                       {invite.uses} / {invite.maxUses ?? '∞'}
                     </td>
-                    <td>{date(invite.expiresAt)}</td>
+                    <td>
+                      {invite.expiresAt === null ? 'Never' : time.dateTime.format(invite.expiresAt)}
+                    </td>
                     <td>{inviteStatus(invite, now)}</td>
                     <td>
                       <button

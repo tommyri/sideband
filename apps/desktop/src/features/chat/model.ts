@@ -1,13 +1,13 @@
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 export function day(timestamp: number) {
-  return new Date(timestamp).toLocaleDateString()
+  return new Date(timestamp).toDateString()
 }
-export function dayLabel(timestamp: number) {
+export function dayLabel(timestamp: number, format: Intl.DateTimeFormat) {
   const now = new Date()
   const date = day(timestamp)
-  if (date === now.toLocaleDateString()) return 'Today'
+  if (date === now.toDateString()) return 'Today'
   now.setDate(now.getDate() - 1)
-  return date === now.toLocaleDateString() ? 'Yesterday' : date
+  return date === now.toDateString() ? 'Yesterday' : format.format(timestamp)
 }
 export function grouped(previous: BridgeMessage | undefined, message: BridgeMessage) {
   return Boolean(

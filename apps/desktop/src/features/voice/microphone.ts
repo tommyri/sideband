@@ -1,32 +1,41 @@
+import { useShallow } from 'zustand/react/shallow'
 import type { ChannelView } from '../../lib/generated/ChannelView'
 import type { ConnectionStatus } from '../../lib/generated/ConnectionStatus'
 import type { ServerView } from '../../lib/generated/ServerView'
+import { isTauri } from '../../lib/tauri'
 import { useAudioStore } from '../settings/audio/store'
-import { useShortcuts } from '../settings/shortcuts/store'
+import { useShortcuts, type Snapshot } from '../settings/shortcuts/store'
 import { useVoiceStore } from './store'
 
-const modes = {
-  vad: {
-    label: 'Voice activation',
-    sidebar: 'After joining, your mic transmits when it detects speech.',
-    beforeJoin: 'After joining, your microphone will transmit when it detects speech.',
-    inCall: 'Voice activation is listening for speech.',
-    settings: 'Audio transmits when your voice reaches the activation level.',
-  },
-  open: {
-    label: 'Open microphone',
-    sidebar: 'Your microphone will transmit as soon as you join.',
-    beforeJoin: 'Your microphone will transmit automatically as soon as you join.',
-    inCall: 'Open microphone is on. Audio transmits automatically while you are unmuted.',
-    settings: 'Audio transmits automatically while you are unmuted.',
-  },
+export function bindingLabel(code: string) {
+  return code.replace(/^(Key|Digit)([A-Z0-9])$/, '$2')
 }
 
-function blocked(label: string, guidance: string) {
-  return { label, guidance, transmitting: false, canPress: false }
+// A configured global shortcut owns the gate even while the listener is
+// suspended or unavailable. Never silently enable a different in-app key.
+function talkBinding(code: string, snapshot: Snapshot | null) {
+  if (!snapshot && isTauri()) return { kind: 'loading' } as const
+  if (snapshot?.preferences.ptt || snapshot?.preferences.portal) {
+    if (snapshot.suspended || snapshot.capturing) return { kind: 'paused' } as const
+    if (!snapshot.running) return { kind: 'unavailable' } as const
+    const label = snapshot.systemBinding ? 'your system shortcut' : snapshot.labels[0]
+    if (!label) return { kind: 'unavailable' } as const
+    return { kind: 'global', label } as const
+  }
+  return code
+    ? ({ kind: 'local', label: bindingLabel(code) } as const)
+    : ({ kind: 'missing' } as const)
 }
 
-// Without a room, describe the saved talking mode before a call starts.
+export function useTalkBinding(code: string) {
+  return useShortcuts(useShallow(({ snapshot }) => talkBinding(code, snapshot)))
+}
+
+function status(label: string, guidance: string) {
+  return { label, guidance, transmitting: false, inAppPtt: false, needsKey: false }
+}
+
+// Without a room, describe the saved talking mode before joining.
 export function useMicrophoneGuidance(room?: {
   server?: string
   view?: ServerView
@@ -38,69 +47,76 @@ export function useMicrophoneGuidance(room?: {
   const active = useVoiceStore((s) => s.active)
   const mode = useAudioStore((s) => (s.loaded ? s.preferences.mode : null))
   const inAppKey = useAudioStore((s) => s.preferences.binding)
-  const globalKey = useShortcuts(({ snapshot }) => {
-    if (!snapshot?.preferences.ptt && !snapshot?.preferences.portal) return null
-    if (!snapshot.running || snapshot.suspended) return ''
-    return snapshot.systemBinding ? 'your system push-to-talk shortcut' : (snapshot.labels[0] ?? '')
-  })
+  const binding = useTalkBinding(inAppKey)
   const speaking = useVoiceStore((s) =>
     Boolean(server && view && s.speaking[server]?.includes(view.ownUserId)),
   )
   const joined = !!active && active.serverId === server && active.channelId === channel?.id
-  if (room) {
+  if (room && server) {
     if (connection === 'restoring' && joined)
-      return blocked('Rejoining voice', 'Your microphone is off while voice reconnects.')
+      return status('Rejoining voice', 'Your microphone is off while voice reconnects.')
     if (connection === 'reconnecting' && joined)
-      return blocked('Reconnecting', 'Voice transmission is paused while this call reconnects.')
+      return status('Mic off', 'Your microphone is off while voice reconnects.')
     if (connection !== 'connected')
-      return blocked('Offline', 'Connect to the server to use voice in this channel.')
-    if (!channel || !view) return blocked('Status unavailable', 'Microphone status is unavailable.')
+      return status('Offline', 'Connect to the server to use voice in this channel.')
+    if (!channel || !view) return status('Status unavailable', 'Microphone status is unavailable.')
     if (joined) {
       if (!active.ready)
-        return blocked('Rejoining voice', 'Your microphone is off while voice reconnects.')
-      if (active.deafened) return blocked('Deafened', 'You are deafened. Others cannot hear you.')
-      if (active.muted) return blocked('Muted', 'You are muted. Others cannot hear you.')
+        return status('Rejoining voice', 'Your microphone is off while voice reconnects.')
+      if (active.deafened) return status('Deafened', 'You are deafened. Others cannot hear you.')
+      if (active.muted) return status('Muted', 'You are muted. Others cannot hear you.')
       if (
         view.participants.some(
           (p) => p.userId === view.ownUserId && p.channelId === channel.id && p.serverMuted,
         )
       )
-        return blocked('Server muted', 'A moderator muted you in this channel.')
+        return status('Server muted', 'A moderator muted you in this channel.')
     }
-    if (!channel.canSpeak) return blocked('Listen only', 'You can only listen in this channel.')
+    if (!channel.canSpeak) return status('Listen only', 'You can only listen in this channel.')
   }
-  const transmitting = joined && speaking
-  if (transmitting)
-    return {
-      label: 'Transmitting',
-      guidance: 'Your microphone is transmitting to this channel.',
-      transmitting,
-      canPress: mode === 'ptt',
-    }
   if (mode === 'ptt') {
-    const key = globalKey ?? inAppKey.replace(/^(Key|Digit)([A-Z0-9])$/, '$2')
-    const control = key || 'the talk button'
+    if (binding.kind === 'loading') return status('Mic off', 'Checking push-to-talk shortcuts…')
+    if (binding.kind === 'missing') {
+      const guidance =
+        surface === 'settings'
+          ? 'Choose an in-app key to speak while Sideband is focused.'
+          : joined
+            ? 'Your microphone is off. Set up a key to speak.'
+            : 'You’ll choose a key after joining. Your microphone stays off until then.'
+      return { ...status('Push-to-talk', guidance), needsKey: true }
+    }
+    if (binding.kind === 'unavailable')
+      return status(
+        'Key unavailable',
+        'Your global shortcut is unavailable. Your microphone is off.',
+      )
+    if (binding.kind === 'paused') return status('Mic off', 'Your global shortcut is paused.')
+    const hold = 'Hold ' + binding.label
+    const guidance =
+      joined || surface === 'settings'
+        ? hold +
+          (surface === 'settings' && binding.kind === 'local'
+            ? ' to speak while Sideband is focused.'
+            : ' to speak.')
+        : 'After joining, hold ' + binding.label + ' to speak.'
     return {
-      label: 'Hold to talk',
-      sidebar: `Hold ${control} to speak in voice.`,
-      guidance: joined
-        ? `Hold ${control} to speak${surface === 'settings' ? ' while you are unmuted' : ''}.`
-        : `After joining, hold ${control} to speak.`,
-      transmitting: false,
-      canPress: joined,
+      ...status(joined && speaking ? 'Transmitting' : joined ? hold : 'Push-to-talk', guidance),
+      sidebar: hold + ' to speak in voice.',
+      transmitting: joined && speaking,
+      inAppPtt: joined && binding.kind === 'local',
     }
   }
-  const configured = mode === 'vad' || mode === 'open' ? modes[mode] : null
-  if (!configured) return blocked('Mode unavailable', 'Check your talking mode in Audio settings.')
+  if (mode !== 'vad')
+    return status('Mode unavailable', 'Check your talking mode in Audio settings.')
+  const guidance =
+    surface === 'settings'
+      ? 'Your microphone transmits when it detects speech.'
+      : joined
+        ? 'Voice activation is listening for speech.'
+        : 'After joining, your microphone will transmit when it detects speech.'
   return {
-    label: configured.label,
-    sidebar: configured.sidebar,
-    guidance: joined
-      ? surface === 'settings'
-        ? configured.settings
-        : configured.inCall
-      : configured.beforeJoin,
-    transmitting,
-    canPress: false,
+    ...status(joined && speaking ? 'Transmitting' : 'Voice activation', guidance),
+    sidebar: 'After joining, your mic transmits when it detects speech.',
+    transmitting: joined && speaking,
   }
 }

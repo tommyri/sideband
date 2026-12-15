@@ -31,10 +31,58 @@
   /* FigCraft draws every size with Inter's text cut. Keep the variable font
      there too, rather than switching large headings to Inter Display. */
   font-optical-sizing: none;
-  color: #f5f7f9;
-  background: #0d1116;
+  color-scheme: dark;
+  --rail: #0d1116;
+  --border-soft: #28313b;
+  --focus: #a5cfff;
+  --green: #49da75;
+  --amber: #e9b757;
+  --coral-muted: rgb(255 91 85 / 13%);
+  --panel: #171e26;
+  --panel-raised: #202a34;
+  --panel-hover: #293641;
+  --border: #34414e;
+  --text: #f2f5f6;
+  --secondary: #b7c2ca;
+  --muted: #98a8b5;
+  --coral: #ff766d;
+  --on-coral: #17191e;
+  --mint: #86dac3;
+  --voice-canvas: #11161c;
+  --avatar-lilac: #c6bbdc;
+  --avatar-sage: #afcec4;
+  --voice-tint: #1d3937;
+  --alert: #ffaba5;
+  --rose-tint: #432a30;
+  --bg: var(--voice-canvas);
+  --subtle: var(--muted);
+  color: var(--text);
+  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+/* Root scope also covers portals, popovers and native form controls. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --rail: #ebece9;
+  --border-soft: #d2d5d1;
+  --focus: #185da4;
+  --green: #165c4e;
+  --amber: #855a00;
+  --coral-muted: rgb(223 69 63 / 11%);
+  --panel: #f1f2ef;
+  --panel-raised: #fff;
+  --panel-hover: #e6e8e5;
+  --border: #b5bcb9;
+  --text: #1a2026;
+  --secondary: #37444d;
+  --muted: #55636e;
+  --mint: #165c4e;
+  --voice-canvas: #f7f7f5;
+  --voice-tint: #d8eee8;
+  --alert: #862c34;
+  --rose-tint: #f7e1e1;
 }
 
 * {
@@ -44,8 +92,6 @@
 html,
 body,
 #root {
-  min-width: 760px;
-  min-height: 600px;
   width: 100%;
   height: 100%;
   margin: 0;
@@ -65,31 +111,15 @@ button {
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid #ff655f;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .app-shell {
   --sidebar-row-gap: 4px;
-  --avatar-lilac: #c6bbdc;
   --action-height: 36px;
   --action-padding: 12px;
   --row-inset: 16px;
-  --bg: #0d1116;
-  --rail: #10161d;
-  --panel: #151b22;
-  --panel-raised: #1a212a;
-  --panel-hover: #202934;
-  --border: #28313b;
-  --border-soft: #202833;
-  --text: #f5f7f9;
-  --muted: #929eaa;
-  --subtle: #66717d;
-  --coral: #ff5b55;
-  --on-coral: #0d1116;
-  --coral-muted: rgb(255 91 85 / 13%);
-  --green: #49da75;
-  --focus: #a5cfff;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
@@ -103,80 +133,6 @@ textarea:focus-visible {
   grid-template-columns: 72px 248px minmax(400px, 1fr) 208px auto;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-}
-
-/* Shared FigCraft surfaces. */
-.profile-default-dialog,
-.invites-dialog,
-.recovery-banner,
-.join-server,
-.server-home,
-.settings-window,
-.quick-profile,
-.profile-settings,
-.audio-settings,
-.personal-audio,
-.has-chat,
-.chat-composer,
-.voice-dock {
-  --panel: #171e26;
-  --panel-raised: #202a34;
-  --panel-hover: #293641;
-  --border: #34414e;
-  --text: #f2f5f6;
-  --secondary: #b7c2ca;
-  --muted: #98a8b5;
-  --coral: #ff766d;
-  --on-coral: #17191e;
-  --mint: #86dac3;
-  --voice-canvas: #11161c;
-  --avatar-sage: #afcec4;
-  --voice-tint: #1d3937;
-  --alert: #ffaba5;
-  --rose-tint: #432a30;
-}
-.app-shell[data-theme='light']
-  :is(
-    .profile-default-dialog,
-    .invites-dialog,
-    .recovery-banner,
-    .join-server,
-    .server-home,
-    .settings-window,
-    .quick-profile,
-    .profile-settings,
-    .audio-settings,
-    .personal-audio,
-    .has-chat,
-    .chat-composer,
-    .voice-dock
-  ) {
-  --panel: #f1f2ef;
-  --panel-raised: #fff;
-  --panel-hover: #e6e8e5;
-  --border: #b5bcb9;
-  --text: #1a2026;
-  --secondary: #37444d;
-  --muted: #55636e;
-  --mint: #165c4e;
-  --voice-canvas: #f7f7f5;
-  --voice-tint: #d8eee8;
-  --alert: #862c34;
-  --rose-tint: #f7e1e1;
-}
-.app-shell[data-theme='light'] {
-  --focus: #185da4;
-  --bg: #f7f7f5;
-  --rail: #ebece9;
-  --panel: #f1f2ef;
-  --panel-raised: #ffffff;
-  --panel-hover: #e6e8e5;
-  --border: #d2d5d1;
-  --border-soft: #dfe1dd;
-  --text: #1a2026;
-  --muted: #667079;
-  --subtle: #8a9298;
-  --coral-muted: rgb(223 69 63 / 11%);
 }
 
 .icon-button {
@@ -279,7 +235,7 @@ textarea:focus-visible {
 
 .server-button:hover,
 .server-button.active {
-  color: white;
+  color: var(--on-coral);
   background: var(--coral);
   border-color: var(--coral);
   border-radius: 8px;
@@ -317,7 +273,7 @@ textarea:focus-visible {
 
 .status-dot.connecting,
 .status-dot.reconnecting {
-  background: #f2b544;
+  background: var(--amber);
 }
 
 .status-dot.failed {
@@ -332,8 +288,8 @@ textarea:focus-visible {
 
 .server-button.add-server:hover {
   color: white;
-  background: #218c4c;
-  border-color: #218c4c;
+  background: #146c3b;
+  border-color: #146c3b;
 }
 
 .rail-avatar {
@@ -468,13 +424,13 @@ textarea:focus-visible {
 .channel-row.active svg:first-child,
 .channel-row.voice-active svg:first-child,
 .live-icon {
-  color: var(--coral);
+  color: var(--alert);
 }
 
 .unread-count {
   min-width: 17px;
   padding: 2px 5px;
-  color: white;
+  color: var(--on-coral);
   text-align: center;
   background: var(--coral);
   border-radius: 8px;
@@ -677,7 +633,7 @@ textarea:focus-visible {
 }
 
 .debug-trigger {
-  color: var(--coral);
+  color: var(--alert);
 }
 
 .message-scroll {
@@ -935,7 +891,7 @@ textarea:focus-visible {
   display: grid;
   width: 31px;
   height: 31px;
-  color: var(--coral);
+  color: var(--alert);
   background: var(--coral-muted);
   place-items: center;
 }
@@ -1035,7 +991,7 @@ textarea:focus-visible {
   display: block;
   margin: 8px 0 0 14px;
   overflow: hidden;
-  color: #8e99a6;
+  color: var(--muted);
   font-size: 8px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1105,7 +1061,7 @@ textarea:focus-visible {
 .trust-warning {
   border-left: 3px solid #ff5b55;
   padding-left: 14px;
-  color: #ffaaa5;
+  color: var(--alert);
 }
 .button.primary.danger {
   background: #b52d31;
@@ -1215,7 +1171,7 @@ textarea:focus-visible {
   bottom: -3px;
   right: -3px;
   background: var(--coral);
-  color: white;
+  color: var(--on-coral);
   font-size: 10px;
   padding: 2px 5px;
   border-radius: 8px;
@@ -1226,13 +1182,14 @@ textarea:focus-visible {
 }
 .status-dot.reconnecting,
 .status-dot.connecting {
-  background: #eabf63;
+  background: var(--amber);
 }
 .startup-error {
   position: fixed;
   bottom: 20px;
   left: 90px;
-  background: #622;
+  color: var(--alert);
+  background: var(--rose-tint);
   padding: 12px;
 }
 
@@ -1723,7 +1680,7 @@ textarea:focus-visible {
 .member-flags {
   display: flex;
   gap: 2px;
-  color: var(--coral);
+  color: var(--alert);
   font-size: 10px;
 }
 .member-presence {
@@ -1738,7 +1695,7 @@ textarea:focus-visible {
   background: var(--green);
 }
 .member-presence.idle {
-  background: #e9b757;
+  background: var(--amber);
 }
 .member-presence.do-not-disturb {
   background: var(--coral);
@@ -1897,7 +1854,7 @@ textarea:focus-visible {
   background: var(--mint);
 }
 .quality-dot.fair {
-  background: #e9b757;
+  background: var(--amber);
 }
 .quality-dot.poor {
   background: var(--coral);
@@ -1906,8 +1863,8 @@ textarea:focus-visible {
   display: flex;
   justify-content: space-between;
   padding: 12px 20px;
-  color: var(--text);
-  background: #6b2529;
+  color: var(--alert);
+  background: var(--rose-tint);
 }
 .voice-feedback p {
   overflow-wrap: anywhere;
@@ -1952,7 +1909,7 @@ textarea:focus-visible {
   display: grid;
   width: 38px;
   height: 38px;
-  color: white;
+  color: var(--on-coral);
   background: var(--coral);
   place-items: center;
 }
@@ -2005,7 +1962,7 @@ textarea:focus-visible {
 .form-error {
   margin: 0;
   padding: 9px 10px;
-  color: #ff8d88;
+  color: var(--alert);
   background: var(--coral-muted);
   border-left: 2px solid var(--coral);
   font-size: 11px;

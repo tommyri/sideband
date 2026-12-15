@@ -9,10 +9,10 @@ import { SettingsWindow } from '../SettingsWindow'
 import { closeSettings, openSettings } from '../navigation'
 import { ServerHome } from '../../onboarding/ServerHome'
 import { useAppStore } from '../../../store/app-store'
-vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
+vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn(), isTauri: () => false }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
 const env = {
-  preferences: defaults,
+  preferences: { ...defaults, binding: 'Space' },
   devices: [
     { id: 'mic', name: 'USB microphone', input: true, output: false, inputChannels: 2 },
     { id: 'desk', name: 'Desk interface', input: true, output: true, inputChannels: 8 },
@@ -122,7 +122,10 @@ describe('audio preferences', () => {
     expect(invokeBridge).not.toHaveBeenCalledWith('test_audio', expect.anything())
     expect(invokeBridge).not.toHaveBeenCalledWith('audio_level')
     fireEvent.click(check)
-    expect(invokeBridge).toHaveBeenCalledWith('test_audio', { preferences: defaults, kind: 'mic' })
+    expect(invokeBridge).toHaveBeenCalledWith('test_audio', {
+      preferences: env.preferences,
+      kind: 'mic',
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Stop test' }))
     expect(await screen.findByText('Local audio test stopped.')).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -168,7 +171,7 @@ describe('audio preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
     await screen.findByText('Applied and saved.')
     expect(invokeBridge).toHaveBeenCalledWith('save_audio', {
-      preferences: { ...defaults, inputChannel: 2 },
+      preferences: { ...env.preferences, inputChannel: 2 },
     })
     fireEvent.change(select, { target: { value: '0' } })
     expect(select).toHaveDisplayValue('Average of all inputs')
@@ -203,7 +206,7 @@ describe('audio preferences', () => {
   it('shows input 1 for a saved input the device does not have, and keeps it', async () => {
     vi.mocked(invokeBridge).mockImplementation(async (command) =>
       command === 'audio_environment'
-        ? { ...env, preferences: { ...defaults, input: 'desk', inputChannel: 5 } }
+        ? { ...env, preferences: { ...env.preferences, input: 'desk', inputChannel: 5 } }
         : undefined,
     )
     render(<AudioSettings close={() => {}} />)
@@ -219,7 +222,7 @@ describe('audio preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
     await screen.findByText('Applied and saved.')
     expect(invokeBridge).toHaveBeenCalledWith('save_audio', {
-      preferences: { ...defaults, input: 'mic', inputChannel: 5 },
+      preferences: { ...env.preferences, input: 'mic', inputChannel: 5 },
     })
   })
   it('falls back from Average on a mono device', async () => {
@@ -249,7 +252,7 @@ describe('audio preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
     await screen.findByText('Applied and saved.')
     expect(invokeBridge).toHaveBeenCalledWith('save_audio', {
-      preferences: { ...defaults, input: 'mic', mode: 'vad', threshold: -35 },
+      preferences: { ...env.preferences, input: 'mic', mode: 'vad', threshold: -35 },
     })
   })
   it('reports save failures without publishing unsaved preferences', async () => {
@@ -266,7 +269,7 @@ describe('audio preferences', () => {
     let finish!: () => void
     vi.mocked(invokeBridge).mockImplementation(async (command) => {
       if (command === 'audio_environment')
-        return { ...env, microphone: 'Denied', preferences: { ...defaults, mode: 'open' } }
+        return { ...env, microphone: 'Denied', preferences: { ...env.preferences, mode: 'vad' } }
       if (command === 'save_audio')
         return new Promise<void>((resolve) => {
           finish = resolve
@@ -279,7 +282,7 @@ describe('audio preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }))
     expect(mode).toBeDisabled()
-    expect(screen.getByText('Active now · Open microphone')).toBeVisible()
+    expect(screen.getByText('Active now · Voice activation')).toBeVisible()
     expect(screen.getByText(/Microphone access is off/)).toBeVisible()
     expect(screen.queryByRole('dialog', { name: 'Discard the microphone change?' })).toBeNull()
     finish()
@@ -295,10 +298,10 @@ describe('audio preferences', () => {
       }),
     )
     const earlier = environment()
-    await save({ ...defaults, mode: 'open' })
+    await save({ ...env.preferences, mode: 'vad' })
     finishLoading(env)
-    expect((await earlier).preferences.mode).toBe('open')
-    expect(useAudioStore.getState().preferences.mode).toBe('open')
+    expect((await earlier).preferences.mode).toBe('vad')
+    expect(useAudioStore.getState().preferences.mode).toBe('vad')
   })
   it('Apple mode resets incompatible software stages and device selection', async () => {
     render(<AudioSettings close={() => {}} />)
@@ -313,21 +316,64 @@ describe('audio preferences', () => {
   })
   it('focuses binding capture and records a keyboard gesture', async () => {
     render(<AudioSettings close={() => {}} />)
-    await expand()
-    const button = await screen.findByRole('button', { name: 'Capture in-app binding' })
+    const button = await screen.findByRole('button', { name: 'In-app key · Space' })
     fireEvent.click(button)
     expect(button).toHaveFocus()
     fireEvent.keyDown(button, { key: 'v', code: 'KeyV' })
-    expect(button).toHaveTextContent('KeyV')
+    expect(button).toHaveTextContent('In-app key · V')
     fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
     await screen.findByText('Applied and saved.')
     expect(useAudioStore.getState().preferences.binding).toBe('KeyV')
   })
   it('does not offer capture when the compositor owns the binding', async () => {
-    vi.mocked(invokeBridge).mockResolvedValue({ ...env, systemBinding: true })
+    vi.mocked(invokeBridge).mockResolvedValue({
+      ...env,
+      preferences: defaults,
+      systemBinding: true,
+    })
     render(<AudioSettings close={() => {}} />)
-    await expand()
-    expect(await screen.findByRole('button', { name: 'Capture in-app binding' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'Global shortcuts' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Set up key' })).toBeNull()
+  })
+  it('requires a key before applying push-to-talk and keeps voice activation active until then', async () => {
+    vi.mocked(invokeBridge).mockResolvedValueOnce({
+      ...env,
+      mouse: true,
+      preferences: { ...defaults, mode: 'vad' },
+    })
+    render(<AudioSettings close={() => {}} />)
+    const mode = await screen.findByLabelText('Talking mode')
+    expect(screen.queryByRole('option', { name: 'Open microphone' })).toBeNull()
+    fireEvent.change(mode, { target: { value: 'ptt' } })
+    const setup = screen.getByRole('button', { name: 'Set up key' })
+    expect(setup).toHaveFocus()
+    expect(screen.queryByRole('button', { name: 'Apply settings' })).toBeNull()
+    fireEvent.click(setup)
+    fireEvent.keyDown(setup, { key: 'Escape', code: 'Escape' })
+    expect(setup).toHaveTextContent('Set up key')
+    fireEvent.click(setup)
+    fireEvent.pointerDown(setup, { button: 0 })
+    expect(setup).toHaveTextContent('Press a key or mouse button')
+    fireEvent.pointerDown(setup, { button: 4 })
+    expect(setup).toHaveTextContent('Mouse4')
+    expect(useAudioStore.getState().preferences.mode).toBe('vad')
+    fireEvent.click(screen.getByRole('button', { name: 'Apply settings' }))
+    await screen.findByText('Active now · Push-to-talk')
+    expect(useAudioStore.getState().preferences.binding).toBe('Mouse4')
+  })
+  it('acknowledges the one-time migration without resetting the device or applying a draft', async () => {
+    vi.mocked(invokeBridge).mockResolvedValueOnce({
+      ...env,
+      openMicrophoneRemoved: true,
+      preferences: { ...env.preferences, mode: 'vad', input: 'mic' },
+    })
+    render(<AudioSettings close={() => {}} />)
+    expect(await screen.findByText('Voice activation has replaced Open microphone.')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Got it' })).toBeNull())
+    expect(invokeBridge).toHaveBeenCalledWith('acknowledge_voice_activation')
+    expect(invokeBridge).not.toHaveBeenCalledWith('save_audio', expect.anything())
+    expect(screen.getByLabelText('Microphone')).toHaveValue('mic')
   })
   it('calibration uses local samples and changes the draft until Apply', async () => {
     render(<AudioSettings close={() => {}} />)

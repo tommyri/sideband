@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { CreatedInvite } from '../../lib/generated/CreatedInvite'
@@ -26,6 +27,7 @@ export function InvitationResult({
   invite: CreatedInvite
   done: () => void
 }) {
+  const time = useTime()
   const [address, setAddress] = useState(
     localAddress(server.host) ? '' : addressText(server.host, server.port),
   )
@@ -62,14 +64,7 @@ export function InvitationResult({
   if (target && target.httpsPort !== target.port)
     fields.push([invitationLabels.httpsPort, String(target.httpsPort)])
   fields.push([invitationLabels.code, invite.code])
-  if (invite.expiresAt != null)
-    fields.push([
-      'Expires',
-      new Date(invite.expiresAt).toLocaleString(undefined, {
-        dateStyle: 'medium',
-        timeStyle: 'long',
-      }),
-    ])
+  if (invite.expiresAt != null) fields.push(['Expires', time.expiry.format(invite.expiresAt)])
   const title = `Join ${server.label} on Sideband`
   const instruction = 'In Sideband, choose Add server and paste this invitation.'
   const invitation = [

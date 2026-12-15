@@ -83,9 +83,6 @@ export function imageProblem(image: ImageFacts, { serverName, limits }: Context)
   return null
 }
 
-const hhmm = (at: number) =>
-  new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
-
 type Place = 'name' | 'file' | 'footer'
 type Copy = { place: Place; text: (error: EmojiError) => string }
 
@@ -151,9 +148,7 @@ export function refusal(
     // what the member already added, so the sentence names neither.
     emoji_rate_limited: {
       place: 'footer',
-      text: (e) =>
-        'You’ve reached the limit for emoji added in the last 10 minutes.' +
-        (e.retryAfterMs !== null ? ` Try again at ${hhmm(Date.now() + e.retryAfterMs)}.` : ''),
+      text: () => 'You’ve reached the limit for emoji added in the last 10 minutes.',
     },
     upload_quota: {
       place: 'footer',
@@ -178,7 +173,12 @@ export function refusal(
     failed: general,
   }
   const entry = copy[error.code] ?? general
-  return { place: entry.place, text: entry.text(error) }
+  // Keep the deadline fixed when a display change reformats the error.
+  const retryAt =
+    error.code === 'emoji_rate_limited' && error.retryAfterMs !== null
+      ? Date.now() + error.retryAfterMs
+      : undefined
+  return { place: entry.place, text: entry.text(error), retryAt }
 }
 
 /** An `EmojiError` from a rejected command, or a generic failure. */

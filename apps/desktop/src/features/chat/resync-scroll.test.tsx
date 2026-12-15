@@ -40,6 +40,7 @@ vi.mock('../../lib/api', () => ({ sendMessage: vi.fn() }))
 import { invokeBridge } from '../../lib/tauri'
 import { Chat } from './Chat'
 import { receiveChatEvent } from './api'
+import { useDisplay } from '../display/preferences'
 import { resetEmojiSets } from '../emoji/useEmojiSet'
 
 const run = (...ids: string[]): BridgeMessage[] =>
@@ -84,6 +85,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  useDisplay.setState({ clock: '24-hour' })
   vi.clearAllMocks()
 })
 
@@ -94,6 +96,22 @@ async function resync(next: BridgeMessage[]) {
     expect(invokeBridge).toHaveBeenLastCalledWith('chat_snapshot', expect.anything()),
   )
 }
+
+it('reformats timestamps in place without moving the reader or changing message instants', async () => {
+  const date = new Date(2001, 11, 18, 18, 7)
+  messages = run('02').map((m) => ({ ...m, createdAt: date.getTime() }))
+  render(<Chat server="s" channel="c" name="general" connected />)
+  const stamp = await screen.findByText('18:07')
+  expect(screen.getByText('18/12/2001')).toBeVisible()
+  virtual.scrollToEnd.mockClear()
+  virtual.scrollToIndex.mockClear()
+  act(() => useDisplay.setState({ clock: '12-hour' }))
+  expect(stamp).toHaveTextContent('6:07 PM')
+  expect(stamp).toHaveAttribute('datetime', date.toISOString())
+  expect(screen.getByText('12/18/2001')).toBeVisible()
+  expect(virtual.scrollToEnd).not.toHaveBeenCalled()
+  expect(virtual.scrollToIndex).not.toHaveBeenCalled()
+})
 
 it('shows the oldest kept message when a resync dropped the row being read', async () => {
   render(<Chat server="s" channel="c" name="general" connected />)

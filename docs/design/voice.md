@@ -93,7 +93,7 @@ problem we do not have.
 capture device
   → 48 kHz, mono or stereo (rubato only when the device rate is not 48 kHz)
   → optional chain: echo cancellation, noise suppression, automatic gain
-  → gate (push-to-talk, voice activation, or open mic)
+  → desktop gate (push-to-talk or voice activation)
   → Opus encode, one frame
   → datagram header + payload
 
@@ -209,7 +209,7 @@ stay queued. A pacer in the worker keeps the queue bounded:
   left. Below 2.5 ms, or when the device ran dry and the queue is still empty
   a quantum later, it inserts one silent quantum.
 - It drops or pads next to a quantum below −60 dBFS, waiting up to 3 s for
-  one. Music and open microphones may never have one; then it cuts with
+  one. For continuous signals such as music, it may need to cut with
   2.5 ms fades on both sides.
 - The ring holds at most 250 ms. A quantum that does not fit is dropped and
   counted. With a resampler, 50 ms of that is at 48 kHz and 200 ms at the
@@ -239,7 +239,7 @@ thread. The device callbacks themselves run on the host's own real-time
 threads (CoreAudio, WASAPI, PipeWire). A refusal (on Linux: rtkit missing
 or stopped, no system bus, a container, limits too low) leaves normal
 priority; the worker logs "voice worker keeps normal priority" once with
-the reason, and the call goes on. Settings changes, device
+the reason, and voice stays connected. Settings changes, device
 reopens and device teardown run on a separate setup thread so the worker
 does not stall, except Apple's VoiceProcessingIO unit, which is not `Send`
 and stays on the worker.

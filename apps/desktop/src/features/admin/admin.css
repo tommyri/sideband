@@ -4,9 +4,9 @@
   max-height: calc(100vh - 40px);
   overflow: auto;
   padding: 24px;
-  background: var(--panel, #151b22);
-  color: var(--text, #f5f7f9);
-  border: 1px solid var(--border, #28313b);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 12px;
 }
 .admin-dialog::backdrop {
@@ -38,13 +38,13 @@
 }
 .invite-create small {
   flex-basis: 100%;
-  color: var(--muted, #929eaa);
+  color: var(--muted);
 }
 .admin-dialog input,
 .admin-dialog select {
-  background: var(--bg, #0d1116);
+  background: var(--bg);
   color: inherit;
-  border: 1px solid var(--border, #28313b);
+  border: 1px solid var(--border);
   border-radius: 5px;
   padding: 9px;
   min-width: 0;
@@ -140,17 +140,17 @@
 .admin-dialog th,
 .admin-dialog td {
   padding: 10px;
-  border-bottom: 1px solid var(--border, #28313b);
+  border-bottom: 1px solid var(--border);
 }
 .admin-dialog td small {
   display: block;
   overflow-wrap: anywhere;
-  color: var(--muted, #929eaa);
+  color: var(--muted);
 }
 .invite-confirm {
   margin-top: 16px;
   padding: 16px;
-  border: 1px solid #ff655f;
+  border: 1px solid var(--alert);
   border-radius: 8px;
 }
 .invite-confirm button {
@@ -194,7 +194,7 @@
 }
 .channel-editor {
   margin: 20px 0;
-  border: 1px solid var(--border, #28313b);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px;
 }
@@ -211,9 +211,9 @@
   gap: 6px;
 }
 .channel-editor textarea {
-  background: var(--bg, #0d1116);
+  background: var(--bg);
   color: inherit;
-  border: 1px solid var(--border, #28313b);
+  border: 1px solid var(--border);
   border-radius: 5px;
   padding: 9px;
   resize: vertical;
@@ -249,7 +249,7 @@
 .permission-choice small,
 .override-choice small {
   display: block;
-  opacity: 0.75;
+  color: var(--secondary);
   font-weight: normal;
 }
 .override-choice {
@@ -278,7 +278,7 @@
   overflow-wrap: anywhere;
 }
 .role-list li > small {
-  opacity: 0.75;
+  color: var(--secondary);
 }
 .role-list .channel-tools {
   margin-left: auto;
@@ -344,12 +344,12 @@
 }
 .server-settings-fields small,
 .server-identity {
-  color: var(--muted, #929eaa);
+  color: var(--muted);
 }
 .server-settings textarea {
-  background: var(--bg, #0d1116);
-  color: var(--text, #f5f7f9);
-  border: 1px solid var(--border, #28313b);
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
   border-radius: 5px;
   padding: 9px;
   resize: vertical;
@@ -381,7 +381,7 @@
   height: 80px;
   object-fit: contain;
   border-radius: 12px;
-  background: var(--bg, #0d1116);
+  background: var(--bg);
 }
 .server-icon-placeholder {
   display: grid;
@@ -390,7 +390,7 @@
   font-size: 0.8rem;
 }
 .server-identity {
-  border-top: 1px solid var(--border, #28313b);
+  border-top: 1px solid var(--border);
   padding-top: 1rem;
 }
 .server-identity dd {
@@ -431,9 +431,9 @@
   flex: 1;
 }
 .member-manager textarea {
-  background: var(--bg, #0d1116);
+  background: var(--bg);
   color: inherit;
-  border: 1px solid var(--border, #28313b);
+  border: 1px solid var(--border);
   border-radius: 5px;
   padding: 9px;
   resize: vertical;

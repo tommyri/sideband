@@ -1,4 +1,5 @@
-import { memo, useCallback, useState, type CSSProperties, type ReactNode } from 'react'
+import { useTime } from '../display/time'
+import { memo, useCallback, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
@@ -7,7 +8,7 @@ import { openChatLink, errorText } from '../chat/api'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import { serverName } from '../../lib/serverName'
-import { chats, palette, timeLabel, username, webLink, type Draft } from './model'
+import { chats, username, webLink, type Draft } from './model'
 import './welcome.css'
 
 // Resolve after Markdown parsing. Only replace text nodes, never code, attributes
@@ -105,6 +106,7 @@ export function WelcomeContent({
   view: ServerView
   openChat?: (id: string) => void
 }) {
+  const time = useTime()
   const [error, setError] = useState('')
   const member = username(view)
   const destinations = chats(view)
@@ -200,11 +202,11 @@ export function WelcomeContent({
         return (
           <section className="welcome-event" key={id}>
             <div aria-hidden="true">
-              <span>{date.toLocaleDateString('en-GB', { month: 'short' })}</span>
+              <span>{time.month.format(date)}</span>
               {date.getDate()}
             </div>
             <h3>{block.title}</h3>
-            <time dateTime={date.toISOString()}>{timeLabel(block.startsAtMs)}</time>
+            <time dateTime={date.toISOString()}>{time.eventLabel(block.startsAtMs)}</time>
             {block.description && <p>{block.description}</p>}
           </section>
         )
@@ -215,7 +217,7 @@ export function WelcomeContent({
     <article
       aria-label="Server welcome"
       className="welcome-content"
-      style={{ '--accent': palette[page.accent] } as CSSProperties}
+      data-welcome-accent={page.accent}
     >
       {page.order.map(render)}
       {error && <p role="alert">{error}</p>}

@@ -63,7 +63,7 @@
   cursor: pointer;
 }
 .search-results button:hover {
-  border-color: var(--coral);
+  border-color: var(--mint);
 }
 .search-meta {
   display: flex;
@@ -86,7 +86,7 @@
 }
 .search-jump {
   font-size: 12px;
-  color: var(--coral);
+  color: var(--mint);
 }
 @media (max-width: 600px) {
   .search-filters {

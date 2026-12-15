@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../api'
+import { useDisplay } from '../../display/preferences'
 import { useAppStore } from '../../../store/app-store'
 import { useVoiceStore } from '../../voice/store'
 import { Composer } from '../../chat/Composer'
@@ -87,6 +88,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  useDisplay.setState({ clock: '24-hour' })
   vi.clearAllMocks()
   changed = null
 })
@@ -322,10 +324,10 @@ describe('permission gating and the menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove :tapeloop:' }))
     const dialog = screen.getByRole('dialog', { name: 'Remove :tapeloop:?' })
     expect(within(dialog).getByRole('button', { name: 'Keep emoji' })).toHaveFocus()
-    // The system's format, as on the Manage emoji page, with the year once
+    // The selected format, as on the Manage emoji page, with the year once
     // it is not this year.
     const added = new Date(Date.UTC(2026, 11, 3))
-    const expected = new Intl.DateTimeFormat(undefined, {
+    const expected = new Intl.DateTimeFormat('en-GB', {
       day: 'numeric',
       month: 'short',
       ...(added.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
@@ -585,6 +587,25 @@ describe('Add emoji', () => {
     fireEvent.click(add)
     await waitFor(() => expect(api.addEmoji).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add emoji' })).toBeNull())
+  })
+
+  it('reformats the original retry deadline when the member changes clocks', async () => {
+    vi.mocked(api.addEmoji).mockRejectedValueOnce({
+      code: 'emoji_rate_limited',
+      retryAfterMs: 60_000,
+    })
+    const dialog = await addDialog()
+    await readyToAdd(dialog)
+    const now = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 15, 18, 6).getTime())
+    try {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add emoji' }))
+      await waitFor(() => expect(dialog).toHaveTextContent('Try again at 18:07.'))
+      now.mockReturnValue(new Date(2026, 11, 15, 18, 7).getTime())
+      act(() => useDisplay.setState({ clock: '12-hour' }))
+      expect(dialog).toHaveTextContent('Try again at 6:07 PM.')
+    } finally {
+      now.mockRestore()
+    }
   })
 
   it('stays open while the server has the upload', async () => {

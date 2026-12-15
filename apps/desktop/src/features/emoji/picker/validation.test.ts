@@ -119,11 +119,15 @@ describe('server refusals', () => {
     expect(refusal(error('emoji_rate_limited'), 'x', image, context).text).toMatch(
       /^You’ve reached the limit for emoji added in the last 10 minutes\.$/,
     )
-    expect(
-      refusal(error('emoji_rate_limited', { retryAfterMs: 60_000 }), 'x', image, context).text,
-    ).toMatch(
-      /^You’ve reached the limit for emoji added in the last 10 minutes\. Try again at \d\d:\d\d\.$/,
+    const start = Date.now()
+    const result = refusal(
+      error('emoji_rate_limited', { retryAfterMs: 60_000 }),
+      'x',
+      image,
+      context,
     )
+    expect(result.retryAt).toBeGreaterThanOrEqual(start + 60_000)
+    expect(result.retryAt).toBeLessThanOrEqual(Date.now() + 60_000)
     // No number: the member may have added more than a lowered limit, and
     // without limits the sentence still holds.
     expect(

@@ -176,13 +176,10 @@ pub async fn install_update(
         .offer
         .as_ref()
         .ok_or_else(|| error("Check for an update first."))?;
-    // Prevent new calls/device tests while installing; don't interrupt an existing call.
+    // Keep joins and device checks out of the installation window.
     let _operation = state.operations.lock().await;
-    if state.voice.lock().await.is_some() || state.audio_test.lock().await.is_some() {
-        return Err(error(
-            "Leave your voice call and stop audio tests before updating.",
-        ));
-    }
+    let in_voice = state.voice.lock().await.is_some();
+    require_idle_audio(in_voice, state.audio_test.lock().await.is_some())?;
     update
         .download_and_install(|_, _| {}, || {})
         .await
@@ -190,9 +187,27 @@ pub async fn install_update(
     app.restart();
 }
 
+fn require_idle_audio(in_voice: bool, testing: bool) -> Result<(), ApiError> {
+    if in_voice || testing {
+        return Err(error("Leave voice and stop audio tests before updating."));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn updates_require_leaving_voice_and_stopping_audio_tests() {
+        require_idle_audio(false, false).unwrap();
+        for (voice, test) in [(true, false), (false, true), (true, true)] {
+            assert_eq!(
+                require_idle_audio(voice, test).unwrap_err().message,
+                "Leave voice and stop audio tests before updating."
+            );
+        }
+    }
 
     #[test]
     fn channel_changes_only_the_release_tag() {

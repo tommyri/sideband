@@ -7,4 +7,4 @@ export type AudioEnvironment = { preferences: AudioPreferences, devices: Array<A
  * The system default input, whose inputs the select offers while the
  * microphone is "System default".
  */
-defaultInput: string | null, microphone: string, apple: boolean, sonora: boolean, rnnoise: boolean, mouse: boolean, systemBinding: boolean, permission: string | null, limitations: Array<string>, };
+defaultInput: string | null, microphone: string, apple: boolean, sonora: boolean, rnnoise: boolean, mouse: boolean, systemBinding: boolean, permission: string | null, limitations: Array<string>, openMicrophoneRemoved: boolean, };

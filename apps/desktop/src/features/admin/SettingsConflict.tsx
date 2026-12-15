@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsChangeView } from '../../lib/generated/SettingsChangeView'
 import { reactionLimitFields, type ReactionLimitKey } from './reactions/model'
@@ -31,12 +32,14 @@ const changedBy = {
   unavailable: 'Unavailable',
 }
 
-function when(ms: number) {
-  const date = new Date(ms)
-  const time = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  return date.toDateString() === new Date().toDateString()
-    ? `at ${time}`
-    : `on ${date.toLocaleDateString(undefined, { dateStyle: 'medium' })} at ${time}`
+function useWhen() {
+  const { clock, mediumDate } = useTime()
+  return (ms: number) => {
+    const time = clock.format(ms)
+    return new Date(ms).toDateString() === new Date().toDateString()
+      ? 'at ' + time
+      : 'on ' + mediumDate.format(ms) + ' at ' + time
+  }
 }
 
 function value(key: string, item: Change<Key>['mine']) {
@@ -54,6 +57,7 @@ export function SettingsConflict<K extends string, T>({
   change,
   ...review
 }: Review<K, T> & { change?: SettingsChangeView }) {
+  const when = useWhen()
   const [open, setOpen] = useState(false)
   const welcome = review.resource === 'Welcome page'
   const subject = welcome
@@ -91,6 +95,7 @@ function ReviewDialog<K extends string, T>({
   apply,
   cancel,
 }: Review<K, T> & { cancel: () => void }) {
+  const when = useWhen()
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const show = (key: K, v: Change<K>['mine']) => (renderValue ? renderValue(key, v) : value(key, v))

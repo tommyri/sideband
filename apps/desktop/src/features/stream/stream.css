@@ -4,11 +4,11 @@
   width: min(660px, calc(100vw - 32px));
   max-height: 85vh;
   overflow: auto;
-  border: 1px solid #3c4055;
+  border: 1px solid var(--border);
   border-radius: 16px;
   padding: 24px;
-  background: #171a27;
-  color: #eff0f8;
+  background: var(--panel);
+  color: var(--text);
 }
 .stream-picker::backdrop {
   background: #050711b8;
@@ -38,7 +38,7 @@
   opacity: 0.5;
 }
 .stream-permission {
-  color: #a8adc3;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -55,21 +55,21 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  background: #222637;
+  background: var(--panel-raised);
   border-radius: 8px;
   padding: 12px;
   overflow-wrap: anywhere;
 }
 .stream-sources small {
   display: block;
-  color: #a8adc3;
+  color: var(--muted);
   font-size: 11px;
 }
 .stream-preview {
   display: grid;
   place-items: center;
   min-height: 120px;
-  background: #0c0e16;
+  background: var(--voice-canvas);
   border-radius: 8px;
   margin-bottom: 16px;
 }
@@ -86,9 +86,9 @@
 }
 .stream-option select {
   padding: 6px;
-  background: #222637;
+  background: var(--panel-raised);
   color: inherit;
-  border: 1px solid #3c4055;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 .stream-controls {
@@ -105,7 +105,7 @@
   text-overflow: ellipsis;
 }
 .stream-controls > p {
-  color: #ffb4b4;
+  color: var(--alert);
   font-size: 12px;
 }
 

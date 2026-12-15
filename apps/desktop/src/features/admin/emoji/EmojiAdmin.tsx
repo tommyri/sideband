@@ -7,7 +7,7 @@ import type { ServerView } from '../../../lib/generated/ServerView'
 import type { EmojiView } from '../../emoji/api'
 import { removeCustomEmoji } from '../../emoji/remove'
 import { useManagedEmojiSet } from '../../emoji/useEmojiSet'
-import { addedOn } from '../../emoji/dates'
+import { useTime } from '../../display/time'
 import { EmojiImage } from './EmojiImage'
 import { EmojiLimits } from './EmojiLimits'
 import { RemoveEmojiDialog } from './RemoveEmojiDialog'
@@ -31,6 +31,7 @@ export function EmojiAdmin({
   view: ServerView
   back: () => void
 }) {
+  const { addedOn } = useTime()
   const { emoji, retry } = useManagedEmojiSet(server.id)
   const name = serverName(server)
   const [page, setPage] = useState<'emoji' | 'limits'>('emoji')

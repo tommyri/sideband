@@ -60,7 +60,7 @@ dialog.welcome-dialog {
 .welcome-dialog select,
 .welcome-dialog textarea {
   display: block;
-  background: var(--canvas);
+  background: var(--voice-canvas);
   color: var(--text);
   width: 100%;
   font-weight: 400;
@@ -71,7 +71,6 @@ dialog.welcome-dialog {
   min-height: 42px;
   font-size: 13px;
   line-height: 20px;
-  color-scheme: dark;
 }
 .welcome-dialog textarea {
   min-height: 76px;
@@ -79,7 +78,7 @@ dialog.welcome-dialog {
 }
 .welcome-dialog :is(button, input, textarea, select):focus-visible,
 .welcome-format:focus-within {
-  outline: 2px solid #a5cfff;
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .welcome-dialog footer,
@@ -193,7 +192,7 @@ dialog.welcome-dialog {
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--border);
-  background: var(--canvas);
+  background: var(--voice-canvas);
 }
 .welcome-format [role='toolbar'] {
   display: flex;
@@ -295,8 +294,10 @@ dialog.welcome-dialog {
 }
 .accent-choices button[aria-pressed='true'] {
   background: var(--panel-raised);
+  border-color: var(--accent);
 }
 .accent-choices i {
+  background: var(--accent);
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -391,7 +392,7 @@ dialog.welcome-dialog {
   border: 0;
   border-radius: 0;
   padding: 0;
-  background: var(--canvas);
+  background: var(--voice-canvas);
 }
 .welcome-preview > header {
   background: var(--panel);
@@ -405,13 +406,6 @@ dialog.welcome-dialog {
 }
 .welcome-preview > header > button {
   min-width: 150px;
-}
-.app-shell[data-theme='light'] .welcome-dialog :is(input, textarea, select) {
-  color-scheme: light;
-}
-.app-shell[data-theme='light'] .welcome-dialog :is(button, input, textarea, select):focus-visible,
-.app-shell[data-theme='light'] .welcome-format:focus-within {
-  outline-color: #165c4e;
 }
 .welcome-dialog .welcome-format textarea:focus-visible {
   outline: none;

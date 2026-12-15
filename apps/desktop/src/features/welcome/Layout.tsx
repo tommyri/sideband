@@ -1,8 +1,9 @@
+import { useTime } from '../display/time'
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, Check, ChevronRight } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { MarkdownField } from './MarkdownField'
-import { move, palette, summary, sectionName, webLink, type Block, type Page } from './model'
+import { accents, move, summary, sectionName, webLink, type Block, type Page } from './model'
 import { eventInstant, wallTime } from './time'
 
 type Kind = Block['kind']
@@ -42,6 +43,7 @@ function BlockEditor({
   cancel: () => void
   remove?: () => void
 }) {
+  const localTime = useTime()
   const [block, setBlock] = useState(initial)
   const [time, setTime] = useState(() => {
     if (initial.kind === 'event' && initial.startsAtMs) {
@@ -122,17 +124,7 @@ function BlockEditor({
             <p>
               Members see their local time.
               {instant !== null
-                ? ' In New York this is ' +
-                  new Intl.DateTimeFormat('en-GB', {
-                    timeZone: 'America/New_York',
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'long',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    timeZoneName: 'short',
-                  }).format(instant) +
-                  '.'
+                ? ' In New York this is ' + localTime.newYork.format(instant) + '.'
                 : ''}
             </p>
           )}
@@ -246,21 +238,18 @@ export function Layout({
     <>
       <div className="accent-choices">
         <strong>Accent</strong>
-        {Object.keys(palette).map((k) => {
-          const name = k as keyof typeof palette
-          return (
-            <button
-              key={k}
-              aria-pressed={page.accent === name}
-              style={{ borderColor: page.accent === name ? palette[name] : undefined }}
-              onClick={() => update({ accent: name })}
-            >
-              <i style={{ background: palette[name] }} />
-              {sectionName(name)}
-              {page.accent === name && <Check size={16} />}
-            </button>
-          )
-        })}
+        {accents.map((name) => (
+          <button
+            key={name}
+            aria-pressed={page.accent === name}
+            data-welcome-accent={name}
+            onClick={() => update({ accent: name })}
+          >
+            <i />
+            {sectionName(name)}
+            {page.accent === name && <Check size={16} />}
+          </button>
+        ))}
       </div>
       <div className="welcome-row">
         <strong>Section order</strong>

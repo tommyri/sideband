@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { useAppStore } from '../../store/app-store'
@@ -18,8 +19,6 @@ type Target =
   | { kind: 'named'; id: string; name: string }
   | { kind: 'unrecognized'; serverId: string; serverName: string; key: string }
 
-const day = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
-
 function message(error: unknown) {
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string')
     return error.message
@@ -31,6 +30,7 @@ function targetKey(target: Target) {
 }
 
 export function DeviceList({ onManageBackup }: { onManageBackup: () => void }) {
+  const { shortDay } = useTime()
   const { Title } = useTaskHeadings()
   const heading = useRef<HTMLHeadingElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -127,7 +127,7 @@ export function DeviceList({ onManageBackup }: { onManageBackup: () => void }) {
                   {device.current
                     ? `This device · ${device.platform}`
                     : device.linkedAt
-                      ? `${device.platform} · Linked ${day.format(device.linkedAt)}`
+                      ? `${device.platform} · Linked ${shortDay.format(device.linkedAt)}`
                       : device.platform}
                 </small>
               </span>
@@ -197,7 +197,9 @@ export function DeviceList({ onManageBackup }: { onManageBackup: () => void }) {
               <li key={targetKey(target)} className="device-row" data-device={targetKey(target)}>
                 <span>
                   <strong>Unrecognized device · {device.serverName}</strong>
-                  <small>Linked {day.format(device.linkedAt)} · not named in your sync copy</small>
+                  <small>
+                    Linked {shortDay.format(device.linkedAt)} · not named in your sync copy
+                  </small>
                 </span>
                 <button
                   type="button"

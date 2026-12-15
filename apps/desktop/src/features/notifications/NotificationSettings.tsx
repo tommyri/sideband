@@ -107,7 +107,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
           </button>
           <p>
             Operating system settings can block notifications. Sound volume and output follow Audio
-            settings, including outside voice calls.
+            settings, even when you’re outside voice.
           </p>
           {server && (
             <>

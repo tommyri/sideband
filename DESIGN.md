@@ -1,6 +1,6 @@
 ---
 name: Sideband desktop
-description: Dark desktop workspace for group chat and voice
+description: Desktop workspace for group chat and voice
 colors:
   canvas: "#11161C"
   rail: "#0D1116"
@@ -66,12 +66,14 @@ The editable source is the **Design system** page in FigCraft. Its **Foundations
 
 ## Colors
 
+Dark is the default. Light uses the same roles with pale surfaces, dark text and deeper accent colors for readable labels. Match system follows the device. Apply the palette to popovers, dialogs and focus rings too. Preserve server artwork and the server’s chosen Welcome accent in both themes.
+
 | Role | Tokens | Use |
 |---|---|---|
 | Surfaces | Canvas, Rail, Panel, Raised, Hover, Edge | Canvas carries history. Rail holds server identities. Panel groups navigation, menus and sheets. Raised gives controls a surface. Hover highlights a row. Edge separates adjacent surfaces. |
 | Reading | Ink, Secondary, Muted | Use Ink for messages and active labels, Secondary for names and supporting text, and Muted for timestamps, placeholders and section labels. |
 | Primary action | Coral, On coral | Pair a Coral surface with On coral text and icons for Send, Join voice and the primary onboarding action. |
-| Voice and connection | Mint, Voice tint | Use Mint for connection indicators and room occupancy. Pair it with Voice tint for a toggled call control. Name the state in text, such as **In voice** or **Unmute**. |
+| Voice and connection | Mint, Voice tint | Use Mint for connection indicators and room occupancy. Pair it with Voice tint for a toggled voice control. Name the state in text, such as **In voice** or **Unmute**. |
 | Errors and leaving | Alert, Rose tint | Use Alert for an invalid field and its explanation. Pair Alert with Rose tint for **Leave voice**. |
 | Keyboard focus | Focus | Use a visible 2 px ring. Keep the indicator visible at panel and window edges. |
 | People | Avatar clay, sage, lilac and sand | Set dark initials on a tinted circle. Represent presence with a separate indicator. |
@@ -90,11 +92,15 @@ At **1440 × 900**, the conversation prototype has a 64 px server rail and a 240
 
 Keep 12 px between server rail buttons and 16 px between Add server and the app tools. Long server lists scroll independently so Notifications, Updates and Help stay within reach. Channel, direct-message and member rows use a denser 4 px gap.
 
-At **760 × 600**, navigation moves behind a header button. Search, Members and Settings remain reachable. The bottom of the window stacks the reply context, composer and active call dock in normal flow. The dock takes the height of its content and collapses on leaving voice. With a short reply draft and an active call, two short messages, Send and every call control should fit together. These sizes are reference windows for review. [Compact call and reply preview](docs/design/compact-call-preview.png)
+At **760 × 600**, navigation moves behind a header button. Search, Members and Settings remain reachable. The bottom of the window stacks the reply context, composer and voice dock in normal flow. The dock takes the height of its content and collapses on leaving voice. While in voice, a short reply draft, two short messages, Send and every voice control should fit together. These sizes are reference windows for review. [Compact voice and reply preview](docs/design/compact-call-preview.png)
 
 ## Shapes
 
 Use the control radius on buttons, fields and selected rows. Use the panel radius on the composer and settings sheets. Circular initials identify people, while server tiles use rounded squares. Standard desktop actions are 36 px high, composer icon tools occupy 40 × 40 px, and onboarding fields and actions are 42 px high.
+
+## Voice terminology
+
+Members **join voice** in a **voice room**. Use **In voice** for the connected state, **voice controls** for the dock actions and **Leave voice** to stop audio. Opening a room’s **chat** only opens messages.
 
 ## Components
 
@@ -102,11 +108,12 @@ Use the control radius on buttons, fields and selected rows. Use the panel radiu
 |---|---|
 | Server welcome | Fresh connections open **Welcome**. Keep channel and DM selection empty. Use [server identity and navigation guidance](docs/design/server-welcome-preview.png) until a server publishes its [own Welcome](docs/design/welcome-custom-preview.png). Keep the selected accent inside Welcome. Resolve names and event times for the reader. Shortcuts open chat without changing audio. |
 | Welcome page editor | **Manage server** opens the [editor](docs/design/welcome-editor-preview.png) under Server administration. [Layout](docs/design/welcome-layout-preview.png) can move the introduction as a unit. Preview uses the member layout with links and shortcuts inactive. Review simultaneous changes per section. **Apply choices** updates the draft. **Publish** makes it live. [T-152 states](docs/plan/tasks/T-152-customize-server-welcome.md#figcraft-review) |
-| Channel and voice rows | A hash identifies text. A speaker and count identify a voice room. Show the occupants and saved microphone mode before joining. The name joins audio and opens chat. The adjacent 40 px chat bubble reads messages without changing calls. Highlight the active room and selected chat independently. |
+| Channel and voice rows | A hash identifies text. A speaker and count identify a voice room. Show the occupants and saved microphone mode before joining. The name joins audio and opens chat. The adjacent 40 px chat bubble opens messages without joining or switching voice rooms. Highlight the active room and selected chat independently. |
 | Composer and message actions | Start with one line, keep Attach and Send available, and disclose formatting on demand. **Reply** is directly accessible on hover or keyboard focus. **More** holds secondary actions. Enter sends, Shift+Enter inserts a line, and a failed send retains the draft. |
 | Attachments and link previews | Set files and link previews in a card with an Edge border on every side, the control radius and no accent. A link preview shows its site in Muted, its title as a Mint underlined link, and its description in Secondary. A left rule marks a quotation. Rose tint with Alert marks an error or recovery state, so neither belongs on a preview. |
-| Call dock | Keep the active room, Mute, Deafen, Audio and Leave voice available across channel changes. Update labels to **Unmute** and **Undeafen** as appropriate. Muted guidance takes precedence over the saved talking mode. |
-| Settings and server menu | Settings opens a single workspace for Profile and devices, Sync servers, Audio, Global shortcuts, Notifications, Updates and build, and permitted server administration. The dock’s Audio shortcut targets Audio directly. Name the active server on the administration page. **Disconnect from server** lives in the server menu. |
+| Voice dock | Keep the active room, Mute, Deafen, Audio and Leave voice available across channel changes. Update labels to **Unmute** and **Undeafen** as appropriate. Show the assigned key or Voice activation as text. When transmitting, show a mint dot and **Transmitting**. Mute and permission states take priority. With no key, offer **Set up key** and keep the microphone off until the member assigns and holds a shortcut. |
+| Display | Group Theme, Text size, Time format and Message spacing as labeled radio groups. Tab reaches the checked choice and arrows apply the next choice. Use a check or line as well as Mint to indicate selection. Keep focus on a resized control. The section picker replaces the sidebar at 650 logical pixels or less. [Display frames](docs/plan/tasks/T-153-display-settings.md#figcraft-review) |
+| Settings and server menu | Settings opens a single workspace for Profile and devices, Sync servers, Audio, Global shortcuts, Notifications, Display, Updates and build, and permitted server administration. The dock’s Audio shortcut targets Audio directly. Name the active server on the administration page. **Disconnect from server** lives in the server menu. |
 | Server profile picker | Place **Remember for this server** and its paired-device explanation above the profile rows. From the heading, Tab reaches the checkbox first. Leave it clear to connect once, or check it before choosing the membership to remember. A known membership connects in one action. [Picker preview](docs/design/server-profile-picker-preview.png) |
 | Profile card | The connected card leads with the community, signed-in identity and server username. Its secondary action names the device profile and opens that profile’s editor. The disconnected card shows the device profile and **Profile settings**. Name the target of device linking and backup in the editor. |
 | Profile editor | Keep the name and photo draft throughout a Settings visit. **Save profile** applies both. Closing Settings with edits pending offers **Keep editing** and **Discard changes**. Keep editing returns focus to the name. [Close confirmation](docs/design/profile-edits-exit-preview.png) |
@@ -121,10 +128,10 @@ Use the control radius on buttons, fields and selected rows. Use the panel radiu
 | Reaction counter | 28 px high with the control radius, an 18 px emoji and a Caption count 6 px apart, and 9 px side padding. Default is Panel with an Edge stroke and a Secondary count. Your own reaction uses Voice tint, a Mint stroke and a Mint count. A removed custom emoji shows `:name:` in Caption. Counters wrap with 6 px between them and between rows. Keyboard focus is the standard Focus ring. [Reactions preview](docs/design/reactions-preview.png) |
 | Toast | 440 px wide, Raised with an Edge stroke, a 10 px radius and the popover shadow, with the Alert icon, a Detail message in Ink and Close. It sits in the bottom-right corner of the window, 24 px from the right edge and 16 px above the composer's top edge, so it never covers Send. It is announced as a status, does not take focus, and leaves after 8 seconds, longer while hovered or focused. [Toast preview](docs/design/reaction-toast-desktop-preview.png) |
 
-For an implementation review, exercise an empty composer, a draft and an active reply at both reference sizes, with and without a call. For onboarding, follow the address-to-first-message flow and the trust or recovery path affected by the change. The **Interaction plan** page records the acceptance checks. [Design walkthroughs](docs/design/README.md)
+For an implementation review, exercise an empty composer, a draft and an active reply at both reference sizes, before and after joining voice. For onboarding, follow the address-to-first-message flow and the trust or recovery path affected by the change. The **Interaction plan** page records the acceptance checks. [Design walkthroughs](docs/design/README.md)
 
-### Invitations and call recovery
+### Invitations and voice recovery
 
 - **Host invitation.** Put the primary **Copy invitation** action beside a selectable preview. Include the server name, address, invite code and any expiry with its time zone. Keep the one-time code available until the host dismisses the result. In **Add server**, **Server address or invitation** accepts the complete copied message. Pasting fills the address, ports and code. **Find server** begins review and the guest chooses when to join. [Guest join preview](docs/design/guest-invitation-preview.png)
 - **Return to a reply.** Keep the draft and its original message together when someone opens a voice room’s chat. Scope them to the current server, membership and conversation. If the original is unavailable, keep the text editable and disable Send. **Continue as new message** removes the reference and returns focus to the editor. Sending takes a separate action. [Reply draft preview](docs/design/reply-draft-preview.png)
-- **Interrupted call.** Use the chat status to explain when sending is available. Use the dock to explain whether the microphone can transmit and whether the user needs to rejoin. Keep an unsent reply attached to its original message through both transitions. [FigCraft scenarios](docs/design/README.md#usability-scenarios)
+- **Interrupted voice connection.** Use the chat status to explain when sending is available. Use the dock to explain whether the microphone can transmit and whether the user needs to rejoin. Keep an unsent reply attached to its original message through both transitions. [FigCraft scenarios](docs/design/README.md#usability-scenarios)

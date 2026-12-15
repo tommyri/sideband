@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { useEffect, useRef, useState } from 'react'
 import type { ModerationPage } from '../../lib/generated/ModerationPage'
 import { moderateMember, moderationPage } from './moderation'
@@ -5,16 +6,15 @@ import { errorText } from '../chat/api'
 import './admin.css'
 type Props = { server: string; connected: boolean; permitted: boolean; close: () => void }
 type Target = { kind: 'kick' | 'ban' | 'unban'; id: string; username: string }
-const date = (value: string | null) => {
-  const time = value === null ? NaN : Number(value)
-  return Number.isFinite(time) && !Number.isNaN(new Date(time).getTime())
-    ? new Date(time).toLocaleString()
-    : 'Unavailable'
-}
 export function MemberManager(props: Props) {
   return <MemberPanel key={`${props.server}:${props.connected}:${props.permitted}`} {...props} />
 }
 function MemberPanel({ server, connected, permitted, close }: Props) {
+  const { dateTime } = useTime()
+  const date = (value: string | null) => {
+    const ms = value === null ? NaN : Number(value)
+    return Number.isFinite(new Date(ms).getTime()) ? dateTime.format(ms) : 'Unavailable'
+  }
   const dialog = useRef<HTMLDialogElement>(null)
   const alive = useRef(false)
   const generation = useRef(0)

@@ -158,13 +158,13 @@
 .chat-members-list .member-presence.idle {
   background: #ddc89c;
 }
-.app-shell[data-theme='light'] .chat-members-list .member-presence.idle {
+html[data-theme='light'] .chat-members-list .member-presence.idle {
   background: #84621f;
 }
 .chat-members-list .member-presence.do-not-disturb {
   background: var(--coral);
 }
-.app-shell[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
+html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   background: var(--alert);
 }
 .chat-members-list .member-names strong {
@@ -230,6 +230,16 @@
 .chat-message.grouped {
   padding-top: 0;
 }
+/* Virtual rows measure their own content. Keep the hit areas unchanged. */
+:root[data-spacing='compact'] .chat-message {
+  padding-block: 4px;
+}
+:root[data-spacing='compact'] .chat-message.grouped {
+  padding-top: 0;
+}
+:root[data-spacing='compact'] .chat-message .chat-rich > p:first-child {
+  margin-top: 0;
+}
 .message-content {
   position: relative;
   padding-left: 50px;
@@ -245,12 +255,12 @@
   place-items: center;
   border-radius: 50%;
   background: var(--avatar-sage);
-  color: #17191e;
+  color: var(--on-coral);
   font-size: 14px;
   font-weight: 600;
 }
 .message-avatar[data-tone='1'] {
-  background: #c6bbdc;
+  background: var(--avatar-lilac);
 }
 .message-avatar[data-tone='2'] {
   background: #ddc89c;
@@ -466,7 +476,7 @@
 }
 .chat-delete {
   padding: 12px;
-  border: 1px solid #e8a291;
+  border: 1px solid var(--alert);
   border-radius: 8px;
 }
 .chat-delete button {
@@ -501,7 +511,7 @@
 }
 .chat-rich pre {
   overflow: auto;
-  background: var(--panel-raised, #252530);
+  background: var(--panel-raised);
   padding: 12px;
   border-radius: 6px;
   max-height: 320px;
@@ -509,7 +519,7 @@
 }
 .chat-rich code {
   font-family: ui-monospace, monospace;
-  background: #ffffff09;
+  background: var(--panel-raised);
 }
 .chat-rich blockquote {
   margin: 6px 0;
@@ -578,7 +588,7 @@
   display: grid;
   max-height: 240px;
   overflow: auto;
-  background: var(--panel-raised, #252530);
+  background: var(--panel-raised);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px;
@@ -590,7 +600,7 @@
   cursor: pointer;
 }
 .chat-completions [aria-selected='true'] {
-  background: #ffffff15;
+  background: var(--panel-hover);
 }
 /* #78 · : suggestions: a heading, then the emoji, its :name: and, for a
    custom emoji, the server's name on the right. The @ list keeps the look
@@ -662,21 +672,31 @@
 .chat-typing {
   margin: 0;
 }
+.chat-rich {
+  --code-keyword: #d4a4ef;
+  --code-string: #9bd5a4;
+  --code-number: #ecbb88;
+}
+html[data-theme='light'] .chat-rich {
+  --code-keyword: #675081;
+  --code-string: var(--mint);
+  --code-number: #8a4719;
+}
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-literal {
-  color: #d4a4ef;
+  color: var(--code-keyword);
 }
 .hljs-string,
 .hljs-attr {
-  color: #9bd5a4;
+  color: var(--code-string);
 }
 .hljs-number,
 .hljs-built_in {
-  color: #ecbb88;
+  color: var(--code-number);
 }
 .hljs-comment {
-  color: #9198a6;
+  color: var(--muted);
 }
 
 .chat-files {
@@ -730,9 +750,9 @@
 .chat-lightbox {
   max-width: 90vw;
   max-height: 90vh;
-  background: #151c22;
-  color: #fff;
-  border: 1px solid #667481;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 .chat-lightbox::backdrop {
   background: #000b;
@@ -823,6 +843,26 @@
   }
   .chat {
     padding: 12px 18px 18px;
+  }
+}
+/* A zoomed compact window leaves less than 400 px for chat when
+   Channels is open. Let the tools wrap without squeezing the editor. */
+@media (max-width: 700px) {
+  .has-chat[data-channels-open] .chat-composer {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 6px;
+    row-gap: 4px;
+  }
+  .has-chat[data-channels-open] .chat-format-tools {
+    grid-column: 1 / -1;
+    border: 0;
+    justify-self: start;
+  }
+  .has-chat[data-channels-open] .chat-message header {
+    padding-right: 0;
+  }
+  .has-chat[data-channels-open] .chat-target {
+    flex-wrap: wrap;
   }
 }
 @media (max-height: 700px) {

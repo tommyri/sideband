@@ -149,7 +149,7 @@ leaves unread messages alone and keeps your microphone off.
 
 A server can show a greeting, an announcement, resources and events on
 Welcome. Event times use your device’s time zone. A room shortcut opens
-the chat and leaves your microphone and current call alone. Resource
+the chat without changing your microphone or voice connection. Resource
 buttons and web links open in your browser when you select them.
 
 In a compact window, choose **Open Channels** or **Channels**. Select a
@@ -176,11 +176,32 @@ the session out on the server and forgets it on this computer. It does not
 delete your account. **Move earlier** and **Move later** reorder the server
 rail.
 
+## Display settings
+
+Open **Personal settings → Display**. Changes take effect immediately and
+stay on this computer across profiles and restarts. Tab moves between
+groups. Arrow keys select an option. Escape closes Settings and keeps
+your choices.
+
+- **Theme** starts on Dark. Light uses lighter surfaces throughout Sideband.
+  Match system follows your computer’s appearance as it changes.
+- **Text size** scales the whole interface. Choose 90%, 100% (the default),
+  110% or 125%. At larger sizes in a small window, use **Settings section**
+  above the page to switch sections.
+- **Time format** starts on 24-hour with day before month. Choose 12-hour
+  for AM and PM with month before day, or Match system for your local
+  format. Welcome events still show the time in your own time zone.
+- **Message spacing** starts on Comfortable. Compact shows more messages
+  by reducing the gaps without shrinking the text.
+
+Emoji motion follows your computer’s reduced motion setting. Choose a
+skin tone for each server in the emoji picker.
+
 ## Talk
 
 Check who's in each voice room under its name in **Channels**. Selecting
-the **room name** joins audio and opens its chat. If you're already talking
-in a different room, selecting another room's name switches the call. To
+the **room name** joins voice and opens its chat. If you're already in
+voice, selecting another room's name moves you to that room. To
 read first, choose the **chat bubble**. You can then choose **Join voice**
 in the header when you're ready.
 
@@ -191,21 +212,28 @@ switch to it. While you drag, rooms you can enter are outlined; the room you
 are in and rooms you can’t join are dimmed, with the reason under the room.
 
 Open **Personal settings** at the bottom of the channel list or in the compact
-channel header. During a call, **Audio** in the dock opens the same preferences.
+channel header. While in voice, **Audio** in the dock opens the same preferences.
 
-- **Push-to-talk** (the default): hold **Hold to talk** with the mouse, or
-  press Space or Enter while it has focus, or hold your push-to-talk key
-  (below). Releasing, the window losing focus, muting or deafening stops
-  transmission.
-- **Voice activation**: you transmit while your microphone is above the
-  activation threshold.
-- **Open microphone**: you transmit continuously while connected and unmuted.
+- **Push-to-talk** is the default. Hold your assigned key to speak.
+  If you join without a key, you can listen straight away. Choose
+  **Set up key**, press a key or a supported mouse button, then choose
+  **Apply settings**. **Later** or Escape keeps your microphone off.
+  Choose **Set up key** in the dock whenever you’re ready.
+- **Voice activation** transmits when your microphone detects speech.
+  If you previously used Open microphone, Sideband moves you to Voice
+  activation. Audio explains this change once.
 
-Mute and deafen apply in every mode. **Leave voice** in the call dock ends
-the call and keeps you connected to the server. To disconnect, select the
+The dock shows **Transmitting** when your microphone sends audio.
+To replace an in-app key, open **Audio**, select **In-app key**, press
+the new key and apply. Escape cancels recording. The in-app shortcut
+works while Sideband is focused, outside text fields and dialogs.
+Releasing the key or leaving the window stops in-app push-to-talk.
+
+Mute and deafen apply in every mode. **Leave voice** in the dock stops
+audio and keeps you connected to the server. To disconnect, select the
 server name above the channel list and choose **Disconnect from server**.
-The latency figure in the call controls
-is network round-trip time, not the delay from mouth to ear.
+The latency in **Voice details** measures the network round trip.
+It excludes the time spent capturing and playing audio.
 
 Click or right-click a member for per-person volume, **Mute for me**,
 copying their user ID, and the moderation actions your role allows. Closing
@@ -227,8 +255,8 @@ watching and stay in voice. When you’re sharing, your own row shows
 ## Audio settings
 
 Choose your microphone, output device and talking mode in **Personal settings**.
-**Apply settings** saves changes and updates an active call. **Done** or Escape
-returns you to the conversation. **Cancel** discards unapplied changes.
+**Apply settings** saves changes and applies them even while you’re in voice.
+**Done** or Escape returns you to the conversation. **Cancel** discards unapplied changes.
 
 ### Devices
 
@@ -238,8 +266,8 @@ returns you to the conversation. **Cancel** discards unapplied changes.
   your microphone is plugged into. **Average of all inputs** lowers a single
   microphone's level and adds the noise of the unused inputs.
 - **Check mic** plays your raw microphone back for 10 seconds after a one-second
-  delay; use headphones. **Test output** plays a sound. Tests run only on this
-  computer, only outside a call, and send nothing to the server.
+  delay. Use headphones. **Test output** plays a sound. Leave voice before
+  running these local tests. They send nothing to the server.
 
 The microphone permission state is shown. If it is denied, allow Sideband in
 your system's privacy settings: on macOS **System Settings → Privacy &
@@ -253,7 +281,7 @@ Open **More audio controls** for the settings specific to your talking mode.
 | Setting | Mode | What it does | Default |
 |---|---|---|---|
 | **Release delay (ms)** | Push-to-talk | Keeps transmitting this long after you release the key, so the ends of words are not cut | 150 |
-| **Capture in-app binding** | Push-to-talk | A key or mouse button that works while Sideband is focused, outside text fields and dialogs | none |
+| **Set up key** | Push-to-talk | Choose a key or supported mouse button in Audio. The label shows your choice after you apply. | none |
 | **Activation threshold (dBFS)** | Voice activation | Level above which you transmit | −40 |
 | **Quiet hangover (ms)** | Voice activation | How long transmission stays open after you go quiet | 300 |
 | **Auto-calibrate** | Voice activation | Listens to 2 seconds of background noise and sets the threshold 12 dB above it; leave voice first | |
@@ -283,12 +311,12 @@ These options are in **More audio controls**.
 
 - **Master volume** (0 to 200 %), **Cue volume** for join/leave and other
   sounds, and **Reduce other voices while speaking** (0 to 50 %).
-- **People in this server** (during a call): per-person volume, and **Reset
-  all per-user volumes**.
+- While in voice, open **People in this server** to adjust per-person
+  volume or **Reset all per-user volumes**.
 - **Minimum** and **Maximum jitter buffer** (20 to 200 ms): more buffering
   rides out an unsteady network at the cost of delay. Changes take effect at
   the next pause in speech. The channel's profile and current bitrate are
-  shown here during a call.
+  shown here while you’re in voice.
 - **Diagnostics** (Ctrl+Shift+D): live network and audio statistics, and a
   redacted log bundle to share. See
   [live diagnostics](testing-app.md#live-diagnostics).
@@ -297,7 +325,7 @@ These options are in **More audio controls**.
 
 The in-app binding only works while Sideband is focused. For push-to-talk,
 mute and deafen while a game or another app is in front, open **Personal
-settings → More audio controls → Global shortcuts**:
+settings → Global shortcuts** and follow these steps.
 
 1. **Capture push-to-talk** (or mute, or deafen), then press and release the
    key or mouse button. Capture times out after 15 seconds; **Cancel capture**
@@ -307,10 +335,14 @@ settings → More audio controls → Global shortcuts**:
 3. Check **Platform status**. It says whether the listener is running and
    lists what this platform cannot do.
 
-Global push-to-talk applies when the talking mode is push-to-talk; it does not
-turn voice activation or open microphone off. Typing in a password field, or
-capturing a new binding, suspends the listener and releases push-to-talk at
-once. **Recent input events** shows the last ten shortcut actions on this
+A global push-to-talk shortcut takes priority over the in-app key while
+Push-to-talk is active. If the dock shows **Key unavailable**, open
+**Global shortcuts** and check the permissions. Before removing your
+last shortcut, assign an in-app key or switch to Voice activation.
+Typing in a password field or recording a shortcut suspends global
+listening and releases push-to-talk immediately.
+
+**Recent input events** shows the last ten shortcut actions on this
 computer only, never typed text. After fixing a permission, choose **Retry
 saved bindings**.
 
@@ -368,11 +400,11 @@ See **Personal settings → Audio → Keyboard shortcuts** for the built-in mute
 
 | Keys | Where | Action |
 |---|---|---|
-| Ctrl/Cmd+Shift+M | In a call, outside text fields and dialogs | Toggle mute |
-| Ctrl/Cmd+Shift+Alt+D | In a call, outside text fields and dialogs | Toggle deafen |
+| Ctrl/Cmd+Shift+M | In voice, outside text fields and dialogs | Toggle mute |
+| Ctrl/Cmd+Shift+Alt+D | In voice, outside text fields and dialogs | Toggle deafen |
 | Ctrl/Cmd+Shift+Up / Down | Outside text fields and dialogs | Previous or next channel |
 | Ctrl+Shift+D | Anywhere (Ctrl on macOS too) | Open or close diagnostics |
-| Space or Enter (held) | **Hold to talk** focused | Push-to-talk |
+| Hold your assigned key or mouse button | In voice, outside text fields and dialogs for an in-app key | Push-to-talk |
 | Enter / Shift+Enter | Message box | Send / new line |
 | Ctrl/Cmd+B, I, E | Message box | Bold, italic, code |
 | Up | Empty message box | Edit your last message |
@@ -402,7 +434,7 @@ in the channel header searches conversations you can read. See
 [message search](message-search.md).
 
 Use the chat bubble beside a voice room to read or post without changing
-your call. Message links and search results also open just the conversation.
+your voice connection. Message links and search results also open just the conversation.
 Messages stay available when the room empties. Anyone who can see the
 room can read the chat, including members who have never joined its audio.
 
@@ -543,7 +575,7 @@ Web links must use HTTP or HTTPS. Use the cover for images.
 
 **Preview** shows how the page will look. Links and shortcuts stay
 inactive. Choose **Back to editor** to keep working. **Publish** updates
-Welcome for connected members without moving anyone out of a chat or call.
+Welcome for connected members without moving anyone out of a chat or voice room.
 If another admin publishes while you edit, choose **Review changes**.
 Compare each section and its editor, select **Mine** or **Server** for
 conflicts and choose **Apply choices**. Publish the combined draft separately.
@@ -609,10 +641,10 @@ For an invite-only room, open **Room settings → Access**, choose an existing
 server member, then select **Invite to room**. The locked room appears
 immediately in their channel list. The invitation gives them access to
 earlier messages, including those in a voice room’s chat. **Remove**
-withdraws their invitation and closes an active conversation or call in
-that room. Room admins and server administrators already have access.
+withdraws their invitation, closes that room’s chat and disconnects them
+from voice if they are in that room. Room admins and server administrators already have access.
 
-Creating either kind of channel opens its chat. Creating a voice room leaves your current call alone. Select **Join voice** to enter the new room. These channels stay on the server and are available to members with access. Ordinary members start without either permission. A server admin can enable **Create channels** for a role under **Roles and permissions**.
+Creating either kind of channel opens its chat. Creating a voice room leaves your voice connection unchanged. Select **Join voice** to enter the new room. These channels stay on the server and are available to members with access. Ordinary members start without either permission. A server admin can enable **Create channels** for a role under **Roles and permissions**.
 
 Select the sliders beside a room you manage to open **Room settings**. You can rename it, change its topic and adjust voice settings. In **Access**, select a role and choose **Inherit**, **Allow** or **Deny** for that room. To delete the room, select **Delete room…** and type its name.
 

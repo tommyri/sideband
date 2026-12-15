@@ -1,10 +1,11 @@
-import { Bell, Bug, Hash, HelpCircle, Moon, Pin, Search, Smile, Sun } from 'lucide-react'
+import { Bell, Bug, Hash, HelpCircle, Pin, Search, Smile } from 'lucide-react'
+import { useTime } from '../features/display/time'
 import { useAppStore } from '../store/app-store'
 
 const messages = [
   {
     name: 'Maya Chen',
-    time: '09:42',
+    time: '2000-01-01T09:42:00',
     avatar: 'MC',
     color: 'avatar-1',
     body: 'Morning! The native bridge is alive. Events are arriving in order and reconnects keep the shell responsive.',
@@ -12,14 +13,14 @@ const messages = [
   },
   {
     name: 'Oskar Lind',
-    time: '09:47',
+    time: '2000-01-01T09:47:00',
     avatar: 'OL',
     color: 'avatar-2',
     body: 'Nice. I pushed a tiny server-side change for the local test path. Certificate pinning still catches first use as expected.',
   },
   {
     name: 'Alex Rivera',
-    time: '09:53',
+    time: '2000-01-01T09:53:00',
     avatar: 'AR',
     color: 'avatar-3',
     body: 'The app shell is taking shape now — compact, calm, and all network traffic stays behind Rust.',
@@ -28,9 +29,8 @@ const messages = [
 ]
 
 export function Conversation() {
+  const { clock } = useTime()
   const toggleDebug = useAppStore((state) => state.toggleDebug)
-  const theme = useAppStore((state) => state.theme)
-  const toggleTheme = useAppStore((state) => state.toggleTheme)
 
   return (
     <main className="conversation">
@@ -54,9 +54,6 @@ export function Conversation() {
             <input aria-label="Search messages" placeholder="Search" />
             <kbd>⌘ K</kbd>
           </label>
-          <button className="icon-button" onClick={toggleTheme} aria-label="Toggle theme">
-            {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-          </button>
           <button
             className="icon-button debug-trigger"
             onClick={toggleDebug}
@@ -89,7 +86,7 @@ export function Conversation() {
             <div>
               <div className="message-meta">
                 <strong>{message.name}</strong>
-                <time>{message.time}</time>
+                <time>{clock.format(new Date(message.time))}</time>
               </div>
               <p>{message.body}</p>
               {message.reaction && <button className="reaction">{message.reaction}</button>}

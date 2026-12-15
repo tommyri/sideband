@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Download,
   Keyboard,
+  Monitor,
   Headphones,
   Cloud,
   Shield,
@@ -19,6 +20,7 @@ import { TaskHeadingLevel } from '../profile/headingLevel'
 import { AudioSettings } from './audio/AudioSettings'
 import { ShortcutSettings } from './shortcuts/ShortcutSettings'
 import { NotificationSettings } from '../notifications/NotificationSettings'
+import { DisplaySettings } from '../display/DisplaySettings'
 import { UpdatesPanel } from '../updates/UpdatesPanel'
 import { useUpdates } from '../updates/store'
 import { getLocalProfile } from '../onboarding/localProfile'
@@ -46,6 +48,7 @@ const icons = {
   audio: Headphones,
   shortcuts: Keyboard,
   notifications: Bell,
+  display: Monitor,
   updates: Download,
   admin: Shield,
 }
@@ -217,7 +220,10 @@ function WindowContents({
         </label>
         <div className="settings-content" key={section} ref={content}>
           {section !== 'profile' && section !== 'sync' && section !== 'admin' && (
-            <h2 tabIndex={-1}>{sections[section]}</h2>
+            <h2 tabIndex={-1}>
+              {sections[section]}
+              {section === 'display' && <span className="display-device">On this device</span>}
+            </h2>
           )}
           {section === 'profile' && (
             <ProfileSettings
@@ -241,6 +247,7 @@ function WindowContents({
           {section === 'audio' && <AudioSettings close={close} initialFocus={route.audioFocus} />}
           {section === 'shortcuts' && <ShortcutSettings close={close} />}
           {section === 'notifications' && <NotificationSettings close={close} />}
+          {section === 'display' && <DisplaySettings />}
           {section === 'updates' && <UpdatesPanel />}
           {section === 'admin' && server && view && (
             <ServerAdministration

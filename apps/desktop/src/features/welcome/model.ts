@@ -4,13 +4,13 @@ import type { SettingsFieldChangeView } from '../../lib/generated/SettingsFieldC
 import { invokeBridge } from '../../lib/tauri'
 import { safeLink } from '../chat/rich-model'
 
-export const palette = { mint: '#86dac3', lilac: '#c6bbdc', sky: '#a5cfff', sand: '#ddc89c' }
+export const accents = ['mint', 'lilac', 'sky', 'sand'] as const
 export type Block =
   | { kind: 'text'; body: string }
   | { kind: 'resources'; buttons: { label: string; url: string }[] }
   | { kind: 'event'; title: string; description: string; startsAtMs: number; zone: string }
 export type Page = {
-  accent: keyof typeof palette
+  accent: (typeof accents)[number]
   greeting: string
   cover: { id: string; alt: string } | null
   announcement: { title: string; body: string } | null
@@ -75,20 +75,6 @@ export function summary(block: Block) {
 export function same<T>(a: T, b: T) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
-export function timeLabel(ms: number) {
-  return new Intl.DateTimeFormat('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZoneName: 'short',
-  })
-    .format(ms)
-    .replace(/(\d{4}),? (?:at )?/, '$1 · ')
-}
-
 export function move<T>(list: T[], index: number, delta: number) {
   const copy = [...list]
   copy.splice(index + delta, 0, ...copy.splice(index, 1))

@@ -100,7 +100,7 @@ it('creates with limits, copies the one-time code and discards it when the panel
       'Advanced HTTPS port: 8443',
       'Invite code: new-secret-code',
       'Expires: ' +
-        new Date(expiresAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' }),
+        new Date(expiresAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'long' }),
     ].join('\n'),
   )
   first.unmount()

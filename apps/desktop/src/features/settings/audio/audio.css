@@ -74,10 +74,6 @@
   background: var(--voice-canvas);
   color: var(--text);
   font: inherit;
-  color-scheme: dark;
-}
-.app-shell[data-theme='light'] .personal-audio select {
-  color-scheme: light;
 }
 .personal-audio :is(select, button, input):disabled {
   opacity: 0.55;
@@ -92,7 +88,7 @@
 }
 .personal-audio .audio-check {
   margin-top: 16px;
-  padding: 12px 0 0;
+  padding: 10px 0 0;
   border-top: 1px solid var(--border);
 }
 .audio-check > div,
@@ -131,7 +127,7 @@
   font-variant-numeric: tabular-nums;
 }
 .personal-audio .audio-check p {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .personal-audio-body button,
 .personal-audio > footer button,
@@ -353,8 +349,6 @@
 }
 .audio-keys {
   border-top: 1px solid var(--border);
-  padding-top: 4px;
-  margin-top: 8px;
   font-size: 14px;
 }
 .audio-keys p {
@@ -373,4 +367,22 @@
 .audio-keys dd {
   margin: 0;
   color: var(--secondary);
+}
+.audio-mode-action .capture-key {
+  flex: 1;
+}
+.audio-mode-action > button:is(:focus-visible, .capture-key:focus) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.audio-mode-action .button.secondary {
+  min-width: min(186px, 52%);
+  color: var(--text);
+}
+.audio-mode-action .capture-key + button {
+  min-width: 96px;
+}
+.audio-keys > summary {
+  min-height: 32px;
+  padding: 4px 0;
 }

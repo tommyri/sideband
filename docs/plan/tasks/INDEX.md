@@ -42,6 +42,10 @@ added Welcome and independent room chat and voice actions.
 editor with Markdown, personalized greetings, covers, announcements,
 shortcuts, movable sections, accents, local event times and resources.
 Admins can preview the page and review concurrent changes before publishing.
+[T-153](T-153-display-settings.md#verification) added device preferences for
+theme, size, clock and message spacing. [T-154](T-154-microphone-controls.md#verification)
+added first-join push-to-talk setup, moved Open microphone users to Voice
+activation and updated voice terminology.
 [T-147](T-147-installed-call-preparation.md) prepares the T-136 session
 when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
@@ -327,6 +331,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-150](T-150-chat-first-voice-rooms.md) | Server welcome and voice room navigation (#103) | M | T-149 | done |
 | [T-151](T-151-watch-screen-shares.md) | Show live shares and Watch on member rows (#102) | M | T-073, T-141 | done |
 | [T-152](T-152-customize-server-welcome.md) | Customize the server welcome page | L | T-148, T-150 | done |
+| [T-153](T-153-display-settings.md) | Display settings (#155) | L | T-042, T-126, T-127, T-152 | done |
+| [T-154](T-154-microphone-controls.md) | Simplify microphone controls and voice terminology (#105, #131) | M | T-058, T-087, T-150 | done |
 
 ## Dependency graph
 
@@ -479,6 +485,8 @@ flowchart TD
     T149 --> T150
     T073 & T141 --> T151
     T148 & T150 --> T152
+    T042 & T126 & T127 & T152 --> T153
+    T058 & T087 & T150 --> T154
 ```
 <!-- plan-index:graph:end -->
 
@@ -511,7 +519,8 @@ The generator uses the tables above and ignores status. Use the
 | 16 | T-108, T-139, T-143, T-146, T-148 |
 | 17 | T-140, T-144, T-149 |
 | 18 | T-141, T-150 |
-| 19 | T-145, T-147, T-151, T-152 |
+| 19 | T-145, T-147, T-151, T-152, T-154 |
+| 20 | T-153 |
 <!-- plan-index:waves:end -->
 
 Release gate: T-018 must record a "go" before voice quality is approved for

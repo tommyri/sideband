@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChannelWorkspace } from './ChannelWorkspace'
 import { MemberRow } from './MemberRow'
 import { useStreams } from '../stream/store'
+import { empty, useShortcuts, type Snapshot } from '../settings/shortcuts/store'
 import { VoiceDock } from '../voice/VoiceDock'
 import { defaults, useAudioStore } from '../settings/audio/store'
 import { forgetServerView, refreshVoice, revokeConversation, useVoiceStore } from '../voice/store'
@@ -131,7 +132,8 @@ beforeEach(() => {
     },
   )
   localStorage.clear()
-  useAudioStore.setState({ preferences: defaults, loaded: true })
+  useShortcuts.setState({ snapshot: null })
+  useAudioStore.setState({ preferences: { ...defaults, binding: 'Space' }, loaded: true })
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute('open', '')
   }
@@ -507,18 +509,12 @@ describe('live channels and voice', () => {
     expect(container).toBeEmptyDOMElement()
   })
   it.each([
-    ['ptt', /After joining, hold the talk button/, /Hold mouse, Space or Enter/, 'Hold to talk'],
+    ['ptt', /After joining, hold Space/, /Hold Space to speak/, 'Hold Space'],
     [
       'vad',
       /After joining, your microphone will transmit when it detects speech/,
       /listening for speech/,
       'Voice activation',
-    ],
-    [
-      'open',
-      /transmit automatically as soon as you join/,
-      /Open microphone is on/,
-      'Open microphone',
     ],
   ] as const)(
     'shows the selected %s mode before joining and follows the native transmit indicator in the call',
@@ -530,7 +526,7 @@ describe('live channels and voice', () => {
         views: { server: view },
         selected: { server: 'voice' },
       })
-      useAudioStore.setState({ preferences: { ...defaults, mode } })
+      useAudioStore.setState({ preferences: { ...defaults, mode, binding: 'Space' } })
       render(
         <>
           <ChannelWorkspace server="server" />
@@ -540,18 +536,12 @@ describe('live channels and voice', () => {
       await act(async () => {})
       expect(screen.getByText(preview)).toBeInTheDocument()
       act(() => useVoiceStore.setState({ active }))
-      expect(screen.getByRole('button', { name: label })).toHaveAttribute(
-        'title',
-        expect.stringMatching(inCall),
-      )
-      expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+      expect(screen.getByText(label)).toHaveAttribute('title', expect.stringMatching(inCall))
+      expect(screen.getByText(label)).toHaveAttribute('role', 'status')
       act(() => useVoiceStore.setState({ speaking: { server: ['own'] } }))
-      expect(screen.getByRole('button', { name: 'Transmitting' })).toBeInTheDocument()
+      expect(screen.getByText('Transmitting')).toBeInTheDocument()
       act(() => useVoiceStore.setState({ speaking: { server: ['remote'] } }))
-      expect(screen.getByRole('button', { name: label })).toHaveAttribute(
-        'title',
-        expect.stringMatching(inCall),
-      )
+      expect(screen.getByText(label)).toHaveAttribute('title', expect.stringMatching(inCall))
     },
   )
   it('gives the reason transmission is blocked even if the last speaking event said otherwise', async () => {
@@ -563,13 +553,13 @@ describe('live channels and voice', () => {
     )
     await act(async () => {})
     act(() => {
-      useAudioStore.setState({ preferences: { ...defaults, mode: 'open' } })
+      useAudioStore.setState({ preferences: { ...defaults, mode: 'vad' } })
       useVoiceStore.setState({ speaking: { server: ['own'] }, active: { ...active, muted: true } })
     })
-    expect(screen.getByRole('button', { name: 'Muted' })).toBeDisabled()
+    expect(screen.getByText('Muted')).toHaveAttribute('role', 'status')
     expect(screen.getByTitle('You are muted. Others cannot hear you.')).toBeInTheDocument()
     act(() => useVoiceStore.setState({ active: { ...active, muted: true, deafened: true } }))
-    expect(screen.getByRole('button', { name: 'Deafened' })).toBeDisabled()
+    expect(screen.getByText('Deafened')).toHaveAttribute('role', 'status')
     const view = fixture()
     view.participants = [{ ...view.participants[0]!, userId: 'own', serverMuted: true }]
     act(() => useVoiceStore.setState({ active, views: { server: view } }))
@@ -585,7 +575,7 @@ describe('live channels and voice', () => {
         },
       }),
     )
-    expect(screen.getByRole('button', { name: 'Listen only' })).toBeDisabled()
+    expect(screen.getByText('Listen only')).toHaveAttribute('role', 'status')
     act(() =>
       useAppStore.setState((s) => ({
         servers: s.servers.map((item) => ({
@@ -594,10 +584,8 @@ describe('live channels and voice', () => {
         })),
       })),
     )
-    expect(
-      screen.getByTitle('Voice transmission is paused while this call reconnects.'),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Transmitting' })).toBeNull()
+    expect(screen.getByTitle('Your microphone is off while voice reconnects.')).toBeInTheDocument()
+    expect(screen.queryByText('Transmitting')).toBeNull()
   })
   it('scopes the mic status to the selected channel and never assumes PTT before settings load', async () => {
     const other = { ...channel, id: 'other', name: 'Other' }
@@ -613,9 +601,11 @@ describe('live channels and voice', () => {
     useAudioStore.setState({ loaded: false })
     render(<ChannelWorkspace server="server" />)
     expect(screen.getByText(/Check your talking mode in Audio settings./)).toBeInTheDocument()
-    act(() => useAudioStore.setState({ loaded: true, preferences: { ...defaults, mode: 'open' } }))
+    act(() => useAudioStore.setState({ loaded: true, preferences: { ...defaults, mode: 'vad' } }))
     expect(
-      await screen.findByText(/transmit automatically as soon as you join/),
+      await screen.findByText(
+        /After joining, your microphone will transmit when it detects speech/,
+      ),
     ).toBeInTheDocument()
   })
   it('keeps Leave voice in the call dock and disconnects the server whose menu was opened', async () => {
@@ -804,13 +794,64 @@ describe('live channels and voice', () => {
   })
   it('opens and releases in-app PTT on keyboard and focus loss', async () => {
     render(<VoiceDock />)
-    const talk = screen.getByRole('button', { name: 'Hold to talk' })
-    fireEvent.keyDown(talk, { key: ' ' })
+    expect(screen.queryByRole('button', { name: /hold/i })).toBeNull()
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' })
     expect(voiceControl).toHaveBeenLastCalledWith('ptt', true)
     fireEvent.blur(window)
     expect(voiceControl).toHaveBeenLastCalledWith('ptt', false)
     fireEvent.keyDown(window, { key: 'm', ctrlKey: true, shiftKey: true })
     await waitFor(() => expect(voiceControl).toHaveBeenCalledWith('mute', true))
+  })
+  it('prompts on an unbound join and stays silent after dismissal', () => {
+    useAudioStore.setState({ preferences: defaults })
+    render(<VoiceDock />)
+    const dialog = screen.getByRole('dialog', { name: 'Set up push-to-talk' })
+    expect(within(dialog).getByRole('button', { name: 'Set up key' })).toHaveFocus()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Later' }))
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' })
+    expect(voiceControl).not.toHaveBeenCalledWith('ptt', true)
+    expect(screen.getByRole('button', { name: 'Set up key' })).toBeVisible()
+    act(() => useVoiceStore.setState({ active: null }))
+    act(() => useVoiceStore.setState({ active }))
+    expect(screen.getByRole('dialog', { name: 'Set up push-to-talk' })).toBeVisible()
+  })
+  it('never falls back to an in-app key while global push-to-talk is configured', () => {
+    const snapshot: Snapshot = {
+      preferences: { ...empty, ptt: { trigger: { key: 'F9' } } },
+      labels: ['F9'],
+      running: true,
+      suspended: false,
+      capturing: false,
+      mouse: true,
+      captureSupported: true,
+      systemBinding: false,
+      permission: null,
+      limitations: [],
+      linux: false,
+      events: [],
+      error: '',
+    }
+    useShortcuts.setState({ snapshot })
+    render(<VoiceDock />)
+    expect(screen.getByText('Hold F9')).toHaveAttribute('role', 'status')
+    act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
+    expect(screen.getByTitle('Your global shortcut is paused.')).toBeVisible()
+    act(() => useShortcuts.setState({ snapshot: { ...snapshot, running: false } }))
+    expect(screen.getByText('Key unavailable')).toBeVisible()
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' })
+    expect(voiceControl).not.toHaveBeenCalledWith('ptt', true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('releases the assigned mouse button on cancellation or mute', () => {
+    useAudioStore.setState({ preferences: { ...defaults, binding: 'Mouse4' } })
+    render(<VoiceDock />)
+    fireEvent.pointerDown(window, { button: 4 })
+    expect(voiceControl).toHaveBeenLastCalledWith('ptt', true)
+    fireEvent.pointerCancel(window)
+    expect(voiceControl).toHaveBeenLastCalledWith('ptt', false)
+    fireEvent.pointerDown(window, { button: 4 })
+    act(() => useVoiceStore.setState({ active: { ...active, muted: true } }))
+    expect(voiceControl).toHaveBeenLastCalledWith('ptt', false)
   })
   it('reserves Ctrl+Shift+D for diagnostics and requires Alt for built-in deafen', async () => {
     render(<VoiceDock />)

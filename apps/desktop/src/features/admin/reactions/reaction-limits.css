@@ -1,37 +1,10 @@
 /* Reaction limits (#79): the Reactions part of Server settings, as drawn in
    “Reaction limits · Server settings” (37070). Settings and admin
    stylesheets style every `p` and `h3` on their pages, so these rules start
-   from `section.reaction-limits` to win over them. The admin dialog is not
-   one of the shared FigCraft surfaces, so the section carries its colours. */
+   from `section.reaction-limits` to win over them. */
 section.reaction-limits {
-  --panel: #171e26;
-  --panel-raised: #202a34;
-  --panel-hover: #293641;
-  --border: #34414e;
-  --text: #f2f5f6;
-  --secondary: #b7c2ca;
-  --muted: #98a8b5;
-  --coral: #ff766d;
-  --on-coral: #17191e;
-  --mint: #86dac3;
-  --voice-canvas: #11161c;
-  --voice-tint: #1d3937;
-  --alert: #ffaba5;
   padding: 1rem 0;
   border-top: 1px solid var(--border);
-}
-.app-shell[data-theme='light'] section.reaction-limits {
-  --panel: #f1f2ef;
-  --panel-raised: #fff;
-  --panel-hover: #e6e8e5;
-  --border: #b5bcb9;
-  --text: #1a2026;
-  --secondary: #37444d;
-  --muted: #55636e;
-  --mint: #165c4e;
-  --voice-canvas: #f7f7f5;
-  --voice-tint: #d8eee8;
-  --alert: #862c34;
 }
 section.reaction-limits h3 {
   margin: 0;

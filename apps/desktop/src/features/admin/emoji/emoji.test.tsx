@@ -13,13 +13,14 @@ import type { MemberView } from '../../../lib/generated/MemberView'
 import type { ServerSummary } from '../../../lib/generated/ServerSummary'
 import type { ServerView } from '../../../lib/generated/ServerView'
 import { EmojiAdmin } from './EmojiAdmin'
-import { addedOn } from '../../emoji/dates'
+import { timeFormats } from '../../display/time'
 import { limitFields, parseLimit } from './model'
 import { LOAD_TIMEOUT_MS, resetEmojiSets } from '../../emoji/useEmojiSet'
 
 vi.mock('../../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }))
 
+const { addedOn } = timeFormats('24-hour')
 const day = Date.UTC(new Date().getFullYear(), 0, 15, 12)
 const emoji = (name: string, createdBy: string, extra: Partial<EmojiView> = {}): EmojiView => ({
   id: `id-${name}`,
@@ -242,10 +243,10 @@ describe('Manage emoji page', () => {
     ).toBeInTheDocument()
   })
 
-  it('writes dates in the system format, with the year when it is not this year', () => {
+  it('writes dates in the selected format, with the year when it is not this year', () => {
     const year = new Date().getFullYear()
     const format = (at: number, options: Intl.DateTimeFormatOptions) =>
-      new Intl.DateTimeFormat(undefined, options).format(new Date(at))
+      new Intl.DateTimeFormat('en-GB', options).format(new Date(at))
     expect(addedOn(day)).toBe(format(day, { day: 'numeric', month: 'short' }))
     expect(addedOn(day, true)).toBe(format(day, { day: 'numeric', month: 'long' }))
     const lastYear = Date.UTC(year - 1, 11, 2, 12)

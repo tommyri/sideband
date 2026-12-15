@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { comparison, type Choices, type Change } from '../admin/settingsMerge'
 import { SettingsConflict } from '../admin/SettingsConflict'
 import {
@@ -5,7 +6,6 @@ import {
   version,
   sectionName,
   summary,
-  timeLabel,
   type Block,
   type Page,
   type Publication,
@@ -91,6 +91,7 @@ export function WelcomeReview({
   apply: (next: Draft) => void
   view: ServerView
 }) {
+  const time = useTime()
   const names: Record<string, string> = {
     greeting: 'Greeting',
     cover: 'Cover image',
@@ -136,7 +137,7 @@ export function WelcomeReview({
     if (key.startsWith('section.')) {
       const b = value as Block
       if (b.kind === 'event')
-        return [b.title, timeLabel(b.startsAtMs), b.zone, b.description].join(' · ')
+        return [b.title, time.eventLabel(b.startsAtMs), b.zone, b.description].join(' · ')
       if (b.kind === 'resources')
         return b.buttons.map((x) => x.label + ' (' + x.url + ')').join(', ')
       return b.body

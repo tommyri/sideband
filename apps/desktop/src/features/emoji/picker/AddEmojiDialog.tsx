@@ -2,6 +2,7 @@
 // still image (square at first), see it at message, picker, list and
 // reaction sizes, and name it. The app checks what it can before upload and
 // shows the server's refusals next to the field they concern.
+import { useTime } from '../../display/time'
 import { AlertCircle, ImageIcon, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { addEmoji, type EmojiSetView, type EmojiView } from '../api'
@@ -63,7 +64,8 @@ export function AddEmojiDialog({
   const [name, setName] = useState('')
   const [nameTouched, setNameTouched] = useState(false)
   const [serverNameError, setServerNameError] = useState('')
-  const [footerError, setFooterError] = useState('')
+  const { clock } = useTime()
+  const [footerError, setFooterError] = useState<{ text: string; retryAt?: number }>()
   const [busy, setBusy] = useState(false)
   // The latest image being read; an older read that finishes later is dropped.
   const reading = useRef(0)
@@ -107,7 +109,7 @@ export function AddEmojiDialog({
   })
 
   async function choose(file: File) {
-    setFooterError('')
+    setFooterError(undefined)
     const mine = ++reading.current
     let result: PickResult
     try {
@@ -145,7 +147,7 @@ export function AddEmojiDialog({
 
   async function submit() {
     if (busy) return
-    setFooterError('')
+    setFooterError(undefined)
     if (!picked) {
       chooseButton.current?.focus()
       return
@@ -160,11 +162,11 @@ export function AddEmojiDialog({
       return
     }
     if (!canCreate) {
-      setFooterError(`You can no longer add emoji on ${serverName}.`)
+      setFooterError({ text: `You can no longer add emoji on ${serverName}.` })
       return
     }
     if (set.limits && set.emoji.length >= set.limits.emoji) {
-      setFooterError(limitProblem(serverName, set.limits.emoji))
+      setFooterError({ text: limitProblem(serverName, set.limits.emoji) })
       return
     }
     setBusy(true)
@@ -190,7 +192,7 @@ export function AddEmojiDialog({
       } else if (shown.place === 'file') {
         setFileError(shown.text)
         ;(animated ? chooseButton : cropArea).current?.focus()
-      } else setFooterError(shown.text)
+      } else setFooterError(shown)
       setBusy(false)
     }
   }
@@ -370,7 +372,7 @@ export function AddEmojiDialog({
               onChange={(event) => {
                 setName(event.target.value)
                 setServerNameError('')
-                setFooterError('')
+                setFooterError(undefined)
               }}
               onBlur={() => name && setNameTouched(true)}
               onKeyDown={(event) => {
@@ -394,7 +396,9 @@ export function AddEmojiDialog({
       <footer className="emoji-dialog-footer">
         {footerError ? (
           <p className="emoji-error" role="alert">
-            {footerError}
+            {footerError.text}
+            {footerError.retryAt !== undefined &&
+              ' Try again at ' + clock.format(footerError.retryAt) + '.'}
           </p>
         ) : (
           <span />

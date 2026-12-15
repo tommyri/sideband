@@ -8,8 +8,9 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import { StreamControls } from '../stream/StreamControls'
-import { useShortcuts } from '../settings/shortcuts/store'
-import { useEffect } from 'react'
+import './microphone.css'
+import '../settings/leave-guard.css'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { openSettings } from '../settings/navigation'
 import { environment, useAudioStore } from '../settings/audio/store'
 import { isTauri } from '../../lib/tauri'
@@ -25,10 +26,63 @@ function ptt(enabled: boolean) {
     if (enabled) useVoiceStore.setState({ error: 'Could not open the microphone gate.' })
   })
 }
-export function VoiceDock() {
-  const globalPtt = useShortcuts(
-    (s) => !!(s.snapshot?.preferences.ptt || s.snapshot?.preferences.portal),
+function KeySetup({ needed, room, setup }: { needed: boolean; room: string; setup: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [prompt, setPrompt] = useState(true)
+  useLayoutEffect(() => {
+    if (!needed || !prompt) return
+    const node = dialog.current
+    node?.showModal()
+    node?.querySelector('button')?.focus()
+    return () => node?.close()
+  }, [prompt, needed])
+  if (!needed) return null
+  if (!prompt)
+    return (
+      <button className="button secondary" onClick={setup}>
+        Set up key
+      </button>
+    )
+  return (
+    <>
+      <span className="microphone-status">Mic off</span>
+      <dialog
+        ref={dialog}
+        className="settings-leave-guard"
+        aria-labelledby="key-setup-title"
+        aria-describedby="key-setup-detail"
+        onCancel={(e) => {
+          e.preventDefault()
+          setPrompt(false)
+        }}
+      >
+        <h2 id="key-setup-title">Set up push-to-talk</h2>
+        <p id="key-setup-detail">
+          You’re in {room}. You can listen, but your microphone stays off until you set up and hold
+          a key.
+        </p>
+        <div>
+          <button
+            className="button primary"
+            onClick={() => {
+              dialog.current?.close()
+              setPrompt(false)
+              setup()
+            }}
+          >
+            Set up key
+          </button>
+          <button className="button secondary" onClick={() => setPrompt(false)}>
+            Later
+          </button>
+        </div>
+      </dialog>
+    </>
   )
+}
+
+export function VoiceDock() {
+  const audio = useRef<HTMLButtonElement>(null)
   const preferences = useAudioStore((s) => s.preferences)
   useEffect(() => {
     if (isTauri()) void environment().catch(() => {})
@@ -53,25 +107,7 @@ export function VoiceDock() {
     channel,
     connection: server?.status.kind,
   })
-  const canTalk = mic.canPress && !busy && !recovery
-  useEffect(() => {
-    const release = () => {
-      ptt(false)
-    }
-    const hide = () => {
-      if (document.hidden) release()
-    }
-    window.addEventListener('blur', release)
-    document.addEventListener('visibilitychange', hide)
-    return () => {
-      ptt(false)
-      window.removeEventListener('blur', release)
-      document.removeEventListener('visibilitychange', hide)
-    }
-  }, [active?.serverId, active?.channelId])
-  useEffect(() => {
-    if (!canTalk) ptt(false)
-  }, [canTalk])
+  const canTalk = mic.inAppPtt && !busy && !recovery
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       const action = voiceShortcut(event)
@@ -109,7 +145,7 @@ export function VoiceDock() {
     return () => window.removeEventListener('keydown', shortcut)
   }, [])
   useEffect(() => {
-    if (globalPtt || !preferences.binding || !canTalk) return
+    if (!canTalk) return
     let bindingHeld = false
     const matches = (event: KeyboardEvent | PointerEvent) =>
       'code' in event
@@ -133,36 +169,47 @@ export function VoiceDock() {
       bindingHeld = true
       ptt(true)
     }
+    const release = () => {
+      if (!bindingHeld) return
+      bindingHeld = false
+      ptt(false)
+    }
     const up = (event: KeyboardEvent | PointerEvent) => {
-      if (bindingHeld && matches(event)) {
-        bindingHeld = false
-        ptt(false)
-      }
+      if (matches(event)) release()
     }
     const cancel = () => {
-      if (bindingHeld && preferences.binding.startsWith('Mouse')) {
-        bindingHeld = false
-        ptt(false)
-      }
+      if (preferences.binding.startsWith('Mouse')) release()
     }
+    const hide = () => {
+      if (document.hidden) release()
+    }
+    window.addEventListener('blur', release)
+    document.addEventListener('visibilitychange', hide)
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('pointerdown', down)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)
     return () => {
-      ptt(false)
+      release()
+      window.removeEventListener('blur', release)
+      document.removeEventListener('visibilitychange', hide)
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
       window.removeEventListener('pointerdown', down)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
     }
-  }, [globalPtt, preferences.binding, canTalk])
-  function gate(open: boolean) {
-    ptt(open && canTalk)
-  }
+  }, [preferences.binding, canTalk, active?.serverId, active?.channelId])
   if (!call && !error && !notice) return null
+  const reconnecting = !!active && server?.status.kind === 'reconnecting'
+  async function leave() {
+    try {
+      await leaveVoice()
+    } finally {
+      if (recovery) useVoiceStore.setState({ recovery: null })
+    }
+  }
   return (
     <div className="voice-dock-container">
       {(error || notice) && (
@@ -176,7 +223,7 @@ export function VoiceDock() {
           </button>
         </div>
       )}
-      {recovery && (
+      {recovery && !reconnecting && (
         <section className="voice-dock recovery-dock" aria-label="Voice controls">
           <MicOff size={20} aria-hidden="true" />
           <div className="recovery-room" role="status">
@@ -225,25 +272,22 @@ export function VoiceDock() {
             <button
               className="button call-leave"
               disabled={busy}
-              onClick={() =>
-                void runVoice(async () => {
-                  try {
-                    await leaveVoice()
-                  } finally {
-                    useVoiceStore.setState({ recovery: null })
-                  }
-                })
-              }
+              onClick={() => void runVoice(leave)}
             >
               <PhoneOff size={16} /> Leave voice
             </button>
           )}
         </section>
       )}
-      {!recovery && active && (
+      {active && (!recovery || reconnecting) && (
         <section className="voice-dock" aria-label="Voice controls">
+          {reconnecting && (
+            <p role="status" className="call-route">
+              {mic.guidance}
+            </p>
+          )}
           <details className="call-identity">
-            <summary title="Call details">
+            <summary title="Voice details">
               <span className="call-status">
                 <span
                   className={`quality-dot ${server?.status.kind === 'connected' ? (stats && stats.rttMs > 300 ? 'poor' : stats && stats.rttMs > 150 ? 'fair' : 'good') : 'poor'}`}
@@ -283,34 +327,27 @@ export function VoiceDock() {
             channel={active.channelId}
             connected={server?.status.kind === 'connected'}
           />
-          <button
-            className={`button ${mic.transmitting ? 'primary' : 'secondary'}`}
-            disabled={!canTalk}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return
-              e.currentTarget.setPointerCapture(e.pointerId)
-              gate(true)
+          <KeySetup
+            needed={mic.needsKey}
+            key={JSON.stringify([active.serverId, active.channelId])}
+            room={channel?.name ?? 'voice'}
+            setup={() => {
+              audio.current?.focus()
+              openSettings('audio', { audioFocus: 'binding' })
             }}
-            onPointerUp={() => gate(false)}
-            onPointerCancel={() => gate(false)}
-            onLostPointerCapture={() => gate(false)}
-            onBlur={() => gate(false)}
-            onKeyDown={(e) => {
-              if (e.key === ' ' || e.key === 'Enter') {
-                e.preventDefault()
-                if (!e.repeat) gate(true)
+          />
+          {!mic.needsKey && (
+            <span
+              role="status"
+              className="microphone-status"
+              data-transmitting={mic.transmitting}
+              title={
+                mic.transmitting ? 'Your microphone is transmitting to this channel.' : mic.guidance
               }
-            }}
-            onKeyUp={(e) => {
-              if (e.key === ' ' || e.key === 'Enter') {
-                e.preventDefault()
-                gate(false)
-              }
-            }}
-            title={canTalk ? 'Hold mouse, Space or Enter while focused' : mic.guidance}
-          >
-            {mic.label}
-          </button>
+            >
+              {mic.label}
+            </span>
+          )}
           <div className="call-actions">
             <button
               className="button secondary"
@@ -332,6 +369,7 @@ export function VoiceDock() {
             </button>
             <button
               className="button secondary"
+              ref={audio}
               aria-label="Audio settings"
               title="Personal audio settings"
               onClick={(event) => {
@@ -344,7 +382,7 @@ export function VoiceDock() {
             <button
               className="button call-leave"
               disabled={busy}
-              onClick={() => void runVoice(leaveVoice)}
+              onClick={() => void runVoice(leave)}
             >
               <PhoneOff size={16} /> Leave voice
             </button>

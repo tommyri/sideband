@@ -3,8 +3,6 @@ import { getSnapshot } from '../lib/api'
 import type { AppEvent, AppSnapshot, ConnectResult, ServerSummary } from '../lib/bindings'
 import { revisions } from '../lib/view-revisions'
 
-type Theme = 'dark' | 'light'
-
 interface AppStore {
   servers: ServerSummary[]
   selectedServerId: string | null
@@ -14,7 +12,6 @@ interface AppStore {
   pickerIntent: 'pick' | 'declined' | 'missing' | null
   connectServer: ServerSummary | null
   reconnectAfterTrust: boolean
-  theme: Theme
   selectServer: (id: string) => void
   addConnection: (
     result: ConnectResult,
@@ -30,7 +27,6 @@ interface AppStore {
     reconnectAfterTrust?: boolean,
     pickerIntent?: 'pick' | 'declined' | 'missing',
   ) => void
-  toggleTheme: () => void
 }
 
 // A completed local action supersedes a slow read immediately. Its callers
@@ -78,7 +74,6 @@ export const useAppStore = create<AppStore>((set) => ({
   connectServer: null,
   pickerIntent: null,
   reconnectAfterTrust: false,
-  theme: 'dark',
   selectServer: (selectedServerId) => set({ selectedServerId }),
   addConnection: (result, address) => {
     set((state) => {
@@ -140,5 +135,4 @@ export const useAppStore = create<AppStore>((set) => ({
       reconnectAfterTrust,
       pickerIntent: intent ?? null,
     }),
-  toggleTheme: () => set((state) => ({ theme: state.theme === 'dark' ? 'light' : 'dark' })),
 }))

@@ -46,7 +46,7 @@ export const definitions = {
     steps: [
       'Use a two-channel recorder with a shared clock. Channel A measures sound at the sending microphone; channel B measures the receiving speaker/headphone output.',
       'Calibrate channel skew using the same impulse on both channels. Record sample rate, skew, routing, distances and recorder details.',
-      'Send several distinct impulses through the call. Measure arrival minus departure sample indices on the raw waveform; subtract calibrated skew. Keep trials and failures.',
+      'Send several distinct impulses through the voice room. Measure arrival minus departure sample indices on the raw waveform; subtract calibrated skew. Keep trials and failures.',
       'Enter sample indices/rate/skew and evidence reference below. Attach the consented WAV separately if desired. Network RTT is never an acoustic measurement.',
     ],
   },

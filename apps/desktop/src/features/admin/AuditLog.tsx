@@ -1,3 +1,4 @@
+import { useTime } from '../display/time'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { AuditEntryView } from '../../lib/generated/AuditEntryView'
@@ -16,6 +17,7 @@ export function AuditLog({
   connected: boolean
   close: () => void
 }) {
+  const time = useTime()
   const dialog = useRef<HTMLDialogElement>(null)
   const generation = useRef(0)
   const [rows, setRows] = useState<AuditEntryView[]>([])
@@ -195,7 +197,7 @@ export function AuditLog({
                     <tr key={row.id}>
                       <td>
                         <time dateTime={new Date(row.createdAt).toISOString()}>
-                          {new Date(row.createdAt).toLocaleString()}
+                          {time.dateTime.format(row.createdAt)}
                         </time>
                       </td>
                       <td>

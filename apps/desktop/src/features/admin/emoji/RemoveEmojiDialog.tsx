@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import type { EmojiView } from '../../emoji/api'
-import { addedOn } from '../../emoji/dates'
+import { useTime } from '../../display/time'
 
 /**
  * “Remove :tapeloop:?” from the Manage emoji page. Focus starts on Keep emoji;
@@ -22,6 +22,7 @@ export function RemoveEmojiDialog({
   keep: () => void
   remove: () => void
 }) {
+  const { addedOn } = useTime()
   const dialog = useRef<HTMLDialogElement>(null)
   const keepButton = useRef<HTMLButtonElement>(null)
   const id = useId()

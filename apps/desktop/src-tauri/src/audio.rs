@@ -14,7 +14,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_store::StoreExt;
 use ts_rs::TS;
 
@@ -71,6 +71,10 @@ impl Default for AudioPreferences {
     }
 }
 impl AudioPreferences {
+    pub(crate) fn needs_global_ptt(&self) -> bool {
+        self.mode == "ptt" && self.binding.trim().is_empty()
+    }
+
     pub fn config(&self) -> Result<AudioConfig, ApiError> {
         if self.version != 1
             || self.input_channel > MAX_INPUT_CHANNEL
@@ -93,7 +97,6 @@ impl AudioPreferences {
                 hangover: Duration::from_millis(self.hangover_ms.into()),
                 ..Default::default()
             }),
-            "open" => TalkGate::OpenMic,
             _ => return Err(error("Unknown transmission mode")),
         };
         let noise_suppression = match self.noise.as_str() {
@@ -158,18 +161,60 @@ impl AudioPreferences {
 }
 /// Highest input number the settings accept.
 const MAX_INPUT_CHANNEL: u8 = 64;
-pub fn load(app: &tauri::AppHandle) -> Result<AudioPreferences, ApiError> {
+
+// Joining voice can precede the webview's first read of Audio. Retire the old
+// gate here, at the single entry point for persisted preferences.
+fn decode(saved: Option<serde_json::Value>) -> Result<(AudioPreferences, bool), ApiError> {
+    let mut prefs: AudioPreferences = saved
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(error)?
+        .unwrap_or_default();
+    let migrated = prefs.version == 1 && prefs.mode == "open";
+    if migrated {
+        prefs.mode = "vad".into();
+    }
+    Ok((prefs, migrated))
+}
+
+fn read_preferences(app: &tauri::AppHandle) -> Result<(AudioPreferences, bool), ApiError> {
     let store = app
         .store_builder("audio.json")
         .disable_auto_save()
         .build()
         .map_err(error)?;
-    store
-        .get("preferences")
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(error)
-        .map(Option::unwrap_or_default)
+    decode(store.get("preferences"))
+}
+
+pub fn load(app: &tauri::AppHandle) -> Result<AudioPreferences, ApiError> {
+    read_preferences(app).map(|(prefs, _)| prefs)
+}
+
+// Acknowledging the notice must neither apply other edits nor restart audio.
+#[tauri::command]
+pub async fn acknowledge_voice_activation(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    let _op = state.operations.lock().await;
+    let store = app
+        .store_builder("audio.json")
+        .disable_auto_save()
+        .build()
+        .map_err(error)?;
+    if let Some(previous) = store.get("preferences") {
+        let (prefs, migrated) = decode(Some(previous.clone()))?;
+        if migrated {
+            let mut updated = previous.clone();
+            updated["mode"] = prefs.mode.into();
+            store.set("preferences", updated);
+            if let Err(e) = store.save() {
+                store.set("preferences", previous);
+                return Err(error(e));
+            }
+        }
+    }
+    Ok(())
 }
 /// One device in the Audio settings pickers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -216,13 +261,16 @@ pub struct AudioEnvironment {
     system_binding: bool,
     permission: Option<String>,
     limitations: Vec<String>,
+    open_microphone_removed: bool,
 }
 #[tauri::command]
 pub async fn audio_environment(app: tauri::AppHandle) -> Result<AudioEnvironment, ApiError> {
     tauri::async_runtime::spawn_blocking(move || {
         let caps = ss_input::Backend::detect().capabilities();
+        let (preferences, open_microphone_removed) = read_preferences(&app)?;
         Ok(AudioEnvironment {
-            preferences: load(&app)?,
+            preferences,
+            open_microphone_removed,
             devices: DeviceManager::available_devices()
                 .into_iter()
                 .map(AudioDevice::from)
@@ -252,6 +300,10 @@ pub async fn save_audio(
         return Err(error("Stop the local audio test before applying settings"));
     }
     let config = preferences.config()?;
+    if preferences.needs_global_ptt() && !app.state::<crate::input::InputManager>().has_global_ptt()
+    {
+        return Err(error("Push-to-talk needs a key."));
+    }
     if let Some(active) = state.voice.lock().await.as_mut() {
         active.release_ptt();
     }
@@ -434,6 +486,59 @@ fn preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stored_open_mic_becomes_voice_activation_before_join() {
+        let (mut prefs, notice) = decode(Some(serde_json::json!({
+            "mode":"open", "binding":"KeyV", "threshold":-31, "input":"usb", "master":85
+        })))
+        .unwrap();
+        assert!(notice);
+        assert_eq!(prefs.mode, "vad");
+        assert_eq!(prefs.binding, "KeyV");
+        assert_eq!(prefs.input.as_deref(), Some("usb"));
+        assert_eq!(prefs.master, 85);
+        assert!((prefs.threshold + 31.).abs() < f32::EPSILON);
+        prefs.input = None;
+        assert!(matches!(
+            prefs.config().unwrap().gate,
+            TalkGate::VoiceActivation(_)
+        ));
+        assert!(
+            !decode(Some(serde_json::to_value(&prefs).unwrap()))
+                .unwrap()
+                .1
+        );
+        assert!(
+            AudioPreferences {
+                mode: "open".into(),
+                ..prefs
+            }
+            .config()
+            .is_err()
+        );
+    }
+    #[test]
+    fn removing_the_last_key_requires_another_binding_or_voice_activation() {
+        let mut prefs = AudioPreferences::default();
+        assert!(prefs.needs_global_ptt());
+        prefs.binding = "Mouse4".into();
+        assert!(!prefs.needs_global_ptt());
+        prefs.binding.clear();
+        assert!(prefs.needs_global_ptt());
+        prefs.mode = "vad".into();
+        assert!(!prefs.needs_global_ptt());
+    }
+    #[test]
+    fn new_install_and_unknown_versions_do_not_enable_automatic_transmission() {
+        let (prefs, notice) = decode(None).unwrap();
+        assert!(!notice);
+        assert_eq!(prefs.mode, "ptt");
+        assert_eq!(prefs.binding, "");
+        let (future, notice) =
+            decode(Some(serde_json::json!({"version":2, "mode":"open"}))).unwrap();
+        assert!(!notice);
+        assert!(future.config().is_err());
+    }
     #[test]
     fn defaults_and_old_records_leave_processing_off() {
         let old: AudioPreferences =

@@ -42,6 +42,7 @@ use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
 };
+use tauri_plugin_window_state::StateFlags;
 
 pub fn run() {
     ss_net::tls::install_default_crypto_provider();
@@ -65,7 +66,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Wait for the saved appearance before revealing the main window.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
+                .build(),
+        )
         .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(ipc_handler())
         .setup(setup)
@@ -77,6 +83,7 @@ pub fn run() {
 #[allow(clippy::too_many_lines, reason = "flat list of IPC commands")]
 fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        apply_display,
         stream::screen_sources,
         stream::screen_preview,
         stream::screen_snapshot,
@@ -176,6 +183,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         voice::voice_control,
         voice::member_action,
         audio::audio_environment,
+        audio::acknowledge_voice_activation,
         audio::save_audio,
         audio::audio_level,
         audio::test_audio,
@@ -187,6 +195,31 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         input::cancel_shortcut_capture,
         input::configure_system_shortcuts,
     ]
+}
+
+/// Native zoom also adjusts the logical viewport for dialogs, media queries
+/// and hit testing. A system theme leaves the window under OS control.
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri extracts command arguments by value"
+)]
+fn apply_display(
+    window: tauri::WebviewWindow,
+    theme: Option<tauri::Theme>,
+    size: u8,
+    reveal: bool,
+) -> Result<(), String> {
+    if !matches!(size, 90 | 100 | 110 | 125) {
+        return Err("Unsupported display size".into());
+    }
+    let theme_result = window.set_theme(theme);
+    let zoom_result = window.set_zoom(f64::from(size) / 100.0);
+    // A platform appearance error must never leave the app invisible.
+    if reveal {
+        window.show().map_err(|e| e.to_string())?;
+    }
+    theme_result.and(zoom_result).map_err(|e| e.to_string())
 }
 
 /// App state, background tasks, the app menu and the tray.

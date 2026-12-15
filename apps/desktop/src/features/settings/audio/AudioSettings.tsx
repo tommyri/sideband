@@ -1,6 +1,7 @@
 import { ChevronRight, Mic, Square } from 'lucide-react'
 import { useAppStore } from '../../../store/app-store'
-import { useMicrophoneGuidance } from '../../voice/microphone'
+import { TalkKey } from './TalkKey'
+import { useTalkBinding, useMicrophoneGuidance } from '../../voice/microphone'
 import { shortcutLabel } from '../../voice/shortcuts'
 import './audio.css'
 import { openDiagnostics } from '../../diagnostics/model'
@@ -10,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVoiceStore, refreshVoice } from '../../voice/store'
 import { memberAction } from '../../voice/api'
 import {
+  acknowledgeVoiceActivation,
   audioLevel,
   defaults,
   effectiveInput,
@@ -29,7 +31,6 @@ const UNKNOWN_INPUTS = 16
 const modeNames: Record<string, string> = {
   ptt: 'Push-to-talk',
   vad: 'Voice activation',
-  open: 'Open microphone',
 }
 function InputChannel({
   env,
@@ -115,7 +116,7 @@ function InputMeter({ testing, active }: { testing: boolean; active: boolean }) 
     </div>
   )
 }
-export type AudioSettingsFocus = 'microphone' | 'talkingMode'
+export type AudioSettingsFocus = 'microphone' | 'talkingMode' | 'binding'
 
 export function AudioSettings({
   close,
@@ -125,7 +126,9 @@ export function AudioSettings({
   initialFocus?: AudioSettingsFocus
 }) {
   const microphone = useRef<HTMLSelectElement>(null)
+  const keyButton = useRef<HTMLButtonElement>(null)
   const talkingMode = useRef<HTMLSelectElement>(null)
+  const refreshFocus = useRef<HTMLButtonElement | null>(null)
   const processing = useRef<HTMLDetailsElement>(null)
   const applyButton = useRef<HTMLButtonElement>(null)
   const restoreApplyFocus = useRef(false)
@@ -149,12 +152,29 @@ export function AudioSettings({
   const connection = useAppStore(
     (s) => s.servers.find((s) => s.id === active?.serverId)?.status.kind,
   )
-  const mic = useMicrophoneGuidance(
-    active
-      ? { server: active.serverId, view, channel, connection, surface: 'settings' }
-      : undefined,
-  )
+  const mic = useMicrophoneGuidance({
+    server: active?.serverId,
+    view,
+    channel,
+    connection,
+    surface: 'settings',
+  })
   const saved = useAudioStore((s) => s.preferences)
+  const binding = useTalkBinding(draft.binding)
+  const globalSetup =
+    binding.kind === 'unavailable' || (env?.systemBinding && binding.kind === 'missing')
+  const keyNeeded =
+    draft.mode === 'ptt' && (binding.kind === 'missing' || binding.kind === 'unavailable')
+  const canApply =
+    !busy &&
+    !applying &&
+    !capturing &&
+    draft.jitterMin <= draft.jitterMax &&
+    (draft.mode !== 'ptt' ||
+      binding.kind === 'local' ||
+      binding.kind === 'global' ||
+      // Let a member replace a broken global shortcut in Advanced audio before removing it.
+      (advanced && binding.kind === 'unavailable' && !!draft.binding))
   const modePending = !!env && draft.mode !== saved.mode
   const dirty =
     !!env &&
@@ -166,6 +186,8 @@ export function AudioSettings({
         if (live) {
           setEnv(e)
           setDraft(e.preferences)
+          if (initialFocus === 'binding' && !e.systemBinding && e.preferences.mode === 'ptt')
+            setCapturing(true)
         }
       })
       .catch((e) => {
@@ -178,7 +200,7 @@ export function AudioSettings({
         void stopAudioTest().catch(() => {})
       }
     }
-  }, [])
+  }, [initialFocus])
   const ready = env !== null
   useLayoutEffect(() => {
     if (!initialFocus || !ready) return
@@ -186,7 +208,12 @@ export function AudioSettings({
       setAdvanced(true)
       if (processing.current) processing.current.open = true
     } else {
-      const target = initialFocus === 'microphone' ? microphone.current : talkingMode.current
+      const target =
+        initialFocus === 'microphone'
+          ? microphone.current
+          : initialFocus === 'binding'
+            ? keyButton.current
+            : talkingMode.current
       target?.focus()
     }
   }, [initialFocus, ready])
@@ -205,14 +232,24 @@ export function AudioSettings({
     const target = applyError ? applyButton.current : talkingMode.current
     target?.focus()
   }, [applying, applyError])
+  useLayoutEffect(() => {
+    if (modePending && keyNeeded) keyButton.current?.focus()
+  }, [modePending, keyNeeded])
+  useLayoutEffect(() => {
+    if (!busy && refreshFocus.current) {
+      refreshFocus.current.focus()
+      refreshFocus.current = null
+    }
+  }, [busy])
   function showAdvanced() {
     requestSettingsLeave(() => {
       if (processing.current) processing.current.open = true
+      setCapturing(false)
       setAdvanced(true)
     })
   }
   async function apply() {
-    if (busy || applying) return
+    if (!canApply) return
     restoreApplyFocus.current = !advanced
     setApplying(true)
     setApplyError('')
@@ -220,6 +257,7 @@ export function AudioSettings({
     setStatus('')
     try {
       await save(draft)
+      setEnv((value) => value && { ...value, openMicrophoneRemoved: false })
       setStatus('Applied and saved.')
     } catch (e) {
       setApplyError(message(e) || 'Audio settings could not be saved.')
@@ -303,6 +341,23 @@ export function AudioSettings({
       </label>
     )
   }
+  const guidance =
+    env?.microphone === 'Denied'
+      ? 'Microphone access is off. Allow Sideband in your system’s privacy settings.'
+      : mic.needsKey && env?.systemBinding
+        ? 'Choose a push-to-talk shortcut in your system settings.'
+        : mic.guidance
+  const keyControl = (
+    <TalkKey
+      buttonRef={keyButton}
+      binding={draft.binding}
+      mouse={!!env?.mouse}
+      disabled={busy || applying || !!env?.systemBinding}
+      capturing={capturing}
+      onCapture={setCapturing}
+      onChange={(code) => change('binding', code)}
+    />
+  )
   return (
     <section
       className="personal-audio"
@@ -355,11 +410,13 @@ export function AudioSettings({
                     ref={talkingMode}
                     aria-label="Talking mode"
                     value={draft.mode}
-                    onChange={(e) => change('mode', e.target.value)}
+                    onChange={(e) => {
+                      setCapturing(false)
+                      change('mode', e.target.value)
+                    }}
                   >
                     <option value="ptt">Push-to-talk</option>
                     <option value="vad">Voice activation</option>
-                    <option value="open">Open microphone</option>
                   </select>
                 </label>
               </fieldset>
@@ -369,25 +426,58 @@ export function AudioSettings({
                     <Mic size={18} aria-hidden="true" />
                     Active now · {modeNames[saved.mode]}
                   </strong>
-                  <p>
-                    {env.microphone === 'Denied'
-                      ? 'Microphone access is off. Allow Sideband in your system’s privacy settings.'
-                      : mic.guidance}
-                  </p>
+                  <p>{guidance}</p>
                 </div>
                 <div className="audio-mode-action">
                   {applyError ? (
                     <p role="alert">Couldn’t apply the change. {applyError}</p>
+                  ) : draft.mode === 'ptt' && keyNeeded && globalSetup ? (
+                    <>
+                      <p>
+                        {env.systemBinding
+                          ? 'Push-to-talk needs a key.'
+                          : 'Check your shortcut permissions.'}
+                      </p>
+                      <button ref={keyButton} onClick={() => openSettings('shortcuts')}>
+                        Global shortcuts
+                      </button>
+                    </>
+                  ) : draft.mode === 'ptt' &&
+                    (binding.kind === 'missing' || binding.kind === 'local') ? (
+                    <>
+                      {keyNeeded && !capturing && (
+                        <p>
+                          {modePending ? 'Push-to-talk needs a key.' : 'Your microphone is off.'}
+                        </p>
+                      )}
+                      {!advanced && keyControl}
+                    </>
                   ) : modePending ? (
                     <span>Selected · {modeNames[draft.mode]}</span>
+                  ) : env.openMicrophoneRemoved && !dirty ? (
+                    <>
+                      <p>Voice activation has replaced Open microphone.</p>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          void perform(async () => {
+                            await acknowledgeVoiceActivation()
+                            setEnv({ ...env, openMicrophoneRemoved: false })
+                            talkingMode.current?.focus()
+                          })
+                        }
+                      >
+                        Got it
+                      </button>
+                    </>
                   ) : (
                     <p>This mode is in use.</p>
                   )}
-                  {dirty && (
+                  {dirty && !keyNeeded && !capturing && (
                     <button
                       ref={applyButton}
                       className="button primary"
-                      disabled={busy || applying || draft.jitterMin > draft.jitterMax}
+                      disabled={!canApply}
                       onClick={() => void apply()}
                     >
                       {applyError ? 'Retry' : 'Apply settings'}
@@ -547,12 +637,13 @@ export function AudioSettings({
                   system’s microphone privacy settings.
                 </p>
                 <button
-                  onClick={() =>
+                  onClick={(event) => {
+                    refreshFocus.current = event.currentTarget
                     void perform(async () => {
                       const next = await environment()
                       setEnv(next)
                     }, 'Device list refreshed.')
-                  }
+                  }}
                 >
                   Refresh devices
                 </button>
@@ -575,44 +666,15 @@ export function AudioSettings({
                 {draft.mode === 'ptt' && (
                   <>
                     {slider('releaseMs', 'Release delay (ms)', 0, 2000, 10)}
-                    <button
-                      disabled={env.systemBinding}
-                      onClick={(event) => {
-                        event.currentTarget.focus()
-                        setCapturing(true)
-                      }}
-                      onKeyDown={(e) => {
-                        if (!capturing) return
-                        e.preventDefault()
-                        e.stopPropagation()
-                        if (e.key === 'Escape') {
-                          setCapturing(false)
-                          return
-                        }
-                        if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) return
-                        change('binding', e.code)
-                        setCapturing(false)
-                      }}
-                      onPointerDown={(e) => {
-                        if (capturing && env.mouse && e.button > 0) {
-                          e.preventDefault()
-                          change('binding', `Mouse${e.button}`)
-                          setCapturing(false)
-                        }
-                      }}
-                      onContextMenu={(e) => e.preventDefault()}
-                    >
-                      {capturing
-                        ? 'Press a key' +
-                          (env.mouse ? ' or mouse button' : '') +
-                          ' · Escape cancels'
-                        : `Capture in-app binding${draft.binding ? `: ${draft.binding}` : ''}`}
-                    </button>
-                    <button onClick={() => change('binding', '')}>Clear binding</button>
+                    {advanced && !env.systemBinding && keyControl}
+                    {draft.binding && binding.kind === 'global' && (
+                      <button disabled={capturing} onClick={() => change('binding', '')}>
+                        Clear in-app key
+                      </button>
+                    )}
                     <p>
-                      Bindings work while the app is focused, outside text fields and dialogs. Hold
-                      to talk remains available. Configure global listening and platform permissions
-                      in Global shortcuts.
+                      In-app keys work while Sideband is focused, outside text fields and dialogs.
+                      Global shortcuts take priority when configured.
                     </p>
                     {env.systemBinding && (
                       <p>
@@ -753,6 +815,7 @@ export function AudioSettings({
             className="button secondary"
             disabled={applying}
             onClick={() => {
+              setCapturing(false)
               setAdvanced(false)
               requestAnimationFrame(() => advancedButton.current?.focus())
             }}
@@ -760,11 +823,7 @@ export function AudioSettings({
             Back to audio
           </button>
           {dirty ? (
-            <button
-              className="button primary"
-              disabled={busy || applying || capturing || draft.jitterMin > draft.jitterMax}
-              onClick={() => void apply()}
-            >
+            <button className="button primary" disabled={!canApply} onClick={() => void apply()}>
               {applyError ? 'Retry' : 'Apply settings'}
             </button>
           ) : (
@@ -774,12 +833,16 @@ export function AudioSettings({
           )}
         </footer>
       )}
-      {(modePending || applying) && (
+      {(modePending || applying || (ready && draft.binding !== saved.binding)) && (
         <SettingsLeaveGuard
           kind="microphone"
           locked={applying}
           onReturn={() => talkingMode.current?.focus()}
-          onDiscard={() => change('mode', saved.mode)}
+          onDiscard={() => {
+            change('mode', saved.mode)
+            change('binding', saved.binding)
+            setCapturing(false)
+          }}
         />
       )}
     </section>

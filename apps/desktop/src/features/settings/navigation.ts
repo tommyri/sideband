@@ -7,6 +7,7 @@ export const sections = {
   audio: 'Audio',
   shortcuts: 'Global shortcuts',
   notifications: 'Notifications',
+  display: 'Display',
   updates: 'Updates and build',
   admin: 'Server administration',
 } as const
