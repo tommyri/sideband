@@ -8,6 +8,7 @@ import { checkDiagnostics } from './diagnostics.mjs'
 import { checkViewer, checkPopup } from './viewer.mjs'
 import { checkPicker } from './share-picker.mjs'
 import { checkAttachments } from './attachments.mjs'
+import { checkStorage } from './upload-storage.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
 import { liveSettings } from './live-settings.mjs'
 
@@ -24,6 +25,13 @@ after(async () => {
   } finally {
     await server?.close()
   }
+})
+
+test('Upload storage reviews retention and private cleanup before committing', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkStorage(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })
 
 test('pop-out has an independent toolbar and hands the same share back', async (t) => {

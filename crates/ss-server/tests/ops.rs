@@ -201,6 +201,7 @@ mod running_server {
 
         check_welcome_metrics(internal, prost::Message::encoded_len(&welcome));
         check_connections(&path, internal);
+        check_online_upload_commands(&path);
 
         let started = Instant::now();
         let status = Command::new("kill")
@@ -273,6 +274,27 @@ mod running_server {
         let mut body = String::new();
         let _ = std::io::Read::read_to_string(&mut stream, &mut body);
         body
+    }
+
+    fn check_online_upload_commands(path: &str) {
+        let backup = std::path::Path::new(path).join("online.tar");
+        succeed(&["backup", backup.to_str().unwrap(), "--data-dir", path]);
+        let args = [
+            "uploads",
+            "cleanup",
+            "--larger-than",
+            "0",
+            "--data-dir",
+            path,
+        ];
+        let preview: serde_json::Value = serde_json::from_str(&succeed(&args)).unwrap();
+        let denied = Command::new(env!("CARGO_BIN_EXE_ss-server"))
+            .args(args)
+            .args(["--confirm", preview["token"].as_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(!denied.status.success());
+        assert!(String::from_utf8_lossy(&denied.stderr).contains("Stop the server"));
     }
 
     fn check_connections(path: &str, internal: SocketAddr) {

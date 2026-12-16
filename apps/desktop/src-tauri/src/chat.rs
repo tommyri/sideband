@@ -3,7 +3,8 @@ use crate::{
     commands::{api_error, parse_server_id},
     state::AppState,
     types::{
-        ApiError, BridgeAttachment, BridgeEmojiRef, BridgeMessage, BridgePreview, BridgeReaction,
+        ApiError, AttachmentRemoval, BridgeAttachment, BridgeEmojiRef, BridgeMessage,
+        BridgePreview, BridgeReaction,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -154,6 +155,14 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
                     size: a.size,
                     width: a.width,
                     height: a.height,
+                    removal: match v1::AttachmentState::try_from(a.state) {
+                        Ok(v1::AttachmentState::Available) => None,
+                        Ok(v1::AttachmentState::Expired) => Some(AttachmentRemoval::Expired),
+                        Ok(v1::AttachmentState::Removed) => Some(AttachmentRemoval::Removed),
+                        Err(_) => {
+                            return Err(ApiError::new("invalid", "Invalid attachment state."));
+                        }
+                    },
                 })
             })
             .collect::<Result<_, ApiError>>()?,
@@ -486,6 +495,31 @@ pub fn open_chat_link(app: tauri::AppHandle, url: String) -> Result<(), ApiError
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bridge_distinguishes_expiry_from_admin_removal() {
+        use v1::AttachmentState::{Available, Expired, Removed};
+
+        let key = || bytes::Bytes::copy_from_slice(&Id::generate().as_bytes());
+        let mut message = v1::Message {
+            id: key(),
+            channel_id: key(),
+            attachments: [Available, Expired, Removed]
+                .map(|state| v1::Attachment {
+                    id: key(),
+                    state: state.into(),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        let files = serde_json::to_value(message_view(&message).unwrap().attachments).unwrap();
+        assert!(files[0].get("removal").is_none());
+        assert_eq!(files[1]["removal"], "expired");
+        assert_eq!(files[2]["removal"], "removed");
+        message.attachments[0].state = 99;
+        assert!(message_view(&message).is_err());
+    }
+
     #[test]
     fn message_view_preserves_attachment_dimensions_when_known() {
         let picture = v1::Attachment {

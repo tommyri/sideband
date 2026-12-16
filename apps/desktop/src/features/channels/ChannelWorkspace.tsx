@@ -1,4 +1,5 @@
 import { AdminDialog } from '../settings/AdminTools'
+import { RetentionPrompt } from '../storage/RetentionPrompt'
 import { adminTools, type AdminTool } from '../settings/adminPermissions'
 import {
   House,
@@ -428,6 +429,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
             void refreshVoice(server)
           }}
         />
+      )}
+      {summary && connected && view.canManageServer && !adminTool && (
+        <RetentionPrompt key={server + ':' + view.ownUserId} server={summary} view={view} />
       )}
       <AdminDialog
         tool={adminTool}

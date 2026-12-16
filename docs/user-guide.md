@@ -498,6 +498,20 @@ downloads**. Cancel stops a transfer in progress. After saving, choose
 documents and media. Only open files you trust. If a file has expired or
 been removed, ask the sender to share it again.
 
+**How long files stay available.** New servers keep uploaded files for
+seven days by default. Upgraded servers keep them indefinitely until an
+administrator chooses a period. The same period applies to channels,
+voice-room chat, DMs and group DMs. When a time limit applies, look for
+the period beside your file before sending. Save a copy if you need to
+keep it.
+
+When the time is up, the file shows **Expired**. If an admin removes it
+manually, it shows **Removed by an admin**. The message and filename stay
+in the conversation. Previews close and earlier download links stop
+working. Copies you've already saved on your device are unaffected.
+Admins can review
+[upload storage and retention](self-hosting.md#upload-storage-and-retention).
+
 Type `:` and the start of a name for emoji suggestions. Sideband knows the
 standard emoji up to Emoji 16.0 by Slack's names, such as `:thumbsup:` or
 `:+1:`, and the names it used before, such as `:check:` and `:gaming:`, still

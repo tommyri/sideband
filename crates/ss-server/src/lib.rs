@@ -31,6 +31,7 @@ pub mod snapshot;
 pub mod storage;
 pub mod text;
 pub mod tls;
+pub mod uploads;
 pub mod voice;
 
 use prost::Message;

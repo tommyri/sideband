@@ -1,5 +1,7 @@
 //! `attachments` rows.
 
+pub mod inventory;
+
 use sqlx::SqliteConnection;
 use ss_core::{Id, Timestamp};
 

@@ -858,6 +858,7 @@ impl State {
                 E::ServerSettingsChanged(event)
             }
             Msg::WelcomePageChanged(_) => E::WelcomePageChanged,
+            Msg::UploadPeriodChanged(_) => E::UploadPeriodChanged,
             Msg::ReactionLimitsChanged(event) => E::ReactionLimitsChanged(event),
             Msg::ReactionAdded(event) => {
                 let emoji = event.emoji.ok_or(Error::Protocol("missing emoji"))?;

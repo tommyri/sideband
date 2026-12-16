@@ -5,7 +5,7 @@
 //! validation live here.
 //! Parsing failures are [`CoreError`]. This crate does not perform network
 //! or storage I/O. The optional `sqlx` feature maps [`Id`] to a
-//! 16-byte SQLite `BLOB`.
+//! 16-byte SQLite `BLOB` and decodes upload inventory rows.
 
 #![deny(missing_docs)]
 
@@ -19,6 +19,7 @@ mod permissions;
 pub mod profile_devices;
 pub mod reaction;
 mod timestamp;
+pub mod uploads;
 mod user;
 mod voice;
 

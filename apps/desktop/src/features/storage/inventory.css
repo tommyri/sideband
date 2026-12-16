@@ -1,0 +1,388 @@
+.inventory-overview,
+.inventory-browser,
+.inventory-rule,
+.inventory-outcome,
+span.inventory-start,
+.inventory-selected {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.inventory-overview,
+.inventory-browser {
+  display: flex;
+  flex-direction: column;
+}
+
+.inventory-overview h3,
+.inventory-rule h3,
+.inventory-outcome h3 {
+  color: var(--text);
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.inventory-overview strong,
+.inventory-browser strong,
+.inventory-rule strong,
+.inventory-outcome strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.inventory-summary,
+.inventory-sort,
+.inventory-range {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inventory-summary {
+  padding: 22px 0 19px;
+  border-bottom: 1px solid var(--border);
+}
+
+.inventory-summary h3 {
+  margin-bottom: 5px;
+}
+
+.inventory-summary p + p {
+  margin-top: 3px;
+}
+
+.inventory-choices {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.inventory-summary .storage-choice {
+  width: 119px;
+}
+
+.inventory-breakdown {
+  flex: 1;
+  min-height: 40px;
+  margin: 9px 0 7px;
+  overflow-y: auto;
+}
+
+.inventory-breakdown:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.inventory-bucket {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.78fr) 81px 105px;
+  gap: 22px;
+  height: 40px;
+}
+
+.inventory-bucket strong:last-child,
+.inventory-file > strong {
+  text-align: right;
+}
+
+.inventory-track {
+  height: 8px;
+  margin-right: 10px;
+  border-radius: 4px;
+  background: var(--border);
+}
+
+.inventory-track div {
+  height: 100%;
+  background: var(--mint);
+  border-radius: inherit;
+}
+
+.inventory-private {
+  padding: 16px 0 31px;
+  border-top: 1px solid var(--border);
+}
+
+.inventory-private .inventory-bucket {
+  height: auto;
+  margin-bottom: 8px;
+}
+
+.inventory-private strong:first-child {
+  grid-column: span 2;
+}
+
+.inventory-empty {
+  margin-top: 38px;
+}
+
+.inventory-empty p {
+  margin-top: 12px;
+}
+
+.inventory-sort {
+  align-items: center;
+  padding: 19px 0 12px;
+}
+
+.inventory-sort .storage-choice {
+  width: 106px;
+}
+
+.inventory-files {
+  flex: 1;
+  min-height: 54px;
+  overflow-y: auto;
+}
+
+.inventory-file {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 80px 112px;
+  gap: 16px;
+  align-items: center;
+  padding: 0 16px 0 12px;
+  height: 54px;
+  cursor: pointer;
+  background: var(--panel-raised);
+  border-radius: 8px;
+}
+
+.inventory-file + .inventory-file {
+  margin-top: 5px;
+}
+
+.inventory-file:hover {
+  background: var(--panel-hover);
+}
+
+.inventory-file:has(:checked) {
+  background: var(--voice-tint);
+}
+
+.inventory-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.inventory-meta > *,
+.inventory-bucket strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inventory-file:has(:focus-visible),
+.inventory-rule :is(input, select):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.storage-panel .inventory-file input.inventory-check:focus-visible {
+  outline: none;
+}
+
+.inventory-check {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  background: var(--voice-canvas);
+  border: 1px solid var(--secondary);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.inventory-check:checked {
+  background: var(--voice-tint);
+  border-color: var(--mint);
+}
+
+.inventory-check:checked::after {
+  content: '';
+  width: 6px;
+  height: 10px;
+  margin-top: -2px;
+  border: solid var(--mint);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.inventory-check:disabled {
+  opacity: 0.55;
+}
+
+.inventory-range {
+  padding: 14px 0;
+}
+
+.inventory-rule {
+  padding-block: 20px;
+}
+
+.inventory-rule .inventory-choices {
+  margin: 16px 0 18px;
+  gap: 7px;
+}
+
+.inventory-rule .storage-choice {
+  flex: 1 0 112px;
+}
+
+.inventory-field {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 23px;
+}
+
+.inventory-field input,
+.inventory-field select {
+  height: 42px;
+  width: min(420px, 100%);
+  padding: 0 11px;
+  color: var(--text);
+  background: var(--voice-canvas);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.inventory-field input[type='number'] {
+  width: min(282px, 80%);
+}
+
+.inventory-select {
+  position: relative;
+  width: min(420px, 100%);
+}
+
+.inventory-select select {
+  width: 100%;
+  appearance: none;
+  padding-right: 38px;
+  cursor: pointer;
+}
+
+.inventory-select svg {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  pointer-events: none;
+}
+
+.inventory-scope {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 14px;
+  padding: 16px;
+  min-height: 111px;
+  background: var(--panel-raised);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.inventory-scope strong {
+  display: block;
+  margin-bottom: 11px;
+}
+
+.inventory-scope > span {
+  max-width: 575px;
+}
+
+.inventory-outcome {
+  padding: 39px 0;
+  overflow-wrap: anywhere;
+}
+
+.inventory-outcome h3 {
+  margin-bottom: 15px;
+}
+
+.inventory-outcome p {
+  margin-top: 15px;
+}
+
+.inventory-start {
+  margin-right: auto;
+}
+
+.inventory-selected {
+  margin-inline: auto;
+}
+
+.inventory-view,
+.inventory-result .storage-button {
+  min-width: 116px;
+}
+
+.inventory-clean {
+  min-width: 159px;
+}
+
+.inventory-cancel {
+  min-width: 104px;
+}
+
+.inventory-review {
+  min-width: 165px;
+}
+
+.inventory-result .storage-button:has(+ button) {
+  min-width: 100px;
+}
+
+.inventory-result .storage-button + .storage-button {
+  min-width: 160px;
+}
+
+@media (max-width: 700px), (max-height: 560px) {
+  .inventory-summary,
+  .inventory-sort,
+  .inventory-private,
+  .inventory-range {
+    padding-block: 8px;
+  }
+
+  .inventory-bucket {
+    gap: 8px;
+    height: 32px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px 85px;
+  }
+
+  .inventory-range {
+    padding-block: 12px;
+  }
+
+  .inventory-file {
+    grid-template-columns: 20px minmax(0, 1fr) 55px 85px;
+    gap: 10px;
+  }
+
+  .inventory-rule {
+    padding-block: 10px;
+  }
+
+  .inventory-rule .inventory-choices,
+  .inventory-field {
+    margin-block: 8px;
+  }
+
+  .inventory-scope {
+    padding: 10px;
+    min-height: 0;
+  }
+
+  .inventory-scope strong {
+    margin-bottom: 4px;
+  }
+}

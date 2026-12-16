@@ -324,6 +324,7 @@ pub enum ClientEventPayload {
     ServerSettingsChanged,
     ReactionLimitsChanged,
     WelcomePageChanged,
+    UploadPeriodChanged,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -452,6 +453,13 @@ pub struct BridgeReaction {
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+pub enum AttachmentRemoval {
+    Expired,
+    Removed,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct BridgeAttachment {
     pub id: String,
@@ -465,6 +473,9 @@ pub struct BridgeAttachment {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub height: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, inline)]
+    pub removal: Option<AttachmentRemoval>,
 }
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

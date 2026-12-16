@@ -3,6 +3,8 @@
 //! ([`ss_server::connection::Server`]); `spike` is the unauthenticated voice
 //! spike that `ss-cli` speaks.
 
+mod upload_cli;
+
 use clap::{Parser, Subcommand};
 use ss_net::{server::Endpoint, tls};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
@@ -72,6 +74,8 @@ enum Command {
         #[arg(long, default_value_os_t = default_data_dir())]
         data_dir: PathBuf,
     },
+    /// Inspect message uploads or preview and confirm a cleanup.
+    Uploads(upload_cli::Args),
     /// Create an invite code.
     Invite {
         #[command(subcommand)]
@@ -361,7 +365,10 @@ async fn start() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&rows)?);
         }
         Command::Init { data_dir } => ss_server::serve::init(data_dir).await?,
-        Command::Run { data_dir } => ss_server::serve::run(data_dir).await?,
+        Command::Run { data_dir } => {
+            let _active = upload_cli::active(&data_dir)?;
+            ss_server::serve::run(data_dir).await?;
+        }
         Command::CheckConfig { data_dir } => {
             ss_server::serve::check(&data_dir)?;
             println!("config ok");
@@ -371,7 +378,12 @@ async fn start() -> anyhow::Result<()> {
             action: TlsAction::Rotate { data_dir },
         } => ss_server::serve::rotate(data_dir).await?,
         Command::Backup { path, data_dir } => {
+            let _active = upload_cli::active(&data_dir)?;
             ss_server::serve::backup(data_dir, path).await?;
+        }
+        Command::Uploads(args) => {
+            stderr_logs();
+            upload_cli::run(args).await?;
         }
         Command::Spike { data_dir, bind } => {
             stderr_logs();

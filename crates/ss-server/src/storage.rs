@@ -6,6 +6,9 @@
 //! inserts a new row. Unlinked uploads older than an hour, and every file of a
 //! deleted message, are deleted, except avatars and the server icon.
 
+mod expiry;
+pub(crate) use expiry::publish_retired;
+
 use std::{
     io::ErrorKind,
     path::{Component, Path, PathBuf},
@@ -18,7 +21,10 @@ use hmac::{Hmac, KeyInit, Mac};
 use image::ImageDecoder;
 use sha2::{Digest, Sha256};
 use ss_core::{Id, Timestamp};
-use tokio::{io::AsyncWriteExt, sync::watch};
+use tokio::{
+    io::AsyncWriteExt,
+    sync::{Notify, watch},
+};
 
 use crate::db::{self, NewAttachment, attachments, settings};
 
@@ -135,6 +141,7 @@ struct Inner {
     key: [u8; 32],
     pool: Arc<db::Pool>,
     stop: watch::Sender<bool>,
+    sweep: Notify,
 }
 
 impl Drop for Inner {
@@ -190,6 +197,7 @@ impl Store {
                 key,
                 pool,
                 stop,
+                sweep: Notify::new(),
             }),
         })
     }
@@ -543,6 +551,9 @@ async fn gc_loop(
 }
 
 async fn remove_orphans(pool: &db::Pool, data_dir: &Path, cutoff: i64) -> Result<usize, db::Error> {
+    let Some(_cleanup) = crate::backup::try_cleanup(data_dir)? else {
+        return Ok(0);
+    };
     let mut guard = pool.write().await;
     let protected = [
         settings::image_id(&mut guard, settings::ICON).await?,
@@ -729,7 +740,7 @@ fn civil_from_days(days: i64) -> (i32, u32, u32) {
     )
 }
 
-fn resolve(data_dir: &Path, storage_path: &str) -> Result<PathBuf, std::io::Error> {
+pub(crate) fn resolve(data_dir: &Path, storage_path: &str) -> Result<PathBuf, std::io::Error> {
     let relative = Path::new(storage_path);
     let escapes = relative.is_absolute()
         || relative

@@ -1,6 +1,6 @@
 import { FileArchive, FileAudio, FileImage, FileText, FileVideo, File } from 'lucide-react'
 import { create } from 'zustand'
-import { useContext } from 'react'
+import { useContext, useEffect } from 'react'
 import type { BridgeAttachment } from '../../lib/generated/BridgeAttachment'
 import { errorText } from './api'
 import {
@@ -52,8 +52,9 @@ async function download(key: string, server: string, file: BridgeAttachment) {
         percent: Math.min(100, Math.floor((100 * bytes) / Math.max(1, file.size))),
       })
     })
-    update(key, { saved })
+    if (useDownloads.getState().get(key)?.transfer === transfer) update(key, { saved })
   } catch (err) {
+    if (useDownloads.getState().get(key)?.transfer !== transfer) return
     const code = errorCode(err)
     update(key, {
       status: code === 'attachment_cancelled' ? 'Download cancelled.' : errorText(err),
@@ -121,19 +122,34 @@ export function Download({ server, file, label = 'Download' }: FileProps & { lab
 export function FileCard({ file, server }: FileProps) {
   const extension = /\.([a-z0-9]{1,12})$/i.exec(file.filename)?.[1]?.toUpperCase()
   const type = file.mime.split('/')[0]
+  const key = useContext(DownloadScope) + '/' + file.id
+  useEffect(() => {
+    if (!file.removal) return
+    const downloads = useDownloads.getState()
+    const entry = downloads.get(key)
+    if (!entry) return
+    if (entry.transfer) void cancelFile(entry.transfer)
+    const next = new Map(downloads)
+    next.delete(key)
+    useDownloads.setState(next, true)
+  }, [file.removal, key])
   return (
     <div className="chat-file" role="group" aria-label={file.filename}>
       <span className="attachment-icon">{fileIcon(type, extension)}</span>
-      <div className="attachment-meta">
+      <div className="attachment-meta" aria-atomic="true">
         <strong>{file.filename}</strong>
-        <span>
-          {extension || file.mime} · {fileSize(file.size)}
-        </span>
-        {(type === 'video' || type === 'audio') && (
+        {file.removal ? (
+          <span>{file.removal === 'expired' ? 'Expired' : 'Removed by an admin'}</span>
+        ) : (
+          <span>
+            {extension || file.mime} · {fileSize(file.size)}
+          </span>
+        )}
+        {!file.removal && (type === 'video' || type === 'audio') && (
           <span>This {type} can’t play on this device.</span>
         )}
       </div>
-      <Download server={server} file={file} />
+      {!file.removal && <Download server={server} file={file} />}
     </div>
   )
 }

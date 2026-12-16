@@ -282,8 +282,9 @@ mod tests {
         );
         set(&mut conn, "motd", "hello").await.unwrap();
         // The four seeded settings, five custom emoji ones (0017), two
-        // reaction limits (0018), the emoji migration marker and `motd`.
-        assert_eq!(list(&mut conn).await.unwrap().len(), 13);
+        // reaction limits (0018), the emoji migration marker, upload
+        // retention for a new server and `motd`.
+        assert_eq!(list(&mut conn).await.unwrap().len(), 14);
         assert!(!take(&mut conn, "motd", "other").await.unwrap());
         assert!(take(&mut conn, "motd", "hello").await.unwrap());
         assert!(get(&mut conn, "motd").await.unwrap().is_none());

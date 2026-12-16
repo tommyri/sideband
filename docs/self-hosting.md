@@ -164,6 +164,7 @@ Account removal and moderation from the command line:
 | Ban or unban | `ss-server user ban` / `unban --username …` | A live session stays connected until restart; banning from the app disconnects at once |
 | Create a bot, or replace or revoke its token | `ss-server bot create --username … [--scopes VIEW_CHANNEL,SEND_MESSAGES]` / `list` / `reset` / `revoke --username …` | Prints the token once; see [writing a bot](bots.md) |
 | Rebuild message search | `ss-server reindex-search` | See [message search](message-search.md#rebuild-the-index) |
+| Review or remove message uploads | `ss-server uploads list` / `cleanup` | [Preview a cleanup](#cleanup-from-the-command-line) before confirming |
 
 ### Delete an account
 
@@ -291,6 +292,93 @@ limit **View channel** or use an invite-only room. Denying **Connect** or
 Posting requires **Send messages**. Sharing a file also requires **Attach
 files**. The same upload limits and storage rules apply as in text channels.
 Leaving voice or emptying the room keeps its chat history intact.
+
+### Upload storage and retention
+
+Open **Settings → Server administration → Storage**. The desktop and
+[storage API](plan/02-protocol.md#upload-storage) require **Manage server**
+to inspect storage or make changes. Operators can also [clean up files
+from the command line](#cleanup-from-the-command-line).
+
+The overview counts each stored file once. Channel and member totals count
+each upload, so they can add up to more than the disk space used. Direct
+messages, group messages and channels a manager cannot view contribute only
+to combined private totals. Only visible channels have individual rows.
+
+**Retention** applies to message uploads in every conversation, including
+private messages. New servers keep files for seven days. An existing server
+keeps its files indefinitely after an upgrade until a manager sets a period.
+Managers see the upgrade prompt once per account on each device. Closing
+it keeps the existing policy. **Keep forever** confirms that choice for
+the server.
+
+Choose **Set a period** and enter a positive whole number of days, weeks,
+months or years. Sideband measures age from upload in UTC, using calendar
+months and years. **Review changes** shows the impact, including the
+combined private total. **Save and expire** starts removing older uploads.
+The server catches up after downtime. Extending the period cannot restore
+files that have expired. If another manager saves first, your draft stays
+visible until you choose **Load changes**.
+
+For a one-time cleanup, open **Files**, sort by **Largest** or **Oldest**
+and select uploads. Or choose **Clean up by rule** to filter by size, date,
+channel or member. Only size and date rules can include private uploads.
+Check **Include private uploads across the server** to opt in.
+**Review removal** shows the count, upload size and estimated disk savings.
+Cancel or press Escape to leave the files untouched. Confirming permanently
+removes the files. A changed selection requires another review. The server
+records cleanups and retention changes in its audit log.
+
+Both methods preserve message text, filenames and other uploads that share
+the same bytes. They leave avatars, server icons, Welcome covers, custom
+emoji and link previews alone. Old download links stop working. An online
+backup keeps the files in its snapshot until it finishes. Files already
+saved on a member's device and earlier backups are unaffected.
+
+### Cleanup from the command line
+
+Use the server's data directory and the [service account](#running-server-commands).
+The operator can list uploads in all server channels, including restricted
+channels. Direct and group messages contribute only to the private totals.
+Listing and preview work while the server runs.
+
+```sh
+ss-server uploads list --data-dir ./data --sort largest --limit 50
+ss-server uploads cleanup --data-dir ./data --larger-than 10485760
+```
+
+The first command prints JSON with totals and paged lists of files, channels
+and members. Use `--sort oldest` for earliest uploads first. Each list starts
+at `--offset` (default 0) and returns up to `--limit` rows (1–100).
+
+The second previews files **larger than 10 MiB**. Choose exactly one rule.
+
+| Rule | Scope |
+|---|---|
+| `--id ID` | One attachment ID from the list. Repeat for up to 1,000 distinct uploads. |
+| `--channel ID` | All uploads in one server channel. |
+| `--member ID` | One uploader's files in server channels. |
+| `--older-than 2026-12-01` | Uploaded before 1 December 2026 at 00:00 UTC. |
+| `--larger-than 10485760` | Strictly larger than the specified number of bytes. |
+
+Add `--server-wide` to an age or size rule to include private uploads.
+Review `usage.files`, `usage.bytes`, `usage.privateFiles`,
+`usage.privateBytes` and `usage.reclaimableBytes`. A shared file frees
+space only when its last reference disappears.
+
+**Confirmation cannot be undone.** Stop the server, wait for backups to
+finish, then repeat the same command with the token from that preview.
+
+```sh
+ss-server uploads cleanup --data-dir ./data --larger-than 10485760 --confirm='<preview token>'
+```
+
+With Docker Compose, stop the service and use
+`docker compose -f deploy/docker-compose.yml run --rm --no-deps socialspeak uploads cleanup`
+with `--data-dir /data` and the same rule and token. The command rechecks
+the selection. If it changed, preview again and review the new impact.
+Restart the service after cleanup. A nonzero `pendingUnlinks` means files
+remain queued for disk cleanup. The server retries them after restart.
 
 ### Offer encrypted profile sync to members
 

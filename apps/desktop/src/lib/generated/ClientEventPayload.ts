@@ -7,4 +7,4 @@ export type ClientEventPayload = { "kind": "resynced" } | { "kind": "channelsCha
 /**
  * How long the server asked the client to wait, if it said.
  */
-retryAfterMs: number | null, } | { "kind": "serverSettingsChanged" } | { "kind": "reactionLimitsChanged" } | { "kind": "welcomePageChanged" };
+retryAfterMs: number | null, } | { "kind": "serverSettingsChanged" } | { "kind": "reactionLimitsChanged" } | { "kind": "welcomePageChanged" } | { "kind": "uploadPeriodChanged" };

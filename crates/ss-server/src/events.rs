@@ -70,6 +70,12 @@ impl EventBus {
         self.tx.subscribe()
     }
 
+    /// Avoid reconstructing old messages during a startup cleanup when
+    /// nobody has subscribed yet. New sessions read the committed history.
+    pub(crate) fn has_subscribers(&self) -> bool {
+        self.tx.receiver_count() != 0
+    }
+
     /// Keeps sessions from subscribing until dropped. Take it, holding the
     /// writer, just before committing a new message, and publish its
     /// `MessageCreated` before dropping it. Only sign-ins wait on it, for one

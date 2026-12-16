@@ -389,11 +389,16 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   margin-bottom: 12px;
 }
 .chat-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  flex: none;
+}
+.chat-editor {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
-  flex: none;
   gap: 8px;
   padding: 12px;
   color: var(--text);
@@ -401,7 +406,7 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   border: 1px solid var(--border);
   border-radius: 12px;
 }
-.chat-composer > :is(.chat-target, .chat-upload-list, [role='alert']) {
+.chat-editor > :is(.chat-target, [role='alert']) {
   grid-column: 1 / -1;
 }
 .chat-target {
@@ -430,7 +435,7 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-composer:has(> .chat-target.unavailable) {
+.chat-editor:has(> .chat-target.unavailable) {
   padding-top: 2px;
 }
 .chat-target.unavailable {
@@ -723,16 +728,45 @@ html[data-theme='light'] .chat-rich {
   overflow: auto;
   padding: 0;
   list-style: none;
-  margin: 4px 0;
+  margin: 0;
+  color: var(--text);
 }
 .chat-upload-list li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
-  padding: 4px;
+  min-height: 60px;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 7px 12px 7px 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
   overflow-wrap: anywhere;
+}
+.chat-upload-list li > div {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.chat-upload-list strong {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.chat-upload-list span {
+  font-size: 13px;
+  color: var(--secondary);
+}
+.chat-upload-list span:empty {
+  display: none;
+}
+.chat-upload-list button {
+  min-height: 36px;
+  min-width: 100px;
+  border-radius: 8px;
+  font-weight: 600;
 }
 .chat-upload-list progress {
   width: 80px;
@@ -799,11 +833,14 @@ html[data-theme='light'] .chat-rich {
   .chat {
     padding: 12px 18px 18px;
   }
+  .chat-composer {
+    gap: 10px;
+  }
 }
 /* A zoomed compact window leaves less than 400 px for chat when
    Channels is open. Let the tools wrap without squeezing the editor. */
 @media (max-width: 700px) {
-  .has-chat[data-channels-open] .chat-composer {
+  .has-chat[data-channels-open] .chat-editor {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: 6px;
     row-gap: 4px;

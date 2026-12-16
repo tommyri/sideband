@@ -585,8 +585,62 @@ const VIDEO_VIEWER: Policy = perms_and(
     &["seat(", "track.channel != channel", "track.owner == conn"],
 );
 
+// The shared settings guard checks the human manager. Channel visibility
+// still limits individual files and uploader breakdowns.
+const STORAGE_MANAGER: Policy = perms_and(
+    &["VIEW_CHANNEL"],
+    &["manager(", "require_manager(", "visible("],
+);
+
 /// Every HTTP route, by `(file, method, path)`.
 const ROUTES: &[(&str, &str, &str, Policy)] = &[
+    (
+        "http/server_settings/uploads.rs",
+        "get",
+        "/api/v1/server/storage",
+        STORAGE_MANAGER,
+    ),
+    (
+        "http/server_settings/uploads.rs",
+        "get",
+        "/api/v1/server/storage/files",
+        STORAGE_MANAGER,
+    ),
+    (
+        "http/server_settings/uploads.rs",
+        "get",
+        "/api/v1/server/storage/breakdown",
+        STORAGE_MANAGER,
+    ),
+    (
+        "http/server_settings/uploads.rs",
+        "get",
+        "/api/v1/server/storage/period",
+        scoped(
+            &["caller("],
+            "effective upload period for the signed-in member's composer",
+        ),
+    ),
+    (
+        "http/server_settings/uploads.rs",
+        "post",
+        "/api/v1/server/storage/review",
+        STORAGE_MANAGER,
+    ),
+    (
+        "http/server_settings/uploads.rs",
+        "post",
+        "/api/v1/server/storage/apply",
+        perms_and(
+            &["VIEW_CHANNEL"],
+            &[
+                "manager(",
+                "require_manager(",
+                "visible(",
+                "uploads::apply(",
+            ],
+        ),
+    ),
     (
         "http/moderation_admin.rs",
         "get",

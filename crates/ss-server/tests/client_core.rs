@@ -2482,6 +2482,9 @@ async fn https_history_uses_session_bearer_and_exact_quic_pin() {
     wrong_task.abort();
 }
 
+#[path = "client_core/upload_storage.rs"]
+mod upload_storage;
+
 async fn attachment_roundtrip(world: &World, fresh: &Client, owner: &Client, channel: Id) -> Id {
     let files = fresh.attachment_session().await.unwrap();
     let contents = b"attachment integration test".to_vec();

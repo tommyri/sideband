@@ -28,6 +28,7 @@ mod test_support;
 mod testing;
 mod types;
 mod updates;
+mod upload_storage;
 mod viewer;
 mod viewer_gpu;
 mod viewer_host;
@@ -152,6 +153,12 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         server_settings::get_server_settings,
         server_settings::save_server_settings,
         server_settings::upload_server_icon,
+        upload_storage::get_upload_storage,
+        upload_storage::upload_period,
+        upload_storage::upload_files,
+        upload_storage::upload_breakdown,
+        upload_storage::review_uploads,
+        upload_storage::apply_uploads,
         search::search_messages,
         role_admin::role_admin_snapshot,
         role_admin::role_admin_action,

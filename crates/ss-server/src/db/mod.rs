@@ -19,6 +19,7 @@ pub mod messages;
 pub mod model;
 pub mod reactions;
 pub mod read_states;
+pub mod retention;
 pub mod roles;
 pub mod search;
 pub mod sessions;
@@ -116,7 +117,18 @@ impl Pool {
             std::fs::create_dir_all(parent)?;
         }
         let mut write = sqlx::SqliteConnection::connect_with(&options(&path, true)).await?;
+        // Empty upgraded servers still need an explicit choice before expiry.
+        // Neither the upload count nor the presence of a config file tells us
+        // whether this is the first initialization of a database.
+        let fresh: bool = sqlx::query_scalar(
+            "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'server_settings')",
+        )
+        .fetch_one(&mut write)
+        .await?;
         migrator().run(&mut write).await?;
+        if fresh {
+            retention::seed(&mut write).await?;
+        }
         emoji_upgrade::complete(&mut write).await?;
         if let Some(count) = sqlx::query_scalar::<_, String>(
             "SELECT value FROM server_settings WHERE key = 'migration.invites_plaintext_invalidated'",

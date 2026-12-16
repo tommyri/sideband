@@ -71,6 +71,9 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.attachment-meta strong {
+  font-weight: 600;
+}
 .attachment-meta span,
 .chat-media-prompt span,
 .chat-media-footer > span:first-child,

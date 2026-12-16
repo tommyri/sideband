@@ -1,6 +1,7 @@
 import { MemberManager } from '../admin/MemberManager'
 import { WelcomeEditor } from '../welcome/WelcomeEditor'
 import { ServerSettings } from '../admin/ServerSettings'
+import { StorageDialog } from '../storage/StorageDialog'
 import { RoleManager } from '../admin/RoleManager'
 import { ChannelManager } from '../admin/ChannelManager'
 import { WebhookManager } from '../admin/WebhookManager'
@@ -59,6 +60,14 @@ export function AdminDialog({
           connected={connected}
           permitted={view.canManageServer}
           reactions={!!view.supportsReactions}
+          close={close}
+        />
+      )}
+      {tool === 'storage' && connected && (
+        <StorageDialog
+          key={server + ':' + view.ownUserId}
+          server={summary}
+          view={view}
           close={close}
         />
       )}

@@ -9,7 +9,7 @@ publish = false
 
 [features]
 default = []
-# Off by default. Maps `Id` to a 16-byte SQLite BLOB. The workspace `sqlx`
+# Off by default. SQLite IDs and upload inventory rows. The workspace `sqlx`
 # dependency also enables its tokio runtime, so this is the only way this
 # crate links sqlx or tokio.
 sqlx = ["dep:sqlx"]
@@ -19,7 +19,7 @@ bitflags.workspace = true
 pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sqlx = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true, features = ["derive"] }
 thiserror.workspace = true
 ulid.workspace = true
 

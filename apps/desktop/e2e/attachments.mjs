@@ -67,10 +67,27 @@ function withAttachments(compact) {
   const bridge = window.__TAURI_INTERNALS__
   const invoke = bridge.invoke
   const pending = new Map()
+  let period = { value: 7, unit: 'days' }
+  window.setPeriod = (next) => {
+    period = next
+    window.emitRoomEvent('uploadPeriodChanged')
+  }
+  let showNotes = !compact || scenario !== 'uploads'
+  window.showNotes = () => {
+    showNotes = true
+    window.emitRoomEvent('resynced')
+  }
+  const retired = new Map()
+  window.retireFile = (id, removal) => {
+    retired.set(id, removal)
+    window.emitRoomEvent('resynced')
+  }
+  window.pendingDownloads = pending
   window.previews = []
   window.saves = []
   window.actions = []
   bridge.invoke = async (command, args) => {
+    if (command === 'upload_period') return { period }
     if (command === 'cancel_attachment') {
       pending.get(args.transfer)?.({ code: 'attachment_cancelled', message: 'Cancelled.' })
       return
@@ -81,6 +98,7 @@ function withAttachments(compact) {
     }
     if (command === 'attachment_transfer') {
       const { attachment, filename, autoPreview, save, transfer, progress } = args.request
+      if (args.request.channel) return 'staged-' + transfer
       if (!save) {
         window.previews.push([attachment, autoPreview ?? null])
         if (attachment === 'movie') return videoData()
@@ -115,7 +133,7 @@ function withAttachments(compact) {
       channelId,
       id: '0' + (i + 1),
       content,
-      attachments,
+      attachments: attachments.map((item) => ({ ...item, removal: retired.get(item.id) })),
       attachmentCount: attachments.length,
       authorId: i ? 'owen' : 'mina',
       authorName: i ? 'Owen' : 'Mina',
@@ -146,7 +164,7 @@ function withAttachments(compact) {
     } else {
       messages = [
         row(
-          compact ? [...pictures, notes] : pictures,
+          compact && showNotes ? [...pictures, notes] : pictures,
           'Which one should we use for the show cover?',
         ),
       ]
@@ -198,6 +216,30 @@ export async function checkAttachments(page, url, openGeneral) {
   const channels = async () => {
     if (compact) await button('Channels').click()
   }
+  const shot = async (state) => {
+    if (!process.env.UPLOAD_SHOT) return
+    await page.mouse.move(0, 0)
+    await page.screenshot({
+      path: `${process.env.UPLOAD_SHOT}/chat-${state}-${page.viewportSize().width}.png`,
+    })
+  }
+  const staged = page.getByRole('list', { name: 'Attachments to send' })
+  const stage = async (bytes = 128) => {
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Attach').click()])
+    await picker.setFiles({
+      name: 'Breakdown.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.alloc(bytes),
+    })
+    await staged.getByText('Files expire 7 days after upload.').waitFor()
+    await button('Remove', staged).waitFor()
+    assert.ok(await button('Send').isEnabled())
+  }
+  const clearUpload = async () => {
+    await button('Remove', staged).click()
+    await staged.waitFor({ state: 'detached' })
+    assert.ok(await button('Send').isDisabled())
+  }
   await page.goto(url + '/?files=gallery')
   await openGeneral(page)
   const gallery = page.locator('.chat-gallery')
@@ -237,6 +279,24 @@ export async function checkAttachments(page, url, openGeneral) {
   await viewer.waitFor({ state: 'hidden' })
   assert.ok(await first.evaluate((el) => el === document.activeElement))
   const card = page.getByRole('group', { name: 'Session notes.pdf' })
+  const checkRetired = async (reason) => {
+    await page.evaluate((value) => window.retireFile('notes', value), reason)
+    const status = reason === 'expired' ? 'Expired' : 'Removed by an admin'
+    await card.getByText(status, { exact: true }).waitFor()
+    await page.waitForFunction(() => window.pendingDownloads.size === 0)
+    assert.equal(await card.getByRole('button').count(), 0)
+    assert.equal(await card.getByRole('progressbar').count(), 0)
+    await card.scrollIntoViewIfNeeded()
+    if (compact) {
+      await card.hover()
+      await page.mouse.wheel(0, 100)
+      await button('Jump to latest').waitFor({ state: 'hidden' })
+    }
+    const box = await card.boundingBox()
+    assert.deepEqual([box.width, box.height], [552, 76])
+    assert.ok(box.y + box.height < (await page.locator('.chat-composer').boundingBox()).y)
+    await shot(reason)
+  }
   await button('Download', card).click()
   await card.getByText('58%').waitFor()
   assert.equal(await card.getByRole('progressbar').evaluate((el) => el.value), 58)
@@ -253,6 +313,16 @@ export async function checkAttachments(page, url, openGeneral) {
     { id: 'receipt-notes', action: 'open' },
     { id: 'receipt-notes', action: 'reveal' },
   ])
+  await checkRetired('removed')
+  await first.click()
+  await viewer.getByText('1 of 3').waitFor()
+  await page.evaluate(() => window.retireFile('pic1', 'expired'))
+  await viewer.getByText('1 of 2').waitFor()
+  await viewer.getByText('Night Shift.png', { exact: true }).waitFor()
+  await page.evaluate(() => window.retireFile('pic0', 'removed'))
+  await viewer.waitFor({ state: 'detached' })
+  await button('Enlarge Blue hour.jpg').waitFor()
+  assert.equal(await page.evaluate(() => window.previews.length), 3)
   await channels()
   await button('Open Green Room chat').click()
   await page.waitForFunction(() => document.querySelector('video')?.poster)
@@ -265,6 +335,8 @@ export async function checkAttachments(page, url, openGeneral) {
   await video.evaluate((el) => el.requestFullscreen())
   assert.ok(await video.evaluate((el) => document.fullscreenElement === el))
   await page.evaluate(() => document.exitFullscreen())
+  await stage()
+  await clearUpload()
   await channels()
   await button('Open direct message Mina').click()
   await page.getByText(/Above the 5 MiB automatic preview limit/).waitFor()
@@ -281,6 +353,27 @@ export async function checkAttachments(page, url, openGeneral) {
   )
   assert.deepEqual(await gallery.boundingBox(), size)
   assert.deepEqual(await page.evaluate(() => window.previews.at(-1)), ['original', null])
+  await stage()
+  await clearUpload()
+
+  await page.goto(url + '/?files=uploads')
+  await openGeneral(page)
+  await gallery.locator('img').nth(2).waitFor()
+  await stage(Math.round(2.4 * 1024 * 1024))
+  await staged.getByText('Breakdown.pdf · 2.4 MiB').waitFor()
+  const strip = await staged.boundingBox()
+  assert.deepEqual([strip.width, strip.height], [compact ? 724 : 1016, 60])
+  await shot('ready')
+  await page.evaluate(() => window.setPeriod({ value: 1, unit: 'years' }))
+  await staged.getByText('Files expire 1 year after upload.').waitFor()
+  await page.evaluate(() => window.setPeriod(null))
+  await staged.getByText(/Files expire/).waitFor({ state: 'hidden' })
+  await clearUpload()
+  await shot('cleared')
+  if (compact) await page.evaluate(() => window.showNotes())
+  await button('Download', card).click()
+  await card.getByText('58%').waitFor()
+  await checkRetired('expired')
 
   await page.goto(url + '/?files=failures')
   await openGeneral(page)

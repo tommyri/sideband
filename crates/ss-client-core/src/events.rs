@@ -119,4 +119,6 @@ pub enum ClientEvent {
     ReactionLimitsChanged(v1::ReactionLimitsChanged),
     /// The viewer-specific Welcome page needs an authenticated refresh.
     WelcomePageChanged,
+    /// Refetch the period when the composer or Storage is open.
+    UploadPeriodChanged,
 }

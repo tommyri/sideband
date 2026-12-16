@@ -8,7 +8,16 @@ import "socialspeak/v1/reactions.proto";
 // Text messages, typing, and read cursors.
 // Spec: docs/plan/02-protocol.md section 3.
 
-// A file attached to a message.
+// The cause of a file becoming unavailable survives deletion of its bytes.
+enum AttachmentState {
+  ATTACHMENT_STATE_AVAILABLE = 0;
+  // The server's retention period elapsed.
+  ATTACHMENT_STATE_EXPIRED = 1;
+  // An administrator or server operator removed the upload.
+  ATTACHMENT_STATE_REMOVED = 2;
+}
+
+// A file attached to a message. Its name and metadata remain after removal.
 message Attachment {
   // 16-byte ULID.
   bytes id = 1;
@@ -22,6 +31,8 @@ message Attachment {
   optional uint32 width = 5;
   // Pixel height. Absent for non-images.
   optional uint32 height = 6;
+  // Only available files can be previewed or downloaded.
+  AttachmentState state = 7;
 }
 
 // Unfurled link. Later previews arrive via `MessageUpdated`.

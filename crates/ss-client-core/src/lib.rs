@@ -59,6 +59,7 @@ pub mod server_settings;
 pub mod state;
 pub mod storage;
 pub mod unread;
+pub mod upload_storage;
 pub mod voice;
 pub use connection::{Client, ClientSet, Credentials, ServerAddr};
 pub use error::Error;

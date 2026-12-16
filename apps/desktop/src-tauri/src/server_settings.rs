@@ -121,7 +121,7 @@ async fn raster_preview(
     ))
 }
 
-fn settings_error(error: ss_client_core::Error) -> ApiError {
+pub(super) fn settings_error(error: ss_client_core::Error) -> ApiError {
     match error {
         ss_client_core::Error::Server { code, message, .. }
             if code == ss_client_core::v1::ErrorCode::Conflict as i32 =>

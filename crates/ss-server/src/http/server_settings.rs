@@ -21,6 +21,7 @@ use sqlx::Connection;
 use ss_core::{Id, Permissions};
 use ss_proto::v1;
 use std::sync::Arc;
+mod uploads;
 mod welcome;
 
 const MAX_ICON: usize = 2 * 1024 * 1024;
@@ -39,6 +40,7 @@ pub fn router(
 ) -> Router {
     Router::new()
         .merge(welcome::routes())
+        .merge(uploads::routes())
         .route("/api/v1/server/settings", get(read))
         .route("/api/v1/server/settings", put(update))
         .route("/api/v1/server/icon", get(public_icon))

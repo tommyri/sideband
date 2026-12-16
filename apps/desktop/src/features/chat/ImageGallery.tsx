@@ -22,7 +22,7 @@ function Tile({
   server: string
   external?: string
 }) {
-  const { container, automatic } = useVisibleMedia(file, previews)
+  const { container, automatic } = useVisibleMedia(file, previews, !!open)
   const item = previews.media[file.id]
   const large = file.size > previewLimits.image * 1024 * 1024
   const picture = item?.url && (
@@ -87,16 +87,17 @@ function Viewer({
   files,
   external,
   previews,
-  initial,
+  index,
+  select,
   close,
 }: Images & {
   previews: Previews
-  initial: number
+  index: number
+  select: (id: string) => void
   close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const stage = useRef<HTMLDivElement>(null)
-  const [index, setIndex] = useState(initial)
   const [zoom, setZoom] = useState(100)
   const file = files[index]!
   const ratio = file.width && file.height ? file.width / file.height : null
@@ -113,7 +114,7 @@ function Viewer({
     view.scrollTop = (view.scrollHeight - view.clientHeight) / 2
   }, [index, zoom])
   function move(by: number) {
-    setIndex((i) => (i + by + files.length) % files.length)
+    select(files[(index + by + files.length) % files.length]!.id)
     setZoom(100)
   }
   function resize(by: number) {
@@ -220,7 +221,8 @@ function Viewer({
 
 export function ImageGallery({ server, files, external }: Images) {
   const previews = usePreviews(server, external)
-  const [selected, select] = useState<number | null>(null)
+  const [selected, select] = useState<string | null>(null)
+  const index = files.findIndex((file) => file.id === selected)
   const single = files.length === 1 ? files[0] : null
   const ratio = single?.width && single.height ? single.width / single.height : 16 / 9
   return (
@@ -230,7 +232,7 @@ export function ImageGallery({ server, files, external }: Images) {
         data-count={files.length}
         style={single ? { aspectRatio: Math.max(0.6, Math.min(3, ratio)) } : undefined}
       >
-        {files.map((file, i) => (
+        {files.map((file) => (
           <Tile
             key={file.id}
             server={server}
@@ -238,7 +240,7 @@ export function ImageGallery({ server, files, external }: Images) {
             grouped={!single}
             external={external}
             previews={previews}
-            open={() => select(i)}
+            open={() => select(file.id)}
           />
         ))}
       </div>
@@ -250,11 +252,12 @@ export function ImageGallery({ server, files, external }: Images) {
           {!previews.media[single.id]?.unavailable && <Download file={single} server={server} />}
         </div>
       )}
-      {selected !== null && (
+      {index >= 0 && (
         <Viewer
           server={server}
           files={files}
-          initial={selected}
+          index={index}
+          select={select}
           external={external}
           previews={previews}
           close={() => select(null)}

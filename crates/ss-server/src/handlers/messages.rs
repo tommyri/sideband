@@ -14,7 +14,7 @@ use ss_proto::{
 use crate::{
     db::{
         self, NewMessage, attachments, channels, custom_emoji, link_previews, messages,
-        read_states, users,
+        read_states, retention, users,
     },
     events::EventBus,
     limits::{KeyedLimiter, quota},
@@ -453,7 +453,7 @@ pub(crate) async fn to_proto_with_refs(
         None => None,
     };
     let mentions = messages::mentions(conn, message.id).await?;
-    let files = attachments::list_for_message(conn, message.id).await?;
+    let files = retention::for_message(conn, message.id).await?;
     let previews = link_previews::ready_for_message(conn, message.id).await?;
     Ok(v1::Message {
         id: id_to_bytes(message.id),
@@ -484,7 +484,7 @@ fn wire_preview(preview: db::LinkPreview) -> v1::LinkPreview {
     }
 }
 
-fn wire_attachment(file: db::Attachment) -> v1::Attachment {
+fn wire_attachment(file: retention::MessageFile) -> v1::Attachment {
     v1::Attachment {
         id: id_to_bytes(file.id),
         filename: file.filename,
@@ -492,6 +492,11 @@ fn wire_attachment(file: db::Attachment) -> v1::Attachment {
         size: u64::try_from(file.size).unwrap_or(0),
         width: file.width.and_then(|value| u32::try_from(value).ok()),
         height: file.height.and_then(|value| u32::try_from(value).ok()),
+        state: i32::from(match file.reason {
+            None => v1::AttachmentState::Available,
+            Some(retention::Reason::Expired) => v1::AttachmentState::Expired,
+            Some(retention::Reason::Removed) => v1::AttachmentState::Removed,
+        }),
     }
 }
 

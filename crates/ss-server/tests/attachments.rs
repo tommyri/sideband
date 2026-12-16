@@ -312,6 +312,37 @@ async fn rejects_oversize_executables_quota_and_duplicate_blobs() {
 }
 
 #[tokio::test]
+async fn retired_ids_reject_signed_urls_and_cached_downloads_even_with_a_shared_avatar() {
+    use db::retention::{Reason, retire};
+
+    let rig = Rig::open(UploadPolicy::default()).await;
+    let router = rig.router();
+    let avatar = upload_id(&router, &rig, "avatar.png", PNG_1X1).await;
+    for reason in [Reason::Expired, Reason::Removed] {
+        let upload = post_file(&router, &rig.owner_token, &rig.channel, "post.png", PNG_1X1).await;
+        let url = upload.body["url"].as_str().unwrap();
+        let id = id_from_url(url);
+        keep_avatar_and_message(&rig, avatar, id).await;
+        let before = get_bytes(&router, None, url).await;
+        assert_eq!(before.status, StatusCode::OK);
+        let etag = header(&before.headers, "etag");
+
+        {
+            let mut conn = rig.pool.write().await;
+            retire(&mut conn, &[id], reason).await.unwrap();
+        }
+
+        // Both code paths must deny the request before deciding on a 304.
+        for (token, path) in [(None, url), (Some(rig.owner_token.as_str()), path_of(url))] {
+            let response = get_bytes_match(&router, token, path, &etag).await;
+            assert_eq!(response.status, StatusCode::NOT_FOUND);
+        }
+    }
+    let url = rig.store.download_url(avatar, "avatar.png", rig.owner);
+    assert_eq!(get_bytes(&router, None, &url).await.body.as_ref(), PNG_1X1);
+}
+
+#[tokio::test]
 async fn orphan_collection_deletes_unlinked_files() {
     let rig = Rig::open(UploadPolicy::default()).await;
     let router = rig.router();

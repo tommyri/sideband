@@ -79,22 +79,18 @@ export function MessageFiles({
   attachments: BridgeAttachment[]
   previews: BridgePreview[]
 }) {
-  const images = attachments.filter((file) => mediaKind(file.mime) === 'image')
+  const images = attachments.filter((file) => !file.removal && mediaKind(file.mime) === 'image')
   return (
     <>
       {attachments.length > 0 && (
         <DownloadScope value={conversation}>
-          <div className="chat-files">
+          <div className="chat-files" aria-live="polite">
             {attachments.map((file) => {
-              const kind = mediaKind(file.mime)
+              const kind = !file.removal && mediaKind(file.mime)
               const key = server + '/' + file.id
               if (kind === 'image')
                 return file === images[0] ? (
-                  <ImageGallery
-                    key={server + '/' + images.map((i) => i.id).join('/')}
-                    server={server}
-                    files={images}
-                  />
+                  <ImageGallery key={server + '/gallery'} server={server} files={images} />
                 ) : null
               if (kind) return <Playable key={key} server={server} file={file} kind={kind} />
               return <FileCard key={key} server={server} file={file} />

@@ -152,6 +152,7 @@ fn attachment(sample: &Sample) -> Attachment {
         size: sample.bits,
         width: sample.flag.then_some(sample.pick),
         height: sample.flag.then_some(sample.extra),
+        state: code(sample.pick, 3),
     }
 }
 

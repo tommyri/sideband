@@ -305,16 +305,7 @@ fn message_json(message: &v1::Message) -> Value {
         value.insert("replyTo".into(), json!(b64(reply)));
     }
     if !message.attachments.is_empty() {
-        value.insert(
-            "attachments".into(),
-            json!(
-                message
-                    .attachments
-                    .iter()
-                    .map(attachment_json)
-                    .collect::<Vec<_>>()
-            ),
-        );
+        value.insert("attachments".into(), json!(message.attachments));
     }
     if !message.link_previews.is_empty() {
         value.insert(
@@ -492,21 +483,6 @@ fn preview_json(preview: &v1::LinkPreview) -> Value {
     }
     if let Some(site) = &preview.site_name {
         value.insert("siteName".into(), json!(site));
-    }
-    Value::Object(value)
-}
-
-fn attachment_json(file: &v1::Attachment) -> Value {
-    let mut value = Map::new();
-    value.insert("id".into(), json!(b64(&file.id)));
-    value.insert("filename".into(), json!(file.filename));
-    value.insert("mime".into(), json!(file.mime));
-    value.insert("size".into(), json!(file.size.to_string()));
-    if let Some(width) = file.width {
-        value.insert("width".into(), json!(width));
-    }
-    if let Some(height) = file.height {
-        value.insert("height".into(), json!(height));
     }
     Value::Object(value)
 }

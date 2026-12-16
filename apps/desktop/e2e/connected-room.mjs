@@ -369,6 +369,19 @@ export function connectRoom(options) {
               }
             }),
           }
+        case 'get_upload_storage':
+          return {
+            policy: { period: { value: 7, unit: 'days' }, revision: '0', needsChoice: false },
+            usage: {
+              files: 0,
+              bytes: 0,
+              storedBytes: 0,
+              reclaimableBytes: 0,
+              privateFiles: 0,
+              privateBytes: 0,
+            },
+            change: null,
+          }
         case 'get_server_view':
           return {
             stamp: stamp(

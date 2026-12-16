@@ -1,0 +1,218 @@
+.storage-panel,
+.storage-review {
+  margin: auto;
+  width: min(720px, calc(100vw - 40px));
+  height: min(560px, calc(100dvh - 40px));
+  max-width: none;
+  max-height: none;
+  padding: 0 24px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+}
+.storage-panel::backdrop,
+.storage-review::backdrop {
+  background: #090b0d;
+}
+.storage-panel[open],
+.storage-panel > [role='tabpanel']:not([hidden]),
+.storage-review[open] {
+  display: flex;
+  flex-direction: column;
+}
+.storage-panel > [role='tabpanel'],
+.storage-content {
+  flex: 1;
+  min-height: 0;
+}
+.storage-content {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.storage-panel > header {
+  padding-top: 18px;
+  position: relative;
+  min-height: 85px;
+}
+.storage-panel h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+}
+.storage-panel > header button {
+  position: absolute;
+  top: 18px;
+  right: -4px;
+  border-radius: 6px;
+  color: var(--secondary);
+}
+.storage-caption {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin: 3px 0 12px;
+  color: var(--secondary);
+}
+.storage-caption span {
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.storage-caption strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mint);
+  overflow-wrap: anywhere;
+}
+.storage-error {
+  color: var(--alert);
+  margin-top: 12px;
+}
+.storage-panel > [role='tablist'] {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  height: 43px;
+  border-bottom: 1px solid var(--border);
+}
+.storage-panel button {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.storage-panel button:enabled {
+  cursor: pointer;
+}
+.storage-panel button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.storage-panel [role='tab'] {
+  width: 126px;
+  margin-bottom: -1px;
+  border-radius: 8px 8px 0 0;
+  border-bottom: 2px solid transparent;
+  color: var(--secondary);
+}
+.storage-panel [role='tab'][aria-selected='true'] {
+  color: var(--mint);
+  background: var(--panel-raised);
+  border-bottom-color: currentColor;
+}
+.storage-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-height: 82px;
+  border-top: 1px solid var(--border);
+}
+.storage-button,
+.storage-choice {
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  color: var(--secondary);
+  background: var(--panel-raised);
+}
+.storage-button {
+  min-height: 36px;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.storage-panel [role='tab']:hover,
+.storage-button:enabled:hover,
+.storage-choice:enabled:hover {
+  background: var(--panel-hover);
+}
+.storage-choice[aria-pressed='true'] {
+  background: var(--voice-tint);
+  color: var(--mint);
+}
+.storage-button.primary,
+.storage-button.primary:enabled:hover {
+  color: var(--on-coral);
+  background: var(--coral);
+  border-color: transparent;
+}
+.storage-button.primary:enabled:hover {
+  filter: brightness(1.07);
+}
+.storage-review {
+  width: min(560px, calc(100vw - 40px));
+  height: min(426px, calc(100dvh - 40px));
+  overflow-wrap: anywhere;
+  color: var(--secondary);
+}
+.storage-review .storage-content {
+  padding: 20px 0 14px;
+}
+#impact-summary,
+#impact-usage dd,
+#impact-warning {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+#impact-summary {
+  margin: 12px 0 18px;
+}
+#impact-usage {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  padding: 13px 15px 17px;
+  margin-bottom: 9px;
+  background: var(--panel-raised);
+  border-radius: 8px;
+}
+#impact-usage dd {
+  text-align: right;
+}
+#impact-usage dd:last-child {
+  color: var(--mint);
+}
+.storage-review p + p {
+  margin-top: 18px;
+}
+#impact-warning {
+  display: block;
+  color: var(--alert);
+  margin-top: 29px;
+}
+.storage-review .storage-footer {
+  min-height: 81px;
+  gap: 12px;
+}
+.storage-review .storage-button {
+  min-width: 110px;
+}
+.storage-review .storage-button.primary {
+  min-width: 192px;
+}
+@media (max-width: 700px), (max-height: 535px) {
+  .storage-panel,
+  .storage-review {
+    width: min(720px, calc(100vw - 24px));
+    height: min(560px, calc(100dvh - 24px));
+    padding-inline: 16px;
+  }
+  .storage-panel > header {
+    padding-top: 10px;
+    min-height: 70px;
+  }
+  .storage-review {
+    width: min(560px, calc(100vw - 24px));
+    height: min(426px, calc(100dvh - 24px));
+  }
+  .storage-footer {
+    min-height: 64px;
+  }
+}

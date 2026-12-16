@@ -42,12 +42,14 @@ export function usePreviews(server: string, external?: string) {
   const update = useCallback((id: string, value: Media) => {
     setMedia((old) => ({ ...old, [id]: value }))
   }, [])
-  useEffect(
-    () => () => {
-      for (const transfer of transfers.values()) void cancelFile(transfer)
-      transfers.clear()
-      for (const url of urls.values()) URL.revokeObjectURL(url)
-      urls.clear()
+  const release = useCallback(
+    (id: string) => {
+      const transfer = transfers.get(id)
+      if (transfer) void cancelFile(transfer)
+      transfers.delete(id)
+      const url = urls.get(id)
+      if (url) URL.revokeObjectURL(url)
+      urls.delete(id)
     },
     [transfers, urls],
   )
@@ -90,9 +92,7 @@ export function usePreviews(server: string, external?: string) {
   )
 
   function unsupported(id: string, kind: string) {
-    const url = urls.get(id)
-    if (url) URL.revokeObjectURL(url)
-    urls.delete(id)
+    release(id)
     update(id, {
       unsupported: true,
       error:
@@ -101,13 +101,22 @@ export function usePreviews(server: string, external?: string) {
           : `This ${kind} can’t play on this device.`,
     })
   }
-  return { media, load, unsupported }
+  return { media, load, unsupported, release }
 }
 
 export type Previews = ReturnType<typeof usePreviews>
 
-export function useVisibleMedia(file: BridgeAttachment, { media, load }: Previews) {
+export function useVisibleMedia(
+  file: BridgeAttachment,
+  { media, load, release }: Previews,
+  ownsPreview = true,
+) {
   const container = useRef<HTMLDivElement>(null)
+  // The viewer borrows the grid tile's preview. Only the owner releases it
+  // when that file leaves the message, keeping sibling previews intact.
+  useEffect(() => {
+    if (ownsPreview) return () => release(file.id)
+  }, [file.id, ownsPreview, release])
   const auto = useDisplay((s) => s.autoMedia)
   const kind =
     auto && !media[file.id] && typeof IntersectionObserver !== 'undefined' ? autoKind(file) : null

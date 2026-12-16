@@ -10,6 +10,8 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useUploads } from './useUploads'
+import type { Period } from '../storage/api'
+import { receiveChatEvent } from './api'
 import { Composer } from './Composer'
 import { MessageFiles } from './MessageFiles'
 import { invokeBridge } from '../../lib/tauri'
@@ -49,18 +51,61 @@ it('uploads file-only messages and keeps uploads when sending fails', async () =
     />,
   )
   fireEvent.change(screen.getByLabelText('Attach files'), { target: { files: [file()] } })
-  await screen.findByText(/notes.txt.*Ready/)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
   await screen.findByText(/Disconnected/)
-  expect(screen.getByText(/notes.txt.*Ready/)).toBeInTheDocument()
+  expect(screen.getByText('notes.txt · 5 B')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Send' }))
-  await waitFor(() => expect(screen.queryByText(/notes.txt.*Ready/)).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.queryByText(/notes.txt/)).not.toBeInTheDocument())
   expect(sendMessage).toHaveBeenLastCalledWith(
     expect.objectContaining({ content: '', attachmentIds: ['uploaded-id'] }),
   )
   expect(vi.mocked(sendMessage).mock.calls[0]![0].nonce).toBe(
     vi.mocked(sendMessage).mock.calls[1]![0].nonce,
   )
+})
+it('shows one current expiry notice for staged files and drops it for Forever or the last removal', async () => {
+  let period: Period | null = { value: 7, unit: 'days' }
+  const reads = vi.fn(() => ({ period }))
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'upload_period' ? reads() : 'uploaded-id',
+  )
+  const notify = (serverId: string, kind: 'resynced' | 'uploadPeriodChanged') =>
+    act(() => receiveChatEvent({ serverId, event: { kind }, occurredAtMs: 0 }))
+  render(
+    <Composer
+      server="s"
+      channel="dm"
+      disabled={false}
+      canAttach
+      draftIdentity="expiry"
+      target={null}
+      cancel={() => {}}
+      sent={() => {}}
+    />,
+  )
+  expect(reads).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText('Attach files'), {
+    target: { files: [file(), file('next.txt')] },
+  })
+  await screen.findByText('Files expire 7 days after upload.')
+  expect(invokeBridge).toHaveBeenCalledWith('upload_period', { serverId: 's' })
+  notify('other', 'uploadPeriodChanged')
+  expect(reads).toHaveBeenCalledTimes(1)
+  period = null
+  notify('s', 'uploadPeriodChanged')
+  await waitFor(() => expect(screen.queryByText(/Files expire/)).not.toBeInTheDocument())
+  period = { value: 1, unit: 'months' }
+  notify('s', 'resynced')
+  const notice = 'Files expire 1 month after upload.'
+  await screen.findByText(notice)
+  const remove = screen.getByRole('button', { name: 'Remove', description: /notes.txt/ })
+  fireEvent.click(remove)
+  expect(screen.getByText(notice)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+  expect(screen.queryByText(notice)).not.toBeInTheDocument()
+  notify('s', 'resynced')
+  expect(reads).toHaveBeenCalledTimes(3)
 })
 it('rejects invalid files and enforces upload permission for paste/drop', () => {
   const { result } = renderHook(() => useUploads('limits', 's', 'c'))
@@ -201,6 +246,51 @@ const MiB = 1024 * 1024
 const image = { id: 'sun', filename: 'Sun.jpg', mime: 'image/jpeg', size: 5 * MiB }
 const movie = { id: 'take', filename: 'Take.mp4', mime: 'video/mp4', size: 10 * MiB }
 
+it('renders retired uploads as named statuses without previews, playback or actions', () => {
+  const tiles = observeTiles()
+  render(
+    <MessageFiles
+      server="s"
+      conversation="channel"
+      message="retired"
+      attachments={[
+        { ...image, removal: 'removed' },
+        { ...movie, removal: 'expired' },
+      ]}
+      previews={[]}
+    />,
+  )
+  const card = screen.getByRole('group', { name: image.filename })
+  expect(card).toHaveTextContent('Removed by an admin')
+  expect(card.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
+  expect(screen.getByRole('group', { name: movie.filename })).toHaveTextContent('Expired')
+  expect(screen.queryByText(/can’t play/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(tiles).toHaveLength(0)
+  expect(invokeBridge).not.toHaveBeenCalled()
+})
+
+it('releases only the retired preview and stops its media even when another file remains', async () => {
+  const { create, revoke } = mockUrls()
+  create.mockReturnValueOnce('blob:movie').mockReturnValueOnce('blob:image')
+  useDisplay.setState({ autoMedia: false })
+  vi.mocked(invokeBridge).mockResolvedValue(btoa('preview'))
+  const props = { server: 's', conversation: 'channel', message: 'mixed', previews: [] }
+  const view = render(<MessageFiles {...props} attachments={[movie, image]} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Load video' }))
+  const video = await screen.findByLabelText(movie.filename, { selector: 'video' })
+  const pause = vi.fn()
+  Object.defineProperties(video, { pause: { value: pause }, paused: { value: false } })
+  fireEvent.click(screen.getByRole('button', { name: 'Load image' }))
+  const thumbnail = await screen.findByAltText(image.filename)
+  view.rerender(<MessageFiles {...props} attachments={[{ ...movie, removal: 'removed' }, image]} />)
+  expect(pause).toHaveBeenCalledOnce()
+  expect(video).not.toBeInTheDocument()
+  expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:movie')
+  expect(screen.getByAltText(image.filename)).toBe(thumbnail)
+  expect(invokeBridge).toHaveBeenCalledTimes(2)
+})
+
 it('limits automatic requests to recognized image and video types and inclusive byte caps', () => {
   expect(autoKind(image)).toBe('image')
   expect(autoKind(movie)).toBe('video')
@@ -211,6 +301,35 @@ it('limits automatic requests to recognized image and video types and inclusive 
   for (const mime of ['audio/mpeg', 'text/html', 'image/svg+xml', 'video/unknown']) {
     expect(autoKind({ ...image, mime })).toBeNull()
   }
+})
+it('cancels a retiring thumbnail without losing the adjacent image or accepting late data', async () => {
+  const { create, revoke } = mockUrls()
+  const tiles = observeTiles()
+  const other = { ...image, id: 'tree', filename: 'Tree.jpg' }
+  const props = { server: 's', conversation: 'channel', message: 'grid', previews: [] }
+  let finish!: () => void
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+    if (
+      command === 'attachment_transfer' &&
+      (args!.request as { attachment: string }).attachment === image.id
+    )
+      await new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    return btoa('preview')
+  })
+  const view = render(<MessageFiles {...props} attachments={[image, other]} />)
+  act(() => tiles.forEach((show) => show(true)))
+  const thumbnail = await screen.findByAltText(other.filename)
+  view.rerender(<MessageFiles {...props} attachments={[{ ...image, removal: 'expired' }, other]} />)
+  expect(invokeBridge).toHaveBeenLastCalledWith('cancel_attachment', {
+    transfer: expect.any(String),
+  })
+  await act(async () => finish())
+  expect(create).toHaveBeenCalledOnce()
+  expect(revoke).not.toHaveBeenCalled()
+  expect(screen.getByAltText(other.filename)).toBe(thumbnail)
+  expect(screen.queryByAltText(image.filename)).not.toBeInTheDocument()
 })
 it('starts visible previews in a bounded queue and drops queued work when a tile leaves view', async () => {
   const { create, revoke } = mockUrls()

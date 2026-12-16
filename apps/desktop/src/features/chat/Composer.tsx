@@ -1,7 +1,7 @@
 import { CaseSensitive, Paperclip, Reply, SendHorizontal, X } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { useUploads } from './useUploads'
-import { fileSize } from './attachments'
+import { UploadList } from './UploadList'
 import {
   draftNonce,
   clearDraftNonce,
@@ -276,29 +276,8 @@ export function Composer({
       setError(errorText(e))
     }
   }
-  return (
-    <form
-      className="chat-composer"
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) e.preventDefault()
-      }}
-      onDrop={(e) => {
-        if (e.dataTransfer.files.length) {
-          e.preventDefault()
-          addFiles(Array.from(e.dataTransfer.files))
-        }
-      }}
-      onPaste={(e) => {
-        if (e.clipboardData.files.length) {
-          e.preventDefault()
-          addFiles(Array.from(e.clipboardData.files))
-        }
-      }}
-      onSubmit={(e) => {
-        e.preventDefault()
-        void submit()
-      }}
-    >
+  const editor = (
+    <div className="chat-editor">
       {unavailable && (
         <div className="chat-target unavailable">
           <Reply size={16} aria-hidden="true" />
@@ -340,41 +319,6 @@ export function Composer({
             <X size={17} />
           </button>
         </div>
-      )}
-      {target?.kind !== 'edit' && uploads.items.length > 0 && (
-        <ul className="chat-upload-list" aria-label="Attachments to send">
-          {uploads.items.map((item) => (
-            <li key={item.key}>
-              <span>
-                {item.file.name} · {fileSize(item.file.size)} ·{' '}
-                {item.status === 'ready'
-                  ? 'Ready'
-                  : item.status === 'reading'
-                    ? 'Preparing…'
-                    : item.status === 'uploading'
-                      ? 'Uploading…'
-                      : item.error}
-              </span>
-              {(item.status === 'reading' || item.status === 'uploading') && (
-                <progress aria-label={`Uploading ${item.file.name}`} />
-              )}
-              {item.status === 'error' && (
-                <button
-                  type="button"
-                  disabled={busy || offline || disabled || !canAttach}
-                  onClick={() => uploads.retry(item.key)}
-                >
-                  Retry upload
-                </button>
-              )}
-              <button type="button" disabled={busy} onClick={() => uploads.remove(item.key)}>
-                {item.status === 'uploading' || item.status === 'reading'
-                  ? 'Cancel upload'
-                  : 'Remove attachment'}
-              </button>
-            </li>
-          ))}
-        </ul>
       )}
       <input
         type="file"
@@ -512,6 +456,41 @@ export function Composer({
         {busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}
       </button>
       {error && <p role="alert">{error} Your message is still here; retry when ready.</p>}
+    </div>
+  )
+  return (
+    <form
+      className="chat-composer"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+      }}
+      onDrop={(e) => {
+        if (e.dataTransfer.files.length) {
+          e.preventDefault()
+          addFiles(Array.from(e.dataTransfer.files))
+        }
+      }}
+      onPaste={(e) => {
+        if (e.clipboardData.files.length) {
+          e.preventDefault()
+          addFiles(Array.from(e.clipboardData.files))
+        }
+      }}
+      onSubmit={(e) => {
+        e.preventDefault()
+        void submit()
+      }}
+    >
+      {target?.kind !== 'edit' && uploads.items.length > 0 && (
+        <UploadList
+          key={server}
+          server={server}
+          uploads={uploads}
+          busy={busy}
+          canRetry={!busy && !offline && !disabled && canAttach}
+        />
+      )}
+      {editor}
     </form>
   )
 }

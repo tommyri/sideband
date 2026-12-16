@@ -319,7 +319,7 @@ struct Message {
     content: String,
     reply_to: Option<String>,
     #[serde(default)]
-    attachments: Vec<Attachment>,
+    attachments: Vec<v1::Attachment>,
     #[serde(default)]
     mentions: Vec<String>,
     #[serde(default)]
@@ -336,6 +336,12 @@ struct Message {
 }
 impl Message {
     fn into_wire(self) -> Result<v1::Message, Error> {
+        for file in &self.attachments {
+            let _ = id(&file.id)?;
+            if file.filename.is_empty() || file.mime.is_empty() || file.size == 0 {
+                return Err(Error::Protocol("invalid attachment metadata"));
+            }
+        }
         Ok(v1::Message {
             id: bytes(&self.id)?,
             channel_id: bytes(&self.channel_id)?,
@@ -343,11 +349,7 @@ impl Message {
             content: self.content,
             emoji_refs: self.emoji_refs,
             reply_to: optional(self.reply_to)?,
-            attachments: self
-                .attachments
-                .into_iter()
-                .map(Attachment::into_wire)
-                .collect::<Result<_, _>>()?,
+            attachments: self.attachments,
             mentions: self
                 .mentions
                 .iter()
@@ -435,28 +437,6 @@ impl User {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Attachment {
-    id: String,
-    filename: String,
-    mime: String,
-    size: String,
-    width: Option<u32>,
-    height: Option<u32>,
-}
-impl Attachment {
-    fn into_wire(self) -> Result<v1::Attachment, Error> {
-        Ok(v1::Attachment {
-            id: bytes(&self.id)?,
-            filename: self.filename,
-            mime: self.mime,
-            size: number(&self.size)?,
-            width: self.width,
-            height: self.height,
-        })
-    }
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Preview {
     url: String,
     title: Option<String>,
@@ -514,6 +494,29 @@ mod tests {
         .await;
         assert!(matches!(page, Err(Error::Disconnected)));
         assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn retired_files_still_need_valid_attachment_metadata() {
+        let channel = Id::generate();
+        let b64 = |id: Id| base64::engine::general_purpose::STANDARD.encode(id.as_bytes());
+        let mut page = serde_json::json!([{
+            "id": b64(Id::generate()), "channelId": b64(channel), "content": "", "createdAt": "1",
+            "attachments": [{
+                "id": b64(Id::generate()), "filename": "a.txt", "mime": "text/plain",
+                "size": "6", "state": "ATTACHMENT_STATE_REMOVED",
+            }],
+        }]);
+        let parsed = decode(page.to_string().as_bytes(), channel).unwrap();
+        assert_eq!(
+            parsed[0].attachments[0].state(),
+            v1::AttachmentState::Removed
+        );
+        page[0]["attachments"][0]["id"] = serde_json::json!("AQ==");
+        assert!(decode(page.to_string().as_bytes(), channel).is_err());
+        page[0]["attachments"][0]["id"] = serde_json::json!(b64(Id::generate()));
+        page[0]["attachments"][0]["size"] = serde_json::json!("0");
+        assert!(decode(page.to_string().as_bytes(), channel).is_err());
     }
 
     #[test]

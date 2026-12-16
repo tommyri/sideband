@@ -45,6 +45,12 @@ const destinations = [
     permissions: ['canManageServer'],
   },
   {
+    tool: 'storage',
+    label: 'Storage',
+    description: 'Review uploads, clean up files and set retention.',
+    permissions: ['canManageServer'],
+  },
+  {
     tool: 'webhooks',
     label: 'Webhooks',
     description: 'Manage incoming webhooks for channels.',

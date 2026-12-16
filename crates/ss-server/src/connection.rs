@@ -153,6 +153,7 @@ impl Server {
         // force: clients refetch them on a new marker.
         crate::emoji::advertise_at_start(&pool, files.emoji_ceilings()).await?;
         let bus = EventBus::new();
+        files.start_expiry(bus.clone(), stop.subscribe());
         let messages = Messages::new(Arc::clone(&perms), Arc::clone(&pool), bus.clone());
         let webhooks = Arc::new(Webhooks::new(
             Arc::clone(&perms),

@@ -1,5 +1,5 @@
 import { Play } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { cancelFile, fileSize, previewLimits } from './attachments'
 import { Download, type FileProps } from './FileDownload'
 import { usePreviews, useVisibleMedia } from './useMedia'
@@ -23,6 +23,12 @@ export function Playable({ server, file, kind }: FileProps & { kind: 'audio' | '
   const [started, setStarted] = useState(false)
   const video = useRef<HTMLVideoElement>(null)
   const item = previews.media[file.id]
+  useLayoutEffect(() => {
+    const media = container.current?.querySelector<HTMLMediaElement>('audio, video')
+    return () => {
+      if (media && !media.paused) media.pause()
+    }
+  }, [container, item?.url])
   const pending = item?.loading || automatic
   const tooLarge = kind === 'video' && file.size > previewLimits.video * 1024 * 1024
   const fail = () => previews.unsupported(file.id, kind)

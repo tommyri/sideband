@@ -534,6 +534,12 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/me/profile-devices/remove` | Remove another device of the membership by key, end its sessions and cancel outstanding recovery grants; repeating it for a revoked key changes nothing |
 | GET / PUT | `/api/v1/server/settings` | MANAGE_SERVER profile: name, description, iconId, publicIcon, profileSync, registrationMode, revision and optional change and fieldChanges metadata in replies. Stale PUT returns 409 |
 | GET / PUT | `/api/v1/server/welcome` | Signed-in member reads a filtered [Welcome page](#welcome-page). MANAGE_SERVER to publish or reset. A stale revision returns 409 |
+| GET | `/api/v1/server/storage/period` | Effective upload period for the signed-in member. No administrator metadata. |
+| GET | `/api/v1/server/storage` | Human managers with MANAGE_SERVER receive policy, revision, editor and usage. Private uploads contribute only to combined totals. |
+| GET | `/api/v1/server/storage/files` | Manager only. Visible channel files ordered by largest or oldest, with offset and limit. |
+| GET | `/api/v1/server/storage/breakdown` | Manager only. Group visible uploads by channel or member, with offset and limit. |
+| POST | `/api/v1/server/storage/review` | Manager only. Preview a retention or cleanup change. Only age and size cleanup rules can explicitly include private uploads. Returns count, bytes, estimated savings and a review token. |
+| POST | `/api/v1/server/storage/apply` | Manager only. Recheck the change and token under the writer lock. A different actor, policy revision or affected set invalidates the review. Return 409 and make no change. |
 | POST | `/api/v1/pairing/owner` | Start, inspect, approve or cancel a five-minute request using the originating profile-device session |
 | POST | `/api/v1/pairing/device` | Claim an invitation, collect its encrypted delivery or finish using the requesting computer’s credential |
 | GET | `/api/v1/profile-sync/status` | 204 for an eligible enrolled device when the operator offers sync |
@@ -674,6 +680,31 @@ big-endian Unix-millisecond expiry (8 bytes), the uploader's id (16), and
 HMAC-SHA256 over attachment id ‖ signer ‖ expiry (32), keyed by
 `data-dir/attachment.key`. It is opaque to clients and lives 10 minutes; tokens
 issued before this layout stop verifying on upgrade.
+
+### Upload storage
+
+Under `/api/v1/server/storage`, `GET /period` returns only the effective
+`period` to signed-in members. A null period means Forever. Otherwise
+`value` is a positive integer and `unit` is `days`, `weeks`, `months` or
+`years`. The manager overview includes the policy revision and `needsChoice`
+for upgraded servers awaiting an explicit choice. A successful policy
+save publishes an empty `upload_period_changed` event. Refresh the period
+in a composer with pending files, or the authorized snapshot in Storage.
+
+Send a [change](../../crates/ss-core/src/uploads.rs) to `POST /review`.
+Retention takes the current revision and proposed period. Cleanup takes
+a selection of up to 1,000 distinct IDs or a channel, member, age or size
+rule. Only `olderThan` (strictly before `beforeMs` in UTC) and `largerThan`
+(strictly over `bytes`) accept `serverWide: true`. This includes private
+uploads in the count and byte totals without listing them.
+
+The response includes a token and `usage`. The `bytes` total counts each
+upload, `storedBytes` counts shared content once and `reclaimableBytes`
+excludes anything another reference would retain. Send the same `change`
+alongside the token to `POST /apply`. A conflict requires a new review.
+Manual cleanup retires IDs at commit. A retention change wakes the expiry
+worker. Both publish updated messages and revoke access to the retired IDs,
+even when other uploads still use the same bytes.
 
 ## 7. Versioning
 

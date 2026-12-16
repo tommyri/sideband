@@ -140,6 +140,8 @@ message ServerEnvelope {
     ReactionLimitsChanged reaction_limits_changed = 40;
     // Refetch the authenticated, viewer-specific Welcome page.
     Empty welcome_page_changed = 41;
+    // Refresh the period shown alongside pending message uploads.
+    Empty upload_period_changed = 42;
   }
 }
 
