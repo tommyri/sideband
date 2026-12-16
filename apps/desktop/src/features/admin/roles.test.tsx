@@ -66,6 +66,7 @@ const view: ServerView = {
       kind: 2,
       parentId: null,
       profile: 'Voice',
+      slowModeSeconds: 0,
       userLimit: null,
       canJoin: false,
       canSpeak: false,
@@ -274,6 +275,25 @@ it('discards editors on disconnect and disables mutation entry points', async ()
   rendered.rerender(<RoleManager server="server" view={view} connected={false} close={() => {}} />)
   expect(screen.queryByRole('button', { name: 'Save role' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+})
+it('saves Time out members independently of voice mute', async () => {
+  current.administrator = true
+  mount()
+  await ready()
+  fireEvent.click(screen.getByRole('button', { name: 'Create role' }))
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Chat moderator' } })
+  const moderation = within(screen.getByRole('group', { name: 'Moderation' }))
+  fireEvent.click(moderation.getByRole('checkbox', { name: /^Time out members/ }))
+  expect(moderation.getByRole('checkbox', { name: /^Mute members/ })).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'Save role' }))
+  await screen.findByText('Permissions saved.')
+  expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
+    serverId: 'server',
+    action: {
+      kind: 'create',
+      fields: { name: 'Chat moderator', color: null, permissions: (1n << 23n).toString() },
+    },
+  })
 })
 it('leaves out the emoji and reaction rows on a server without those features', async () => {
   current.administrator = true

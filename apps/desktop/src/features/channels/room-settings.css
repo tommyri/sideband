@@ -181,7 +181,10 @@
   margin-top: auto;
 }
 .room-settings .room-text-fields {
-  min-height: 272px;
+  min-height: min(424px, calc(100dvh - 162px));
+}
+.room-settings :is(.room-text-fields, .room-voice-fields) .room-fields {
+  padding-bottom: 16px;
 }
 .room-settings[data-section='Access'] form {
   min-height: 386px;
@@ -231,4 +234,34 @@
 }
 .room-settings[data-section='Access'] .room-invitations + form {
   min-height: 362px;
+}
+.room-settings .room-fields small[role='status'] {
+  color: var(--mint);
+}
+.room-settings.timeout-dialog {
+  padding: 0;
+  overflow-wrap: anywhere;
+  background: var(--panel);
+}
+.timeout-dialog .room-fields {
+  padding-block: 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.timeout-dialog .room-fields label {
+  gap: 6px;
+}
+.timeout-dialog :is(input, select) {
+  min-height: 42px;
+}
+.timeout-dialog footer {
+  padding-block: 12px;
+  gap: 10px;
+}
+.timeout-dialog .button.secondary {
+  min-width: 98px;
+  background: var(--panel-raised);
+}
+.timeout-dialog footer .primary {
+  min-width: 131px;
 }

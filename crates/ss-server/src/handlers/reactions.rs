@@ -94,6 +94,7 @@ impl Reactions {
         let mut tx = guard.begin().await.map_err(db::Error::from)?;
         let channel = self.visible_message(&mut tx, actor, message_id).await?;
         self.allow(actor, channel, Permissions::ADD_REACTIONS)?;
+        super::moderation::require_no_timeout(&mut tx, actor).await?;
         let name = if let Some(key) = ss_core::reaction::CustomKey::parse(&stored) {
             let row = custom_emoji::get(&mut tx, key.id)
                 .await?

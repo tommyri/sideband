@@ -1,0 +1,28 @@
+.posting-notice {
+  flex: none;
+  min-width: 0;
+  padding: 11px 16px;
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.posting-notice strong {
+  font-weight: 600;
+}
+.text-timeout {
+  background: var(--rose-tint);
+}
+.text-timeout strong {
+  color: var(--alert);
+}
+.text-timeout p {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.chat > .text-timeout {
+  max-height: 18vh;
+  overflow: auto;
+}

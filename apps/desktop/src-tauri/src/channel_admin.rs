@@ -23,6 +23,7 @@ pub struct AdminChannel {
     profile: i32,
     bitrate: Option<u32>,
     user_limit: Option<u32>,
+    slow_mode_seconds: u32,
 }
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +67,8 @@ pub enum ChannelAdminAction {
     },
     Edit {
         channel: String,
+        #[ts(rename = "slowModeSeconds", optional)]
+        slow_mode_seconds: Option<u32>,
         fields: ChannelFields,
     },
     Move {
@@ -114,6 +117,7 @@ fn project(channel: &v1::Channel) -> Result<AdminChannel, ApiError> {
         profile: channel.voice.as_ref().map_or(1, |v| v.profile),
         bitrate: channel.voice.as_ref().and_then(|v| v.bitrate),
         user_limit: channel.voice.as_ref().and_then(|v| v.user_limit),
+        slow_mode_seconds: channel.slow_mode_seconds,
     })
 }
 fn profiles() -> Vec<ChannelProfile> {
@@ -343,6 +347,7 @@ async fn perform(
         }
         ChannelAdminAction::Edit {
             channel,
+            slow_mode_seconds,
             fields: input,
         } => {
             let current = guild(&client, &channel)?;
@@ -351,6 +356,7 @@ async fn perform(
                 .update_channel(v1::UpdateChannel {
                     channel_id: current.id,
                     name: Some(name),
+                    slow_mode_seconds,
                     topic: Some(topic),
                     voice,
                     ..Default::default()

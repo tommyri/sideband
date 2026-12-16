@@ -859,6 +859,9 @@ impl State {
             }
             Msg::WelcomePageChanged(_) => E::WelcomePageChanged,
             Msg::UploadPeriodChanged(_) => E::UploadPeriodChanged,
+            Msg::MemberTimeoutChanged(event) => E::MemberTimeoutChanged {
+                user: id(&event.user_id)?,
+            },
             Msg::ReactionLimitsChanged(event) => E::ReactionLimitsChanged(event),
             Msg::ReactionAdded(event) => {
                 let emoji = event.emoji.ok_or(Error::Protocol("missing emoji"))?;

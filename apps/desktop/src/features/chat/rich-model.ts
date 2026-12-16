@@ -45,12 +45,16 @@ function charAfter(value: string, index: number): string | undefined {
   const point = value.codePointAt(index)
   return point === undefined ? undefined : String.fromCodePoint(point)
 }
+export function standaloneRun(value: string, index: number, length: number): boolean {
+  const before = charBefore(value, index)
+  const after = charAfter(value, index + length)
+  return !(before && attached.test(before)) && !(after && attached.test(after))
+}
+
 // Custom occurrences have already been bound to their source positions.
 // Remaining shortcodes can expand only through the built-in catalog.
 export function shortcodeRun(value: string, index: number, run: string): string {
-  const before = charBefore(value, index)
-  const after = charAfter(value, index + run.length)
-  if ((before && attached.test(before)) || (after && attached.test(after))) return run
+  if (!standaloneRun(value, index, run.length)) return run
   return run.replace(shortcode, (raw, name: string) => emoji.get(name) ?? raw)
 }
 export function canonicalId(value: string): string | null {

@@ -104,6 +104,7 @@ fn voice(sample: &Sample) -> Option<VoiceSettings> {
 fn channel(sample: &Sample) -> Channel {
     Channel {
         invite_only: sample.flag,
+        slow_mode_seconds: sample.extra,
         can_manage_room: true,
         effective_permissions: Some(ss_core::Permissions::EVERYONE.bits()),
         id: sample.blob.clone(),
@@ -291,7 +292,13 @@ fn read_state(sample: &Sample) -> ReadState {
 }
 
 fn ack_result(sample: &Sample) -> Option<ack::Result> {
-    match sample.pick % 12 {
+    match sample.pick % 13 {
+        12 => Some(ack::Result::PostingStatus(ss_proto::v1::PostingStatus {
+            timeout_until: sample.flag.then_some(sample.time),
+            slow_mode_until: Some(sample.time),
+            server_time: sample.time,
+            reason: sample.text.clone(),
+        })),
         11 => Some(ack::Result::ConnectionStats(
             ss_proto::v1::ConnectionStats {
                 sent_packets: sample.bits,
@@ -343,7 +350,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 49;
+    let which = selector % 51;
     if which == 0 {
         return None;
     }
@@ -413,6 +420,7 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
             voice: voice(sample),
         }),
         13 => client_envelope::Msg::UpdateChannel(UpdateChannel {
+            slow_mode_seconds: sample.flag.then_some(sample.extra),
             channel_id: sample.blob.clone(),
             kind: sample.flag.then_some(code(sample.pick, 6)),
             name: sample.flag.then(|| sample.text.clone()),
@@ -569,6 +577,15 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             per_member: Some(sample.extra),
             expected_revision: sample.text.clone(),
         }),
+        49 => client_envelope::Msg::SetMemberTimeout(ss_proto::v1::SetMemberTimeout {
+            user_id: sample.blob.clone(),
+            duration_seconds: sample.extra,
+            reason: sample.text.clone(),
+        }),
+        50 => client_envelope::Msg::GetPostingStatus(ss_proto::v1::GetPostingStatus {
+            user_id: opt_blob(sample),
+            channel_id: opt_blob(sample),
+        }),
         48 => client_envelope::Msg::GetConnectionStats(ss_proto::v1::GetConnectionStats {}),
         _ => client_envelope::Msg::SetPreferredQuality(SetPreferredQuality {
             track_id: sample.pick,
@@ -605,7 +622,7 @@ fn server_envelope(selector: u32, sample: &Sample) -> ServerEnvelope {
 }
 
 fn server_msg(selector: u32, sample: &Sample) -> Option<server_envelope::Msg> {
-    let which = selector % 35;
+    let which = selector % 36;
     if which == 0 {
         return None;
     }
@@ -798,6 +815,9 @@ fn server_msg_high(which: u32, sample: &Sample) -> server_envelope::Msg {
         33 => server_envelope::Msg::ReactionLimitsChanged(ss_proto::v1::ReactionLimitsChanged {
             settings: Some(reaction_settings(sample)),
         }),
+        34 => server_envelope::Msg::MemberTimeoutChanged(ss_proto::v1::MemberTimeoutChanged {
+            user_id: sample.blob.clone(),
+        }),
         _ => server_envelope::Msg::ServerNotice(ServerNotice {
             text: sample.text.clone(),
         }),
@@ -924,12 +944,12 @@ fn every_variant_round_trips() {
         .expect("runtime");
     for flag in [false, true] {
         let sample = fixed_sample(flag);
-        for selector in 0..49 {
+        for selector in 0..51 {
             let message = client_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));
         }
-        for selector in 0..35 {
+        for selector in 0..36 {
             let message = server_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));

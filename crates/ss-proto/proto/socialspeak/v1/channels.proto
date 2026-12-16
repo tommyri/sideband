@@ -69,6 +69,8 @@ message Channel {
   // Personal authority for this visible text or voice room.
   bool can_manage_room = 13;
   bool invite_only = 14;
+  // Minimum interval between a member's posts in this room. Zero disables it.
+  uint32 slow_mode_seconds = 15;
 }
 
 // Grant or revoke administration of one room. Requires server-wide Manage channels.
@@ -110,6 +112,8 @@ message UpdateChannel {
   optional string topic = 6;
   // Replacement voice settings. Absent means unchanged.
   VoiceSettings voice = 7;
+  // Text and voice rooms only. Zero disables slow mode. Absent leaves it unchanged.
+  optional uint32 slow_mode_seconds = 8;
 }
 
 // Delete a channel.

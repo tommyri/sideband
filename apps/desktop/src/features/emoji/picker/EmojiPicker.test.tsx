@@ -6,6 +6,7 @@ import { useDisplay } from '../../display/preferences'
 import { useAppStore } from '../../../store/app-store'
 import { useVoiceStore } from '../../voice/store'
 import { Composer } from '../../chat/Composer'
+import { readRange, readText, writeRange } from '../../chat/draftFieldDom'
 import { EmojiPicker } from './EmojiPicker'
 import { recentEmoji } from './preferences'
 import * as image from './image'
@@ -373,17 +374,23 @@ describe('insertion at the cursor', () => {
         sent={vi.fn()}
       />,
     )
-    const input = screen.getByRole<HTMLTextAreaElement>('textbox')
-    fireEvent.change(input, { target: { value: 'Soundcheck at 8' } })
-    input.setSelectionRange(10, 10)
+    await waitFor(() =>
+      expect(screen.getByRole('textbox')).toHaveAttribute('contenteditable', 'plaintext-only'),
+    )
+    const input = screen.getByRole('textbox')
+    input.focus()
+    input.textContent = 'Soundcheck at 8'
+    writeRange(input, { anchor: 10, focus: 10 })
+    fireEvent.input(input)
     fireEvent.click(screen.getByRole('button', { name: 'Emoji' }))
     const cell = await screen.findByRole('gridcell', { name: /^:tapeloop:/ })
     fireEvent.click(cell)
-    expect(input).toHaveValue('Soundcheck :tapeloop: at 8')
+    expect(readText(input)).toBe('Soundcheck :tapeloop: at 8')
+    expect(input.querySelector('img')).toHaveAttribute('alt', ':tapeloop:')
     expect(screen.queryByRole('dialog', { name: 'Emoji picker' })).toBeNull()
     await act(() => new Promise(requestAnimationFrame))
     expect(input).toHaveFocus()
-    expect(input.selectionStart).toBe('Soundcheck :tapeloop:'.length)
+    expect(readRange(input)?.focus).toBe('Soundcheck :tapeloop:'.length)
   })
 
   it('keeps a file pasted or dropped on the picker out of the message', async () => {

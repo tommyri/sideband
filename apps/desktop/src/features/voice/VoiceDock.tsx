@@ -21,6 +21,8 @@ import { useMicrophoneGuidance } from './microphone'
 import { voiceShortcut } from './shortcuts'
 import { serverName } from '../../lib/serverName'
 
+const textInput = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+
 function ptt(enabled: boolean) {
   void voiceControl('ptt', enabled).catch(() => {
     if (enabled) useVoiceStore.setState({ error: 'Could not open the microphone gate.' })
@@ -112,11 +114,7 @@ export function VoiceDock() {
     const shortcut = (event: KeyboardEvent) => {
       const action = voiceShortcut(event)
       if (!action || event.repeat || document.querySelector('dialog[open]')) return
-      if (
-        event.target instanceof HTMLElement &&
-        event.target.closest('input, textarea, select, [contenteditable="true"]')
-      )
-        return
+      if (event.target instanceof Element && event.target.closest(textInput)) return
       const state = useVoiceStore.getState()
       if (state.busy) return
       if (state.active && (action === 'mute' || action === 'deafen')) {
@@ -160,7 +158,7 @@ export function VoiceDock() {
       )
         return
       if (event.target instanceof Element) {
-        if (event.target.closest('input,textarea,select,[contenteditable="true"]')) return
+        if (event.target.closest(textInput)) return
         const activatesControl =
           'key' in event ? event.key === ' ' || event.key === 'Enter' : event.button === 0
         if (activatesControl && event.target.closest('button,summary,a[href]')) return

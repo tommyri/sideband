@@ -429,3 +429,15 @@ An unresolved pre-upgrade group uses that same presentation and remains
 inspectable and removable. The original spelling is still copied. The
 30-day hold, image deletion and existing frames stay unchanged. See the
 [protocol](../plan/02-protocol.md#custom-emoji).
+
+## 2026-12-16 · Custom emoji in drafts and text moderation
+
+The [composer](../plan/tasks/T-164-inline-composer-emoji.md) displays the
+current server's custom emoji as single units in drafts, replies and edits.
+Clipboard and message content remain plain text. Code stays literal.
+
+[Text timeouts](../plan/tasks/T-165-text-moderation.md) have their own
+permission. A timeout preserves voice, reading and existing DM conversations.
+Slow mode applies to new posts in text channels and voice-room chat. Manage
+messages exempts its holder from slow mode. Both waits leave drafts editable.
+Expiry enables the action again without sending anything.

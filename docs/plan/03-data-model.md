@@ -144,6 +144,18 @@ topic across them (`limits::MAX_CHANNELS`, `limits::CHANNEL_TOPIC_BYTES`,
 T-112). DMs and soft-deleted channels do not count. A database already past
 a cap keeps its rows; only additions are refused (`docs/security.md` §7).
 
+### Text moderation
+
+Migration 0021 adds `channels.slow_mode_seconds` with a default of zero.
+The latest accepted post for each author and channel determines when the
+next one can be sent. The index on `messages(author_id, channel_id, created_at DESC)`
+also supports author lookups. Soft deletion preserves the posting time.
+
+`member_timeouts(user_id PRIMARY KEY, expires_at, reason)` holds at most one
+deadline per member. A timeout is active exactly while its Unix millisecond
+deadline is later than the server clock. Lifting it deletes the row.
+Authorization, deadline changes and the audit record share a transaction.
+
 ## Permissions
 
 `ss_core::Permissions` is a `bitflags! u64`:
@@ -173,6 +185,7 @@ a cap keeps its rows; only additions are refused (`docs/security.md` §7).
 | 20 | `CREATE_EMOJI` | Add custom emoji, and remove the ones you added while you hold it |
 | 21 | `MANAGE_EMOJI` | Remove any custom emoji and change the emoji limits; does not allow adding |
 | 22 | `ADD_REACTIONS` | React to messages you can see. Taking your own reaction back needs no bit; nobody removes another member's |
+| 23 | `TIMEOUT_MEMBERS` | Apply and lift text timeouts on lower-ranked members. Independent of server voice mute and off by default. |
 
 `channel_admins(channel_id, user_id)` records explicit room administrators. Creating a text or voice room and assigning its human creator share a transaction. Managers can revoke that grant independently of the historical `created_by` field. Upgrading leaves existing rooms and role grants intact.
 

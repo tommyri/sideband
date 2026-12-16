@@ -90,6 +90,8 @@ message ClientEnvelope {
     SetReactionLimits set_reaction_limits = 60;
     ListWelcomePage list_welcome_page = 61;
     GetConnectionStats get_connection_stats = 62;
+    SetMemberTimeout set_member_timeout = 63;
+    GetPostingStatus get_posting_status = 64;
   }
 }
 
@@ -142,6 +144,7 @@ message ServerEnvelope {
     Empty welcome_page_changed = 41;
     // Refresh the period shown alongside pending message uploads.
     Empty upload_period_changed = 42;
+    MemberTimeoutChanged member_timeout_changed = 43;
   }
 }
 
@@ -191,6 +194,8 @@ message Ack {
     WelcomePage welcome_page = 20;
     // The server's sending path to this authenticated connection only.
     ConnectionStats connection_stats = 21;
+    // GetPostingStatus returned the current restrictions for this viewer.
+    PostingStatus posting_status = 22;
   }
 }
 

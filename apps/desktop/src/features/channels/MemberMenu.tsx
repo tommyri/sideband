@@ -1,3 +1,4 @@
+import { MemberTimeout } from './MemberTimeout'
 import { openDm } from '../dm/api'
 import { errorText } from '../chat/api'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -13,12 +14,16 @@ export function MemberMenu({
   view,
   close,
   connected,
+  serverName,
+  timedOut,
 }: {
   server: string
   member: MemberView
   view: ServerView
   close: () => void
   connected: boolean
+  serverName: string
+  timedOut: boolean
 }) {
   const modal = useRef<HTMLDialogElement>(null)
   const pending = useVoiceStore((s) => s.busy)
@@ -31,6 +36,8 @@ export function MemberMenu({
   const [confirm, setConfirm] = useState<'kick' | 'ban' | null>(null)
   const [reason, setReason] = useState('')
   const [copied, setCopied] = useState(false)
+  const canMessage =
+    !timedOut || view.directMessages.some((dm) => dm.kind === 4 && dm.memberIds.includes(member.id))
   const own = member.id === view.ownUserId
   const inVoice = view.participants.some((p) => p.userId === member.id)
   const serverMuted = view.participants.some((p) => p.userId === member.id && p.serverMuted)
@@ -122,7 +129,7 @@ export function MemberMenu({
         {!own && (
           <button
             className="button primary"
-            disabled={busy}
+            disabled={busy || !canMessage}
             onClick={() => {
               setDmBusy(true)
               setDmError('')
@@ -222,6 +229,15 @@ export function MemberMenu({
             >
               Move member
             </button>
+            {member.canTimeout && connected && (
+              <MemberTimeout
+                server={server}
+                own={view.ownUserId}
+                member={member}
+                serverName={serverName}
+                busy={busy}
+              />
+            )}
             <div className="field-row">
               <button
                 className="button secondary"

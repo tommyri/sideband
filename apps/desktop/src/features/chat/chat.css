@@ -448,7 +448,7 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   min-width: 204px;
   color: var(--text);
 }
-.chat-composer textarea {
+.chat-composer :is(textarea, .chat-draft) {
   width: 100%;
   min-width: 0;
   min-height: 40px;
@@ -463,6 +463,24 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   font-size: 16px;
   line-height: 22px;
 }
+.chat-draft {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: text;
+}
+.chat-draft[data-placeholder]::before {
+  content: attr(data-placeholder);
+  pointer-events: none;
+  position: absolute;
+}
+.chat-editor:has(.chat-draft:focus-visible) {
+  border-color: var(--focus);
+}
+.chat .chat-composer .chat-draft:focus-visible {
+  outline: none;
+}
+.chat-draft[data-placeholder]::before,
 .chat-composer textarea::placeholder {
   color: var(--muted);
 }
@@ -858,7 +876,7 @@ html[data-theme='light'] .chat-rich {
   }
 }
 @media (max-height: 700px) {
-  .chat-composer textarea {
+  .chat-composer :is(textarea, .chat-draft) {
     max-height: 100px;
   }
 }
@@ -866,6 +884,7 @@ html[data-theme='light'] .chat-rich {
 /* #78 · A custom emoji on the text line: 22 px on a 24 px line, 2 px apart.
    Its place is kept while the image loads; `:name:` shows as text only if
    it fails. */
+.chat-draft img,
 .chat-emoji img {
   display: inline-block;
   width: 22px;

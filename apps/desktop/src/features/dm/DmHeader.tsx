@@ -6,11 +6,13 @@ export function DmHeader({
   conversation,
   view,
   connected,
+  canInvite = true,
   manage,
 }: {
   conversation: DmView
   view: ServerView
   connected: boolean
+  canInvite?: boolean
   manage: (mode: DmMode) => void
 }) {
   const members = new Map(view.members.map((m) => [m.id, m]))
@@ -34,7 +36,7 @@ export function DmHeader({
         <div className="dm-header-actions">
           <button
             className="button secondary"
-            disabled={!connected || !canAddMembers(conversation, view.ownUserId)}
+            disabled={!connected || !canInvite || !canAddMembers(conversation, view.ownUserId)}
             title="Only the creator can add people, up to 10 total."
             onClick={() => manage('add')}
           >

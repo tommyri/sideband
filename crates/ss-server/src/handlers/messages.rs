@@ -22,7 +22,7 @@ use crate::{
     previews::{PreviewJob, PreviewQueue},
 };
 
-use super::{CommandReply, Error};
+use super::{CommandReply, Error, moderation};
 
 const MAX_CHARS: usize = 4000;
 const MAX_NONCE: usize = 128;
@@ -129,7 +129,7 @@ impl Messages {
             )?;
         }
         let mut conn = self.perms.pool().write().await;
-        self.require_chat(&mut conn, actor, channel_id).await?;
+        let channel = self.require_chat(&mut conn, actor, channel_id).await?;
         if let Some(value) = nonce.as_deref() {
             let cutoff = Timestamp::from_millis(Timestamp::now().as_millis() - NONCE_WINDOW_MS);
             if let Some(id) = messages::get_by_nonce(&mut conn, actor, value, cutoff).await? {
@@ -139,6 +139,9 @@ impl Messages {
                 });
             }
         }
+        // Check after nonce recovery, under the same writer as insertion.
+        // A retry of an accepted post must return its original message ID.
+        self.check_posting(&mut conn, actor, &channel).await?;
         let reply_to = reply_target(&mut conn, channel_id, command.reply_to.as_deref()).await?;
         let mentions = known_users(&mut conn, &mentioned).await?;
         let files = claimable_files(&mut conn, actor, &command.attachment_ids).await?;
@@ -192,6 +195,28 @@ impl Messages {
         })
     }
 
+    async fn check_posting(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        actor: Id,
+        channel: &db::Channel,
+    ) -> Result<(), Error> {
+        if channel.kind.is_direct() {
+            return Ok(());
+        }
+        moderation::require_no_timeout(conn, actor).await?;
+        let now = Timestamp::now().as_millis();
+        if let Some(until) =
+            moderation::slow_mode_until(conn, &self.perms, actor, channel, now).await?
+        {
+            return Err(Error::RateLimited(
+                "slow mode is enabled in this channel",
+                Duration::from_millis(until.abs_diff(now)),
+            ));
+        }
+        Ok(())
+    }
+
     async fn edit(&self, actor: Id, command: &v1::EditMessage) -> Result<CommandReply, Error> {
         let message_id = required_id(&command.message_id, "message id must be 16 bytes")?;
         let content = body(&command.content, false)?;
@@ -206,6 +231,9 @@ impl Messages {
         )?;
         if current.author_id != Some(actor) {
             return Err(Error::Forbidden("only the author can edit this message"));
+        }
+        if self.perms.direct_members(current.channel_id).is_none() {
+            moderation::require_no_timeout(&mut conn, actor).await?;
         }
         if Timestamp::now()
             .as_millis()
@@ -297,7 +325,10 @@ impl Messages {
             "missing send messages",
         )?;
         let mut conn = self.perms.pool().read().await?;
-        self.require_chat(&mut conn, actor, channel_id).await?;
+        let channel = self.require_chat(&mut conn, actor, channel_id).await?;
+        if !channel.kind.is_direct() {
+            moderation::require_no_timeout(&mut conn, actor).await?;
+        }
         drop(conn);
         self.typing
             .check(&(actor, channel_id))
@@ -316,13 +347,13 @@ impl Messages {
         conn: &mut sqlx::SqliteConnection,
         actor: Id,
         id: Id,
-    ) -> Result<(), Error> {
+    ) -> Result<db::Channel, Error> {
         let channel = channels::get(conn, id)
             .await?
             .filter(|channel| channel.deleted_at.is_none())
             .ok_or(Error::NotFound("unknown channel"))?;
         if self.perms.supports_chat(actor, channel.kind) {
-            Ok(())
+            Ok(channel)
         } else {
             Err(Error::Invalid("not a text channel"))
         }

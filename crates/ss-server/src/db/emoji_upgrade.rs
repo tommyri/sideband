@@ -362,7 +362,7 @@ mod tests {
         for n in 1..=5 {
             testing::user(&mut c, n).await;
         }
-        testing::text_channel(&mut c, 10, id(1)).await;
+        let _ = testing::legacy_text_channel(&mut c, 10, id(1)).await;
         sqlx::query(
             "INSERT INTO attachments(id, uploader_id, filename, mime, size, sha256,
                                      storage_path, created_at)

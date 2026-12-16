@@ -51,7 +51,7 @@ export function useChatReactions({
   useEffect(() => settle(messages), [messages, settle])
   // The picker or the full list of a message that left the conversation
   // (deleted, or out of the loaded run) closes, and does not come back.
-  if (picker && !byId.has(picker.message)) setPicker(null)
+  if (picker && (!canReact || !byId.has(picker.message))) setPicker(null)
   if (everyone && !byId.has(everyone.message)) setEveryone(null)
   const countersOf = useCallback(
     (message: BridgeMessage): Counter[] => counters(message.reactions, changes.get(message.id)),

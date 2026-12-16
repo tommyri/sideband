@@ -1,7 +1,7 @@
 import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import type { CustomEmoji } from '../emoji/useEmojiSet'
 
-/** Track exact occurrences across a textarea edit. The caret disambiguates
+/** Track exact occurrences across a draft edit. The caret disambiguates
  * inserting an identical string before an existing occurrence. Rust checks
  * Markdown eligibility before submission and again in the write transaction. */
 export function trackEmoji(
@@ -55,7 +55,7 @@ export function trackEmoji(
 }
 
 // HAST offsets are UTF-16 indices into the original source, just like the
-// textarea. Operate after sanitization and never insert HTML or image URLs.
+// composer. Operate after sanitization and never insert HTML or image URLs.
 type Node = {
   type: string
   tagName?: string

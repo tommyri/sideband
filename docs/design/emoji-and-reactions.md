@@ -8,9 +8,18 @@ states the app has beyond those frames, and the places where it differed, were d
 built on 2026-12-11 (see [Approved as built](#approved-as-built-2026-12-11)), so the frames and the app match. This
 page records where the frames are, the decisions behind them, the copy, and what the frames do not show.
 
-The Sideband design system has one colour mode, Dark, so there are no light frames. Compact frames are 760 × 600 and
+The original emoji frames use Dark. See [Display](README.md#desktop-prototypes) for light examples. Compact frames are 760 × 600 and
 desktop frames 1440 × 900, as elsewhere in the workspace. Settings sheets reuse the existing 720 × 556 compact and
 852 × 556 wide Settings frames.
+
+## Writing with server emoji · #157
+
+The [approved editor walkthrough](../plan/tasks/T-164-inline-composer-emoji.md#figcraft-review)
+starts in **Chat and voice → Inline emoji · #157**. See the [desktop selection](composer-emoji-preview.png)
+and [compact edit](composer-edit-preview.png). Move the caret across a custom emoji in
+one step. Copy, cut and send preserve the spelling of each shortcode. Code, mentions
+and standard shortcodes stay literal in the draft. A removed image returns to its
+original text even when a later upload uses the same name.
 
 ## Walk through the design
 

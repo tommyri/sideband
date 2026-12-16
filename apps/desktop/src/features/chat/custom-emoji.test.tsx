@@ -14,6 +14,7 @@ import { resetEmojiSets, useEmojiSet, type CustomEmoji } from '../emoji/useEmoji
 import { RichMessage } from './RichMessage'
 import emojiFixtures from '../../../../../crates/ss-core/data/emoji-references.json'
 import { Composer } from './Composer'
+import { readRange, readText, writeRange } from './draftFieldDom'
 import { completeOptions } from './rich-model'
 import { copyWithEmojiNames } from './copy'
 import { useAppStore } from '../../store/app-store'
@@ -371,10 +372,14 @@ it('lists custom emoji under the heading with their image and server name, and i
   expect(options[0]!.querySelector('.completion-emoji')).toHaveAttribute('data-state', 'failed')
   expect(options[0]).toHaveAccessibleName(':tapeloop:, Night Shift')
   expect(options[0]).toHaveTextContent(':tapeloop:Night Shift')
-  fireEvent.keyDown(input, { key: 'Enter' })
-  expect(input.value).toBe('Rough mix sounds :tapeloop: ')
+  const editor = screen.getByRole('textbox', { name: 'Message' })
+  fireEvent.keyDown(editor, { key: 'Enter' })
+  expect(readText(editor)).toBe('Rough mix sounds :tapeloop: ')
+  expect(editor.querySelector('img')).toHaveAttribute('alt', ':tapeloop:')
   // Shown again, the list tries the image again.
-  fireEvent.change(input, { target: { value: ':tape', selectionStart: 5 } })
+  editor.textContent = ':tape'
+  writeRange(editor, { anchor: 5, focus: 5 })
+  fireEvent.input(editor)
   expect(
     (await screen.findByRole('option', { name: ':tapeloop:, Night Shift' })).querySelector('img'),
   ).not.toBeNull()
@@ -449,8 +454,9 @@ it('follows the member’s default skin tone on this server in the composer, as 
     expect(names()[0]).toBe(':wave:')
     expect(screen.getAllByRole('option')[0]).toHaveTextContent('👋:wave:')
     act(() => setDefaultSkinTone('s', ME, 2))
-    fireEvent.keyDown(input, { key: 'Enter' })
-    expect(input.value).toBe('nice 👋🏼 ')
+    const editor = screen.getByRole('textbox', { name: 'Message' })
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(readText(editor)).toBe('nice 👋🏼 ')
     await act(async () => {})
   } finally {
     useVoiceStore.setState({ views: {} })
@@ -756,4 +762,115 @@ it('binds repeated historical occurrences by offset and ID, never by current nam
     <RichMessage content={content} members={members} own={ME} refs={refs} byId={new Map()} />,
   )
   expect(container.textContent).toBe('🎉 :tapeloop: and :tapeloop: then :tapeloop:')
+})
+
+const draft = (channel: string) => (
+  <Composer
+    key={channel}
+    server="s"
+    channel={channel}
+    disabled={false}
+    target={null}
+    cancel={vi.fn()}
+    sent={vi.fn()}
+    canAttach
+  />
+)
+function pasteText(field: HTMLElement, text: string) {
+  fireEvent.paste(field, {
+    clipboardData: {
+      files: [],
+      getData: (type: string) =>
+        type === 'text/plain' ? text : '<img src="https://example.invalid/">',
+    },
+  })
+}
+
+it('keeps focus and selection when the catalog arrives after typing', async () => {
+  const pending: ((s: EmojiSetView) => void)[] = []
+  vi.mocked(invokeBridge).mockImplementation((command) =>
+    command === 'get_emoji'
+      ? new Promise((resolve) => pending.push(resolve as (s: EmojiSetView) => void))
+      : Promise.resolve(undefined),
+  )
+  render(draft('catalog'))
+  const plain = screen.getByRole<HTMLTextAreaElement>('textbox')
+  expect(plain).toHaveFocus()
+  fireEvent.change(plain, { target: { value: '🎛 :tapeloop: now' } })
+  plain.setSelectionRange(3, 13)
+  fireEvent.select(plain)
+  await waitFor(() => expect(pending.length).toBeGreaterThan(0))
+  await act(async () => {
+    for (const reply of pending) reply(setView(view('tapeloop')))
+  })
+  const field = screen.getByRole('textbox')
+  expect(field).toHaveFocus()
+  expect(readRange(field)).toEqual({ anchor: 3, focus: 13 })
+  expect(field.querySelector('img')).toHaveAttribute('alt', ':tapeloop:')
+})
+
+it('restores the draft, responds to motion preferences and preserves a removed name', async () => {
+  const tape = view('tapeloop', { animated: true })
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'get_emoji' ? setView(tape) : undefined,
+  )
+  const { rerender } = render(draft('motion'))
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveClass('chat-draft'))
+  pasteText(screen.getByRole('textbox'), '🎛 :TapeLoop: now')
+  rerender(draft('other-room'))
+  expect(readText(screen.getByRole('textbox'))).toBe('')
+  rerender(draft('motion'))
+  await act(async () => {})
+  const field = screen.getByRole('textbox')
+  expect(readText(field)).toBe('🎛 :TapeLoop: now')
+  expect(field.querySelector('img')).toHaveAttribute('src', tape.src)
+  writeRange(field, { anchor: 13, focus: 3 })
+  reduced = true
+  act(() => motionListeners.forEach((listener) => listener()))
+  expect(field.querySelector('img')).toHaveAttribute('src', tape.stillSrc)
+  expect(readRange(field)).toEqual({ anchor: 13, focus: 3 })
+  emit({ serverId: 's', change: { kind: 'deleted', emoji: tape } })
+  emit({ serverId: 's', change: { kind: 'created', emoji: { ...tape, id: 'another-tape' } } })
+  expect(field.querySelector('img')).toBeNull()
+  expect(field.textContent).toBe('🎛 :TapeLoop: now')
+  expect(readRange(field)).toEqual({ anchor: 13, focus: 3 })
+})
+
+it('waits for composition, keeps files out of the text and restores the name on image failure', async () => {
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'get_emoji' ? setView(view('tapeloop')) : undefined,
+  )
+  render(draft('composition'))
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveClass('chat-draft'))
+  const field = screen.getByRole('textbox')
+  fireEvent.compositionStart(field)
+  field.textContent = '東京 :tapeloop:'
+  writeRange(field, { anchor: 13, focus: 13 })
+  fireEvent.input(field, { isComposing: true })
+  fireEvent.keyDown(field, { key: 'Enter' })
+  expect(field.querySelector('img')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  fireEvent.compositionEnd(field)
+  const img = field.querySelector('img')!
+  expect(img).toHaveAttribute('alt', ':tapeloop:')
+  fireEvent.error(img)
+  expect(field.textContent).toBe('東京 :tapeloop:')
+  fireEvent.paste(field, { clipboardData: { files: [new File([], 'empty.txt')] } })
+  expect(await screen.findByText(/between 1 byte and 25 MiB/)).toBeInTheDocument()
+  expect(readText(field)).toBe('東京 :tapeloop:')
+})
+
+it('counts raw shortcode length for the message limit and preserves intact surrogate pairs', async () => {
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'get_emoji' ? setView(view('tapeloop')) : undefined,
+  )
+  render(draft('length'))
+  await waitFor(() => expect(screen.getByRole('textbox')).toHaveClass('chat-draft'))
+  const field = screen.getByRole('textbox')
+  const value = ':tapeloop: ' + 'x'.repeat(3988)
+  pasteText(field, value + '🎛')
+  expect(readText(field)).toBe(value)
+  expect(field.querySelector('img')).toHaveAttribute('alt', ':tapeloop:')
+  pasteText(field, '12')
+  expect(readText(field)).toBe(value + '1')
 })

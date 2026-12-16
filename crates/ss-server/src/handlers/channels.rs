@@ -212,6 +212,15 @@ impl Channels {
             if kind == ChannelKind::Category && self.perms.invite_only(id) {
                 return Err(Error::Invalid("private rooms cannot become categories"));
             }
+            let slow_mode_seconds = match (kind, command.slow_mode_seconds) {
+                (ChannelKind::Category, None) => 0,
+                (ChannelKind::Category, Some(_)) => {
+                    return Err(Error::Invalid("categories do not support slow mode"));
+                }
+                (_, None) => current.slow_mode_seconds,
+                (_, Some(seconds @ (0 | 5 | 10 | 30 | 60 | 300))) => seconds,
+                _ => return Err(Error::Invalid("invalid slow mode interval")),
+            };
             let name = match &command.name {
                 Some(name) => channel_name(name)?,
                 None => current.name.clone(),
@@ -254,6 +263,7 @@ impl Channels {
                     voice_profile: voice.profile,
                     voice_bitrate: voice.bitrate,
                     user_limit: voice.limit,
+                    slow_mode_seconds,
                 },
             )
             .await?;
@@ -264,7 +274,7 @@ impl Channels {
                 insert_at(&mut tx, parent, id, position).await?;
             }
             let channel = reload_channel(&mut tx, id).await?;
-            audit(&mut tx, actor, "channel.update", id, "{}").await?;
+            audit_update(&mut tx, actor, &current, &channel).await?;
             tx.commit().await.map_err(db::Error::from)?;
             self.perms.reload().await?;
             channel
@@ -788,6 +798,29 @@ fn profile_from_i32(value: i32) -> Result<VoiceProfile, Error> {
         Ok(v1::VoiceProfile::LowLatency) => Ok(VoiceProfile::LowLatency),
         _ => Err(Error::Invalid("unknown voice profile")),
     }
+}
+
+async fn audit_update(
+    conn: &mut sqlx::SqliteConnection,
+    actor: Id,
+    before: &db::Channel,
+    after: &db::Channel,
+) -> Result<(), Error> {
+    if before.slow_mode_seconds == after.slow_mode_seconds {
+        return audit(conn, actor, "channel.update", after.id, "{}").await;
+    }
+    let details = serde_json::json!({
+        "previousSeconds": before.slow_mode_seconds,
+        "seconds": after.slow_mode_seconds,
+    });
+    audit(
+        conn,
+        actor,
+        "channel.slow_mode",
+        after.id,
+        &details.to_string(),
+    )
+    .await
 }
 
 async fn audit(

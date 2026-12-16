@@ -20,6 +20,7 @@ empty_commands! {
     mark_read: MarkRead, leave_dm: LeaveDm, add_dm_members: AddDmMembers,
     update_channel: UpdateChannel, delete_channel: DeleteChannel, move_channel: MoveChannel,
     revoke_invite: RevokeInvite, kick_user: KickUser, ban_user: BanUser, unban_user: UnbanUser,
+    set_member_timeout: SetMemberTimeout,
     move_user: MoveUser, server_mute_user: ServerMuteUser, delete_role: DeleteRole,
     set_room_invitation: SetRoomInvitation,
     set_channel_admin: SetChannelAdmin, move_role: MoveRole, set_user_roles: SetUserRoles, set_channel_override: SetChannelOverride,
@@ -40,6 +41,7 @@ macro_rules! resource_commands {
     )* } };
 }
 resource_commands! {
+    get_posting_status: GetPostingStatus => PostingStatus, v1::PostingStatus,
     get_connection_stats: GetConnectionStats => ConnectionStats, v1::ConnectionStats,
     create_dm: CreateDm => DmChannel, v1::Channel,
     create_invite: CreateInvite => Invite, v1::Invite,

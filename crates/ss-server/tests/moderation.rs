@@ -1,6 +1,8 @@
 //! Kick, ban, move, invites, and the audit log.
 
 mod common;
+#[path = "moderation/posting.rs"]
+mod posting;
 
 use std::{sync::Arc, time::Duration};
 
@@ -679,6 +681,10 @@ async fn audit_actions(world: &World) -> Vec<String> {
 }
 
 async fn audit_http(world: &World, token: Option<&str>) -> StatusCode {
+    audit_response(world, token).await.status()
+}
+
+async fn audit_response(world: &World, token: Option<&str>) -> axum::response::Response {
     let perms = Arc::new(
         perms::PermissionService::open(Arc::clone(&world.pool))
             .await
@@ -693,7 +699,6 @@ async fn audit_http(world: &World, token: Option<&str>) -> StatusCode {
         .oneshot(builder.body(Body::empty()).unwrap())
         .await
         .unwrap()
-        .status()
 }
 
 async fn hello(stream: &mut common::Stream, hello: v1::Hello) -> v1::Welcome {

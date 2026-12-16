@@ -106,6 +106,8 @@ pub struct Channel {
     pub voice_bitrate: Option<i64>,
     /// Optional voice user cap.
     pub user_limit: Option<i64>,
+    /// Minimum interval between posts by one member. Zero disables slow mode.
+    pub slow_mode_seconds: u32,
     /// User who created the channel.
     pub created_by: Id,
     /// When the channel was created.

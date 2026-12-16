@@ -51,6 +51,8 @@ pub struct ModerationRights {
     pub ban: bool,
     /// Server-mute the member in voice.
     pub mute: bool,
+    /// Apply or lift a text timeout. Administrators are protected.
+    pub timeout: bool,
     /// Move the member between voice channels.
     pub move_members: bool,
 }
@@ -127,15 +129,18 @@ impl Authority {
                 || (!administrator(state, target) && self.highest >= top(state, target)))
     }
 
-    /// The moderation actions the user may take on `target`. Kick, ban and
-    /// mute need [`Self::outranks`]; a move needs only [`Self::reaches`].
+    /// The moderation actions the user may take on `target`. Kick, ban, mute
+    /// and timeout need [`Self::outranks`]. A move needs only [`Self::reaches`].
+    /// Even another administrator cannot time out an administrator.
     #[must_use]
     pub fn rights_over(&self, state: &State, target: Id) -> ModerationRights {
-        let can = |permission| self.outranks(state, target) && self.allows(permission);
+        let outranks = self.outranks(state, target);
+        let can = |permission| outranks && self.allows(permission);
         ModerationRights {
             kick: can(Permissions::KICK_MEMBERS),
             ban: can(Permissions::BAN_MEMBERS),
             mute: can(Permissions::MUTE_MEMBERS),
+            timeout: can(Permissions::TIMEOUT_MEMBERS) && !administrator(state, target),
             move_members: self.reaches(state, target) && self.allows(Permissions::MOVE_MEMBERS),
         }
     }
@@ -338,6 +343,30 @@ mod tests {
     }
 
     #[test]
+    fn text_timeouts_are_independent_of_voice_mute_and_protect_admins() {
+        let (own, peer, junior, admin) = (
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+            Id::generate(),
+        );
+        let mut state = state(own);
+        grant(&mut state, own, Permissions::TIMEOUT_MEMBERS, 5);
+        grant(&mut state, peer, Permissions::empty(), 5);
+        grant(&mut state, junior, Permissions::empty(), 1);
+        grant(&mut state, admin, Permissions::ADMINISTRATOR, 1);
+        let authority = Authority::own(&state).unwrap();
+        let rights = authority.rights_over(&state, junior);
+        assert!(rights.timeout && !rights.mute);
+        for target in [own, peer, admin] {
+            assert!(!authority.rights_over(&state, target).timeout);
+        }
+        grant(&mut state, own, Permissions::ADMINISTRATOR, 9);
+        let authority = Authority::own(&state).unwrap();
+        assert!(!authority.rights_over(&state, admin).timeout);
+    }
+
+    #[test]
     fn administrators_act_on_anyone_but_themselves() {
         let (own, senior) = (Id::generate(), Id::generate());
         let mut state = state(own);
@@ -396,7 +425,7 @@ mod tests {
             }
         );
         let lower = authority.rights_over(&state, junior);
-        assert!(lower.move_members && lower.mute);
+        assert!(lower.move_members && lower.mute && !lower.timeout);
         assert!(!authority.rights_over(&state, senior).move_members);
         assert!(!authority.rights_over(&state, admin).move_members);
         // Moving yourself is a join.

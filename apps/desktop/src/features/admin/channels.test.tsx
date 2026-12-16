@@ -18,6 +18,7 @@ const category = {
   position: 0,
   profile: 1,
   bitrate: null,
+  slowModeSeconds: 0,
   userLimit: null,
 }
 const text = {

@@ -99,12 +99,26 @@ async fn page(
     let rows = audit_log::filtered_page(&mut conn, before, limit, &filter)
         .await
         .map_err(|_| HttpError::Internal)?;
-    Ok(Json(rows.iter().map(entry_json).collect()))
+    Ok(Json(
+        rows.iter()
+            .map(|entry| entry_json(entry, &state.perms, user))
+            .collect(),
+    ))
 }
 
-fn entry_json(entry: &db::AuditEntry) -> Value {
-    let details = serde_json::from_str::<Value>(&entry.details)
+fn entry_json(entry: &db::AuditEntry, perms: &PermissionService, user: Id) -> Value {
+    let mut details = serde_json::from_str::<Value>(&entry.details)
         .unwrap_or_else(|_| Value::String(entry.details.clone()));
+    if matches!(
+        entry.action.as_str(),
+        "user.timeout" | "user.timeout_lifted"
+    ) && !entry
+        .target_id
+        .is_some_and(|target| user == target || perms.can_time_out(user, target))
+    {
+        // VIEW_AUDIT_LOG alone may see the action, but never its reason.
+        details = json!({ "durationSeconds": details["durationSeconds"], "expiresAt": details["expiresAt"] });
+    }
     json!({
         "id": b64(&entry.id),
         "actorId": entry.actor_id.map(|id| b64(&id)),

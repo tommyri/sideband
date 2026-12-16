@@ -87,6 +87,9 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         ClientEvent::ServerSettingsChanged(_) => ClientEventPayload::ServerSettingsChanged,
         ClientEvent::WelcomePageChanged => ClientEventPayload::WelcomePageChanged,
         ClientEvent::UploadPeriodChanged => ClientEventPayload::UploadPeriodChanged,
+        ClientEvent::MemberTimeoutChanged { user } => ClientEventPayload::MemberTimeoutChanged {
+            user: user.to_string(),
+        },
         ClientEvent::ReactionLimitsChanged(_) => ClientEventPayload::ReactionLimitsChanged,
         ClientEvent::Typing { channel, user } => ClientEventPayload::Typing {
             channel: channel.to_string(),

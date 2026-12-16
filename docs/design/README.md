@@ -16,6 +16,8 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 
 | Editor page | Where to look |
 |---|---|
+| Chat and voice → Inline emoji · #157 | Choose the tape under **Inline emoji · Suggestions · desktop**. Check [selection](composer-emoji-preview.png), send and choose the row to edit it. **Writing on compact screens · #157** includes the [compact editor](composer-edit-preview.png), code and removal. [Frame list and interaction plan](../plan/tasks/T-164-inline-composer-emoji.md#figcraft-review) |
+| Chat and voice → Text timeouts · #83 | Open Alex Morgan in **Time out · Members**, [give a reason](member-timeout-preview.png) and lift the timeout. Check **Server administration → Time out members · #83** for the independent role permission. **Slow mode · #83** covers [channel settings](channel-slow-mode-preview.png). In **While waiting · #83**, select the [notice](posting-wait-preview.png) to simulate expiry. [Frame list and interaction plan](../plan/tasks/T-165-text-moderation.md#figcraft-review) · [Replay both issues from `c9d2d9c`](replay/composer-moderation.py) |
 | Server administration → Upload storage · #98 | Start **Server administration · Storage**. Compare [Overview](upload-storage-preview.png) by channel and member. Select a file or try **Clean up by rule → Larger than → Include private uploads**. [Review removal](cleanup-review-preview.png) shows only combined private totals. Cancel returns to the rule. **Chat and voice → Removed file · #98** shows [Removed by an admin](upload-removed-preview.png). [All states and interaction boards](../plan/tasks/T-163-upload-storage.md#figcraft-review) |
 | Server administration → File retention · #97 | Start [Retention · Upgraded server](upload-retention-preview.png). Choose **Set a period → Review changes** and cancel or save. In **Chat and voice → File expiry · #97** try removing a pending file and compare [Expired](upload-expired-preview.png) at both widths. [All states and interaction boards](../plan/tasks/T-162-upload-retention.md#figcraft-review) · [Replay both flows](replay/upload-storage.py) |
 | Settings → Diagnostics · #106 | Start [Diagnostics · Overview](diagnostics-preview.png), open [Screen sharing](diagnostics-sharing-preview.png) and choose **Preview report**. Inspect **Offline** and the compact light example. **Interaction plan → Diagnostics · #106** covers collection and report privacy. [Frame list](../plan/tasks/T-160-live-diagnostics.md#figcraft-review) |
@@ -160,6 +162,11 @@ The sidebar preview is a window capture from the FigCraft editor. From the repos
 ```sh
 workspace="docs/design/Sideband workspace.figcraft"
 figcraft-cli info "$workspace"
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Inline emoji · Selection · desktop' -o docs/design/composer-emoji-preview.png
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Inline emoji · Edit · compact' -o docs/design/composer-edit-preview.png
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Time out · With reason' -o docs/design/member-timeout-preview.png
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Slow mode · Text channel' -o docs/design/channel-slow-mode-preview.png
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Draft · Slow mode · compact' -o docs/design/posting-wait-preview.png
 figcraft-cli export "$workspace" --node 'Create role · Moderator starting point' -o docs/design/moderator-role-preview.png
 figcraft-cli export "$workspace" --node 'Room creator · Settings' -o docs/design/room-settings-preview.png
 figcraft-cli export "$workspace" --node 'Night Shift · desktop' -o docs/design/welcome-custom-preview.png

@@ -17,6 +17,7 @@ pub mod invites;
 pub mod link_previews;
 pub mod messages;
 pub mod model;
+pub(crate) mod posting;
 pub mod reactions;
 pub mod read_states;
 pub mod retention;
@@ -403,7 +404,7 @@ mod tests {
             .unwrap();
         }
         let (manager, member) = (testing::id(1), testing::id(2));
-        let room = testing::text_channel(&mut old, 3, member).await.id;
+        let room = testing::legacy_text_channel(&mut old, 3, member).await;
         let role = roles::insert(
             &mut old,
             NewRole {
@@ -420,7 +421,15 @@ mod tests {
         old.close().await.unwrap();
 
         let pool = Arc::new(Pool::open(&path).await.unwrap());
+        let mut reader = pool.read().await.unwrap();
+        let channel = super::channels::get(&mut reader, room)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(channel.slow_mode_seconds, 0);
+        drop(reader);
         let perms = crate::perms::PermissionService::open(pool).await.unwrap();
+        assert!(!perms.holds(manager, None, Permissions::TIMEOUT_MEMBERS));
         assert!(perms.can_manage_room(manager, room));
         assert!(!perms.can_manage_room(member, room));
         assert!(!perms.holds(member, None, Permissions::CREATE_CHANNELS));

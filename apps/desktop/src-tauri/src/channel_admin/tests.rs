@@ -175,6 +175,7 @@ async fn real_bridge_creates_edits_moves_and_cascade_deletes() {
         ChannelAdminAction::Edit {
             channel: voice.clone(),
             fields: edited,
+            slow_mode_seconds: Some(30),
         },
     )
     .await
@@ -182,6 +183,7 @@ async fn real_bridge_creates_edits_moves_and_cascade_deletes() {
     wait(&world.guest, &world.key, |s| {
         s.channels.get(&voice_id).is_some_and(|c| {
             c.name == "Stage"
+                && c.slow_mode_seconds == 30
                 && c.topic.is_none()
                 && c.voice
                     .as_ref()
@@ -273,5 +275,49 @@ async fn real_bridge_creates_edits_moves_and_cascade_deletes() {
         !s.channels.contains_key(&voice_id)
     })
     .await;
+    world.task.abort();
+}
+
+#[tokio::test]
+async fn member_refreshes_private_status_from_live_timeout_and_lift_events() {
+    let world = World::new().await;
+    let server = parse_server_id(&world.key).unwrap();
+    let owner = world.owner.client(&server).unwrap();
+    let guest = world.guest.client(&server).unwrap();
+    let member = Authority::own(&guest.state().read()).unwrap().user();
+    let mut events = guest.subscribe();
+    for duration_seconds in [60, 0] {
+        owner
+            .set_member_timeout(v1::SetMemberTimeout {
+                user_id: bytes::Bytes::copy_from_slice(&member.as_bytes()),
+                duration_seconds,
+                reason: "Repeated posts".into(),
+            })
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let ss_client_core::ClientEvent::MemberTimeoutChanged { user } =
+                    events.recv().await.unwrap()
+                {
+                    assert_eq!(user, member);
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let status = guest
+            .get_posting_status(v1::GetPostingStatus::default())
+            .await
+            .unwrap();
+        if duration_seconds == 0 {
+            assert!(status.timeout_until.is_none());
+            assert_eq!(status.reason, "");
+        } else {
+            assert!(status.timeout_until.unwrap() > status.server_time);
+            assert_eq!(status.reason, "Repeated posts");
+        }
+    }
     world.task.abort();
 }

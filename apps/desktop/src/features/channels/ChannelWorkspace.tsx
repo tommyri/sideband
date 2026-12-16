@@ -35,6 +35,7 @@ import { ServerWelcome } from './ServerLanding'
 import { refreshVoice, runVoice, useVoiceStore } from '../voice/store'
 import { MemberRow } from './MemberRow'
 import { dropMember, dropVerdict, type MemberDrag } from './memberDrag'
+import { usePostingStatus } from './usePostingStatus'
 import { MemberMenu } from './MemberMenu'
 import { openSettings } from '../settings/navigation'
 import { DefaultProfileDialog } from '../onboarding/ServerProfiles'
@@ -213,6 +214,12 @@ export function ChannelWorkspace({ server }: { server: string }) {
     }
     return [...groups.values()].sort((a, b) => b.position - a.position)
   }, [view?.members])
+  const connected = status?.kind === 'connected'
+  const posting = usePostingStatus(server, connected ? user : undefined, {
+    channel: current?.id,
+    interval: current?.slowModeSeconds,
+  })
+  const timedOut = !!posting.timeoutUntil
   if (details)
     return (
       <section className="live-workspace details-view">
@@ -226,7 +233,6 @@ export function ChannelWorkspace({ server }: { server: string }) {
         <ServerHome />
       </section>
     )
-  const connected = status?.kind === 'connected'
   const serverHeader = (
     <header>
       <h2>
@@ -419,7 +425,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           view={view}
           conversation={currentDm}
           mode={dmDialog}
-          connected={connected}
+          connected={connected && !(timedOut && (dmDialog === 'create' || dmDialog === 'add'))}
           close={() => setDmDialog(null)}
           complete={(result) => {
             const leaving = dmDialog === 'leave'
@@ -607,6 +613,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
             selected={selected}
             connected={connected}
             select={openDestination}
+            canCreate={!timedOut}
             create={() => setDmDialog('create')}
           />
         </div>
@@ -665,6 +672,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 conversation={currentDm}
                 view={view}
                 connected={connected}
+                canInvite={!timedOut}
                 manage={setDmDialog}
               />
             ) : (
@@ -701,6 +709,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
             key={`${server}:${view.ownUserId}:${chatChannel.id}`}
             server={server}
             channel={chatChannel.id}
+            direct={!!currentDm}
+            posting={posting}
+            slowMode={!!current?.slowModeSeconds}
             name={title ?? 'Conversation'}
             // Reactions name a DM “this conversation”, not by its people.
             place={
@@ -730,6 +741,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
         <MemberMenu
           connected={connected}
           server={server}
+          key={chosenMember.id}
+          timedOut={timedOut}
+          serverName={label ?? 'This server'}
           member={chosenMember}
           view={view}
           close={() => setMenu(null)}

@@ -248,6 +248,9 @@ function SettingsForm({
   remove,
 }: Location & { busy: boolean; run: Run; data: RoomSettingsSnapshot; remove: () => void }) {
   const room = data.channel
+  const [saved, setSaved] = useState<ChannelFields & { slowModeSeconds: number }>(room)
+  const [slowMode, setSlowMode] = useState(room.slowModeSeconds)
+  const [confirmed, setConfirmed] = useState(false)
   const [fields, setFields] = useState<ChannelFields>({
     name: room.name,
     topic: room.topic,
@@ -258,6 +261,7 @@ function SettingsForm({
   return (
     <form
       className={room.kind === 3 ? 'room-voice-fields' : 'room-text-fields'}
+      onChange={() => setConfirmed(false)}
       onSubmit={(e) => {
         e.preventDefault()
         void run(async () => {
@@ -265,13 +269,21 @@ function SettingsForm({
           const current = (await roomSettingsSnapshot(server, channel)).channel
           if (
             current.kind !== room.kind ||
+            current.slowModeSeconds !== saved.slowModeSeconds ||
             (Object.keys(fields) as (keyof ChannelFields)[]).some(
-              (key) => current[key] !== room[key],
+              (key) => current[key] !== saved[key],
             )
           )
             throw new Error('This room changed. Reopen its settings to load the latest values.')
-          await channelAction(server, { kind: 'edit', channel, fields: checked })
-        })
+          await channelAction(server, {
+            kind: 'edit',
+            channel,
+            fields: checked,
+            ...(slowMode === saved.slowModeSeconds ? {} : { slowModeSeconds: slowMode }),
+          })
+          setSaved({ ...checked, slowModeSeconds: slowMode })
+          setConfirmed(true)
+        }, slowMode === saved.slowModeSeconds)
       }}
     >
       <fieldset className="room-fields" disabled={busy}>
@@ -342,6 +354,26 @@ function SettingsForm({
             </label>
           </>
         )}
+        <label>
+          Slow mode
+          <select
+            value={slowMode}
+            aria-label="Slow mode"
+            aria-describedby="slow-mode-hint"
+            onChange={(event) => setSlowMode(Number(event.target.value))}
+          >
+            <option value={0}>Off</option>
+            <option value={5}>5 seconds</option>
+            <option value={10}>10 seconds</option>
+            <option value={30}>30 seconds</option>
+            <option value={60}>1 minute</option>
+            <option value={300}>5 minutes</option>
+          </select>
+          <small id="slow-mode-hint">
+            Set the wait between messages for each member. People with Manage messages are exempt.
+          </small>
+        </label>
+        {confirmed && <small role="status">Changes saved.</small>}
       </fieldset>
       <footer>
         <button

@@ -525,7 +525,7 @@ on that server, then the standard emoji by category. Type to search by name
 or keyword; Down moves into the grid and Enter chooses the first match. In
 the grid, the arrow keys, Home / End and Page Up / Page Down move, Enter or
 Space chooses, and typing a letter returns to Search. The choice goes where
-the cursor was: a standard emoji as itself, a server emoji as `:name:`.
+the cursor was. Server emoji appear inline and keep their `:name:` text when copied.
 Escape closes the picker.
 
 The hand beside Search sets your **default skin tone**, kept on this computer
@@ -562,6 +562,11 @@ server, and an emoji that was removed shows as its `:name:`. Copying a message
 or a selection gives `:name:`, and reply previews, notifications and search
 results show the name as text. With your operating system's reduced-motion
 setting on, animated emoji show as still images.
+
+While writing, replying or editing, you can also paste a server emoji's
+`:name:` or type the closing colon to see its image. Move past it with one
+arrow press, or remove it with Backspace or Delete. Selection, cut, copy
+and undo work across text and emoji. Names inside code stay as typed.
 
 **Reactions** sit under a message, one per emoji with its count; yours are
 highlighted in mint. Click one to add yours or take it back. To add another,
@@ -749,6 +754,28 @@ In **Settings → Server administration → Roles and permissions**, select **Cr
 Open **Member roles**, choose **Assign roles** beside the person, check **Moderator**, and select **Save assignments**. Their existing roles still apply. In chat, open **Members** to find them under their highest role, even when they are offline. Select their name to see their other roles.
 
 Choose **Ban members** separately to prevent someone from returning. **Manage channels** applies across the server. To have someone look after a single room, appoint them in that room’s settings.
+
+### Time out a member
+
+Enable **Time out members** in the moderator's role. In chat, open
+**Members**, choose a lower-ranked member and select **Time out…**.
+Pick one minute, ten minutes, one hour or one day. The member and authorized
+moderators can read the optional reason. Confirm with **Time out**.
+To end it early, open that person's details again and select **Lift timeout…**.
+
+The member can still read, use voice and continue existing direct messages.
+Until the time shown above their draft, they cannot post or edit in channels,
+add reactions, start new DMs or add people to a group DM. They can take
+back their own reactions. The timeout ends automatically, even if the server restarts.
+
+### Set slow mode
+
+Open **Room settings** beside a text channel or voice room. Choose **Slow
+mode**, set the wait between a member’s posts and select **Save changes**.
+Choose **Off** to remove it. Members with **Manage messages** are exempt.
+
+The countdown applies to this room's chat. While waiting you can continue
+drafting. When the wait ends, select **Send** or press Enter to post.
 
 ### How roles work
 

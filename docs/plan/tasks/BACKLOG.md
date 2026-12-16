@@ -19,7 +19,7 @@ Ideas and deferred items. Promote to a `T-xxx` task when scheduled.
   server and protocol, T-127 for the desktop app.)
 - Image thumbnails and a privacy-preserving image proxy for link previews.
 - Stickers. (Custom emoji are built: T-120 to T-129.)
-- Slowmode and timeouts (moderation).
+- Slow mode and text timeouts moved to [T-165](T-165-text-moderation.md).
 - Blocking users; hiding DMs from specific users.
 - Rich embeds for webhooks (full Discord embed compatibility).
 

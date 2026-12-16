@@ -12,6 +12,7 @@ export function DmList({
   connected,
   select,
   create,
+  canCreate = true,
 }: {
   server: string
   view: ServerView
@@ -19,6 +20,7 @@ export function DmList({
   connected: boolean
   select: (id: string) => void
   create: () => void
+  canCreate?: boolean
 }) {
   const members = useMemo(() => new Map(view.members.map((m) => [m.id, m])), [view.members])
   const conversations = useMemo(() => sortedDms(view.directMessages), [view.directMessages])
@@ -56,7 +58,7 @@ export function DmList({
         <h3>Direct messages</h3>
         <button
           className="button secondary"
-          disabled={!connected}
+          disabled={!connected || !canCreate}
           onClick={create}
           aria-label="New direct message"
         >

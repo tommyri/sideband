@@ -98,6 +98,7 @@ export function connectRoom(options) {
       : undefined
   const conversation = { kind: 'conversation', channel: 'general' }
   const channel = {
+    slowModeSeconds: 0,
     parentId: null,
     profile: 'voice',
     unread: false,
@@ -199,7 +200,9 @@ export function connectRoom(options) {
   }
   window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
   window.pttEvents = []
-  window.emitRoomEvent = (kind) => emit('ss://event', { serverId: server.id, event: { kind } })
+  window.emitRoomEvent = (kind, fields = {}) =>
+    emit('ss://event', { serverId: server.id, event: { kind, ...fields } })
+  window.emitEmojiChange = (change) => emit('ss://emoji', { serverId: server.id, change })
   window.roomConnection = (kind, voice) => {
     ready = voice === 'seated'
     inVoice = voice !== 'ended'
@@ -451,6 +454,8 @@ export function connectRoom(options) {
           })
           return id
         }
+        case 'get_posting_status':
+          return { timeoutUntil: null, slowModeUntil: null, serverTime: Date.now(), reason: '' }
         case 'room_settings_snapshot': {
           const room = channels.find((room) => room.id === args.channel)
           if (!room?.canManageRoom) throw new Error('You no longer manage this room.')
@@ -488,7 +493,11 @@ export function connectRoom(options) {
             else next.delete(user)
             roomGrants.set(id, [...next])
           } else if (kind === 'delete') channels.splice(index, 1)
-          else Object.assign(channels[index], fields)
+          else {
+            Object.assign(channels[index], fields)
+            if (args.action.slowModeSeconds !== undefined)
+              channels[index].slowModeSeconds = args.action.slowModeSeconds
+          }
           changed()
           return
         }

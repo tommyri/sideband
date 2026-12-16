@@ -112,3 +112,34 @@ message ServerNotice {
   // Notice text.
   string text = 1;
 }
+
+// Apply or lift a text timeout. Requires TIMEOUT_MEMBERS and a higher role.
+message SetMemberTimeout {
+  bytes user_id = 1;
+  // 60, 600, 3600 or 86400 seconds. Zero lifts the timeout.
+  uint32 duration_seconds = 2;
+  // Optional explanation for the affected member and moderators.
+  string reason = 3;
+}
+
+// Check the caller's restrictions or inspect a lower-ranked member's timeout.
+message GetPostingStatus {
+  // Defaults to the caller. Inspecting another member requires TIMEOUT_MEMBERS.
+  optional bytes user_id = 1;
+  // Include the caller's slow-mode wait for this visible room.
+  optional bytes channel_id = 2;
+}
+
+// Deadlines are Unix milliseconds. An absent deadline means no active restriction.
+message PostingStatus {
+  optional int64 timeout_until = 1;
+  string reason = 2;
+  optional int64 slow_mode_until = 3;
+  // Compute the remaining wait against this clock.
+  int64 server_time = 4;
+}
+
+// Refresh the affected member's status. Carries no reason or deadline.
+message MemberTimeoutChanged {
+  bytes user_id = 1;
+}

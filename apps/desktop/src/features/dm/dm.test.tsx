@@ -33,6 +33,7 @@ const member = (id: string): MemberView => ({
   activity: '',
   canKick: false,
   canBan: false,
+  canTimeout: false,
   canMute: false,
   canMove: false,
   volume: 100,
@@ -78,6 +79,34 @@ beforeEach(() => {
   }
 })
 afterEach(cleanup)
+it('keeps existing DMs accessible while a timeout prevents starting or expanding one', () => {
+  const select = vi.fn()
+  render(
+    <>
+      <DmList
+        server="s"
+        view={view}
+        selected="group"
+        connected
+        canCreate={false}
+        select={select}
+        create={vi.fn()}
+      />
+      <DmHeader
+        conversation={conversation}
+        view={view}
+        connected
+        canInvite={false}
+        manage={vi.fn()}
+      />
+    </>,
+  )
+  expect(screen.getByRole('button', { name: 'New direct message' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Add members' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Leave group' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Open group message Raid' }))
+  expect(select).toHaveBeenCalledWith('group')
+})
 it('sorts by last activity, resolves participant labels and keeps presence/unread accessible', () => {
   const pair = {
     ...conversation,

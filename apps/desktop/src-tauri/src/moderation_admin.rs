@@ -162,11 +162,69 @@ pub async fn moderate_member(
                 })
                 .await
         }
+        "timeout" => {
+            client
+                .set_member_timeout(v1::SetMemberTimeout {
+                    user_id,
+                    duration_seconds: action
+                        .duration_seconds
+                        .ok_or_else(|| invalid("Missing timeout duration"))?,
+                    reason: action.reason,
+                })
+                .await
+        }
         "unban" => client.unban_user(v1::UnbanUser { user_id }).await,
         _ => return Err(invalid("Unknown moderation action")),
     }
     .map_err(api_error)
 }
+
+/// The target and authorized moderators fetch this directly. Never put a
+/// private reason into the app-wide event history.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct PostingStatus {
+    #[ts(type = "number | null")]
+    timeout_until: Option<i64>,
+    reason: String,
+    #[ts(type = "number | null")]
+    slow_mode_until: Option<i64>,
+    #[ts(type = "number")]
+    server_time: i64,
+}
+
+#[tauri::command]
+pub async fn get_posting_status(
+    state: State<'_, AppState>,
+    server_id: String,
+    user_id: Option<String>,
+    channel_id: Option<String>,
+) -> Result<PostingStatus, ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let parse = |value: String| {
+        value
+            .parse::<Id>()
+            .map(|id| bytes::Bytes::copy_from_slice(&id.as_bytes()))
+            .map_err(|_| invalid("Invalid member or room"))
+    };
+    let status = state
+        .client(&server)
+        .ok_or_else(|| invalid("Server is disconnected"))?
+        .get_posting_status(v1::GetPostingStatus {
+            user_id: user_id.map(parse).transpose()?,
+            channel_id: channel_id.map(parse).transpose()?,
+        })
+        .await
+        .map_err(api_error)?;
+    Ok(PostingStatus {
+        timeout_until: status.timeout_until,
+        reason: status.reason,
+        slow_mode_until: status.slow_mode_until,
+        server_time: status.server_time,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::expiry;

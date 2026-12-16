@@ -37,6 +37,7 @@ export const permissions = [
   ['Create emoji', 'Server', 'Add custom emoji and remove the ones you added.'],
   ['Manage emoji', 'Server', 'Remove any custom emoji and change emoji limits.'],
   ['Add reactions', 'Text and voice', 'React to messages; also requires View channel.'],
+  ['Time out members', 'Moderation', 'Temporarily limit posting for lower-ranked members.'],
 ] as const
 export const channelBits = [4, 9, 10, 11, 12, 13, 14, 15] as const
 export const has = (mask: string, bit: number) => (BigInt(mask) & (1n << BigInt(bit))) !== 0n

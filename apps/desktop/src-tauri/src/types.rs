@@ -325,6 +325,9 @@ pub enum ClientEventPayload {
     ReactionLimitsChanged,
     WelcomePageChanged,
     UploadPeriodChanged,
+    MemberTimeoutChanged {
+        user: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

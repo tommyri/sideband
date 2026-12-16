@@ -32,6 +32,7 @@ const view: ServerView = {
       name: 'general',
       kind: 2,
       profile: '',
+      slowModeSeconds: 0,
       userLimit: null,
       canJoin: false,
       canSpeak: false,

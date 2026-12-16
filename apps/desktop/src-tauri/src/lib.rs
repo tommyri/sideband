@@ -149,6 +149,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         admin::invite_page,
         moderation_admin::get_moderation_page,
         moderation_admin::moderate_member,
+        moderation_admin::get_posting_status,
         server_settings::welcome_page,
         server_settings::get_server_settings,
         server_settings::save_server_settings,

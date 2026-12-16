@@ -17,7 +17,7 @@ connection lifecycle, limits and REST are in the
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`GetConnectionStats`](#getconnectionstats), [`ConnectionStats`](#connectionstats), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
 - [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
-- [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice)
+- [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`SetChannelOverride`](#setchanneloverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
 - [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
@@ -382,6 +382,7 @@ A channel, category, or DM.
 | `effective_permissions` | 12 | `uint64` | `optional` | Permissions resolved by the server for the receiving user, including channel overrides. Absent on older servers and non-personalized records. |
 | `can_manage_room` | 13 | `bool` |  | Personal authority for this visible text or voice room. |
 | `invite_only` | 14 | `bool` |  |  |
+| `slow_mode_seconds` | 15 | `uint32` |  | Minimum interval between a member's posts in this room. Zero disables it. |
 
 ### `SetChannelAdmin`
 
@@ -419,6 +420,7 @@ Patch a channel. Absent optional fields stay unchanged.
 | `position` | 5 | `int32` | `optional` | New sort key. Absent means unchanged. |
 | `topic` | 6 | `string` | `optional` | New topic. Absent means unchanged. Empty string clears the topic. |
 | `voice` | 7 | [`VoiceSettings`](#voicesettings) |  | Replacement voice settings. Absent means unchanged. |
+| `slow_mode_seconds` | 8 | `uint32` | `optional` | Text and voice rooms only. Zero disables slow mode. Absent leaves it unchanged. |
 
 ### `DeleteChannel`
 
@@ -545,6 +547,7 @@ Positions match docs/plan/03-data-model.md and `ss_proto::validate`:
 - 20 CREATE_EMOJI
 - 21 MANAGE_EMOJI
 - 22 ADD_REACTIONS
+- 23 TIMEOUT_MEMBERS
 
 ### `Id`
 
@@ -923,6 +926,8 @@ One client control message.
 | `set_reaction_limits` | 60 | [`SetReactionLimits`](#setreactionlimits) | `oneof msg` |  |
 | `list_welcome_page` | 61 | [`ListWelcomePage`](#listwelcomepage) | `oneof msg` |  |
 | `get_connection_stats` | 62 | [`GetConnectionStats`](#getconnectionstats) | `oneof msg` |  |
+| `set_member_timeout` | 63 | [`SetMemberTimeout`](#setmembertimeout) | `oneof msg` |  |
+| `get_posting_status` | 64 | [`GetPostingStatus`](#getpostingstatus) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -974,6 +979,7 @@ One server control message.
 | `reaction_limits_changed` | 40 | [`ReactionLimitsChanged`](#reactionlimitschanged) | `oneof msg` |  |
 | `welcome_page_changed` | 41 | [`Empty`](#empty) | `oneof msg` | Refetch the authenticated, viewer-specific Welcome page. |
 | `upload_period_changed` | 42 | [`Empty`](#empty) | `oneof msg` | Refresh the period shown alongside pending message uploads. |
+| `member_timeout_changed` | 43 | [`MemberTimeoutChanged`](#membertimeoutchanged) | `oneof msg` |  |
 
 ### `Ack`
 
@@ -1003,6 +1009,7 @@ Positive response to a client request.
 | `reaction_limits` | 19 | [`ReactionSettings`](#reactionsettings) | `oneof result` | `GetReactionLimits` or `SetReactionLimits` returned the limits now in force and the ceilings. |
 | `welcome_page` | 20 | [`WelcomePage`](#welcomepage) | `oneof result` | ListWelcomePage returned this part of the sign-in state. |
 | `connection_stats` | 21 | [`ConnectionStats`](#connectionstats) | `oneof result` | The server's sending path to this authenticated connection only. |
+| `posting_status` | 22 | [`PostingStatus`](#postingstatus) | `oneof result` | GetPostingStatus returned the current restrictions for this viewer. |
 
 ### `GetConnectionStats`
 
@@ -1408,6 +1415,44 @@ Operator notice, such as a shutdown warning.
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `text` | 1 | `string` |  | Notice text. |
+
+### `SetMemberTimeout`
+
+Apply or lift a text timeout. Requires TIMEOUT_MEMBERS and a higher role.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `user_id` | 1 | `bytes` |  |  |
+| `duration_seconds` | 2 | `uint32` |  | 60, 600, 3600 or 86400 seconds. Zero lifts the timeout. |
+| `reason` | 3 | `string` |  | Optional explanation for the affected member and moderators. |
+
+### `GetPostingStatus`
+
+Check the caller's restrictions or inspect a lower-ranked member's timeout.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `user_id` | 1 | `bytes` | `optional` | Defaults to the caller. Inspecting another member requires TIMEOUT_MEMBERS. |
+| `channel_id` | 2 | `bytes` | `optional` | Include the caller's slow-mode wait for this visible room. |
+
+### `PostingStatus`
+
+Deadlines are Unix milliseconds. An absent deadline means no active restriction.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `timeout_until` | 1 | `int64` | `optional` |  |
+| `reason` | 2 | `string` |  |  |
+| `slow_mode_until` | 3 | `int64` | `optional` |  |
+| `server_time` | 4 | `int64` |  | Compute the remaining wait against this clock. |
+
+### `MemberTimeoutChanged`
+
+Refresh the affected member's status. Carries no reason or deadline.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `user_id` | 1 | `bytes` |  |  |
 
 ## reactions.proto
 

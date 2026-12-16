@@ -38,6 +38,7 @@ package socialspeak.v1;
 // 20 CREATE_EMOJI
 // 21 MANAGE_EMOJI
 // 22 ADD_REACTIONS
+// 23 TIMEOUT_MEMBERS
 
 // A 16-byte ULID.
 message Id {

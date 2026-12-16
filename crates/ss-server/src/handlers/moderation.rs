@@ -1,4 +1,4 @@
-//! Kick, ban, move, and invites.
+//! Text timeouts, posting status, kick, ban, move and invites.
 //!
 //! A server mute is remembered until the process restarts; that flag lives
 //! in the voice rooms. This module records the audit row for the other
@@ -17,7 +17,9 @@ use ss_proto::{
 
 use crate::{
     auth,
-    db::{self, NewAuditEntry, NewBan, NewInvite, audit_log, bans, invites, users},
+    db::{
+        self, NewAuditEntry, NewBan, NewInvite, audit_log, bans, channels, invites, posting, users,
+    },
     perms::PermissionService,
     registry::{self, ConnectionRegistry},
     voice::Voice,
@@ -73,6 +75,12 @@ impl Moderation {
             }
             v1::client_envelope::Msg::RevokeInvite(command) => {
                 Some(self.revoke_invite(actor, command).await)
+            }
+            v1::client_envelope::Msg::SetMemberTimeout(command) => {
+                Some(self.set_timeout(actor, command).await)
+            }
+            v1::client_envelope::Msg::GetPostingStatus(command) => {
+                Some(self.posting_status(actor, command).await)
             }
             v1::client_envelope::Msg::KickUser(command) => Some(self.kick(actor, command).await),
             v1::client_envelope::Msg::BanUser(command) => Some(self.ban(actor, command).await),
@@ -162,6 +170,125 @@ impl Moderation {
             ack::Result::Empty(v1::Empty {}),
             server_envelope::Msg::InviteRevoked(v1::InviteRevoked { invite: Some(wire) }),
         ))
+    }
+
+    async fn require_timeout_authority(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        actor: Id,
+        target: Id,
+    ) -> Result<(), Error> {
+        if !self.perms.can_time_out(actor, target) {
+            return Err(Error::Forbidden("cannot time out that member"));
+        }
+        if users::get(conn, target)
+            .await?
+            .is_none_or(|user| user.deleted_at.is_some())
+        {
+            return Err(Error::NotFound("unknown member"));
+        }
+        Ok(())
+    }
+
+    async fn set_timeout(
+        &self,
+        actor: Id,
+        command: &v1::SetMemberTimeout,
+    ) -> Result<CommandReply, Error> {
+        let target = required_id(&command.user_id, "user id must be 16 bytes")?;
+        let seconds = command.duration_seconds;
+        if !matches!(seconds, 0 | 60 | 600 | 3600 | 86_400) {
+            return Err(Error::Invalid("invalid timeout duration"));
+        }
+        let reason = reason_text(&command.reason)?;
+        let mut guard = self.perms.pool().write().await;
+        let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        self.require_timeout_authority(&mut tx, actor, target)
+            .await?;
+        let now = Timestamp::now().as_millis();
+        let previous = posting::active_timeout(&mut tx, target, now).await?;
+        let (action, until, explanation) = if seconds == 0 {
+            let Some(previous) = previous else {
+                return Err(Error::Conflict("this timeout has already ended"));
+            };
+            posting::lift_timeout(&mut tx, target).await?;
+            ("user.timeout_lifted", previous.expires_at, previous.reason)
+        } else {
+            if previous.is_some() {
+                return Err(Error::Conflict("this member already has a timeout"));
+            }
+            let until = now + i64::from(seconds) * 1000;
+            posting::set_timeout(&mut tx, target, until, reason.as_deref()).await?;
+            ("user.timeout", until, reason)
+        };
+        let details = serde_json::json!({
+            "durationSeconds": seconds, "expiresAt": until, "reason": explanation,
+        });
+        audit(
+            &mut tx,
+            actor,
+            action,
+            "user",
+            Some(target),
+            &details.to_string(),
+        )
+        .await?;
+        tx.commit().await.map_err(db::Error::from)?;
+        Ok(replied(
+            ack::Result::Empty(v1::Empty {}),
+            server_envelope::Msg::MemberTimeoutChanged(v1::MemberTimeoutChanged {
+                user_id: id_to_bytes(target),
+            }),
+        ))
+    }
+
+    async fn posting_status(
+        &self,
+        actor: Id,
+        command: &v1::GetPostingStatus,
+    ) -> Result<CommandReply, Error> {
+        let target = command
+            .user_id
+            .as_deref()
+            .map(|bytes| required_id(bytes, "user id must be 16 bytes"))
+            .transpose()?
+            .unwrap_or(actor);
+        let mut conn = self.perms.pool().read().await?;
+        let mut tx = conn.begin().await.map_err(db::Error::from)?;
+        if target != actor {
+            self.require_timeout_authority(&mut tx, actor, target)
+                .await?;
+        }
+        let now = Timestamp::now().as_millis();
+        let slow_mode_until = if let Some(bytes) = command.channel_id.as_deref() {
+            if target != actor {
+                return Err(Error::Forbidden(
+                    "cannot inspect another member’s posting interval",
+                ));
+            }
+            let id = required_id(bytes, "channel id must be 16 bytes")?;
+            if !self.perms.holds(actor, Some(id), Permissions::VIEW_CHANNEL) {
+                return Err(Error::NotFound("unknown channel"));
+            }
+            let channel = channels::get(&mut tx, id)
+                .await?
+                .filter(|channel| channel.deleted_at.is_none())
+                .ok_or(Error::NotFound("unknown channel"))?;
+            slow_mode_until(&mut tx, &self.perms, actor, &channel, now).await?
+        } else {
+            None
+        };
+        let timeout = posting::active_timeout(&mut tx, target, now).await?;
+        tx.commit().await.map_err(db::Error::from)?;
+        Ok(CommandReply {
+            ack: ack::Result::PostingStatus(v1::PostingStatus {
+                timeout_until: timeout.as_ref().map(|entry| entry.expires_at),
+                reason: timeout.and_then(|entry| entry.reason).unwrap_or_default(),
+                slow_mode_until,
+                server_time: now,
+            }),
+            events: Vec::new(),
+        })
     }
 
     async fn kick(&self, actor: Id, command: &v1::KickUser) -> Result<CommandReply, Error> {
@@ -346,6 +473,34 @@ impl Moderation {
         let mut guard = self.perms.pool().write().await;
         audit(&mut guard, actor, action, "user", Some(target), details).await
     }
+}
+
+pub(super) async fn require_no_timeout(
+    conn: &mut sqlx::SqliteConnection,
+    actor: Id,
+) -> Result<(), Error> {
+    if posting::active_timeout(conn, actor, Timestamp::now().as_millis())
+        .await?
+        .is_some()
+    {
+        return Err(Error::Forbidden("you are timed out on this server"));
+    }
+    Ok(())
+}
+
+pub(super) async fn slow_mode_until(
+    conn: &mut sqlx::SqliteConnection,
+    perms: &PermissionService,
+    actor: Id,
+    channel: &db::Channel,
+    now: i64,
+) -> Result<Option<i64>, Error> {
+    if channel.slow_mode_seconds == 0
+        || perms.holds(actor, Some(channel.id), Permissions::MANAGE_MESSAGES)
+    {
+        return Ok(None);
+    }
+    Ok(posting::slow_mode_until(conn, actor, channel.id, channel.slow_mode_seconds, now).await?)
 }
 
 /// Records a permanent ban and revokes the user's open invites. A live

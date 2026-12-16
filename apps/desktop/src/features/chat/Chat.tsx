@@ -1,3 +1,5 @@
+import { PostingNotice } from '../channels/PostingNotice'
+import type { usePostingStatus } from '../channels/usePostingStatus'
 import { useTime } from '../display/time'
 import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
@@ -35,6 +37,9 @@ export function Chat({
   name,
   connected,
   acceptingSends = connected,
+  posting,
+  direct = false,
+  slowMode = false,
   place = name,
 }: {
   server: string
@@ -42,6 +47,9 @@ export function Chat({
   name: string
   connected: boolean
   acceptingSends?: boolean
+  posting?: ReturnType<typeof usePostingStatus>
+  direct?: boolean
+  slowMode?: boolean
   /** The conversation in copy, such as “#general” or a DM's name. */
   place?: string
 }) {
@@ -211,7 +219,10 @@ export function Chat({
     }
   }, [markRead])
   const focusComposer = () =>
-    scroll.current?.closest('.chat')?.querySelector<HTMLTextAreaElement>('textarea')?.focus()
+    scroll.current
+      ?.closest('.chat')
+      ?.querySelector<HTMLElement>('.chat-composer [aria-autocomplete="list"]')
+      ?.focus()
   const focusMessage = useCallback(
     (id: string) => {
       const index = messages.findIndex((m) => m.id === id)
@@ -282,11 +293,28 @@ export function Chat({
       setDeleteBusy(false)
     }
   }
+  const timedOut = !!posting?.timeoutUntil
+  const cannotPost = timedOut && !direct
+  const slowWait =
+    slowMode && !view?.canManage && target?.kind !== 'edit' ? posting?.slowUntil : null
+  // Another device can send as the same member. Only reread the deadline for
+  // that member's new post, not on every incoming message in a busy channel.
+  const lastOwn = useMemo(() => {
+    if (!slowMode || view?.canManage || !latest) return
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]!
+      if (message.authorId === own) return message.id
+    }
+  }, [slowMode, view?.canManage, latest, messages, own])
+  const checkWait = posting?.refresh
+  useEffect(() => {
+    if (lastOwn) checkWait?.()
+  }, [lastOwn, checkWait])
   const reactions = useChatReactions({
     server,
     serverName: summary ? serverName(summary) : 'This server',
     place,
-    view,
+    view: timedOut && view ? { ...view, canReact: false } : view,
     messages,
     own,
     emoji: emojiSet,
@@ -526,7 +554,7 @@ export function Chat({
                           },
                           {
                             label: 'Edit',
-                            hidden: !canEdit(message, view?.ownUserId ?? null),
+                            hidden: cannotPost || !canEdit(message, view?.ownUserId ?? null),
                             disabled: sending || !connected,
                             onSelect: () => setEditing(message),
                           },
@@ -604,12 +632,21 @@ export function Chat({
           {typing.length === 1 ? 'is' : 'are'} typing…
         </p>
       )}
+      <PostingNotice
+        key={target?.kind === 'edit' ? 'edit' : 'post'}
+        timeoutUntil={direct ? null : (posting?.timeoutUntil ?? null)}
+        reason={posting?.reason ?? ''}
+        slowUntil={slowWait ?? null}
+      />
       <Composer
+        postingBlocked={cannotPost || !!slowWait}
+        onServerRefusal={posting?.refresh}
         key={`${draftId}:${target?.kind === 'edit' ? target.message.id : 'new'}`}
         canAttach={connected && (view?.canAttach ?? false)}
         draftIdentity={draftId}
         members={(serverView?.members ?? []).filter((m) => !m.deleted)}
         editLast={() => {
+          if (cannotPost) return
           const last = [...messages].reverse().find((m) => !m.deleted && canEdit(m, own))
           if (last) setEditing(last)
         }}

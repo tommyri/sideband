@@ -399,6 +399,10 @@ pub fn offline_presence(_user: Id) -> v1::Presence {
 /// fanned out from here.
 #[must_use]
 pub fn delivers(perms: &PermissionService, user: Id, event: &server_envelope::Msg) -> bool {
+    if let server_envelope::Msg::MemberTimeoutChanged(change) = event {
+        return id_from_bytes(&change.user_id)
+            .is_ok_and(|target| user == target || perms.can_time_out(user, target));
+    }
     if matches!(
         event,
         server_envelope::Msg::InviteCreated(_) | server_envelope::Msg::InviteRevoked(_)
@@ -436,6 +440,7 @@ pub(crate) fn wire_channel(
         effective_permissions: None,
         invite_only: false,
         can_manage_room: false,
+        slow_mode_seconds: channel.slow_mode_seconds,
     })
 }
 

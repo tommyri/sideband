@@ -37,6 +37,22 @@ pub(crate) async fn user(conn: &mut SqliteConnection, n: u8) -> User {
     .expect("user")
 }
 
+/// Seed an upgrade fixture without querying columns added in migration 21.
+pub(crate) async fn legacy_text_channel(conn: &mut SqliteConnection, n: u8, owner: Id) -> Id {
+    sqlx::query(
+        "INSERT INTO channels (id, kind, name, position, created_by, created_at)
+         VALUES (?, ?, ?, 0, ?, 0)",
+    )
+    .bind(id(n))
+    .bind(ChannelKind::Text.as_i64())
+    .bind(format!("channel{n}"))
+    .bind(owner)
+    .execute(conn)
+    .await
+    .expect("legacy channel");
+    id(n)
+}
+
 pub(crate) async fn text_channel(conn: &mut SqliteConnection, n: u8, owner: Id) -> Channel {
     channels::insert(
         conn,

@@ -69,6 +69,12 @@ and protect shared files. Managers can include private uploads in server-wide
 date and size rules with anonymous totals. [Installed checks](ACCEPTANCE.md)
 remain open for the upgrade prompt, native controls and changes seen by a
 second client.
+[T-164](T-164-inline-composer-emoji.md#verification) added inline server
+emoji in drafts, replies and edits. [T-165](T-165-text-moderation.md#verification)
+added member timeouts and slow mode in text channels and voice-room chat.
+An unsent emoji reply stays editable throughout both waits.
+[Installed checks](ACCEPTANCE.md) cover native input, screen readers and
+moderation between two machines.
 [T-147](T-147-installed-call-preparation.md) prepares the T-136 session
 when multiple computers are available.
 The [December tasks](#architecture-review-follow-ups)
@@ -365,6 +371,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-161](T-161-chat-media.md) | Media previews and file cards in chat and DMs (#112) | L | T-045C, T-149, T-153 | awaiting-acceptance |
 | [T-162](T-162-upload-retention.md) | Retention for uploaded files (#97) | L | T-027, T-148, T-161 | awaiting-acceptance |
 | [T-163](T-163-upload-storage.md) | Upload storage and manual cleanup (#98) | L | T-027, T-032, T-056B, T-090, T-161 | awaiting-acceptance |
+| [T-164](T-164-inline-composer-emoji.md) | Custom emoji while writing and editing (#157) | L | T-045B, T-124, T-125, T-128 | awaiting-acceptance |
+| [T-165](T-165-text-moderation.md) | Text timeouts and channel slow mode (#83) | M | T-026, T-056G, T-090, T-123, T-149 | awaiting-acceptance |
 
 ## Dependency graph
 
@@ -528,6 +536,8 @@ flowchart TD
     T045C & T149 & T153 --> T161
     T027 & T148 & T161 --> T162
     T027 & T032 & T056B & T090 & T161 --> T163
+    T045B & T124 & T125 & T128 --> T164
+    T026 & T056G & T090 & T123 & T149 --> T165
 ```
 <!-- plan-index:graph:end -->
 
@@ -552,14 +562,14 @@ The generator uses the tables above and ignores status. Use the
 | 8 | T-041, T-042, T-061, T-069 |
 | 9 | T-043, T-044, T-045, T-045A, T-055, T-056, T-056A, T-056B, T-056C, T-056D, T-056E, T-056F, T-060, T-066, T-067, T-068, T-071, T-075, T-082, T-090, T-091, T-093, T-101 |
 | 10 | T-045B, T-045C, T-046, T-051, T-056G, T-057, T-072, T-081, T-083, T-092, T-094 |
-| 11 | T-058, T-064, T-065, T-073, T-084, T-086, T-097, T-100, T-109, T-117, T-156 |
+| 11 | T-058, T-064, T-065, T-073, T-084, T-086, T-097, T-100, T-109, T-117, T-156, T-164 |
 | 12 | T-018, T-074, T-076, T-080, T-085, T-089, T-110, T-112, T-114, T-115, T-131 |
 | 13 | T-063, T-095, T-107, T-111, T-132, T-133, T-135 |
 | 14 | T-096, T-102, T-103, T-113, T-134, T-136, T-137 |
 | 15 | T-104, T-105, T-116, T-138, T-142 |
 | 16 | T-108, T-139, T-143, T-146, T-148 |
 | 17 | T-140, T-144, T-149 |
-| 18 | T-141, T-150 |
+| 18 | T-141, T-150, T-165 |
 | 19 | T-145, T-147, T-151, T-152, T-154 |
 | 20 | T-153, T-158 |
 | 21 | T-155, T-157, T-159, T-161 |

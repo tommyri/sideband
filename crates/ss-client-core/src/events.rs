@@ -121,4 +121,9 @@ pub enum ClientEvent {
     WelcomePageChanged,
     /// Refetch the period when the composer or Storage is open.
     UploadPeriodChanged,
+    /// Refresh posting status for this member, without logging the reason.
+    MemberTimeoutChanged {
+        /// Member whose timeout was applied or lifted.
+        user: ss_core::Id,
+    },
 }

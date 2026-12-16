@@ -136,7 +136,11 @@ const COMMANDS: &[(&str, Command)] = &[
                     "ATTACH_FILES",
                     "MENTION_EVERYONE",
                 ],
-                &["claimable_files("],
+                &[
+                    "claimable_files(",
+                    "require_no_timeout(",
+                    "slow_mode_until(",
+                ],
             ),
         )]),
     ),
@@ -146,7 +150,7 @@ const COMMANDS: &[(&str, Command)] = &[
             "handlers/messages.rs",
             perms_and(
                 &["VIEW_CHANNEL", "MENTION_EVERYONE"],
-                &["author_id != Some(actor)"],
+                &["author_id != Some(actor)", "require_no_timeout("],
             ),
         )]),
     ),
@@ -164,7 +168,7 @@ const COMMANDS: &[(&str, Command)] = &[
         "Typing",
         Command::Handled(&[(
             "handlers/messages.rs",
-            perms(&["VIEW_CHANNEL", "SEND_MESSAGES"]),
+            perms_and(&["VIEW_CHANNEL", "SEND_MESSAGES"], &["require_no_timeout("]),
         )]),
     ),
     (
@@ -176,7 +180,7 @@ const COMMANDS: &[(&str, Command)] = &[
         Command::Handled(&[(
             "handlers/dm.rs",
             scoped(
-                &["participants(", "reachable("],
+                &["participants(", "reachable(", "require_no_timeout("],
                 "membership is the grant; disabled and banned users cannot be added",
             ),
         )]),
@@ -196,7 +200,7 @@ const COMMANDS: &[(&str, Command)] = &[
         Command::Handled(&[(
             "handlers/dm.rs",
             scoped(
-                &["membership(", "created_by != actor"],
+                &["membership(", "created_by != actor", "require_no_timeout("],
                 "only the group DM's creator may add people",
             ),
         )]),
@@ -288,6 +292,23 @@ const COMMANDS: &[(&str, Command)] = &[
                 &["CREATE_INVITES", "MANAGE_SERVER"],
                 &["created_by == actor"],
             ),
+        )]),
+    ),
+    (
+        "SetMemberTimeout",
+        Command::Handled(&[(
+            "handlers/moderation.rs",
+            scoped(
+                &["can_time_out("],
+                "TIMEOUT_MEMBERS, higher role and a non-admin target",
+            ),
+        )]),
+    ),
+    (
+        "GetPostingStatus",
+        Command::Handled(&[(
+            "handlers/moderation.rs",
+            perms_and(&["VIEW_CHANNEL"], &["target != actor", "can_time_out("]),
         )]),
     ),
     (
@@ -526,7 +547,10 @@ const COMMANDS: &[(&str, Command)] = &[
         "AddReaction",
         Command::Handled(&[(
             "handlers/reactions.rs",
-            perms_and(&["VIEW_CHANNEL", "ADD_REACTIONS"], &["visible_message("]),
+            perms_and(
+                &["VIEW_CHANNEL", "ADD_REACTIONS"],
+                &["visible_message(", "require_no_timeout("],
+            ),
         )]),
     ),
     (
@@ -1014,6 +1038,23 @@ const CHECK_CALLS: &[&str] = &[".check(", ".require(", ".allow(", ".holds("];
 /// found, where a command was authorized but its output or its leftovers
 /// were not.
 const OUTBOUND: &[(&str, &str, &[&str])] = &[
+    // One authority check protects commands, timeout notices and reasons.
+    (
+        "perms.rs",
+        "can_time_out",
+        &[
+            "Permissions::TIMEOUT_MEMBERS",
+            "actor != target",
+            "is_administrator(target)",
+            "hierarchy_allows(",
+        ],
+    ),
+    (
+        "snapshot.rs",
+        "delivers",
+        &["MemberTimeoutChanged", "can_time_out("],
+    ),
+    ("http/audit.rs", "entry_json", &["can_time_out("]),
     // Profile and Welcome share a bearer check and manager guard across modules.
     (
         "http/server_settings.rs",

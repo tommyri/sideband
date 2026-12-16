@@ -13,7 +13,9 @@ import {
   type ReplyDraft,
 } from './navigation'
 import { completeOptions, completionAt, wrapSelection, type ChatMember } from './rich-model'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { DraftField, type DraftInput } from './DraftField'
+import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { refreshEmojiSet } from '../emoji/emojiSets'
 import { trackEmoji } from './emojiBindings'
@@ -33,6 +35,8 @@ export function Composer({
   channel,
   disabled,
   offline = false,
+  postingBlocked = false,
+  onServerRefusal,
   target,
   cancel,
   sent,
@@ -45,6 +49,8 @@ export function Composer({
   channel: string
   disabled: boolean
   offline?: boolean
+  postingBlocked?: boolean
+  onServerRefusal?: () => void
   target: { kind: 'edit'; message: BridgeMessage } | { kind: 'reply'; message: ReplyDraft } | null
   cancel: () => void
   sent: () => void
@@ -61,27 +67,7 @@ export function Composer({
   const busy = saved.sending
   const unavailable = target?.kind === 'reply' && target.message.deleted
   const [error, setError] = useState('')
-  const input = useRef<HTMLTextAreaElement>(null)
-  // Older webviews need an explicit height when the text wraps or the pane resizes.
-  useLayoutEffect(() => {
-    const field = input.current
-    if (!field || globalThis.CSS?.supports('field-sizing', 'content')) return
-    const fit = () => {
-      field.style.height = 'auto'
-      field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`
-    }
-    fit()
-    if (typeof ResizeObserver === 'undefined') return
-    let width = field.clientWidth
-    const observer = new ResizeObserver(() => {
-      if (width !== field.clientWidth) {
-        width = field.clientWidth
-        fit()
-      }
-    })
-    observer.observe(field)
-    return () => observer.disconnect()
-  }, [draft])
+  const input = useRef<DraftInput>(null)
   const [cursor, setCursor] = useState(draft.length)
   const [activeOption, setActiveOption] = useState(0)
   const [dismissed, setDismissed] = useState(false)
@@ -101,8 +87,7 @@ export function Composer({
       ? completeOptions(completion.kind, completion.query, members, customEmoji, tone)
       : []
   const emojiList = completion?.kind === ':'
-  const change = (value: string, position: number, selected?: { start: number; id: string }) => {
-    const refs = trackEmoji(draft, value, position, selections, catalog.byName, selected)
+  const change = (value: string, position: number, refs: BridgeEmojiRef[]) => {
     if (target?.kind === 'edit') {
       setEditText(value)
       setEditRefs(refs)
@@ -110,67 +95,49 @@ export function Composer({
     setCursor(position)
     setDismissed(false)
     setActiveOption(0)
-    if (value.trim() && !offline && !disabled && target?.kind !== 'edit')
+    if (value.trim() && !offline && !disabled && !postingBlocked && target?.kind !== 'edit')
       notifyTyping(server, channel)
   }
   const insertTrigger = (trigger: string) => {
-    const start = input.current?.selectionStart ?? cursor
-    const end = input.current?.selectionEnd ?? cursor
+    const field = input.current
+    if (!field) return
+    const { start, end } = field.selection()
     const token = (start > 0 && !/\s/.test(draft[start - 1]!) ? ' ' : '') + trigger
-    if (draft.length + token.length > 4000) return
-    change(draft.slice(0, start) + token + draft.slice(end), start + token.length)
-    requestAnimationFrame(() => {
-      input.current?.focus()
-      input.current?.setSelectionRange(start + token.length, start + token.length)
-    })
+    field.replace(draft.slice(0, start) + token + draft.slice(end), start + token.length)
   }
-  // The picker's choice replaces the selection the field kept while it was open.
   const insertEmoji = (choice: EmojiChoice) => {
-    const start = input.current?.selectionStart ?? cursor
-    const end = input.current?.selectionEnd ?? cursor
+    const field = input.current
+    if (!field) return
+    const { start, end } = field.selection()
     const next = insertAt(draft, start, end, choice)
-    if (next.value.length <= 4000)
-      change(
-        next.value,
-        next.caret,
-        choice.kind === 'custom'
-          ? { start: next.value.indexOf(':', start), id: choice.emoji.id }
-          : undefined,
-      )
-    const caret = next.value.length <= 4000 ? next.caret : end
-    requestAnimationFrame(() => {
-      input.current?.focus()
-      input.current?.setSelectionRange(caret, caret)
-    })
+    field.replace(
+      next.value,
+      next.caret,
+      next.caret,
+      choice.kind === 'custom'
+        ? { start: next.value.indexOf(':', start), id: choice.emoji.id }
+        : undefined,
+    )
   }
-
   const selectOption = (index: number) => {
     const option = options[index]
     if (!option || !completion) return
     const value = draft.slice(0, completion.start) + option.value + draft.slice(completion.end)
-    if (value.length > 4000) return
     const position = completion.start + option.value.length
-    change(
+    input.current?.replace(
       value,
+      position,
       position,
       option.custom ? { start: completion.start, id: option.custom.id } : undefined,
     )
     setDismissed(true)
-    requestAnimationFrame(() => {
-      input.current?.focus()
-      input.current?.setSelectionRange(position, position)
-    })
   }
   const format = (marker: string) => {
-    const element = input.current
-    if (!element) return
-    const next = wrapSelection(draft, element.selectionStart, element.selectionEnd, marker)
-    if (next.value.length > 4000) return
-    change(next.value, next.end)
-    requestAnimationFrame(() => {
-      element.focus()
-      element.setSelectionRange(next.start, next.end)
-    })
+    const field = input.current
+    if (!field) return
+    const { start, end } = field.selection()
+    const next = wrapSelection(draft, start, end, marker)
+    field.replace(next.value, next.start, next.end)
   }
   useEffect(() => {
     input.current?.focus()
@@ -179,6 +146,7 @@ export function Composer({
   const cannotSend =
     busy ||
     disabled ||
+    postingBlocked ||
     offline ||
     unavailable ||
     (!draft.trim() && !uploads.items.length) ||
@@ -240,22 +208,18 @@ export function Composer({
       cancel()
       sent()
     } catch (e) {
-      if (
-        selections.length &&
-        e &&
-        typeof e === 'object' &&
-        'code' in e &&
-        String(e.code).startsWith('server_')
-      )
-        refreshEmojiSet(server)
+      const refused =
+        e && typeof e === 'object' && 'code' in e && String(e.code).startsWith('server_')
+      if (refused) {
+        // A timeout or another session's post can race the live update.
+        onServerRefusal?.()
+        if (selections.length) refreshEmojiSet(server)
+      }
       // A deletion can race Send before a new chat snapshot arrives.
       // Only a definitive lookup clears the displayed parent information.
       if (
+        refused &&
         target?.kind === 'reply' &&
-        e &&
-        typeof e === 'object' &&
-        'code' in e &&
-        String(e.code).startsWith('server_') &&
         (await replyIsMissing(server, channel, target.message.id))
       ) {
         markReplyUnavailable(draftIdentity, target.message.id)
@@ -391,25 +355,19 @@ export function Composer({
           ))}
         </div>
       )}
-      <label className="sr-only" htmlFor={`compose-${channel}`}>
-        Message
-      </label>
-      <textarea
+      <DraftField
         id={`compose-${channel}`}
         ref={input}
         value={draft}
-        aria-autocomplete="list"
-        aria-controls={options.length ? `completion-${channel}` : undefined}
-        aria-activedescendant={options.length ? `completion-${channel}-${activeOption}` : undefined}
-        onSelect={(e) => setCursor(e.currentTarget.selectionStart)}
-        rows={1}
-        aria-describedby={unavailable ? `reply-notice-${channel}` : `compose-hint-${channel}`}
-        maxLength={4000}
-        // Not disabled while sending: a disabled field loses focus and drops keystrokes.
+        refs={selections}
+        catalog={catalog}
+        change={change}
+        list={options.length ? `completion-${channel}` : undefined}
+        option={options.length ? `completion-${channel}-${activeOption}` : undefined}
+        onCursor={setCursor}
+        describedBy={unavailable ? `reply-notice-${channel}` : `compose-hint-${channel}`}
         disabled={disabled}
-        aria-busy={busy}
-        placeholder={disabled ? 'You cannot send messages right now' : 'Write a message…'}
-        onChange={(e) => change(e.target.value, e.target.selectionStart)}
+        busy={busy}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
           if ((e.ctrlKey || e.metaKey) && ['b', 'i', 'e'].includes(e.key.toLowerCase())) {

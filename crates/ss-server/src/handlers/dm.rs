@@ -100,6 +100,7 @@ impl DirectMessages {
             tracing::info!(%actor, channel_id = %existing.id, "dm reused");
             return conversation(&existing, &members, None, false);
         }
+        super::moderation::require_no_timeout(&mut tx, actor).await?;
         if people.len() > 1 {
             if count(channels::groups_created(&mut tx, actor).await?)
                 >= limits::GROUP_DMS_PER_CREATOR
@@ -179,6 +180,7 @@ impl DirectMessages {
             if channel.created_by != actor {
                 return Err(Error::Forbidden("only the creator can add members"));
             }
+            super::moderation::require_no_timeout(&mut tx, actor).await?;
             for person in &incoming {
                 if members.contains(person) {
                     return Err(Error::Invalid("already in the conversation"));
@@ -247,6 +249,7 @@ impl DirectMessages {
                     voice_profile: current.voice_profile,
                     voice_bitrate: current.voice_bitrate,
                     user_limit: current.user_limit,
+                    slow_mode_seconds: 0,
                 },
             )
             .await?;
@@ -395,6 +398,7 @@ fn group_name(command: &v1::UpdateChannel) -> Result<String, Error> {
         || command.position.is_some()
         || command.topic.is_some()
         || command.voice.is_some()
+        || command.slow_mode_seconds.is_some()
     {
         return Err(Error::Invalid(
             "only the name of a group conversation can change",

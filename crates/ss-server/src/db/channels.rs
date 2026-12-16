@@ -56,17 +56,19 @@ pub struct ChannelUpdate {
     pub voice_bitrate: Option<i64>,
     /// Voice user cap.
     pub user_limit: Option<i64>,
+    /// Minimum interval between posts by one member. Zero disables slow mode.
+    pub slow_mode_seconds: u32,
 }
 
-const BY_ID: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, created_by, created_at, deleted_at FROM channels WHERE id = ?";
-const LIVE: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, created_by, created_at, deleted_at FROM channels WHERE deleted_at IS NULL ORDER BY position, id";
-const LIVE_GUILD: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, created_by, created_at, deleted_at FROM channels WHERE deleted_at IS NULL AND kind NOT IN (3, 4) ORDER BY position, id";
+const BY_ID: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, slow_mode_seconds, created_by, created_at, deleted_at FROM channels WHERE id = ?";
+const LIVE: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, slow_mode_seconds, created_by, created_at, deleted_at FROM channels WHERE deleted_at IS NULL ORDER BY position, id";
+const LIVE_GUILD: &str = "SELECT id, kind, name, topic, parent_id, position, voice_profile, voice_bitrate, user_limit, slow_mode_seconds, created_by, created_at, deleted_at FROM channels WHERE deleted_at IS NULL AND kind NOT IN (3, 4) ORDER BY position, id";
 /// A member's live conversations with their newest visible message, keyed by
 /// that message id or, without messages, the channel id. Both are ULIDs, so
 /// the key orders conversations by last activity.
 const DIRECT_PAGE: &str = "SELECT * FROM (
     SELECT c.id, c.kind, c.name, c.topic, c.parent_id, c.position, c.voice_profile, c.voice_bitrate,
-           c.user_limit, c.created_by, c.created_at, c.deleted_at,
+           c.user_limit, c.slow_mode_seconds, c.created_by, c.created_at, c.deleted_at,
            (SELECT m.id FROM messages m
              WHERE m.channel_id = c.id AND m.deleted_at IS NULL
              ORDER BY m.id DESC LIMIT 1) AS last_message_id
@@ -117,7 +119,7 @@ pub async fn update(
 ) -> Result<Channel, Error> {
     changed(db(sqlx::query(
         "UPDATE channels
-         SET kind = ?, name = ?, topic = ?, parent_id = ?, position = ?, voice_profile = ?, voice_bitrate = ?, user_limit = ?
+         SET kind = ?, name = ?, topic = ?, parent_id = ?, position = ?, voice_profile = ?, voice_bitrate = ?, user_limit = ?, slow_mode_seconds = ?
          WHERE id = ?",
     )
     .bind(channel.kind.as_i64())
@@ -128,6 +130,7 @@ pub async fn update(
     .bind(channel.voice_profile.map(VoiceProfile::as_str))
     .bind(channel.voice_bitrate)
     .bind(channel.user_limit)
+    .bind(channel.slow_mode_seconds)
     .bind(id)
     .execute(&mut *conn)
     .await)?)?;
@@ -488,6 +491,7 @@ struct ChannelRow {
     voice_profile: Option<String>,
     voice_bitrate: Option<i64>,
     user_limit: Option<i64>,
+    slow_mode_seconds: u32,
     created_by: Id,
     created_at: i64,
     deleted_at: Option<i64>,
@@ -505,6 +509,7 @@ impl ChannelRow {
             voice_profile: profile_from_text(self.voice_profile)?,
             voice_bitrate: self.voice_bitrate,
             user_limit: self.user_limit,
+            slow_mode_seconds: self.slow_mode_seconds,
             created_by: self.created_by,
             created_at: stamp(self.created_at),
             deleted_at: stamp_opt(self.deleted_at),
@@ -583,11 +588,14 @@ mod tests {
                 voice_profile: Some(VoiceProfile::Music),
                 voice_bitrate: Some(128_000),
                 user_limit: None,
+                slow_mode_seconds: 10,
             },
         )
         .await
         .unwrap();
         assert_eq!(renamed.topic.as_deref(), Some("listening"));
+        assert_eq!(created.slow_mode_seconds, 0);
+        assert_eq!(renamed.slow_mode_seconds, 10);
         add_member(&mut conn, created.id, owner.id).await.unwrap();
         assert_eq!(
             members(&mut conn, created.id).await.unwrap(),

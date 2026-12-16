@@ -354,6 +354,19 @@ impl PermissionService {
         Permissions::hierarchy_allows(snapshot.highest(actor), snapshot.highest(target))
     }
 
+    /// Text moderation never targets a fellow administrator, even for the
+    /// seeded Admin role. Use one snapshot for authority and role ordering.
+    #[must_use]
+    pub(crate) fn can_time_out(&self, actor: Id, target: Id) -> bool {
+        let snapshot = self.cache.load();
+        let permissions = snapshot.server_permissions(actor);
+        actor != target
+            && permissions.contains(Permissions::TIMEOUT_MEMBERS)
+            && !snapshot.is_administrator(target)
+            && (permissions.contains(Permissions::ADMINISTRATOR)
+                || Permissions::hierarchy_allows(snapshot.highest(actor), snapshot.highest(target)))
+    }
+
     /// Whether `actor` may move `target` between voice channels.
     ///
     /// Looser than [`Self::can_act_on`]: a mover reaches members whose

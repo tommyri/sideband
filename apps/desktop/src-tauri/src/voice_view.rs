@@ -35,6 +35,7 @@ pub struct ChannelView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub room_chat: Option<bool>,
+    pub slow_mode_seconds: u32,
     pub can_join: bool,
     pub can_speak: bool,
     pub unread: bool,
@@ -68,6 +69,7 @@ pub struct MemberView {
     /// direct messages can still name it; left out of lists and pickers.
     pub deleted: bool,
     pub other_roles: Vec<String>,
+    pub can_timeout: bool,
 }
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -237,6 +239,7 @@ fn channel_view(
         .into(),
         user_limit: channel.voice.as_ref().and_then(|v| v.user_limit),
         invite_only: channel.invite_only.then_some(true),
+        slow_mode_seconds: channel.slow_mode_seconds,
         room_chat: (channel.kind == i32::from(ss_client_core::v1::ChannelKind::Voice)
             && authority::ChatRights::of(state, key).is_some())
         .then_some(true),
@@ -314,6 +317,7 @@ fn member_view(
             .map_err(super::commands::api_error)?,
         bot: user.kind == i32::from(ss_client_core::v1::UserKind::Bot),
         deleted: user.deleted,
+        can_timeout: rights.timeout,
     })
 }
 

@@ -298,6 +298,23 @@ Audit log: a `SetReactionLimits` is recorded (`reactions.limits`, with the
 values before and after). Adding and removing a reaction are not: they are
 ordinary member activity, as sending a message is, and would flood the log.
 
+### Text moderation
+
+`TIMEOUT_MEMBERS` is a server permission independent of voice mute. The
+server protects administrators, the caller and peers from timeouts. It checks
+rank and permission for both applying and lifting a timeout. The affected
+member and eligible moderators can request its reason. Live notifications
+carry only a member ID. DMs never expose their participants or activity
+through the moderation query.
+
+The server checks restrictions on channel sends and edits, new DM contacts
+and reaction additions, including bot requests. Opening an existing DM,
+posting and editing in existing DMs, removing one's own reaction, reading
+and voice remain available. Slow mode limits new channel posts per member
+unless they have Manage messages in that room. The ordinary rate limits
+still apply. The server uses its clock and serializes posting decisions
+with writes so simultaneous sessions cannot bypass a wait.
+
 ## 6. Rate limits
 
 All quotas are in-memory GCRA buckets (`governor`) for the process lifetime.

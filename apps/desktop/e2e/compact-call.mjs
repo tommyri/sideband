@@ -8,6 +8,8 @@ import { checkDiagnostics } from './diagnostics.mjs'
 import { checkViewer, checkPopup } from './viewer.mjs'
 import { checkPicker } from './share-picker.mjs'
 import { checkAttachments } from './attachments.mjs'
+import { checkInlineEmoji } from './inline-emoji.mjs'
+import { checkTextModeration } from './text-moderation.mjs'
 import { checkStorage } from './upload-storage.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
 import { liveSettings } from './live-settings.mjs'
@@ -3391,9 +3393,10 @@ test('drag members between voice rooms: drop states, a refused move and your own
 // Custom emoji (#78) in place of the shell's emoji set and a few messages.
 function withCustomEmoji(manageOwn = false) {
   const base = window.__TAURI_INTERNALS__.invoke
-  // A 1 × 1 PNG; the browser test has no `sideband-emoji:` scheme.
-  const src =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+  // Provide local art in the browser in place of the desktop emoji scheme.
+  const art =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 22"><rect x="1" y="4" width="20" height="14" rx="3" fill="#ff776f"/><path fill="white" d="M4 7h14v5H4z"/><rect x="5" y="11" width="12" height="6" rx="2" fill="#242b37"/><circle cx="8" cy="14" r="1.5" fill="white"/><circle cx="14" cy="14" r="1.5" fill="white"/></svg>'
+  const src = 'data:image/svg+xml,' + encodeURIComponent(art)
   const emoji = ['tapeloop', 'lgtm'].map((name) => ({
     id: `e-${name}`,
     name,
@@ -3568,6 +3571,23 @@ function copyCases() {
     }
   }
   return results
+}
+
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`inline custom emoji keep the plain message at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4000)
+    await checkInlineEmoji(
+      page,
+      `http://127.0.0.1:${server.httpServer.address().port}`,
+      openGeneral,
+      withCustomEmoji,
+    )
+  })
 }
 
 test('copying custom emoji gives :name: with the page’s own line breaks and spacing', async (t) => {
@@ -4000,3 +4020,20 @@ test('Diagnostics follows active streams, previews a private report and clears o
   page.setDefaultTimeout(5000)
   await checkDiagnostics(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })
+
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`text moderation preserves an emoji reply at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkTextModeration(
+      page,
+      `http://127.0.0.1:${server.httpServer.address().port}`,
+      openGeneral,
+      withCustomEmoji,
+    )
+  })
+}

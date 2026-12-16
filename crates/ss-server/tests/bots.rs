@@ -428,6 +428,57 @@ async fn a_revoked_token_is_refused_at_once_on_every_transport() {
 }
 
 #[tokio::test]
+async fn bot_rest_and_quic_share_one_wait_and_one_text_timeout() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let channel = general(&owner);
+    let path = format!("/api/v1/channels/{channel}/messages");
+    let (bot, token) = create_bot(&owner, "writer", CHAT).await;
+    let client = world
+        .connect(Credentials::Bot(token.clone()))
+        .await
+        .unwrap();
+    let auth = format!("Bot {token}");
+    owner
+        .update_channel(v1::UpdateChannel {
+            channel_id: wire(channel),
+            slow_mode_seconds: Some(60),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let message = client
+        .send_message(v1::SendMessage {
+            channel_id: wire(channel),
+            content: "hello".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let (status, _) = world.rest("POST", &path, &auth, Some(post("again"))).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    owner
+        .set_member_timeout(v1::SetMemberTimeout {
+            user_id: wire(bot),
+            duration_seconds: 600,
+            reason: "too many posts".into(),
+        })
+        .await
+        .unwrap();
+    let (status, _) = world.rest("POST", &path, &auth, Some(post("again"))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let error = client
+        .edit_message(v1::EditMessage {
+            message_id: wire(message),
+            content: "edited".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), i32::from(v1::ErrorCode::Forbidden));
+}
+
+#[tokio::test]
 async fn scopes_and_overrides_limit_a_bot_on_both_transports() {
     let world = World::new().await;
     let owner = world.owner().await;
