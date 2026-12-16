@@ -3,6 +3,8 @@ import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
+import { checkPreferredServer } from './preferred-server.mjs'
+import { checkBackupReminder } from './backup-reminder.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
 import { checkDiagnostics } from './diagnostics.mjs'
 import { checkViewer, checkPopup } from './viewer.mjs'
@@ -28,6 +30,24 @@ after(async () => {
     await server?.close()
   }
 })
+
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`Preferred server opens Welcome after explicit recovery at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkPreferredServer(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`Backup reminder follows delivery and preserves the next draft at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkBackupReminder(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+}
 
 test('Upload storage reviews retention and private cleanup before committing', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
@@ -886,9 +906,6 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
   await https.fill('8443')
   const find = dialog.getByRole('button', { name: 'Find server' })
   await find.click()
-  const row = dialog.getByRole('button', { name: 'Tommy New to Friday Games' })
-  await assertReachable(row)
-  await row.click()
   const join = dialog.getByRole('button', { name: 'Join with profile' })
   const back = dialog.getByRole('button', { name: 'Back', exact: true })
   await assertReachable(join)
@@ -896,26 +913,16 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
   assert.equal(await dialog.locator('.profile-picture').textContent(), 'T')
   assert.ok(await dialog.getByText('Tommy', { exact: true }).isVisible())
   assert.equal(await dialog.getByLabel(/^Username on /).inputValue(), 'tommy')
-  await back.focus()
-  await page.keyboard.press('Enter')
-  await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
-  await assertReachable(row)
-  // The picker's Back returns to the filled address step (#59).
-  await assertReachable(back)
+  await dialog.getByLabel(/^Username on /).fill('friday.tommy')
   await back.focus()
   await page.keyboard.press('Enter')
   await address.waitFor()
   assert.equal(await address.inputValue(), 'fridaygames.example:5781')
   assert.equal(await https.inputValue(), '8443')
   assert.ok(await address.evaluate((el) => el === document.activeElement))
-  await find.click()
-  await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
-  assert.equal(
-    await dialog.getByRole('button', { name: 'Sign in with username and password' }).count(),
-    0,
-  )
-  await row.click()
-  await dialog.getByRole('checkbox', { name: 'Remember for this server' }).check()
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  assert.equal(await dialog.getByLabel(/^Username on /).inputValue(), 'friday.tommy')
+  await dialog.getByRole('checkbox', { name: 'Remember this profile for Friday Games' }).check()
   await dialog.getByLabel('Invite code').fill('FRIDAY')
   await join.focus()
   await page.keyboard.press('Enter')
@@ -924,30 +931,12 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
     host: 'fridaygames.example',
     port: 5781,
     httpsPort: 8443,
-    username: 'tommy',
+    username: 'friday.tommy',
     mode: 'profile',
     inviteCode: 'FRIDAY',
     profileId: 'primary',
     rememberRevision: 'initial',
   })
-})
-
-test('a late startup profile check leaves the saved server picker open', async (t) => {
-  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
-  t.after(() => page.close())
-  page.setDefaultTimeout(5000)
-  await page.addInitScript(connectRoom, { roomName, savedProfile: true, deferStartupProfile: true })
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-  await page.waitForFunction(() => !!window.finishStartupProfile)
-  await page.getByRole('button', { name: 'Sign-in options' }).press('Enter')
-  const heading = page.getByRole('heading', { name: 'Choose a profile' })
-  await heading.waitFor()
-  await page.evaluate(() => {
-    window.finishStartupProfile(null)
-    return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-  })
-  assert.ok(await heading.isVisible())
-  assert.equal(await page.evaluate(() => window.signInRequest), undefined)
 })
 
 test('keyring failures explain how to retry without starting a new identity', async (t) => {
@@ -1000,7 +989,7 @@ test('keyring failures explain how to retry without starting a new identity', as
     await page.keyboard.press('Tab')
     assert.ok(await retry.evaluate((el) => el === document.activeElement))
     await page.keyboard.press('Enter')
-    await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
+    await dialog.getByRole('heading', { name: 'Join Friday Games' }).waitFor()
     assert.equal(await page.evaluate(() => window.signInRequest), undefined)
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
@@ -1008,7 +997,7 @@ test('keyring failures explain how to retry without starting a new identity', as
   }
 })
 
-test('saved server options open the profile picker and return focus at 760 × 600', async (t) => {
+test('saved server options confirm the sole profile and return focus at 760 × 600', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
   await page.addInitScript(connectRoom, { roomName, savedProfile: true, profileName: 'Jules' })
@@ -1017,18 +1006,16 @@ test('saved server options open the profile picker and return focus at 760 × 60
   await options.focus()
   await page.keyboard.press('Enter')
   const dialog = page.getByRole('dialog')
-  const heading = dialog.getByRole('heading', { name: 'Choose a profile' })
-  const row = dialog.getByRole('button', { name: 'Jules New to Night Shift' })
-  await heading.waitFor()
-  assert.ok(await heading.evaluate((el) => el === document.activeElement))
+  const username = dialog.getByLabel('Username on Night Shift')
+  await username.waitFor()
+  assert.ok(await username.evaluate((el) => el === document.activeElement))
   assert.equal(await dialog.getByRole('button', { name: 'Back', exact: true }).count(), 0)
-  await assertReachable(row)
+  await assertReachable(username)
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   assert.ok(await options.evaluate((el) => el === document.activeElement))
   assert.equal(await page.evaluate(() => window.signInRequest), undefined)
   await options.click()
-  await row.click()
   await dialog.getByLabel('Username on Night Shift').waitFor()
   assert.equal(await dialog.getByLabel('Password', { exact: true }).count(), 0)
   await assertReachable(dialog.getByRole('button', { name: 'Join with profile' }))
@@ -1218,7 +1205,7 @@ test('navigate settings by keyboard and return to the same draft with the origin
     await message.fill(draft)
     const opener = page.getByRole('button', { name: 'Personal settings', exact: true })
     await opener.press('Enter')
-    const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const dialog = page.getByRole('dialog', { name: /^(Personal settings|Settings)$/ })
     const nav = dialog.getByRole('navigation', { name: 'Settings sections' })
     const current = nav.locator('[aria-current="page"]')
     assert.equal(await current.textContent(), 'Profile and devices')
@@ -1229,6 +1216,10 @@ test('navigate settings by keyboard and return to the same draft with the origin
     await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: /^Display/ }).waitFor()
     assert.equal(await current.textContent(), 'Display')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await dialog.getByRole('heading', { name: /^Startup/ }).waitFor()
+    assert.equal(await current.textContent(), 'Startup')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: 'Updates and build' }).waitFor()
@@ -1286,63 +1277,76 @@ test('separate admin rows open the permitted tools for the selected server', asy
   }
 })
 
-test('first launch requires a profile and offers creating, linking or restoring one', async (t) => {
+test('start with the invitation and keep the verified server during profile linking', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
-  await page.addInitScript(() => {
-    let callback = 0
-    window.syncCommands = []
-    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
-    window.__TAURI_INTERNALS__ = {
-      transformCallback: () => ++callback,
-      invoke: async (command, args) => {
-        if (command === 'plugin:event|listen') return args.handler
-        if (command === 'get_snapshot') return { servers: [] }
-        if (
-          [
-            'sync_server_list',
-            'choose_sync_server',
-            'check_sync_copy',
-            'pair_join',
-            'create_local_profile',
-          ].includes(command)
-        )
-          window.syncCommands.push(command)
-        return null
-      },
-    }
-  })
+  await page.addInitScript(connectRoom, { roomName, firstJoin: true, registrationMode: 'invite' })
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('heading', { name: 'Welcome to Sideband' }).waitFor()
-  await dialog.getByText('Step 1 of 3').waitFor()
-  // The first profile is required: the steps have no Close and Escape keeps them open.
-  assert.equal(await dialog.getByRole('button', { name: 'Close', exact: true }).count(), 0)
-  await page.keyboard.press('Escape')
-  const start = dialog.getByRole('button', { name: 'Get started', exact: true })
-  await assertReachable(start)
+  const dialog = page.getByRole('dialog').first()
+  await dialog.getByRole('heading', { name: 'Join a server' }).waitFor()
+  const address = dialog.getByLabel('Server address or invitation')
+  await assertReachable(address)
   if (process.env.PROFILE_ACCESS_SHOT)
     await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/welcome.png` })
-  await assertActionPair(
-    start,
-    dialog.getByRole('button', { name: 'I already have a profile' }),
-    200,
-    42,
-  )
-  await start.click()
+  await address.evaluate((field) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'Server: fridaygames.example\nInvite code: Example')
+    field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }))
+  })
+  await address.press('Enter')
   const name = dialog.getByRole('textbox', { name: 'Profile name' })
   await name.waitFor()
   assert.ok(await name.evaluate((el) => el === document.activeElement))
+  await name.fill('Tommy')
   await assertReachable(dialog.getByRole('button', { name: 'Continue', exact: true }))
-  await dialog.getByRole('button', { name: 'Back', exact: true }).click()
+  if (process.env.PROFILE_ACCESS_SHOT)
+    await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/name.png` })
   await dialog.getByRole('button', { name: 'I already have a profile' }).click()
   await assertReachable(dialog.getByRole('button', { name: 'Restore from backup' }))
   const link = dialog.getByRole('button', { name: 'Link this computer', exact: true })
   await assertReachable(link)
+  if (process.env.PROFILE_ACCESS_SHOT)
+    await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/profile-choice.png` })
   await link.click()
-  await page.getByRole('textbox', { name: 'Pairing link or sync server address' }).waitFor()
-  assert.deepEqual(await page.evaluate(() => window.syncCommands), [])
+  const pairing = page.getByRole('dialog', {
+    name: /Friday Games · fridaygames.example:443 · Invitation ready/,
+  })
+  const relay = pairing.getByLabel('Pairing link or sync server address')
+  await relay.waitFor()
+  if (process.env.PROFILE_ACCESS_SHOT)
+    await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/link.png` })
+  await page.keyboard.press('Escape')
+  await pairing.waitFor({ state: 'hidden' })
+  assert.equal(await name.inputValue(), 'Tommy')
+  await page.evaluate(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const invoke = bridge.invoke
+    let linked = false
+    bridge.invoke = async (command, args) => {
+      if (command === 'pair_join') return { kind: 'ready' }
+      if (command === 'pair_update' && args.action === 'install') {
+        linked = true
+        return { kind: 'linked', name: 'Jules' }
+      }
+      if (linked && command === 'get_local_profile') return 'Jules'
+      if (linked && command === 'server_profile_choices')
+        return {
+          profiles: [{ id: 'primary', name: 'Jules', username: null, photo: null }],
+          revision: 'linked',
+        }
+      return invoke(command, args)
+    }
+  })
+  await link.click()
+  await relay.fill('relay.example')
+  await pairing.getByLabel('One-time code').fill('ABCD')
+  await pairing.getByRole('button', { name: 'Request access' }).click()
+  await pairing.getByRole('button', { name: 'Finish linking' }).click()
+  await pairing.getByRole('button', { name: 'Continue' }).click()
+  assert.equal(await dialog.getByLabel('Username on Friday Games').inputValue(), 'jules')
+  assert.equal(await dialog.getByLabel('Invite code').inputValue(), 'Example')
+  assert.equal(await page.evaluate(() => window.signInRequest), undefined)
 })
 
 test('reach sync and recovery backup in compact personal settings', async (t) => {
@@ -1467,7 +1471,7 @@ test('a pairing link opens on first launch and the compact Windows view waits fo
   await dialog.waitFor({ state: 'hidden' })
 })
 
-test('restore from first launch offline, then sign in with the restored membership', async (t) => {
+test('restore from a verified address, then confirm the restored membership', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
@@ -1495,6 +1499,15 @@ test('restore from first launch offline, then sign in with the restored membersh
             return { servers: restored ? [server] : [] }
           case 'get_local_profile':
             return restored ? 'Jules' : null
+          case 'server_profile_choices':
+            return {
+              profiles: restored
+                ? [{ id: 'primary', name: 'Jules', photo: null, username: 'jules' }]
+                : [],
+              revision: 'restore',
+              conflict: false,
+              unavailable: false,
+            }
           case 'choose_profile_backup':
             return { id: 'example-file', filename: 'My profile.sideband-backup' }
           case 'restore_profile_backup':
@@ -1523,20 +1536,39 @@ test('restore from first launch offline, then sign in with the restored membersh
     }
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.getByLabel('Server address or invitation').fill('games.example')
+  await page.getByText('Advanced connection options').click()
+  await page.getByLabel('HTTPS port').fill('8443')
+  await page.getByRole('button', { name: 'Find server' }).click()
   await page.getByRole('button', { name: 'I already have a profile' }).click()
   await page.getByRole('button', { name: 'Restore from backup' }).click()
   const restore = page.getByRole('button', { name: 'Restore profile', exact: true })
-  const back = page.getByRole('button', { name: 'Back', exact: true })
+  const back = page
+    .getByRole('region', { name: 'Recover your profile' })
+    .getByRole('button', { name: 'Back', exact: true })
+  assert.equal(await page.getByLabel('Recovery key').count(), 0)
   assert.ok(await restore.isDisabled())
   await assertActionPair(restore, back, 200, 42)
-  await page.getByRole('button', { name: 'Choose backup file' }).click()
+  if (process.env.PROFILE_ACCESS_SHOT)
+    await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/choose-backup.png` })
+  await page.getByRole('button', { name: 'Choose a backup file…' }).click()
   await page.getByLabel('Recovery key').fill('synthetic test words')
+  if (process.env.PROFILE_ACCESS_SHOT)
+    await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/restore.png` })
   await assertActionPair(restore, back, 200, 42)
   await restore.click()
-  await page.getByRole('heading', { name: 'Profile restored' }).waitFor()
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  assert.equal(await page.evaluate(() => window.profileCalls.includes('probe_server')), false)
-  const signIn = page.getByRole('button', { name: 'Connect as jules' })
+  const installed = page.getByRole('region', { name: 'Welcome back, Jules' })
+  if (process.env.PROFILE_ACCESS_SHOT) {
+    await installed.waitFor()
+    await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/restored.png` })
+  }
+  await installed.getByRole('button', { name: 'Continue', exact: true }).click()
+  assert.equal(
+    await page.evaluate(() => window.profileCalls.filter((v) => v === 'probe_server').length),
+    1,
+  )
+  assert.equal(await page.evaluate(() => window.profileSignIn), undefined)
+  const signIn = page.getByRole('dialog').getByRole('button', { name: 'Connect as jules' })
   await assertReachable(signIn)
   assert.equal(await page.getByLabel('Password', { exact: true }).count(), 0)
   assert.equal(await page.getByLabel('Invite code', { exact: true }).count(), 0)
@@ -1546,6 +1578,7 @@ test('restore from first launch offline, then sign in with the restored membersh
     host: 'games.example',
     port: 443,
     httpsPort: 8443,
+    profileId: 'primary',
     mode: 'linkedProfile',
     username: '',
     inviteCode: '',
@@ -1723,6 +1756,7 @@ test('copy the host’s invitation and join explicitly from the guest’s clipbo
   await dialog.getByText('Invitation copied.').waitFor()
   const clipboard = await page.evaluate(() => navigator.clipboard.readText())
   assert.match(clipboard, /Join Night Shift on Sideband/)
+  assert.match(clipboard, /Open Sideband and paste this whole message/)
   assert.match(clipboard, /Server: nightshift.example/)
   assert.match(clipboard, /Invite code: night-shift-test/)
   assert.match(clipboard, /Expires: .+2026/)
@@ -1736,7 +1770,6 @@ test('copy the host’s invitation and join explicitly from the guest’s clipbo
   await guest.addInitScript(connectRoom, {
     roomName,
     firstJoin: true,
-    profileName: 'Tommy',
     startInVoice: false,
     serverName: 'Night Shift',
     registrationMode: 'invite',
@@ -1753,6 +1786,7 @@ test('copy the host’s invitation and join explicitly from the guest’s clipbo
     () => document.querySelector('[name=address]')?.value === 'nightshift.example:5781',
   )
   assert.equal(await form.getByLabel('HTTPS port').inputValue(), '8443')
+  assert.ok(await form.getByText('Invitation code included').isVisible())
   assert.equal(await guest.evaluate(() => window.probeRequest), undefined)
   await form.getByRole('button', { name: 'Find server' }).click()
   assert.deepEqual(await guest.evaluate(() => window.probeRequest), {
@@ -1760,16 +1794,18 @@ test('copy the host’s invitation and join explicitly from the guest’s clipbo
     port: 5781,
     httpsPort: 8443,
   })
+  await form.getByRole('button', { name: 'Trust this server' }).click()
+  await form.getByText('Compare the fingerprint with your host before continuing.').waitFor()
+  await assertReachable(form.getByRole('button', { name: 'Back', exact: true }))
+  if (process.env.PROFILE_ACCESS_SHOT)
+    await guest.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/compare.png` })
   await form.getByRole('checkbox', { name: /I compared/ }).check()
   await form.getByRole('button', { name: 'Trust this server' }).click()
-  await form.getByRole('heading', { name: 'Choose a profile' }).waitFor()
-  await guest.keyboard.press('Tab')
-  assert.ok(
-    await form
-      .getByRole('checkbox', { name: 'Remember for this server', exact: true })
-      .evaluate((el) => document.activeElement === el),
-  )
-  await form.getByRole('button', { name: 'Tommy New to Night Shift' }).click()
+  const profileName = form.getByLabel('Profile name')
+  await profileName.fill('Tommy')
+  await profileName.press('Enter')
+  await form.getByLabel(/^Username on /).waitFor()
+  assert.equal(await form.getByRole('checkbox').count(), 1)
   const join = form.getByRole('button', { name: 'Join with profile' })
   for (const viewport of [
     { width: 760, height: 600 },
@@ -2435,10 +2471,6 @@ for (const viewport of [
     assert.ok(await address.evaluate((el) => el === document.activeElement))
     await page.keyboard.type('fridaygames.example')
     await page.keyboard.press('Enter')
-    await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Enter')
     const username = dialog.getByLabel(/^Username on /)
     await username.waitFor()
     assert.ok(await username.evaluate((el) => el === document.activeElement))
@@ -2449,7 +2481,10 @@ for (const viewport of [
       })
     await page.keyboard.press('Enter')
     await dialog.waitFor({ state: 'hidden' })
-    await openGeneral(page)
+    const welcome = page.getByRole('heading', { name: 'Welcome', exact: true })
+    await welcome.waitFor()
+    assert.ok(await welcome.evaluate((el) => el === document.activeElement))
+    await page.getByRole('button', { name: 'Open #general', exact: true }).press('Enter')
     const input = page.getByRole('textbox', { name: 'Message', exact: true })
     await input.focus()
     await page.keyboard.type('Hello from chat')
@@ -2557,7 +2592,15 @@ test('choose a server profile, recover a declined membership and edit the next d
                 status: { kind: 'disconnected' },
                 unread: 0,
                 profileUsername: profiles.find((p) => p.id === defaultId)?.username,
-                profileSelection: { defaultId, revision: 'rev' },
+                profileSelection: {
+                  defaultId,
+                  revision: 'rev',
+                  memberships: profiles.map(({ id, name }) => ({
+                    profileId: id,
+                    userId: 'user-' + id,
+                    name,
+                  })),
+                },
               },
             ],
           }
@@ -2623,7 +2666,7 @@ test('choose a server profile, recover a declined membership and edit the next d
   await page.getByRole('button', { name: 'Server menu for Friday Games' }).click()
   await page.getByRole('menuitem', { name: 'Default profile…' }).click()
   await dialog.getByRole('button', { name: /Studio @desk.mix/ }).click()
-  const direct = page.getByRole('button', { name: 'Connect as desk.mix' })
+  const direct = page.getByRole('button', { name: 'Connect as Studio' })
   await direct.waitFor()
   assert.equal(await page.evaluate(() => window.profileRequests.length), 2)
   await direct.click()

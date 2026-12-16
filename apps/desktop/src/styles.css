@@ -1548,8 +1548,12 @@ textarea:focus-visible {
   font-size: 16px;
   line-height: 24px;
 }
-.server-welcome .button {
+.server-welcome > .button,
+.server-welcome .welcome-actions {
   margin-top: 28px;
+}
+.server-welcome .welcome-startup {
+  margin-top: 48px;
 }
 .server-welcome .welcome-browse {
   display: none;
@@ -2071,14 +2075,14 @@ textarea:focus-visible {
   }
   .server-welcome {
     max-width: 580px;
-    padding-top: clamp(24px, 15vh, 90px);
+    padding-top: clamp(24px, 9.33vh, 56px);
   }
   .server-welcome h2 {
     font-size: 24px;
     line-height: 32px;
   }
   .server-welcome p {
-    max-width: 436px;
+    max-width: 580px;
   }
   .live-workspace[data-channels-open] .room-toolbar .button[aria-label='Search messages'] span {
     display: none;

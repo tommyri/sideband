@@ -35,6 +35,16 @@ pub struct ConnectInput {
     pub remember_revision: Option<String>,
     #[ts(optional)]
     pub default_revision: Option<String>,
+    #[ts(optional)]
+    pub startup: Option<StartupAttempt>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct StartupAttempt {
+    pub attempt: String,
+    pub user_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -119,7 +129,17 @@ impl ServerAppearance {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
+pub struct SavedMembership {
+    pub profile_id: String,
+    pub user_id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
 pub struct ServerProfileSelection {
+    pub memberships: Vec<SavedMembership>,
     pub default_id: Option<String>,
     pub revision: String,
 }

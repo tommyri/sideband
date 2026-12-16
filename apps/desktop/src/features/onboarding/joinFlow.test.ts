@@ -24,20 +24,65 @@ const choices = {
 }
 
 describe('join transitions', () => {
-  it.each([
-    ['new', null, 'profile'],
-    ['returning', 'Jules', 'address'],
-  ] as const)('starts a %s profile at the correct step', (_, name, step) => {
+  it.each([null, 'Jules'])('starts at the address even with local profile %s', (name) => {
     const flow = createJoinFlow(null, null)
-    flow.send({ type: 'profileRead', saved: false, name })
-    expect(flow.state.getState().step).toBe(step)
+    flow.send({ type: 'profileRead', name })
+    expect(flow.state.getState().step).toBe('address')
   })
 
-  it('completes a restore without going through profile creation or a backup reminder', () => {
+  it('retains a verified invitation through profile setup and restored membership confirmation', () => {
     const flow = createJoinFlow(null, null)
-    flow.send({ type: 'profileRead', saved: false, name: null })
-    flow.send({ type: 'restored', name: 'Jules' })
-    expect(flow.state.getState()).toMatchObject({ step: 'address', localProfile: 'Jules' })
+    flow.send({ type: 'profileRead', name: null })
+    flow.send({ type: 'found', destination: { target, probe: { ...probe, trusted: false } } })
+    expect(flow.state.getState().step).toBe('trust')
+    flow.send({ type: 'approved' })
+    expect(flow.state.getState().step).toBe('profile')
+    flow.send({ type: 'profileReady', name: 'Jules', choices: { ...choices, profiles: [primary] } })
+    expect(flow.state.getState()).toMatchObject({
+      step: 'auth',
+      localProfile: 'Jules',
+      selected: primary,
+      destination: { target, probe: { trusted: true } },
+    })
+    flow.send({ type: 'back' })
+    expect(flow.state.getState().step).toBe('address')
+    flow.send({ type: 'approved' })
+    expect(flow.state.getState()).toMatchObject({ step: 'auth', selected: primary })
+    flow.send({ type: 'address' })
+    expect(flow.state.getState().destination).toBeUndefined()
+    expect(flow.state.getState().selected).toBeUndefined()
+  })
+
+  it('still requires fingerprint approval if a device link finishes during review', () => {
+    const flow = createJoinFlow(null, null)
+    flow.send({ type: 'profileRead', name: null })
+    flow.send({ type: 'found', destination: { target, probe: { ...probe, trusted: false } } })
+    flow.send({ type: 'profileReady', name: 'Jules', choices: { ...choices, profiles: [primary] } })
+    expect(flow.state.getState()).toMatchObject({
+      step: 'trust',
+      destination: { probe: { trusted: false } },
+    })
+    flow.send({ type: 'approved' })
+    expect(flow.state.getState()).toMatchObject({ step: 'auth', selected: primary })
+  })
+
+  it('leaves ambiguous choices explicit even if only one profile is currently available', () => {
+    const flow = createJoinFlow(null, null)
+    flow.send({ type: 'profileRead', name: 'Jules' })
+    flow.send({
+      type: 'found',
+      destination: { target, probe, choices: { ...choices, profiles: [primary], conflict: true } },
+    })
+    expect(flow.state.getState().selected).toBeUndefined()
+    flow.send({
+      type: 'found',
+      destination: {
+        target,
+        probe,
+        choices: { ...choices, profiles: [primary], unavailable: true },
+      },
+    })
+    expect(flow.state.getState()).toMatchObject({ recovery: 'missing', selected: undefined })
   })
 
   it.each([null, 'cd'.repeat(32)])(
@@ -116,15 +161,12 @@ describe('join transitions', () => {
       expect(flow.finish(current!)).toBe(true)
     }
   })
-  it.each(['restore', 'join', 'backup'] as const)(
-    'ignores a cancelled %s sheet after reopening',
-    (kind) => {
-      const flow = createJoinFlow(null, null)
-      const old = flow.begin(kind)!
-      flow.cancel()
-      const replacement = flow.begin(kind)!
-      expect(flow.finish(old)).toBe(false)
-      expect(flow.finish(replacement)).toBe(true)
-    },
-  )
+  it.each(['restore', 'join'] as const)('ignores a cancelled %s sheet after reopening', (kind) => {
+    const flow = createJoinFlow(null, null)
+    const old = flow.begin(kind)!
+    flow.cancel()
+    const replacement = flow.begin(kind)!
+    expect(flow.finish(old)).toBe(false)
+    expect(flow.finish(replacement)).toBe(true)
+  })
 })

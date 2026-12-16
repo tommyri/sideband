@@ -1,0 +1,124 @@
+.startup-settings {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+.startup-settings h3,
+.startup-settings strong {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.startup-settings p,
+.startup-settings small {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.startup-settings [role='alert'] {
+  color: var(--alert);
+}
+.startup-settings [role='group'] {
+  display: grid;
+  gap: 12px;
+  margin: 18px 0 6px;
+}
+.startup-settings button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: start;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+.startup-settings button:hover {
+  background: var(--panel-hover);
+}
+.startup-settings button[aria-pressed='true'] {
+  background: var(--voice-tint);
+  border-color: var(--mint);
+  color: var(--mint);
+}
+.startup-settings button span {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+.startup-settings button svg {
+  flex: none;
+}
+
+.server-home.startup-connection {
+  padding: 50px 32px 24px;
+  overflow-wrap: anywhere;
+}
+.server-home.startup-connection > h1,
+.startup-connection .server-home-heading {
+  margin-block: 64px 16px;
+}
+.server-home.startup-connection > p,
+.startup-connection .saved-server-connection p:not([role='alert']) {
+  color: var(--secondary);
+  font-size: 13px;
+}
+.server-home.startup-connection > p:first-child,
+.server-home.startup-connection .server-connection-status {
+  font-size: 14px;
+  font-weight: 600;
+}
+.startup-connection .server-connection-status[role='status'] {
+  text-transform: none;
+}
+.startup-connection .server-connection-status {
+  margin-top: 18px;
+  gap: 12px;
+}
+.startup-connection .server-connection-status .status-dot {
+  background: var(--secondary);
+}
+.startup-connection .status-dot:is(.offline, .verify, .locked, .failure) {
+  background: var(--alert);
+}
+.startup-connection .saved-server-connection {
+  padding-top: 32px;
+}
+.startup-connection .saved-server-connection h2 {
+  margin-bottom: 12px;
+}
+.startup-connection .saved-server-actions {
+  gap: 12px;
+  margin-top: 50px;
+}
+.startup-connection .saved-server-actions button {
+  min-width: min(192px, 100%);
+}
+@media (min-height: 570px) {
+  .join-server.startup-verify .join-content {
+    padding-block: 32px;
+  }
+  .join-server.startup-verify .join-content .join-intro {
+    margin: 12px 0 28px;
+  }
+}
+.startup-verify .join-content h2 {
+  font-size: 24px;
+}
+.startup-verify .join-fingerprint code {
+  max-width: 40ch;
+  text-transform: uppercase;
+}
+.startup-verify .join-fingerprint {
+  min-height: 114px;
+}
+.startup-verify .join-compare {
+  margin-top: 28px;
+}
+.startup-verify .join-actions {
+  margin: 50px 0 30px;
+  gap: 48px;
+}

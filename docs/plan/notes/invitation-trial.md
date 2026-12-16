@@ -1,51 +1,131 @@
-# Does starting with an invitation help a new member reach chat?
+# From a friend’s invitation to the next launch
 
-[T-144](../tasks/T-144-invitation-first-trial.md) · 14 December 2026 ·
-Baseline [T-143](../tasks/T-143-onboarding-transitions.md#verification), `57ff993`
+**16 December 2026 · Designs and interaction plans approved.** Start with the
+invitation. Open the server’s Welcome page after joining. Let a member opt in
+to returning there on this device. Neither path selects a channel or opens
+the microphone.
 
-**Defer adoption.** In FigCraft, invitation-first took two fewer actions
-to reach Send when a new guest chose Later and no fewer after a restore.
-It removes the
-welcome action and moves the backup decision past the first message.
-A guest who leaves early might never see the reminder. Losing the only
-device before making a backup could leave them unable to recover their
-profile. We need first-time guest results to weigh that risk.
-
-On 14 December 2026 the maintainer approved the prototype and comparison
-only. Profile-first remains active. Keep the draft for the participant
-trial and record a separate adoption decision before any implementation.
+- [T-192](../tasks/T-192-invitation-first.md) owns the invitation through
+  the first delivered message and backup reminder.
+- [T-193](../tasks/T-193-preferred-server.md) owns the optional startup
+  preference, cancellation and recovery.
+- [T-144](../tasks/T-144-invitation-first-trial.md) still tracks the
+  [first-time guest comparison](#how-to-run-the-comparison). A new guest
+  who leaves before sending may never see the backup reminder. Check that
+  they understand recovery and can find backup later.
 
 ## FigCraft walkthroughs
 
 Open [Sideband workspace.figcraft](../../design/Sideband%20workspace.figcraft)
-on **Drafts · Invitation-first trial (#144)**. In **Prototype**, present
-one flow per guest. Selecting a field supplies sample data. Use the
-controls inside the frame. FigCraft’s next-frame arrows bypass the checks.
+on **Join a server**. Choose a flow
+in **Prototype**. Use the controls inside each frame. Selecting a field
+enters sample data. The presenter’s next-frame arrows bypass the rules.
 
-| Section | Flow and first frame | Backup decision |
+| Try | Start here | What to do |
 |---|---|---|
-| → Join a server · A · Profile first · #144 | **A · Profile first** starts at **A · Welcome** | **A · Backup reminder** follows the name and precedes the invitation field. |
-| → Join a server · B · Invitation first · #144 | **B · Invitation first** starts at **B · Paste invitation** | **B · Backup reminder** appears inline under the first reply. The channel menu stays available. |
-| → Interaction plan · Invitation trial · #144 | **A and B · First conversation** and **B · Trust and recovery** | Observer instructions and proposed behavior. Keep these boards out of the guest’s view. |
+| A friend’s first visit | **B · Invitation first** → **B · Paste invitation** | Select the field → Find server → compare the [sample fingerprint](#how-to-run-the-comparison) → check the box → Trust this server → select the name field → Continue → Join with profile. Stop on Welcome or choose Open #general → composer → Send. |
+| An already verified domain | **B · Verified domain** → **B · Domain · Paste** | Paste and Find server. This separate example assumes successful certificate validation and goes directly to the name step. |
+| A backup or several profiles | **B · Name** or **B · Multiple profiles** → **B · Choose profile** | At Name, choose I already have a profile. Link this computer or restore from backup. In the separate multiple-profile flow, select Tommy or Tommy · Studio. Both require final confirmation. |
+| The host’s side | **Host · Share an invitation** → **Host · Invitation** | Copy invitation. The message covers a fresh installation and Add server. |
+| Opt in and change your mind | **B · Server Welcome** or **Desktop · Welcome** → **Desktop · Off** | Check Connect to Night Shift when Sideband starts. Open Settings → Startup. Choose Friday Games and close. You stay on Night Shift. Reopen Settings and select **Choose manually** to turn it off. |
+| Return to the server | **Launch · Connecting** | Wait 4.5 seconds for the sample success, or Cancel. The timer is for review. **Launch · Manual** shows the default without a preference. Try the settings icon there and close to stay disconnected. |
+| Recovery | **Launch · Offline**, **Launch · Profile locked** or **Launch · Trust changed** | Try again after the simulated outage or unlock. A changed certificate requires Review fingerprint and fresh verification. Cancel stops without signing in. |
+| No custom page | **Default · Welcome** → **Default · Off** or **Voice only · Welcome** → **Voice only · Off** | Compare the visible #general shortcut with a server offering only Channels. The Green Room chat icon opens messages. Its name explicitly joins voice. |
+| Earlier ordering | **Archive · A · Profile first** → **A · Welcome** | Create or restore before pasting. Both routes use the same current Welcome and voice actions. |
 
-Each frame below starts with its route letter and a middle dot, for
-example **B · Match confirmed**. These names also locate the branches in
-**Layers**.
+The flows are scripted examples. Each start resets the example, including
+the preferred server. Use **Launch · Connecting** to simulate reopening
+after opting in. Other controls outside the walkthrough are illustrative.
+No real profile, clipboard, audio, preference or server changes occur.
 
-| State | Frame names in the corresponding section |
+### Frame directory
+
+On **Join a server**, expand **B · Invitation first · #144** or
+**Archive · A · Profile first · #144** in **Layers**. The frame names begin
+with the route letter and a middle dot, for example **B · Name entered**.
+**Chat and voice**, **Settings** and **Interaction plan** contain the
+other sections listed below. The numbers refer to local plan tasks.
+
+| Route | Frames |
 |---|---|
-| A through profile creation | Welcome → Name → Name entered → Backup reminder → Paste invitation |
-| Both through trust | Paste invitation → Address ready → Check fingerprint → Match confirmed. Pressing Trust too soon opens **Comparison required**. Back returns to **Address ready**. |
-| B after trust | Name → Name entered → Choose profile. **Verified address** is the way back after creation. |
-| Join | Choose profile → Join Night Shift → First conversation. Optional states are **Remember profile** and **Join and remember**. |
-| First reply | First conversation → Write a message → Message sent in A. In B, Send opens **Backup reminder** with the sent reply visible. Later or completing backup opens **Message sent**. |
-| Restore instead of creating | Choose backup → Enter recovery key → Restore profile → Profile restored. **Recovery help** returns to file selection. Continue reaches **Paste invitation** in A and **Choose profile** in B. |
-| Save a backup | Save backup → Recovery words → optional Words copied → Backup ready |
-| Voice after the message | Channels → Voice preview → In voice. Leave voice returns to the conversation. |
-| Voice before the message | Channels before sending → Preview before sending → Voice before sending |
-| Optional overlays | Ports, Invitation help, Audio, Microphone check |
+| A only | Welcome → Name → Name entered → Backup reminder → Paste invitation |
+| Both | Paste invitation → Address ready → Check fingerprint → Match confirmed. Trust too early shows Comparison required. Optional overlays are Ports and Invitation help. |
+| B only | Domain · Paste → Domain · Ready. After verification, Name → Name entered → Join Night Shift. Back from confirmation returns to Verified address. |
+| A profile choice | Choose profile → Join Night Shift. Remember profile opens Join and remember. |
+| B multiple profiles | Choose profile → Join with saved profile or Join with Studio. Back from the picker returns to Saved profiles · address. |
+| Both | Join Night Shift or Join and remember → Server Welcome ↔ Auto-connect on. Welcome channels opens the drawer. B also has Another preference. |
+| Conversation | First conversation → Write a message → Message sent. In B, Send first shows Backup reminder with the reply visible. Later or finishing backup shows Message sent. |
+| B, existing profile | Existing profile → Link this computer → Pairing details → Compare phrase → Profile linked → Join after restore. Restore from backup opens Choose backup. |
+| Both, restore | Choose backup → Enter recovery key → Restore profile → Profile restored. Recovery help returns to file selection. Continue reaches Paste invitation in A and Join after restore in B. |
+| B, returning profile | Join after restore, Join with saved profile and Join with Studio each have a **· remember** state. Welcome after restore → Chat after restore → Write after restore → Message sent skips the new-profile prompt. |
+| Both, save | Save backup → Recovery words → optional Words copied → Backup ready |
+| Both, before sending | Channels before sending → Room chat before sending or Voice before sending |
+| Both, after sending | Channels → Room chat or In voice. Leave voice keeps room chat open. Audio and Microphone check are overlays. |
+
+| Section | Exact frame names or shared prefix and suffixes |
+|---|---|
+| Join a server · Host invitation · #192 | Host · Invitation, Host · Copied |
+| Chat and voice · Default Welcome · #192 | **Default ·** Off, Night Shift. **Voice only ·** Off, Night Shift, Channels, Room chat, In voice. |
+| Chat and voice · Welcome on launch · #193 | **Desktop ·** Off, Night Shift, Friday Games, General, Room chat, In voice. The first three show the current preference while still on Night Shift. |
+| Settings · Startup · #193 | **Startup ·**, **Desktop settings ·** and **Disconnected settings ·** each have Off, Night Shift and Friday Games. The close action returns to the originating view. |
+| Join a server · Preferred server · #193 | **Launch ·** Manual, Connecting, Cancelled, Offline, Trust changed, Profile locked, Compare, Verified, Preferred, Other, Stopped. |
+| Interaction plan · Invitation trial · #144 | A and B · First conversation, B · Trust and recovery |
+| Interaction plan · Welcome and startup · #192, #193 | Arrive on Welcome, Start with a preferred server |
+
+### Revised prototype checks
+
+The self-signed sample uses the same invitation, empty device, name,
+server username, unchecked options and 760 × 600 viewport in both routes.
+Count one sample field entry, toggle or button activation as one action.
+A chooses Later before pasting. B offers backup after sending.
+
+| Simulated milestone | A · Profile first | B · Invitation first |
+|---|---:|---:|
+| Reach the invitation field | 4 | 0 |
+| Reach server Welcome | 10 | 7 |
+| Submit the first message | 13 | 10 |
+
+These are paths through the prototype links. Reading, comparing the
+fingerprint, copying, network delay, delivery and two-way audio are
+unmeasured. Opening #general is a separate action on both paths.
+
+On 16 December the link check reached 128 interactive frames from 13 starts
+across the themed pages. The four interaction boards are separate reading
+material. The comparison stays available under **Archive · A · Profile first**.
+The [replay script](../../design/replay/invitation-trial.py) replaces the
+earlier trial and promotes the approved sections. Run
+`python3 docs/design/replay/invitation-trial.py` at the repository root
+against the pre-promotion workspace from `7c0fc56`. It leaves an already
+promoted workspace alone.
+
+## Implemented path on 16 December
+
+Count each field entry or action once. A paste includes placing the cursor.
+Checking the fingerprint counts as one checkbox action. The time to compare
+the values, switching windows and host preparation are outside this count.
+All runs kept the suggested username, Remember and automatic startup unchanged.
+
+| Run | Welcome | First confirmed send | Peer-confirmed delivery |
+|---|---:|---:|---|
+| Chromium with simulated bridge, 760 × 600 | 7 | 10 simulated | Unmeasured |
+| Chromium with simulated bridge, 1440 × 900 | 7 | 10 simulated | Unmeasured |
+| Packaged macOS 27.0.1 debug build and isolated localhost server, 1440 × 900 | 7 | 10 persisted | Unmeasured |
+
+The seven actions were paste, Find server, confirm the fingerprint match,
+Trust this server, enter a name, Continue and Join with profile. Open #general,
+type a greeting and press Enter brought the total to ten. The macOS check
+used a real temporary profile. After quitting, reconnecting and explicitly
+opening #general, the greeting was still present. These are scripted
+observations. The [participant results](#participant-results) remain open.
 
 ## Simulated comparison
+
+**Historical run · 14 December 2026.** The maintainer approved a prototype
+and comparison that day. The original draft in `7c0fc56` opened chat
+directly and used a separate voice preview. The decision to defer adoption
+was superseded on 16 December. Keep these results separate from the revised
+walkthrough above. The desktop baseline was
+[T-143](../tasks/T-143-onboarding-transitions.md#verification) at `57ff993`.
 
 The six routes below use the same 760 × 600 FigCraft controls, invite-only
 Night Shift server, Tommy profile, suggested username, filled code, unchecked
@@ -71,9 +151,7 @@ flow. These shortcuts account for the extra actions in the desktop
 measurements below. Neither route exercises device pairing, native file
 storage, a real certificate change, network delivery or audio.
 
-The [replay script](../../design/replay/invitation-trial.py) rebuilds just
-this draft with `python3 docs/design/replay/invitation-trial.py` from the
-repository root. A second run produced identical bytes. All 27,970 original
+The replay script at `7c0fc56` rebuilt only the original draft. A second run produced identical bytes. All 27,970 original
 nodes and all nine original pages matched `57ff993`. The link check reached
 35 frames per route and checked the six paths above. All six reached
 the first reply in the FigCraft player. Both routes required an explicit
@@ -128,21 +206,23 @@ and a rejected code. It is separate evidence.
 
 ## Reference walkthrough
 
+This is the historical profile-first reference for the measurements above.
+
 In the [workspace](../../design/Sideband%20workspace.figcraft), open the
-**Join a server** page. The guided setup's **Later** leads to the general
+**Join a server** page. The archived guided setup’s **Later** leads to the general
 address form. To exercise a complete paste in the reference prototype,
-switch to **Guest · paste a whole invitation** there. The app measurements
+switch to **Archive · Guest · paste a whole invitation** there. The app measurements
 above used a single uninterrupted journey.
 
 | Section | Frames in order |
 |---|---|
-| First profile · guided setup | First profile · 1 · welcome → First profile · 2 · name your profile → First profile · 3 · keep it safe |
-| Join from a copied invitation · #71 | Paste a server invitation → Invitation pasted · address ready → Invitation · confirm the fingerprint → Invitation · choose a guest profile → Invitation · join with the filled code. The optional checked state is **Invitation · remember a guest profile**. |
-| After joining · first conversation and voice | Your first conversation → Write a first message → First message sent → Night Shift → Green Room → Your first voice call |
+| Archive · First profile · guided setup | First profile · 1 · welcome → First profile · 2 · name your profile → First profile · 3 · keep it safe |
+| Archive · Join from a copied invitation · #71 | Paste a server invitation → Invitation pasted · address ready → Invitation · confirm the fingerprint → Invitation · choose a guest profile → Invitation · join with the filled code. The optional checked state is **Invitation · remember a guest profile**. |
+| Archive · After joining · first conversation and voice | Your first conversation → Write a first message → First message sent → Night Shift → Green Room → Your first voice call |
 
-On **Interaction plan**, check **Join a server** for **New member entry
+On **Interaction plan**, check **Join a server** for **Archive · New member entry
 and recovery**, **Per-server profile choice · pairing and recovery** and
-**Profile-first join**. Under **Chat and voice**, check **Invitations and
+**Archive · Profile-first join**. Under **Chat and voice**, check **Invitations and
 interrupted calls** and **Voice and keyboard states**. On **Profiles, sync
 and recovery**, **Backup and recovery** contains **MacBook · profile backup**
 and **Recovery · choose a backup**.
@@ -169,7 +249,9 @@ Use separate groups of first-time guests. Randomly assign each guest
 to one route before showing either. Give both groups the same host,
 sample account details, invitation, trusted channel for the fingerprint,
 760 × 600 viewport, input method and 15-minute session. Reset state between
-sessions. Keep restore runs separate from new-profile runs. Use the same
+sessions. Use **Archive · A · Profile first** and **B · Invitation first** for the
+matched self-signed case. Keep other entry points and the startup choice
+out of the timed exercise. Keep restore runs separate from new-profile runs. Use the same
 medium for both groups. A clickable prototype can test navigation and
 understanding. Collect delivery and audio times only with working peers.
 The 15-minute follow-up is a proposed test condition. No sessions have
@@ -181,8 +263,11 @@ requested. Do not include it in the invitation itself.
 
 ```text
 Join Night Shift on Sideband
+Open Sideband and paste this whole message. Already set up? Choose Add server first.
 Server: nightshift.example
+Advanced HTTPS port: 8443
 Invite code: NIGHT-SHIFT
+Expires: 23 Dec 2026 at 18:00 UTC
 ```
 
 The host's sample fingerprint is
@@ -216,8 +301,12 @@ milestone as simulated. Keep simulated outcomes out of live medians.
 |---|---|---|---:|---:|---|---|---|---|---|
 
 Report raw counts and denominators alongside medians for confirmed
-events. Recommend a change only if the median time to first delivered
-message falls, unaided completion and backup completion hold or improve,
-and trust checks remain at least as strong. Both routes must require
-trust before credentials and an explicit voice join. Without comparable
-evidence, defer adoption.
+events. Compare unaided completion, time to first delivered message,
+trust mistakes and backup completion. Keep uncertainty explicit and
+investigate any regressions. Both routes require trust before credentials
+and an explicit voice join.
+
+After the timed exercise, ask the guest to make Night Shift open next
+time, then change their mind. Ask what opens, which profile signs in,
+whether audio starts and whether another device changes. In FigCraft,
+record predictions separately from the [installed restart checks](../tasks/T-193-preferred-server.md#acceptance-criteria).

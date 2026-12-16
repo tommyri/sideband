@@ -38,6 +38,9 @@ export const version = (s: Publication) => s.revision + ':' + s.page.shortcuts.j
 export function chats(view: ServerView) {
   return view.channels.filter((c) => c.kind === 2 || c.roomChat)
 }
+export function generalChannel(channels: ServerView['channels']) {
+  return channels.find((c) => c.kind === 2 && c.name.toLowerCase() === 'general')
+}
 export function username(view: ServerView) {
   return (
     view.ownIdentity?.username ?? view.members.find((m) => m.id === view.ownUserId)?.username ?? ''

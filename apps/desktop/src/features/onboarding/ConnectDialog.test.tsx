@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectDialog } from './ConnectDialog'
 import { ServerHome } from './ServerHome'
@@ -114,7 +114,11 @@ describe('onboarding', () => {
     expect(connect).not.toHaveBeenCalled()
     paste('Server: friends.example:9433\nInvite code: New-Code')
     expect(screen.getByLabelText('HTTPS port')).toHaveValue('')
+    expect(screen.getByText('Invitation code included')).toBeVisible()
+    expect(screen.queryByText('New-Code')).toBeNull()
     fireEvent.change(screen.getByLabelText('HTTPS port'), { target: { value: '8444' } })
+    expect(screen.queryByText('Invitation code included')).toBeNull()
+    paste('Server: friends.example:9433\nAdvanced HTTPS port: 8444\nInvite code: New-Code')
     const address = { host: 'friends.example', port: 9433, httpsPort: 8444 }
     fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
     expect(probeServer).toHaveBeenCalledWith(address)
@@ -559,7 +563,7 @@ describe('onboarding', () => {
     })
     await act(async () => finish(metadata))
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Find server' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Find server' })).toBeDisabled()
   })
   it.each([false, true])(
     'cancels certificate review without writing the pin (replacement %s)',
@@ -571,6 +575,10 @@ describe('onboarding', () => {
       await discover()
       fireEvent.click(screen.getByRole('checkbox', { name: /I compared/ }))
       fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+      if (!changed) {
+        expect(screen.getByLabelText('Server address or invitation')).toHaveFocus()
+        fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+      }
       expect(useAppStore.getState().connectOpen).toBe(false)
       expect(approveFingerprint).not.toHaveBeenCalled()
       expect(enablePublicCertificate).not.toHaveBeenCalled()
@@ -631,6 +639,101 @@ describe('onboarding', () => {
       expect(connect).toHaveBeenCalledTimes(1)
     },
   )
+
+  it('keeps one Remember control and a per-profile username on Back with multiple new profiles', async () => {
+    const profiles = [
+      { id: 'primary', name: 'Tommy', photo: null, username: null },
+      { id: 'studio', name: 'Studio', photo: null, username: null },
+    ]
+    vi.stubGlobal('__TAURI_INTERNALS__', {
+      invoke: async (command: string) =>
+        command === 'server_profile_choices' ? { profiles, revision: 'choices' } : null,
+    })
+    vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
+    vi.mocked(connect).mockRejectedValue({ code: 'server_4', message: 'Invalid invite' })
+    await discover()
+    const choose = () => fireEvent.click(screen.getByRole('button', { name: /Studio/ }))
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    choose()
+    const username = screen.getByLabelText('Username on Friends')
+    expect(username).toHaveValue('studio')
+    fireEvent.change(username, { target: { value: 'new_studio' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    fireEvent.click(screen.getByRole('button', { name: /Tommy/ }))
+    expect(screen.getByLabelText('Username on Friends')).toHaveValue('tommy')
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    choose()
+    expect(screen.getByLabelText('Username on Friends')).toHaveValue('new_studio')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Remember this profile for Friends' }))
+    expect(connect).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
+    await screen.findByRole('alert')
+    expect(connect).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        profileId: 'studio',
+        username: 'new_studio',
+        rememberRevision: 'choices',
+      }),
+    )
+  })
+
+  it('keeps the invitation through a completed restore for a new membership', async () => {
+    let restored = false
+    vi.mocked(getLocalProfile).mockResolvedValue(null)
+    vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
+    vi.mocked(connect).mockRejectedValueOnce({ code: 'server_4', message: 'Invalid invite' })
+    const invoke = vi.fn(async (command: string) => {
+      switch (command) {
+        case 'server_profile_choices':
+          return {
+            profiles: restored
+              ? [{ id: 'primary', name: 'River', photo: null, username: null }]
+              : [],
+            revision: restored ? 'restored' : 'empty',
+          }
+        case 'choose_profile_backup':
+          return { id: 'example-file', filename: 'Example.sideband-backup' }
+        case 'restore_profile_backup':
+          restored = true
+          return 'River'
+        default:
+          return null
+      }
+    })
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
+    await open()
+    paste('Server: friends.example:5781\nAdvanced HTTPS port: 8443\nInvite code: Example')
+    fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'I already have a profile' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Restore from backup' }))
+    await screen.findByText(/friends.example:5781 · Invitation ready/)
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a backup file…' }))
+    fireEvent.change(await screen.findByLabelText('Recovery key'), {
+      target: { value: 'test words' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Restore profile' }))
+    const success = await screen.findByRole('region', { name: 'Welcome back, River' })
+    fireEvent.click(within(success).getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByLabelText('Username on Friends')).toHaveValue('river')
+    expect(screen.getByLabelText('Invite code')).toHaveValue('Example')
+    expect(probeServer).toHaveBeenCalledTimes(1)
+    expect(createLocalProfile).not.toHaveBeenCalled()
+    expect(connect).not.toHaveBeenCalled()
+    expect(JSON.stringify(invoke.mock.calls)).not.toContain('Example')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Remember this profile for Friends' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
+    await screen.findByRole('alert')
+    expect(connect).toHaveBeenCalledExactlyOnceWith({
+      host: 'friends.example',
+      port: 5781,
+      httpsPort: 8443,
+      profileId: 'primary',
+      username: 'river',
+      mode: 'profile',
+      inviteCode: 'Example',
+      rememberRevision: 'restored',
+    })
+  })
 
   it('ignores dismissal of a restore sheet replaced during its profile check', async () => {
     const request = deferred<string | null>()
@@ -721,6 +824,7 @@ describe('onboarding', () => {
       .mockReturnValue({ length: 1 } as DOMRectList)
     try {
       const address = await open()
+      fireEvent.change(address, { target: { value: 'friends.example' } })
       await waitFor(() => expect(address).toHaveFocus())
       fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Tab' })
       expect(screen.getByText('Advanced connection options')).toHaveFocus()
@@ -744,7 +848,7 @@ describe('onboarding', () => {
 it('uses domain validation without asking for a fingerprint', async () => {
   vi.mocked(probeServer).mockResolvedValue({ ...metadata, publicCertificate: true, trusted: true })
   await discover()
-  expect(screen.getByText(/Verified domain certificate/)).toBeInTheDocument()
+  expect(screen.getByText(/Server verified/)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Join with profile' })).toBeEnabled()
   expect(approveFingerprint).not.toHaveBeenCalled()
 })
@@ -760,7 +864,7 @@ it('explicitly switches a legacy pin only through the validated domain action', 
   })
   fireEvent.click(screen.getByText('Advanced connection options'))
   fireEvent.click(screen.getByRole('button', { name: 'Use domain certificate validation' }))
-  await screen.findByText(/Verified domain certificate/)
+  await screen.findByText(/Server verified/)
   expect(enablePublicCertificate).toHaveBeenCalledWith({
     host: 'friends.example',
     port: 443,
@@ -787,43 +891,64 @@ it('keeps a failed domain switch out of the join step', async () => {
   expect(connect).not.toHaveBeenCalled()
 })
 
-it('guides a first profile through welcome, name and backup before the first server', async () => {
+it('starts with a pasted invitation and keeps it through verification, profile creation and Back', async () => {
   vi.mocked(getLocalProfile).mockResolvedValue(null)
-  vi.mocked(createLocalProfile).mockResolvedValue('Tommy')
-  render(<ConnectDialog />)
-  await screen.findByRole('heading', { name: 'Welcome to Sideband' })
-  expect(screen.getByText('Step 1 of 3')).toBeVisible()
-  expect(screen.queryByLabelText('Server address or invitation')).toBeNull()
-  // The first profile is required, so these steps cannot be closed.
-  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
-  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
-  expect(useAppStore.getState().connectOpen).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Get started' }))
-  await screen.findByRole('heading', { name: 'Name your profile' })
-  expect(screen.getByText('Step 2 of 3')).toBeVisible()
-  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
+  vi.mocked(createLocalProfile).mockResolvedValue('Åse Lund')
+  const address = await open()
+  expect(screen.getByRole('heading', { name: 'Join a server' })).toBeVisible()
+  fireEvent.paste(address, {
+    clipboardData: { getData: () => 'Server: friends.example:5781\nInvite code: Welcome' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+  await screen.findByRole('heading', { name: 'Check the server fingerprint' })
+  expect(screen.queryByLabelText('Profile name')).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: /I compared/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Trust this server' }))
+  const name = await screen.findByLabelText('Profile name')
+  expect(name).toHaveFocus()
+  expect(screen.getByText('friends.example:5781')).toBeVisible()
+  const button = screen.getByRole('button', { name: 'Continue' })
+  expect(button).toBeDisabled()
+  fireEvent.change(name, { target: { value: ' Åse Lund ' } })
+  fireEvent.click(button)
+  const username = await screen.findByLabelText('Username on Friends')
+  expect(username).toHaveValue('')
+  expect(screen.getByLabelText('Invite code')).toHaveValue('Welcome')
+  fireEvent.change(username, { target: { value: 'ase.lund' } })
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Get started' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('Choose a profile name')
-  fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: ' Tommy ' } })
+  expect(screen.getByLabelText('Server address or invitation')).toHaveValue('friends.example:5781')
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-  await screen.findByRole('heading', { name: 'Keep your profile safe' })
-  expect(createLocalProfile).toHaveBeenCalledWith('Tommy')
-  expect(screen.getByText('Step 3 of 3')).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Save a backup' })).toBeEnabled()
-  fireEvent.click(screen.getByRole('button', { name: 'Later' }))
-  await screen.findByLabelText('Server address or invitation')
+  expect(screen.getByLabelText('Username on Friends')).toHaveValue('ase.lund')
+  expect(screen.getByLabelText('Invite code')).toHaveValue('Welcome')
   expect(connect).not.toHaveBeenCalled()
+  expect(probeServer).toHaveBeenCalledTimes(1)
+  expect(createLocalProfile).toHaveBeenCalledExactlyOnceWith('Åse Lund')
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  fireEvent.change(screen.getByLabelText('Server address or invitation'), {
+    target: { value: 'another.example' },
+  })
+  expect(screen.queryByText('Invitation code included')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+  await screen.findByRole('heading', { name: 'Check the server fingerprint' })
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
 })
 
-it('offers linking and restoring to someone who already has a profile', async () => {
+it('keeps a verified destination when an existing profile owner cancels a restore', async () => {
   vi.mocked(getLocalProfile).mockResolvedValue(null)
-  render(<ConnectDialog />)
+  vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
+  await discover()
   fireEvent.click(await screen.findByRole('button', { name: 'I already have a profile' }))
   expect(screen.getByRole('button', { name: 'Link this computer' })).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'Restore from backup' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Restore from backup' }))
+  const restore = await screen.findByRole('button', { name: 'Restore profile' })
+  expect(restore).toBeDisabled()
+  const recovery = screen.getByRole('dialog', { name: 'Profile recovery' })
+  fireEvent.click(within(recovery).getByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(restore).not.toBeInTheDocument())
+  expect(screen.getByRole('heading', { name: 'Name your profile' })).toBeVisible()
+  expect(screen.getByText('friends.example:5781')).toBeVisible()
   expect(createLocalProfile).not.toHaveBeenCalled()
+  expect(connect).not.toHaveBeenCalled()
 })
 
 it.each([

@@ -190,6 +190,8 @@ pub struct ProfileChoice {
     pub name: String,
     pub photo: Option<String>,
     pub username: Option<String>,
+    /// Unlike the local profile slot, a membership cannot be reused by another account.
+    pub user_id: Option<String>,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct ProfileChoices {
@@ -320,6 +322,7 @@ impl SelectionIndex {
                 name: rec.name.clone(),
                 photo: if photos { rec.photo.clone() } else { None },
                 username: member.map(|m| m.username.clone()),
+                user_id: member.map(|m| m.user_id.clone()),
             });
         }
         for key in &self.missing {

@@ -91,7 +91,8 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   await page.addInitScript(connectRoom, {
     roomName: 'Green Room',
     startInVoice: false,
-    connectedIdentity: { username: 'alex', displayName: 'Alex Morgan', profileId: null },
+    profileName: 'Alex',
+    connectedIdentity: { username: 'alex', displayName: 'Alex Morgan', profileId: 'primary' },
     extraRooms: [{ id: 'backstage', name: 'Backstage' }],
     permissions: { canManageServer: true },
   })
@@ -106,12 +107,27 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   assert.match(await member.locator('time').innerText(), compact ? /14:00/ : /20:00/)
   await page.evaluate(() => document.fonts.ready)
   await capture('member')
+  assert.equal(await button('Open #general', member).count(), 1)
+  const startup = page.getByRole('checkbox', {
+    name: 'Connect to Night Shift when Sideband starts',
+  })
+  assert.equal(await startup.isChecked(), false)
+  await startup.press('Space')
+  assert.equal(await startup.isChecked(), true)
+  assert.equal(await page.getByRole('heading', { name: 'Welcome', exact: true }).count(), 1)
+  assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+  await page.evaluate(() => window.setRoomAccess('general', false))
+  await button('Open #general', member).waitFor({ state: 'detached' })
+  await page.evaluate(() => window.setRoomAccess('general', true))
+  await button('Open #general', member).waitFor()
+  assert.ok(await startup.isChecked())
   await button('Green Room chat', member).click()
   await page.getByRole('heading', { name: 'Green Room', exact: true }).waitFor()
   assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
   if (compact) await button('Channels').click()
   await button('Welcome').click()
   await member.waitFor()
+  assert.equal(await startup.isChecked(), true)
   await button('Personal settings').click()
   await button('Server administration').click()
   await button('Welcome page').click()
@@ -191,6 +207,8 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   const preview = page.getByRole('dialog', { name: 'Preview' })
   await preview.getByText('Tonight').waitFor()
   assert.ok(await button('Green Room chat', preview).isDisabled())
+  assert.ok(await button('Open #general', preview).isDisabled())
+  assert.equal(await preview.locator('.welcome-startup').count(), 0)
   assert.ok(await button('Studio handbook', preview).isDisabled())
   assert.equal(
     await preview.locator('article > :first-child').getAttribute('class'),

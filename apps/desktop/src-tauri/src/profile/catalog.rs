@@ -258,6 +258,26 @@ mod tests {
     }
 
     #[test]
+    fn startup_checks_the_saved_user_before_opening_keys() {
+        use crate::profile::{SignIn, create, profile_credentials, tests::MemoryVault};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.json");
+        create(&path, "Sam", &MemoryVault::default()).unwrap();
+        let m = member();
+        let id = m.server_id().unwrap();
+        remember(&path, m.clone()).unwrap();
+        let locked = MemoryVault::default();
+        let attempt = |user_id| {
+            profile_credentials(&path, &id, SignIn::Startup { user_id }, &locked)
+                .err()
+                .unwrap()
+                .code
+        };
+        assert_eq!(attempt(member().user_id), "membership_changed");
+        assert_eq!(attempt(m.user_id), "profile_locked");
+    }
+
+    #[test]
     fn old_profile_records_gain_only_confirmed_memberships() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("profile.json");

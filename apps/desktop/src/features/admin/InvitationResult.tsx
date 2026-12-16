@@ -66,7 +66,8 @@ export function InvitationResult({
   fields.push([invitationLabels.code, invite.code])
   if (invite.expiresAt != null) fields.push(['Expires', time.expiry.format(invite.expiresAt)])
   const title = `Join ${server.label} on Sideband`
-  const instruction = 'In Sideband, choose Add server and paste this invitation.'
+  const instruction =
+    'Open Sideband and paste this whole message. Already set up? Choose Add server first.'
   const invitation = [
     title,
     instruction,

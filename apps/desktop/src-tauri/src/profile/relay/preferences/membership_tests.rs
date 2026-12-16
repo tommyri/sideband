@@ -124,6 +124,34 @@ fn own_id(client: &Client) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn startup_cancellation_only_closes_its_own_session() {
+    let world = LoopbackRelay::new().await;
+    let pair = Pair::on(&world).await;
+    let id = world.address.id().unwrap();
+    let pc = &pair.pc;
+    let user_id = member_of(pc, &id).unwrap().user_id;
+    let mode = SignIn::Startup { user_id };
+    let client = sign_in(&world, pc, &pair.vault, mode).await;
+    pc.clients()
+        .insert_session(client, Some("primary".into()), Some("first".into()))
+        .unwrap();
+    let cancel =
+        |token: &str| crate::commands::disconnect_session(pc, id.as_str(), Some(token.to_owned()));
+    cancel("stale").await.unwrap();
+    assert!(pc.client(&id).is_some());
+    cancel("first").await.unwrap();
+    assert!(pc.client(&id).is_none());
+
+    let client = sign_in(&world, pc, &pair.vault, SignIn::SavedMembership).await;
+    pc.clients()
+        .insert_session(client, Some("primary".into()), None)
+        .unwrap();
+    cancel("first").await.unwrap();
+    let manual = pc.clients().remove(&id).expect("manual session");
+    crate::state::close(manual).await;
+}
+
+#[tokio::test]
 async fn a_synced_default_change_leaves_the_connected_account_in_place() {
     let world = LoopbackRelay::new().await;
     let pair = Pair::on(&world).await;
@@ -132,7 +160,7 @@ async fn a_synced_default_change_leaves_the_connected_account_in_place() {
     let user = own_id(&client);
     pair.pc
         .clients()
-        .insert_session(client, Some("primary".into()))
+        .insert_session(client, Some("primary".into()), None)
         .unwrap();
     let original = pair.pc.client(&id).unwrap();
     for choice in [Some("primary"), None] {

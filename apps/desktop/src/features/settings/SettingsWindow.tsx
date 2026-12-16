@@ -20,6 +20,7 @@ import { TaskHeadingLevel } from '../profile/headingLevel'
 import { AudioSettings } from './audio/AudioSettings'
 import { ShortcutSettings } from './shortcuts/ShortcutSettings'
 import { NotificationSettings } from '../notifications/NotificationSettings'
+import { StartupSettings } from '../startup/StartupSettings'
 import { DisplaySettings } from '../display/DisplaySettings'
 import { UpdatesPanel } from '../updates/UpdatesPanel'
 import { useUpdates } from '../updates/store'
@@ -42,6 +43,10 @@ import { adminTools, type AdminTool } from './adminPermissions'
 import './settings.css'
 import { serverName } from '../../lib/serverName'
 
+function StartupIcon({ size }: { size: number }) {
+  return <img src="/brand/sideband-mark.svg" width={size} height={size} alt="" />
+}
+
 const icons = {
   profile: UserRound,
   sync: Cloud,
@@ -49,6 +54,7 @@ const icons = {
   shortcuts: Keyboard,
   notifications: Bell,
   display: Monitor,
+  startup: StartupIcon,
   updates: Download,
   admin: Shield,
 }
@@ -118,6 +124,15 @@ function SyncPage() {
 export function SettingsWindow() {
   const route = useSettings((state) => state.route)
   if (!route) return null
+  // Keep recovery words mounted even if the conversation goes away. The
+  // standalone profile dialog has already guarded the exit when close runs.
+  if (route.backupFromChat)
+    return (
+      <ProfileSettings
+        initialSection="backup"
+        close={() => useSettings.setState({ route: null })}
+      />
+    )
   return <WindowContents route={route} />
 }
 
@@ -176,7 +191,9 @@ function WindowContents({
       }}
     >
       <header className="settings-titlebar">
-        <h1 id="settings-window-title">Settings</h1>
+        <h1 id="settings-window-title">
+          {section === 'startup' ? 'Personal settings' : 'Settings'}
+        </h1>
         <button
           className="settings-close"
           disabled={locked || profileEdits.busy}
@@ -222,7 +239,9 @@ function WindowContents({
           {section !== 'profile' && section !== 'sync' && section !== 'admin' && (
             <h2 tabIndex={-1}>
               {sections[section]}
-              {section === 'display' && <span className="display-device">On this device</span>}
+              {(section === 'display' || section === 'startup') && (
+                <span className="display-device">On this device</span>
+              )}
             </h2>
           )}
           {section === 'profile' && (
@@ -248,6 +267,7 @@ function WindowContents({
           {section === 'shortcuts' && <ShortcutSettings close={close} />}
           {section === 'notifications' && <NotificationSettings close={close} />}
           {section === 'display' && <DisplaySettings />}
+          {section === 'startup' && <StartupSettings />}
           {section === 'updates' && <UpdatesPanel />}
           {section === 'admin' && server && view && (
             <ServerAdministration

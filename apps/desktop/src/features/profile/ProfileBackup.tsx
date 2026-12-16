@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { FileText, KeyRound } from 'lucide-react'
+import { BackupReady, Instruction, RecoveryWords } from './backup/BackupHandoff'
 import { SettingsLeaveGuard } from '../settings/SettingsLeaveGuard'
 import { openSettings } from '../settings/navigation'
 import { saveBackup, selectBackup, restoreBackup, type SelectedBackup } from './backup/api'
+import { clearBackupReminder } from './backup/reminder'
 import { useTaskHeadings } from './headingLevel'
 import './profile-backup.css'
 
@@ -10,10 +12,21 @@ type Props = {
   initialMode?: 'backup' | 'restore'
   onDone?: (name: string) => void
   onCancel?: () => void
+  fromChat?: boolean
   onInstalled?: () => void
+  onInstalling?: (busy: boolean) => void
+  destination?: { name: string; hasInvite: boolean; caption: string }
 }
 
-export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInstalled }: Props) {
+export function ProfileBackup({
+  initialMode = 'backup',
+  onDone,
+  onCancel,
+  fromChat,
+  onInstalled,
+  onInstalling,
+  destination,
+}: Props) {
   const [step, setStep] = useState<'backup' | 'key' | 'saved' | 'restore' | 'restored'>(initialMode)
   const [filename, setFilename] = useState('')
   const [recoveryWords, setRecoveryWords] = useState('')
@@ -22,9 +35,8 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [copyStatus, setCopyStatus] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
-  const { Title, Subtitle } = useTaskHeadings()
+  const { Title } = useTaskHeadings()
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
   const active = useRef(true)
@@ -62,7 +74,6 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
       if (!backup || !active.current) return
       setFilename(backup.filename)
       setRecoveryWords(backup.words)
-      setCopyStatus('')
       setStep('key')
     })
   }
@@ -82,7 +93,11 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
   function restore() {
     if (!selected || !words.trim()) return
     void run(async () => {
-      const restoredName = await restoreBackup(selected.id, words)
+      onInstalling?.(true)
+      const restoredName = await restoreBackup(selected.id, words).finally(() =>
+        onInstalling?.(false),
+      )
+      clearBackupReminder()
       onInstalled?.()
       if (!active.current) return
       setWords('')
@@ -92,50 +107,59 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
     })
   }
 
-  const keyWords = recoveryWords.split(/\s+/)
   const title = {
     backup: 'Back up your profile',
-    key: 'Keep your recovery words',
+    key: fromChat ? 'Save your recovery key' : 'Keep your recovery words',
     saved: 'Your backup is ready',
     restore: 'Recover your profile',
-    restored: 'Profile restored',
+    restored: destination ? `Welcome back, ${name}` : 'Profile restored',
   }[step]
   return (
     <section
       className={`profile-backup${step === 'key' || step === 'saved' ? ' backup-handoff' : ''}`}
+      data-step={step}
       aria-labelledby={id}
       aria-busy={busy}
     >
+      {(fromChat || destination) && (
+        <header>
+          <img src="/brand/sideband-mark.svg" width="28" height="28" alt="" />
+          Sideband
+          <span>
+            {step === 'restored'
+              ? 'Profile recovery'
+              : (destination?.caption ??
+                (step === 'key' ? 'Profile backup' : 'Settings / Devices'))}
+          </span>
+        </header>
+      )}
       <Title ref={heading} id={id} className="profile-task-title" tabIndex={-1}>
         {title}
       </Title>
       {step === 'backup' && (
         <>
           <p>If you lose your devices, you’ll need two things to get your profile back.</p>
-          <div className="backup-instruction">
-            <FileText aria-hidden="true" />
-            <div>
-              <strong>1. Save the backup file</strong>
-              <p>
-                Save this encrypted file in a private folder in iCloud Drive or Google Drive. Choose
-                an account you can open even if you lose this computer.
-              </p>
-            </div>
+          <Instruction icon={FileText} title="1. Save the backup file">
+            Save this encrypted file in a private folder in iCloud Drive or Google Drive. Choose an
+            account you can open even if you lose this computer.
+          </Instruction>
+          <Instruction icon={KeyRound} title="2. Keep the recovery key">
+            These words unlock the file.{' '}
+            {fromChat
+              ? 'If the file is in your cloud drive, keep the words in your password manager or on paper in a safe place.'
+              : 'Keep them in your password manager or on paper in a safe place.'}
+          </Instruction>
+          <div className="backup-actions">
+            <button type="button" className="button primary" disabled={busy} onClick={save}>
+              Save backup file
+            </button>
+            {fromChat && (
+              <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>
+                Back
+              </button>
+            )}
           </div>
-          <div className="backup-instruction">
-            <KeyRound aria-hidden="true" />
-            <div>
-              <strong>2. Keep the recovery key</strong>
-              <p>
-                These words unlock the file. Keep them in your password manager or on paper in a
-                safe place.
-              </p>
-            </div>
-          </div>
-          <button type="button" className="button primary" disabled={busy} onClick={save}>
-            Save backup file
-          </button>
-          <details>
+          <details open={fromChat}>
             <summary>Other places to keep the file</summary>
             <p>
               A USB drive works too. If your password manager lets you attach files, you can keep
@@ -145,63 +169,20 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
         </>
       )}
       {step === 'key' && (
-        <>
-          <p>
-            You saved {filename}. These 12 words open that file. Keep them somewhere you can reach
-            if you lose this computer.
-          </p>
-          <div className="backup-words">
-            <span>Recovery words</span>
-            <p aria-label="Recovery words">
-              {keyWords.slice(0, 6).join(' ')}
-              {'\n'}
-              {keyWords.slice(6).join(' ')}
-            </p>
-          </div>
-          <p>
-            Use your password manager or write the words on paper. Keep them separate from the
-            backup file.
-          </p>
-          <div className="backup-actions">
-            <button
-              type="button"
-              className="button secondary"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(recoveryWords)
-                  setCopyStatus('Words copied. Paste them somewhere safe before you leave.')
-                } catch {
-                  setCopyStatus('Select the words above to copy them, or write them on paper.')
-                }
-              }}
-            >
-              Copy words
-            </button>
-            <button
-              type="button"
-              className="button primary"
-              onClick={() => {
-                setRecoveryWords('')
-                setCopyStatus('')
-                setStep('saved')
-              }}
-            >
-              I saved my key
-            </button>
-          </div>
-          {copyStatus && <p role="status">{copyStatus}</p>}
-        </>
+        <RecoveryWords
+          fromChat={fromChat}
+          filename={filename}
+          recoveryWords={recoveryWords}
+          confirm={() => {
+            clearBackupReminder()
+            setRecoveryWords('')
+            setStep('saved')
+          }}
+        />
       )}
       {step === 'saved' && (
         <>
-          <p>
-            Keep your backup file and its 12 words in separate places you can reach from another
-            computer.
-          </p>
-          <div className="backup-next-device">
-            <Subtitle>On your new computer</Subtitle>
-            <p>Choose Restore from backup, select {filename}, and enter the words you kept.</p>
-          </div>
+          <BackupReady fromChat={fromChat} filename={filename} />
           <button
             type="button"
             className="button primary"
@@ -217,37 +198,49 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
             Choose your backup file. Then type or paste the words you kept when you saved it. Those
             words are your recovery key.
           </p>
-          <div>
+          <div className="backup-file">
             <strong>Backup file</strong>
-            <div className="backup-actions">
-              {selected && <span className="backup-filename">{selected.filename}</span>}
+            <div className={destination ? 'recovery-file' : 'backup-actions'}>
+              {destination && <FileText size={18} aria-hidden="true" />}
+              {selected && (
+                <span className="backup-filename">
+                  {selected.filename}
+                  {destination && <small>Selected backup file</small>}
+                </span>
+              )}
               <button type="button" className="button secondary" disabled={busy} onClick={choose}>
-                {selected ? 'Change file' : 'Choose backup file'}
+                {selected
+                  ? 'Change file'
+                  : destination
+                    ? 'Choose a backup file…'
+                    : 'Choose backup file'}
               </button>
             </div>
           </div>
-          <label>
-            Recovery key
-            <input
-              type="password"
-              ref={input}
-              value={words}
-              onChange={(e) => {
-                setWords(e.target.value)
-                setError('')
-              }}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              disabled={busy}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  restore()
-                }
-              }}
-            />
-          </label>
+          {(!destination || selected) && (
+            <label>
+              Recovery key
+              <input
+                type="password"
+                ref={input}
+                value={words}
+                onChange={(e) => {
+                  setWords(e.target.value)
+                  setError('')
+                }}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                disabled={busy}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    restore()
+                  }
+                }}
+              />
+            </label>
+          )}
           <div className="profile-confirm-actions">
             <button
               type="button"
@@ -264,7 +257,9 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
             )}
           </div>
           <details>
-            <summary>Missing your file or key?</summary>
+            <summary>
+              {destination && <KeyRound size={16} aria-hidden="true" />}Missing your file or key?
+            </summary>
             <p>
               <strong>Missing the file?</strong> Check your private cloud folder, USB drive and
               password manager attachments. You can use another copy of the same file.
@@ -281,7 +276,13 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
           </details>
         </>
       )}
-      {step === 'restored' && (
+      {step === 'restored' && destination && (
+        <p>
+          Your profile is ready. Continue to {destination.name}
+          {destination.hasInvite && ' with the invitation you pasted'}.
+        </p>
+      )}
+      {step === 'restored' && !destination && (
         <p>
           <strong>{name}</strong> is ready on this computer. Reconnect to your servers to confirm
           access.
@@ -289,21 +290,25 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
       )}
       {step === 'restored' && onDone && (
         <>
-          <p>Lost your other computer? Remove its access from your linked devices.</p>
+          {!destination && (
+            <p>Lost your other computer? Remove its access from your linked devices.</p>
+          )}
           <div className="backup-restored-actions">
             <button type="button" className="button primary" onClick={() => onDone(name)}>
               Continue
             </button>
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => {
-                onDone(name)
-                openSettings('profile', { profileSection: 'devices' })
-              }}
-            >
-              Review devices
-            </button>
+            {!destination && (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  onDone(name)
+                  openSettings('profile', { profileSection: 'devices' })
+                }}
+              >
+                Review devices
+              </button>
+            )}
           </div>
         </>
       )}
@@ -320,7 +325,6 @@ export function ProfileBackup({ initialMode = 'backup', onDone, onCancel, onInst
           onReturn={() => heading.current?.focus()}
           onDiscard={() => {
             setRecoveryWords('')
-            setCopyStatus('')
             setStep('backup')
           }}
         />

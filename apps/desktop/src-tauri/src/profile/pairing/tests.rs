@@ -140,6 +140,7 @@ mod desktop {
                 profile_id: None,
                 remember_revision: None,
                 default_revision: None,
+                startup: None,
                 host: address.host.clone(),
                 port: address.port,
                 https_port: address.https_port,
@@ -341,6 +342,7 @@ mod desktop {
             profile_id: None,
             remember_revision: None,
             default_revision: None,
+            startup: None,
         };
         let (again, _) = crate::commands::connect_client(&reopened, input)
             .await

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { isTauri } from '../../../lib/tauri'
+import { stopLaunch } from '../../startup/launch'
 import { listenForPairing } from './api'
 
 export function usePairingLink() {
@@ -8,7 +9,10 @@ export function usePairingLink() {
     if (!isTauri()) return
     let active = true
     const stop = listenForPairing((value) => {
-      if (active) setLink(value)
+      if (active) {
+        stopLaunch()
+        setLink(value)
+      }
     }).catch(() => undefined)
     return () => {
       active = false

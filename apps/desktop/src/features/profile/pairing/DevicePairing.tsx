@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import type { PairView } from '../../../lib/generated/PairView'
 import { friendlyError } from '../../onboarding/validation'
+import { clearBackupReminder } from '../backup/reminder'
 import {
   startPairing,
   joinPairing,
@@ -16,6 +17,7 @@ import './pairing.css'
 type Props = {
   source: boolean
   invitation?: string
+  joiningServer?: string
   onInstalling?: (busy: boolean) => void
   onInstalled?: () => void
   onLinked: (name: string) => void
@@ -39,6 +41,7 @@ const defaultDevice = () =>
 export function DevicePairing({
   source,
   invitation = '',
+  joiningServer,
   onInstalling,
   onInstalled,
   onLinked,
@@ -147,7 +150,10 @@ export function DevicePairing({
     setError('')
     try {
       const next = await updatePairing(id, action)
-      if (next.kind === 'linked') onInstalled?.()
+      if (next.kind === 'linked') {
+        clearBackupReminder()
+        onInstalled?.()
+      }
       if (!mounted.current || session.current !== id) return
       session.current = ''
       setView(next)
@@ -176,7 +182,11 @@ export function DevicePairing({
       {!view && (
         <>
           <Title ref={heading} className="profile-task-title" tabIndex={-1}>
-            {source ? 'Link a device' : 'Link this computer'}
+            {source
+              ? 'Link a device'
+              : joiningServer
+                ? 'Enter pairing details'
+                : 'Link this computer'}
           </Title>
           {source ? (
             <>
@@ -237,12 +247,24 @@ export function DevicePairing({
                   required
                 />
               </label>
-              <button
-                className="button primary"
-                disabled={pending || !name.trim() || !input.trim() || (!hasLink && !code.trim())}
-              >
-                {pending ? 'Requesting access…' : 'Request access'}
-              </button>
+              <div className={joiningServer ? 'profile-confirm-actions' : undefined}>
+                <button
+                  className="button primary"
+                  disabled={pending || !name.trim() || !input.trim() || (!hasLink && !code.trim())}
+                >
+                  {pending ? 'Requesting access…' : 'Request access'}
+                </button>
+                {joiningServer && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    disabled={pending}
+                    onClick={onClose}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
           )}
         </>
@@ -394,10 +416,12 @@ export function DevicePairing({
       {view?.kind === 'linked' && (
         <>
           <Title ref={heading} className="profile-task-title" tabIndex={-1}>
-            This computer is linked
+            {joiningServer ? 'Profile linked' : 'This computer is linked'}
           </Title>
           <p>
-            Choose a saved server, then select Connect to open its text channels and voice rooms.
+            {joiningServer
+              ? `${view.name}’s profile is ready on ${name}. Continue to ${joiningServer}.`
+              : 'Choose a saved server, then select Connect to open its text channels and voice rooms.'}
           </p>
           <button className="button primary" onClick={() => onLinked(view.name)}>
             Continue

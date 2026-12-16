@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, X } from 'lucide-react'
+import type { ProbeInput } from '../../lib/bindings'
 import { refreshServers } from '../../store/app-store'
 import { createLocalProfile, getLocalProfile } from '../onboarding/localProfile'
 import { friendlyError } from '../onboarding/validation'
@@ -60,6 +61,7 @@ export function ProfileSettings({
   focusName,
   onInstalling,
   invitation,
+  destination,
   close,
   onRestored,
 }: {
@@ -71,10 +73,13 @@ export function ProfileSettings({
   onInstalling?: (busy: boolean) => void
   initialSection?: 'home' | 'restore' | 'join' | 'pair' | 'backup' | 'devices'
   invitation?: string
+  destination?: { name: string; target: ProbeInput; hasInvite: boolean }
   close: () => void
   onRestored?: (name: string) => void
 }) {
   const [section, setSection] = useState<Section>(initialSection)
+  const firstBackup = !embedded && initialSection === 'backup'
+  const fullScreen = firstBackup || (!!destination && initialSection === 'restore')
   const [name, setName] = useState<string | null>()
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState(false)
@@ -85,7 +90,9 @@ export function ProfileSettings({
   const heading = useRef<HTMLHeadingElement>(null)
   const lastSection = useRef<Section>(initialSection)
   // In Settings, the window focuses the page heading; a link straight to a task focuses that task.
-  const mountFocus = useRef(embedded ? (initialSection === 'home' ? null : 'task') : 'dialog')
+  const mountFocus = useRef(
+    embedded || fullScreen ? (initialSection === 'home' ? null : 'task') : 'dialog',
+  )
   useEffect(() => {
     const trigger = document.activeElement
     const modal = dialog.current
@@ -93,19 +100,20 @@ export function ProfileSettings({
     modal?.showModal()
     if (mountFocus.current === 'dialog') heading.current?.focus()
     else if (mountFocus.current === 'task') focusTask(content.current)
-    void getLocalProfile()
-      .then((profile) => {
-        if (active) setName(profile)
-      })
-      .catch((e: unknown) => {
-        if (active) setError(friendlyError(e))
-      })
+    if (!fullScreen)
+      void getLocalProfile()
+        .then((profile) => {
+          if (active) setName(profile)
+        })
+        .catch((e: unknown) => {
+          if (active) setError(friendlyError(e))
+        })
     return () => {
       active = false
       modal?.close()
       if (modal && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus()
     }
-  }, [])
+  }, [fullScreen])
   useEffect(() => {
     if (lastSection.current === section) return
     if (section === 'home') {
@@ -172,6 +180,15 @@ export function ProfileSettings({
   const goToSync = () => (embedded ? openSettings('sync') : setSection('sync'))
   const backLabel =
     title === 'Profile and devices' ? 'Back to profile and devices' : `Back to ${title}`
+  const host = destination?.target.host
+  const caption =
+    destination && host
+      ? `${destination.name} · ${host.includes(':') ? `[${host}]` : host}:${destination.target.port}${destination.hasInvite ? ' · Invitation ready' : ''}`
+      : 'Profile and devices'
+  const markInstalling = (busy: boolean) => {
+    setInstalling(busy)
+    onInstalling?.(busy)
+  }
   const body = (
     <>
       {embedded && section === 'home' && (
@@ -179,8 +196,14 @@ export function ProfileSettings({
           {title}
         </h2>
       )}
-      {(!embedded || section !== 'home') && (
+      {!fullScreen && (!embedded || section !== 'home') && (
         <header>
+          {destination && (
+            <span className="join-brand">
+              <img src="/brand/sideband-mark.svg" width="28" height="28" alt="" />
+              Sideband
+            </span>
+          )}
           {section !== 'home' && (embedded || initialSection === 'home') && (
             <button
               type="button"
@@ -195,7 +218,7 @@ export function ProfileSettings({
           )}
           {!embedded && (
             <h2 ref={heading} id="profile-settings-title" tabIndex={-1}>
-              Profile and devices
+              {caption}
             </h2>
           )}
           {!embedded && (
@@ -211,11 +234,19 @@ export function ProfileSettings({
           )}
         </header>
       )}
-      <div className="profile-settings-content" ref={content} tabIndex={-1}>
+      <div
+        className={fullScreen ? undefined : 'profile-settings-content'}
+        ref={content}
+        tabIndex={-1}
+      >
         {error && <p role="alert">{error}</p>}
         {section === 'restore' && (
           <ProfileBackup
             initialMode="restore"
+            destination={
+              destination && { name: destination.name, hasInvite: destination.hasInvite, caption }
+            }
+            onInstalling={markInstalling}
             onInstalled={embedded ? profileInstalled : undefined}
             onCancel={initialSection === 'restore' ? close : () => setSection('home')}
             onDone={(value) => void restored(value)}
@@ -297,10 +328,8 @@ export function ProfileSettings({
             source={section === 'pair'}
             onInstalled={embedded ? profileInstalled : undefined}
             invitation={invitation}
-            onInstalling={(busy) => {
-              setInstalling(busy)
-              onInstalling?.(busy)
-            }}
+            joiningServer={destination?.name}
+            onInstalling={markInstalling}
             onChooseRelay={goToSync}
             onClose={close}
             onLinked={(value) => void restored(value)}
@@ -308,7 +337,12 @@ export function ProfileSettings({
         )}
         {section === 'devices' && <DeviceList onManageBackup={() => setSection('backup')} />}
         {section === 'sync' && <SyncServers onManageBackup={() => setSection('backup')} />}
-        {section === 'backup' && <ProfileBackup onCancel={() => setSection('home')} />}
+        {section === 'backup' && (
+          <ProfileBackup
+            fromChat={firstBackup}
+            onCancel={firstBackup ? close : () => setSection('home')}
+          />
+        )}
       </div>
     </>
   )
@@ -320,9 +354,11 @@ export function ProfileSettings({
     )
   return (
     <dialog
-      className="profile-settings"
+      className={fullScreen ? 'first-backup' : 'profile-settings'}
+      data-joining={!!destination || undefined}
       ref={dialog}
-      aria-labelledby="profile-settings-title"
+      aria-labelledby={fullScreen ? undefined : 'profile-settings-title'}
+      aria-label={firstBackup ? 'Profile backup' : fullScreen ? 'Profile recovery' : undefined}
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return
         e.preventDefault()
@@ -330,7 +366,7 @@ export function ProfileSettings({
         requestSettingsLeave(() => void dismiss())
       }}
     >
-      {body}
+      <TaskHeadingLevel.Provider value={fullScreen ? 2 : 3}>{body}</TaskHeadingLevel.Provider>
     </dialog>
   )
 }

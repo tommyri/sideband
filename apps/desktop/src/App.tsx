@@ -9,7 +9,8 @@ import { subscribeToClientEvents } from './lib/events'
 import { refreshServers, useAppStore } from './store/app-store'
 import { isTauri } from './lib/tauri'
 import { ServerHome } from './features/onboarding/ServerHome'
-import { getLocalProfile } from './features/onboarding/localProfile'
+import { openOnLaunch, useLaunch, watchLaunch } from './features/startup/launch'
+import { StartupConnection } from './features/startup/StartupConnection'
 import { ChannelWorkspace } from './features/channels/ChannelWorkspace'
 import { ShortcutGuard } from './features/settings/shortcuts/ShortcutGuard'
 import { DiagnosticsLauncher } from './features/diagnostics/DiagnosticsLauncher'
@@ -20,38 +21,18 @@ import { ToastRegion } from './components/Toast'
 
 export default function App() {
   const server = useAppStore((state) => state.servers.find((s) => s.id === state.selectedServerId))
+  const startup = useLaunch((s) => s.current)
   const [startupError, setStartupError] = useState('')
 
   useEffect(() => {
     let live = true
-    let stopWatching: (() => void) | undefined
+    const stopWatching = isTauri() ? watchLaunch() : undefined
     void subscribeToClientEvents()
       .then(() => {
         if (live) return refreshServers()
       })
       .then(() => {
-        if (!live || !isTauri()) return
-        const app = useAppStore.getState()
-        if (app.connectOpen) return
-        if (!app.servers.length) app.setConnectOpen(true)
-        // Everything in Sideband belongs to a profile, so the first one comes before the app.
-        else {
-          // An explicit join or server switch supersedes startup, even if the dialog
-          // has already closed by the time the credential store replies.
-          let current = true
-          stopWatching = useAppStore.subscribe((state) => {
-            if (state.connectOpen || state.selectedServerId !== app.selectedServerId)
-              current = false
-          })
-          void getLocalProfile()
-            .then((name) => {
-              if (live && current && name === null) app.setConnectOpen(true)
-            })
-            .catch(() => {
-              // An unreadable profile is reported where it is needed.
-            })
-            .finally(stopWatching)
-        }
+        if (live && isTauri()) openOnLaunch()
       })
       .catch(() => {
         if (live)
@@ -70,7 +51,9 @@ export default function App() {
       <div className="app-workspace">
         <ServerRail />
         {isTauri() ? (
-          server && ['connected', 'reconnecting', 'restoring'].includes(server.status.kind) ? (
+          server && startup?.target.serverId === server.id ? (
+            <StartupConnection server={server} current={startup} />
+          ) : server && ['connected', 'reconnecting', 'restoring'].includes(server.status.kind) ? (
             <ChannelWorkspace key={server.id} server={server.id} />
           ) : (
             <ServerHome />

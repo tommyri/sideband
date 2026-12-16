@@ -17,6 +17,8 @@ export function ServerHome() {
   const selectedServerId = useAppStore((s) => s.selectedServerId)
   const setConnectOpen = useAppStore((s) => s.setConnectOpen)
   const server = servers.find((s) => s.id === selectedServerId)
+  const selection = server?.profileSelection
+  const profile = selection?.memberships.find((m) => m.profileId === selection.defaultId)
   const offline = server?.status.kind === 'disconnected' || server?.status.kind === 'failed'
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,7 +55,8 @@ export function ServerHome() {
     void change(() => reorderServers(ids))
   }
   return (
-    <main className="server-home">
+    <main className={offline ? 'server-home startup-connection' : 'server-home'}>
+      {offline && <p>Servers</p>}
       <header className="server-home-heading">
         <h1>{server ? serverName(server) : 'A place for your people'}</h1>
         {server && (
@@ -99,6 +102,7 @@ export function ServerHome() {
           <p>
             {server.localName && `${server.label} · `}
             {server.host}:{server.port}
+            {profile && ` · ${profile.name}`}
           </p>
           <p className="server-connection-status">
             <span className={`status-dot ${server.status.kind}`} aria-hidden="true" />
@@ -115,7 +119,9 @@ export function ServerHome() {
             </p>
           )}
           <ServerNotices server={server.id} />
-          {offline && <SavedServerConnection key={server.id} server={server} />}
+          {offline && (
+            <SavedServerConnection key={server.id} server={server} profileName={profile?.name} />
+          )}
           {server.status.kind === 'connecting' && <p role="status">Connecting to the server…</p>}
           <details className="setup-checklist" open={!offline}>
             <summary>Audio setup</summary>

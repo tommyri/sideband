@@ -78,9 +78,9 @@ export function renameServer(serverId: string, name: string | null): Promise<voi
   return invokeBridge('rename_server', { serverId, name })
 }
 
-export async function disconnect(serverId: string): Promise<void> {
+export async function disconnect(serverId: string, startupAttempt?: string): Promise<void> {
   if (!isTauri()) return
-  return invokeBridge<void>('disconnect', { serverId })
+  return invokeBridge<void>('disconnect', { serverId, startupAttempt })
 }
 
 export function sendMessage(input: SendMessageInput): Promise<string> {

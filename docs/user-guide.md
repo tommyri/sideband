@@ -30,28 +30,26 @@ profile or link this computer to an existing one. Builds with Linux backup
 support use the system file chooser. Test recovery with a temporary profile
 until both Linux packages have passed the installed checks.
 
-1. On first launch, choose **Get started**, name your profile and choose
-   **Continue**. Save a backup or defer it. Already a member? Choose
-   **I already have a profile** on the welcome screen to link this computer
-   or [restore a backup](#use-a-sideband-profile-on-mac-or-windows).
-   **Join your first server** opens once you have a profile and no saved
-   servers. You can also choose **Add server** in the server rail.
-2. Paste your host’s whole invitation into **Server address or invitation**. Sideband fills in the address, any separate HTTPS port and the invite code. Choose **Find server** when you are ready to review the server. You can also enter an address manually. Sideband accepts
-   `host`, `host:port`, `ss://host:port`, and `[IPv6 address]:port`. The default
-   port is 443. If your host gave you a separate HTTPS port, enter it under
-   **Advanced connection options**. You can edit the address and retry a failed check.
-3. A verified domain or previously trusted fingerprint takes you to the join
-   screen. For a new self-signed certificate, compare the full SHA-256 fingerprint
-   with your host through a conversation you already trust. Confirm that it
-   matches and choose **Trust this server** to continue. The join screen shows
-   the server name and hostname with its public logo or initials.
-4. Check the profile name and photo or initial, confirm your username for this
-   community, and choose **Join with profile**. Usernames are 3–32 lowercase
-   letters, digits, underscores or dots, and the field tells you as you type if
-   a character can't be used. Invite-only servers also ask for the code from
-   your host. A pasted invitation already has its code filled in. A rejected
-   attempt keeps your username. Once connected, you can send a message before
-   setting up your microphone.
+1. On first launch, paste your host’s entire invitation into **Server
+   address or invitation**. If you already use Sideband, choose **Add server**
+   first. The address appears along with **Invitation code included** when
+   Sideband finds a code. The code stays on your device until you join.
+2. Choose **Find server**. You can also enter `host`, `host:port`,
+   `ss://host:port` or `[IPv6 address]:port`. The default port is 443.
+   Enter a separate HTTPS port under **Advanced connection options** if
+   the host gave you one. Pasting the full invitation fills this in for you.
+3. Check the destination. For a new self-signed certificate, compare the
+   **entire fingerprint** with the host through a conversation you trust.
+   Only confirm the match and choose **Trust this server** if every group
+   agrees. A verified domain or an unchanged trusted certificate skips this step.
+4. Name your profile and choose **Continue**, or choose **I already have a
+   profile** to link another computer or [restore a backup](#use-a-sideband-profile-on-mac-or-windows).
+   Your invitation stays ready. If there are several profiles, choose the one
+   you want to use here.
+5. Check the profile, username and any invite code. A server username needs
+   3–32 lowercase letters, digits, underscores or dots. Your profile name can
+   be different. Choose **Join with profile**. You’ll arrive on **Welcome**
+   without opening a channel or starting audio.
 
 If your invite is rejected, ask the host for a fresh code and retry with the
 same username. If your keyring is unavailable, follow the message and choose
@@ -62,14 +60,30 @@ If the server declines sign-in, check with the host before removing anything.
 Only if the host confirms the account was deleted should you choose **Remove
 server**, add it again and join with a new invitation as a new member.
 
-Next time, select the saved server. **Connect as** followed by your username
-signs in with your profile. **Connect to server** uses a saved session.
-Both use the saved voice and HTTPS ports. If the session has expired, return
-to profile sign-in. **Sign-in options** opens the profile choice for that
-community. **Connect** also opens the picker when there is no default.
-Closing it returns to the selected server. While adding
-a server, **Back** lets you correct the address or HTTPS port you entered.
-While open, the app reconnects after a network drop.
+With manual startup, select the saved server. **Connect as** opens the
+remembered profile. **Connect** lets you confirm a single profile or choose
+between several. **Connect to server** uses a saved session. Each uses the
+saved voice and HTTPS ports. If a session expires, use **Sign-in options**
+to sign in with your profile. Closing the dialog returns to the selected
+server. While adding a server, **Back** lets you correct the address or HTTPS
+port you entered. While open, the app reconnects after a network drop.
+
+### Choose what opens on launch
+
+By default, you choose when to connect. On a connected server’s **Welcome**
+page, check **Connect to … when Sideband starts** to open that server’s
+Welcome page as the current profile the next time you launch Sideband.
+
+In **Personal settings → Startup**, choose another saved server and profile,
+or select **Choose manually** to turn this off. The choice applies only on
+this device. It’s separate from which profile you remember for a server.
+Changing it leaves your current conversation and call alone.
+
+Choose **Cancel** during automatic connection to stay disconnected this time.
+If the server is offline or your profile is locked, resolve the issue and
+select **Try again**. If the certificate changes, verify the new fingerprint
+with the host before reconnecting. Sideband never tries a different profile
+on your behalf.
 
 ### Use a Sideband profile on Mac or Windows
 
@@ -78,8 +92,7 @@ same profile on this computer to join several communities without creating a
 password for each one.
 
 When you choose **Join with profile**, check the username others will see on
-this server. You can pick a different username for each community. For an invite-only server, check the code filled from the invitation or enter the code from your host. On your next visit, choose
-**Connect as** followed by your server username to sign in again. Your roles
+this server. You can pick a different username for each community. For an invite-only server, check the code filled from the invitation or enter the code from your host. Your roles
 and messages belong to your membership on that server.
 
 Click your avatar at the bottom of the server rail to see who you are on the selected server, including your server username. Choose **Device profile · …** to edit the named profile on this computer. When disconnected, choose **Profile settings**. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
@@ -91,7 +104,7 @@ Open **Personal settings → Profile and devices** to manage your devices and ba
   information and local membership details. Confirm the server name and address
   before saving. Saving or verifying a copy may ask you to unlock your profile
   key. If no server offers sync, you can still make a recovery backup.
-- **Link a device** creates a five-minute invitation on your chosen sync server. Keep the trusted computer connected. Open the pairing link on the other computer, or choose **Link this computer** on its first screen and enter both the sync server address and the one-time code. Give the computer a recognizable name. Compare the three words on both screens. If they match and you recognize the computer, select **Allow** on the trusted device, then **Finish linking** on the new one. If they differ, select **Deny request**. You can create a new code and try again. Open a server and sign in with your profile to use your existing membership. Microphone, push-to-talk and notifications stay local to each computer.
+- **Link a device** creates a five-minute invitation on your chosen sync server. Keep the trusted computer connected. Open the pairing link on the other computer, or choose **I already have a profile → Link this computer** after checking the server. Enter the sync server address and the one-time code. Give the computer a recognizable name. Compare the three words on both screens. If they match and you recognize the computer, select **Allow** on the trusted device, then **Finish linking** on the new one. If they differ, select **Deny request**. You can create a new code and try again. Open a server and sign in with your profile to use your existing membership. Microphone, push-to-talk and notifications stay local to each computer.
 - After linking, joining or removing a server on one computer updates your
   other computers through the sync server, even if they are never online at
   the same time. **Sync servers** shows **Waiting to sync** while this
@@ -113,10 +126,12 @@ Open **Personal settings → Profile and devices** to manage your devices and ba
   If you store the file as a password-manager attachment, keep the words on
   paper. **Copy words** and **I saved my key** are separate steps.
 
-On a fresh Mac or Windows installation, choose **Restore from backup** on the
-first join screen. Select the file and enter its words. You can open it even
-when every server is offline. Select a restored server and choose **Sign in
-with profile** when it is reachable. Its current roles, bans and device
+On a fresh Mac or Windows installation, verify the server, then choose
+**I already have a profile → Restore from backup**. Select the file and
+enter its words. Your pending invitation stays ready. To restore while
+every server is offline, close **Join a server** and open **Personal settings
+→ Profile and devices → Restore from backup**. Choose a restored server
+when it is reachable and confirm your profile. Its current roles, bans and device
 permissions still apply. If that server revoked the device that made your
 backup before you recovered access, contact its host. A file restores the memberships it contained when
 you saved it. Make a new backup after important changes.
@@ -147,12 +162,18 @@ Each new connection takes you to **Welcome**, even if you were reading a
 conversation when you disconnected. You choose what to open. Connecting
 leaves unread messages alone and keeps your microphone off.
 
+Choose **Open #general** to say hello when that channel is available. After
+your first successful message with a new profile, choose **Save a backup**.
+Keep the recovery words separate from the backup file. **Later** returns you
+to the conversation. You can also back up from **Personal settings → Profile
+and devices**, including before sending your first message.
+
 A server can show a greeting, an announcement, resources and events on
 Welcome. Event times use your device’s time zone. A room shortcut opens
 the chat without changing your microphone or voice connection. Resource
 buttons and web links open in your browser when you select them.
 
-In a compact window, choose **Open Channels** or **Channels**. Select a
+In a compact window, choose **Channels** or the default page’s **Open Channels**. Select a
 text channel or direct message to read it. To read a voice room’s messages
 without joining audio, choose the **chat bubble** beside its name. You can
 return to **Welcome** from the top of Channels at any time.

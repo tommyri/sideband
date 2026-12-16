@@ -227,12 +227,20 @@ pub(crate) async fn connect_client(
 ) -> Result<(Client, Option<String>), ApiError> {
     let key = ServerId::new(&input.host, input.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
-    crate::voice::stop(state, Some(key.as_str())).await?;
     let mut address = ServerAddr::new(&input.host, input.port).map_err(api_error)?;
     address.https_port = input.https_port;
     if input.port == 0 || input.https_port == 0 {
         return Err(ApiError::new("invalid_server", "Invalid port."));
     }
+    if let Some(startup) = &input.startup
+        && (input.mode != "linkedProfile"
+            || input.profile_id.is_none()
+            || state.client(&key).is_some()
+            || *state.cancelled_startup.borrow() == startup.attempt)
+    {
+        return Err(api_error(ClientError::Disconnected));
+    }
+    crate::voice::stop(state, Some(key.as_str())).await?;
     let is_profile = matches!(input.mode.as_str(), "profile" | "linkedProfile");
     let profile_id = input.profile_id.as_deref().unwrap_or("primary");
     let path = if is_profile {
@@ -255,7 +263,11 @@ pub(crate) async fn connect_client(
         "saved" => Credentials::Saved,
         "profile" | "linkedProfile" => {
             crate::profile::catalog::seed_trust(&path, &*state.pins, &key)?;
-            let sign_in = if input.mode == "linkedProfile" {
+            let sign_in = if let Some(startup) = &input.startup {
+                crate::profile::SignIn::Startup {
+                    user_id: startup.user_id.clone(),
+                }
+            } else if input.mode == "linkedProfile" {
                 crate::profile::SignIn::SavedMembership
             } else {
                 crate::profile::SignIn::WithUsername {
@@ -282,9 +294,19 @@ pub(crate) async fn connect_client(
         Some(s) => s.clone(),
         None => state.storage.clone(),
     };
-    let client = Client::connect_with_storage(address, credentials, state.pins.clone(), store)
-        .await
-        .map_err(api_error)?;
+    let request = Client::connect_with_storage(address, credentials, state.pins.clone(), store);
+    let client = if let Some(startup) = &input.startup {
+        // Interrupt the network exchange, but never drop an in-progress catalog write.
+        let mut cancelled = state.cancelled_startup.subscribe();
+        tokio::select! {
+            biased;
+            _ = cancelled.wait_for(|id| *id == startup.attempt) => Err(ClientError::Disconnected),
+            result = request => result,
+        }
+    } else {
+        request.await
+    }
+    .map_err(api_error)?;
     if let Some(scoped) = scoped {
         let verified = async {
             let (owner, user) = crate::profile::catalog::remember_at(&path, &client).await?;
@@ -331,21 +353,18 @@ async fn sync_server_label(
     }
 }
 
-#[tauri::command]
-pub async fn connect(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    input: ConnectInput,
-) -> Result<ConnectResult, ApiError> {
-    let _operation = state.operations.lock().await;
-    let (client, profile_id) = connect_client(&state, input).await?;
-    let address = client.address();
-    let server_id = address.id().map_err(api_error)?.as_str().to_owned();
-    let label = public_server_name(&client.state()).unwrap_or_else(|| address.host.clone());
-    let labelled = (server_id.clone(), label.clone());
+async fn prepare_session(
+    state: &AppState,
+    client: &Client,
+    key: &ServerId,
+) -> Result<String, ApiError> {
+    let label =
+        public_server_name(&client.state()).unwrap_or_else(|| client.address().host.clone());
+    let server_id = key.as_str().to_owned();
+    let saved = label.clone();
     state
         .storage
-        .write(move |storage| storage.label(&labelled.0, labelled.1))
+        .write(move |storage| storage.label(&server_id, saved))
         .await
         .map_err(api_error)?;
     if state.storage.notifications().dnd {
@@ -354,18 +373,37 @@ pub async fn connect(
             .await
             .map_err(api_error)?;
     }
+    Ok(label)
+}
+
+#[tauri::command]
+pub async fn connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: ConnectInput,
+) -> Result<ConnectResult, ApiError> {
+    let _operation = state.operations.lock().await;
+    let attempt = input.startup.as_ref().map(|s| s.attempt.clone());
+    let (client, profile_id) = connect_client(&state, input).await?;
+    let key = client.address().id().map_err(api_error)?;
+    let server_id = key.as_str().to_owned();
+    let label = prepare_session(&state, &client, &key).await?;
     let mut receiver = client.subscribe();
     let mut saved_label = label.clone();
     let emoji_events = client.subscribe();
     let event_server_id = server_id.clone();
     let notification_store = client.state();
     let view_events = notification_store.subscribe_views();
-    let key = address.id().map_err(api_error)?;
     let (previous, source) = {
-        let _publication = state.emoji.store.publication(&key).await;
+        let publication = state.emoji.store.publication(&key).await;
+        if attempt.as_ref() == Some(&*state.cancelled_startup.borrow()) {
+            drop(publication);
+            client.close().await;
+            return Err(api_error(ClientError::Disconnected));
+        }
         let mut clients = state.clients();
         let previous = clients
-            .insert_session(client, profile_id)
+            .insert_session(client, profile_id, attempt)
             .map_err(api_error)?;
         (
             previous,
@@ -456,10 +494,34 @@ pub async fn approve_fingerprint(
 }
 
 #[tauri::command]
-pub async fn disconnect(state: State<'_, AppState>, server_id: String) -> Result<(), ApiError> {
+pub async fn disconnect(
+    state: State<'_, AppState>,
+    server_id: String,
+    startup_attempt: Option<String>,
+) -> Result<(), ApiError> {
+    disconnect_session(&state, &server_id, startup_attempt).await
+}
+
+pub(crate) async fn disconnect_session(
+    state: &AppState,
+    server_id: &str,
+    startup_attempt: Option<String>,
+) -> Result<(), ApiError> {
+    let id = parse_server_id(server_id)?;
+    if let Some(attempt) = &startup_attempt {
+        state.cancelled_startup.send_replace(attempt.clone());
+    }
     let _operation = state.operations.lock().await;
-    crate::voice::stop(&state, Some(&server_id)).await?;
-    let id = parse_server_id(&server_id)?;
+    if let Some(attempt) = startup_attempt
+        && state
+            .clients()
+            .session(&id)
+            .and_then(|s| s.startup_attempt.as_ref())
+            != Some(&attempt)
+    {
+        return Ok(());
+    }
+    crate::voice::stop(state, Some(server_id)).await?;
     let client = state.clients().remove(&id);
     if let Some(client) = client {
         state.directory_changed();
@@ -489,6 +551,17 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                 .and_then(|p| p.username.clone());
             let selection = (!choices.profiles.is_empty() || choices.unavailable).then_some(
                 crate::types::ServerProfileSelection {
+                    memberships: choices
+                        .profiles
+                        .into_iter()
+                        .filter_map(|p| {
+                            Some(crate::types::SavedMembership {
+                                profile_id: p.id,
+                                user_id: p.user_id?,
+                                name: p.name,
+                            })
+                        })
+                        .collect(),
                     default_id: choices.default_id,
                     revision: choices.revision,
                 },

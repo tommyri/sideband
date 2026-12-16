@@ -146,3 +146,274 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.backup-reminder {
+  flex: 0 1 auto;
+  /* Align with the message text when there is room for the avatar inset. */
+  align-self: start;
+  margin-inline-start: clamp(0px, 100% - 650px, 56px);
+  width: min(650px, 100%);
+  max-height: max(145px, 45%);
+  overflow: auto;
+  margin-block-end: 22px;
+  padding: 13px 17px 17px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.backup-reminder h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.backup-reminder p {
+  margin: 6px 0 16px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.backup-reminder .button {
+  min-width: 108px;
+  min-height: 42px;
+}
+.backup-reminder .button.primary {
+  min-width: 168px;
+}
+.backup-reminder .button.secondary {
+  color: var(--text);
+  border-color: transparent;
+}
+
+/* The first backup is a full window. Keep the words and exit guard in the
+   same component used by Profile and devices. */
+.first-backup {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.first-backup .profile-backup {
+  --page: 620px;
+  grid-template-columns: 1fr min(var(--page), 100% - 40px) 1fr;
+  padding-bottom: 24px;
+  gap: 16px 0;
+}
+.first-backup [data-step='backup'] {
+  --page: 588px;
+}
+.first-backup .profile-backup > * {
+  grid-column: 2;
+}
+.first-backup .profile-backup > header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 60px;
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 14px;
+  font-weight: 600;
+}
+.first-backup header img {
+  filter: brightness(0) invert(1);
+}
+[data-theme='light'] .first-backup header img {
+  filter: brightness(0);
+}
+.first-backup header span {
+  margin-inline-start: 22px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.first-backup .profile-task-title {
+  margin: 25px 0 2px;
+  font-size: 36px;
+  line-height: 44px;
+  font-weight: 700;
+}
+.first-backup [data-step='key'] .profile-task-title {
+  margin-top: 15px;
+}
+.first-backup .profile-backup > p {
+  color: var(--secondary);
+  font-size: 16px;
+  line-height: 24px;
+}
+.first-backup .backup-instruction,
+.first-backup details {
+  font-size: 14px;
+  line-height: 22px;
+}
+.first-backup .backup-instruction {
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.first-backup .backup-instruction svg {
+  flex-basis: 38px;
+  height: 38px;
+  padding: 9px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.first-backup .backup-instruction strong,
+.first-backup summary {
+  list-style: none;
+  font-weight: 600;
+}
+.first-backup .backup-instruction p,
+.first-backup details p,
+.first-backup .profile-backup > [role='status'] {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+  margin-top: 4px;
+}
+.first-backup [data-step='backup'] > p + .backup-instruction {
+  margin-top: 37px;
+}
+.first-backup [data-step='backup'] .backup-instruction + .backup-instruction {
+  margin-top: 5px;
+}
+.first-backup .backup-actions {
+  gap: 14px;
+  margin: 26px 0 9px;
+}
+.first-backup .profile-backup .button {
+  min-width: 128px;
+  min-height: 42px;
+}
+.first-backup .profile-backup .button.primary {
+  min-width: 200px;
+}
+.first-backup .backup-actions .button.secondary {
+  border-color: transparent;
+  color: var(--text);
+}
+.first-backup [data-step='key'] .backup-instruction {
+  margin: 29px 0 14px;
+}
+.first-backup .backup-words {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 14px 17px;
+  min-height: 96px;
+}
+.first-backup .backup-words span {
+  color: var(--secondary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.first-backup .backup-words .button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  background: transparent;
+  border-color: transparent;
+}
+.first-backup .backup-words .button:has(svg) {
+  color: var(--mint);
+}
+.first-backup [data-step='key'] .backup-actions {
+  order: 1;
+  margin: 5px 0 0;
+}
+.first-backup [data-step='key']:not(:has([role='status'])) .backup-actions {
+  margin-top: 45px;
+}
+.first-backup [data-step='saved'] .profile-task-title {
+  margin-bottom: 8px;
+}
+.first-backup [data-step='saved'] .backup-instruction {
+  margin-top: 30px;
+}
+.first-backup [data-step='saved'] > .button {
+  margin-top: 76px;
+}
+
+/* Recovery during a join keeps the verified destination and the action row in view. */
+.first-backup[data-joining] .profile-backup > header {
+  height: auto;
+  min-height: 60px;
+  overflow-wrap: anywhere;
+}
+.first-backup .backup-file {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.recovery-file {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+  min-height: 64px;
+  padding: 0 12px 0 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.recovery-file svg {
+  color: var(--secondary);
+  flex-shrink: 0;
+}
+.recovery-file .backup-filename {
+  flex: 1;
+}
+.recovery-file small {
+  display: block;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.first-backup .recovery-file .button.secondary {
+  color: var(--text);
+  background: transparent;
+  border-color: transparent;
+}
+.recovery-file .button:nth-child(2) {
+  flex: 1;
+  justify-content: flex-start;
+  padding-inline: 0;
+}
+.first-backup [data-step='restore'] label {
+  width: min(100%, 478px);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  margin-top: 11px;
+  gap: 5px;
+}
+.first-backup [data-step='restore'] input {
+  height: 42px;
+}
+.first-backup .profile-confirm-actions {
+  margin-top: 37px;
+}
+.first-backup .backup-file + .profile-confirm-actions {
+  margin-top: 121px;
+}
+.first-backup [data-step='restore'] summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.first-backup [data-step='restored'] {
+  --page: 588px;
+  overflow-wrap: anywhere;
+}
+.first-backup .backup-restored-actions {
+  margin-top: 40px;
+}
+
+.first-backup .profile-confirm-actions .primary:disabled {
+  background: var(--panel-raised);
+  color: var(--secondary);
+  opacity: 1;
+}

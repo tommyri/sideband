@@ -453,11 +453,7 @@ export function WelcomeEditor({ server, view, close }: Props) {
           {hasContent(draft.page) ? (
             <WelcomeContent {...draft} server={server} view={view} author={author ?? null} />
           ) : (
-            <DefaultWelcome
-              server={server}
-              hasVoice={view.channels.some((c) => c.kind === 3)}
-              hasText={view.channels.some((c) => c.kind === 2)}
-            />
+            <DefaultWelcome server={server} view={view} />
           )}
         </Dialog>
       )}

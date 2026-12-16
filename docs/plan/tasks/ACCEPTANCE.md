@@ -83,6 +83,8 @@ with the server on the VPS.
 | Real credential provider, create and reopen a profile, pair a second installation, recover from a locked provider | [T-133](T-133-linux-profile-vault.md) | – | – | pass | – |
 | Run the [installed checklist](../../testing-app.md#qualify-the-installed-linux-packages) with a clean deb install, including locked keyring recovery and transfer in both directions | [T-134](T-134-linux-profile-recovery.md) | – | – | open | second OS open |
 | Repeat the [installed checklist](../../testing-app.md#qualify-the-installed-linux-packages) with AppImage, including locked keyring recovery and transfer in both directions | [T-134](T-134-linux-profile-recovery.md) | – | – | open | second OS open |
+| [INV1–INV7](../../alpha-test-checklist.md#mac-and-windows--join-from-a-copied-server-invitation) at both sizes. Verify a whole invitation, restore, Welcome focus and access, first peer-confirmed message and backup handoff. Record the two action counts separately. | [T-192](T-192-invitation-first.md) | part | open | open | peer open |
+| [START1–START4](../../alpha-test-checklist.md#preferred-server-on-launch) at both sizes. Quit and relaunch with and without an opt-in. Check a paired computer, cancellation, changed trust, locked keys and a removed target. | [T-193](T-193-preferred-server.md) | part | open | open | paired device open |
 | Keyboard-only join and recovery at both reference sizes, approved frames, chat before microphone setup | [T-143](T-143-onboarding-transitions.md) | open | open | open | – |
 | 50×30 fixture scrolls smoothly; moderator moves and reconnect in installed builds; restricted account's disabled actions | [T-044](T-044-channel-voice-ui.md) | open | open | open | – |
 | PTT release, focus loss, mute and deafen silence transmission | [T-044](T-044-channel-voice-ui.md) | open | open | open | – |
@@ -186,4 +188,4 @@ Not hands-on tests, but they keep tasks open:
 | Review of this reconciliation (plan documents, statuses, this page) | [T-099](T-099-plan-doc-reconciliation.md) |
 | Second-person review of `docs/security.md` | [T-067](T-067-security-acceptance.md) |
 | Decide Linux desktop release defaults after both package checks | [T-134](T-134-linux-profile-recovery.md) |
-| Prototype and comparison approved on 14 December. Run the [first-time guest trial](../notes/invitation-trial.md#how-to-run-the-comparison) and review the results before deciding on adoption. | [T-144](T-144-invitation-first-trial.md) |
+| Invitation-first chosen on 16 December. Run the [first-time guest trial](../notes/invitation-trial.md#how-to-run-the-comparison) on the revised routes and record completion, trust, voice and backup results. | [T-144](T-144-invitation-first-trial.md) |

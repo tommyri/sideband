@@ -215,6 +215,7 @@ fn install(
 pub(crate) enum SignIn {
     WithUsername { username: String, invite: String },
     SavedMembership,
+    Startup { user_id: String },
 }
 
 #[cfg(test)]
@@ -239,10 +240,15 @@ fn unlock_credentials(
     let member = record.profile.membership(server);
     let (username, invite) = match sign_in {
         SignIn::WithUsername { username, invite } => (username, invite),
-        SignIn::SavedMembership => {
+        SignIn::SavedMembership | SignIn::Startup { .. } => {
             let member = member.ok_or_else(|| ApiError::new(
                 "membership_missing", "This server membership is no longer saved on this computer. Use Sign-in options to reconnect."
             ))?;
+            if let SignIn::Startup { user_id } = sign_in
+                && member.user_id != user_id
+            {
+                return Err(PolicyError::MembershipChanged.into());
+            }
             (member.username.clone(), String::new())
         }
     };

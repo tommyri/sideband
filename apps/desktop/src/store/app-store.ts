@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { reconcileStartup } from '../features/startup/preference'
 import { getSnapshot } from '../lib/api'
 import type { AppEvent, AppSnapshot, ConnectResult, ServerSummary } from '../lib/bindings'
 import { revisions } from '../lib/view-revisions'
@@ -50,6 +51,7 @@ export function refreshServers(): Promise<void> {
     if (read.dirty || (snapshot && !revisions.install(snapshot))) return refreshServers()
     if (!snapshot) throw error
     const { servers } = snapshot
+    reconcileStartup(servers)
     useAppStore.setState((state) => ({
       servers,
       selectedServerId: servers.some((s) => s.id === state.selectedServerId)

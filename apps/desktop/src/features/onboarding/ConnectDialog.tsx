@@ -105,27 +105,30 @@ function JoinField({
 export function ConnectDialog() {
   const open = useAppStore((s) => s.connectOpen)
   const server = useAppStore((s) => s.connectServer)
-  const { link, clear } = usePairingLink()
-  if (link)
-    return (
-      <ProfileSettings
-        key={link}
-        initialSection="join"
-        invitation={link}
-        close={clear}
-        onRestored={() => {
-          clear()
-          useAppStore.getState().setConnectOpen(false)
-        }}
-      />
-    )
-  return open ? <Onboarding key={server?.id ?? ''} server={server} /> : null
+  const pairing = usePairingLink()
+  if (open) return <Onboarding key={server?.id ?? ''} server={server} pairing={pairing} />
+  if (!pairing.link) return null
+  return (
+    <ProfileSettings
+      key={pairing.link}
+      initialSection="join"
+      invitation={pairing.link}
+      close={pairing.clear}
+      onRestored={pairing.clear}
+    />
+  )
 }
 
-function Onboarding({ server }: { server: ServerSummary | null }) {
+function Onboarding({
+  server,
+  pairing,
+}: {
+  server: ServerSummary | null
+  pairing: ReturnType<typeof usePairingLink>
+}) {
   const close = useAppStore((s) => s.setConnectOpen)
   const servers = useAppStore((s) => s.servers)
-  const firstServer = servers.length === 0
+  const [firstServer] = useState(() => servers.length === 0)
   const add = useAppStore((s) => s.addConnection)
   const dialog = useRef<HTMLDialogElement>(null)
   const [address, setAddress] = useState(
@@ -137,7 +140,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [flow] = useState(() => createJoinFlow(server, useAppStore.getState().pickerIntent))
   const {
     step,
-    guide,
     operation,
     destination,
     profileError,
@@ -157,8 +159,12 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const profile = useProfileDetails((s) => s.profile)
   const [profileName, setProfileName] = useState('')
   const active = operation?.kind
-  const profileEntry =
-    active === 'join' || active === 'restore' || active === 'backup' ? active : null
+  const profileEntry = active === 'join' || active === 'restore' ? active : null
+  // A device link can arrive while naming a profile. Keep the pending
+  // invitation mounted underneath the pairing dialog.
+  useEffect(() => {
+    if (pairing.link && !active && storedName !== undefined) flow.begin('join')
+  }, [pairing.link, active, flow, storedName])
   const checking =
     active === 'discover' ||
     active === 'domain' ||
@@ -175,12 +181,14 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const [errors, setErrors] = useState<FieldErrors>({})
   const [advanced, setAdvanced] = useState(false)
   const [compared, setCompared] = useState(false)
-  const [enteredUsername, setUsername] = useState<string | null>(null)
+  const [enteredUsername, setUsername] = useState<{ id: string; value: string }>()
+  const profileId = selected?.id ?? 'primary'
   const [invite, setInvite] = useState('')
   const pastedInvitation = useRef(false)
   const retryConnection = useRef(useAppStore.getState().reconnectAfterTrust)
   const canRegister = probe?.registrationMode === 'invite' || probe?.registrationMode === 'open'
   const changedPin = !!probe?.previousFingerprint && probe.previousFingerprint !== probe.fingerprint
+  const firstTrust = step === 'trust' && !server && !changedPin
   const savedServer = target && servers.find((s) => matchesServer(s, target))
   const knownUsername = selected ? selected.username : choices ? null : savedServer?.profileUsername
   const profileCapable = probe?.capabilities?.includes('profileSignIn') === true
@@ -190,15 +198,23 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   const returningProfile = !!knownUsername || !canRegister
   const needsInvite = !returningProfile && probe?.registrationMode === 'invite'
   const unsupported = step === 'auth' && !profileCapable
-  const username = knownUsername ?? enteredUsername ?? suggestedUsername(localProfile)
+  const username =
+    knownUsername ??
+    (enteredUsername?.id === profileId ? enteredUsername.value : suggestedUsername(localProfile))
   // Derived from the value: the form clears stored field errors on every edit.
   const usernameTypingError = returningProfile ? undefined : usernameTypingIssue(username)
   // Certificate review and a saved session's reconnect work without a profile.
   const unsupportedPlatform = profileError?.code === 'profile_unsupported'
   const profileBlocked = !!profileError && step !== 'trust' && !(step === 'address' && !!server)
   const showForm = !profileBlocked && !loadingProfile
-  // The first profile is not optional: this step cannot be dismissed.
-  const required = step === 'profile' && localProfile === null && !profileEntry
+  const verified = !!destination?.probe.trusted
+  const showIdentity = step === 'auth' || step === 'profile'
+  // Known members connect from their rows. New profiles choose Remember
+  // only at confirmation unless the mixed picker already offered it.
+  const rememberInPicker =
+    choices &&
+    (choices.profiles.length > 1 || choices.conflict || picking) &&
+    choices.profiles.some((p) => p.username)
   const invalidFocus = useRef<Field | undefined>(undefined)
   const form = useRef<HTMLFormElement>(null)
 
@@ -210,7 +226,11 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       'read',
       getLocalProfile,
       (name) => {
-        flow.send({ type: 'profileRead', name, saved: !!server })
+        if (name && flow.state.getState().step === 'profile') {
+          profileReady(name)
+          return
+        }
+        flow.send({ type: 'profileRead', name })
         resume()
       },
       (failure) => {
@@ -248,7 +268,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       unsupported ||
       picking ||
       recovering ||
-      (step === 'profile' && guide !== 'name') ||
       (step === 'auth' && (!localProfile || returningProfile))
     )
       dialog.current?.querySelector<HTMLElement>('h2')?.focus()
@@ -262,7 +281,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     picking,
     recovering,
     profileBlocked,
-    guide,
     unsupported,
   ])
   // After a native request, wait until the inputs are enabled again before focusing the error.
@@ -282,6 +300,11 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     setRetryDomain(false)
     setError('')
     setErrors({})
+    flow.send({ type: 'address' })
+    setInvite('')
+    setUsername(undefined)
+    setHaveProfile(false)
+    setProfileName('')
     if (https) {
       setHttpsPort(value)
       return
@@ -289,7 +312,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     setAddress(value)
     if (pastedInvitation.current) setHttpsPort('')
     pastedInvitation.current = false
-    setInvite('')
   }
   function pasteAddress(event: ClipboardEvent<HTMLInputElement>) {
     const text = event.clipboardData.getData('text/plain').trim()
@@ -318,7 +340,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     )
   }
   function continueSignIn() {
-    flow.send({ type: 'approved' })
+    if (!flow.state.getState().destination?.probe.trusted) flow.send({ type: 'approved' })
     if (!server || !retryConnection.current) return
     if (server.profileUsername && flow.state.getState().profileError) return
     void flow.run(
@@ -351,6 +373,10 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     if (flow.state.getState().operation) return
     setError('')
     setErrors({})
+    if (flow.state.getState().destination?.probe.trusted && !domain) {
+      flow.send({ type: 'approved' })
+      return
+    }
     let input: ProbeInput
     try {
       input = parseAddress(address, httpsPort)
@@ -404,10 +430,20 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       (e) => setError(friendlyError(e)),
     )
   }
-  function openProfileSetup() {
-    setError('')
-    setErrors({})
-    flow.send({ type: 'setup', guide: 'welcome' })
+  function profileReady(name: string) {
+    // Creating, pairing or restoring may change the complete set of
+    // memberships and the preference revision for this particular server.
+    if (target && isTauri()) {
+      void flow.run(
+        'choices',
+        () => getServerProfiles(target),
+        (choices) => flow.send({ type: 'profileReady', name, choices }),
+        (failure) => flow.send({ type: 'blocked', failure }),
+      )
+    } else {
+      flow.send({ type: 'profileReady', name })
+      if (!address && useAppStore.getState().servers.length) close(false)
+    }
   }
   function saveProfile() {
     const name = profileName.trim()
@@ -419,25 +455,17 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     void flow.run(
       'create',
       () => createLocalProfile(name),
-      (created) => {
-        const ready = (list?: ProfileChoices) =>
-          flow.send({ type: 'created', name: created, choices: list })
-        if (target && choices) refreshChoices(target, ready)
-        else ready()
+      profileReady,
+      (failure) => {
+        if (accessFailure((failure as ApiError | null)?.code))
+          flow.send({ type: 'blocked', failure })
+        else setError(friendlyError(failure))
       },
-      (e) => setError(friendlyError(e)),
     )
-  }
-  function continueAfterProfile() {
-    if (!target && useAppStore.getState().servers.length) close(false)
-    else flow.send({ type: 'continue' })
   }
   function join(member?: ProfileChoice) {
     if (!target || !probe || unsupported || flow.state.getState().operation) return
-    if (!localProfile && !member) {
-      openProfileSetup()
-      return
-    }
+    if (!localProfile && !member) return
     const chosen = member ?? selected
     const returning = !!member || returningProfile
     const invalid = returning ? {} : accountErrors(username, false, invite, probe.name)
@@ -468,8 +496,8 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
           findServer()
         } else if (accessFailure(failure?.code)) {
           flow.send({ type: 'blocked', failure })
-        } else if (member && reason && reason !== 'pick') {
-          flow.send({ type: 'recover', reason, profile: member })
+        } else if (chosen?.username && reason && reason !== 'pick') {
+          flow.send({ type: 'recover', reason, profile: chosen })
         } else if (reason === 'pick' && choices) {
           setError(friendlyError(e))
           flow.send({ type: 'remember', checked: false })
@@ -494,7 +522,6 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
   function pick(profile: ProfileChoice) {
     if (!target || !choices || flow.state.getState().operation) return
     setError('')
-    setUsername(null)
     if (profile.username) join(profile)
     else flow.send({ type: 'select', profile })
   }
@@ -502,17 +529,24 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     flow.cancel()
     flow.send({ type: 'address' })
     setCompared(false)
-    if (!pastedInvitation.current) setInvite('')
+    setInvite('')
+    setUsername(undefined)
     setError('')
     setErrors({})
   }
+  function goBack() {
+    flow.send({ type: 'back' })
+    setErrors({})
+    setError('')
+    setCompared(false)
+    setHaveProfile(false)
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault()
     if (flow.state.getState().operation || !showForm) return
     if (step === 'profile') {
-      if (guide === 'welcome') flow.send({ type: 'setup', guide: 'name' })
-      else if (guide === 'name') void saveProfile()
-      else flow.begin('backup')
+      saveProfile()
     } else if (step === 'address') void findServer(retryDomain)
     else if (step === 'trust') void trust()
     else if (!picking && !recovering && !profileBlocked) join()
@@ -520,55 +554,46 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
 
   const { title, description, action } = {
     profile: {
-      welcome: {
-        title: 'Welcome to Sideband',
-        description:
-          'Sideband signs you in with a profile, not a password. Set yours up in three short steps.',
-        action: 'Get started',
-      },
-      name: {
-        title: 'Name your profile',
-        description:
-          'This is your name on this computer. You pick a username on each server you join.',
-        action: 'Continue',
-      },
-      safe: {
-        title: 'Keep your profile safe',
-        description:
-          'Your profile lives on this computer. Save a backup so you can restore it if this computer is lost.',
-        action: 'Save a backup',
-      },
-    }[guide],
+      title: 'Name your profile',
+      description: `${invite ? 'Your invitation is ready. ' : ''}Name your Sideband profile. You’ll confirm your username on ${probe?.name} next.`,
+      action: 'Continue',
+    },
     address: {
       title: server
         ? `Sign in to ${serverName(server)}`
         : firstServer
-          ? 'Join your first server'
+          ? 'Join a server'
           : 'Add a server',
-      description: server ? address : 'Paste your invitation or enter the address from your host.',
-      action: retryDomain ? 'Retry domain validation' : error ? 'Try again' : 'Find server',
+      description: server
+        ? address
+        : verified
+          ? `${probe?.name} is verified.${localProfile && (choices?.profiles.length ?? 0) <= 1 ? ` Continue as ${localProfile}.` : ''}`
+          : 'Paste the whole invitation or enter a server address.',
+      action: retryDomain
+        ? 'Retry domain validation'
+        : error
+          ? 'Try again'
+          : verified
+            ? 'Continue'
+            : 'Find server',
     },
     trust: {
       title: changedPin ? 'Server certificate changed' : 'Check the server fingerprint',
       description: changedPin
         ? 'The certificate differs from the one you trusted. This could be a server reinstall or someone intercepting your connection. Verify the new fingerprint with the owner before replacing it.'
-        : `Ask the host of ${address.trim()} for this fingerprint through a conversation you already trust. No login details have been sent.`,
+        : `Ask the host of ${address.trim()} for this fingerprint through a conversation you already trust.`,
       action: changedPin ? 'Replace trusted certificate' : 'Trust this server',
     },
     auth: {
       title: `${localProfile && returningProfile ? 'Sign in to' : 'Join'} ${probe?.name}`,
       description: unsupported
         ? 'This server can’t sign you in with a Sideband profile yet. Ask its host to update the server.'
-        : localProfile
-          ? ''
-          : 'Create a Sideband profile to join this server.',
+        : '',
       action: knownUsername
         ? `Connect as ${knownUsername}`
         : returningProfile
           ? 'Sign in with profile'
-          : localProfile
-            ? 'Join with profile'
-            : 'Create a Sideband profile',
+          : 'Join with profile',
     },
   }[step]
   return (
@@ -576,25 +601,26 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
       ref={dialog}
       className="join-server"
       data-first={firstServer || undefined}
-      data-picker={picking || recovering || undefined}
+      data-picker={picking || recovering || (profileBlocked && !!server) || undefined}
       data-auth={
-        step === 'auth' || (step === 'address' && (server || unsupportedPlatform))
-          ? true
-          : undefined
+        showIdentity || (step === 'address' && (server || unsupportedPlatform)) ? true : undefined
       }
       data-setup={step === 'profile' || undefined}
       aria-labelledby="connect-title"
       onCancel={(e) => {
         e.preventDefault()
-        if (!pending && !required) close(false)
+        if (pending || e.target !== e.currentTarget) return
+        if (!server && !changedPin && showForm && step !== 'address' && !recovering) goBack()
+        else close(false)
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Tab' || (e.target as HTMLElement).closest('dialog') !== e.currentTarget)
           return
-        // The picker opens on its heading. Start Tab at that position in the dialog.
-        const selector = picking
-          ? 'button,input,summary,#connect-title:focus'
-          : 'button,input,summary'
+        // Start Tab at the first action after the picker or access error heading.
+        const selector =
+          picking || profileBlocked
+            ? 'button,input,summary,#connect-title:focus'
+            : 'button,input,summary'
         const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(selector)).filter(
           (el) =>
             !el.matches(':disabled') &&
@@ -615,14 +641,25 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
     >
       {profileEntry && operation && (
         <ProfileSettings
+          key={profileEntry === 'join' ? pairing.link : undefined}
           initialSection={profileEntry}
+          invitation={profileEntry === 'join' ? pairing.link || undefined : undefined}
+          destination={
+            verified && target && probe
+              ? {
+                  name: probe.name,
+                  target,
+                  hasInvite: !!invite,
+                }
+              : undefined
+          }
           close={() => {
-            if (flow.finish(operation) && profileEntry === 'backup') continueAfterProfile()
+            if (flow.finish(operation) && profileEntry === 'join') pairing.clear()
           }}
           onRestored={(name) => {
             if (!flow.finish(operation)) return
-            flow.send({ type: 'restored', name })
-            if (useAppStore.getState().servers.length > 0) close(false)
+            pairing.clear()
+            profileReady(name)
           }}
         />
       )}
@@ -631,35 +668,27 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
           <img src="/brand/sideband-mark.svg" alt="" width="28" height="28" />
           Sideband
         </span>
-        {step === 'profile' ? (
-          <p className="join-progress">
-            Step {guide === 'welcome' ? 1 : guide === 'name' ? 2 : 3} of 3
-          </p>
-        ) : (
-          <ol aria-label="Joining a server">
-            {['Server', 'Profile', 'Chat'].map((label, i) => (
-              <li
-                key={label}
-                aria-current={
-                  (step === 'auth' || unsupportedPlatform ? 1 : 0) === i ? 'step' : undefined
-                }
-              >
-                {label}
-              </li>
-            ))}
-          </ol>
-        )}
-        {!required && (
-          <button
-            type="button"
-            className="join-close"
-            aria-label="Close"
-            disabled={pending}
-            onClick={() => close(false)}
-          >
-            <X size={18} />
-          </button>
-        )}
+        <ol aria-label="Joining a server">
+          {['Server', 'Profile', 'Welcome'].map((label, i) => (
+            <li
+              key={label}
+              aria-current={
+                (showIdentity || unsupportedPlatform ? 1 : 0) === i ? 'step' : undefined
+              }
+            >
+              {label}
+            </li>
+          ))}
+        </ol>
+        <button
+          type="button"
+          className="join-close"
+          aria-label="Close"
+          disabled={pending}
+          onClick={() => close(false)}
+        >
+          <X size={18} />
+        </button>
       </header>
       <form
         ref={form}
@@ -673,13 +702,15 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
         }}
       >
         <div className="join-scroll" key={step}>
-          <div className="join-content">
-            {step === 'auth' && target && probe && <ServerIdentity {...probe} target={target} />}
-            {step === 'auth' && target && probe && (
+          <div className="join-content" data-first-trust={firstTrust || undefined}>
+            {showIdentity && target && probe && <ServerIdentity {...probe} target={target} />}
+            {showIdentity && target && probe && (
               <p className="join-certificate">
-                {probe?.publicCertificate
-                  ? 'Verified domain certificate'
-                  : 'Trusted server fingerprint'}
+                {!server
+                  ? 'Server verified'
+                  : probe.publicCertificate
+                    ? 'Verified domain certificate'
+                    : 'Trusted server fingerprint'}
               </p>
             )}
             <h2 tabIndex={-1} id="connect-title" className={loadingProfile ? 'sr-only' : undefined}>
@@ -726,7 +757,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                         ? `Select the profile you want to use on ${probe?.name}.`
                         : 'Select the profile you want to connect with.'}
                 </p>
-                {!alternative && (
+                {!alternative && rememberInPicker && (
                   <label className="remember-profile">
                     <input
                       type="checkbox"
@@ -818,10 +849,11 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   </div>
                 </div>
               )}
-            {showForm && step === 'profile' && guide === 'name' && (
+            {showForm && step === 'profile' && (
               <JoinField
                 name="profileName"
                 label="Profile name"
+                placeholder="Enter your name"
                 value={profileName}
                 onChange={setProfileName}
                 autoComplete="nickname"
@@ -841,6 +873,11 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   issue={errors.address}
                   disabled={pending}
                 />
+                {invite && (
+                  <p role="status" className="join-invite-included">
+                    Invitation code included
+                  </p>
+                )}
                 <details open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
                   <summary>
                     <ChevronRight size={16} />
@@ -880,7 +917,9 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   </div>
                 )}
                 <div className="join-fingerprint">
-                  <strong>Server fingerprint (SHA-256)</strong>
+                  <strong>
+                    {firstTrust ? 'SHA-256 fingerprint' : 'Server fingerprint (SHA-256)'}
+                  </strong>
                   <code>{groupedFingerprint(probe.fingerprint)}</code>
                 </div>
                 <label className="join-compare">
@@ -918,7 +957,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                       label={`Username on ${probe?.name ?? server?.label ?? 'this server'}`}
                       autoComplete="username"
                       value={username}
-                      onChange={setUsername}
+                      onChange={(value) => setUsername({ id: profileId, value })}
                       disabled={pending}
                       issue={errors.username ?? usernameTypingError}
                       hint="3–32 lowercase letters, digits, underscores or dots."
@@ -937,7 +976,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   )}
                 </>
               )}
-            {showForm && step === 'auth' && selected && !returningProfile && (
+            {showForm && step === 'auth' && selected && !recovering && !rememberInPicker && (
               <label className="remember-profile">
                 <input
                   type="checkbox"
@@ -945,7 +984,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                   disabled={pending}
                   onChange={(e) => flow.send({ type: 'remember', checked: e.target.checked })}
                 />
-                Remember for this server
+                Remember this profile for {probe?.name}
               </label>
             )}
             {showForm && error && (
@@ -964,31 +1003,21 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                       'join-primary' + (step === 'trust' && changedPin ? ' join-replace' : '')
                     }
                     type="submit"
-                    disabled={checking || pending}
+                    disabled={
+                      checking ||
+                      pending ||
+                      (step === 'profile' && !profileName.trim()) ||
+                      (step === 'address' && !address.trim())
+                    }
                   >
                     {checking ? 'Checking server…' : pending ? 'Please wait…' : action}
                   </button>
-                  {step === 'profile' && guide === 'name' && (
-                    <button
-                      type="button"
-                      className="join-link"
-                      disabled={pending}
-                      onClick={() => flow.send({ type: 'setup', guide: 'welcome' })}
-                    >
+                  {firstTrust && (
+                    <button className="join-link" type="button" disabled={pending} onClick={goBack}>
                       Back
                     </button>
                   )}
-                  {step === 'profile' && guide === 'safe' && (
-                    <button
-                      type="button"
-                      className="join-link"
-                      disabled={pending}
-                      onClick={continueAfterProfile}
-                    >
-                      Later
-                    </button>
-                  )}
-                  {step === 'profile' && guide === 'welcome' && !haveProfile && (
+                  {step === 'profile' && !haveProfile && (
                     <button
                       type="button"
                       className="join-link"
@@ -998,9 +1027,10 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                       I already have a profile
                     </button>
                   )}
-                  {step === 'profile' && guide === 'welcome' && haveProfile && (
-                    <>
+                  {step === 'profile' && haveProfile && (
+                    <div className="join-existing-actions">
                       <button
+                        autoFocus
                         type="button"
                         className="join-link"
                         disabled={pending}
@@ -1016,7 +1046,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                       >
                         Restore from backup
                       </button>
-                    </>
+                    </div>
                   )}
                 </div>
               )}
@@ -1026,8 +1056,7 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
               </span>
             )}
             {showForm &&
-              step !== 'profile' &&
-              (!server || !!selected) &&
+              (!server || (selected && choices && choices.profiles.length > 1)) &&
               !(picking && alternative) &&
               !recovering &&
               (step === 'address' ? (
@@ -1039,19 +1068,16 @@ function Onboarding({ server }: { server: ServerSummary | null }) {
                     it here.
                   </p>
                 </details>
+              ) : firstTrust ? (
+                <p className="join-trust-hint">
+                  If it differs, go back and contact your host before signing in.
+                </p>
               ) : (
                 <button
                   className="join-link join-back"
                   type="button"
                   disabled={pending}
-                  onClick={() => {
-                    if (selected && choices) {
-                      flow.send({ type: 'back' })
-                      setUsername(null)
-                      setErrors({})
-                      setError('')
-                    } else changeServer()
-                  }}
+                  onClick={goBack}
                 >
                   Back
                 </button>

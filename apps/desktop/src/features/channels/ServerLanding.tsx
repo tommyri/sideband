@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
-import { welcomePage, hasContent, type Publication } from '../welcome/model'
+import { welcomePage, hasContent, generalChannel, type Publication } from '../welcome/model'
+import { StartupChoice } from '../welcome/StartupChoice'
 import { WelcomeContent } from '../welcome/WelcomeContent'
 import { useSettingsUpdates } from '../admin/useSettingsUpdates'
 import { ChevronDown } from 'lucide-react'
@@ -14,15 +15,11 @@ export function ServerWelcome({
   server,
   view,
   openChat,
-  hasVoice,
-  hasText,
   openChannels,
 }: {
   server: ServerSummary
   view: ServerView
   openChat: (id: string) => void
-  hasVoice: boolean
-  hasText: boolean
   openChannels: () => void
 }) {
   const [live, setLive] = useState<Publication | null>(null)
@@ -38,30 +35,35 @@ export function ServerWelcome({
     loaded: setLive,
     failed: () => {},
   })
-  if (live && hasContent(live.page))
-    return <WelcomeContent {...live} server={server} view={view} openChat={openChat} />
-  return (
-    <DefaultWelcome
-      server={server}
-      hasText={hasText}
-      hasVoice={hasVoice}
-      openChannels={openChannels}
-    />
+  const choice = <StartupChoice server={server} view={view} />
+  return live && hasContent(live.page) ? (
+    <WelcomeContent {...live} server={server} view={view} openChat={openChat}>
+      {choice}
+    </WelcomeContent>
+  ) : (
+    <DefaultWelcome server={server} view={view} openChat={openChat} openChannels={openChannels}>
+      {choice}
+    </DefaultWelcome>
   )
 }
 
 export function DefaultWelcome({
   server,
-  hasVoice,
-  hasText,
+  view,
+  openChat,
   openChannels,
+  children,
 }: {
   server: ServerSummary
-  hasVoice: boolean
-  hasText: boolean
+  view: ServerView
+  openChat?: (id: string) => void
   openChannels?: () => void
+  children?: ReactNode
 }) {
   const name = serverName(server)
+  const hasVoice = view.channels.some((c) => c.kind === 3)
+  const hasText = view.channels.some((c) => c.kind === 2)
+  const general = generalChannel(view.channels)
   return (
     <section className="server-welcome" aria-label={'Welcome to ' + name}>
       <ServerMark
@@ -74,21 +76,38 @@ export function DefaultWelcome({
       {hasVoice || hasText ? (
         <>
           <p>
-            {hasVoice
-              ? 'You’re connected. Choose a room name to join voice or use the chat bubble to read messages without joining.'
-              : 'You’re connected. Choose a text channel to read messages.'}
+            {general
+              ? 'You’re connected. Open #general to say hello, or choose a channel.'
+              : hasText
+                ? 'You’re connected. Choose a text channel to read messages.'
+                : 'You’re connected. Choose a room name to join voice or use the chat bubble to read messages without joining.'}
+            {hasText && hasVoice && (
+              <> Voice stays off until you choose a room name or Join voice.</>
+            )}
           </p>
-          <button
-            disabled={!openChannels}
-            className="button secondary welcome-browse"
-            onClick={openChannels}
-          >
-            Open Channels
-          </button>
+          <div className="welcome-actions">
+            {general && (
+              <button
+                className="button primary"
+                disabled={!openChat}
+                onClick={() => openChat?.(general.id)}
+              >
+                Open #{general.name}
+              </button>
+            )}
+            <button
+              disabled={!openChannels}
+              className="button secondary welcome-browse"
+              onClick={openChannels}
+            >
+              Open Channels
+            </button>
+          </div>
         </>
       ) : (
         <NoChannels server={server.id} preview={!openChannels} />
       )}
+      {children}
     </section>
   )
 }

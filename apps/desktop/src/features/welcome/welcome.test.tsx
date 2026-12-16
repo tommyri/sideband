@@ -87,6 +87,41 @@ it('does nothing in preview and opens only visible chats or explicit links on th
   fireEvent.click(getByText('Handbook'))
   expect(openChatLink).toHaveBeenCalledWith('https://example.org/guide')
 })
+it('keeps the published order and offers one visible general text channel', () => {
+  const openChat = vi.fn()
+  const current = view('maya')
+  const general = { ...current.channels[0]!, id: 'text', name: 'general', kind: 2, roomChat: false }
+  const props = {
+    page: { ...page, shortcuts: ['chat', 'text'] },
+    server,
+    author: null,
+    coverImage: null,
+    view: { ...current, channels: [...current.channels, general] },
+  }
+  const { getByText, rerender, getByRole, queryByText } = render(<WelcomeContent {...props} />)
+  const button = () => getByText('Open #general') as HTMLButtonElement
+  expect(button().disabled).toBe(true)
+  rerender(<WelcomeContent {...props} openChat={openChat} />)
+  expect(getByRole('region', { name: 'Shortcuts' }).lastElementChild).toBe(button())
+  fireEvent.click(button())
+  expect(openChat).toHaveBeenCalledWith('text')
+
+  rerender(<WelcomeContent {...props} openChat={openChat} page={page} />)
+  expect(getByRole('region', { name: 'Shortcuts' }).firstElementChild).toBe(button())
+  rerender(
+    <WelcomeContent
+      {...props}
+      openChat={openChat}
+      view={{ ...current, channels: [{ ...general, kind: 3, roomChat: true }] }}
+    />,
+  )
+  expect(queryByText('Open #general')).toBeNull()
+  expect(getByText('general chat')).toBeDefined()
+  rerender(<WelcomeContent {...props} openChat={openChat} view={current} />)
+  expect(queryByText('Open #general')).toBeNull()
+  expect(openChat).toHaveBeenCalledTimes(1)
+})
+
 it('only accepts complete HTTP(S) destinations without credentials', () => {
   for (const url of [
     'javascript:alert(1)',

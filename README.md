@@ -86,14 +86,14 @@ invite private; it makes the first account an administrator.
 **Connect.** On Windows or macOS, install the desktop app from
 [GitHub Releases](https://github.com/tommyri/sideband/releases)
 ([installation and checksums](docs/testing-app.md#install-and-identify)).
-Choose **Get started** to name a profile, or **I already have a profile**
-to link another device or restore a backup. In **Join your first server**,
-paste the invitation or enter `host:port` (for the local server above,
-`127.0.0.1:4433` and HTTPS port `8443` under **Advanced connection options**),
-then choose **Find server**. For a self-signed server, verify the full
-fingerprint with the host before trusting it. Check the username and
-invitation code, then choose **Join with profile**. The
-[user guide](docs/user-guide.md) covers the rest.
+Paste your invitation or enter `host:port` (for the local server above,
+`127.0.0.1:4433` and HTTPS port `8443` under **Advanced connection options**).
+Choose **Find server**. For a self-signed server, verify the full fingerprint
+with the host before trusting it. Name a profile or choose **I already have
+a profile** to link another device or restore a backup. Check your username
+and invite code, then choose **Join with profile**. On **Welcome**, open a
+channel when you’re ready. You can also opt in to starting on this server’s
+Welcome page. The [user guide](docs/user-guide.md) covers the rest.
 
 Test builds are unsigned or ad-hoc signed. Download them only from a source
 you trust. A local macOS package can be built with

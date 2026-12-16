@@ -5,7 +5,6 @@ export function connectRoom(options) {
     // Sideband always has a profile once it is past first launch.
     profileName = options?.firstJoin ? null : 'Jules',
     profileFailure = null,
-    deferStartupProfile = false,
     connectedIdentity = {
       username: 'jules',
       displayName: 'Jules',
@@ -70,6 +69,22 @@ export function connectRoom(options) {
     port,
     httpsPort,
     profileUsername: savedProfile ? 'jules' : undefined,
+    profileSelection:
+      connectedIdentity?.profileId && !firstJoin
+        ? {
+            defaultId: null,
+            revision: 'initial',
+            memberships: [
+              {
+                profileId: connectedIdentity.profileId,
+                userId: 'jules',
+                name:
+                  (connectedIdentity.profileId === 'primary' ? profile : secondaryProfile)?.name ??
+                  connectedIdentity.displayName,
+              },
+            ],
+          }
+        : undefined,
     status: { kind: savedProfile ? 'disconnected' : 'connected' },
     unread: 0,
   }
@@ -243,7 +258,12 @@ export function connectRoom(options) {
             unavailableName: null,
           }
         case 'set_server_default':
-          server.profileSelection = { defaultId: args.profileId, revision: 'changed' }
+          server.profileSelection = {
+            memberships: [],
+            ...server.profileSelection,
+            defaultId: args.profileId,
+            revision: 'changed',
+          }
           server.profileUsername =
             args.profileId === 'primary' ? 'riska' : secondaryProfile?.username
           return
@@ -269,11 +289,12 @@ export function connectRoom(options) {
               window.finishPreview = resolve
             })
           return
+        case 'create_local_profile':
+          if (profile) throw new Error('A profile already exists')
+          profile = { name: args.name, photo: null }
+          localStorage.setItem('test-profile', JSON.stringify(profile))
+          return profile.name
         case 'get_local_profile':
-          if (deferStartupProfile && !window.finishStartupProfile)
-            return new Promise((resolve) => {
-              window.finishStartupProfile = resolve
-            })
           if (profileFailure) throw profileFailure
           return profile?.name ?? null
         case 'get_profile_details':
@@ -303,6 +324,14 @@ export function connectRoom(options) {
         case 'connect':
           joined = true
           window.signInRequest = args.input
+          if (firstJoin && profile) {
+            connectedIdentity.profileId = 'primary'
+            server.profileSelection = {
+              defaultId: null,
+              revision: 'joined',
+              memberships: [{ userId: 'jules', profileId: 'primary', name: profile.name }],
+            }
+          }
           server.status = { kind: 'connected' }
           return { serverId: server.id, label: server.label, status: server.status }
         case 'welcome_page':

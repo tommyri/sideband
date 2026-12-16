@@ -139,6 +139,16 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const channelTree = useRef<HTMLElement>(null)
   const destinationHeading = useRef<HTMLHeadingElement>(null)
   const destination = chatChannel?.id
+  const connectOpen = useAppStore((s) => s.connectOpen)
+  const arrived = useRef<string | undefined>(undefined)
+  // Wait for the join dialog to restore focus before announcing the destination.
+  useEffect(() => {
+    if (!user || connectOpen || arrived.current === user) return
+    arrived.current = user
+    if (!destination && !document.querySelector('dialog[open]')) {
+      destinationHeading.current?.focus({ preventScroll: true })
+    }
+  }, [user, connectOpen, destination])
   const previousSelection = useRef(destination)
   useLayoutEffect(() => {
     if (showChannels) {
@@ -319,7 +329,6 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const voiceRoom = current?.kind === 3 ? current : undefined
   const showJoin = voiceRoom && activeRoom !== voiceRoom.id
   const rooms = view.channels.filter((c) => c.kind === 3)
-  const hasText = view.channels.some((c) => c.kind === 2)
   const showRoomHint = (!showJoin || showChannels) && rooms.some((room) => room.id !== activeRoom)
   const canCreate = view.canManageChannels || view.canCreateChannels
   const managedRoom = view.channels.find((room) => room.id === roomSettings?.room.id)
@@ -728,10 +737,17 @@ export function ChannelWorkspace({ server }: { server: string }) {
             <ServerWelcome
               key={server + ':' + view.ownUserId}
               view={view}
-              openChat={openDestination}
+              openChat={(id) => {
+                // Unlike a message link, a removed shortcut must never queue
+                // a pending selection that opens when access is restored.
+                const latest = useVoiceStore.getState().views[server]
+                if (
+                  latest?.ownUserId === view.ownUserId &&
+                  latest.channels.some((c) => c.id === id && (c.kind === 2 || c.roomChat))
+                )
+                  openDestination(id)
+              }}
               server={summary}
-              hasVoice={rooms.length > 0}
-              hasText={hasText}
               openChannels={() => setShowChannels(true)}
             />
           )

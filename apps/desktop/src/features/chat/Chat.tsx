@@ -1,4 +1,6 @@
 import { PostingNotice } from '../channels/PostingNotice'
+import { BackupReminder } from '../profile/backup/BackupReminder'
+import { messageDelivered } from '../profile/backup/reminder'
 import type { usePostingStatus } from '../channels/usePostingStatus'
 import { useTime } from '../display/time'
 import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
@@ -632,6 +634,9 @@ export function Chat({
           {typing.length === 1 ? 'is' : 'are'} typing…
         </p>
       )}
+      {connected && serverView?.ownIdentity?.profileId === 'primary' && (
+        <BackupReminder conversation={draftId} returnToDraft={focusComposer} />
+      )}
       <PostingNotice
         key={target?.kind === 'edit' ? 'edit' : 'post'}
         timeoutUntil={direct ? null : (posting?.timeoutUntil ?? null)}
@@ -664,7 +669,10 @@ export function Chat({
             if (document.activeElement === document.body) focusComposer()
           })
         }}
-        sent={toLatest}
+        sent={() => {
+          if (!editing) messageDelivered(serverView?.ownIdentity?.profileId, draftId)
+          toLatest()
+        }}
       />
       {reactions.layer}
     </section>

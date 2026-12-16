@@ -68,6 +68,11 @@ Sub-agents pick up individual tasks from `tasks/`. Read this file and
 | 6 | [Sideband Apps](07-sideband-apps.md) | Webhooks and bot transports, author tools, scoped installations, shared activities and channel panels |
 | 7 | Mobile | Not planned in detail; core crates already compile for iOS/Android |
 
+Verify [invitation-first and optional startup](notes/invitation-trial.md#figcraft-walkthroughs)
+before starting Sideband Apps. [T-192](tasks/T-192-invitation-first.md)
+and [T-193](tasks/T-193-preferred-server.md) both lead to Welcome.
+Opening a conversation or joining voice is always a separate choice.
+
 Follow the [December implementation plan](06-architecture-review.md) to
 complete the [installed-app milestone](05-testing-app.md). T-018 gates
 voice-quality release approval. UI development, packaging and explicitly

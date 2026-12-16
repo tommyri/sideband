@@ -292,6 +292,7 @@ async fn a_refused_reconnect_cannot_persist_a_requested_default() {
         profile_id: Some(paths(path).unwrap()[1].0.clone()),
         remember_revision: Some(before.revision.clone()),
         default_revision: None,
+        startup: None,
     };
     let result = crate::commands::connect_client(&app, input).await;
     assert_eq!(result.err().unwrap().code, "membership_missing");

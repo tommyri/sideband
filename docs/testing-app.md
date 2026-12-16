@@ -13,19 +13,24 @@ For downloadable versioned installers, use the manual
 replacement of an existing development version.
 
 These are internal test builds, not stable releases. T-018's voice comparison
-is still a release gate. On first launch, choose **Get started** and name a
-profile or **I already have a profile** to link a computer or restore a backup.
-Paste an invitation and choose **Find server**. For a verified domain or an
-unchanged trusted pin, continue to **Join with profile**. For a new self-signed
-server, compare the whole fingerprint with the host before accepting. Stop
-on a changed fingerprint until the host confirms why it changed. Check the
-username and retry a rejected invitation with a fresh code.
+is still a release gate. On first launch, paste an invitation and choose
+**Find server**. For a new self-signed server, compare the whole fingerprint
+with the host before accepting. Stop on a changed fingerprint until the
+host confirms why it changed. Name a profile or choose **I already have a
+profile** to link a computer or restore a backup. Verify the username and
+invite code, then choose **Join with profile**. From Welcome, choose a
+channel and send a message. Check the backup offer on a new profile.
 
-After restarting, choose **Connect as** for a linked membership or
+With [automatic connection](user-guide.md#choose-what-opens-on-launch)
+enabled, quit and reopen Sideband. Verify the selected membership and
+Welcome page before opening any channel. Check cancellation and recovery
+using the [startup checklist](alpha-test-checklist.md#preferred-server-on-launch).
+
+With manual startup, choose **Connect as** for a linked membership or
 **Connect to server** for a saved session. If that session expired, use
 profile sign-in. A refusal must preserve the saved choice. Use **Sign-in
 options** or check with the host before removing anything. Follow the
-[onboarding test](plan/tasks/T-043-onboarding-ui.md#manual-acceptance-script).
+[onboarding test](alpha-test-checklist.md#mac-and-windows--join-from-a-copied-server-invitation).
 Audio settings (T-051), global shortcuts (T-058), and guided reports (T-076)
 are available.
 The browser-only design preview still contains sample data.

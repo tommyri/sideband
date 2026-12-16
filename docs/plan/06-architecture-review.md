@@ -12,6 +12,17 @@ using the measurements below.
 
 ## Current priorities
 
+**16 December · Getting friends into Sideband.** The maintainer chose
+invitation-first entry and optional auto-connect to one saved server and
+profile on this device. The [approved walkthroughs](notes/invitation-trial.md#figcraft-walkthroughs)
+cover T-192 and T-193. Both land on Welcome with voice off and no channel open.
+The [macOS test](notes/invitation-trial.md#implemented-path-on-16-december)
+covered first join and a persisted greeting. Continue the [installed invitation](../alpha-test-checklist.md#mac-and-windows--join-from-a-copied-server-invitation)
+and [startup checks](../alpha-test-checklist.md#preferred-server-on-launch) on the remaining devices.
+[T-144](tasks/T-144-invitation-first-trial.md) still needs first-time guest
+results. The [earlier simulation](notes/invitation-trial.md#simulated-comparison)
+predates the current Welcome page.
+
 **T-134 awaits installed checks.** Linux profile creation, reopening,
 pairing, backup and restore passed with GNOME Keyring in an isolated
 environment. The approved sign-in guidance is in place. Verify deb and
@@ -55,12 +66,6 @@ late responses after cancellation or a server switch. The
 covered invitation retry, chat before microphone setup and sign-in after
 restart. T-144 can use this profile-first journey as its baseline.
 
-**T-144 awaits participant testing.** In the [FigCraft comparison](notes/invitation-trial.md#simulated-comparison),
-invitation-first took 10 actions through Send versus 12 for profile-first
-with backup deferred. Restore took 13 in both. Keep profile-first until
-first-time guests test completion, trust and recovery and the maintainer
-decides whether to change the flow.
-
 **15 December follow-ups.** [T-145](tasks/T-145-moderator-move-state.md#verification)
 verified that moderator moves preserve live deafen and leave the member
 muted in the final room. [T-146](tasks/T-146-live-history-pages.md#verification)
@@ -88,6 +93,8 @@ evidence or a maintainer decision.
 
 | Priority | Work in order | Evidence for completion |
 |---|---|---|
+| **P0 · First join** | [T-192](tasks/T-192-invitation-first.md) carry an invitation through verification, profile creation or restore and confirmation | Welcome offers a permitted first conversation. Acknowledged delivery prompts backup for a new profile. |
+| **P0 · Returning member** | [T-193](tasks/T-193-preferred-server.md) opt in on Welcome or in Personal settings | A cold launch opens the chosen server’s Welcome page. Cancellation and failed trust leave the member in control. |
 | **P0 · Restore first-run access** | [T-131](tasks/T-131-linux-desktop-release-defaults.md) make Linux desktop packages opt-in → [T-133](tasks/T-133-linux-profile-vault.md) implement the credential store → [T-134](tasks/T-134-linux-profile-recovery.md) support backups and qualify both packages | A clean deb and AppImage installation can join, restart and restore the same membership. Linux server releases continue unchanged. |
 | **P0 · Keep the microphone under user control** | [T-087](tasks/T-087-input-stuck-key-reconcile.md) reconcile lost releases and verify packaged behavior on each backend | A remote listener confirms silence after release, including across grabs, sleep and input loss. |
 | **P0 · Preserve the latest desktop state** | [T-132](tasks/T-132-desktop-snapshot-ordering.md) guard all server summary refreshes | An older snapshot cannot undo a disconnect, removal or profile switch. |
@@ -99,7 +106,7 @@ evidence or a maintainer decision.
 | **P1 · Correct sign-in instructions** | [T-135](tasks/T-135-profile-sign-in-guidance.md) align the architecture, instructions and active walkthroughs | A tester can follow the profile flow without encountering a retired password step. |
 | **P2 · Bound sign-in work** | [T-139](tasks/T-139-welcome-size-coverage.md) measure production envelopes → [T-140](tasks/T-140-paged-welcome-server.md) negotiate paging → [T-141](tasks/T-141-paged-welcome-client.md) merge pages with live events | Negotiated login succeeds at the tested limits. Every frame fits 1 MiB and mixed-version behavior is covered. |
 | **P2 · Simplify identity handling** | [T-142](tasks/T-142-portable-profile-policy.md) extract portable rules → [T-143](tasks/T-143-onboarding-transitions.md) model join and recovery transitions | Existing memberships, backups, conflict handling, keyboard navigation and trust decisions survive the change. |
-| **P3 · Test an onboarding alternative** | [T-144](tasks/T-144-invitation-first-trial.md) compare invitation-first and profile-first entry with maintainer approval | Record a decision using first-contact times, unaided completion, trust mistakes and backup completion. Any rollout gets its own approved task. |
+| **Validate with guests** | [T-144](tasks/T-144-invitation-first-trial.md) compare revised routes with first-time guests | Record first-contact times, unaided completion, trust mistakes and backup completion separately from prototype clicks. |
 
 ## Evidence for the call milestone
 
@@ -151,6 +158,6 @@ Keep the legacy exchange available for rollback. Test both server modes
 when changing the [paged sign-in contract](02-protocol.md#paged-sign-in).
 The Rust client follows the ordering rules from T-138 for both modes.
 
-The reference behavior for T-143 is the approved profile-first flow.
-T-144 proposes an experiment. Follow the [FigCraft workflow](../design/README.md#implementing-a-design)
+T-143 records the shipped profile-first baseline. T-192 and T-193 describe
+the chosen direction. Follow the [FigCraft workflow](../design/README.md#implementing-a-design)
 before changing any design or user-facing behavior.

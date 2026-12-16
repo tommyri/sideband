@@ -3,12 +3,12 @@ import { memo, useCallback, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeSanitize from 'rehype-sanitize'
-import { ArrowUpRight, Hash, Megaphone, MessageCircle } from 'lucide-react'
+import { ArrowUpRight, Megaphone } from 'lucide-react'
 import { openChatLink, errorText } from '../chat/api'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import { serverName } from '../../lib/serverName'
-import { chats, username, webLink, type Draft } from './model'
+import { chats, generalChannel, username, webLink, type Draft } from './model'
 import './welcome.css'
 
 // Resolve after Markdown parsing. Only replace text nodes, never code, attributes
@@ -100,11 +100,13 @@ export function WelcomeContent({
   server,
   view,
   openChat,
+  children,
 }: Draft & {
   author: string | null
   server: ServerSummary
   view: ServerView
   openChat?: (id: string) => void
+  children?: ReactNode
 }) {
   const time = useTime()
   const [error, setError] = useState('')
@@ -155,19 +157,19 @@ export function WelcomeContent({
     }
     if (id === 'shortcuts') {
       const visible = page.shortcuts.flatMap((key) => destinations.filter((c) => c.id === key))
+      // Preserve the published order and re-use a matching shortcut in place.
+      const general = generalChannel(visible) ?? generalChannel(destinations)
+      if (general && !visible.includes(general)) visible.unshift(general)
       return visible.length > 0 ? (
-        <section key={id} className="welcome-buttons">
-          <h3>Shortcuts</h3>
+        <section key={id} aria-label="Shortcuts" className="welcome-actions">
           {visible.map((c) => (
             <button
-              className="button secondary"
+              className={c === general ? 'button primary' : 'button secondary'}
               key={c.id}
               disabled={preview}
               onClick={() => openChat?.(c.id)}
             >
-              {c.roomChat ? <MessageCircle size={16} /> : <Hash size={16} />}
-              {c.name}
-              {c.roomChat ? ' chat' : ''}
+              {c === general ? `Open #${c.name}` : c.kind === 2 ? `#${c.name}` : `${c.name} chat`}
             </button>
           ))}
         </section>
@@ -221,6 +223,7 @@ export function WelcomeContent({
     >
       {page.order.map(render)}
       {error && <p role="alert">{error}</p>}
+      {children}
     </article>
   )
 }

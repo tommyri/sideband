@@ -8,6 +8,7 @@ export const sections = {
   shortcuts: 'Global shortcuts',
   notifications: 'Notifications',
   display: 'Display',
+  startup: 'Startup',
   updates: 'Updates and build',
   admin: 'Server administration',
 } as const
@@ -16,6 +17,7 @@ export type SettingsSection = keyof typeof sections
 type Route = {
   section: SettingsSection
   focusProfileName?: boolean
+  backupFromChat?: boolean
   audioFocus?: AudioSettingsFocus
   profileSection?: 'join' | 'pair' | 'backup' | 'device' | 'devices'
 }

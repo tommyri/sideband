@@ -16,6 +16,13 @@ code (the Windows hook fallback, or a waiver in T-106).
 
 ## Current work order
 
+**Arrival and startup are implemented.** [T-192](T-192-invitation-first.md#verification)
+and [T-193](T-193-preferred-server.md#verification) passed a packaged macOS
+loopback check. Both focus Welcome without opening a channel or joining voice.
+Next, run the [installed checks](ACCEPTANCE.md#desktop-app) on the remaining
+devices and the [first-time guest trial](../notes/invitation-trial.md#how-to-run-the-comparison).
+Keep the trial results separate from the scripted walkthroughs.
+
 For new integration work, follow [Sideband Apps](../07-sideband-apps.md).
 Start [T-166](T-166-app-author-guide.md) (author guide),
 [T-167](T-167-webhook-recipes.md) (Komplett and Jellyfin) and
@@ -36,7 +43,8 @@ recovery. [T-142](T-142-portable-profile-policy.md#verification) moved
 membership and profile choices to client core. [T-143](T-143-onboarding-transitions.md#verification)
 verified profile-first onboarding and recovery. [T-144](T-144-invitation-first-trial.md)
 has two [playable routes](../notes/invitation-trial.md#figcraft-walkthroughs).
-Keep profile-first pending first-time guest results and an adoption decision.
+The maintainer chose invitation-first on 16 December. First-time guest
+measurements remain open.
 [T-145](T-145-moderator-move-state.md#verification) verified mute, deafen
 and seat ownership across moderator moves. [T-146](T-146-live-history-pages.md#verification)
 verified history loads during live activity. [T-149](T-149-voice-room-chat.md#verification)
@@ -412,6 +420,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-163](T-163-upload-storage.md) | Upload storage and manual cleanup (#98) | L | T-027, T-032, T-056B, T-090, T-161 | awaiting-acceptance |
 | [T-164](T-164-inline-composer-emoji.md) | Custom emoji while writing and editing (#157) | L | T-045B, T-124, T-125, T-128 | awaiting-acceptance |
 | [T-165](T-165-text-moderation.md) | Text timeouts and channel slow mode (#83) | M | T-026, T-056G, T-090, T-123, T-149 | awaiting-acceptance |
+| [T-192](T-192-invitation-first.md) | P0 · Join from an invitation and land on Welcome | L | T-143, T-150, T-152 | awaiting-acceptance |
+| [T-193](T-193-preferred-server.md) | P0 · Opt in to a preferred server on launch | M | T-143, T-150, T-153 | awaiting-acceptance |
 
 ## Dependency graph
 
@@ -603,6 +613,8 @@ flowchart TD
     T175 & T179 & T180 --> T189
     T189 --> T190
     T171 & T189 --> T191
+    T143 & T150 & T152 --> T192
+    T143 & T150 & T153 --> T193
 ```
 <!-- plan-index:graph:end -->
 
@@ -636,8 +648,8 @@ The generator uses the tables above and ignores status. Use the
 | 17 | T-140, T-144, T-149 |
 | 18 | T-141, T-150, T-165 |
 | 19 | T-145, T-147, T-151, T-152, T-154, T-170 |
-| 20 | T-153, T-158, T-171, T-172, T-176, T-187 |
-| 21 | T-155, T-157, T-159, T-161, T-177 |
+| 20 | T-153, T-158, T-171, T-172, T-176, T-187, T-192 |
+| 21 | T-155, T-157, T-159, T-161, T-177, T-193 |
 | 22 | T-160, T-162, T-163, T-178, T-188 |
 | 23 | T-173, T-186 |
 | 24 | T-174, T-179, T-180 |

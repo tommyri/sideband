@@ -7,7 +7,7 @@ Depends on: T-143
 Paths: `docs/plan/notes/invitation-trial.md`, `docs/design/`
 
 ## Goal
-Decide whether starting with a friend's invitation helps new users reach
+Measure whether starting with a friend's invitation helps new users reach
 a conversation sooner while keeping trust and recovery understandable.
 
 ## Scope
@@ -33,18 +33,16 @@ Shipping a new onboarding flow, changing profile requirements or treating
 prototype clicks as proof of two-way audio.
 
 ## Acceptance criteria
-- If the proposal is declined, record the decision and retain the current
-  flow. Otherwise write the comparison in `notes/invitation-trial.md`
-  with conditions, raw counts, median times, limitations and a recommendation.
-  Use “unmeasured” for outcomes the prototype cannot exercise.
-- Require explicit trust before credentials and explicit voice join in
-  both paths. Recommend adoption only if median time to first message falls
-  without lower unaided completion, weaker trust checks or lower backup completion.
-  If evidence is incomplete, identify the missing trial and defer adoption.
-- Record the maintainer's decision and preserve the original history. For
-  an approved change, move the draft sections to the themed pages, retire
-  the draft and open a separate implementation task covering the approved
-  frames, installed-app comparison and final walkthrough cleanup.
+- Record the conditions, raw counts, median times, limitations and conclusions
+  in [the trial log](../notes/invitation-trial.md). Keep scripted actions,
+  participant results and live delivery separate. Mark missing results unmeasured.
+- Require trust before credentials and explicit voice entry in both paths.
+  Report whether time to first delivery falls without worse unaided completion,
+  trust or backup outcomes. Flag regressions for follow-up.
+- Preserve the original baseline and decision history. Track the new UI and
+  installed-app checks in [T-192](T-192-invitation-first.md) and
+  [T-193](T-193-preferred-server.md). Keep the comparison reproducible
+  after promotion using the recorded revision and replay script.
 
 ## Notes from implementation
 
@@ -58,17 +56,17 @@ deferred, 16 with a simulated backup and 14 after a restore. Voice required
 a separate join. There are no participant timings yet.
 
 The maintainer approved the prototype and comparison on 14 December 2026.
-Both [FigCraft walkthroughs](../notes/invitation-trial.md#figcraft-walkthroughs)
-are on **Drafts · Invitation-first trial (#144)**. The proposal keeps the
+The original walkthroughs were on **Drafts · Invitation-first trial (#144)**. The proposal keeps the
 invitation through creation or restore and offers backup after the first
 message. The [simulated comparison](../notes/invitation-trial.md#simulated-comparison)
 found 12 actions through Send in A and 10 in B for new profiles choosing
 Later. Restore took 13 in either prototype. All 35 frames per route are
 reachable. Replaying the script left the approved pages unchanged.
 
-**Adoption deferred.** Approval covers testing only. The remaining
-[participant trial](../notes/invitation-trial.md#how-to-run-the-comparison)
-needs separate first-time groups and comparable completion, help, trust
-and backup observations. Actual first-message and two-way voice times
-need working peers. Record those results and the maintainer's decision
-before promoting the draft or creating an implementation task.
+**16 December 2026.** The maintainer chose invitation-first and a separate,
+optional preference for returning to one server's Welcome page on this device.
+The [revised walkthroughs](../notes/invitation-trial.md#figcraft-walkthroughs)
+and both interaction plans were approved. Use **Archive · A · Profile first**
+as the comparison on **Join a server**. The [participant trial](../notes/invitation-trial.md#how-to-run-the-comparison)
+remains open to validate the choice. The earlier action counts do not measure
+the revised paths or show that a real guest can complete them.

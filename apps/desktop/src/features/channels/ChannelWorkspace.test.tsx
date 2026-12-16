@@ -412,6 +412,33 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('button', { name: 'Welcome' })).toHaveAttribute('aria-current', 'page')
     expect(joinVoice).not.toHaveBeenCalled()
   })
+  it('focuses Welcome, keeps it silent and drops a shortcut as soon as access is revoked', async () => {
+    const general = { ...channel, id: 'text', name: 'general', kind: 2, roomChat: false }
+    const view = { ...fixture(), channels: [general], activeVoice: null }
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ selected: {}, views: {}, active: null })
+    render(<ChannelWorkspace server="server" />)
+    const welcome = await screen.findByRole('heading', { name: 'Welcome' })
+    await waitFor(() => expect(welcome).toHaveFocus())
+    const shortcut = () => screen.getByRole('button', { name: 'Open #general' })
+    shortcut().focus()
+    await act(async () => refreshVoice('server'))
+    expect(shortcut()).toHaveFocus()
+    act(() => {
+      // A click can arrive after a permission event but before React commits it.
+      const old = shortcut()
+      useVoiceStore.setState({ views: { server: { ...view, channels: [] } } })
+      fireEvent.click(old)
+    })
+    expect(screen.queryByRole('button', { name: 'Open #general' })).toBeNull()
+    await act(async () => refreshVoice('server'))
+    expect(screen.getByRole('heading', { name: 'Welcome' })).toBeVisible()
+    expect(chatSnapshot).not.toHaveBeenCalled()
+    expect(joinVoice).not.toHaveBeenCalled()
+    fireEvent.click(shortcut())
+    expect(screen.getByRole('heading', { name: 'general' })).toHaveFocus()
+    expect(joinVoice).not.toHaveBeenCalled()
+  })
   it('does not page through old DMs to restore history on connection', async () => {
     localStorage.setItem(
       'sideband.conversation.server/own',

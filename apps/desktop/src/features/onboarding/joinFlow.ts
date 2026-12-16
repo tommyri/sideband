@@ -5,7 +5,7 @@ import type { ProfileChoices } from '../../lib/generated/ProfileChoices'
 
 type Recovery = 'declined' | 'missing'
 type Intent = 'pick' | Recovery | null
-type ProfileTask = 'restore' | 'join' | 'backup'
+type ProfileTask = 'restore' | 'join'
 type Operation =
   | 'read'
   | 'create'
@@ -18,11 +18,9 @@ type Operation =
   | ProfileTask
 type Request = { kind: Operation }
 type Destination = { target: ProbeInput; probe: ServerProbe; choices?: ProfileChoices }
-type Guide = 'welcome' | 'name' | 'safe'
 
 interface JoinState {
   step: 'address' | 'trust' | 'auth' | 'profile'
-  guide: Guide
   operation: Request | null
   localProfile?: string | null
   profileError?: { code: string; message: string }
@@ -36,12 +34,9 @@ interface JoinState {
 }
 
 type Event =
-  | { type: 'profileRead'; name: string | null; saved: boolean }
+  | { type: 'profileRead'; name: string | null }
   | { type: 'blocked'; failure: unknown }
-  | { type: 'setup'; guide: Guide }
-  | { type: 'created'; name: string; choices?: ProfileChoices }
-  | { type: 'restored'; name: string }
-  | { type: 'continue' }
+  | { type: 'profileReady'; name: string; choices?: ProfileChoices }
   | { type: 'found'; destination: Destination }
   | { type: 'approved' }
   | { type: 'refresh'; choices: ProfileChoices }
@@ -77,15 +72,31 @@ export function accessFailure(code?: string) {
   )
 }
 
+// Server verification comes first. A single local profile still needs explicit
+// confirmation before authentication. Conflicts and recovery keep their picker.
+function destinationStep(state: JoinState, destination: Destination): Partial<JoinState> {
+  const { choices, probe } = destination
+  if (!probe.trusted) return { step: 'trust', destination }
+  const recovery = choices?.unavailable && !choices.conflict ? 'missing' : state.recovery
+  const sole = choices?.profiles.length === 1 && !choices.conflict && !recovery
+  const needsProfile =
+    state.localProfile === null &&
+    !choices?.profiles.length &&
+    !recovery &&
+    probe.capabilities?.includes('profileSignIn')
+  return {
+    destination,
+    recovery,
+    step: needsProfile ? 'profile' : 'auth',
+    selected: sole ? choices.profiles[0] : undefined,
+  }
+}
+
 // Navigation decisions have no bridge or DOM dependencies. Fields and focus stay in React.
 function transition(state: JoinState, event: Event): Partial<JoinState> {
   switch (event.type) {
     case 'profileRead':
-      return {
-        localProfile: event.name,
-        profileError: undefined,
-        step: !event.saved && event.name === null ? 'profile' : state.step,
-      }
+      return { localProfile: event.name, profileError: undefined }
     case 'blocked': {
       const failure = event.failure as Partial<ApiError> | null
       return {
@@ -98,30 +109,27 @@ function transition(state: JoinState, event: Event): Partial<JoinState> {
         },
       }
     }
-    case 'setup':
-      return { step: 'profile', guide: event.guide }
-    case 'created':
+    case 'profileReady': {
+      const ready = { localProfile: event.name, profileError: undefined, remember: false }
+      if (!state.destination) return { ...ready, step: 'address' }
       return {
-        step: 'profile',
-        guide: 'safe',
-        localProfile: event.name,
-        destination: state.destination && { ...state.destination, choices: event.choices },
-        selected: event.choices?.profiles.find((p) => p.id === 'primary'),
-      }
-    case 'restored':
-      return { localProfile: event.name, step: state.destination ? 'auth' : 'address' }
-    case 'continue':
-      return { step: state.destination ? 'auth' : 'address' }
-    case 'found': {
-      const { probe, choices } = event.destination
-      return {
-        destination: event.destination,
-        step: probe.trusted ? 'auth' : 'trust',
-        recovery: choices?.unavailable && !choices.conflict ? 'missing' : state.recovery,
+        ...ready,
+        ...destinationStep(
+          { ...state, ...ready, recovery: null },
+          {
+            ...state.destination,
+            choices: event.choices,
+          },
+        ),
       }
     }
-    case 'approved':
-      return { step: 'auth' }
+    case 'found':
+      return destinationStep(state, event.destination)
+    case 'approved': {
+      if (!state.destination) return {}
+      const { probe } = state.destination
+      return destinationStep(state, { ...state.destination, probe: { ...probe, trusted: true } })
+    }
     case 'refresh':
       return {
         destination: state.destination && { ...state.destination, choices: event.choices },
@@ -148,7 +156,13 @@ function transition(state: JoinState, event: Event): Partial<JoinState> {
       return { alternative: state.recovery, recovery: null, selected: undefined, remember: false }
     case 'back':
       if (state.alternative) return { recovery: state.alternative, alternative: null }
-      if (state.selected) return { selected: undefined }
+      if (
+        state.selected &&
+        state.destination?.choices &&
+        state.destination.choices.profiles.length > 1
+      )
+        return { selected: undefined }
+      if (state.destination?.probe.trusted) return { step: 'address' }
       return transition(state, { type: 'address' })
     case 'address':
       return {
@@ -170,7 +184,6 @@ function transition(state: JoinState, event: Event): Partial<JoinState> {
 export function createJoinFlow(server: ServerSummary | null, intent: Intent) {
   const state = createStore<JoinState>(() => ({
     step: 'address',
-    guide: 'welcome',
     operation: null,
     remember: false,
     recovery: intent === 'pick' ? null : intent,

@@ -1,18 +1,25 @@
 import { connect } from '../../lib/api'
 import type { ServerSummary } from '../../lib/bindings'
 
-export function reconnect(server: ServerSummary) {
+import type { StartupAttempt } from '../../lib/generated/StartupAttempt'
+
+export function reconnect(server: ServerSummary, startup?: StartupAttempt & { profileId: string }) {
   return connect({
     host: server.host,
     port: server.port,
     httpsPort: server.httpsPort,
-    ...(server.profileSelection?.defaultId
+    ...(startup
       ? {
-          profileId: server.profileSelection.defaultId,
-          defaultRevision: server.profileSelection.revision,
+          profileId: startup.profileId,
+          startup: { userId: startup.userId, attempt: startup.attempt },
         }
-      : {}),
-    mode: server.profileUsername ? 'linkedProfile' : 'saved',
+      : server.profileSelection?.defaultId
+        ? {
+            profileId: server.profileSelection.defaultId,
+            defaultRevision: server.profileSelection.revision,
+          }
+        : {}),
+    mode: startup || server.profileUsername ? 'linkedProfile' : 'saved',
     username: '',
     inviteCode: '',
   })

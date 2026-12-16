@@ -22,6 +22,8 @@ pub struct AppState {
     pub relay_selection: Mutex<()>,
     pub pins: Arc<JsonPinStore>,
     pub operations: Mutex<()>,
+    /// Cancels a specific startup connect even while it owns the operations lock.
+    pub(crate) cancelled_startup: tokio::sync::watch::Sender<String>,
     pub voice: Mutex<Option<crate::voice::ActiveVoice>>,
     pub audio_test: Mutex<Option<Arc<AtomicBool>>>,
     pub close_to_tray: AtomicBool,
@@ -47,6 +49,7 @@ impl AppState {
             relay_selection: Mutex::new(()),
             pins: Arc::new(JsonPinStore::open(path.join("pins.json"))?),
             operations: Mutex::new(()),
+            cancelled_startup: tokio::sync::watch::channel(String::new()).0,
             voice: Mutex::new(None),
             audio_test: Mutex::new(None),
             close_to_tray: AtomicBool::new(true),
@@ -87,6 +90,8 @@ pub struct ClientSession {
     pub client: Arc<Client>,
     /// The local profile that authenticated this session. Sessions resumed in `saved` mode have no slot.
     pub profile_id: Option<String>,
+    /// A delayed Cancel must not disconnect a subsequent manual session.
+    pub startup_attempt: Option<String>,
 }
 
 impl Clients {
@@ -96,17 +101,19 @@ impl Clients {
         &mut self,
         client: Client,
         profile_id: Option<String>,
+        startup_attempt: Option<String>,
     ) -> Result<Option<Arc<Client>>, ClientError> {
         let server = client.address().id()?;
         let session = ClientSession {
             client: Arc::new(client),
             profile_id,
+            startup_attempt,
         };
         Ok(self.0.insert(server, session).map(|s| s.client))
     }
     #[cfg(test)]
     pub fn insert(&mut self, client: Client) -> Result<Option<Arc<Client>>, ClientError> {
-        self.insert_session(client, None)
+        self.insert_session(client, None, None)
     }
     pub fn session(&self, server: &ServerId) -> Option<&ClientSession> {
         self.0.get(server)

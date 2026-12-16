@@ -3,9 +3,21 @@ import type { ApiError, ServerSummary } from '../../lib/bindings'
 import { useAppStore } from '../../store/app-store'
 import { friendlyError } from './validation'
 import { recoveryIntent } from './joinFlow'
+import { membership, useStartupPreference } from '../startup/preference'
+import { serverName } from '../../lib/serverName'
 import { reconnect } from './reconnect'
 
-export function SavedServerConnection({ server }: { server: ServerSummary }) {
+export function SavedServerConnection({
+  server,
+  profileName,
+}: {
+  server: ServerSummary
+  profileName?: string
+}) {
+  const { preferred, select, error: preferenceError } = useStartupPreference()
+  const servers = useAppStore((s) => s.servers)
+  const target = servers.find((s) => s.id === preferred?.serverId)
+  const member = target && preferred && membership(target, preferred)
   const connecting = useRef(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -53,11 +65,11 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
   }
   return (
     <section className="saved-server-connection" aria-label="Connect to saved server">
-      <h2>Connect to see text channels and voice rooms.</h2>
+      <h2>Connect when you’re ready.</h2>
       <p>
-        {server.profileUsername
-          ? 'Your membership is saved on this computer.'
-          : 'This server is saved on this computer.'}
+        {target && member
+          ? `Sideband will open ${serverName(target)} as ${member.name} next time you start it.`
+          : 'You’ll open Welcome. Choose a channel or join voice whenever you like.'}
       </p>
       <div className="saved-server-actions">
         <button className="button primary" disabled={pending} onClick={() => void enter()}>
@@ -66,9 +78,14 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
             : server.profileSelection && !server.profileSelection.defaultId
               ? 'Connect'
               : server.profileUsername
-                ? `Connect as ${server.profileUsername}`
+                ? `Connect as ${profileName ?? server.profileUsername}`
                 : 'Connect to server'}
         </button>
+        {preferred && (
+          <button className="button secondary" onClick={() => select(null)}>
+            Turn off auto-connect
+          </button>
+        )}
         <button
           className="button secondary"
           disabled={pending}
@@ -80,6 +97,7 @@ export function SavedServerConnection({ server }: { server: ServerSummary }) {
           Sign-in options
         </button>
       </div>
+      {preferenceError && <p role="alert">{preferenceError}</p>}
       {error && <p role="alert">{error}</p>}
     </section>
   )
