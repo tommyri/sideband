@@ -7,6 +7,12 @@ Depends on: T-042, T-031
 Parent: T-056
 Paths: `apps/desktop/src/features/admin/`, `apps/desktop/src-tauri/src/webhooks.rs`, `crates/ss-client-core/src/webhooks.rs`, `crates/ss-server/src/http/webhook_admin.rs`
 
+## Sideband Apps follow-up
+
+[T-168](T-168-app-playground.md) adds the private preview and AI instructions
+to this flow. Preserve reveal-once behavior. Testing after the secret is
+discarded must use a new authorized test destination or a local simulation.
+
 ## Scope
 Create named incoming webhooks for visible text channels, reveal/copy each posting
 URL once, list metadata from previous sessions, and confirm revocation. Show the

@@ -1,5 +1,10 @@
 # Bot platform: proposal
 
+The [Sideband Apps plan](../07-sideband-apps.md) replaces the delivery
+sequence below. The [16 December architecture review](bot-platform-architecture.md)
+records what shipped at `bd78460`. The November decisions and estimates
+below are preserved for context.
+
 Date: 2026-11-29. Proposal only. No task files, index rows or code were
 changed. Evidence and sources are in
 [the research note](bot-platform-research.md).

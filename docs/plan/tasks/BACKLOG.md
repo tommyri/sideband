@@ -21,7 +21,25 @@ Ideas and deferred items. Promote to a `T-xxx` task when scheduled.
 - Stickers. (Custom emoji are built: T-120 to T-129.)
 - Slow mode and text timeouts moved to [T-165](T-165-text-moderation.md).
 - Blocking users; hiding DMs from specific users.
-- Rich embeds for webhooks (full Discord embed compatibility).
+- Native webhook cards moved to [T-173](T-173-app-cards.md).
+
+## Sideband Apps
+
+Use the [issue map](../07-sideband-apps.md#github-issue-map) for the
+remaining dependencies. Promote these only after a concrete need and
+the corresponding access, operational or product decision.
+
+- Listening bots (#90), server-managed worker processes (#92) and
+  external moderation verdicts (#95) each need a separate decision.
+- A directory, hosted execution, embedded web apps and visual automation
+  editing can follow evidence from real authors and shared setups.
+- Outgoing callbacks for tools that cannot open a worker stream, synchronized
+  playback, clips and additional devices need their own trials.
+
+## Moderation
+
+- Keep member reports (#84), join controls (#85), built-in rules (#93)
+  and their editor (#94) on the first-party moderation track.
 
 ## Platform
 - Flatpak packaging; Winget/Homebrew casks.
@@ -30,7 +48,7 @@ Ideas and deferred items. Promote to a `T-xxx` task when scheduled.
 - E2EE for DMs (MLS) and optionally voice (per-channel keys; server already
   never decodes).
 - Server federation / multi-server identity (explicitly not a goal now).
-- Outgoing webhooks and interaction components for bots.
+- App interaction controls moved to [T-179](T-179-app-controls.md).
 - HEVC/AV1 where hardware exists. (T-074 added a second, low H.264
   rendition; more than two renditions and SVC are still open.)
 - Screen-share viewer cap per stream (Discord caps one at 50). T-074 records

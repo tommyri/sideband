@@ -1,10 +1,20 @@
-# T-080 — Bot API: bot accounts, tokens, REST + event stream, docs
+# T-080 — Bot accounts, tokens, HTTPS, SSE and native QUIC
 
 Status: done
 Phase: 6
 Size: M
 Depends on: T-021, T-022, T-026, T-064
 Paths: `crates/ss-server/src/http/bots.rs`, `crates/ss-server/src/handlers/bots.rs`, `docs/bots.md`, `examples/bot-*`
+
+## Role in Sideband Apps
+
+This is the completed transport and identity foundation. Keep existing
+identities and data through [T-169](T-169-app-installations.md). Enforce
+grants in [T-170](T-170-app-access.md) before new reads. Use the
+[Apps delivery plan](../07-sideband-apps.md) for management, actions,
+activity views and speaking. GitHub #80 covers reconnect in
+[T-172](T-172-app-replay.md). The implementation notes below record the
+original work and deviations.
 
 ## Goal
 Members can write bots (music announcements, game stats, dice, reminders)
@@ -17,15 +27,14 @@ in any language without touching QUIC.
 - Two transports for bots: (a) the native QUIC protocol with `Hello{bot_token}`
   (Rust bots use `ss-client-core` directly); (b) HTTPS REST for actions
   (`POST /api/v1/channels/{id}/messages`, edit/delete, DM, fetch members/
-  channels) plus a WebSocket `/api/v1/events` streaming the same
+  channels) plus server-sent events at `/api/v1/events` streaming the same
   `ServerEnvelope` events as JSON for languages without QUIC.
-- JSON mapping of protobuf (`prost-serde`/`pbjson`) so REST and WS share
+- JSON mapping of protobuf (`pbjson`) so REST and SSE share
   the schema with the proto docs.
 - Scopes on bot tokens (subset of permissions) and per-bot rate limits.
-- Slash-command-lite: messages starting with `/` are not special server-side;
-  provide a `MessageCreated` filter param `prefix=` on the WS subscription so
-  simple bots don't get everything.
-- `examples/bot-python/` (REST+WS, 60 lines) and `examples/bot-rust/`
+- The optional SSE `prefix=` filter applies to `MessageCreated` only.
+  Directed commands and visibility enforcement have separate follow-ups.
+- `examples/bot-python/` (REST and SSE) and `examples/bot-rust/`
   (native) that echo and roll dice.
 - `docs/bots.md` with auth, endpoints, events, examples.
 

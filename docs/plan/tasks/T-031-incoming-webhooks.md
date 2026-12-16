@@ -6,6 +6,14 @@ Size: S
 Depends on: T-026
 Paths: `crates/ss-server/src/http/webhooks.rs`, `crates/ss-server/src/handlers/webhooks.rs`
 
+## Role in Sideband Apps
+
+This completed channel-bound posting path remains the simplest integration.
+[T-167](T-167-webhook-recipes.md) uses it for Komplett and Jellyfin,
+[T-168](T-168-app-playground.md) extends the existing manager and
+[T-173](T-173-app-cards.md) adds native cards. A one-way feed needs no bot
+identity or read access. See the [active plan](../07-sideband-apps.md).
+
 ## Goal
 External systems can post messages into a text channel with a URL + token,
 Discord-compatible enough that existing integrations mostly work.

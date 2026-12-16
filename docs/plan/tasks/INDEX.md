@@ -16,6 +16,13 @@ code (the Windows hook fallback, or a waiver in T-106).
 
 ## Current work order
 
+For new integration work, follow [Sideband Apps](../07-sideband-apps.md).
+Start [T-166](T-166-app-author-guide.md) (author guide),
+[T-167](T-167-webhook-recipes.md) (Komplett and Jellyfin) and
+[T-169](T-169-app-installations.md) (ownership and grants)
+in parallel. The [Phase 6 table](#phase-6--sideband-apps) tracks the
+whole sequence. Existing installed acceptance and release gates stay open.
+
 Follow [From invitation to a reliable call](../06-architecture-review.md).
 T-131, T-132, T-133, T-135, T-137 and T-138 are done. Prioritize the
 [T-134 installed checks](T-134-linux-profile-recovery.md) on Ubuntu and a
@@ -240,11 +247,43 @@ T-100 kept the QUIC backend on 2026-11-16, which unblocks T-074.
 | [T-073](T-073-screen-share-ui.md) | Screen share UI | S | T-071, T-072, T-044 | awaiting-acceptance |
 | [T-074](T-074-adaptive-bitrate.md) | Adaptive bitrate | L | T-070, T-071, T-072, T-100 | awaiting-acceptance |
 
-## Phase 6 — Bots
+## Phase 6 — Sideband Apps
+
+Use the [implementation plan](../07-sideband-apps.md) for priorities,
+[issue mapping](../07-sideband-apps.md#github-issue-map) and shared checks.
+The [architecture review](../notes/bot-platform-architecture.md) records
+the baseline. T-080 shipped bot accounts and transports. GitHub #80 maps
+to T-172. T-031 and T-056C already provide single-channel webhooks.
 
 | ID | Task | Size | Depends on | Status |
 |---|---|---|---|---|
-| [T-080](T-080-bot-api.md) | Bot API | M | T-021, T-022, T-026, T-064 | done |
+| [T-080](T-080-bot-api.md) | Bot accounts, HTTPS, SSE and native QUIC | M | T-021, T-022, T-026, T-064 | done |
+| [T-166](T-166-app-author-guide.md) | P0 · One entry point for people and coding agents | M | T-031, T-080 | todo |
+| [T-167](T-167-webhook-recipes.md) | P0 · Bring Komplett and Jellyfin to a test channel | S | T-031 | todo |
+| [T-168](T-168-app-playground.md) | P0 · Preview a post and copy instructions for AI | M | T-056C, T-166, T-167 | todo |
+| [T-169](T-169-app-installations.md) | P0 · App definitions, ownership and credential lifecycle | M | T-080, T-090 | todo |
+| [T-170](T-170-app-access.md) | P0 · Enforce what each installation can see and do | M | T-169, T-165 | todo |
+| [T-171](T-171-manage-apps.md) | P1 · Install, inspect and remove apps on desktop | M | T-168, T-170, T-148 | todo |
+| [T-172](T-172-app-replay.md) | P1 · Resume permitted events after a disconnect | M | T-170 | todo |
+| [T-173](T-173-app-cards.md) | P1 · Render bounded native cards in conversation history | M | T-168, T-146, T-161, T-162 | todo |
+| [T-174](T-174-jellyfin-feed.md) | P1 · Group library additions into Jellyfin announcements | M | T-167, T-173 | todo |
+| [T-175](T-175-app-subscriptions.md) | P1 · Follow a series or topic and choose a digest | M | T-174, T-155 | todo |
+| [T-176](T-176-app-actions.md) | P1 · Declare, authorize and invoke named actions | M | T-170, T-141, T-166 | todo |
+| [T-177](T-177-app-replies.md) | P1 · Deliver actions and accept public or private replies | M | T-172, T-176 | todo |
+| [T-178](T-178-app-test-room.md) | P1 · Test an external app with synthetic events and failures | M | T-168, T-177 | todo |
+| [T-179](T-179-app-controls.md) | P1 · Use slash commands, buttons, selects and forms | M | T-171, T-173, T-177 | todo |
+| [T-180](T-180-app-activities.md) | P1 · Keep one shared activity with private views | M | T-173, T-177, T-137 | todo |
+| [T-181](T-181-krillion-board.md) | P2 · Submit and correct a daily Krillion result | M | T-179, T-180 | todo |
+| [T-182](T-182-krillion-season.md) | P2 · Add Krillion statistics, recaps and reminders | M | T-181, T-175 | todo |
+| [T-183](T-183-channel-panels.md) | P2 · Add a persistent app panel to a channel | M | T-179, T-180, T-149 | todo |
+| [T-184](T-184-minecraft-status.md) | P2 · Show Minecraft status in a channel panel | M | T-183 | todo |
+| [T-185](T-185-minecraft-actions.md) | P2 · Manage a Minecraft world with approved actions | M | T-184 | todo |
+| [T-186](T-186-bot-resource-access.md) | P3 · Allow scoped history, files and typing | M | T-171, T-172, T-162 | todo |
+| [T-187](T-187-bot-speaking.md) | P3 · Play audio from a visible send-only bot | M | T-170, T-145 | todo |
+| [T-188](T-188-bot-audio-pipe.md) | P3 · Stream audio from another language | S | T-187, T-177 | todo |
+| [T-189](T-189-one-more.md) | P3 · Fill a roster and start a game or watch night | M | T-179, T-180, T-175 | todo |
+| [T-190](T-190-personal-tools.md) | P3 · Pair one personal control with the desktop | M | T-189 | todo |
+| [T-191](T-191-activity-templates.md) | P3 · Share reusable setups across servers | M | T-189, T-171 | todo |
 
 ## Review follow-ups — 2026-11-09
 
@@ -538,6 +577,32 @@ flowchart TD
     T027 & T032 & T056B & T090 & T161 --> T163
     T045B & T124 & T125 & T128 --> T164
     T026 & T056G & T090 & T123 & T149 --> T165
+    T031 & T080 --> T166
+    T031 --> T167
+    T056C & T166 & T167 --> T168
+    T080 & T090 --> T169
+    T165 & T169 --> T170
+    T148 & T168 & T170 --> T171
+    T170 --> T172
+    T146 & T161 & T162 & T168 --> T173
+    T167 & T173 --> T174
+    T155 & T174 --> T175
+    T141 & T166 & T170 --> T176
+    T172 & T176 --> T177
+    T168 & T177 --> T178
+    T171 & T173 & T177 --> T179
+    T137 & T173 & T177 --> T180
+    T179 & T180 --> T181
+    T175 & T181 --> T182
+    T149 & T179 & T180 --> T183
+    T183 --> T184
+    T184 --> T185
+    T162 & T171 & T172 --> T186
+    T145 & T170 --> T187
+    T177 & T187 --> T188
+    T175 & T179 & T180 --> T189
+    T189 --> T190
+    T171 & T189 --> T191
 ```
 <!-- plan-index:graph:end -->
 
@@ -559,25 +624,30 @@ The generator uses the tables above and ignores status. Use the
 | 5 | T-017, T-023, T-024, T-032, T-054, T-059, T-087, T-129, T-130 |
 | 6 | T-019, T-025, T-026, T-033, T-034, T-088 |
 | 7 | T-027, T-028, T-029, T-030, T-031, T-040, T-062, T-070, T-098, T-118 |
-| 8 | T-041, T-042, T-061, T-069 |
+| 8 | T-041, T-042, T-061, T-069, T-167 |
 | 9 | T-043, T-044, T-045, T-045A, T-055, T-056, T-056A, T-056B, T-056C, T-056D, T-056E, T-056F, T-060, T-066, T-067, T-068, T-071, T-075, T-082, T-090, T-091, T-093, T-101 |
 | 10 | T-045B, T-045C, T-046, T-051, T-056G, T-057, T-072, T-081, T-083, T-092, T-094 |
 | 11 | T-058, T-064, T-065, T-073, T-084, T-086, T-097, T-100, T-109, T-117, T-156, T-164 |
 | 12 | T-018, T-074, T-076, T-080, T-085, T-089, T-110, T-112, T-114, T-115, T-131 |
-| 13 | T-063, T-095, T-107, T-111, T-132, T-133, T-135 |
-| 14 | T-096, T-102, T-103, T-113, T-134, T-136, T-137 |
+| 13 | T-063, T-095, T-107, T-111, T-132, T-133, T-135, T-166, T-169 |
+| 14 | T-096, T-102, T-103, T-113, T-134, T-136, T-137, T-168 |
 | 15 | T-104, T-105, T-116, T-138, T-142 |
 | 16 | T-108, T-139, T-143, T-146, T-148 |
 | 17 | T-140, T-144, T-149 |
 | 18 | T-141, T-150, T-165 |
-| 19 | T-145, T-147, T-151, T-152, T-154 |
-| 20 | T-153, T-158 |
-| 21 | T-155, T-157, T-159, T-161 |
-| 22 | T-160, T-162, T-163 |
+| 19 | T-145, T-147, T-151, T-152, T-154, T-170 |
+| 20 | T-153, T-158, T-171, T-172, T-176, T-187 |
+| 21 | T-155, T-157, T-159, T-161, T-177 |
+| 22 | T-160, T-162, T-163, T-178, T-188 |
+| 23 | T-173, T-186 |
+| 24 | T-174, T-179, T-180 |
+| 25 | T-175, T-181, T-183 |
+| 26 | T-182, T-184, T-189 |
+| 27 | T-185, T-190, T-191 |
 <!-- plan-index:waves:end -->
 
 Release gate: T-018 must record a "go" before voice quality is approved for
 a stable/public release. UI work, packaging and labelled test builds proceed
 now. If T-018 changes voice parameters, update `ss-core` defaults and
-`02-protocol.md` §4 together. The [implementation plan](../06-architecture-review.md)
-sets the delivery order.
+`02-protocol.md` §4 together. See the delivery order for
+[installed calls](../06-architecture-review.md) and [Apps](../07-sideband-apps.md).
