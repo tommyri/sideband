@@ -39,14 +39,12 @@ worker independently of video and voice.
 switching and a configurable keyboard toggle. The two-viewer relay and
 audio checks passed. Start [installed verification](T-199-share-privacy.md#installed-verification)
 with a Windows game.
-[T-200](T-200-multi-stream.md) prioritizes picture and sound when watching
+[T-200](T-200-multi-stream.md) in `556825f` prioritizes picture and sound when watching
 several friends. The [approved controls](T-200-multi-stream.md#figcraft-review)
 are implemented. [Three synthetic shares](T-200-multi-stream.md#delivery-baseline)
 kept the focused picture at full quality and cut hidden video to zero.
 The [installed check](T-200-multi-stream.md#installed-verification)
 starts with a Windows game, voice and a second viewer.
-[T-201](T-201-share-annotations.md) follows with temporary
-pointers and drawing on a share.
 See [Phase 5](#phase-5--screen-share) for ownership and order.
 
 **Arrival and startup are implemented.** [T-192](T-192-invitation-first.md#verification)
@@ -292,7 +290,9 @@ T-100 kept the QUIC backend on 2026-11-16, which unblocks T-074.
 | [T-198](T-198-stream-playback.md) | P1 · Share sound and mix it independently of voice | M | T-196, T-159 | in-progress |
 | [T-199](T-199-share-privacy.md) | P1 · Pause privately and switch sources in place | M | T-196, T-157, T-159 | in-progress |
 | [T-200](T-200-multi-stream.md) | P1 · Prioritize the focused share in a group | M | T-197, T-198, T-159 | in-progress |
-| [T-201](T-201-share-annotations.md) | P2 · Point and draw on a live share | M | T-159, T-199 | todo |
+
+The maintainer skipped [screen-share annotations (T-201)](T-201-share-annotations.md)
+on 17 December 2026.
 
 ## Phase 6 — Sideband Apps
 
@@ -659,7 +659,6 @@ flowchart TD
     T159 & T196 --> T198
     T157 & T159 & T196 --> T199
     T159 & T197 & T198 --> T200
-    T159 & T199 --> T201
 ```
 <!-- plan-index:graph:end -->
 
@@ -697,7 +696,7 @@ The generator uses the tables above and ignores status. Use the
 | 21 | T-155, T-157, T-159, T-161, T-177, T-193 |
 | 22 | T-160, T-162, T-163, T-178, T-188, T-196, T-197 |
 | 23 | T-173, T-186, T-198, T-199 |
-| 24 | T-174, T-179, T-180, T-200, T-201 |
+| 24 | T-174, T-179, T-180, T-200 |
 | 25 | T-175, T-181, T-183 |
 | 26 | T-182, T-184, T-189 |
 | 27 | T-185, T-190, T-191 |
