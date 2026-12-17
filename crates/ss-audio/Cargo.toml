@@ -48,7 +48,7 @@ block2 = { workspace = true, optional = true }
 coreaudio = { workspace = true, optional = true }
 objc2.workspace = true
 dispatch2 = { workspace = true, optional = true }
-objc2-app-kit = { workspace = true, optional = true, features = ["NSRunningApplication", "NSWorkspace", "libc"] }
+objc2-app-kit = { workspace = true, optional = true, features = ["NSRunningApplication", "libc"] }
 objc2-core-audio = { workspace = true, optional = true }
 objc2-core-foundation = { workspace = true, optional = true, features = ["CFArray", "CFDictionary", "CFNumber"] }
 objc2-core-graphics = { workspace = true, optional = true, features = ["CGWindow"] }

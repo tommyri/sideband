@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Serialize)]
 pub struct SourceView {
     pub(super) id: String,
+    pub(super) sound: bool,
     pub(super) quality: super::quality::Advice,
     kind: &'static str,
     label: String,
@@ -92,9 +93,11 @@ fn choices(items: Vec<Source>, desktop: &Desktop) -> Choices {
             }
             SourceKind::Portal => ("portal", item.label.clone(), String::new(), None),
         };
-        let id = format!("{kind}:{}", item.id);
+        // Refreshing invalidates old selections, even if the OS reuses an ID.
+        let id = ss_core::Id::generate().to_string();
         registry.insert(id.clone(), item);
         views.push(SourceView {
+            sound: false,
             quality: super::quality::Advice::default(),
             id,
             kind,

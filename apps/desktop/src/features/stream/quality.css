@@ -1,8 +1,7 @@
 .quality-field,
 .quality-toggle,
 .quality-heading,
-.quality-menu button,
-.share-source strong {
+.quality-menu button {
   display: flex;
   align-items: center;
 }
@@ -75,9 +74,7 @@
   margin: 0 8px 6px;
   border-bottom: 1px solid var(--border);
 }
-.quality-menu small,
-.share-source small,
-.share-health small {
+.quality-menu small {
   font:
     400 12px/17px Inter,
     sans-serif;
@@ -118,8 +115,7 @@
   color: var(--mint);
 }
 .quality-menu small[data-recommended],
-.quality-slow,
-.share-health small {
+.quality-slow {
   color: var(--mint);
 }
 .quality-note {
@@ -231,97 +227,5 @@
   }
   .quality-control[data-playback] .quality-toggle span {
     display: none;
-  }
-}
-.stream-controls[data-sharing] {
-  flex: none;
-  flex-wrap: nowrap;
-  gap: 8px;
-  max-width: none;
-  position: relative;
-}
-.share-source,
-.share-health {
-  display: grid;
-  gap: 2px;
-  font:
-    500 14px/20px Inter,
-    sans-serif;
-}
-.share-source {
-  width: 144px;
-  overflow: hidden;
-}
-.share-source strong {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.share-source .stream-live {
-  position: static;
-  display: inline-block;
-  margin-right: 10px;
-  vertical-align: 2px;
-}
-.share-health {
-  width: 166px;
-}
-.share-notice {
-  position: absolute;
-  bottom: calc(100% + 104px);
-  right: 0;
-  z-index: 6;
-  width: min(536px, calc(100vw - 32px));
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
-  padding: 12px 12px 18px 16px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--secondary);
-  font:
-    400 13px/20px Inter,
-    sans-serif;
-}
-.share-notice strong {
-  font-size: 14px;
-  color: var(--text);
-}
-.share-notice[role='alert'] strong {
-  color: var(--alert);
-}
-@media (max-width: 1350px) {
-  .voice-dock:has(.stream-controls[data-sharing]) {
-    padding-top: 0;
-  }
-  .stream-controls[data-sharing] {
-    order: -1;
-    flex-basis: 100%;
-    min-width: 0;
-    min-height: 56px;
-    border-bottom: 1px solid var(--border);
-  }
-  .share-health {
-    margin-right: auto;
-  }
-}
-@media (max-width: 675px) {
-  .share-source,
-  .share-health {
-    width: auto;
-    flex: 1;
-    min-width: 0;
-    font-size: 12px;
-  }
-  .share-health {
-    flex: 1.4;
-  }
-  .stream-controls[data-sharing] .quality-toggle {
-    width: 150px;
-  }
-  .stream-controls[data-sharing] .button {
-    padding-inline: 8px;
   }
 }

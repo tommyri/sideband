@@ -350,20 +350,24 @@ export function VoiceDock() {
             <button
               className="button secondary"
               aria-pressed={active.muted}
+              aria-label={active.muted ? 'Unmute' : 'Mute'}
+              title={active.muted ? 'Unmute' : 'Mute'}
               disabled={busy || server?.status.kind !== 'connected'}
               onClick={() => void runVoice(() => voiceControl('mute', !active.muted))}
             >
               {active.muted ? <MicOff size={16} /> : <Mic size={16} />}
-              {active.muted ? 'Unmute' : 'Mute'}
+              <span>{active.muted ? 'Unmute' : 'Mute'}</span>
             </button>
             <button
               className="button secondary"
               aria-pressed={active.deafened}
+              aria-label={active.deafened ? 'Undeafen' : 'Deafen'}
+              title={active.deafened ? 'Undeafen' : 'Deafen'}
               disabled={busy || server?.status.kind !== 'connected'}
               onClick={() => void runVoice(() => voiceControl('deafen', !active.deafened))}
             >
               {active.deafened ? <HeadphoneOff size={16} /> : <Headphones size={16} />}
-              {active.deafened ? 'Undeafen' : 'Deafen'}
+              <span>{active.deafened ? 'Undeafen' : 'Deafen'}</span>
             </button>
             <button
               className="button secondary"
@@ -375,14 +379,16 @@ export function VoiceDock() {
                 openSettings('audio')
               }}
             >
-              <SlidersHorizontal size={16} /> Audio
+              <SlidersHorizontal size={16} /> <span>Audio</span>
             </button>
             <button
               className="button call-leave"
+              aria-label="Leave voice"
+              title="Leave voice"
               disabled={busy}
               onClick={() => void runVoice(leave)}
             >
-              <PhoneOff size={16} /> Leave voice
+              <PhoneOff size={16} /> <span>Leave voice</span>
             </button>
           </div>
           {route && (

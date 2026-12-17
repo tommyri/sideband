@@ -1,94 +1,11 @@
-import { MonitorUp, X } from 'lucide-react'
+import { MonitorUp, Square } from 'lucide-react'
 import { useState } from 'react'
 import { useVoiceStore } from '../voice/store'
 import { openViewer, useStreams, useStreamPolling } from './store'
-import { ShareQuality } from './QualityMenu'
+import { LiveShare } from './LiveShare'
 import { SourcePicker } from './SourcePicker'
 import * as api from './api'
-function LiveShare({ share }: { share: api.Share }) {
-  const [changing, setChanging] = useState(false)
-  const [failed, setFailed] = useState<api.Preset | null>(null)
-  const [dismissed, setDismissed] = useState(false)
-  const limited = share.limit === 'upload' || share.limit === 'viewers'
-  if (dismissed && !limited) setDismissed(false)
-  async function change(preset: api.Preset) {
-    setFailed(null)
-    setChanging(true)
-    try {
-      await api.change(share.server, preset)
-      api.remember(share.server, preset, share.cursor)
-      useStreams.setState(({ views }) => {
-        const view = views[share.server]
-        if (!view?.share || view.share.state !== 'sharing') return {}
-        return {
-          views: { ...views, [share.server]: { ...view, share: { ...view.share, preset } } },
-        }
-      })
-    } catch {
-      setFailed(preset)
-    } finally {
-      setChanging(false)
-    }
-  }
-  const status =
-    share.limit === 'upload'
-      ? 'Upload limited'
-      : share.limit === 'viewers'
-        ? 'Viewer connection limited'
-        : share.limit === 'recovering'
-          ? 'Recovering quality'
-          : 'Stable connection'
-  return (
-    <>
-      <div className="share-source" role="status">
-        <strong title={share.source}>
-          <span className="stream-live">LIVE</span>
-          {share.source}
-        </strong>
-        <small>{share.viewers} watching</small>
-      </div>
-      <div className="share-health" title={share.renditions}>
-        <strong>
-          {share.fps
-            ? share.fps + ' FPS · ' + (share.bitrate / 1e6).toFixed(1) + ' Mb/s'
-            : 'Measuring…'}
-        </strong>
-        <small>{changing ? 'Changing quality…' : status}</small>
-      </div>
-      <ShareQuality
-        live
-        quality={share.quality}
-        value={share.preset}
-        disabled={changing}
-        choose={(next) => void change(next)}
-      />
-      {(failed || (limited && !dismissed)) && (
-        <div className="share-notice" role={failed ? 'alert' : 'status'}>
-          <strong>
-            {failed ? 'Still sharing at ' + api.caption(share.preset) : 'Using less bandwidth'}
-          </strong>
-          <span>
-            {failed
-              ? 'The encoder couldn’t start at ' +
-                (failed.split('p')[0] === share.preset.split('p')[0]
-                  ? failed.split('p')[1] + ' FPS'
-                  : api.caption(failed)) +
-                '. Your viewers stayed connected.'
-              : share.limit === 'upload'
-                ? 'Your upload slowed down. Detail will return as it improves.'
-                : 'Viewers are falling behind. Detail will return as their connections improve.'}
-          </span>
-          <button
-            aria-label="Dismiss quality notice"
-            onClick={() => (failed ? setFailed(null) : setDismissed(true))}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-    </>
-  )
-}
+
 export function StreamControls({
   server,
   channel,
@@ -110,18 +27,21 @@ export function StreamControls({
       {active ? (
         <>
           {share.state === 'sharing' ? (
-            <LiveShare share={share} />
+            <LiveShare key={share.id} share={share} />
           ) : (
             <span role="status">
               {share.state === 'starting' ? 'Starting screen share…' : 'Stopping screen share…'}
             </span>
           )}
           <button
-            className="button call-leave"
+            className="button call-leave share-stop"
+            aria-label="Stop sharing"
+            title="Stop sharing"
             disabled={share.state === 'stopping'}
             onClick={() => void api.stop().catch((e) => setError(api.message(e)))}
           >
-            Stop sharing
+            <Square size={14} fill="currentColor" />
+            <span>Stop sharing</span>
           </button>
         </>
       ) : (

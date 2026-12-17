@@ -174,6 +174,16 @@ fn validate_format(device: u32) -> Result<(), Error> {
         .ok_or(Error::Format)
 }
 
+fn access(status: i32) -> Result<(), Error> {
+    if status == 0 {
+        Ok(())
+    } else if status.cast_unsigned() == hal::kAudioDevicePermissionsError.cast_unsigned() {
+        Err(Error::Denied)
+    } else {
+        Err(Error::Capture)
+    }
+}
+
 /// Own each resource as soon as its create call succeeds, including on any
 /// subsequent setup failure. Destruction reverses the order.
 pub(super) struct Stream {
@@ -194,8 +204,8 @@ impl Stream {
         let mut tap = 0;
         // SAFETY: macOS 14.2+ was checked before selection. The retained
         // description and output id are valid for this synchronous call.
-        if unsafe { hal::AudioHardwareCreateProcessTap(Some(&desc), &raw mut tap) } != 0 || tap == 0
-        {
+        access(unsafe { hal::AudioHardwareCreateProcessTap(Some(&desc), &raw mut tap) })?;
+        if tap == 0 {
             return Err(Error::Capture);
         }
         let mut stream = Self {
@@ -216,14 +226,13 @@ impl Stream {
         let mut device = 0;
         // SAFETY: private aggregate dictionary contains a single sub-tap
         // and no other input devices. HAL writes the new device id on success.
-        if unsafe {
+        access(unsafe {
             hal::AudioHardwareCreateAggregateDevice(
                 properties.as_opaque(),
                 NonNull::from(&mut device),
             )
-        } != 0
-            || device == 0
-        {
+        })?;
+        if device == 0 {
             return Err(Error::Capture);
         }
         stream.device = device;
@@ -261,7 +270,8 @@ impl Stream {
                 RcBlock::as_ptr(&block),
             )
         };
-        if result != 0 || callback.is_none() {
+        access(result)?;
+        if callback.is_none() {
             return Err(Error::Capture);
         }
         stream.callback = callback;
@@ -269,10 +279,11 @@ impl Stream {
     }
 
     pub(super) fn start(&mut self) -> Result<(), Error> {
-        // SAFETY: the proc was registered for this live aggregate in open.
-        if self.started || unsafe { hal::AudioDeviceStart(self.device, self.callback) } != 0 {
+        if self.started {
             return Err(Error::Capture);
         }
+        // SAFETY: the proc was registered for this live aggregate in open.
+        access(unsafe { hal::AudioDeviceStart(self.device, self.callback) })?;
         self.started = true;
         Ok(())
     }

@@ -7,7 +7,7 @@ use crate::{
     viewer_host::Child,
 };
 use serde::Serialize;
-use ss_client_core::media::{PlaybackQuality, Step, Switcher, VideoSubscription};
+use ss_client_core::media::{PlaybackQuality, ShareMix, Step, Switcher, VideoSubscription};
 use ss_video::decode::{Playout, Timing, VideoDecoder, delta};
 use std::{
     collections::BTreeMap,
@@ -50,6 +50,21 @@ pub struct Watching {
     full: Option<Level>,
     low: Option<Level>,
     received: Option<Level>,
+    sound: Option<ShareSound>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct ShareSound {
+    #[serde(flatten)]
+    mix: ShareMix,
+    deafened: bool,
+}
+
+fn sound(sub: &VideoSubscription) -> Option<ShareSound> {
+    Some(ShareSound {
+        mix: sub.share_mix()?,
+        deafened: sub.share_deafened(),
+    })
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -114,6 +129,7 @@ impl Viewer {
             popped: self.popped.load(Ordering::Acquire),
             state: stats.state.clone(),
             quality: *lock(&self.quality),
+            sound: sub.as_deref().and_then(sound),
             full: track
                 .as_ref()
                 .and_then(|t| t.renditions.first())
@@ -235,6 +251,7 @@ pub async fn open_stream_viewer(
     subscription.subscribe().await.map_err(error)?;
     let label = format!("viewer-{}", ss_core::Id::generate());
     let subscription = Arc::new(subscription);
+    subscription.enable_share_sound();
     let viewer = Viewer::new(
         server_id.clone(),
         track_id,

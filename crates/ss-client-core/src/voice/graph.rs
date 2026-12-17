@@ -337,12 +337,26 @@ impl VoiceGraph {
         }
     }
 
+    #[cfg(test)]
     pub fn render(&mut self, now: Duration, deaf: bool) -> StereoFrame {
+        self.render_with_shares(now, deaf, |_, _| {})
+    }
+
+    pub fn render_with_shares(
+        &mut self,
+        now: Duration,
+        deaf: bool,
+        shares: impl FnOnce(&mut Mixer, bool),
+    ) -> StereoFrame {
+        let mut conversation = false;
         let mut snapshots = HashMap::with_capacity(self.tracks.len());
         for (&id, track) in &mut self.tracks {
             let frame = *track.receiver.render(now);
             let speaking = track.receiver.speaking(now);
             if !deaf && !track.muted {
+                // A held talk key or a silent open mic alone is not speech.
+                conversation |=
+                    speaking && track.gain > 0.0 && frame.iter().any(|s| s.abs() > 0.003);
                 let _ = self.mixer.add_track(
                     &frame,
                     track.gain
@@ -367,6 +381,9 @@ impl VoiceGraph {
                 },
             );
         }
+        // App audio bypasses per-user voice settings and speaking detection,
+        // but shares the final master, limiter, output route and echo reference.
+        shares(&mut self.mixer, conversation);
         if let Some(clip) = &mut self.cue {
             if let Some(samples) = clip.remaining.next() {
                 let _ = self
@@ -742,11 +759,14 @@ pub(super) mod tests {
             }
         }
         let mut peak = 0.0_f32;
+        let mut conversation = false;
         for step in 0..60 {
-            receiver.render(Duration::from_millis(step * 10), false);
+            receiver.render_with_shares(Duration::from_millis(step * 10), false, |_, active| {
+                conversation |= active;
+            });
             peak = peak.max(receiver.snapshot().output_rms);
         }
-        assert!(peak > 0.01);
+        assert!(peak > 0.01 && conversation);
         assert_eq!(
             receiver.render(Duration::from_millis(610), true),
             [0.0; 960]

@@ -17,14 +17,22 @@ code (the Windows hook fallback, or a waiver in T-106).
 ## Current work order
 
 **Screen sharing · 17 December.** [T-196](T-196-screen-share-audio.md)
-has a working stereo transport and a macOS capture backend behind an
-opt-in session API. Desktop shares are still video only. Next, check
-app isolation on hardware and build the Windows capture path.
+has stereo transport and macOS app capture. For a window use its app’s
+audio. For a whole screen add computer audio with Sideband excluded.
+The macOS desktop can capture a supported window’s app. Verify its
+isolation and timing with real devices. Displays and other platforms
+still send video only.
 [T-197](T-197-share-quality.md) adds gaming presets, live quality changes
 and individual viewer limits. A game and desktop comparison with two
 viewers remains before acceptance.
-Playback and privacy controls follow the audio foundation. Multi-stream
-focus needs both quality and playback. Annotations need safe source changes.
+[T-198](T-198-stream-playback.md) adds sound with independent volume
+controls to the existing voice output. The approved picker and player
+controls passed simulated desktop checks. Two listeners passed a
+synthetic playback check. The approved single row is implemented at
+both widths. LIVE opens details and Stop sound releases the audio
+worker independently of video and voice.
+Privacy controls follow the audio foundation. Multi-stream focus needs
+both quality and playback. Annotations need safe source changes.
 See [Phase 5](#phase-5--screen-share) for ownership and order.
 
 **Arrival and startup are implemented.** [T-192](T-192-invitation-first.md#verification)
@@ -265,9 +273,9 @@ T-100 kept the QUIC backend on 2026-11-16, which unblocks T-074.
 | [T-072](T-072-stream-viewer.md) | Client: viewer (decode + wgpu window) | M | T-070, T-071 | awaiting-acceptance |
 | [T-073](T-073-screen-share-ui.md) | Screen share UI | S | T-071, T-072, T-044 | awaiting-acceptance |
 | [T-074](T-074-adaptive-bitrate.md) | Adaptive bitrate | L | T-070, T-071, T-072, T-100 | awaiting-acceptance |
-| [T-196](T-196-screen-share-audio.md) | P0 · Capture and deliver selected app audio | L | T-070, T-071, T-074, T-157 | in-progress |
+| [T-196](T-196-screen-share-audio.md) | P0 · Capture sound by window or screen | L | T-070, T-071, T-074, T-157 | in-progress |
 | [T-197](T-197-share-quality.md) | P0 · Gaming presets and live quality changes | M | T-074, T-157, T-159 | awaiting-acceptance |
-| [T-198](T-198-stream-playback.md) | P1 · Share sound and mix it independently of voice | M | T-196, T-159 | todo |
+| [T-198](T-198-stream-playback.md) | P1 · Share sound and mix it independently of voice | M | T-196, T-159 | in-progress |
 | [T-199](T-199-share-privacy.md) | P1 · Pause privately and switch sources in place | M | T-196, T-157, T-159 | todo |
 | [T-200](T-200-multi-stream.md) | P1 · Prioritize the focused share in a group | M | T-197, T-198, T-159 | todo |
 | [T-201](T-201-share-annotations.md) | P2 · Point and draw on a live share | M | T-159, T-199 | todo |

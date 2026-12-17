@@ -63,6 +63,13 @@ test('pop-out has an independent toolbar and hands the same share back', async (
   await checkPopup(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })
 
+test('Live share quality and sound at 125% size stay on one row', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 608, height: 480 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkLiveQuality(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+})
+
 test('Share picker supports keyboard selection and per-server options at 125% size', async (t) => {
   const page = await browser.newPage({ viewport: { width: 608, height: 480 } })
   t.after(() => page.close())

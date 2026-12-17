@@ -1334,7 +1334,24 @@ impl Runtime {
         let deaf = self.shared.deaf.load(Ordering::Relaxed);
         self.graph
             .restrict_cues(self.shared.cue_mask.load(Ordering::Relaxed));
-        let mixed = self.graph.render(self.epoch.elapsed(), deaf);
+        let listeners = self.media.video.lock().listeners();
+        let now = Instant::now();
+        let mixed =
+            self.graph
+                .render_with_shares(self.epoch.elapsed(), deaf, |mixer, conversation| {
+                    if listeners[0].is_none() {
+                        return;
+                    }
+                    let ahead = self.devices.as_mut().map_or(Duration::ZERO, |devices| {
+                        let downstream = devices.playback_downstream() + devices.delays().1;
+                        devices
+                            .playback_producer_mut()
+                            .map_or(Duration::ZERO, |ring| queued(ring) + downstream)
+                    });
+                    for sub in listeners.into_iter().flatten() {
+                        sub.mix_into(mixer, conversation, deaf, ahead, now);
+                    }
+                });
         let (underruns, overruns) = self.counters();
         if let Some(devices) = &mut self.devices {
             let downstream = devices.playback_downstream();

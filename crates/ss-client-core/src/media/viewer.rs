@@ -1,6 +1,6 @@
 //! One uni-stream demultiplexer per connection, with one pending GOP per
 //! viewer and rendition.
-use super::{GroupReader, app_audio};
+use super::{GroupReader, ShareMix, app_audio, viewer_sound::Sound};
 use crate::{
     Client, ConnectionState, Error, StateStore,
     connection::{Command, MediaLink},
@@ -10,15 +10,18 @@ use ss_proto::v1::{self, client_envelope::Msg};
 use std::{
     collections::BTreeMap,
     sync::{
-        Arc, Weak,
+        Arc, OnceLock, Weak,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
+const MAX_SUBSCRIPTIONS: usize = 8;
+
 #[derive(Default)]
 struct Slot {
+    listener: OnceLock<Weak<VideoSubscription>>,
     pending: Mutex<Pending>,
     app_audio: bool,
     notify: Notify,
@@ -63,6 +66,16 @@ pub(crate) struct Hub {
 }
 
 impl Hub {
+    // Release both hub and slot locks before decoding or consulting the
+    // state mirror. No heap allocation on the worker's regular 10 ms tick.
+    pub(crate) fn listeners(&self) -> [Option<Arc<VideoSubscription>>; MAX_SUBSCRIPTIONS] {
+        let slots = self.slots.lock();
+        let mut active = slots
+            .values()
+            .filter_map(|slot| slot.listener.get()?.upgrade());
+        std::array::from_fn(|_| active.next())
+    }
+
     pub(crate) fn bind_deafen(&mut self, deaf: &Arc<AtomicBool>) {
         self.local_deaf = Arc::downgrade(deaf);
     }
@@ -142,7 +155,7 @@ pub struct VideoSubscription {
     store: StateStore,
     generation: u64,
     media: MediaLink,
-    playout: Mutex<Option<Box<app_audio::Playout>>>,
+    sound: Mutex<Sound>,
     // Serialize control changes only. Neither media pump takes this lock.
     quality: tokio::sync::Mutex<PlaybackQuality>,
 }
@@ -196,6 +209,47 @@ impl VideoSubscription {
         Ok(())
     }
 
+    /// Attach to the voice session's output once per watched publication.
+    /// The worker holds only a weak reference between render calls.
+    pub fn enable_share_sound(self: &Arc<Self>) -> Option<ShareMix> {
+        if !self.slot.app_audio || !self.valid() {
+            return None;
+        }
+        let mut sound = self.sound.lock();
+        if sound.mix.is_none() {
+            let slots = self.slots.lock();
+            let first = !slots.values().any(|slot| slot.listener.get().is_some());
+            self.slot.listener.set(Arc::downgrade(self)).ok()?;
+            sound.mix = Some(ShareMix::new(first));
+        }
+        sound.mix
+    }
+
+    /// Preferences follow the subscription, even when the picture is hidden.
+    pub fn share_mix(&self) -> Option<ShareMix> {
+        self.sound.lock().mix
+    }
+
+    /// The output gate applies to every share without changing its mix.
+    pub fn share_deafened(&self) -> bool {
+        self.media.video.lock().deafened()
+    }
+
+    /// Change local app sound only. Discard queued audio across silent periods.
+    pub fn set_share_mix(&self, mix: ShareMix) -> Result<(), Error> {
+        if mix.volume > 100 {
+            return Err(Error::Voice("share volume exceeds 100%".into()));
+        }
+        let mut sound = self.sound.lock();
+        let previous = sound.mix.ok_or(Error::Protocol("share sound inactive"))?;
+        if previous.silent() != mix.silent() {
+            sound.clear();
+            self.slot.pending.lock().audio = app_audio::Inbox::default();
+        }
+        sound.mix = Some(mix);
+        Ok(())
+    }
+
     /// Pull one 10 ms stereo quantum on a playback worker, outside the audio
     /// callback. The clock describes its first sample. Clear queued sound on
     /// deafen, pause, access loss or disconnect, including any decoder tail.
@@ -207,15 +261,47 @@ impl VideoSubscription {
         output.fill(0.0);
         let audible =
             self.slot.app_audio && !self.media.video.lock().deafened() && self.can_receive(true);
-        let mut playout = self.playout.lock();
+        let mut sound = self.sound.lock();
+        if sound.mix.is_some() {
+            return Err(Error::Protocol("voice worker owns share playback"));
+        }
+        self.pull(&mut sound, audible, now, output)
+    }
+
+    pub(crate) fn mix_into(
+        &self,
+        mixer: &mut ss_audio::mixer::Mixer,
+        speaking: bool,
+        deaf: bool,
+        ahead: Duration,
+        now: Instant,
+    ) {
+        let audible = !deaf && self.can_receive(true);
+        let mut sound = self.sound.lock();
+        let mut samples = [0.; 960];
+        match self.pull(&mut sound, audible, now, &mut samples) {
+            Ok(Some(clock)) => sound.add(mixer, &samples, speaking, clock, ahead),
+            Ok(None) => sound.clock = None,
+            Err(_) => sound.clear(),
+        }
+    }
+
+    fn pull(
+        &self,
+        sound: &mut Sound,
+        audible: bool,
+        now: Instant,
+        output: &mut ss_audio::mixer::StereoFrame,
+    ) -> Result<Option<AudioClock>, Error> {
         let mut pending = self.slot.pending.lock();
         let packets = pending.audio.drain();
-        if pending.paused || !audible {
-            *playout = None;
+        let paused = pending.paused;
+        drop(pending);
+        if paused || !audible || sound.mix.is_some_and(ShareMix::silent) {
+            sound.clear();
             return Ok(None);
         }
-        drop(pending);
-        app_audio::Playout::render(&mut playout, packets, now, output)
+        app_audio::Playout::render(&mut sound.decoder, packets, now, output)
             .map_err(|e| Error::Voice(e.to_string()))
     }
 
@@ -309,9 +395,9 @@ impl VideoSubscription {
     }
 
     fn pause_local(&self) {
-        let mut playout = self.playout.lock();
+        let mut sound = self.sound.lock();
         let mut pending = self.slot.pending.lock();
-        *playout = None;
+        sound.clear();
         pending.audio = app_audio::Inbox::default();
         pending.paused = true;
         pending.group = [None, None];
@@ -353,9 +439,13 @@ impl VideoSubscription {
         response.await.map_err(|_| Error::Disconnected)??;
         Ok(())
     }
-    /// Latest mixed timestamp for the sharer's voice, when it is playing locally.
+    /// App audio has its own clock even if the sharer's microphone is muted.
+    /// Use the microphone reference only for video-only publications.
     #[must_use]
     pub fn audio_clock(&self) -> Option<AudioClock> {
+        if self.slot.app_audio {
+            return self.sound.lock().clock;
+        }
         let state = self.store.read();
         let voice = state.tracks.values().find(|t| {
             t.kind == v1::TrackKind::Audio as i32
@@ -433,7 +523,7 @@ impl Client {
         });
         {
             let mut slots = slots.lock();
-            if slots.contains_key(&track_id) || slots.len() >= 8 {
+            if slots.contains_key(&track_id) || slots.len() >= MAX_SUBSCRIPTIONS {
                 return Err(Error::Protocol("viewer already open or limit reached"));
             }
             slots.insert(track_id, slot.clone());
@@ -446,7 +536,7 @@ impl Client {
             store: self.store.clone(),
             generation,
             media: self.media.clone(),
-            playout: Mutex::default(),
+            sound: Mutex::default(),
             quality: tokio::sync::Mutex::default(),
         };
         Ok(subscription)

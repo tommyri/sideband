@@ -49,11 +49,24 @@ rate stays inside the profile range.
 
 ## Screen-share sound
 
-A screen publisher can opt into one app’s audio for that share. Bind a
-window to its owning app. For a whole display require a separate, explicit
-app choice. Other windows of that app can be audible. Exclude Sideband and
-fail closed if the system cannot isolate the selection. A new publication
-always starts with sound off until the sharer opts in.
+The [screen-share plan](../plan/tasks/T-198-stream-playback.md) starts
+each fresh share with sound on when supported. Keep a choice of off
+within that picker. Begin capture only after Share. A window includes its
+app’s other windows. A display includes computer audio across all displays.
+Exclude Sideband in both cases. If that cannot be guaranteed, use video
+only. Never broaden a window capture when its app is silent or unavailable.
+In the [live row](live-share-preview.png), LIVE opens [share details](live-details-preview.png)
+with the viewer count, sound scope, quality, frame rate, bitrate and
+connection status. The compact row uses labeled icons for both stop
+actions and voice controls. Stop sound releases capture until a new
+share. Stop sharing ends both. Keep permission and quality warnings
+visible even with details closed.
+
+On the [viewer](share-volume-preview.png), the first share with sound
+starts at 50%. Each additional share starts muted. Keep volume, mute and
+**Lower sound during conversation** with that share while it moves
+between the room, fullscreen, mini player and pop-out. Escape closes the
+volume panel before leaving fullscreen. Video-only shares have no speaker.
 
 Use an independent music encoder and receiver for each such publication.
 Skip mic processing and local speaking gates. The [app audio datagram](../plan/02-protocol.md#42-screen-share-audio-kind-2)

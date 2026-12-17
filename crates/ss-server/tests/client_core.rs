@@ -4135,3 +4135,133 @@ async fn app_audio_stereo_crosses_quic_without_entering_room_voice() {
     assert_eq!(sender.send_pending(1083).unwrap(), 0);
     voice.leave().await.unwrap();
 }
+
+async fn measure_share_levels(
+    input: &mut ss_client_core::media::AppAudioInput,
+    sender: &mut ss_client_core::media::AppAudioSender,
+    timestamp: &mut u32,
+    a: &VoiceSession,
+    b: &VoiceSession,
+) -> (f32, f32) {
+    let tone: [f32; 1920] = std::array::from_fn(|i| {
+        let phase = std::f32::consts::TAU * f32::from(u16::try_from(i / 2).unwrap()) / 96.;
+        0.35 * phase.sin()
+    });
+    let mut tick = tokio::time::interval(Duration::from_millis(20));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // Stats are published every 500 ms. Let the jitter buffer prime and
+    // wait for a fresh snapshot before sampling the steady signal.
+    let mut levels = (0_f32, 0_f32);
+    for packet in 0..63 {
+        tick.tick().await;
+        assert!(input.push(*timestamp, &tone));
+        *timestamp = timestamp.wrapping_add(960);
+        assert_eq!(sender.send_pending(*timestamp).unwrap(), 1);
+        if packet >= 35 {
+            levels.0 = levels.0.max(a.stats().output_rms);
+            levels.1 = levels.1.max(b.stats().output_rms);
+        }
+    }
+    levels
+}
+
+#[tokio::test]
+async fn app_audio_uses_one_voice_output_per_viewer_and_preserves_each_mix() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let anna = world.named_guest(&owner, "anna").await;
+    let ben = world.named_guest(&owner, "ben").await;
+    let room = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut owner_events = owner.subscribe();
+    let mut anna_events = anna.subscribe();
+    let mut ben_events = ben.subscribe();
+    let publisher = VoiceSession::start(&owner, room, silent()).await.unwrap();
+    publisher.set_self_mute(true).await.unwrap();
+    let a = VoiceSession::start(&anna, room, silent()).await.unwrap();
+    let b = VoiceSession::start(&ben, room, silent()).await.unwrap();
+    let screen = || v1::StartStream {
+        kind: i32::from(v1::TrackKind::Screen),
+        codec: Some(v1::Codec {
+            name: "avc1.64001f".into(),
+            ..Default::default()
+        }),
+        app_audio: true,
+        ..Default::default()
+    };
+    let track = owner.start_stream(screen()).await.unwrap();
+    until(&owner, &mut owner_events, |s| s.tracks.contains_key(&track)).await;
+    until(&anna, &mut anna_events, |s| s.tracks.contains_key(&track)).await;
+    until(&ben, &mut ben_events, |s| s.tracks.contains_key(&track)).await;
+
+    let first = Arc::new(anna.prepare_video(track).unwrap());
+    let second = Arc::new(ben.prepare_video(track).unwrap());
+    first.subscribe().await.unwrap();
+    second.subscribe().await.unwrap();
+    let mix = first.enable_share_sound().unwrap();
+    assert_eq!(
+        (mix.volume, mix.muted, mix.lower_during_speech),
+        (50, false, false)
+    );
+    assert_eq!(second.enable_share_sound(), Some(mix));
+    let mut quarter = mix;
+    quarter.volume = 25;
+    second.set_share_mix(quarter).unwrap();
+    assert_eq!(second.enable_share_sound(), Some(quarter));
+    assert_eq!(first.share_mix(), Some(mix));
+    assert!(
+        first
+            .render_app_audio(std::time::Instant::now(), &mut [0.; 960])
+            .is_err()
+    );
+    a.set_user_volume(own_id(&owner), 0).await.unwrap();
+    a.set_user_muted(own_id(&owner), true).await.unwrap();
+    a.set_self_mute(true).await.unwrap();
+    b.set_ptt(true);
+
+    let (mut input, mut sender) = owner.app_audio_sender(track).unwrap();
+    let mut timestamp = u32::MAX - 959;
+    let mut level =
+        async || measure_share_levels(&mut input, &mut sender, &mut timestamp, &a, &b).await;
+    let (left, right) = level().await;
+    assert!(
+        left > 0.08 && (1.7..2.3).contains(&(left / right)),
+        "{left} / {right}"
+    );
+    assert!(first.audio_clock().is_some());
+    assert!(!a.speaking_users().contains(&own_id(&owner)));
+    b.release_ptt();
+    let mut muted = mix;
+    muted.muted = true;
+    first.set_share_mix(muted).unwrap();
+    let (left, right) = level().await;
+    assert!(left < 0.001 && right > 0.04);
+    assert!(first.audio_clock().is_none());
+
+    first.set_share_mix(mix).unwrap();
+    b.set_self_deaf(true).await.unwrap();
+    let (left, right) = level().await;
+    assert!(left > 0.08 && right < 0.001);
+    b.set_self_deaf(false).await.unwrap();
+    first.pause().await.unwrap();
+    assert!(first.audio_clock().is_none());
+    let (left, right) = level().await;
+    assert!(left < 0.001 && right > 0.04);
+    first.subscribe().await.unwrap();
+    assert_eq!(first.share_mix(), Some(mix));
+    assert_eq!(second.share_mix(), Some(quarter));
+
+    let next = ben.start_stream(screen()).await.unwrap();
+    until(&anna, &mut anna_events, |s| s.tracks.contains_key(&next)).await;
+    let other = Arc::new(anna.prepare_video(next).unwrap());
+    other.subscribe().await.unwrap();
+    assert_eq!(other.enable_share_sound(), Some(muted));
+    drop(first);
+    let (left, right) = level().await;
+    assert!(left < 0.001 && right > 0.04);
+    assert_eq!(other.share_mix(), Some(muted));
+    owner.stop_stream(v1::StopStream {}).await.unwrap();
+    ben.stop_stream(v1::StopStream {}).await.unwrap();
+    a.leave().await.unwrap();
+    b.leave().await.unwrap();
+    publisher.leave().await.unwrap();
+}

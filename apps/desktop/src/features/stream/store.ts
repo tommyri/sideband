@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { create } from 'zustand'
 import { useVoiceStore } from '../voice/store'
 import { isTauri } from '../../lib/tauri'
-import { snapshot, watch, type Snapshot, type Watching } from './api'
+import { snapshot, watch, type Share, type Snapshot, type Watching } from './api'
 
 export const useStreams = create<{
   views: Record<string, Snapshot>
@@ -11,8 +11,18 @@ export const useStreams = create<{
   failure?: { label: string; message: string }
 }>(() => ({ views: {}, opening: new Set() }))
 
-// A reply from a poll started before Watch, Pop out or Stop must not undo it.
+// Ignore snapshots started before a local change to a share or player.
 const epochs = new Map<string, number>()
+export function updateShare(share: Share, patch: Partial<Pick<Share, 'sound' | 'preset'>>) {
+  const { server, id } = share
+  epochs.set(server, (epochs.get(server) ?? 0) + 1)
+  useStreams.setState(({ views }) => {
+    const view = views[server]
+    if (view?.share?.id !== id || view.share.state !== 'sharing') return {}
+    return { views: { ...views, [server]: { ...view, share: { ...view.share, ...patch } } } }
+  })
+}
+
 export function updateWatching(server: string, update: (watching: Watching[]) => Watching[]) {
   epochs.set(server, (epochs.get(server) ?? 0) + 1)
   useStreams.setState(({ views }) => {

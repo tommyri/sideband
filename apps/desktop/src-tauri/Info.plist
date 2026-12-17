@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>People watching a window hear its app. Sharing a screen includes computer audio, even notifications and other calls. Sideband is excluded.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Sideband uses your microphone when you join voice chat or explicitly run an audio test.</string>
 </dict>

@@ -22,6 +22,7 @@ export async function openPicker(page, images = []) {
           ['Gallery', 'Midnight ridge'],
         ].map(([label, detail], i) => ({
           quality,
+          sound: true,
           id: String(i),
           label,
           detail,
@@ -41,6 +42,9 @@ export async function openPicker(page, images = []) {
           share = {
             server: args.serverId,
             channel: args.channelId,
+            id: 'first',
+            sound: args.sound ? 'on' : 'off',
+            display: false,
             source: 'Studio',
             state: 'sharing',
             viewers: 2,
@@ -66,6 +70,11 @@ export async function openPicker(page, images = []) {
         share.limit = 'upload'
         return
       }
+      if (command === 'stop_share_sound') {
+        if (args.id !== share.id) throw new Error('Unexpected publication')
+        share.sound = 'off'
+        return
+      }
       if (command === 'stop_screen_share') {
         share = null
         return
@@ -84,6 +93,10 @@ export async function checkPicker(page, url) {
   const share = picker.getByRole('button', { name: 'Share', exact: true })
   await picker.getByRole('radio', { name: /Built-in display/ }).waitFor()
   assert.equal(await share.isDisabled(), true)
+  const sound = picker.getByRole('switch', { name: 'Share sound' })
+  assert.ok(await sound.isChecked())
+  await picker.getByText(/Includes notifications/).waitFor()
+  await sound.press('Space')
   await picker.getByRole('tab', { name: 'Screens' }).press('ArrowRight')
   const windows = picker.getByRole('tab', { name: 'Windows', selected: true })
   await windows.waitFor()
@@ -106,6 +119,8 @@ export async function checkPicker(page, url) {
   await picker.getByRole('checkbox', { name: 'Show cursor' }).uncheck()
   const gallery = picker.getByRole('radio', { name: /Gallery/ })
   await gallery.press('Space')
+  assert.equal(await sound.isChecked(), false)
+  await picker.getByText(/Only video will be shared/).waitFor()
   await picker.getByLabel('Quality', { exact: true }).click()
   await picker.getByRole('menuitemradio', { name: /720p/ }).click()
   const bounds = await picker.boundingBox()
@@ -122,13 +137,19 @@ export async function checkPicker(page, url) {
   await picker.waitFor({ state: 'hidden' })
   assert.deepEqual(
     await page.evaluate(() =>
-      window.startedShares.map(({ source, preset, cursor }) => [source, preset, cursor]),
+      window.startedShares.map(({ source, preset, cursor, sound }) => [
+        source,
+        preset,
+        cursor,
+        sound,
+      ]),
     ),
-    [['4', '720p30', false]],
+    [['4', '720p30', false, false]],
   )
   await open.click()
   await picker.getByRole('radio', { name: /Built-in display/ }).waitFor()
   assert.equal(await share.isDisabled(), true)
+  assert.ok(await sound.isChecked())
   assert.equal(await picker.getByLabel('Quality', { exact: true }).textContent(), '720p · 30 FPS')
   assert.equal(await picker.getByRole('checkbox', { name: 'Show cursor' }).isChecked(), false)
   await page.keyboard.press('Escape')
@@ -142,6 +163,7 @@ export async function checkLiveQuality(page, url) {
   await button('Share screen').click()
   await page.getByRole('tab', { name: 'Windows' }).click()
   await page.getByRole('radio', { name: /Studio/ }).click()
+  await page.getByText(/Other Studio windows may be heard/).waitFor()
   const quality = button('Quality')
   assert.match(await quality.innerText(), /1080p · 60/)
   await quality.press('Enter')
@@ -150,7 +172,11 @@ export async function checkLiveQuality(page, url) {
   assert.match(await quality.innerText(), /1440p · 30/)
   await button('Share').click()
   await button('Stop sharing').waitFor()
+  const details = button('Share details for Studio')
+  assert.equal(await page.getByText('30 FPS · 7.8 Mb/s').count(), 0)
+  await details.press('Enter')
   await page.getByText('30 FPS · 7.8 Mb/s').waitFor()
+  await page.getByText('2 watching').waitFor()
   await quality.click()
   await page.getByRole('menuitemradio', { name: /1440p · 60/ }).click()
   await page.getByText(/Still sharing at 1440p/).waitFor()
@@ -163,12 +189,22 @@ export async function checkLiveQuality(page, url) {
   assert.equal(await saved(), '1440p30')
   assert.ok(await quality.evaluate((el) => document.activeElement === el))
   await button('Dismiss quality notice').click()
+  await button('Dismiss quality notice').waitFor({ state: 'detached' })
+  await button('Stop sound').click()
+  await button('Sound off').waitFor()
+  await details.click()
+  await page.getByText('Off', { exact: true }).waitFor()
   await quality.click()
   await page.getByRole('menuitemradio', { name: /1080p · 60/ }).click()
   await page.getByText('Upload limited').waitFor()
   assert.equal(await saved(), '1080p60')
   assert.equal(await page.evaluate(() => window.startedShares.length), 1)
+  await page.keyboard.press('Escape')
+  assert.ok(await details.evaluate((el) => document.activeElement === el))
+  assert.ok(await button('Sound off').isDisabled())
   const stop = await button('Stop sharing').boundingBox()
+  const leave = await button('Leave voice').boundingBox()
+  assert.ok(Math.abs(stop.y - leave.y) < 3, 'Share and voice use one row')
   assert.ok(
     stop.y + stop.height <= page.viewportSize().height &&
       stop.x + stop.width <= page.viewportSize().width,

@@ -1,18 +1,15 @@
-//! One-shot macOS application selection for a screen share. Enumerating
-//! candidates never creates a tap. Never select a process by its display name.
+//! One-shot macOS window audio. Resolve only the chosen window's owner.
+//! A display cannot borrow a window grant or select an unrelated process.
 
 mod tap;
 
 use crate::app_audio::Input;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace};
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFString, CFType};
 use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGWindowOwnerPID};
 use objc2_foundation::{NSBundle, NSDate, NSString, ns_string};
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 /// Local, intentionally identity-free reasons to continue with video only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -20,6 +17,12 @@ pub enum Error {
     /// This OS or application bundle cannot request process audio.
     #[error("application audio capture is unavailable")]
     Unavailable,
+    /// The operating system reported a permission error.
+    #[error("access to shared sound was denied")]
+    Denied,
+    /// The publisher cannot send sound in this voice room.
+    #[error("sharing sound is restricted")]
+    Restricted,
     /// The chosen application or window no longer matches.
     #[error("the selected audio source is unavailable")]
     SourceLost,
@@ -33,12 +36,13 @@ pub enum Error {
 
 /// An application instance bound to the visual source. Consumed on start.
 /// Keep this in the native picker registry. Only the label goes to the UI.
+#[derive(Clone)]
 pub struct Target {
     app: Retained<NSRunningApplication>,
     launch: Retained<NSDate>,
     pid: i32,
     object: u32,
-    window: Option<u32>,
+    window: u32,
 }
 
 /// A private tap. Drop on source loss, cancellation or publication end.
@@ -52,28 +56,17 @@ impl Target {
     /// Resolve a single window to the owning application, including its other
     /// windows. A missing owner is never an invitation to record the display.
     pub fn for_window(window: u32) -> Option<Self> {
-        let pid = window_owner(window)?;
-        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
-        Self::resolve(app, Some(window))
-    }
-
-    /// Independent candidates for a whole display. No default selection.
-    pub fn display_apps() -> Vec<(String, Self)> {
-        let apps = NSWorkspace::sharedWorkspace().runningApplications();
-        unique_choices(apps.iter().filter_map(|app| {
-            let name = app.localizedName()?.to_string();
-            Some((name, Self::resolve(app, None)?))
-        }))
-    }
-
-    fn resolve(app: Retained<NSRunningApplication>, window: Option<u32>) -> Option<Self> {
-        if !objc2::available!(macos = 14.2)
-            || app.isTerminated()
-            || app.activationPolicy() != NSApplicationActivationPolicy::Regular
-        {
+        if !objc2::available!(macos = 14.2) || !has_usage_description() {
             return None;
         }
-        let pid = app.processIdentifier();
+        let pid = window_owner(window)?;
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        if app.isTerminated() || app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+            return None;
+        }
+        if app.processIdentifier() != pid {
+            return None;
+        }
         let bundle = app.bundleIdentifier()?.to_string();
         let own = NSRunningApplication::currentApplication()
             .bundleIdentifier()
@@ -92,19 +85,26 @@ impl Target {
         })
     }
 
-    /// A window choice is valid only for that window. For a display the
-    /// caller must pass a target from the separate application list.
+    /// Refuse to grant audio to an owner that differs from the picker label.
     #[must_use]
-    pub fn matches(&self, window: Option<u32>) -> bool {
+    pub fn has_name(&self, name: &str) -> bool {
+        !name.is_empty()
+            && self
+                .app
+                .localizedName()
+                .is_some_and(|current| current.to_string() == name)
+    }
+
+    /// Bind to the same window and process instance when Share is pressed.
+    #[must_use]
+    pub fn matches(&self, window: u32) -> bool {
         self.window == window && self.valid()
     }
 
     fn valid(&self) -> bool {
         objc2::rc::autoreleasepool(|_| {
             !self.app.isTerminated()
-                && self
-                    .window
-                    .is_none_or(|id| window_owner(id) == Some(self.pid))
+                && window_owner(self.window) == Some(self.pid)
                 && NSRunningApplication::runningApplicationWithProcessIdentifier(self.pid)
                     .is_some_and(|current| {
                         current == self.app && current.launchDate().as_ref() == Some(&self.launch)
@@ -113,7 +113,7 @@ impl Target {
         })
     }
 
-    /// Prepare a stopped tap after per-share opt-in. The clock returns the
+    /// Prepare a stopped tap only after Share with sound enabled. The clock returns the
     /// screen's current wrapping 48 kHz position. No samples are queued yet.
     pub fn prepare(self, input: Input, clock: impl FnOnce() -> u32) -> Result<Capture, Error> {
         if !has_usage_description() {
@@ -166,21 +166,6 @@ impl Capture {
     }
 }
 
-// Two indistinguishable picker entries cannot express informed consent.
-fn unique_choices<T>(choices: impl Iterator<Item = (String, T)>) -> Vec<(String, T)> {
-    let mut unique = BTreeMap::new();
-    for (name, choice) in choices {
-        let label = name.trim();
-        if !label.is_empty() {
-            unique
-                .entry(label.to_lowercase())
-                .and_modify(|entry| *entry = None)
-                .or_insert_with(|| Some((label.to_owned(), choice)));
-        }
-    }
-    unique.into_values().flatten().collect()
-}
-
 fn eligible(pid: i32, bundle: &str, own: Option<&str>) -> bool {
     let Ok(pid) = u32::try_from(pid) else {
         return false;
@@ -229,19 +214,6 @@ fn window_owner(window: u32) -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn choices_preserve_identity_and_suppress_blank_or_duplicate_names() {
-        let names = [" Player", "Game", " ", "Alpha", "player", "Player "];
-        let choices = names
-            .into_iter()
-            .enumerate()
-            .map(|(i, name)| (name.to_owned(), i));
-        assert_eq!(
-            unique_choices(choices),
-            [("Alpha".into(), 3), ("Game".into(), 1)]
-        );
-    }
 
     #[test]
     fn own_process_helpers_and_ambiguous_targets_are_ineligible() {

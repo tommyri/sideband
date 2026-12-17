@@ -173,6 +173,35 @@ pub enum Action {
     Title,
 }
 
+fn owned_viewer(window: &Window, label: &str) -> Result<Arc<Viewer>, ApiError> {
+    let viewer = window.state::<Viewers>().get(label)?;
+    if window.label() != "main"
+        && (window.label() != label || !viewer.popped.load(Ordering::Acquire))
+    {
+        return Err(error("Wrong viewer."));
+    }
+    Ok(viewer)
+}
+
+/// Both presentations edit the same subscription. A pop-out can only
+/// read or change its own local playback controls.
+#[tauri::command]
+pub async fn viewer_sound(
+    window: Window,
+    label: String,
+    mix: Option<super::ShareMix>,
+) -> Result<Option<super::ShareSound>, ApiError> {
+    let viewer = owned_viewer(&window, &label)?;
+    let sub = viewer
+        .subscription
+        .upgrade()
+        .ok_or_else(|| error("The share has ended."))?;
+    if let Some(mix) = mix {
+        sub.set_share_mix(mix).map_err(error)?;
+    }
+    Ok(super::sound(&sub))
+}
+
 #[tauri::command]
 pub async fn viewer_action(
     window: Window,
@@ -186,13 +215,8 @@ pub async fn viewer_action(
         window.set_fullscreen(false).map_err(error)?;
         return Ok(String::new());
     }
-    let viewer = window.state::<Viewers>().get(&label)?;
+    let viewer = owned_viewer(&window, &label)?;
     let app = window.app_handle();
-    if window.label() != "main"
-        && (window.label() != label || !viewer.popped.load(Ordering::Acquire))
-    {
-        return Err(error("Wrong viewer."));
-    }
     match action {
         Action::Title => return window.title().map_err(error),
         Action::Stop => viewer.close(),

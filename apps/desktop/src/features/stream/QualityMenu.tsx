@@ -47,8 +47,13 @@ function Menu<T extends string>({
     if (!open || !el || !button) return
     const position = () => {
       const rect = button.getBoundingClientRect()
-      const left = playback ? rect.right - el.offsetWidth : rect.left
-      const top = playback ? rect.bottom + 6 : rect.top - el.offsetHeight - 8
+      const live = button.closest('.share-details')?.getBoundingClientRect()
+      const left = live?.left ?? (playback ? rect.right - el.offsetWidth : rect.left)
+      const top = live
+        ? live.bottom - el.offsetHeight
+        : playback
+          ? rect.bottom + 6
+          : rect.top - el.offsetHeight - 8
       el.style.left = Math.max(8, Math.min(left, innerWidth - el.offsetWidth - 8)) + 'px'
       el.style.top = Math.max(8, Math.min(top, innerHeight - el.offsetHeight - 8)) + 'px'
     }

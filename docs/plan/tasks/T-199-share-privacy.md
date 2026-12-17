@@ -20,7 +20,9 @@ to watch again.
    Keep authorized subscriptions. Revalidate permissions and source identity
    before sending a fresh keyframe. A different source needs fresh sound consent.
 3. Make stop, cancel, leave, moderation and disconnect win over pending
-   switches. Keep unrelated voice and other shares running.
+   switches. Keep unrelated voice and other shares running. Preserve a
+   sound-off choice. Explain any newly audible apps before committing a
+   change from window to display and recheck Sideband exclusion.
 
 ## Acceptance criteria
 

@@ -16,6 +16,7 @@ import { control, message, type Watching, type ViewerAction } from './api'
 import { locateViewer, updateWatching, useStreams } from './store'
 import { useVideoLayout } from './useVideoLayout'
 import './viewer.css'
+import { PopupVolume, ShareVolume } from './ShareVolume'
 import { PlaybackMenu } from './QualityMenu'
 
 type Picture = Watching & { name: string; channel: string }
@@ -287,6 +288,7 @@ export function ViewerPopup({ label }: { label: string }) {
       <div className="viewer-controls">
         <strong>{title}</strong>
         <div className="viewer-tools">
+          <PopupVolume label={label} name={title.replace(/’s screen$/, '')} fail={setError} />
           <button type="button" className="viewer-return" onClick={() => void run('return')}>
             Return to room
           </button>
@@ -436,6 +438,20 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
     const grid = !focused && !fullscreen && !floating
     const tools = (
       <>
+        {p.sound && (
+          <ShareVolume
+            key={p.label}
+            label={p.label}
+            name={p.name}
+            sound={p.sound}
+            fail={setError}
+            changed={(sound) =>
+              updateWatching(server, (items) =>
+                items.map((item) => (item.label === p.label ? { ...item, sound } : item)),
+              )
+            }
+          />
+        )}
         {!floating && <PlaybackMenu server={server} picture={p} fail={setError} />}
         {!floating && !fullscreen && pictures.length > 1 && (
           <Tool label={grid ? 'Focus ' + name : 'Grid'} action={() => choose(p.label, grid)}>

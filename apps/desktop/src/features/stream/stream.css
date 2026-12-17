@@ -253,7 +253,67 @@
 .stream-picker footer label {
   margin-inline: 8px auto;
 }
-.stream-picker input[type='checkbox'] {
+.share-sound-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding: 14px 21px 10px;
+  margin: 0 -21px;
+}
+.share-sound-choice label,
+.share-sound-choice strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.share-sound-choice label {
+  gap: 24px;
+}
+.share-sound-choice strong {
+  max-width: 54%;
+  color: var(--secondary);
+}
+.share-sound-choice strong[data-on] {
+  color: var(--mint);
+}
+.share-sound-choice svg {
+  flex: none;
+}
+.share-sound-choice strong span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-sound-choice input:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.stream-picker .share-sound-choice p {
+  width: 100%;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.stream-picker:has(.share-sound-choice) footer {
+  padding-top: 8px;
+  gap: 10px;
+}
+@media (max-height: 560px) {
+  .stream-picker > p:not([role]) {
+    display: none;
+  }
+  .stream-picker .stream-preview {
+    height: 80px;
+  }
+  .stream-picker .stream-tabs {
+    margin-top: 0;
+  }
+}
+.stream-picker footer input[type='checkbox'] {
   height: 18px;
   width: 18px;
   accent-color: var(--coral);
@@ -263,6 +323,7 @@
     width: calc(100vw - 24px);
     padding-inline: 14px;
   }
+  .share-sound-choice,
   .stream-picker footer {
     margin-inline: -14px;
     padding: 12px 14px;

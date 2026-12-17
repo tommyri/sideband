@@ -22,6 +22,7 @@ export function remember(server: string, preset: Preset, cursor: boolean) {
   }
 }
 export interface Source {
+  sound: boolean
   quality: Advice
   id: string
   label: string
@@ -30,6 +31,10 @@ export interface Source {
   kind: 'display' | 'window' | 'portal'
 }
 export interface Share {
+  id: string
+  display: boolean
+  sound: 'on' | 'off' | 'lost' | 'denied' | 'restricted'
+
   quality: Advice
   preset: Preset
   cursor: boolean
@@ -44,7 +49,17 @@ export interface Share {
   renditions: string
   error: string | null
 }
+export interface ShareMix {
+  volume: number
+  muted: boolean
+  lowerDuringSpeech: boolean
+}
+export type Sound = ShareMix & { deafened: boolean }
+export const viewerSound = (label: string, mix?: ShareMix) =>
+  invokeBridge<Sound | null>('viewer_sound', { label, mix })
+
 export interface Watching {
+  sound: Sound | null
   quality: Playback
   full: Level | null
   low: Level | null
@@ -74,7 +89,10 @@ export const start = (
   source: string,
   preset: string,
   cursor: boolean,
-) => invokeBridge<void>('start_screen_share', { serverId, channelId, source, preset, cursor })
+  sound: boolean,
+) =>
+  invokeBridge<void>('start_screen_share', { serverId, channelId, source, preset, cursor, sound })
+export const stopSound = (id: string) => invokeBridge<void>('stop_share_sound', { id })
 export const stop = () => invokeBridge<void>('stop_screen_share')
 export const watch = (serverId: string, trackId: number) =>
   invokeBridge<Watching>('open_stream_viewer', { serverId, trackId })

@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod capture;
+#[cfg(target_os = "macos")]
+pub use capture::AppAudioControl;
 
 use crate::{
     ConnectionState, StateStore,

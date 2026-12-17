@@ -5,12 +5,13 @@ use crate::{
     types::ApiError,
 };
 pub mod quality;
+mod sound;
 mod sources;
 use serde::Serialize;
 use sources::SourceView;
 use ss_client_core::{
     authority::can_publish,
-    media::{ScreenShareError, ScreenShareHandle, ScreenShareSession},
+    media::{ScreenShareError, ScreenShareHandle},
     v1,
 };
 use ss_core::Id;
@@ -28,6 +29,9 @@ use tokio::sync::{oneshot, watch};
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShareView {
+    id: String,
+    sound: sound::Live,
+    display: bool,
     server: String,
     channel: String,
     source: String,
@@ -51,9 +55,15 @@ struct Active {
     source: ss_video::SourceKind,
     changes: tokio::sync::mpsc::Sender<quality::Change>,
 }
+#[derive(Clone)]
+struct Choice {
+    source: ss_video::Source,
+    quality: quality::Advice,
+    audio: sound::Scope,
+}
 #[derive(Default)]
 pub struct Sharing {
-    sources: Mutex<BTreeMap<String, (ss_video::Source, quality::Advice)>>,
+    sources: Mutex<BTreeMap<String, Choice>>,
     active: Mutex<Option<Active>>,
     performance: quality::Performance,
 }
@@ -134,7 +144,16 @@ pub async fn screen_sources(
     for view in &mut views {
         if let Some(source) = registry.remove(&view.id) {
             view.quality = quality::Advice::for_source(&source, &available, uplink);
-            prepared.insert(view.id.clone(), (source, view.quality.clone()));
+            let audio = sound::Scope::resolve(&source);
+            view.sound = audio.available();
+            prepared.insert(
+                view.id.clone(),
+                Choice {
+                    source,
+                    quality: view.quality.clone(),
+                    audio,
+                },
+            );
         }
     }
     *lock(&state.sources) = prepared;
@@ -145,9 +164,9 @@ pub async fn screen_sources(
 pub async fn screen_preview(state: State<'_, Sharing>, source: String) -> Result<String, ApiError> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let permit = SLOTS.acquire().await.map_err(error)?;
-    let (source, _) = lock(&state.sources)
+    let source = lock(&state.sources)
         .get(&source)
-        .cloned()
+        .map(|choice| choice.source.clone())
         .ok_or_else(|| error("Refresh the source list."))?;
     if source.kind == ss_video::SourceKind::Portal {
         return Err(error(
@@ -234,6 +253,7 @@ struct Publisher {
     channel: Id,
     connection: Id,
     config: ss_video::PublisherConfig,
+    audio: sound::Scope,
     status: Arc<Mutex<ShareView>>,
 }
 impl Publisher {
@@ -296,10 +316,11 @@ impl Publisher {
         started: &mut Option<oneshot::Sender<Result<(), String>>>,
         mut changes: tokio::sync::mpsc::Receiver<quality::Change>,
     ) -> Result<(), String> {
-        let (mut session, _) =
-            ScreenShareSession::start_owned(self.handle.clone(), self.config.clone())
-                .await
-                .map_err(|e| e.to_string())?;
+        let mut session = self
+            .audio
+            .start(self.handle.clone(), self.config.clone())
+            .await
+            .map_err(|e| e.to_string())?;
         // A working encoder and a successful announcement are both required
         // before the picker can remember this choice.
         while session.stats().frames == 0 {
@@ -307,6 +328,7 @@ impl Publisher {
         }
         {
             let mut status = lock(&self.status);
+            status.sound = sound::Live::attach(&session);
             status.state = "sharing".into();
             status.encoder = session.stats();
             status.renditions = renditions(&status.encoder, session.low_viewers());
@@ -388,13 +410,14 @@ fn renditions(stats: &ss_video::EncoderStats, low_viewers: u32) -> String {
 #[tauri::command]
 pub async fn start_screen_share(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
     server_id: String,
     channel_id: String,
     source: String,
     preset: String,
     cursor: bool,
+    sound: bool,
 ) -> Result<(), ApiError> {
+    let state = app.state::<AppState>();
     let server = parse_server_id(&server_id)?;
     let channel: Id = channel_id.parse().map_err(error)?;
     let connection = {
@@ -418,7 +441,11 @@ pub async fn start_screen_share(
     };
     let preset = quality::parse(&preset)?;
     let sharing = app.state::<Sharing>();
-    let (source, quality) = lock(&sharing.sources)
+    let Choice {
+        source,
+        quality,
+        audio,
+    } = lock(&sharing.sources)
         .get(&source)
         .cloned()
         .ok_or_else(|| error("Refresh the source list."))?;
@@ -433,6 +460,8 @@ pub async fn start_screen_share(
         }
         let (stop, stopped) = watch::channel(false);
         let status = Arc::new(Mutex::new(ShareView {
+            id: Id::generate().to_string(),
+            display: source.kind == ss_video::SourceKind::Display,
             server: server_id,
             channel: channel_id,
             source: source.app.clone().unwrap_or_else(|| source.label.clone()),
@@ -451,6 +480,11 @@ pub async fn start_screen_share(
             server,
             channel,
             connection,
+            audio: if sound {
+                audio
+            } else {
+                sound::Scope::default()
+            },
             config: ss_video::PublisherConfig {
                 source,
                 preset,
@@ -475,6 +509,22 @@ pub async fn start_screen_share(
     // server acceptance. Only then should the picker remember preferences.
     ready.await.map_err(error)?.map_err(error)
 }
+#[tauri::command]
+pub async fn stop_share_sound(state: State<'_, Sharing>, id: String) -> Result<(), ApiError> {
+    // A delayed click from the previous share cannot silence its successor.
+    let sound = lock(&state.active)
+        .as_ref()
+        .and_then(|active| {
+            let status = lock(&active.status);
+            (status.id == id && status.state == "sharing").then(|| status.sound.clone())
+        })
+        .ok_or_else(|| error("The share has ended."))?;
+    // Release native resources off the UI thread and outside both locks.
+    tokio::task::spawn_blocking(move || sound.stop())
+        .await
+        .map_err(error)
+}
+
 #[tauri::command]
 #[allow(
     clippy::needless_pass_by_value,

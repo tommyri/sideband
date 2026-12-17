@@ -28,6 +28,12 @@ export async function setupViewer(page, member) {
         const existing = watching.find((v) => v.track === trackId)
         if (existing) return existing
         const item = {
+          sound: {
+            volume: 50,
+            muted: watching.length > 0,
+            lowerDuringSpeech: false,
+            deafened: false,
+          },
           quality: 'auto',
           full: { height: 1440, fps: 30 },
           low: { height: 360, fps: 15 },
@@ -39,6 +45,11 @@ export async function setupViewer(page, member) {
         }
         watching.push(item)
         return structuredClone(item)
+      }
+      if (command === 'viewer_sound') {
+        const item = watching.find((v) => v.label === args.label)
+        item.sound = { ...item.sound, ...args.mix }
+        return structuredClone(item.sound)
       }
       if (command === 'playback_quality') {
         const item = watching.find((v) => v.label === args.label)
@@ -78,6 +89,39 @@ export async function checkViewer(page, url, member) {
   await button('Watch Mina’s screen').click()
   await stage.waitFor()
   await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
+  const volume = button('Volume for Mina’s share')
+  const panel = page.getByRole('dialog', { name: 'Mina’s share' })
+  const slider = panel.getByRole('slider')
+  await volume.press('Enter')
+  await page.waitForFunction(
+    () => !window.placement['viewer-7'].bounds && !window.placement['viewer-7'].pause,
+  )
+  assert.equal(await slider.inputValue(), '50')
+  assert.ok(await slider.evaluate((el) => document.activeElement === el))
+  await slider.press('ArrowLeft')
+  await page.waitForFunction(() => window.video.watching[0].sound.volume === 49)
+  await panel.getByRole('button', { name: 'Mute' }).click()
+  await slider.fill('25')
+  await panel.getByRole('switch').check()
+  await page.waitForFunction(() => {
+    const s = window.video.watching[0].sound
+    return s.muted && s.volume === 25 && s.lowerDuringSpeech
+  })
+  await panel.getByRole('button', { name: 'Unmute' }).click()
+  await page.keyboard.press('Escape')
+  assert.ok(await volume.evaluate((el) => document.activeElement === el))
+  await page.evaluate(() => {
+    window.video.watching[0].sound.deafened = true
+  })
+  await page.getByTitle('Deafened · All shares are silent').waitFor()
+  await volume.click()
+  await panel.getByText('Deafened · All shares are silent').waitFor()
+  assert.equal(await slider.inputValue(), '25')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => {
+    window.video.watching[0].sound.deafened = false
+  })
+  await page.getByTitle('Deafened · All shares are silent').waitFor({ state: 'detached' })
   const quality = button('Playback quality')
   await quality.click()
   await page.waitForFunction(
@@ -108,9 +152,18 @@ export async function checkViewer(page, url, member) {
     .getByRole('dialog', { name: 'Members', exact: true })
     .getByRole('button', { name: 'Watch Owen’s screen' })
     .click()
+  await button('Volume for Owen’s share').click()
+  await button('Unmute').click()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !window.video.watching[1].sound.muted)
   await button('Focus Mina’s screen').click()
   await button('Fullscreen Mina’s screen').click()
   await page.getByRole('dialog', { name: 'Fullscreen share' }).waitFor()
+  await volume.click()
+  assert.equal(await slider.inputValue(), '25')
+  assert.ok(await panel.getByRole('switch').isChecked())
+  await page.keyboard.press('Escape')
+  assert.ok(await button('Exit fullscreen').isVisible())
   await page.keyboard.press('Escape')
   await stage.waitFor()
   assert.deepEqual(await page.evaluate(() => window.actions), ['fullscreen', 'exitFullscreen'])
@@ -123,6 +176,11 @@ export async function checkViewer(page, url, member) {
   const composer = await page.locator('.chat-composer').boundingBox()
   assert.ok(box.y + box.height <= composer.y)
   await page.waitForFunction(() => window.placement['viewer-8']?.pause)
+  await volume.click()
+  const bounds = await panel.boundingBox()
+  assert.ok(bounds.y + bounds.height <= composer.y)
+  assert.equal(await slider.inputValue(), '25')
+  await page.keyboard.press('Escape')
   await button('Choose share, watching Mina').click()
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
@@ -155,6 +213,10 @@ export async function checkViewer(page, url, member) {
   await page.locator('[data-viewer="viewer-7"]').waitFor({ state: 'hidden' })
   await channels()
   await button('Open text channel general').click()
+  await page.evaluate(() => {
+    window.video.watching.find((v) => v.track === 8).sound = null
+  })
+  await button('Volume for Owen’s share').waitFor({ state: 'detached' })
   await button('Stop watching Owen’s screen').click()
   await mini.waitFor({ state: 'detached' })
   await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
@@ -180,6 +242,11 @@ export async function checkPopup(page, url) {
       metadata: { currentWindow: { label: 'viewer-7' } },
       invoke: async (command, args) => {
         if (command === 'position_viewer') window.layout = args
+        if (command === 'viewer_sound') {
+          window.mix ??= { volume: 25, muted: false, deafened: false, lowerDuringSpeech: true }
+          window.mix = { ...window.mix, ...args.mix }
+          return structuredClone(window.mix)
+        }
         if (command === 'viewer_action') {
           window.actions.push(args.action)
           return 'Mina’s screen'
@@ -196,6 +263,12 @@ export async function checkPopup(page, url) {
   const button = (name) => page.getByRole('button', { name, exact: true })
   await button('Fullscreen').click()
   await button('Exit fullscreen').waitFor()
+  await button('Volume for Mina’s share').click()
+  assert.equal(await page.getByRole('slider').inputValue(), '25')
+  await page.getByRole('slider').fill('100')
+  await page.waitForFunction(() => window.mix.volume === 100)
+  await page.keyboard.press('Escape')
+  assert.ok(await button('Exit fullscreen').isVisible())
   await page.keyboard.press('Escape')
   await button('Fullscreen').waitFor()
   await button('Return to room').click()

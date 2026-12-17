@@ -5,6 +5,7 @@ use super::{ScreenShareError, ScreenShareHandle, ScreenShareSession};
 use crate::media::{
     AppAudioError as Error, AppAudioSender, AppAudioTarget, AudioClock, app_audio::publishing_seat,
 };
+use parking_lot::Mutex;
 use ss_audio::{app_audio, platform::macos_app_audio::Capture};
 use ss_video::{Source, SourceKind};
 use std::{
@@ -49,7 +50,16 @@ impl ScreenShareSession {
         match &self.sound {
             Sound::Off => None,
             Sound::Failed(e) => Some(Err(*e)),
-            Sound::Active(worker) => Some(worker.status()),
+            Sound::Active(worker) => worker.control.status(),
+        }
+    }
+
+    /// A stop-only control that also works during a video encoder switch.
+    #[must_use]
+    pub fn app_audio_control(&self) -> Option<Arc<AppAudioControl>> {
+        match &self.sound {
+            Sound::Active(worker) => Some(Arc::clone(&worker.control)),
+            _ => None,
         }
     }
 
@@ -59,19 +69,17 @@ impl ScreenShareSession {
     }
 }
 
-// Only an actual display can use a separately selected application.
-// Never reinterpret an invalid native window id as a display.
-fn window_id(source: &Source) -> Result<Option<u32>, Error> {
+// A display needs verified Sideband exclusion. It must never use a window
+// grant, and a missing or malformed window ID must never mean computer audio.
+fn window_id(source: &Source) -> Result<u32, Error> {
     match source.kind {
         SourceKind::Window => source
             .id
             .parse()
             .ok()
             .filter(|id| *id != 0)
-            .map(Some)
             .ok_or(Error::SourceLost),
-        SourceKind::Display => Ok(None),
-        SourceKind::Portal => Err(Error::Unavailable),
+        SourceKind::Display | SourceKind::Portal => Err(Error::Unavailable),
     }
 }
 
@@ -84,11 +92,11 @@ struct Prepared {
 impl Prepared {
     fn open(
         client: &ScreenShareHandle,
-        window: Option<u32>,
+        window: u32,
         target: AppAudioTarget,
     ) -> Result<Self, Error> {
         if publishing_seat(&client.store.read(), client.generation).is_none() {
-            return Err(Error::Unavailable);
+            return Err(Error::Restricted);
         }
         if !target.matches(window) {
             return Err(Error::SourceLost);
@@ -122,7 +130,10 @@ impl Prepared {
             client.generation,
             session.track,
         )
-        .map_err(|_| Error::Unavailable)?;
+        .map_err(|error| match error {
+            crate::Error::Protocol(_) => Error::Restricted,
+            _ => Error::Capture,
+        })?;
         self.capture.start()?;
         Worker::start(self.clock, move || {
             self.capture.check()?;
@@ -130,7 +141,7 @@ impl Prepared {
             sender
                 .drain(now)
                 .map_err(|_| Error::Capture)?
-                .ok_or(Error::SourceLost)?;
+                .ok_or(Error::Restricted)?;
             Ok(())
         })
     }
@@ -138,9 +149,14 @@ impl Prepared {
 
 pub(super) struct Worker {
     clock: AudioClock,
+    control: Arc<AppAudioControl>,
+}
+
+/// One publication only. Holding the control never keeps a capture alive.
+pub struct AppAudioControl {
     error: Arc<OnceLock<Error>>,
     stop: mpsc::Sender<()>,
-    thread: Option<thread::JoinHandle<()>>,
+    thread: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 impl Worker {
@@ -164,42 +180,50 @@ impl Worker {
                     }
                 }
             })
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|_| Error::Capture)?;
         Ok(Self {
             clock,
-            error,
-            stop,
-            thread: Some(thread),
+            control: Arc::new(AppAudioControl {
+                error,
+                stop,
+                thread: Mutex::new(Some(thread)),
+            }),
         })
     }
 
     pub(super) fn now(&self) -> u32 {
         self.clock.after(self.clock.at.elapsed())
     }
+}
 
-    fn status(&self) -> Result<(), Error> {
+impl AppAudioControl {
+    /// A stopped worker cannot be started again. A silent app is still live.
+    pub fn status(&self) -> Option<Result<(), Error>> {
+        let thread = self.thread.lock();
+        let thread = thread.as_ref()?;
         if let Some(e) = self.error.get() {
-            Err(*e)
-        } else if self
-            .thread
-            .as_ref()
-            .is_none_or(thread::JoinHandle::is_finished)
-        {
-            Err(Error::Capture)
+            Some(Err(*e))
+        } else if thread.is_finished() {
+            Some(Err(Error::Capture))
         } else {
-            Ok(())
+            Some(Ok(()))
+        }
+    }
+
+    /// Release the tap before reporting completion. Only the first caller
+    /// joins the worker. Neither the callback nor the worker takes this lock.
+    pub fn stop(&self) {
+        let mut thread = self.thread.lock();
+        if let Some(thread) = thread.take() {
+            let _ = self.stop.send(());
+            let _ = thread.join();
         }
     }
 }
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        // The video executor owns teardown. Wait for HAL release before a
-        // successor can start, including when a pending video read is cancelled.
-        let _ = self.stop.send(());
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        self.control.stop();
     }
 }
 
@@ -208,7 +232,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn app_audio_only_allows_an_independent_choice_for_displays() {
+    fn app_audio_window_grants_never_apply_to_displays_or_portal_sources() {
         let source = |kind, id: &str| Source {
             kind,
             id: id.into(),
@@ -217,8 +241,11 @@ mod tests {
             width: 800,
             height: 600,
         };
-        assert_eq!(window_id(&source(SourceKind::Display, "42")), Ok(None));
-        assert_eq!(window_id(&source(SourceKind::Window, "42")), Ok(Some(42)));
+        assert_eq!(
+            window_id(&source(SourceKind::Display, "42")),
+            Err(Error::Unavailable)
+        );
+        assert_eq!(window_id(&source(SourceKind::Window, "42")), Ok(42));
         for id in ["", "0", "-1", "window", "4294967296"] {
             assert_eq!(
                 window_id(&source(SourceKind::Window, id)),
@@ -264,9 +291,13 @@ mod tests {
         })
         .unwrap();
         received.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(worker.status(), Ok(()));
-        drop(worker);
+        let control = worker.control.clone();
+        assert_eq!(control.status(), Some(Ok(())));
+        control.stop();
         dropped.try_recv().unwrap();
+        assert_eq!(control.status(), None);
+        control.stop();
+        drop(worker);
     }
 
     #[test]
@@ -281,7 +312,7 @@ mod tests {
         })
         .unwrap();
         dropped.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(worker.status(), Err(Error::SourceLost));
+        assert_eq!(worker.control.status(), Some(Err(Error::SourceLost)));
         assert_eq!(received.into_iter().count(), 1);
     }
 }

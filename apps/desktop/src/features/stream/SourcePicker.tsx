@@ -1,9 +1,60 @@
-import { AppWindow, Check, X } from 'lucide-react'
+import { AppWindow, Check, Volume2, VolumeX, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api'
 import './stream.css'
 
 import { ShareQuality } from './QualityMenu'
+
+function SoundChoice({
+  available,
+  enabled,
+  toggle,
+  windowName,
+  busy,
+}: {
+  available: boolean
+  enabled: boolean
+  toggle: (enabled: boolean) => void
+  windowName?: string | null
+  busy: boolean
+}) {
+  const scope = windowName === undefined ? 'Computer audio' : windowName || 'Window’s app'
+  const hint = !available
+    ? 'Sideband can’t exclude its own audio here. You can still share video.'
+    : !enabled
+      ? 'Only video will be shared. Your microphone settings won’t change.'
+      : windowName === undefined
+        ? 'Includes notifications, calls and apps on all displays. Excludes Sideband.'
+        : windowName
+          ? 'Other ' + windowName + ' windows may be heard. Sideband and other apps are excluded.'
+          : 'Other windows of the same app may be heard. Sideband is excluded.'
+  return (
+    <div className="share-sound-choice">
+      <label>
+        Share sound
+        <input
+          type="checkbox"
+          className="settings-switch"
+          role="switch"
+          aria-describedby="sound-scope"
+          checked={available && enabled}
+          disabled={!available || busy}
+          onChange={(e) => toggle(e.currentTarget.checked)}
+        />
+      </label>
+      {available && (
+        <strong data-on={enabled || undefined} title={scope}>
+          {enabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
+          <span>{scope}</span>
+        </strong>
+      )}
+      <p id="sound-scope" aria-live="polite">
+        {hint}
+      </p>
+    </div>
+  )
+}
+
 const tabs = { display: 'Screens', window: 'Windows' }
 type Tab = keyof typeof tabs
 
@@ -102,6 +153,8 @@ export function SourcePicker({
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // A fresh picker owns this choice. Never save it with quality and cursor.
+  const [sound, setSound] = useState(true)
   const [permission, setPermission] = useState(false)
   const [revision, setRevision] = useState(0)
   useEffect(() => {
@@ -133,6 +186,7 @@ export function SourcePicker({
   const choices = useMemo(() => items.filter((s) => s.kind === tab), [items, tab])
   const source = portal?.id === selected ? portal : choices.find((s) => s.id === selected)
 
+  const soundAvailable = source?.sound ?? choices.some((item) => item.sound)
   const unavailable = !!(
     source &&
     options.preset &&
@@ -171,7 +225,7 @@ export function SourcePicker({
     setBusy(true)
     setError('')
     try {
-      await api.start(server, channel, source.id, preset, options.cursor)
+      await api.start(server, channel, source.id, preset, options.cursor, sound && source.sound)
     } catch (e) {
       setError(api.message(e))
       setBusy(false)
@@ -201,7 +255,7 @@ export function SourcePicker({
           <X size={16} />
         </button>
       </header>
-      <p>Only video is shared. Voice settings control your microphone.</p>
+      <p>Sharing sound won’t change your microphone settings.</p>
       {permission ? (
         <div className="stream-permission">
           <div role="alert">
@@ -302,6 +356,15 @@ export function SourcePicker({
       )}
       {error && <p role="alert">{error}</p>}
       {!allowed && <p role="alert">Sharing is unavailable. Join voice with STREAM permission.</p>}
+      {!portal && !permission && !loading && choices.length > 0 && (
+        <SoundChoice
+          available={soundAvailable}
+          enabled={sound}
+          busy={busy}
+          toggle={setSound}
+          windowName={tab === 'window' ? (source?.label ?? null) : undefined}
+        />
+      )}
       <footer>
         <span className="quality-hint" aria-live="polite">
           {hint}
