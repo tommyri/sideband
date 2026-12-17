@@ -26,6 +26,14 @@ x11rb = { version = "0.14", features = ["xinput", "xkb"] }
 evdev = "0.13"
 inotify = { version = "0.11", default-features = false }
 zbus = { version = "6.2.1", default-features = false, features = ["tokio"] }
+# Private, single-application Core Audio taps and their owning applications.
+objc2-core-audio = { version = "0.3.2", default-features = false, features = [
+  "std", "AudioHardware", "HostTime", "block2", "dispatch2", "objc2",
+  "objc2-core-audio-types", "objc2-foundation",
+] }
+objc2-app-kit = { version = "0.3.2", default-features = false }
+objc2-foundation = { version = "0.3.2", default-features = false }
+dispatch2 = "0.3.1"
 # macOS listen-only input taps and their dedicated Core Foundation run loop.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGEvent", "CGEventTypes", "CGEventSource", "CGRemoteOperation"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFMachPort", "CFRunLoop", "CFDate", "CFString"] }

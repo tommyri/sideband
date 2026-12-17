@@ -10,6 +10,12 @@ fn main() {
     println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
     println!("cargo:rerun-if-changed=tauri.conf.json");
     let target = std::env::var("TARGET").expect("Cargo provides TARGET");
+    if target.ends_with("-apple-darwin") {
+        // The Rust bindings (also linked through CPAL) import process tap
+        // symbols introduced after our macOS 13 baseline. Let the runtime
+        // availability check run before those symbols are needed.
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,CoreAudio");
+    }
     let config: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string("tauri.conf.json").expect("read Tauri config"),
     )

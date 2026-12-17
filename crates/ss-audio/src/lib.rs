@@ -31,6 +31,8 @@ pub mod platform {
 
     #[cfg(target_os = "macos")]
     pub(crate) mod macos;
+    #[cfg(all(target_os = "macos", feature = "macos-app-audio"))]
+    pub mod macos_app_audio;
 }
 
 #[cfg(test)]

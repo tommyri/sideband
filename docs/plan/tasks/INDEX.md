@@ -17,7 +17,9 @@ code (the Windows hook fallback, or a waiver in T-106).
 ## Current work order
 
 **Screen sharing · 17 December.** [T-196](T-196-screen-share-audio.md)
-has a working stereo transport. Next, bind capture to one application.
+has a working stereo transport and a macOS capture backend behind an
+opt-in session API. Desktop shares are still video only. Next, check
+app isolation on hardware and build the Windows capture path.
 [T-197](T-197-share-quality.md) can proceed independently on quality presets.
 Playback and privacy controls follow the audio foundation. Multi-stream
 focus needs both quality and playback. Annotations need safe source changes.

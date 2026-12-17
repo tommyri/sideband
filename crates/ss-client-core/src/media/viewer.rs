@@ -109,10 +109,15 @@ impl AudioClock {
     #[must_use]
     pub fn now(self) -> Option<u32> {
         let elapsed = self.at.elapsed();
-        (elapsed < Duration::from_millis(250)).then(|| {
-            self.timestamp
-                .wrapping_add(u32::try_from(elapsed.as_micros() * 48 / 1000).unwrap_or(0))
-        })
+        (elapsed < Duration::from_millis(250)).then(|| self.after(elapsed))
+    }
+
+    // A publication uses a single monotonic epoch even when the microphone
+    // is idle or changes device. Wrap at the same point as the wire clock.
+    pub(super) fn after(self, elapsed: Duration) -> u32 {
+        let ticks = (elapsed.as_micros() * 48 / 1000) % (1_u128 << 32);
+        self.timestamp
+            .wrapping_add(u32::try_from(ticks).unwrap_or_default())
     }
 }
 /// A generation-bound video subscription. Drop unsubscribes and frees queued media.

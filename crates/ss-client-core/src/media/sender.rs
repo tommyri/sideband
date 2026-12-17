@@ -1,5 +1,8 @@
 //! Capture/encode integration with Sideband video groups.
 
+#[cfg(target_os = "macos")]
+mod capture;
+
 use crate::{
     ConnectionState, StateStore,
     connection::{Command, MediaLink},
@@ -35,6 +38,8 @@ pub enum ScreenShareError {
 /// pull-driven because native video frames are thread-confined; the desktop shell
 /// owns capture and encoding together on a dedicated local executor.
 pub struct ScreenShareSession {
+    #[cfg(target_os = "macos")]
+    sound: capture::Sound,
     client: ScreenShareHandle,
     publisher: ss_video::Publisher,
     writer: RenditionWriter,
@@ -63,10 +68,20 @@ impl ScreenShareSession {
         config: ss_video::PublisherConfig,
     ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
         let preset = config.preset;
-        let (mut publisher, codec) = ss_video::Publisher::open(config).await?;
-        let track = client
-            .start_stream(start_stream(&codec, publisher.encoders().renditions()))
-            .await?;
+        let (publisher, codec) = ss_video::Publisher::open(config).await?;
+        Self::publish(client, publisher, codec, preset, false).await
+    }
+
+    async fn publish(
+        client: ScreenShareHandle,
+        mut publisher: ss_video::Publisher,
+        codec: ss_video::CodecInfo,
+        preset: ss_video::Preset,
+        app_audio: bool,
+    ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
+        let mut request = start_stream(&codec, publisher.encoders().renditions());
+        request.app_audio = app_audio;
+        let track = client.start_stream(request).await?;
         let Some(connection) = client.media.quic() else {
             let _ = client.stop_stream(ss_proto::v1::StopStream {}).await;
             return Err(ScreenShareError::Reconnected);
@@ -74,6 +89,8 @@ impl ScreenShareSession {
         let sender = VideoTrackSender::from_quinn(connection.clone(), track)?;
         Ok((
             Self {
+                #[cfg(target_os = "macos")]
+                sound: capture::Sound::Off,
                 events: client.events.subscribe(),
                 client,
                 publisher,
@@ -96,6 +113,8 @@ impl ScreenShareSession {
         self.adapt_rate().await?;
         let next = self.publisher.next().await;
         if matches!(next, Err(ss_video::Error::SourceEnded)) {
+            #[cfg(target_os = "macos")]
+            self.stop_app_audio();
             let _ = self.writer.finish_all();
             let _ = self.client.stop_stream(ss_proto::v1::StopStream {}).await;
         }
@@ -106,13 +125,7 @@ impl ScreenShareSession {
             // Capture backends have independent epochs. Anchor video to the voice
             // capture clock once, then retain capture cadence through wraps.
             if self.clock_offset.is_none() {
-                self.clock_offset = self
-                    .client
-                    .media
-                    .capture_clock
-                    .lock()
-                    .and_then(crate::media::AudioClock::now)
-                    .map(|t| t.wrapping_sub(frame.timestamp));
+                self.clock_offset = self.screen_time().map(|t| t.wrapping_sub(frame.timestamp));
             }
             let timestamp = frame.timestamp.wrapping_add(self.clock_offset.unwrap_or(0));
             self.writer
@@ -127,6 +140,18 @@ impl ScreenShareSession {
                 .await?;
         }
         Ok(())
+    }
+
+    fn screen_time(&self) -> Option<u32> {
+        #[cfg(target_os = "macos")]
+        if let capture::Sound::Active(worker) = &self.sound {
+            return Some(worker.now());
+        }
+        self.client
+            .media
+            .capture_clock
+            .lock()
+            .and_then(super::AudioClock::now)
     }
 
     /// Server-assigned track id for UI state and event filtering.
@@ -155,6 +180,8 @@ impl ScreenShareSession {
 
     /// Finish the active groups and remove the published track.
     pub async fn stop(mut self) -> Result<(), ScreenShareError> {
+        #[cfg(target_os = "macos")]
+        self.stop_app_audio();
         let finish = self.writer.finish_all();
         let stop = self.client.stop_stream(ss_proto::v1::StopStream {}).await;
         finish?;
@@ -387,6 +414,7 @@ mod tests {
     fn one_rendition_announces_none_and_two_announce_both() {
         let one = [info(0, 1080)];
         let start = start_stream(&one[0].codec, &one);
+        assert!(!start.app_audio);
         assert_eq!(start.renditions, []);
         assert_eq!(start.codec.unwrap().name, "avc3.1080");
         let two = [info(0, 1080), info(1, 360)];

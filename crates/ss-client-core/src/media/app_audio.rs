@@ -29,13 +29,45 @@ impl Client {
         track: u32,
     ) -> Result<(ss_audio::app_audio::Input, AppAudioSender), Error> {
         let (input, frames) = ss_audio::app_audio::channel();
-        let sender = AppAudioSender {
+        let generation = self.store.read().generation;
+        let sender = AppAudioSender::bind(
+            frames,
+            self.media.quic().ok_or(Error::Disconnected)?,
+            self.store.clone(),
+            generation,
+            track,
+        )?;
+        Ok((input, sender))
+    }
+}
+
+pub(super) fn publishing_seat(state: &crate::State, generation: u64) -> Option<&v1::VoiceState> {
+    let seat = state.voice_states.get(&state.own_conn?)?;
+    let channel = Id::try_from(seat.channel_id.as_ref()?.as_ref()).ok()?;
+    (state.connection == ConnectionState::Connected
+        && state.generation == generation
+        && !seat.server_mute
+        && state
+            .permissions(channel)?
+            .contains(Permissions::VIEW_CHANNEL | Permissions::STREAM | Permissions::SPEAK))
+    .then_some(seat)
+}
+
+impl AppAudioSender {
+    pub(super) fn bind(
+        frames: ss_audio::app_audio::Frames,
+        connection: quinn::Connection,
+        store: StateStore,
+        generation: u64,
+        track: u32,
+    ) -> Result<Self, Error> {
+        let sender = Self {
             frames,
             encoder: codec::Encoder::new(VoiceProfile::Music)
                 .map_err(|e| Error::Voice(e.to_string()))?,
-            connection: self.media.quic().ok_or(Error::Disconnected)?,
-            store: self.store.clone(),
-            generation: self.store.read().generation,
+            connection,
+            store,
+            generation,
             track,
             seq: 0,
         };
@@ -44,11 +76,9 @@ impl Client {
                 "app audio unavailable for this publication",
             ));
         }
-        Ok((input, sender))
+        Ok(sender)
     }
-}
 
-impl AppAudioSender {
     /// Recheck local authority before encoding. The relay independently enforces
     /// the current seat, publication and permissions on every packet.
     #[must_use]
@@ -57,28 +87,25 @@ impl AppAudioSender {
         let Some(track) = state.tracks.get(&self.track) else {
             return false;
         };
-        let Some(seat) = state.own_conn.and_then(|id| state.voice_states.get(&id)) else {
+        let Some(seat) = publishing_seat(&state, self.generation) else {
             return false;
         };
-        state.connection == ConnectionState::Connected
-            && state.generation == self.generation
-            && track.kind == i32::from(v1::TrackKind::Screen)
+        track.kind == i32::from(v1::TrackKind::Screen)
             && track.app_audio
             && track.conn_id == seat.conn_id
             && seat.channel_id.as_ref() == Some(&track.channel_id)
-            && !seat.server_mute
-            && Id::try_from(track.channel_id.as_ref())
-                .ok()
-                .and_then(|channel| state.permissions(channel))
-                .is_some_and(|p| {
-                    p.contains(Permissions::VIEW_CHANNEL | Permissions::STREAM | Permissions::SPEAK)
-                })
     }
 
     /// Drain the bounded callback queue on the worker. Supply the current
     /// position on the same 48 kHz clock as the first sample of each frame.
     /// Return the number submitted. Never retry stale or suppressed frames.
     pub fn send_pending(&mut self, now: u32) -> Result<usize, Error> {
+        Ok(self.drain(now)?.unwrap_or(0))
+    }
+
+    // A native capture worker must also distinguish revoked authority
+    // from an empty queue so it can immediately release the device.
+    pub(super) fn drain(&mut self, now: u32) -> Result<Option<usize>, Error> {
         let allowed = self.allowed();
         let mut sent = 0;
         for frame in self.frames.ready(now) {
@@ -105,7 +132,7 @@ impl AppAudioSender {
             bytes.extend_from_slice(payload);
             sent += usize::from(media::try_send_app_audio(&self.connection, bytes.freeze()));
         }
-        Ok(sent)
+        Ok(allowed.then_some(sent))
     }
 }
 
@@ -199,6 +226,51 @@ impl Playout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publishing_requires_a_live_voice_seat_and_speaking_rights_even_with_the_mic_off() {
+        let conn = Id::generate();
+        let channel = Id::generate();
+        let mut state = crate::State {
+            connection: ConnectionState::Connected,
+            own_conn: Some(conn),
+            ..Default::default()
+        };
+        let required = Permissions::VIEW_CHANNEL | Permissions::STREAM | Permissions::SPEAK;
+        state.channels.insert(
+            channel,
+            v1::Channel {
+                effective_permissions: Some(required.bits()),
+                ..Default::default()
+            },
+        );
+        assert!(publishing_seat(&state, 0).is_none());
+        state.voice_states.insert(
+            conn,
+            v1::VoiceState {
+                channel_id: Some(channel.as_bytes().to_vec().into()),
+                self_mute: true,
+                ..Default::default()
+            },
+        );
+        assert!(publishing_seat(&state, 0).is_some());
+        assert!(publishing_seat(&state, 1).is_none());
+        state.voice_states.get_mut(&conn).unwrap().server_mute = true;
+        assert!(publishing_seat(&state, 0).is_none());
+        state.voice_states.get_mut(&conn).unwrap().server_mute = false;
+        for permission in [
+            Permissions::VIEW_CHANNEL,
+            Permissions::STREAM,
+            Permissions::SPEAK,
+        ] {
+            state
+                .channels
+                .get_mut(&channel)
+                .unwrap()
+                .effective_permissions = Some((required - permission).bits());
+            assert!(publishing_seat(&state, 0).is_none());
+        }
+    }
 
     #[test]
     fn a_stalled_worker_keeps_only_recent_sound_and_discards_expired_audio() {

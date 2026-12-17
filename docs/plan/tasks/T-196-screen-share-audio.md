@@ -94,7 +94,7 @@ On 17 December the workspace run reported 1,244 passes and 10 ignored
 tests. It started before the capture module was added, so the client
 documentation test saw an earlier audio library. A fresh
 `cargo test --workspace --doc` passed. Workspace Clippy, formatting and
-plan checks passed. The 13 focused tests passed with the final changes
+plan checks passed. The 13 focused tests passed for the transport commit
 both in the screen-share build and with workspace features.
 
 These tests used synthetic input and local QUIC on macOS.
@@ -106,20 +106,59 @@ maximum-size microphone packet on each. For a repeatable check run
 cargo test -p ss-audio -p ss-net -p ss-client-core -p ss-server \
   --lib --test loopback --test media --test video_streams \
   --test client_core --test voice_session --features ss-client-core/screen-share \
-  -- app_audio stalled_worker voice_session_routes client_viewers_demux resume_token_reattaches
+  -- app_audio stalled_worker voice_session_routes client_viewers_demux \
+  resume_token_reattaches media::sender::tests
 ```
+
+## Native capture in progress
+
+After the transport commit (`0b7a8a8`), the macOS backend now resolves
+window owners and offers a separate app list for displays. It excludes
+Sideband, its helpers, missing identities and duplicate display labels.
+The [private Core Audio tap](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
+includes only the selected process. The client checks the launch time,
+running app, Core Audio object and window owner before starting and
+periodically during capture. An unsupported format or a lost source
+leaves video running without sound. No path uses output-device loopback.
+
+`ScreenShareSession::start_owned_with_app_audio` consumes a fresh selection.
+Preparation leaves the device stopped. Only after the server confirms the
+track and the client verifies its owner and permissions does audio start.
+A separate worker drains the bounded queue every 10 ms, including when the
+video is static. Video and audio share a monotonic 48 kHz clock. Revocation
+ends capture. Stopping sound, stopping the share or dropping the session
+joins the worker before another share can start. The normal desktop path
+still uses `start_owned` with sound off.
+
+The expanded command above passed all 29 focused tests on macOS. Nine
+audio tests cover selection, tap and device descriptions and synthetic
+stereo through the callback, including a wrapping timestamp. The callback
+test measured zero allocations. No live apps or recording permissions
+were used. Client tests cover source loss, teardown without video frames,
+a 25-hour clock, muted microphones and loss of each required permission.
+These checks do not establish live isolation, permission behavior or
+end-to-end latency.
+
+The previous desktop debug binary imported the two process tap functions
+as required symbols, even with app sound off. The macOS desktop build now
+weak-links Core Audio so the availability check can run on older systems.
+After a fresh build, `nm -mu target/debug/socialspeak-desktop` showed weak
+imports for both `AudioHardwareCreateProcessTap` and
+`AudioHardwareDestroyProcessTap`. `xcrun vtool -show-build` reported a
+minimum OS of 13.0. An installed launch on that OS remains unverified.
 
 ## Next implementation steps
 
-1. Bind capture to one running app. For **Window**, resolve the owner of
-   the native window. For **Screen**, require an independent selection from
-   the available apps. Recheck the window owner and process lifetime when
-   starting. A display name, executable path or recycled PID alone cannot
-   authorize capture. Reject Sideband, its helpers and ambiguous selections.
-2. Start with a private [macOS Core Audio process tap](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps).
-   Include only the chosen process. Review the audio permission explanation
-   with the picker before adding it to the bundle. Avoid the existing CPAL
-   output-device loopback path, which records the whole output device.
+1. Review the macOS permission explanation and sound choices in the
+   [picker and playback task](T-198-stream-playback.md) before adding
+   `NSAudioCaptureUsageDescription` to the desktop bundle. With that key
+   absent the backend refuses to open. Verify startup and video-only
+   sharing on macOS 13 and 14.0–14.1, below the tap availability check.
+2. On macOS 14.2 or later, verify the process and device on hardware.
+   The first implementation accepts interleaved 48 kHz float stereo.
+   Test 44.1 kHz and planar output, then add conversion on the worker for
+   observed formats. Check apps that delegate playback to helper processes.
+   If a chosen process is silent, keep it silent.
 3. On Windows probe [application loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
    and include the chosen process tree. Test a game launched by a separate
    launcher, a browser with several tabs and a game that restarts. Never
@@ -128,14 +167,9 @@ cargo test -p ss-audio -p ss-net -p ss-client-core -p ss-server \
    and whether the selected app can be reliably identified across a portal
    session. Prove isolation and node removal before offering sound. A
    desktop monitor source is ineligible.
-5. Wire the selected native source into `ScreenShareSession`. Convert to
-   48 kHz stereo and feed `AppAudioInput` with the first sample’s position
-   on the video clock, including while the talk key is up. Drain
-   `AppAudioSender` on a worker independent of video frame delivery.
-   Stop on process exit, access loss or teardown and release native resources
-   before another share starts. Verify a different process never inherits
-   the grant. Keep playback-device mixing and controls in
-   [T-198](T-198-stream-playback.md).
+5. Reuse the same session lifetime for the other supported backends.
+   Verify that a different process never inherits the grant. Keep playback
+   mixing and controls in [T-198](T-198-stream-playback.md).
 
 For each supported backend, play different tones in the chosen app, a
 second app and Sideband. Measure the isolated stream on a second client.

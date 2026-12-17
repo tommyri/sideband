@@ -5,6 +5,8 @@ mod switch;
 pub(crate) mod viewer;
 pub use app_audio::AppAudioSender;
 pub use ss_audio::app_audio::Input as AppAudioInput;
+#[cfg(all(target_os = "macos", feature = "screen-share"))]
+pub use ss_audio::platform::macos_app_audio::{Error as AppAudioError, Target as AppAudioTarget};
 use ss_net::media::{DatagramHeader, LOW_RENDITION, MAX_TRACK_ID, StreamHeader, stream};
 pub use stream::{Error, Frame, GroupReader, GroupWriter};
 pub use switch::{Step, Switcher};
