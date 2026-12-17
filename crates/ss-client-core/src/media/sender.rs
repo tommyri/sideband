@@ -13,7 +13,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use super::{Frame, RenditionWriter, VideoTrackSender};
 use crate::{Client, ClientEvent};
 use ss_video::rate::{LinkSample, RATE_TICK, RateController, ViewerReport};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Failures while publishing one screen-share track.
 #[derive(Debug, thiserror::Error)]
@@ -24,6 +24,9 @@ pub enum ScreenShareError {
     /// Capture or encoding failed.
     #[error(transparent)]
     Video(#[from] ss_video::Error),
+    /// The source did not produce a picture for the new preset in time.
+    #[error("no picture available for the new quality")]
+    ChangeTimeout,
     /// QUIC group framing or transmission failed.
     #[error(transparent)]
     Stream(#[from] ss_net::media::stream::Error),
@@ -51,6 +54,7 @@ pub struct ScreenShareSession {
     rate: RateController,
     next_rate: Instant,
     low_viewers: u32,
+    app_audio: bool,
 }
 
 impl ScreenShareSession {
@@ -81,7 +85,14 @@ impl ScreenShareSession {
     ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
         let mut request = start_stream(&codec, publisher.encoders().renditions());
         request.app_audio = app_audio;
+        // Subscribe first so a fast viewer's keyframe request isn't lost
+        // while we wait for our own track announcement.
+        let events = client.events.subscribe();
         let track = client.start_stream(request).await?;
+        if !client.wait_for_track(track).await {
+            let _ = client.stop_stream(ss_proto::v1::StopStream {}).await;
+            return Err(ScreenShareError::Reconnected);
+        }
         let Some(connection) = client.media.quic() else {
             let _ = client.stop_stream(ss_proto::v1::StopStream {}).await;
             return Err(ScreenShareError::Reconnected);
@@ -91,7 +102,7 @@ impl ScreenShareSession {
             Self {
                 #[cfg(target_os = "macos")]
                 sound: capture::Sound::Off,
-                events: client.events.subscribe(),
+                events,
                 client,
                 publisher,
                 writer: RenditionWriter::new(sender),
@@ -102,6 +113,7 @@ impl ScreenShareSession {
                 rate: RateController::new(preset.bitrate()),
                 next_rate: Instant::now() + RATE_TICK,
                 low_viewers: 0,
+                app_audio,
             },
             codec,
         ))
@@ -109,18 +121,80 @@ impl ScreenShareSession {
 
     /// Capture, encode, and transmit the next available picture.
     pub async fn publish_next(&mut self) -> Result<(), ScreenShareError> {
-        self.drain_events()?;
-        self.adapt_rate().await?;
-        let next = self.publisher.next().await;
+        let picture = self.read_picture().await?;
+        self.publish_picture(picture).await
+    }
+
+    /// Cancel-safe part of publishing. The host may service a command instead.
+    pub async fn read_picture(&mut self) -> Result<ss_video::Frame, ScreenShareError> {
+        let next = self.publisher.read().await;
         if matches!(next, Err(ss_video::Error::SourceEnded)) {
             #[cfg(target_os = "macos")]
             self.stop_app_audio();
             let _ = self.writer.finish_all();
             let _ = self.client.stop_stream(ss_proto::v1::StopStream {}).await;
         }
-        let Some(frames) = next? else {
-            return Ok(());
+        Ok(next?)
+    }
+
+    /// Complete a picture before starting another command.
+    pub async fn publish_picture(
+        &mut self,
+        picture: ss_video::Frame,
+    ) -> Result<(), ScreenShareError> {
+        self.drain_events()?;
+        self.adapt_rate().await?;
+        let frames = self.publisher.encoders().encode(picture).await?;
+        self.send_frames(frames).await
+    }
+
+    /// Reason for the current bitrate, including recovery from a reduction.
+    pub const fn rate_reason(&self) -> ss_video::rate::RateReason {
+        self.rate.reason()
+    }
+
+    /// The running publication stays live until a second full encoder has
+    /// decoded an IDR and the server accepts its metadata on this track.
+    pub async fn change_quality(
+        &mut self,
+        preset: ss_video::Preset,
+    ) -> Result<(), ScreenShareError> {
+        let config = self.publisher.replacement(preset);
+        // Bound only the staging work. Never time out mid-publication,
+        // when the relay may already have committed the new metadata.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let opening = ss_video::Encoders::open(&config);
+        tokio::pin!(opening);
+        let candidate = loop {
+            tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(deadline) => return Err(ScreenShareError::ChangeTimeout),
+                result = &mut opening => break result?,
+                picture = self.read_picture() => self.publish_picture(picture?).await?,
+            }
         };
+        let frame = tokio::time::timeout_at(deadline, self.read_picture())
+            .await
+            .map_err(|_| ScreenShareError::ChangeTimeout)??;
+        self.drain_events()?;
+        let replacement = candidate.validate(frame).await?;
+        let info = replacement.renditions(self.publisher.encoders());
+        let mut request = start_stream(&info[0].codec, &info);
+        request.update_track_id = self.track;
+        request.app_audio = self.app_audio;
+        if self.client.start_stream(request).await? != self.track {
+            return Err(ScreenShareError::Reconnected);
+        }
+        let frames = self.publisher.install(replacement);
+        self.rate = RateController::new(preset.bitrate());
+        self.next_rate = Instant::now() + RATE_TICK;
+        self.send_frames(frames).await
+    }
+
+    async fn send_frames(
+        &mut self,
+        frames: Vec<ss_video::EncodedFrame>,
+    ) -> Result<(), ScreenShareError> {
         for frame in frames {
             // Capture backends have independent epochs. Anchor video to the voice
             // capture clock once, then retain capture cadence through wraps.
@@ -262,7 +336,7 @@ impl ScreenShareSession {
     }
 }
 
-/// `StartStream` for the announced renditions; one rendition sends none.
+/// Announce actual dimensions even when there is only one rendition.
 #[must_use]
 pub fn start_stream(
     codec: &ss_video::CodecInfo,
@@ -272,21 +346,18 @@ pub fn start_stream(
         kind: v1::TrackKind::Screen.into(),
         codec: Some(wire_codec(codec)),
         app_audio: false,
-        renditions: if renditions.len() < 2 {
-            Vec::new()
-        } else {
-            renditions
-                .iter()
-                .map(|r| v1::Rendition {
-                    index: u32::from(r.index),
-                    width: r.width,
-                    height: r.height,
-                    fps: r.fps,
-                    bitrate: r.bitrate,
-                    codec: Some(wire_codec(&r.codec)),
-                })
-                .collect()
-        },
+        update_track_id: 0,
+        renditions: renditions
+            .iter()
+            .map(|r| v1::Rendition {
+                index: u32::from(r.index),
+                width: r.width,
+                height: r.height,
+                fps: r.fps,
+                bitrate: r.bitrate,
+                codec: Some(wire_codec(&r.codec)),
+            })
+            .collect(),
     }
 }
 
@@ -333,6 +404,18 @@ impl Client {
     }
 }
 impl ScreenShareHandle {
+    /// Estimate the current send window per round trip. Ignore idle and
+    /// untrained paths. This is a scheduling hint, not a speed test.
+    pub fn uplink_bps(&self) -> Option<u64> {
+        let stats = self.media.quic()?.stats();
+        let path = stats.path;
+        if stats.udp_tx.bytes < 256 * 1024 || path.sent_packets < 100 || path.rtt.is_zero() {
+            return None;
+        }
+        let micros = u64::try_from(path.rtt.as_micros()).ok()?;
+        path.cwnd.saturating_mul(8_000_000).checked_div(micros)
+    }
+
     /// Whether this handle still belongs to the live connection.
     #[must_use]
     pub fn valid(&self) -> bool {
@@ -354,6 +437,22 @@ impl ScreenShareHandle {
             .map_err(|_| crate::Error::Disconnected)?;
         response.await.map_err(|_| crate::Error::Disconnected)?
     }
+    // The ack and TrackAdded can arrive in either order. Both sound and
+    // video need the local track before they can safely publish.
+    async fn wait_for_track(&self, track: u32) -> bool {
+        let mut events = self.events.subscribe();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !self.store.read().tracks.contains_key(&track) {
+                if !self.valid() || events.recv().await.is_err() {
+                    return false;
+                }
+            }
+            self.valid()
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     async fn start_stream(&self, input: v1::StartStream) -> Result<u32, crate::Error> {
         match self.command(Msg::StartStream(input)).await?.result {
             Some(v1::ack::Result::TrackId(track)) if track != 0 => Ok(track),
@@ -411,11 +510,12 @@ mod tests {
     }
 
     #[test]
-    fn one_rendition_announces_none_and_two_announce_both() {
+    fn announce_each_rendition_including_full_only() {
         let one = [info(0, 1080)];
         let start = start_stream(&one[0].codec, &one);
         assert!(!start.app_audio);
-        assert_eq!(start.renditions, []);
+        assert_eq!(start.renditions.len(), 1);
+        assert_eq!(start.renditions[0].height, 1080);
         assert_eq!(start.codec.unwrap().name, "avc3.1080");
         let two = [info(0, 1080), info(1, 360)];
         let start = start_stream(&two[0].codec, &two);
@@ -468,6 +568,27 @@ mod tests {
         let (track, ()) = tokio::join!(request, reply);
         assert_eq!(track.unwrap(), 42);
     }
+    #[tokio::test]
+    async fn startup_handles_track_announcement_before_or_after_ack() {
+        let (handle, _receive) = control();
+        let announced = async {
+            let event = handle
+                .store
+                .apply(v1::server_envelope::Msg::TrackAdded(v1::TrackAdded {
+                    track_id: 42,
+                    kind: v1::TrackKind::Screen.into(),
+                    ..Default::default()
+                }))
+                .unwrap();
+            handle.events.send(event).unwrap();
+        };
+        let (ready, ()) = tokio::join!(biased; handle.wait_for_track(42), announced);
+        assert!(ready);
+        assert!(handle.wait_for_track(42).await);
+        handle.store.welcome(&welcome()).unwrap();
+        assert!(!handle.wait_for_track(42).await);
+    }
+
     #[tokio::test]
     async fn stale_capture_cannot_stop_a_new_generations_share() {
         let (handle, mut receive) = control();

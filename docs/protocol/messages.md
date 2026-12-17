@@ -1880,6 +1880,9 @@ Subscribe to a video or screen track. Audio is auto-subscribed.
 |---|---|---|---|---|
 | `track_id` | 1 | `uint32` |  | Track id from `TrackAdded`. |
 | `renditions` | 2 | `bool` |  | The viewer decodes every rendition in `TrackAdded.renditions`, so the server may switch it between them. Without it, the server forwards only the full rendition (index 0). |
+| `max_height` | 3 | `uint32` |  | Apply the viewer's limit before routing the first group on resume. Zero leaves that dimension unrestricted, as in SetPreferredQuality. |
+| `max_fps` | 4 | `uint32` |  |  |
+| `prefer_full` | 5 | `bool` |  | Delay automatic reduction until repeated congestion. |
 
 ### `UnsubscribeTrack`
 
@@ -1907,6 +1910,7 @@ Preferred quality for adaptation by the publisher; the server never transcodes.
 | `track_id` | 1 | `uint32` |  | Video or screen track id. |
 | `max_height` | 2 | `uint32` |  | Maximum frame height in pixels. |
 | `max_fps` | 3 | `uint32` |  | Maximum frames per second. |
+| `prefer_full` | 4 | `bool` |  | Delay automatic reduction until repeated congestion. |
 
 ### `StartStream`
 
@@ -1918,6 +1922,7 @@ Publish one screen/video track in the current voice channel.
 | `codec` | 2 | [`Codec`](#codec) |  |  |
 | `renditions` | 3 | [`Rendition`](#rendition) | `repeated` | Renditions this publisher can send, full first (index 0, described by `codec`), then at most one lower one (index 1). Empty means one rendition. |
 | `app_audio` | 4 | `bool` |  | Opt in to app audio for this screen publication only. No app identity is sent. |
+| `update_track_id` | 5 | `uint32` |  | Nonzero updates only this existing publication at a new keyframe. |
 
 ### `Rendition`
 

@@ -137,6 +137,12 @@ message SubscribeTrack {
   // server may switch it between them. Without it, the server forwards only
   // the full rendition (index 0).
   bool renditions = 2;
+  // Apply the viewer's limit before routing the first group on resume.
+  // Zero leaves that dimension unrestricted, as in SetPreferredQuality.
+  uint32 max_height = 3;
+  uint32 max_fps = 4;
+  // Delay automatic reduction until repeated congestion.
+  bool prefer_full = 5;
 }
 
 // Stop receiving a video or screen track.
@@ -162,6 +168,8 @@ message SetPreferredQuality {
   uint32 max_height = 2;
   // Maximum frames per second.
   uint32 max_fps = 3;
+  // Delay automatic reduction until repeated congestion.
+  bool prefer_full = 4;
 }
 
 // Publish one screen/video track in the current voice channel.
@@ -173,6 +181,8 @@ message StartStream {
   repeated Rendition renditions = 3;
   // Opt in to app audio for this screen publication only. No app identity is sent.
   bool app_audio = 4;
+  // Nonzero updates only this existing publication at a new keyframe.
+  uint32 update_track_id = 5;
 }
 
 // One encoded version of a video track. Each rendition is its own run of GOP

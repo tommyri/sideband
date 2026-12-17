@@ -250,24 +250,8 @@
   margin: 0 -21px;
   flex-wrap: wrap;
 }
-.stream-picker footer label:first-child {
-  font-size: 14px;
-  font-weight: 600;
-  gap: 10px;
-}
-.stream-picker footer label + label {
+.stream-picker footer label {
   margin-inline: 8px auto;
-}
-.stream-picker footer select {
-  background: var(--panel-raised);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 400;
-  height: 36px;
-  width: 156px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 .stream-picker input[type='checkbox'] {
   height: 18px;

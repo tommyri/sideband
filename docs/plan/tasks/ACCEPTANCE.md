@@ -122,6 +122,7 @@ with the server on the VPS.
 | Desktop viewer window, one of two viewers on a shaped link (600 kb/s, 2 % loss): low rendition within 3 s, no visible gap or stale frame at either switch, overlay shows low then full; the other viewer unaffected | [T-074](T-074-adaptive-bitrate.md) | open | open | open | – |
 | Second hardware encoder session opens, and full-motion 1080p30 keeps 30 fps with both renditions encoding; or the share status shows "one rendition" and the call goes on | [T-074](T-074-adaptive-bitrate.md) | pass | open | open | – |
 | Two machines through the VPS, one viewer on a weak network: switch, recovery and the other viewer's 30 fps hold; a healthy viewer on Wi-Fi stays on the full rendition; server upload per viewer matches `docs/self-hosting.md` | [T-074](T-074-adaptive-bitrate.md) | open | open | open | VPS |
+| [Switch live quality](T-197-share-quality.md#remaining-live-check) between 1080p60 and supported 1440p presets on a moving game and a static desktop. Keep one viewer on Data saver and compare Auto with Prefer full quality on a slowed connection. Record FPS, drops, CPU, GPU, latency and voice continuity. Repeat with app audio when available. | [T-197](T-197-share-quality.md) | open | open | X11, Wayland open | two viewers |
 
 ## Server, VPS and load
 

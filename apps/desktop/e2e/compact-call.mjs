@@ -8,7 +8,7 @@ import { checkBackupReminder } from './backup-reminder.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
 import { checkDiagnostics } from './diagnostics.mjs'
 import { checkViewer, checkPopup } from './viewer.mjs'
-import { checkPicker } from './share-picker.mjs'
+import { checkPicker, checkLiveQuality } from './share-picker.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
@@ -74,6 +74,12 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test(`Live share quality switches only after success at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkLiveQuality(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
   test(`Chat attachments preview, browse and download at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())

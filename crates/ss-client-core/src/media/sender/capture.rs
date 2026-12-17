@@ -34,7 +34,7 @@ impl ScreenShareSession {
         let (mut session, codec) =
             Self::publish(client, publisher, codec, preset, prepared.is_ok()).await?;
         let result = match prepared {
-            Ok(prepared) => prepared.attach(&session).await,
+            Ok(prepared) => prepared.attach(&session),
             Err(e) => Err(e),
         };
         session.sound = match result {
@@ -113,22 +113,8 @@ impl Prepared {
         })
     }
 
-    async fn attach(mut self, session: &ScreenShareSession) -> Result<Worker, Error> {
+    fn attach(mut self, session: &ScreenShareSession) -> Result<Worker, Error> {
         let client = &session.client;
-        // The ack and TrackAdded can arrive in either order. Never send
-        // until local state confirms the owner, track and permission.
-        let mut events = client.events.subscribe();
-        tokio::time::timeout(Duration::from_secs(1), async {
-            while !client.store.read().tracks.contains_key(&session.track) {
-                if !client.valid() {
-                    return Err(Error::SourceLost);
-                }
-                events.recv().await.map_err(|_| Error::SourceLost)?;
-            }
-            Ok(())
-        })
-        .await
-        .map_err(|_| Error::Unavailable)??;
         let mut sender = AppAudioSender::bind(
             self.frames,
             session.connection.clone(),

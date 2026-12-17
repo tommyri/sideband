@@ -1,6 +1,28 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauri, invokeBridge } from '../../lib/tauri'
+export type Preset = '720p30' | '1080p30' | '1080p60' | '1440p30' | '1440p60'
+export type Playback = 'auto' | 'dataSaver' | 'preferFull'
+export interface Level {
+  height: number
+  fps: number
+}
+export interface Advice {
+  available: Preset[]
+  recommended: Preset | null
+  uploadBps: number | null
+}
+export function caption(preset: Preset) {
+  return preset.replace('p', 'p · ') + ' FPS'
+}
+export function remember(server: string, preset: Preset, cursor: boolean) {
+  try {
+    localStorage.setItem('sideband.share.' + server, JSON.stringify({ preset, cursor }))
+  } catch {
+    /* Preferences are optional on this device. */
+  }
+}
 export interface Source {
+  quality: Advice
   id: string
   label: string
   detail: string
@@ -8,6 +30,12 @@ export interface Source {
   kind: 'display' | 'window' | 'portal'
 }
 export interface Share {
+  quality: Advice
+  preset: Preset
+  cursor: boolean
+  fps: number
+  bitrate: number
+  limit: 'upload' | 'viewers' | 'recovering' | null
   server: string
   channel: string
   source: string
@@ -17,6 +45,10 @@ export interface Share {
   error: string | null
 }
 export interface Watching {
+  quality: Playback
+  full: Level | null
+  low: Level | null
+  received: Level | null
   label: string
   track: number
   popped: boolean
@@ -28,7 +60,11 @@ export interface Snapshot {
   share: Share | null
   watching: Watching[]
 }
-export const sources = () => invokeBridge<Source[]>('screen_sources')
+export const sources = (serverId: string) => invokeBridge<Source[]>('screen_sources', { serverId })
+export const change = (serverId: string, preset: Preset) =>
+  invokeBridge<void>('change_share_quality', { serverId, preset })
+export const playback = (label: string, quality: Playback) =>
+  invokeBridge<void>('playback_quality', { label, quality })
 export const preview = (source: string) => invokeBridge<string>('screen_preview', { source })
 export const snapshot = (serverId: string) =>
   invokeBridge<Snapshot>('screen_snapshot', { serverId })

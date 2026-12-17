@@ -4,12 +4,13 @@ use crate::{
     state::{AppState, lock},
     types::ApiError,
 };
+pub mod quality;
 mod sources;
 use serde::Serialize;
 use sources::SourceView;
 use ss_client_core::{
     authority::can_publish,
-    media::{ScreenShareHandle, ScreenShareSession},
+    media::{ScreenShareError, ScreenShareHandle, ScreenShareSession},
     v1,
 };
 use ss_core::Id;
@@ -32,6 +33,12 @@ pub struct ShareView {
     source: String,
     state: String,
     viewers: u32,
+    preset: &'static str,
+    cursor: bool,
+    fps: f64,
+    bitrate: f64,
+    limit: Option<&'static str>,
+    quality: quality::Advice,
     /// Rendition diagnostics: whether the low rendition exists and is used.
     renditions: String,
     error: Option<String>,
@@ -42,12 +49,13 @@ struct Active {
     stop: watch::Sender<bool>,
     status: Arc<Mutex<ShareView>>,
     source: ss_video::SourceKind,
-    preset: ss_video::Preset,
+    changes: tokio::sync::mpsc::Sender<quality::Change>,
 }
 #[derive(Default)]
 pub struct Sharing {
-    sources: Mutex<BTreeMap<String, ss_video::Source>>,
+    sources: Mutex<BTreeMap<String, (ss_video::Source, quality::Advice)>>,
     active: Mutex<Option<Active>>,
+    performance: quality::Performance,
 }
 
 impl Sharing {
@@ -65,9 +73,10 @@ impl Sharing {
             ss_video::SourceKind::Portal => "System picker",
         };
         let encoder = &status.encoder;
+        let preset = quality::parse(status.preset).ok()?;
         Some(serde_json::json!({
-            "state":status.state,"source":source,"width":active.preset.width(),
-            "height":active.preset.height(),"encoder":encoder.backend,"fps":encoder.fps,
+            "state":status.state,"source":source,"width":preset.width(),
+            "height":preset.height(),"encoder":encoder.backend,"fps":encoder.fps,
             "bitrate":encoder.bitrate,"targetBitrate":encoder.target_bitrate,
             "renditions":status.renditions,"viewers":status.viewers,
         }))
@@ -101,7 +110,13 @@ where
 pub async fn screen_sources(
     app: tauri::AppHandle,
     state: State<'_, Sharing>,
+    server_id: String,
 ) -> Result<Vec<SourceView>, ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let uplink = app
+        .state::<AppState>()
+        .client(&server)
+        .and_then(|client| client.screen_share_handle().uplink_bps());
     let items = native(|| async { ss_video::list_sources().await.map_err(error) }).await;
     #[cfg(target_os = "macos")]
     if items.as_ref().map_or(true, Vec::is_empty)
@@ -112,8 +127,17 @@ pub async fn screen_sources(
             "Screen Recording access needed",
         ));
     }
-    let (registry, views) = sources::prepare(&app, items?).await?;
-    *lock(&state.sources) = registry;
+    let (mut registry, mut views) = sources::prepare(&app, items?).await?;
+    let mut available = quality::probe().await?;
+    state.performance.apply(&mut available);
+    let mut prepared = BTreeMap::new();
+    for view in &mut views {
+        if let Some(source) = registry.remove(&view.id) {
+            view.quality = quality::Advice::for_source(&source, &available, uplink);
+            prepared.insert(view.id.clone(), (source, view.quality.clone()));
+        }
+    }
+    *lock(&state.sources) = prepared;
     Ok(views)
 }
 
@@ -121,7 +145,7 @@ pub async fn screen_sources(
 pub async fn screen_preview(state: State<'_, Sharing>, source: String) -> Result<String, ApiError> {
     static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let permit = SLOTS.acquire().await.map_err(error)?;
-    let source = lock(&state.sources)
+    let (source, _) = lock(&state.sources)
         .get(&source)
         .cloned()
         .ok_or_else(|| error("Refresh the source list."))?;
@@ -191,6 +215,7 @@ pub async fn screen_snapshot(
     let share = lock(&app.state::<Sharing>().active)
         .as_ref()
         .map(|s| lock(&s.status).clone());
+    drop(snapshot);
     let watching = app.state::<crate::viewer::Viewers>().watching(&server_id);
     Ok(Snapshot {
         can_share,
@@ -212,7 +237,12 @@ struct Publisher {
     status: Arc<Mutex<ShareView>>,
 }
 impl Publisher {
-    fn run(self, stopped: watch::Receiver<bool>, started: oneshot::Sender<Result<(), String>>) {
+    fn run(
+        self,
+        stopped: watch::Receiver<bool>,
+        started: oneshot::Sender<Result<(), String>>,
+        changes: tokio::sync::mpsc::Receiver<quality::Change>,
+    ) {
         let mut started = Some(started);
         let status = self.status.clone();
         let app = self.app.clone();
@@ -220,7 +250,7 @@ impl Publisher {
             .enable_all()
             .build()
             .map_err(|e| e.to_string())
-            .and_then(|runtime| runtime.block_on(self.share(stopped, &mut started)));
+            .and_then(|runtime| runtime.block_on(self.share(stopped, &mut started, changes)));
         let mut status = lock(&status);
         app.state::<AppState>()
             .diagnostics
@@ -244,9 +274,10 @@ impl Publisher {
         self,
         mut stopped: watch::Receiver<bool>,
         started: &mut Option<oneshot::Sender<Result<(), String>>>,
+        changes: tokio::sync::mpsc::Receiver<quality::Change>,
     ) -> Result<(), String> {
         let result = tokio::select! {
-            result = self.publish(started) => result,
+            result = self.publish(started, changes) => result,
             _ = stopped.changed() => Ok(()),
             () = self.invalidated() => Ok(()),
         };
@@ -263,11 +294,17 @@ impl Publisher {
     async fn publish(
         &self,
         started: &mut Option<oneshot::Sender<Result<(), String>>>,
+        mut changes: tokio::sync::mpsc::Receiver<quality::Change>,
     ) -> Result<(), String> {
         let (mut session, _) =
             ScreenShareSession::start_owned(self.handle.clone(), self.config.clone())
                 .await
                 .map_err(|e| e.to_string())?;
+        // A working encoder and a successful announcement are both required
+        // before the picker can remember this choice.
+        while session.stats().frames == 0 {
+            session.publish_next().await.map_err(|e| e.to_string())?;
+        }
         {
             let mut status = lock(&self.status);
             status.state = "sharing".into();
@@ -281,11 +318,37 @@ impl Publisher {
         if let Some(pending) = started.take() {
             let _ = pending.send(Ok(()));
         }
+        let mut meter = quality::Meter::new();
+        let sharing = self.app.state::<Sharing>();
         loop {
-            session.publish_next().await.map_err(|e| e.to_string())?;
+            tokio::select! {
+                Some(change) = changes.recv() => {
+                    let result = session.change_quality(change.preset).await;
+                    if let Err(error @ (ScreenShareError::Stream(_)
+                        | ScreenShareError::Reconnected
+                        | ScreenShareError::Video(ss_video::Error::SourceEnded))) = &result
+                    {
+                        // There is no live share to fall back to.
+                        return Err(error.to_string());
+                    }
+                    if result.is_ok() {
+                        meter = quality::Meter::new();
+                        let mut status = lock(&self.status);
+                        status.preset = quality::name(change.preset);
+                        status.fps = 0.;
+                        status.bitrate = 0.;
+                        status.limit = None;
+                    }
+                    let _ = change.done.send(result.map_err(|e|e.to_string()));
+                }
+                frame = session.read_picture() => {
+                    session.publish_picture(frame.map_err(|e|e.to_string())?).await.map_err(|e|e.to_string())?;
+                }
+            }
             let mut status = lock(&self.status);
             status.viewers = session.subscriber_hint().viewer_count;
             status.encoder = session.stats();
+            meter.sample(&mut status, session.rate_reason(), &sharing.performance);
             status.renditions = renditions(&status.encoder, session.low_viewers());
         }
     }
@@ -353,17 +416,15 @@ pub async fn start_screen_share(
         }
         (client.screen_share_handle(), client.state())
     };
-    let preset = match preset.as_str() {
-        "1080p60" => ss_video::Preset::FullHd60,
-        "1080p30" => ss_video::Preset::FullHd30,
-        "720p30" => ss_video::Preset::Hd30,
-        _ => return Err(error("Unknown stream preset")),
-    };
+    let preset = quality::parse(&preset)?;
     let sharing = app.state::<Sharing>();
-    let source = lock(&sharing.sources)
+    let (source, quality) = lock(&sharing.sources)
         .get(&source)
         .cloned()
         .ok_or_else(|| error("Refresh the source list."))?;
+    if !quality.available.contains(&quality::name(preset)) {
+        return Err(error("That quality is unavailable."));
+    }
     let (started, ready) = oneshot::channel();
     {
         let mut active = lock(&sharing.active);
@@ -374,11 +435,15 @@ pub async fn start_screen_share(
         let status = Arc::new(Mutex::new(ShareView {
             server: server_id,
             channel: channel_id,
-            source: source.label.clone(),
+            source: source.app.clone().unwrap_or_else(|| source.label.clone()),
+            preset: quality::name(preset),
+            cursor,
+            quality,
             state: "starting".into(),
             ..Default::default()
         }));
         let kind = source.kind;
+        let (changes, receive) = tokio::sync::mpsc::channel(1);
         let worker = Publisher {
             app: app.clone(),
             handle,
@@ -397,13 +462,13 @@ pub async fn start_screen_share(
         };
         std::thread::Builder::new()
             .name("screen-publisher".into())
-            .spawn(move || worker.run(stopped, started))
+            .spawn(move || worker.run(stopped, started, receive))
             .map_err(error)?;
         *active = Some(Active {
             stop,
             status,
             source: kind,
-            preset,
+            changes,
         });
     }
     // First wait for native capture (including any portal consent) and
@@ -434,6 +499,7 @@ mod tests {
         let (stop, _rx) = watch::channel(false);
         let status = ShareView {
             server: "private host".into(),
+            preset: "1080p30",
             channel: "private channel".into(),
             source: "private window title".into(),
             error: Some("private capture error".into()),
@@ -449,7 +515,7 @@ mod tests {
             stop,
             status: Arc::new(Mutex::new(status)),
             source: ss_video::SourceKind::Window,
-            preset: ss_video::Preset::FullHd30,
+            changes: tokio::sync::mpsc::channel(1).0,
         });
         assert!(sharing.diagnostics("other").is_none());
         let sender = sharing.diagnostics("private host").unwrap();

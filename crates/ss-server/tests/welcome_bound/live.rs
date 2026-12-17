@@ -341,6 +341,7 @@ fn screen(full: bool) -> v1::StartStream {
         ..Default::default()
     };
     v1::StartStream {
+        update_track_id: 0,
         kind: v1::TrackKind::Screen.into(),
         codec: Some(codec(65_536)),
         app_audio: true,

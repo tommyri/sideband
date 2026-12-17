@@ -7,7 +7,7 @@ use crate::{
     viewer_host::Child,
 };
 use serde::Serialize;
-use ss_client_core::media::{Step, Switcher, VideoSubscription};
+use ss_client_core::media::{PlaybackQuality, Step, Switcher, VideoSubscription};
 use ss_video::decode::{Playout, Timing, VideoDecoder, delta};
 use std::{
     collections::BTreeMap,
@@ -36,6 +36,7 @@ pub struct ViewerStats {
     pub decode_errors: u64,
     /// Rendition on screen: 0 full, 1 low.
     pub rendition: u8,
+    pub height: u32,
     /// Estimated video minus mixed-audio time; hardware output latency is excluded.
     pub skew_ms: Option<i32>,
 }
@@ -45,6 +46,24 @@ pub struct Watching {
     track: u32,
     popped: bool,
     state: String,
+    quality: &'static str,
+    full: Option<Level>,
+    low: Option<Level>,
+    received: Option<Level>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Level {
+    height: u32,
+    fps: f64,
+}
+impl From<&ss_client_core::v1::Rendition> for Level {
+    fn from(value: &ss_client_core::v1::Rendition) -> Self {
+        Self {
+            height: value.height,
+            fps: f64::from(value.fps),
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -56,13 +75,22 @@ struct Output {
 
 struct Viewer {
     stats: Mutex<ViewerStats>,
+    subscription: std::sync::Weak<VideoSubscription>,
+    quality: Mutex<&'static str>,
     output: watch::Sender<Output>,
     popped: AtomicBool,
     overlay: AtomicBool,
 }
 impl Viewer {
-    fn new(server: String, track: u32, label: String) -> Arc<Self> {
+    fn new(
+        server: String,
+        track: u32,
+        label: String,
+        subscription: std::sync::Weak<VideoSubscription>,
+    ) -> Arc<Self> {
         Arc::new(Self {
+            subscription,
+            quality: Mutex::new("auto"),
             stats: Mutex::new(ViewerStats {
                 server,
                 track,
@@ -77,12 +105,27 @@ impl Viewer {
     }
 
     fn summary(&self, server: &str) -> Option<Watching> {
+        let sub = self.subscription.upgrade();
+        let track = sub.as_ref().and_then(|s| s.current_track());
         let stats = lock(&self.stats);
         (stats.server == server && !self.output.borrow().closed).then(|| Watching {
             label: stats.label.clone(),
             track: stats.track,
             popped: self.popped.load(Ordering::Acquire),
             state: stats.state.clone(),
+            quality: *lock(&self.quality),
+            full: track
+                .as_ref()
+                .and_then(|t| t.renditions.first())
+                .map(Level::from),
+            low: sub
+                .as_ref()
+                .and_then(|s| s.data_saver_rendition())
+                .map(Level::from),
+            received: (stats.height > 0 && stats.state == "playing").then_some(Level {
+                height: stats.height,
+                fps: stats.fps.round(),
+            }),
         })
     }
 
@@ -144,6 +187,28 @@ pub fn stream_viewers(state: State<'_, Viewers>) -> Vec<ViewerStats> {
 }
 
 #[tauri::command]
+pub async fn playback_quality(
+    state: State<'_, Viewers>,
+    label: String,
+    quality: String,
+) -> Result<(), ApiError> {
+    let viewer = state.get(&label)?;
+    let subscription = viewer
+        .subscription
+        .upgrade()
+        .ok_or_else(|| error("The share has ended."))?;
+    let (choice, name) = match quality.as_str() {
+        "auto" => (PlaybackQuality::Auto, "auto"),
+        "dataSaver" => (PlaybackQuality::DataSaver, "dataSaver"),
+        "preferFull" => (PlaybackQuality::PreferFull, "preferFull"),
+        _ => return Err(error("Unknown playback quality.")),
+    };
+    subscription.set_quality(choice).await.map_err(error)?;
+    *lock(&viewer.quality) = name;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn open_stream_viewer(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -169,7 +234,13 @@ pub async fn open_stream_viewer(
         .map_err(error)?;
     subscription.subscribe().await.map_err(error)?;
     let label = format!("viewer-{}", ss_core::Id::generate());
-    let viewer = Viewer::new(server_id.clone(), track_id, label.clone());
+    let subscription = Arc::new(subscription);
+    let viewer = Viewer::new(
+        server_id.clone(),
+        track_id,
+        label.clone(),
+        Arc::downgrade(&subscription),
+    );
     let (ready, started) = tokio::sync::oneshot::channel();
     let worker = viewer.clone();
     let handle = app.clone();
@@ -215,7 +286,7 @@ pub async fn open_stream_viewer(
 }
 
 fn play(
-    subscription: VideoSubscription,
+    subscription: Arc<VideoSubscription>,
     viewer: &Viewer,
     ready: &mut Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
 ) -> Result<(), String> {
@@ -246,7 +317,7 @@ impl Decoders {
         if slot.is_none() {
             let codec = subscription.codec(rendition).ok_or("Missing video codec")?;
             *slot = Some(
-                VideoDecoder::open(&codec.name, codec.description.clone(), false)
+                VideoDecoder::open(&codec.name, codec.description, false)
                     .map_err(|e| e.to_string())?,
             );
         }
@@ -316,12 +387,12 @@ impl Playback {
                 self.lost = true;
                 continue;
             };
-            let decoder = decoders.get(subscription, rendition)?;
             if restart {
-                decoder.reset().map_err(|e| e.to_string())?;
+                decoders.0[usize::from(rendition)] = None;
                 self.timing.reset();
                 self.queued = None;
             }
+            let decoder = decoders.get(subscription, rendition)?;
             if self.rendition != rendition {
                 self.rendition = rendition;
                 self.timing.reset();
@@ -366,7 +437,11 @@ impl Playback {
             .and_then(ss_client_core::media::AudioClock::now);
         match self.timing.timing(timestamp, Instant::now(), audio) {
             Timing::Present => {
-                lock(stats).skew_ms = audio.map(|a| delta(timestamp, a) / 48);
+                {
+                    let mut stats = lock(stats);
+                    stats.height = frame.size().height;
+                    stats.skew_ms = audio.map(|a| delta(timestamp, a) / 48);
+                }
                 self.picture = self.queued.take();
                 self.frames = self.frames.saturating_add(1);
                 self.reconnecting = false;
@@ -443,7 +518,7 @@ async fn renderer(child: Arc<Child>) -> Result<Gpu, String> {
 }
 
 async fn run(
-    subscription: VideoSubscription,
+    subscription: Arc<VideoSubscription>,
     mut decoders: Decoders,
     viewer: &Viewer,
 ) -> Result<(), String> {
@@ -515,7 +590,10 @@ mod tests {
     fn watching_reuses_only_the_matching_server_and_track_until_close() {
         let viewers = Viewers::default();
         for (server, label) in [("night", "viewer-a"), ("day", "viewer-b")] {
-            lock(&viewers.0).insert(label.into(), Viewer::new(server.into(), 7, label.into()));
+            lock(&viewers.0).insert(
+                label.into(),
+                Viewer::new(server.into(), 7, label.into(), std::sync::Weak::new()),
+            );
         }
         let a = viewers.get("viewer-a").unwrap();
         assert_eq!(viewers.watching("night")[0].label, "viewer-a");

@@ -471,21 +471,26 @@ impl Streams {
         }
         match command {
             Msg::SubscribeTrack(subscribe) => {
+                let cap = quality_cap(track, subscribe.max_height, subscribe.max_fps)?;
                 if let std::collections::hash_map::Entry::Vacant(entry) = track.viewers.entry(conn)
                 {
                     if subscribed >= MAX_SUBSCRIPTIONS {
                         return Err(Error::Invalid("too many video subscriptions"));
                     }
+                    let now = Instant::now();
+                    let mut select = Selection::new(subscribe.renditions, now);
+                    select.prefer_full(subscribe.prefer_full);
+                    let effect = select.set_cap(cap, now);
                     entry.insert(Subscriber {
                         user,
                         connection,
-                        height: 0,
-                        fps: 0,
+                        height: subscribe.max_height,
+                        fps: subscribe.max_fps,
                         link,
-                        select: Selection::new(subscribe.renditions, Instant::now()),
+                        select,
                         groups: Default::default(),
                     });
-                    hint(&registry, track);
+                    apply_preference(&registry, track, effect);
                 }
             }
             Msg::UnsubscribeTrack(_) => {
@@ -511,6 +516,13 @@ impl Streams {
     }
 }
 
+fn quality_cap(track: &Track, height: u32, fps: u32) -> Result<u8, Error> {
+    if height > 4320 || fps > 240 {
+        return Err(Error::Invalid("video preference exceeds limit"));
+    }
+    Ok(adapt::cap(&track.wire.renditions, height, fps))
+}
+
 /// Store a viewer's preference and cap its rendition by it.
 fn prefer(
     registry: &ConnectionRegistry,
@@ -518,14 +530,12 @@ fn prefer(
     conn: Id,
     quality: &v1::SetPreferredQuality,
 ) -> Result<(), Error> {
-    if quality.max_height > 4320 || quality.max_fps > 240 {
-        return Err(Error::Invalid("video preference exceeds limit"));
-    }
-    let cap = adapt::cap(&track.wire.renditions, quality.max_height, quality.max_fps);
+    let cap = quality_cap(track, quality.max_height, quality.max_fps)?;
     let sub = track
         .viewers
         .get_mut(&conn)
         .ok_or(Error::Forbidden("subscribe before setting quality"))?;
+    sub.select.prefer_full(quality.prefer_full);
     sub.height = quality.max_height;
     sub.fps = quality.max_fps;
     let effect = sub.select.set_cap(cap, Instant::now());
@@ -533,13 +543,17 @@ fn prefer(
         // The probe's full groups are over the cap; the low rendition kept flowing.
         cancel_all(std::mem::take(&mut sub.groups[0]));
     }
+    apply_preference(registry, track, effect);
+    Ok(())
+}
+
+fn apply_preference(registry: &ConnectionRegistry, track: &mut Track, effect: adapt::Cap) {
     hint(registry, track);
     if effect == adapt::Cap::Down {
         // Start the capped viewer on the low rendition's next group.
         report_low_change(registry, track);
         request_keyframe(registry, track, 1);
     }
-    Ok(())
 }
 
 fn start_track(
@@ -574,6 +588,9 @@ fn start_track(
     }
     if start.app_audio && start.kind != i32::from(v1::TrackKind::Screen) {
         return Err(Error::Invalid("app audio requires a screen share"));
+    }
+    if start.update_track_id != 0 {
+        return update_track(rooms, conn, channel, start);
     }
     if rooms.video.tracks.values().any(|t| t.owner == conn) {
         return Err(Error::Invalid("one video track per connection"));
@@ -616,6 +633,55 @@ fn valid_codec(codec: &v1::Codec) -> bool {
         && codec.description.len() <= 65536
         && codec.sample_rate == 0
         && codec.channels == 0
+}
+
+/// Only the full encoder is replaced. In particular, no change to source
+/// ownership, app audio, subscriptions or the independently running low lane.
+fn update_track(
+    rooms: &mut Rooms,
+    conn: Id,
+    channel: Id,
+    start: &v1::StartStream,
+) -> Result<Outcome, Error> {
+    let id = start.update_track_id;
+    let registry = &rooms.video.registry;
+    let track = rooms
+        .video
+        .tracks
+        .get_mut(&id)
+        .filter(|t| t.owner == conn && t.channel == channel)
+        .ok_or(Error::Forbidden("not your publication"))?;
+    let wire = &mut track.wire;
+    if wire.kind != start.kind
+        || wire.app_audio != start.app_audio
+        || start.renditions.is_empty()
+        || wire.renditions.len() != start.renditions.len()
+        || wire.renditions[1..] != start.renditions[1..]
+        || start.renditions[0].codec != start.codec
+    {
+        return Err(Error::Invalid("invalid publication change"));
+    }
+    wire.codec.clone_from(&start.codec);
+    wire.renditions.clone_from(&start.renditions);
+    let now = Instant::now();
+    let mut needs_low = false;
+    for sub in track.viewers.values_mut() {
+        let cap = adapt::cap(&wire.renditions, sub.height, sub.fps);
+        match sub.select.set_cap(cap, now) {
+            adapt::Cap::Down => needs_low = true,
+            adapt::Cap::ProbeEnded => cancel_all(std::mem::take(&mut sub.groups[0])),
+            adapt::Cap::Unchanged => {}
+        }
+    }
+    if needs_low {
+        report_low_change(registry, track);
+        request_keyframe(registry, track, 1);
+    }
+    Ok(Outcome {
+        ack: v1::ack::Result::TrackId(id),
+        broadcast: vec![added(&track.wire)],
+        direct: Vec::new(),
+    })
 }
 
 /// Empty, or the full rendition then at most one lower one, numbered in order.

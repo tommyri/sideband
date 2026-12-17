@@ -504,6 +504,9 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
         29 => client_envelope::Msg::SubscribeTrack(SubscribeTrack {
             track_id: sample.pick,
             renditions: sample.flag,
+            max_height: sample.extra,
+            max_fps: sample.pick,
+            prefer_full: sample.flag,
         }),
         30 => client_envelope::Msg::UnsubscribeTrack(UnsubscribeTrack {
             track_id: sample.pick,
@@ -592,6 +595,7 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             track_id: sample.pick,
             max_height: sample.extra,
             max_fps: sample.pick,
+            prefer_full: sample.flag,
         }),
     }
 }

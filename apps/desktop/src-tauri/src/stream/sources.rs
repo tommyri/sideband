@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize)]
 pub struct SourceView {
-    id: String,
+    pub(super) id: String,
+    pub(super) quality: super::quality::Advice,
     kind: &'static str,
     label: String,
     detail: String,
@@ -94,6 +95,7 @@ fn choices(items: Vec<Source>, desktop: &Desktop) -> Choices {
         let id = format!("{kind}:{}", item.id);
         registry.insert(id.clone(), item);
         views.push(SourceView {
+            quality: super::quality::Advice::default(),
             id,
             kind,
             label,

@@ -3958,7 +3958,8 @@ async fn private_rooms_grant_immediate_access_and_evict_live() {
         outsider
             .subscribe_track(v1::SubscribeTrack {
                 track_id: track,
-                renditions: false
+                renditions: false,
+                ..Default::default()
             })
             .await
             .is_err()

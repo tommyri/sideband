@@ -27,9 +27,24 @@ export async function setupViewer(page, member) {
         const { trackId } = args
         const existing = watching.find((v) => v.track === trackId)
         if (existing) return existing
-        const item = { track: trackId, label: 'viewer-' + trackId, popped: false, state: 'playing' }
+        const item = {
+          quality: 'auto',
+          full: { height: 1440, fps: 30 },
+          low: { height: 360, fps: 15 },
+          received: { height: 1440, fps: 30 },
+          track: trackId,
+          label: 'viewer-' + trackId,
+          popped: false,
+          state: 'playing',
+        }
         watching.push(item)
-        return item
+        return structuredClone(item)
+      }
+      if (command === 'playback_quality') {
+        const item = watching.find((v) => v.label === args.label)
+        item.quality = args.quality
+        item.received = args.quality === 'dataSaver' ? item.low : item.full
+        return
       }
       if (command === 'position_viewer') {
         window.placement[args.label] = args
@@ -62,6 +77,30 @@ export async function checkViewer(page, url, member) {
   await channels()
   await button('Watch Mina’s screen').click()
   await stage.waitFor()
+  await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
+  const quality = button('Playback quality')
+  await quality.click()
+  await page.waitForFunction(
+    () => !window.placement['viewer-7'].bounds && !window.placement['viewer-7'].pause,
+  )
+  await page.getByRole('menuitemradio', { name: /Data saver/ }).click()
+  await page.getByText('360p · 15 FPS', { exact: true }).waitFor()
+  await quality.click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.video.watching[0].quality === 'preferFull')
+  await page.evaluate(() => {
+    const main = window.video.watching[0]
+    main.received = main.low
+  })
+  await stage.locator('.quality-slow').waitFor()
+  await page.evaluate(() => {
+    const main = window.video.watching[0]
+    main.received = main.full
+  })
+  await stage.locator('.quality-slow').waitFor({ state: 'detached' })
+  await quality.click()
+  await page.keyboard.press('Escape')
   await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
   await button('Members').click()
   await page.waitForFunction(() => !window.placement['viewer-7'].bounds)

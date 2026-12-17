@@ -3,11 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as api from './api'
 import './stream.css'
 
-const qualities = {
-  '1080p60': '1080p · 60 FPS',
-  '1080p30': '1080p · 30 FPS',
-  '720p30': '720p · 30 FPS',
-}
+import { ShareQuality } from './QualityMenu'
 const tabs = { display: 'Screens', window: 'Windows' }
 type Tab = keyof typeof tabs
 
@@ -16,15 +12,15 @@ function preferences(key: string) {
     const { preset, cursor } = JSON.parse(localStorage.getItem(key) ?? '{}')
     if (
       typeof preset === 'string' &&
-      Object.hasOwn(qualities, preset) &&
+      /^(720p30|1080p(30|60)|1440p(30|60))$/.test(preset) &&
       typeof cursor === 'boolean'
     ) {
-      return { preset, cursor }
+      return { preset: preset as api.Preset, cursor }
     }
   } catch {
     // Storage can be unavailable or contain a damaged preference.
   }
-  return { preset: '1080p30', cursor: true }
+  return { preset: null, cursor: true }
 }
 
 // Two captures at most. Changing tabs or refreshing unmounts this list, so
@@ -116,7 +112,7 @@ export function SourcePicker({
   useEffect(() => {
     let live = true
     void api
-      .sources()
+      .sources(server)
       .then((sources) => {
         if (live) setItems(sources)
       })
@@ -131,12 +127,31 @@ export function SourcePicker({
     return () => {
       live = false
     }
-  }, [revision])
+  }, [revision, server])
 
   const portal = items[0]?.kind === 'portal' ? items[0] : null
   const choices = useMemo(() => items.filter((s) => s.kind === tab), [items, tab])
   const source = portal?.id === selected ? portal : choices.find((s) => s.id === selected)
 
+  const unavailable = !!(
+    source &&
+    options.preset &&
+    !source.quality.available.includes(options.preset)
+  )
+  const preset = (!unavailable && options.preset) || source?.quality.recommended || null
+  const hint = !source
+    ? 'Choose a source to see the recommended quality.'
+    : !source.quality.available.length
+      ? 'No supported encoder is available.'
+      : unavailable
+        ? 'Your saved quality is unavailable. Using the recommendation.'
+        : preset && preset === source.quality.recommended
+          ? preset.endsWith('60')
+            ? 'Recommended for smooth motion on your connection.'
+            : 'Recommended for this source and connection.'
+          : source.quality.recommended
+            ? 'Recommended on this connection · ' + api.caption(source.quality.recommended)
+            : 'Select an available quality.'
   function changeTab(next: Tab) {
     if (next === tab) return
     setSelected('')
@@ -152,21 +167,17 @@ export function SourcePicker({
     setRevision((r) => r + 1)
   }
   async function share() {
-    if (!allowed || !source || busy || loading) return
+    if (!allowed || !source || !preset || busy || loading) return
     setBusy(true)
     setError('')
     try {
-      await api.start(server, channel, source.id, options.preset, options.cursor)
+      await api.start(server, channel, source.id, preset, options.cursor)
     } catch (e) {
       setError(api.message(e))
       setBusy(false)
       return
     }
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(options))
-    } catch {
-      // A successful share must not fail if preferences cannot be saved.
-    }
+    api.remember(server, preset, options.cursor)
     close()
   }
   const reload = (
@@ -292,20 +303,18 @@ export function SourcePicker({
       {error && <p role="alert">{error}</p>}
       {!allowed && <p role="alert">Sharing is unavailable. Join voice with STREAM permission.</p>}
       <footer>
-        <label>
+        <span className="quality-hint" aria-live="polite">
+          {hint}
+        </span>
+        <div className="quality-field">
           Quality
-          <select
-            value={options.preset}
-            onChange={(e) => setOptions({ ...options, preset: e.target.value })}
+          <ShareQuality
+            quality={source?.quality}
+            value={preset}
             disabled={busy}
-          >
-            {Object.entries(qualities).map(([value, title]) => (
-              <option key={value} value={value}>
-                {title}
-              </option>
-            ))}
-          </select>
-        </label>
+            choose={(next) => setOptions({ ...options, preset: next })}
+          />
+        </div>
         <label>
           <input
             type="checkbox"
@@ -320,7 +329,7 @@ export function SourcePicker({
         </button>
         <button
           className="button primary"
-          disabled={!allowed || !source || busy || loading}
+          disabled={!allowed || !source || !preset || busy || loading}
           onClick={() => void share()}
         >
           {busy ? 'Starting…' : 'Share'}

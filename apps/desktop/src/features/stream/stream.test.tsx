@@ -11,12 +11,28 @@ vi.mock('./api', async (importOriginal) => ({
   sources: vi.fn(),
   preview: vi.fn(),
   start: vi.fn(),
+  playback: vi.fn(),
+  change: vi.fn(),
   stop: vi.fn(),
   watch: vi.fn(),
 }))
 const share = { track: 7, user: 'friend', channel: 'room' }
 const voice = { serverId: 'server', channelId: 'room', muted: false, deafened: false, ready: true }
-const viewer = { label: 'viewer', track: 7, popped: false, state: 'playing' }
+const quality: api.Advice = {
+  available: ['720p30', '1080p30', '1080p60', '1440p30', '1440p60'],
+  recommended: '1080p30',
+  uploadBps: null,
+}
+const viewer: api.Watching = {
+  quality: 'auto',
+  full: null,
+  low: null,
+  received: null,
+  label: 'viewer',
+  track: 7,
+  popped: false,
+  state: 'playing',
+}
 const member = <WatchStream server="server" share={share} name="Mina" />
 beforeEach(() => {
   vi.clearAllMocks()
@@ -28,8 +44,9 @@ beforeEach(() => {
     this.removeAttribute('open')
   }
   vi.mocked(api.sources).mockResolvedValue([
-    { id: 'portal', label: 'System picker', kind: 'portal', detail: '', icon: null },
+    { quality, id: 'portal', label: 'System picker', kind: 'portal', detail: '', icon: null },
   ])
+  vi.mocked(api.preview).mockResolvedValue('data:image/png;base64,iVBORw0KGgo=')
   vi.mocked(api.start).mockResolvedValue()
   useStreams.setState({
     views: {
@@ -50,7 +67,8 @@ it('requires an explicit source and sends quality/cursor choices', async () => {
   const start = screen.getByRole('button', { name: 'Share' })
   expect(start).toBeDisabled()
   fireEvent.click(await screen.findByLabelText(/System picker/))
-  fireEvent.change(screen.getByLabelText('Quality'), { target: { value: '720p30' } })
+  fireEvent.click(screen.getByLabelText('Quality'))
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /720p/ }))
   fireEvent.click(screen.getByLabelText('Show cursor'))
   fireEvent.click(start)
   await waitFor(() =>
@@ -94,6 +112,12 @@ it('gates Share screen and exposes aggregate viewer count and Stop', () => {
           source: 'Display',
           state: 'sharing',
           viewers: 2,
+          quality,
+          preset: '1080p30',
+          cursor: true,
+          fps: 30,
+          bitrate: 3800000,
+          limit: null,
           renditions: '1 on low rendition · 4.0 Mb/s',
           error: null,
         },
@@ -102,7 +126,7 @@ it('gates Share screen and exposes aggregate viewer count and Stop', () => {
   })
   render(<StreamControls server="server" channel="room" connected />)
   expect(screen.getByRole('status')).toHaveTextContent('2 watching')
-  expect(screen.getByText('1 on low rendition · 4.0 Mb/s')).toBeInTheDocument()
+  expect(screen.getByText('30 FPS · 3.8 Mb/s')).toBeInTheDocument()
   vi.mocked(api.stop).mockResolvedValue()
   fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }))
   expect(api.stop).toHaveBeenCalledOnce()
@@ -197,6 +221,7 @@ it('uses one focus stop and shares opening, watching and native close across bot
 })
 const displays: api.Source[] = [
   {
+    quality,
     id: 'display:1',
     kind: 'display',
     label: 'Screen 1 · Built-in display',
@@ -204,6 +229,7 @@ const displays: api.Source[] = [
     icon: null,
   },
   {
+    quality,
     id: 'window:8',
     kind: 'window',
     label: 'Studio',
@@ -246,25 +272,26 @@ it('does not remember a cancelled portal request or restore a source on another 
   localStorage.setItem('sideband.share.first', JSON.stringify({ preset: '720p30', cursor: false }))
   const a = open('first')
   expect(await screen.findByRole('radio')).not.toBeChecked()
-  expect(screen.getByLabelText('Quality')).toHaveValue('720p30')
+  expect(screen.getByLabelText('Quality')).toHaveTextContent('720p · 30 FPS')
   expect(screen.getByLabelText('Show cursor')).not.toBeChecked()
   expect(screen.queryByRole('tab')).toBeNull()
   a.unmount()
   localStorage.setItem('sideband.share.second', '{')
   const b = open('second')
   expect(await screen.findByRole('radio')).not.toBeChecked()
-  expect(screen.getByLabelText('Quality')).toHaveValue('1080p30')
+  expect(screen.getByLabelText('Quality')).toHaveTextContent('Recommended')
   expect(screen.getByLabelText('Show cursor')).toBeChecked()
   vi.mocked(api.start).mockRejectedValueOnce(new Error('Portal cancelled'))
-  fireEvent.change(screen.getByLabelText('Quality'), { target: { value: '1080p60' } })
   fireEvent.click(screen.getByRole('radio'))
+  fireEvent.click(screen.getByLabelText('Quality'))
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /1080p · 60/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Share' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Portal cancelled')
   expect(api.preview).not.toHaveBeenCalled()
   b.unmount()
   open('second')
   expect(await screen.findByRole('radio')).not.toBeChecked()
-  expect(screen.getByLabelText('Quality')).toHaveValue('1080p30')
+  expect(screen.getByLabelText('Quality')).toHaveTextContent('Recommended')
 })
 
 it('shows macOS instructions only for a missing grant and removes them on refresh', async () => {
@@ -278,4 +305,43 @@ it('shows macOS instructions only for a missing grant and removes them on refres
   expect(await screen.findByRole('alert')).toHaveTextContent('Source disconnected')
   expect(screen.queryByText(/System Settings/)).toBeNull()
   expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled()
+})
+
+it('uses the recommendation first and keeps manual choices while changing sources', async () => {
+  vi.mocked(api.sources).mockResolvedValue(
+    displays.map((d) => ({ ...d, quality: { ...quality, recommended: '1080p60' } })),
+  )
+  render(<SourcePicker server="server" channel="room" allowed close={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('radio'))
+  const button = screen.getByLabelText('Quality')
+  expect(button).toHaveTextContent('1080p · 60')
+  fireEvent.click(button)
+  const active = screen.getByRole('menuitemradio', { checked: true })
+  expect(active).toHaveFocus()
+  fireEvent.keyDown(active, { key: 'ArrowDown' })
+  expect(screen.getByRole('menuitemradio', { name: /1440p · 30/ })).toHaveFocus()
+  fireEvent.keyDown(active, { key: 'Escape' })
+  expect(button).toHaveFocus()
+  expect(screen.queryByRole('menu')).toBeNull()
+  fireEvent.click(button)
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /1440p · 30/ }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
+  fireEvent.click(screen.getByRole('radio'))
+  expect(button).toHaveTextContent('1440p · 30')
+  expect(localStorage.getItem('sideband.share.server')).toBeNull()
+})
+it('uses a supported alternative to a saved quality and explains why', async () => {
+  localStorage.setItem(
+    'sideband.share.server',
+    JSON.stringify({ preset: '1440p60', cursor: false }),
+  )
+  vi.mocked(api.sources).mockResolvedValue(
+    displays.map((d) => ({ ...d, quality: { ...quality, available: ['1080p30', '720p30'] } })),
+  )
+  render(<SourcePicker server="server" channel="room" allowed close={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('radio'))
+  expect(screen.getByText(/saved quality is unavailable/)).toBeVisible()
+  fireEvent.click(screen.getByLabelText('Quality'))
+  expect(screen.getByRole('menuitemradio', { name: /1440p · 60/ })).toBeDisabled()
+  expect(screen.getByRole('menuitemradio', { checked: true })).toHaveTextContent('1080p · 30')
 })

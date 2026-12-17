@@ -16,6 +16,7 @@ import { control, message, type Watching, type ViewerAction } from './api'
 import { locateViewer, updateWatching, useStreams } from './store'
 import { useVideoLayout } from './useVideoLayout'
 import './viewer.css'
+import { PlaybackMenu } from './QualityMenu'
 
 type Picture = Watching & { name: string; channel: string }
 type Corner = { left: boolean; top: boolean }
@@ -435,6 +436,7 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
     const grid = !focused && !fullscreen && !floating
     const tools = (
       <>
+        {!floating && <PlaybackMenu server={server} picture={p} fail={setError} />}
         {!floating && !fullscreen && pictures.length > 1 && (
           <Tool label={grid ? 'Focus ' + name : 'Grid'} action={() => choose(p.label, grid)}>
             {grid ? <SquareSquare /> : <LayoutGrid />}

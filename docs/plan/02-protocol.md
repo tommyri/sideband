@@ -200,10 +200,10 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SetChannelOverride` | `channel_id`, `role_id`, `allow(u64)`, `deny(u64)` | Roles/permissions UI reads saved masks before editing |
 | `UpdateProfile` | `display_name`, `avatar_attachment_id` | |
 | `SetPresence` | `status`, `activity` | Online, idle, or do-not-disturb. Offline is the last disconnect |
-| `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio` / — | One published video track per connection; requires voice membership and STREAM. `renditions` (tag 3) announces a second, low rendition (section 5) |
-| `SubscribeTrack` / `UnsubscribeTrack` | `track_id`, `renditions` / `track_id` | Video (phase 5); audio is auto-subscribed. `renditions` (tag 2) says the viewer decodes every rendition, so the server may switch it |
+| `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio`, `update_track_id` / — | Requires voice membership and STREAM. One publication per connection. A nonzero update ID changes its full rendition in place (section 5). |
+| `SubscribeTrack` / `UnsubscribeTrack` | `track_id`, `renditions`, `max_height`, `max_fps`, `prefer_full` / `track_id` | Video (phase 5). Voice is auto-subscribed. `renditions` says the viewer decodes every rendition. The initial limits apply before the first group. |
 | `RequestKeyframe` | `track_id` | Video (phase 5); the server asks for the rendition this viewer receives |
-| `SetPreferredQuality` | `track_id`, `max_height`, `max_fps` | Video (phase 5) |
+| `SetPreferredQuality` | `track_id`, `max_height`, `max_fps`, `prefer_full` | Video (phase 5) |
 | `Logout` | — | Ends this connection's session (section 1.1). The `Ack` is the last frame; the server then closes with code 6 and closes the session's other connections with `SessionRevoked` |
 | `ListSessions` | — | The caller's own live sessions; `Ack.sessions` lists `SessionInfo{id, device_name, created_at, last_seen_at, expires_at, current}`. Never tokens or hashes |
 | `RevokeSession` | `session_id` | Ends one of the caller's own sessions and closes its connections. Another account's id is `NOT_FOUND`; the current session behaves as `Logout` |
@@ -492,6 +492,16 @@ feature in Welcome). `StartStream` appends client envelope tag 39 and returns
 `RequestKeyframe` tag 30 and `SubscriberHint` tag 31. T-074 appends `SubscriberStats`
 (server envelope tag 33) and new fields only. Existing tags are unchanged.
 
+For a live quality change the publisher first verifies a decodable keyframe
+from the replacement encoder. It sets `StartStream.update_track_id` to its
+existing track. The server checks the current owner, room and permissions
+and validates the announcement before changing metadata. The track kind,
+app-audio flag, number of renditions and any low rendition must be unchanged.
+The relay returns the same track ID and broadcasts `TrackAdded` for that ID
+to refresh its description. Clients replace the description in place.
+The next full group begins with the verified keyframe. Group IDs continue
+on the same timeline. Viewer limits and the low session survive.
+
 Frame `len` is the encoded payload length, excluding the nine-byte frame prefix,
 range 1..=4 MiB. Timestamp is on the shared 48 kHz clock. Frame flag bit 0 means
 keyframe; other bits are reserved. The first frame in a group must be a keyframe.
@@ -519,8 +529,14 @@ permission loss.
 The server accepts at most four incoming group tasks per connection, allows
 five seconds for a header/idle read and thirty seconds total per group. Senders
 should open a new group at each keyframe and reset superseded unfinished groups.
-`SetPreferredQuality` requires a subscription; height 0..=4320 and fps 0..=240.
-Zero means unspecified. Hints use the highest requested value per dimension,
+`SubscribeTrack` sets initial limits and `SetPreferredQuality` updates an
+existing subscription. Both accept height 0..=4320 and fps 0..=240.
+Zero means unspecified. Both commands can set `prefer_full` to tolerate a
+single persistent queue or reset. A second signal within two seconds moves
+that viewer down. An explicit cap still applies immediately. The usual
+quiet interval and probe apply to both automatic modes.
+
+Hints use the highest requested value per dimension,
 or zero when any viewer leaves it unspecified, and include the viewer count.
 Removing the last viewer reports count zero. These are adaptation hints to the
 publisher, not promises that the server filters or re-encodes frames.
@@ -552,8 +568,10 @@ to 16 s) the server probes up: it forwards the next rendition-0 group at a
 lower QUIC stream priority while rendition 1 keeps flowing, cancels it if the
 link falls behind, and otherwise moves the subscriber up at the following
 rendition-0 group at least a second later, cancelling its rendition-1 group.
-`SetPreferredQuality` caps the choice: a viewer whose height or frame-rate
-limit the full rendition exceeds stays on the low one. The per-subscriber
+When the full rendition exceeds a viewer's height or frame-rate limit,
+the relay keeps that viewer on the low rendition. A hidden player can
+unsubscribe and retain the choice locally. It includes the limits in
+`SubscribeTrack` on resume so even the first group respects them. The per-subscriber
 two-group budget applies per rendition. A publisher should encode
 rendition 1 only while `SubscriberStats` reports a subscriber on it.
 

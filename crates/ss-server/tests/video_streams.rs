@@ -2,6 +2,7 @@
 mod common;
 
 use bytes::{Bytes, BytesMut};
+use ss_client_core::media::PlaybackQuality;
 use ss_core::{Id, Permissions};
 use ss_net::{
     client,
@@ -165,6 +166,7 @@ impl Peer {
         self.call(Cmd::SubscribeTrack(v1::SubscribeTrack {
             track_id: id,
             renditions: false,
+            ..Default::default()
         }))
         .await;
     }
@@ -183,6 +185,7 @@ impl Peer {
 }
 fn start() -> Cmd {
     Cmd::StartStream(v1::StartStream {
+        update_track_id: 0,
         kind: v1::TrackKind::Screen.into(),
         codec: Some(v1::Codec {
             name: "avc1.64001f".into(),
@@ -230,6 +233,7 @@ async fn pipes_before_fin_relays_hints_and_keyframes_and_unsubscribes() {
             track_id: track,
             max_height: 720,
             max_fps: 30,
+            prefer_full: false,
         }))
         .await;
     let hint = sender
@@ -428,6 +432,7 @@ async fn group_budget_drops_oldest_and_membership_cleanup_preserves_newer_groups
         .request(Cmd::SubscribeTrack(v1::SubscribeTrack {
             track_id: track,
             renditions: false,
+            ..Default::default()
         }))
         .await
         .unwrap();
@@ -518,11 +523,7 @@ async fn send_keyframe(
     group.finish().unwrap();
 }
 
-#[tokio::test]
-async fn client_viewers_demux_two_tracks_and_release() {
-    let world = World::new().await;
-    let publisher = world.peer("publisher", None).await;
-    let second = world.peer("second", Some(publisher.user())).await;
+async fn client_viewer(world: &World, publisher: &Peer) -> ss_client_core::Client {
     let viewer_invite = {
         let mut db = world.pool.write().await;
         invites::insert(
@@ -549,8 +550,6 @@ async fn client_viewers_demux_two_tracks_and_release() {
     )
     .await
     .unwrap();
-    publisher.join().await;
-    second.join().await;
     viewer
         .join_voice(v1::JoinVoice {
             channel_id: publisher.channel(),
@@ -559,6 +558,17 @@ async fn client_viewers_demux_two_tracks_and_release() {
         })
         .await
         .unwrap();
+    viewer
+}
+
+#[tokio::test]
+async fn client_viewers_demux_two_tracks_and_release() {
+    let world = World::new().await;
+    let publisher = world.peer("publisher", None).await;
+    let second = world.peer("second", Some(publisher.user())).await;
+    publisher.join().await;
+    second.join().await;
+    let viewer = client_viewer(&world, &publisher).await;
     let a = publisher.start().await;
     let b = second.start().await;
     timeout(WAIT, async {
@@ -569,6 +579,8 @@ async fn client_viewers_demux_two_tracks_and_release() {
     .await
     .unwrap();
     let first = viewer.prepare_video(a).unwrap();
+    assert!(first.data_saver_rendition().is_none());
+    assert!(first.set_quality(PlaybackQuality::DataSaver).await.is_err());
     first.subscribe().await.unwrap();
     let other = viewer.prepare_video(b).unwrap();
     other.subscribe().await.unwrap();
@@ -648,6 +660,185 @@ async fn next_group(connection: &quinn::Connection, wait: Duration) -> Option<Gr
         .await
         .ok()
         .map(Result::unwrap)
+}
+
+async fn publish_group(sender: &Peer, stream: StreamHeader, value: u8) {
+    let mut group = GroupWriter::open(sender.conn.quic(), stream).await.unwrap();
+    group.write_frame(&tagged(value, true)).await.unwrap();
+    group.finish().unwrap();
+}
+
+#[tokio::test]
+async fn viewer_quality_cap_survives_pause_and_keeps_another_viewer_full() {
+    let world = World::new().await;
+    let publisher = world.peer("publisher", None).await;
+    let full = world.peer("full", Some(publisher.user())).await;
+    publisher.join().await;
+    full.join().await;
+    let viewer = client_viewer(&world, &publisher).await;
+    let v1::ack::Result::TrackId(track) = publisher.call(start_two()).await else {
+        panic!("expected track id")
+    };
+    timeout(WAIT, async {
+        while !viewer.state().read().tracks.contains_key(&track) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let watched = viewer.prepare_video(track).unwrap();
+    let low = watched.data_saver_rendition().unwrap();
+    assert_eq!((low.height, low.fps), (360, 15));
+    watched.subscribe().await.unwrap();
+    watched
+        .set_quality(PlaybackQuality::DataSaver)
+        .await
+        .unwrap();
+
+    let subscribe = |max_height, max_fps| {
+        Cmd::SubscribeTrack(v1::SubscribeTrack {
+            track_id: track,
+            renditions: true,
+            max_height,
+            max_fps,
+            prefer_full: false,
+        })
+    };
+    for invalid in [subscribe(4321, 0), subscribe(0, 241)] {
+        let reply = full.control.request(invalid).await.unwrap();
+        assert!(matches!(reply.msg, Some(Event::Error(_))));
+    }
+    full.call(subscribe(0, 0)).await;
+
+    for id in 0..2 {
+        if id == 1 {
+            watched.pause().await.unwrap();
+            watched.subscribe().await.unwrap();
+        }
+        // Send full first. Even on resubscribe it must only reach the other viewer.
+        publish_group(&publisher, header(track, id), 10).await;
+        let mut high = next_group(full.conn.quic(), WAIT).await.unwrap();
+        assert_eq!(high.header, header(track, id));
+        assert_eq!(high.next_frame().await.unwrap().unwrap().payload[0], 10);
+        assert!(
+            timeout(Duration::from_millis(100), watched.next_group())
+                .await
+                .is_err()
+        );
+        publish_group(&publisher, low_header(track, id), 20).await;
+        let mut small = timeout(WAIT, watched.next_group()).await.unwrap().unwrap();
+        assert_eq!(small.header, low_header(track, id));
+        assert_eq!(small.next_frame().await.unwrap().unwrap().payload[0], 20);
+    }
+    // A choice made while hidden takes effect only on resume.
+    watched.pause().await.unwrap();
+    watched.set_quality(PlaybackQuality::Auto).await.unwrap();
+    assert!(watched.request_keyframe().await.is_err());
+    watched.subscribe().await.unwrap();
+    publish_group(&publisher, header(track, 2), 30).await;
+    let mut normal = timeout(WAIT, watched.next_group()).await.unwrap().unwrap();
+    assert_eq!(normal.header, header(track, 2));
+    assert_eq!(normal.next_frame().await.unwrap().unwrap().payload[0], 30);
+    assert_eq!(
+        next_group(full.conn.quic(), WAIT).await.unwrap().header,
+        header(track, 2)
+    );
+    drop(watched);
+    viewer.close().await;
+}
+
+#[tokio::test]
+async fn live_quality_keeps_both_subscriptions_and_rejects_foreign_or_audio_changes() {
+    let world = World::new().await;
+    let sender = world.peer("publisher", None).await;
+    let full = world.peer("full", Some(sender.user())).await;
+    sender.join().await;
+    full.join().await;
+    let viewer = client_viewer(&world, &sender).await;
+    let Cmd::StartStream(mut publication) = start_two() else {
+        unreachable!()
+    };
+    publication.app_audio = true;
+    let v1::ack::Result::TrackId(track) = sender.call(Cmd::StartStream(publication.clone())).await
+    else {
+        unreachable!()
+    };
+    timeout(WAIT, async {
+        while !viewer.state().read().tracks.contains_key(&track) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let watched = viewer.prepare_video(track).unwrap();
+    watched
+        .set_quality(PlaybackQuality::DataSaver)
+        .await
+        .unwrap();
+    watched.subscribe().await.unwrap();
+    full.call(Cmd::SubscribeTrack(v1::SubscribeTrack {
+        track_id: track,
+        renditions: true,
+        prefer_full: true,
+        ..Default::default()
+    }))
+    .await;
+    publication.update_track_id = track;
+    publication.renditions[0] = rendition(0, 2560, 1440, 60);
+    publication.renditions[0].codec = publication.codec.clone();
+    let mut changed_audio = publication.clone();
+    changed_audio.app_audio = false;
+    let mut invalid = publication.clone();
+    invalid.renditions[0].height = 0;
+    for (peer, change) in [
+        (&full, publication.clone()),
+        (&sender, changed_audio),
+        (&sender, invalid),
+    ] {
+        let reply = peer
+            .control
+            .request(Cmd::StartStream(change))
+            .await
+            .unwrap();
+        assert!(matches!(reply.msg, Some(Event::Error(_))));
+    }
+    for id in 0..2 {
+        if id == 1 {
+            assert_eq!(
+                sender.call(Cmd::StartStream(publication.clone())).await,
+                v1::ack::Result::TrackId(track)
+            );
+            timeout(WAIT, async {
+                while watched.current_track().unwrap().renditions[0].height != 1440 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .unwrap();
+        }
+        let current = watched.current_track().unwrap();
+        assert_eq!(
+            current.renditions[0].height,
+            if id == 0 { 1080 } else { 1440 }
+        );
+        assert!(current.app_audio);
+        publish_group(&sender, header(track, id), 10).await;
+        publish_group(&sender, low_header(track, id), 20).await;
+        assert_eq!(
+            next_group(full.conn.quic(), WAIT).await.unwrap().header,
+            header(track, id)
+        );
+        assert_eq!(
+            timeout(WAIT, watched.next_group())
+                .await
+                .unwrap()
+                .unwrap()
+                .header,
+            low_header(track, id)
+        );
+    }
+    drop(watched);
+    viewer.close().await;
 }
 
 #[tokio::test]
@@ -742,6 +933,7 @@ async fn rendition_switches_happen_only_at_a_new_group() {
         .call(Cmd::SubscribeTrack(v1::SubscribeTrack {
             track_id: track,
             renditions: true,
+            ..Default::default()
         }))
         .await;
     legacy.subscribe(track).await;
@@ -769,6 +961,7 @@ async fn rendition_switches_happen_only_at_a_new_group() {
             track_id: track,
             max_height: 360,
             max_fps: 0,
+            prefer_full: false,
         }))
         .await;
     sender
@@ -831,6 +1024,7 @@ async fn rendition_switches_happen_only_at_a_new_group() {
             track_id: track,
             max_height: 0,
             max_fps: 0,
+            prefer_full: false,
         }))
         .await;
     full.finish().unwrap();

@@ -120,9 +120,21 @@ impl AudioClock {
             .wrapping_add(u32::try_from(ticks).unwrap_or_default())
     }
 }
+/// The viewer's choice applies to one watched track, including after a pause.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaybackQuality {
+    /// Let the relay follow this viewer's link.
+    #[default]
+    Auto,
+    /// Stay on the publisher's lower rendition.
+    DataSaver,
+    /// Favor the full stream until the link repeatedly falls behind.
+    PreferFull,
+}
+
 /// A generation-bound video subscription. Drop unsubscribes and frees queued media.
 pub struct VideoSubscription {
-    /// Track metadata, fixed for this subscription's lifetime.
+    /// Initial track metadata. Identity, audio and the low lane stay fixed.
     pub track: v1::Track,
     slot: Arc<Slot>,
     slots: Arc<Mutex<BTreeMap<u32, Arc<Slot>>>>,
@@ -131,8 +143,59 @@ pub struct VideoSubscription {
     generation: u64,
     media: MediaLink,
     playout: Mutex<Option<Box<app_audio::Playout>>>,
+    // Serialize control changes only. Neither media pump takes this lock.
+    quality: tokio::sync::Mutex<PlaybackQuality>,
 }
 impl VideoSubscription {
+    /// Current publisher description. Repeated announcements keep the same
+    /// track and low lane, but may change the full codec and dimensions.
+    pub fn current_track(&self) -> Option<v1::Track> {
+        let state = self.store.read();
+        (state.generation == self.generation)
+            .then(|| state.tracks.get(&self.track.track_id).cloned())
+            .flatten()
+    }
+
+    /// The actual lower level, if the publisher supplies a smaller picture
+    /// or lower frame rate. The relay cannot manufacture intermediate levels.
+    pub fn data_saver_rendition(&self) -> Option<&v1::Rendition> {
+        let [full, low] = self.track.renditions.as_slice() else {
+            return None;
+        };
+        (low.height < full.height || low.fps < full.fps).then_some(low)
+    }
+
+    fn limits(&self, quality: PlaybackQuality) -> Result<(u32, u32), Error> {
+        match quality {
+            PlaybackQuality::Auto | PlaybackQuality::PreferFull => Ok((0, 0)),
+            PlaybackQuality::DataSaver => self
+                .data_saver_rendition()
+                .map(|low| (low.height, low.fps))
+                .ok_or(Error::Protocol("lower rendition unavailable")),
+        }
+    }
+
+    /// Apply a choice to this viewer alone. While hidden, defer the change
+    /// to the first group on resume without resubscribing in the background.
+    pub async fn set_quality(&self, quality: PlaybackQuality) -> Result<(), Error> {
+        let mut current = self.quality.lock().await;
+        if !self.valid() {
+            return Err(Error::Disconnected);
+        }
+        let (max_height, max_fps) = self.limits(quality)?;
+        if *current != quality && !self.slot.pending.lock().paused {
+            self.command(Msg::SetPreferredQuality(v1::SetPreferredQuality {
+                track_id: self.track.track_id,
+                max_height,
+                max_fps,
+                prefer_full: quality == PlaybackQuality::PreferFull,
+            }))
+            .await?;
+        }
+        *current = quality;
+        Ok(())
+    }
+
     /// Pull one 10 ms stereo quantum on a playback worker, outside the audio
     /// callback. The clock describes its first sample. Clear queued sound on
     /// deafen, pause, access loss or disconnect, including any decoder tail.
@@ -205,12 +268,18 @@ impl VideoSubscription {
     }
     /// Codec of `rendition`: its own when announced, else the track's.
     #[must_use]
-    pub fn codec(&self, rendition: u8) -> Option<&v1::Codec> {
-        self.track
+    pub fn codec(&self, rendition: u8) -> Option<v1::Codec> {
+        let state = self.store.read();
+        if state.generation != self.generation {
+            return None;
+        }
+        let current = state.tracks.get(&self.track.track_id)?;
+        current
             .renditions
             .get(usize::from(rendition))
             .and_then(|r| r.codec.as_ref())
-            .or(self.track.codec.as_ref())
+            .or(current.codec.as_ref())
+            .cloned()
     }
     /// Request an IDR; caller throttles recovery requests.
     pub async fn request_keyframe(&self) -> Result<(), Error> {
@@ -223,7 +292,15 @@ impl VideoSubscription {
     /// Pause network delivery while retaining this track's exclusive local slot.
     /// Discard pending media so the next visible picture starts with a new group.
     pub async fn pause(&self) -> Result<(), Error> {
-        // Silence locally before waiting for network delivery to stop.
+        // Don't keep playing sound while a previous control request waits
+        // for the relay. A queued resume could reopen the slot before our
+        // turn, so close it again once we own the control lock.
+        let _control = if let Ok(guard) = self.quality.try_lock() {
+            guard
+        } else {
+            self.pause_local();
+            self.quality.lock().await
+        };
         self.pause_local();
         self.command(Msg::UnsubscribeTrack(v1::UnsubscribeTrack {
             track_id: self.track.track_id,
@@ -242,12 +319,17 @@ impl VideoSubscription {
 
     /// Start or resume delivery after releasing any host client lock.
     pub async fn subscribe(&self) -> Result<(), Error> {
+        let quality = self.quality.lock().await;
+        let (max_height, max_fps) = self.limits(*quality)?;
         // The first keyframe may arrive before the control reply.
         self.slot.pending.lock().paused = false;
         let result = self
             .command(Msg::SubscribeTrack(v1::SubscribeTrack {
                 track_id: self.track.track_id,
                 renditions: true,
+                max_height,
+                max_fps,
+                prefer_full: *quality == PlaybackQuality::PreferFull,
             }))
             .await;
         if result.is_err() {
@@ -365,6 +447,7 @@ impl Client {
             generation,
             media: self.media.clone(),
             playout: Mutex::default(),
+            quality: tokio::sync::Mutex::default(),
         };
         Ok(subscription)
     }

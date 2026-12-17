@@ -150,15 +150,10 @@ async fn register(
     conn.quic()
         .export_keying_material(&mut binding, ss_proto::profile::EXPORTER_LABEL, &[])
         .map_err(|_| anyhow::anyhow!("TLS channel binding unavailable"))?;
-    let auth = ss_client_core::profile::ProfileCredentials::new(
-        &root,
-        &root,
-        &server,
-        name.into(),
-        code,
-    )
-    .and_then(|keys| keys.hello(&server, &binding))
-    .map_err(|error| anyhow::anyhow!("profile credential: {error}"))?;
+    let auth =
+        ss_client_core::profile::ProfileCredentials::new(&root, &root, &server, name.into(), code)
+            .and_then(|keys| keys.hello(&server, &binding))
+            .map_err(|error| anyhow::anyhow!("profile credential: {error}"))?;
     let (control, _events) = ClientControl::start(conn.open_control().await?);
     let reply = control
         .request(Cmd::Hello(v1::Hello {
@@ -305,7 +300,8 @@ pub async fn publish(
     let description = codec.description.unwrap_or_default();
     let v1::ack::Result::TrackId(track) = peer
         .call(Cmd::StartStream(v1::StartStream {
-            kind: v1::TrackKind::Screen.into(),
+        update_track_id: 0,
+        kind: v1::TrackKind::Screen.into(),
             codec: Some(v1::Codec {
                 name: codec.codec.to_string(),
                 sample_rate: 0,
@@ -477,6 +473,7 @@ pub async fn view(
                 .call(Cmd::SubscribeTrack(v1::SubscribeTrack {
                     track_id: info.track,
                     renditions: true,
+                    ..Default::default()
                 }))
                 .await?;
             metrics::event(
@@ -585,6 +582,7 @@ impl Session {
         peer.call(Cmd::SubscribeTrack(v1::SubscribeTrack {
             track_id: track,
             renditions: true,
+            ..Default::default()
         }))
         .await?;
         let mut events = peer.events.take().context("events")?;

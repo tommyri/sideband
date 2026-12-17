@@ -240,16 +240,10 @@ pub async fn view(run_dir: &Path, name: &str, options: ViewOptions) -> Result<()
     peer.call(Cmd::SubscribeTrack(v1::SubscribeTrack {
         track_id: info.track,
         renditions: true,
+        max_height: if options.prefer_low { 360 } else { 0 },
+        max_fps: 0,
     }))
     .await?;
-    if options.prefer_low {
-        peer.call(Cmd::SetPreferredQuality(v1::SetPreferredQuality {
-            track_id: info.track,
-            max_height: 360,
-            max_fps: 0,
-        }))
-        .await?;
-    }
     let mut events = peer.events.take().context("events")?;
     tokio::spawn(async move { while events.recv().await.is_some() {} });
     let mut decoders: Vec<ss_video::decode::VideoDecoder> = info

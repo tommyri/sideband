@@ -16,6 +16,7 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 
 | Editor page | Where to look |
 |---|---|
+| Chat and voice → Choose share quality, Change quality live and Playback quality · #197 | Start **First share · desktop** or **First share · compact**. Select Screen 1 or Studio, open [Quality](share-options-preview.png), choose 1440p at 30 FPS and Share. Try a [live change](share-change-preview.png). Start **Playback · Auto** to compare [viewer preferences](share-playback-preview.png). [Frame list and interaction plans](../plan/tasks/T-197-share-quality.md#figcraft-review) · [Replay](replay/share-quality.py) |
 | Chat and voice → Inline emoji · #157 | Choose the tape under **Inline emoji · Suggestions · desktop**. Check [selection](composer-emoji-preview.png), send and choose the row to edit it. **Writing on compact screens · #157** includes the [compact editor](composer-edit-preview.png), code and removal. [Frame list and interaction plan](../plan/tasks/T-164-inline-composer-emoji.md#figcraft-review) |
 | Chat and voice → Text timeouts · #83 | Open Alex Morgan in **Time out · Members**, [give a reason](member-timeout-preview.png) and lift the timeout. Check **Server administration → Time out members · #83** for the independent role permission. **Slow mode · #83** covers [channel settings](channel-slow-mode-preview.png). In **While waiting · #83**, select the [notice](posting-wait-preview.png) to simulate expiry. [Frame list and interaction plan](../plan/tasks/T-165-text-moderation.md#figcraft-review) · [Replay both issues from `c9d2d9c`](replay/composer-moderation.py) |
 | Server administration → Upload storage · #98 | Start **Server administration · Storage**. Compare [Overview](upload-storage-preview.png) by channel and member. Select a file or try **Clean up by rule → Larger than → Include private uploads**. [Review removal](cleanup-review-preview.png) shows only combined private totals. Cancel returns to the rule. **Chat and voice → Removed file · #98** shows [Removed by an admin](upload-removed-preview.png). [All states and interaction boards](../plan/tasks/T-163-upload-storage.md#figcraft-review) |
@@ -163,6 +164,9 @@ The sidebar preview is a window capture from the FigCraft editor. From the repos
 ```sh
 workspace="docs/design/Sideband workspace.figcraft"
 figcraft-cli info "$workspace"
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Options · 1080p60 · compact' -o docs/design/share-options-preview.png
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Change quality · 1440p30 · desktop' -o docs/design/share-change-preview.png
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Playback menu · Prefer full quality · compact' -o docs/design/share-playback-preview.png
 figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Inline emoji · Selection · desktop' -o docs/design/composer-emoji-preview.png
 figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Inline emoji · Edit · compact' -o docs/design/composer-edit-preview.png
 figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Time out · With reason' -o docs/design/member-timeout-preview.png

@@ -171,6 +171,8 @@ pub(super) struct Selection {
     quiet_since: Instant,
     quiet: Duration,
     last_up: Option<Instant>,
+    prefer_full: bool,
+    last_stall: Option<Instant>,
 }
 impl Selection {
     /// A viewer that cannot decode other renditions stays on rendition 0.
@@ -183,6 +185,8 @@ impl Selection {
             quiet_since: now,
             quiet: QUIET_FIRST,
             last_up: None,
+            prefer_full: false,
+            last_stall: None,
         }
     }
     pub(super) const fn rendition(&self) -> u8 {
@@ -191,6 +195,12 @@ impl Selection {
     /// Whether this viewer is sent the low rendition now (on it, or probing up from it).
     pub(super) const fn receives_low(&self) -> bool {
         self.rendition == 1
+    }
+    pub(super) fn prefer_full(&mut self, enabled: bool) {
+        if self.prefer_full != enabled {
+            self.prefer_full = enabled;
+            self.last_stall = None;
+        }
     }
     /// Apply a preference cap. Returns true when it moves the viewer down;
     /// its full group in flight then ends normally and the low rendition's
@@ -264,6 +274,17 @@ impl Selection {
             return Congestion::ProbeFailed;
         }
         if self.rendition == 0 {
+            // Auto responds to one persistent queue or reset. Full quality
+            // tolerates one isolated event, never an ongoing backlog.
+            if self.prefer_full
+                && self
+                    .last_stall
+                    .take()
+                    .is_none_or(|last| now.duration_since(last) > Duration::from_secs(2))
+            {
+                self.last_stall = Some(now);
+                return Congestion::None;
+            }
             self.rendition = 1;
             if self.last_up.is_some_and(|up| now.duration_since(up) < FLAP) {
                 self.quiet = (self.quiet * 2).min(QUIET_MAX);
@@ -377,6 +398,25 @@ mod tests {
     use super::*;
 
     const MS: Duration = Duration::from_millis(1);
+
+    #[test]
+    fn prefer_full_tolerates_an_isolated_stall_then_recovers_after_a_quiet_period() {
+        let now = Instant::now();
+        let mut selection = Selection::new(true, now);
+        selection.prefer_full(true);
+        assert_eq!(selection.congested(2, now), Congestion::None);
+        let later = now + Duration::from_secs(3);
+        assert_eq!(selection.congested(2, later), Congestion::None);
+        assert_eq!(selection.congested(2, later + MS), Congestion::Down);
+        let stable = later + MS + QUIET_FIRST;
+        assert_eq!(selection.on_group(0, 2, false, stable), Forward::Probe);
+        assert_eq!(
+            selection.on_group(0, 2, false, stable + PROBE_MIN),
+            Forward::Up
+        );
+        selection.prefer_full(false);
+        assert_eq!(selection.congested(2, stable + PROBE_MIN), Congestion::Down);
+    }
 
     #[test]
     fn estimator_flags_a_queue_by_round_trip_and_rebaselines() {

@@ -24,16 +24,27 @@ pub struct PublisherConfig {
 pub struct Publisher {
     capture: moq_video::capture::Stream,
     encoders: Encoders,
+    next_at: Option<u128>,
+    hardware_only: bool,
 }
 
 impl Publisher {
     /// Open capture and the native encoders, then probe exact codec metadata.
     pub async fn open(config: PublisherConfig) -> Result<(Self, CodecInfo), Error> {
-        let rate = moq_video::Rate::new(config.preset.fps(), 1)?;
+        // A portal grant belongs to this stream. Keep one capture and clock
+        // throughout, including when going from 30 to 60 fps.
+        let rate = moq_video::Rate::new(60, 1)?;
         let mut capture_config = moq_video::capture::Config::default();
         capture_config.source = config.source.native();
-        capture_config.width = Some(config.preset.width());
-        capture_config.height = Some(config.preset.height());
+        // Don't inflate a small source to 1440p on every capture tick. The
+        // encoder can still scale to the requested dimensions on demand.
+        let ceiling = match config.source.height {
+            0 | 1081.. => crate::Preset::QuadHd60,
+            721.. => crate::Preset::FullHd60,
+            _ => crate::Preset::Hd30,
+        };
+        capture_config.width = Some(ceiling.width());
+        capture_config.height = Some(ceiling.height());
         capture_config.framerate = Some(rate);
         capture_config.cursor = config.cursor;
         let capture = moq_video::capture::open(&capture_config).await?;
@@ -42,7 +53,15 @@ impl Publisher {
         encoder.low = config.low;
         let encoders = Encoders::open(&encoder).await?;
         let info = encoders.renditions()[0].codec.clone();
-        Ok((Self { capture, encoders }, info))
+        Ok((
+            Self {
+                capture,
+                encoders,
+                next_at: None,
+                hardware_only: config.hardware_only,
+            },
+            info,
+        ))
     }
 
     /// The encode stage: renditions, keyframes, bitrate, low on/off.
@@ -57,9 +76,37 @@ impl Publisher {
 
     /// Capture and encode the next picture. `None` means no access unit was ready yet.
     pub async fn next(&mut self) -> Result<Option<Vec<EncodedFrame>>, Error> {
-        let frame = self.capture.read().await?.ok_or(Error::SourceEnded)?;
+        let frame = self.read().await?;
         let frames = self.encoders.encode(frame).await?;
         Ok((!frames.is_empty()).then_some(frames))
+    }
+
+    /// Wait for the next picture at the chosen cadence. Safe to interrupt
+    /// with a control command, unlike an encode or a partially written group.
+    pub async fn read(&mut self) -> Result<crate::Frame, Error> {
+        loop {
+            let frame = self.capture.read().await?.ok_or(Error::SourceEnded)?;
+            let at = frame.timestamp.as_micros();
+            let fps = self.encoders.renditions()[0].fps;
+            if fps == 60 || accept_picture(&mut self.next_at, at) {
+                return Ok(frame);
+            }
+        }
+    }
+
+    /// A replacement probes only the full lane. Keep the existing lower
+    /// session running and avoid opening a fourth hardware encoder.
+    pub fn replacement(&self, preset: crate::Preset) -> EncoderConfig {
+        let mut config = EncoderConfig::new(preset);
+        config.low = LowRendition::Off;
+        config.hardware_only = self.hardware_only;
+        config
+    }
+
+    /// Adopt a validated replacement without reopening the source.
+    pub fn install(&mut self, replacement: crate::Replacement) -> Vec<EncodedFrame> {
+        self.next_at = None;
+        self.encoders.install(replacement)
     }
 
     /// Current encoder diagnostics.
@@ -69,8 +116,33 @@ impl Publisher {
     }
 }
 
+// Allow half a capture tick for timestamp jitter and displays at 59.94 Hz.
+fn accept_picture(next: &mut Option<u128>, at: u128) -> bool {
+    if next.is_some_and(|deadline| at + 8_333 < deadline) {
+        return false;
+    }
+    let base = next
+        .filter(|deadline| at.abs_diff(*deadline) <= 8_333)
+        .unwrap_or(at);
+    *next = Some(base + 33_333);
+    true
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capture_cadence_tracks_jitter_and_recovers_without_bursts() {
+        let mut next = None;
+        assert_eq!(
+            (0..600_u128)
+                .filter(|n| super::accept_picture(&mut next, n * 16_683))
+                .count(),
+            300
+        );
+        assert!(super::accept_picture(&mut next, 20_000_000));
+        assert!(!super::accept_picture(&mut next, 20_016_666));
+    }
+
     use crate::h264;
     use std::time::{Duration, Instant};
 

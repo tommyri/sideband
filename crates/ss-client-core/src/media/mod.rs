@@ -10,7 +10,7 @@ pub use ss_audio::platform::macos_app_audio::{Error as AppAudioError, Target as 
 use ss_net::media::{DatagramHeader, LOW_RENDITION, MAX_TRACK_ID, StreamHeader, stream};
 pub use stream::{Error, Frame, GroupReader, GroupWriter};
 pub use switch::{Step, Switcher};
-pub use viewer::{AudioClock, VideoSubscription};
+pub use viewer::{AudioClock, PlaybackQuality, VideoSubscription};
 #[cfg(feature = "screen-share")]
 mod sender;
 #[cfg(feature = "screen-share")]

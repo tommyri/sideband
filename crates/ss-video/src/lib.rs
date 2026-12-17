@@ -16,13 +16,13 @@ mod renditions;
 #[cfg(feature = "capture")]
 mod source;
 
-pub use preset::{Preset, SubscriberHint};
+pub use preset::{Preset, PresetSupport, SubscriberHint};
 #[cfg(feature = "capture")]
 pub use publisher::{Publisher, PublisherConfig};
 #[cfg(feature = "capture")]
 pub use renditions::{
     CodecInfo, EncodedFrame, EncoderConfig, EncoderStats, Encoders, LOW_BITRATE, LOW_FPS, LOW_GOP,
-    LOW_HEIGHT, LOW_WIDTH, LowRendition, LowState, RenditionCounters, RenditionInfo,
+    LOW_HEIGHT, LOW_WIDTH, LowRendition, LowState, RenditionCounters, RenditionInfo, Replacement,
 };
 #[cfg(feature = "capture")]
 pub use source::{Source, SourceKind, Thumbnail, list_sources, thumbnail};
@@ -45,4 +45,7 @@ pub enum Error {
     /// The encoder emitted a non-IDR access unit before the first group.
     #[error("encoder output did not start with an H.264 IDR")]
     MissingKeyframe,
+    /// The newly selected encoder did not yield a picture of the requested size.
+    #[error("the first keyframe could not be decoded at the requested resolution")]
+    UndecodablePicture,
 }

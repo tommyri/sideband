@@ -8,6 +8,7 @@ const overlays = [
   '[role="listbox"]',
   '.toast',
   '.viewer-notice',
+  '.share-notice',
   '.emoji-picker',
   '.reaction-picker-anchor',
   '[popover]:popover-open',
