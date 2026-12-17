@@ -47,7 +47,7 @@ cpal.workspace = true
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, optional = true, features = [
   "Win32_Media_Audio", "Win32_System_Com_StructuredStorage",
-  "Win32_System_Performance", "Win32_System_Variant",
+  "Win32_System_Diagnostics_ToolHelp", "Win32_System_Performance", "Win32_System_Variant",
 ] }
 windows-core = { workspace = true, optional = true }
 windows-version = { workspace = true, optional = true }

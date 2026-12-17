@@ -2,7 +2,7 @@
 #[cfg(target_os = "macos")]
 pub use super::macos_app_audio::{Capture, Target as Window, display_available};
 #[cfg(target_os = "windows")]
-pub use super::windows_app_audio::{Capture, display_available};
+pub use super::windows_app_audio::{Capture, Window, display_available};
 
 /// Local, intentionally identity-free reasons to continue with video only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]

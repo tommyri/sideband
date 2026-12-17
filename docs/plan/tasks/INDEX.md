@@ -17,9 +17,12 @@ code (the Windows hook fallback, or a waiver in T-106).
 ## Current work order
 
 **Screen sharing · 17 December.** [T-196](T-196-screen-share-audio.md)
-implements full-screen sound on Windows and macOS. Run the
-[Windows isolation check](T-196-screen-share-audio.md#checking-display-audio)
-on a gaming PC first, then test with a game, a call and a headset switch.
+adds sound for Windows game windows after full-screen audio on Windows
+and macOS in `99a1cb5`. Select the game itself to capture its process tree.
+Run the [window](T-196-screen-share-audio.md#checking-windows-window-audio)
+and [display](T-196-screen-share-audio.md#checking-display-audio)
+isolation checks on a Windows gaming PC first. Then test with a game,
+a voice call and a headset switch.
 The Mac passed a local tone check with two external apps and a helper.
 The Windows audio module passed a cross-target type check. Windows
 runtime and installed two-computer checks remain open.

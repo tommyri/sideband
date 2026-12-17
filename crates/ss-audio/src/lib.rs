@@ -40,7 +40,10 @@ pub mod platform {
     pub mod share;
     #[cfg(all(feature = "share-audio", target_os = "windows"))]
     mod windows_app_audio;
-    // The WASAPI packet math runs on every test host without a recording device.
+    // Test Windows source identity and packet math on every test host without recording.
+    #[cfg(all(test, not(target_os = "windows")))]
+    #[path = "windows_app_audio/identity.rs"]
+    mod windows_identity;
     #[cfg(all(test, not(target_os = "windows")))]
     #[path = "windows_app_audio/pcm.rs"]
     mod windows_pcm;

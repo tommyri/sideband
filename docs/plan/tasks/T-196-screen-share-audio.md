@@ -119,6 +119,75 @@ cargo test -p ss-audio -p ss-net -p ss-client-core -p ss-server \
   resume_token_reattaches media::sender::tests
 ```
 
+## Windows window audio
+
+17 December 2026 · After full-screen audio in `99a1cb5`. Reuse the
+[approved window controls](T-198-stream-playback.md#figcraft-review).
+Selecting a game window should include the owning process and its child
+processes, including audio from its other windows. Never walk up to a
+launcher, search by executable name or switch to a full-screen mix.
+
+- [x] Bind the native window and process instance to the picker entry.
+      Reject ambiguous windows and process trees overlapping Sideband.
+- [x] Use [WASAPI process inclusion](https://learn.microsoft.com/en-us/windows/win32/api/audioclientactivationparams/ne-audioclientactivationparams-process_loopback_mode)
+      for windows. Keep display exclusion separate. Recheck ownership
+      before starting and while capturing. Stop on loss or replacement.
+- [x] Simulate malformed selections, restarts, closure, stale grants
+      and process-tree boundaries. Check the Windows target from macOS.
+- [x] Add a repeatable Windows isolation check with positive and negative
+      audio controls that runs without another listener.
+- [ ] Verify on a gaming PC with a real game, a browser and a voice call.
+      Unrelated processes and Sideband stay out. Check a silent app too.
+      Changing focus and quality must not retarget the audio, and Stop
+      sound must leave the microphone and video running.
+
+The Windows picker binds the native window handle, thread ID, process ID
+and process creation time. It verifies the executable against the label
+from Windows Graphics Capture. No audio client opens during selection.
+At Share, the sender pins the original process with a query and wait
+handle. One process snapshot checks that the selected tree and Sideband’s
+tree do not overlap. Shared shell hosts and unverifiable sources stay
+video-only. The app rechecks the window owner and original process after
+activation, around start and before each 10 ms drain. Losing either drops
+pending audio and ends capture for this share, even on a static frame.
+
+A game launched from a launcher can include its own child audio. It
+doesn’t include the launcher or sibling games. Selecting a launcher can
+include games it starts as children. Other windows or tabs in a selected
+browser process tree can also be audible. Audio from an independent
+helper outside the selected tree stays out.
+
+### Checking Windows window audio
+
+On Windows build 20348 or later, select the usual gaming headset and run
+this from a development checkout. It plays quiet tones for a few seconds.
+It uses no microphone, audio files or network during measurement.
+
+```powershell
+cargo run --locked -p ss-audio --features share-audio --example share_isolation -- --check-window
+```
+
+The test creates a hidden native window. The owner, an unrelated process
+and the capturing process play different tones. The owner starts a child
+with a fourth tone after capture begins. All four processes use the same
+executable, so matching by name cannot pass. Over two seconds, require
+at least 50 frames from the owner and 20 from its new child. The other
+two counts must be zero. Finally, close only the window. The sender must
+report source loss while the owner continues playing. Trying to reuse
+the old selection must fail before recording. A silent result fails.
+Run the [display check](#checking-display-audio) separately.
+
+**Local verification · 17 December.** The Windows x64 Rust audio code,
+tests and both probe modes passed Clippy in the temporary cross-target
+workspace described below. The Mac ran the selection and process-tree
+tests with synthetic identities, including reused handles and process
+IDs. All 70 audio, 199 client, 14 focused desktop and two local QUIC
+audio tests passed. Workspace Clippy, formatting and plan checks passed.
+
+The native Windows checks and installed gaming session remain open.
+The hidden window verifies audio targeting only. Use a visible game
+for the actual picker, video and playback checks.
+
 ## Full-screen audio · 17 December
 
 The [single-row controls and playback](T-198-stream-playback.md) landed
@@ -248,15 +317,15 @@ device or prove live exclusion.
 
 ```sh
 cargo test -p ss-audio -p ss-client-core --features ss-client-core/screen-share \
-  --lib -- app_audio media::sender::capture viewer_sound windows_pcm
+  --lib -- app_audio media::sender::capture viewer_sound windows_pcm windows_identity
 ```
 
 ## Next implementation steps
 
-1. Verify display sound on Windows using the isolation check and a live
-   game. Separately implement Windows **window** audio with explicit
-   inclusion of the verified owner’s process tree. Individual windows on
-   Windows remain video only. Test launchers, browsers and game restarts. Never widen a failed window capture.
+1. Test [Windows window audio](#windows-window-audio) and
+   [display audio](#checking-display-audio) on a gaming PC. Use a game
+   launched by a separate launcher, a browser with multiple windows and
+   a game that restarts. Never widen a failed window capture.
 2. Verify startup and video-only sharing on macOS 13 and 14.0–14.1.
    The [picker and playback task](T-198-stream-playback.md) added the
    approved `NSAudioCaptureUsageDescription` to the desktop bundle.

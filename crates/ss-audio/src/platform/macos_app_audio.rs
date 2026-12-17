@@ -45,7 +45,12 @@ pub struct Capture {
 impl Target {
     /// Resolve a single window to the owning application, including its other
     /// windows. A missing owner is never an invitation to record the display.
-    pub fn for_window(window: u32) -> Option<Self> {
+    pub fn resolve(id: &str, name: &str) -> Option<Self> {
+        let window = Self::for_window(id.parse().ok()?)?;
+        window.has_name(name).then_some(window)
+    }
+
+    fn for_window(window: u32) -> Option<Self> {
         if !objc2::available!(macos = 14.2) || !has_usage_description() {
             return None;
         }
@@ -77,7 +82,7 @@ impl Target {
 
     /// Refuse to grant audio to an owner that differs from the picker label.
     #[must_use]
-    pub fn has_name(&self, name: &str) -> bool {
+    fn has_name(&self, name: &str) -> bool {
         !name.is_empty()
             && self
                 .app
@@ -87,8 +92,8 @@ impl Target {
 
     /// Bind to the same window and process instance when Share is pressed.
     #[must_use]
-    pub fn matches(&self, window: u32) -> bool {
-        self.window == window && self.valid()
+    pub fn matches(&self, id: &str, name: &str) -> bool {
+        id.parse() == Ok(self.window) && self.has_name(name) && self.valid()
     }
 
     fn valid(&self) -> bool {

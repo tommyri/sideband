@@ -74,8 +74,11 @@ Keep macOS and Linux in the platform checks and record gaps separately.
 | 7 | Mobile | Not planned in detail; core crates already compile for iOS/Android |
 
 The [screen sharing tasks](tasks/INDEX.md#phase-5--screen-share) are next
-while the installed friend trial is pending. T-196 starts selected app
-audio. Keep microphone delivery ahead of shared sound and video.
+while the installed friend trial is pending. [T-196](tasks/T-196-screen-share-audio.md)
+covers window and full-screen sound on Windows and macOS. Start hardware
+checks on a Windows gaming PC with the [window](tasks/T-196-screen-share-audio.md#checking-windows-window-audio)
+and [display](tasks/T-196-screen-share-audio.md#checking-display-audio)
+tests. Keep microphone delivery ahead of shared sound and video.
 
 Verify [invitation-first and optional startup](notes/invitation-trial.md#figcraft-walkthroughs)
 before starting Sideband Apps. [T-192](tasks/T-192-invitation-first.md)

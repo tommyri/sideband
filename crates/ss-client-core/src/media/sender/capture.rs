@@ -91,7 +91,6 @@ pub struct AppAudioTarget {
 #[derive(Clone)]
 enum Grant {
     Display,
-    #[cfg(target_os = "macos")]
     Window(share::Window),
 }
 
@@ -114,13 +113,8 @@ impl AppAudioTarget {
             {
                 Grant::Display
             }
-            #[cfg(target_os = "macos")]
             SourceKind::Window => {
-                let window = share::Window::for_window(source.id.parse().ok()?)?;
-                if !window.has_name(source.app.as_deref()?) {
-                    return None;
-                }
-                Grant::Window(window)
+                Grant::Window(share::Window::resolve(&source.id, source.app.as_deref()?)?)
             }
             _ => return None,
         };
@@ -137,9 +131,11 @@ impl AppAudioTarget {
         match (&self.grant, source.kind) {
             (Grant::Display, SourceKind::Display)
                 if source.app.is_none() && display_id(&source.id) => {}
-            #[cfg(target_os = "macos")]
             (Grant::Window(window), SourceKind::Window)
-                if source.id.parse().is_ok_and(|id| window.matches(id)) => {}
+                if source
+                    .app
+                    .as_deref()
+                    .is_some_and(|name| window.matches(&source.id, name)) => {}
             _ => return Err(Error::SourceLost),
         }
         Ok(self.grant)
@@ -172,7 +168,6 @@ impl Prepared {
         let now = || clock.after(clock.at.elapsed());
         let capture = match grant {
             Grant::Display => Capture::display(input, now)?,
-            #[cfg(target_os = "macos")]
             Grant::Window(target) => target.prepare(input, now)?,
         };
         Ok(Self {
@@ -344,6 +339,27 @@ mod tests {
         ] {
             source.id = bad.into();
             assert!(AppAudioTarget::resolve(&source).is_none());
+        }
+    }
+
+    #[test]
+    fn app_audio_window_with_an_app_label_never_grants_display_sound() {
+        let mut source = Source {
+            kind: SourceKind::Window,
+            id: String::new(),
+            label: "Match in progress".into(),
+            app: Some("Studio".into()),
+            width: 800,
+            height: 600,
+        };
+        for bad in ["", "display:0", "window:0", "portal:1", "window:-1"] {
+            source.id = bad.into();
+            assert!(AppAudioTarget::resolve(&source).is_none());
+            let display = AppAudioTarget {
+                id: source.id.clone(),
+                grant: Grant::Display,
+            };
+            assert!(matches!(display.bind(&source), Err(Error::SourceLost)));
         }
     }
 

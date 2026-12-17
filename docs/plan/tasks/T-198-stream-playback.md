@@ -66,6 +66,8 @@ use synthetic stereo input without OS recording permission.
 - [x] Connect the macOS window sender to its independent Stop sound action.
 - [x] Connect the same controls to the Windows and macOS display backends
       in [T-196](T-196-screen-share-audio.md#checking-display-audio).
+- [x] Use the same window switch and live Stop sound action for the
+      [Windows process tree](T-196-screen-share-audio.md#windows-window-audio).
 - [ ] Check installed sound timing and isolation on hardware, starting
       with a game and voice chat on a Windows PC.
 - [x] Compare the running layouts with approved desktop and compact frames.
@@ -102,7 +104,9 @@ before the details panel, then restores focus to LIVE.
 
 The first implementation in `eba4c56` sent sound from a supported macOS
 window. The display path now uses the same controls for full-screen audio
-on Windows and macOS. A window still requires its own verified owner.
+on Windows and macOS. Both platforms require a verified window owner.
+On Windows, sound includes that process and its children. Choosing the
+game window leaves its launcher out.
 Each picker refresh generates new source IDs. Previews use video only.
 After Share the publisher checks the source and speaking rights before
 preparing the native capture. The macOS bundle has the permission
