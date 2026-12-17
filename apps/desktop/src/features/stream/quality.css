@@ -211,6 +211,12 @@
     margin-bottom: 20px;
   }
 }
+@container (min-width: 613px) {
+  .viewer-grid .quality-control[data-playback] .quality-toggle {
+    width: auto;
+    min-width: 94px;
+  }
+}
 @container (max-width: 612px) {
   .quality-received {
     display: none;

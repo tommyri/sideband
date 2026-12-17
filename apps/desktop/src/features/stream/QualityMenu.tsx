@@ -1,5 +1,5 @@
 import { Check, ChevronDown, X } from 'lucide-react'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import * as api from './api'
 import { updateWatching } from './store'
 import './quality.css'
@@ -242,9 +242,21 @@ export function PlaybackMenu({
 }) {
   const [busy, setBusy] = useState(false)
   const { full, low, quality, received, name, label } = picture
-  if (!full) return null
   const actual = received && received.fps > 0 ? level(received) : 'Measuring…'
-  const reduced = low && quality !== 'dataSaver' && received?.height === low.height
+  const small = !!(low && received && picture.receivingLow)
+  const sized = quality === 'auto' && picture.tileLimited
+  const reduced = small && !sized && quality !== 'dataSaver'
+  // A promoted tile can still show the previous rendition until the next keyframe.
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!reduced) return
+    const timer = setTimeout(() => setSlow(true), 1500)
+    return () => {
+      clearTimeout(timer)
+      setSlow(false)
+    }
+  }, [label, reduced])
+  if (!full) return null
   async function choose(next: api.Playback) {
     setBusy(true)
     try {
@@ -260,7 +272,7 @@ export function PlaybackMenu({
   }
   return (
     <>
-      {reduced && (
+      {reduced && slow && (
         <span className="quality-slow" role="status">
           <span className="desktop-note">Your connection slowed down. Retrying full quality.</span>
           <span className="compact-note">Slow connection · retrying full quality</span>
@@ -271,13 +283,25 @@ export function PlaybackMenu({
         <Menu<api.Playback>
           label="Playback quality"
           title="Playback quality"
-          subtitle={'Receiving ' + actual}
+          subtitle={
+            'Receiving ' +
+            actual +
+            (small && sized
+              ? ' for this tile size'
+              : small && quality === 'dataSaver'
+                ? ' with Data saver'
+                : '')
+          }
           note={'Only changes how you watch ' + name + '’s screen.'}
           value={quality}
           disabled={busy}
           choose={(next) => void choose(next)}
           choices={[
-            { value: 'auto', label: 'Auto', description: 'Adjust to keep playback smooth.' },
+            {
+              value: 'auto',
+              label: 'Auto',
+              description: 'Adjust to picture size and connection speed.',
+            },
             {
               value: 'dataSaver',
               label: 'Data saver',
@@ -286,7 +310,7 @@ export function PlaybackMenu({
             {
               value: 'preferFull',
               label: 'Prefer full quality',
-              description: 'Try ' + level(full) + ' first. Reduce after repeated stalls.',
+              description: 'Try ' + level(full) + ' first, even in small tiles.',
             },
           ]}
         />

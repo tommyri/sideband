@@ -64,6 +64,8 @@ export const viewerSound = (label: string, mix?: ShareMix) =>
 export interface Watching {
   sound: Sound | null
   quality: Playback
+  tileLimited: boolean
+  receivingLow: boolean
   full: Level | null
   low: Level | null
   received: Level | null
@@ -106,12 +108,17 @@ export const stop = () => invokeBridge<void>('stop_screen_share')
 export const watch = (serverId: string, trackId: number) =>
   invokeBridge<Watching>('open_stream_viewer', { serverId, trackId })
 
-export type ViewerAction = 'stop' | 'popOut' | 'return' | 'fullscreen' | 'exitFullscreen' | 'title'
+export type ViewerAction =
+  'select' | 'stop' | 'popOut' | 'return' | 'fullscreen' | 'exitFullscreen' | 'title'
 export const control = (label: string, action: ViewerAction, name?: string) =>
   invokeBridge<string>('viewer_action', { label, action, name })
 export type VideoBounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>
-export const position = (label: string, bounds: VideoBounds | null, pause: boolean) =>
-  invokeBridge<void>('position_viewer', { label, bounds, pause })
+export const position = (
+  label: string,
+  bounds: VideoBounds | null,
+  pause: boolean,
+  tile: boolean,
+) => invokeBridge<void>('position_viewer', { label, bounds, pause, tile })
 export function message(error: unknown) {
   return error && typeof error === 'object' && 'message' in error
     ? String(error.message)

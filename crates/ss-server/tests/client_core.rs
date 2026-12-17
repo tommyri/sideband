@@ -4165,6 +4165,36 @@ async fn measure_share_levels(
     levels
 }
 
+fn check_focus_mix(
+    first: &ss_client_core::media::VideoSubscription,
+    other: &ss_client_core::media::VideoSubscription,
+) {
+    let mix = first.share_mix().unwrap();
+    let muted = other.share_mix().unwrap();
+    let quarter = ss_client_core::media::ShareMix { volume: 25, ..mix };
+    // Automatic focus follows the selected picture. Explicit unmute on
+    // the first share preserves the mix, even after hiding and restoring it.
+    first.focus_share_sound(false);
+    other.focus_share_sound(true);
+    assert_eq!(first.share_mix(), Some(mix));
+    assert_eq!(other.share_mix(), Some(mix));
+    other.set_share_mix(quarter).unwrap();
+    other.focus_share_sound(false);
+    assert_eq!(
+        other.share_mix(),
+        Some(ss_client_core::media::ShareMix {
+            muted: true,
+            ..quarter
+        })
+    );
+    other.focus_share_sound(true);
+    assert_eq!(other.share_mix(), Some(quarter));
+    other.set_share_mix(muted).unwrap();
+    other.focus_share_sound(false);
+    other.focus_share_sound(true);
+    assert_eq!(other.share_mix(), Some(muted));
+}
+
 #[tokio::test]
 async fn app_audio_uses_one_voice_output_per_viewer_and_preserves_each_mix() {
     let world = World::new().await;
@@ -4255,6 +4285,7 @@ async fn app_audio_uses_one_voice_output_per_viewer_and_preserves_each_mix() {
     let other = Arc::new(anna.prepare_video(next).unwrap());
     other.subscribe().await.unwrap();
     assert_eq!(other.enable_share_sound(), Some(muted));
+    check_focus_mix(&first, &other);
     drop(first);
     let (left, right) = level().await;
     assert!(left < 0.001 && right > 0.04);

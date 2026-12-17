@@ -75,6 +75,10 @@ impl Viewer {
             }
         } else if rect.is_some() {
             let child = Child::attach(window.clone())?;
+            #[cfg(target_os = "windows")]
+            if window.label() == "main" {
+                child.route_clicks(&lock(&self.stats).label)?;
+            }
             child.place(rect)?;
             self.output.send_modify(|out| {
                 out.target = Some(child);
@@ -114,13 +118,14 @@ pub fn position_viewer(
     label: String,
     bounds: Option<Bounds>,
     pause: bool,
+    tile: bool,
 ) -> Result<(), ApiError> {
     // Some webview backends deliver IPC outside the GUI thread. Queue it
     // here in IPC order and check ownership again when applying the bounds.
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let app = window.app_handle().clone();
     app.run_on_main_thread(move || {
-        let _ = tx.send(place_on_main(&window, &label, bounds, pause));
+        let _ = tx.send(place_on_main(&window, &label, bounds, pause, tile));
     })
     .map_err(error)?;
     rx.recv_timeout(std::time::Duration::from_secs(2))
@@ -132,6 +137,7 @@ fn place_on_main(
     label: &str,
     bounds: Option<Bounds>,
     pause: bool,
+    tile: bool,
 ) -> Result<(), ApiError> {
     let Ok(viewer) = window.state::<Viewers>().get(label) else {
         // A delayed layout after Stop is harmless.
@@ -142,13 +148,21 @@ fn place_on_main(
         return Ok(());
     }
     let size = window.inner_size().map_err(error)?;
-    viewer
-        .place(
-            window,
-            bounds.and_then(|r| r.physical(size)),
-            pause && !popped,
-        )
-        .map_err(error)
+    let rect = bounds.and_then(|r| r.physical(size));
+    // Menus hide the native surface temporarily. Leave the size hint alone.
+    if popped || (!pause && (!tile || rect.is_some())) {
+        let hint = rect
+            .filter(|_| tile && !popped)
+            .map(|r| (r.width, r.height));
+        viewer.tile.send_if_modified(|current| {
+            if *current == hint {
+                return false;
+            }
+            *current = hint;
+            true
+        });
+    }
+    viewer.place(window, rect, pause && !popped).map_err(error)
 }
 
 pub(super) fn focus(app: &tauri::AppHandle, label: &str) -> Result<(), ApiError> {
@@ -170,6 +184,7 @@ pub enum Action {
     Return,
     Fullscreen,
     ExitFullscreen,
+    Select,
     Title,
 }
 
@@ -237,6 +252,27 @@ pub async fn viewer_action(
     match action {
         Action::Title => return window.title().map_err(error),
         Action::Stop => viewer.close(),
+        Action::Select if window.label() == "main" => {
+            let viewers = app.state::<Viewers>();
+            let all = lock(&viewers.0);
+            if viewer.popped.load(Ordering::Acquire) || viewer.output.borrow().closed {
+                return Ok(String::new());
+            }
+            let server = lock(&viewer.stats).server.clone();
+            // Silence the previous automatic mix before enabling the next.
+            for (other, player) in all.iter() {
+                if other != &label
+                    && !player.popped.load(Ordering::Acquire)
+                    && lock(&player.stats).server == server
+                    && let Some(sub) = player.subscription.upgrade()
+                {
+                    sub.focus_share_sound(false);
+                }
+            }
+            if let Some(sub) = viewer.subscription.upgrade() {
+                sub.focus_share_sound(true);
+            }
+        }
         Action::Fullscreen => window.set_fullscreen(true).map_err(error)?,
         Action::PopOut if window.label() == "main" => {
             if viewer.popped.swap(true, Ordering::AcqRel) {
@@ -246,6 +282,7 @@ pub async fn viewer_action(
             let session = viewer.clone();
             let (tx, rx) = tokio::sync::oneshot::channel();
             app.run_on_main_thread(move || {
+                session.tile.send_replace(None);
                 let _ = tx.send(session.detach(false));
             })
             .map_err(error)?;

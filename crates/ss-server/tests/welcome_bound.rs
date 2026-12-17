@@ -388,7 +388,7 @@ fn seat() -> (v1::VoiceState, v1::Track) {
             description: bytes::Bytes::new(),
         }),
         channel_id: id(),
-        media_id: u32::MAX,
+        media_id: 0, // Voice uses the track ID directly.
         app_audio: false,
         renditions: Vec::new(),
     };

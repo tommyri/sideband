@@ -7,7 +7,7 @@ import { checkPreferredServer } from './preferred-server.mjs'
 import { checkBackupReminder } from './backup-reminder.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
 import { checkDiagnostics } from './diagnostics.mjs'
-import { checkViewer, checkPopup } from './viewer.mjs'
+import { checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
 import { checkPicker, checkLiveQuality } from './share-picker.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkInlineEmoji } from './inline-emoji.mjs'
@@ -54,6 +54,13 @@ test('Upload storage reviews retention and private cleanup before committing', a
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
   await checkStorage(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+})
+
+test('thumbnail strip suspends only scrolled-out players', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await checkStrip(page, 'http://127.0.0.1:' + server.httpServer.address().port, member)
 })
 
 test('pop-out has an independent toolbar and hands the same share back', async (t) => {
@@ -435,6 +442,13 @@ for (const viewport of [
     assert.equal(await emoji.inputValue(), '40')
     await button('Save reaction limits').click()
     await dialog.getByText('Reaction limits saved.', { exact: true }).waitFor()
+  })
+
+  test(`three shares follow focus, manual sound and size at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkGroup(page, 'http://127.0.0.1:' + server.httpServer.address().port, member)
   })
 
   test(`room player, mini player and fullscreen at ${viewport.width} × ${viewport.height}`, async (t) => {

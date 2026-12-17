@@ -6,6 +6,7 @@ import './share-volume.css'
 
 interface Props {
   label: string
+  primary?: string
   name: string
   fail: (text: string) => void
   sound: Sound
@@ -59,11 +60,14 @@ export function PopupVolume({
 function place(panel: HTMLElement, trigger: HTMLElement) {
   const anchor = trigger.getBoundingClientRect()
   const tile = trigger.closest('.viewer-float .viewer-tile')?.getBoundingClientRect()
+  const thumbnail = trigger.closest('.viewer-strip .viewer-tile')?.getBoundingClientRect()
+  if (thumbnail) panel.style.width = thumbnail.width + 'px'
   const width = panel.offsetWidth
   const height = panel.offsetHeight
   let x = anchor.left - 26
   let y = anchor.bottom + 6
-  if (tile) {
+  if (thumbnail) x = thumbnail.left
+  else if (tile) {
     if (tile.left >= width + 16) x = tile.left - width - 8
     else if (tile.right + width + 16 <= innerWidth) x = tile.right + 8
     else x = tile.left
@@ -73,7 +77,7 @@ function place(panel: HTMLElement, trigger: HTMLElement) {
   panel.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px'
 }
 
-export function ShareVolume({ label, name, sound, fail, changed }: Props) {
+export function ShareVolume({ label, name, sound, fail, changed, primary }: Props) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -198,7 +202,15 @@ export function ShareVolume({ label, name, sound, fail, changed }: Props) {
                 onChange={(e) => void edit({ lowerDuringSpeech: e.currentTarget.checked })}
               />
             </label>
-            <small>{sound.deafened ? hint : 'Only this share changes for you.'}</small>
+            <small>
+              {sound.deafened
+                ? hint
+                : !primary
+                  ? 'Only this share changes for you.'
+                  : mix.muted
+                    ? 'Unmute to hear ' + name + ' alongside ' + primary + '.'
+                    : name + ' stays audible while visible.'}
+            </small>
           </div>,
           document.querySelector('dialog.viewer-full') ?? document.body,
         )}

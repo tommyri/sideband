@@ -510,7 +510,7 @@ async fn live_share_can_exceed_one_frame_even_after_the_last_dm_is_trimmed() {
         track_id,
         kind: start.kind,
         codec: start.codec,
-        media_id: u32::MAX,
+        media_id: track_id,
         app_audio: start.app_audio,
         renditions: start.renditions,
         ..seat

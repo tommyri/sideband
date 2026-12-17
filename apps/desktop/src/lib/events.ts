@@ -36,6 +36,19 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
             },
           ),
           watchSessions(),
+          listen<[string, number]>('ss://picture-scroll', ({ payload: [label, steps] }) => {
+            const strip = document.querySelector<HTMLElement>(
+              '.viewer-strip:has([data-picture="' + CSS.escape(label) + '"])',
+            )
+            if (strip) strip.scrollBy(0, (steps * strip.clientHeight) / 2)
+          }),
+          listen<[string, boolean]>('ss://picture-click', ({ payload: [label, double] }) => {
+            const picture = document.querySelector<HTMLElement>(
+              '[data-picture="' + CSS.escape(label) + '"]',
+            )
+            if (picture?.closest('.viewer-strip')) picture.click()
+            else if (double) picture?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+          }),
           listen<[string, number]>('ss://viewer-return', ({ payload: [server, track] }) => {
             updateWatching(server, (views) =>
               views.map((v) => (v.track === track ? { ...v, popped: false } : v)),

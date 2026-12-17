@@ -434,6 +434,22 @@ const COMMANDS: &[(&str, Command)] = &[
         )]),
     ),
     (
+        "PauseStream",
+        Command::Handled(&[(
+            "media/streams.rs",
+            perms_and(
+                &["VIEW_CHANNEL"],
+                &[
+                    "seat(",
+                    "pause_track(",
+                    "t.owner == conn",
+                    "t.channel == channel",
+                    "TrackKind::Screen",
+                ],
+            ),
+        )]),
+    ),
+    (
         "StopStream",
         Command::Handled(&[(
             "media/streams.rs",

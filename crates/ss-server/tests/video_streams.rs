@@ -2,7 +2,7 @@
 mod common;
 
 use bytes::{Bytes, BytesMut};
-use ss_client_core::media::PlaybackQuality;
+use ss_client_core::media::{PlaybackQuality, VideoSubscription};
 use ss_core::{Id, Permissions};
 use ss_net::{
     client,
@@ -581,6 +581,7 @@ async fn client_viewers_demux_two_tracks_and_release() {
     .unwrap();
     let first = viewer.prepare_video(a).unwrap();
     assert!(first.data_saver_rendition().is_none());
+    first.set_video_tile(Some((220, 124))).await.unwrap();
     assert!(first.set_quality(PlaybackQuality::DataSaver).await.is_err());
     first.subscribe().await.unwrap();
     let other = viewer.prepare_video(b).unwrap();
@@ -669,14 +670,7 @@ async fn publish_group(sender: &Peer, stream: StreamHeader, value: u8) {
     group.finish().unwrap();
 }
 
-#[tokio::test]
-async fn viewer_quality_cap_survives_pause_and_keeps_another_viewer_full() {
-    let world = World::new().await;
-    let publisher = world.peer("publisher", None).await;
-    let full = world.peer("full", Some(publisher.user())).await;
-    publisher.join().await;
-    full.join().await;
-    let viewer = client_viewer(&world, &publisher).await;
+async fn watch_levels(viewer: &ss_client_core::Client, publisher: &Peer) -> VideoSubscription {
     let v1::ack::Result::TrackId(track) = publisher.call(start_two()).await else {
         panic!("expected track id")
     };
@@ -687,7 +681,100 @@ async fn viewer_quality_cap_survives_pause_and_keeps_another_viewer_full() {
     })
     .await
     .unwrap();
-    let watched = viewer.prepare_video(track).unwrap();
+    viewer.prepare_video(track).unwrap()
+}
+
+#[tokio::test]
+async fn three_shares_trade_focus_without_affecting_another_viewer() {
+    async fn expect_group(sub: &VideoSubscription, expected: StreamHeader) {
+        let mut group = timeout(WAIT, sub.next_group()).await.unwrap().unwrap();
+        assert_eq!(group.header, expected);
+        assert!(group.next_frame().await.unwrap().unwrap().keyframe);
+    }
+
+    let world = World::new().await;
+    let mina = world.peer("mina", None).await;
+    let owen = world.peer("owen", Some(mina.user())).await;
+    let jules = world.peer("jules", Some(mina.user())).await;
+    let friend = world.peer("friend", Some(mina.user())).await;
+    for p in [&mina, &owen, &jules, &friend] {
+        p.join().await;
+    }
+    let viewer = client_viewer(&world, &mina).await;
+    let main = watch_levels(&viewer, &mina).await;
+    let side = watch_levels(&viewer, &owen).await;
+    let last = watch_levels(&viewer, &jules).await;
+    let (a, b, c) = (
+        main.track.track_id,
+        side.track.track_id,
+        last.track.track_id,
+    );
+    friend.subscribe(b).await;
+    main.subscribe().await.unwrap();
+    for tile in [&side, &last] {
+        tile.set_video_tile(Some((272, 153))).await.unwrap();
+        tile.subscribe().await.unwrap();
+    }
+    publish_group(&mina, header(a, 0), 1).await;
+    publish_group(&owen, header(b, 0), 2).await;
+    publish_group(&jules, low_header(c, 0), 3).await;
+    expect_group(&main, header(a, 0)).await;
+    expect_group(&last, low_header(c, 0)).await;
+    assert_eq!(
+        next_group(friend.conn.quic(), WAIT).await.unwrap().header,
+        header(b, 0)
+    );
+    assert!(
+        timeout(Duration::from_millis(100), side.next_group())
+            .await
+            .is_err()
+    );
+    publish_group(&owen, low_header(b, 0), 4).await;
+    expect_group(&side, low_header(b, 0)).await;
+
+    // Raise Owen, reduce Mina and scroll Jules out of the strip.
+    main.set_video_tile(Some((320, 180))).await.unwrap();
+    side.set_video_tile(None).await.unwrap();
+    last.pause().await.unwrap();
+    publish_group(&mina, low_header(a, 1), 5).await;
+    publish_group(&owen, header(b, 1), 6).await;
+    publish_group(&jules, low_header(c, 1), 7).await;
+    expect_group(&main, low_header(a, 1)).await;
+    expect_group(&side, header(b, 1)).await;
+    assert_eq!(
+        next_group(friend.conn.quic(), WAIT).await.unwrap().header,
+        header(b, 1)
+    );
+    assert!(
+        timeout(Duration::from_millis(100), last.next_group())
+            .await
+            .is_err()
+    );
+
+    // Explicit preferences win over both layout and resumption.
+    main.set_quality(PlaybackQuality::PreferFull).await.unwrap();
+    main.set_video_tile(Some((240, 135))).await.unwrap();
+    last.set_quality(PlaybackQuality::DataSaver).await.unwrap();
+    last.set_video_tile(None).await.unwrap();
+    last.subscribe().await.unwrap();
+    publish_group(&mina, header(a, 2), 8).await;
+    publish_group(&jules, low_header(c, 2), 9).await;
+    expect_group(&main, header(a, 2)).await;
+    expect_group(&last, low_header(c, 2)).await;
+    drop((main, side, last));
+    viewer.close().await;
+}
+
+#[tokio::test]
+async fn viewer_quality_cap_survives_pause_and_keeps_another_viewer_full() {
+    let world = World::new().await;
+    let publisher = world.peer("publisher", None).await;
+    let full = world.peer("full", Some(publisher.user())).await;
+    publisher.join().await;
+    full.join().await;
+    let viewer = client_viewer(&world, &publisher).await;
+    let watched = watch_levels(&viewer, &publisher).await;
+    let track = watched.track.track_id;
     let low = watched.data_saver_rendition().unwrap();
     assert_eq!((low.height, low.fps), (360, 15));
     watched.subscribe().await.unwrap();

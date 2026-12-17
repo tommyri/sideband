@@ -72,7 +72,10 @@ export async function openViewer(server: string, track: number) {
   }
 }
 
-const observers = new Map<string, { count: number; stop: () => void }>()
+const observers = new Map<string, { count: number; stop: () => void; refresh: () => void }>()
+export function refreshPlayers(server: string) {
+  observers.get(server)?.refresh()
+}
 export function useStreamPolling(server?: string) {
   useEffect(() => {
     if (!server || !isTauri()) return
@@ -80,28 +83,34 @@ export function useStreamPolling(server?: string) {
     if (!observer) {
       let live = true
       let timer: ReturnType<typeof setTimeout> | undefined
+      let current = 0
       const poll = async () => {
+        const generation = ++current
         const epoch = epochs.get(server)
         try {
           const view = await snapshot(server)
-          if (live && epoch === epochs.get(server))
+          if (live && generation === current && epoch === epochs.get(server))
             useStreams.setState((s) =>
               JSON.stringify(s.views[server]) === JSON.stringify(view)
                 ? s
                 : { views: { ...s.views, [server]: view } },
             )
         } catch {
-          if (live && epoch === epochs.get(server))
+          if (live && generation === current && epoch === epochs.get(server))
             useStreams.setState((s) => {
               const views = { ...s.views }
               delete views[server]
               return { views }
             })
         }
-        if (live) timer = setTimeout(() => void poll(), 500)
+        if (live && generation === current) timer = setTimeout(() => void poll(), 500)
       }
       observer = {
         count: 0,
+        refresh: () => {
+          clearTimeout(timer)
+          void poll()
+        },
         stop: () => {
           live = false
           clearTimeout(timer)

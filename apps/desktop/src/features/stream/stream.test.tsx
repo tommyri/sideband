@@ -27,6 +27,8 @@ const quality: api.Advice = {
   uploadBps: null,
 }
 const viewer: api.Watching = {
+  tileLimited: false,
+  receivingLow: false,
   quality: 'auto',
   full: null,
   low: null,

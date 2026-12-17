@@ -215,6 +215,8 @@ export function connectRoom(options) {
   }
   window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
   window.pttEvents = []
+  window.pictureScroll = (label, steps) => emit('ss://picture-scroll', [label, steps])
+  window.pictureClick = (label, double) => emit('ss://picture-click', [label, double])
   window.emitRoomEvent = (kind, fields = {}) =>
     emit('ss://event', { serverId: server.id, event: { kind, ...fields } })
   window.emitEmojiChange = (change) => emit('ss://emoji', { serverId: server.id, change })

@@ -35,12 +35,18 @@ controls passed simulated desktop checks. Two listeners passed a
 synthetic playback check. The approved single row is implemented at
 both widths. LIVE opens details and Stop sound releases the audio
 worker independently of video and voice.
-[T-199](T-199-share-privacy.md) adds one-click privacy pause, source
+[T-199](T-199-share-privacy.md) in `9c49f96` adds one-click privacy pause, source
 switching and a configurable keyboard toggle. The two-viewer relay and
 audio checks passed. Start [installed verification](T-199-share-privacy.md#installed-verification)
 with a Windows game.
-Multi-stream focus needs both quality and playback. Annotations need
-safe source changes.
+[T-200](T-200-multi-stream.md) prioritizes picture and sound when watching
+several friends. The [approved controls](T-200-multi-stream.md#figcraft-review)
+are implemented. [Three synthetic shares](T-200-multi-stream.md#delivery-baseline)
+kept the focused picture at full quality and cut hidden video to zero.
+The [installed check](T-200-multi-stream.md#installed-verification)
+starts with a Windows game, voice and a second viewer.
+[T-201](T-201-share-annotations.md) follows with temporary
+pointers and drawing on a share.
 See [Phase 5](#phase-5--screen-share) for ownership and order.
 
 **Arrival and startup are implemented.** [T-192](T-192-invitation-first.md#verification)
@@ -285,7 +291,7 @@ T-100 kept the QUIC backend on 2026-11-16, which unblocks T-074.
 | [T-197](T-197-share-quality.md) | P0 · Gaming presets and live quality changes | M | T-074, T-157, T-159 | awaiting-acceptance |
 | [T-198](T-198-stream-playback.md) | P1 · Share sound and mix it independently of voice | M | T-196, T-159 | in-progress |
 | [T-199](T-199-share-privacy.md) | P1 · Pause privately and switch sources in place | M | T-196, T-157, T-159 | in-progress |
-| [T-200](T-200-multi-stream.md) | P1 · Prioritize the focused share in a group | M | T-197, T-198, T-159 | todo |
+| [T-200](T-200-multi-stream.md) | P1 · Prioritize the focused share in a group | M | T-197, T-198, T-159 | in-progress |
 | [T-201](T-201-share-annotations.md) | P2 · Point and draw on a live share | M | T-159, T-199 | todo |
 
 ## Phase 6 — Sideband Apps

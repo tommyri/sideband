@@ -8,6 +8,27 @@ use wgpu::rwh::{
     AppKitWindowHandle, DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
 
+// Pass hit testing through the native GPU surface to the webview. This
+// also lets the thumbnail strip receive scroll gestures over a picture.
+#[allow(unsafe_code, reason = "NSView subclass with a single AppKit override")]
+mod surface {
+    use super::{NSPoint, NSView};
+    objc2::define_class!(
+        // SAFETY: the class inherits NSView on the main thread and adds no ivars.
+        #[unsafe(super(NSView))]
+        #[thread_kind = objc2::MainThreadOnly]
+        pub(super) struct Picture;
+
+        impl Picture {
+            // SAFETY: hitTest: takes a point and can return a nullable NSView.
+            #[unsafe(method(hitTest:))]
+            fn hit_test(&self, _point: NSPoint) -> *mut NSView {
+                std::ptr::null_mut()
+            }
+        }
+    );
+}
+
 struct Attached(Retained<NSView>);
 impl Drop for Attached {
     fn drop(&mut self) {
@@ -27,7 +48,10 @@ impl View {
         // SAFETY: Tauri's content view lives for the duration of this
         // main-thread call. Only the owned subview leaves the method.
         let parent = unsafe { &*ptr.cast::<NSView>() };
-        let view = NSView::initWithFrame(NSView::alloc(main), NSRect::ZERO);
+        // SAFETY: Picture has no extra initialization and inherits initWithFrame:.
+        let view: Retained<surface::Picture> =
+            unsafe { objc2::msg_send![surface::Picture::alloc(main), initWithFrame: NSRect::ZERO] };
+        let view = view.into_super();
         view.setHidden(true);
         parent.addSubview(&view);
         Ok(Self(MainThreadBound::new(Attached(view), main)))

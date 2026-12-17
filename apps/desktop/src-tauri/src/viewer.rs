@@ -41,12 +41,15 @@ pub struct ViewerStats {
     pub skew_ms: Option<i32>,
 }
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Watching {
     label: String,
     track: u32,
     popped: bool,
     state: String,
     quality: &'static str,
+    tile_limited: bool,
+    receiving_low: bool,
     full: Option<Level>,
     low: Option<Level>,
     received: Option<Level>,
@@ -93,6 +96,7 @@ struct Viewer {
     subscription: std::sync::Weak<VideoSubscription>,
     quality: Mutex<&'static str>,
     output: watch::Sender<Output>,
+    tile: watch::Sender<Option<(u32, u32)>>,
     popped: AtomicBool,
     overlay: AtomicBool,
 }
@@ -114,6 +118,7 @@ impl Viewer {
                 ..Default::default()
             }),
             output: watch::Sender::new(Output::default()),
+            tile: watch::Sender::new(None),
             popped: AtomicBool::new(false),
             overlay: AtomicBool::new(false),
         })
@@ -133,6 +138,10 @@ impl Viewer {
                 stats.state.clone()
             },
             quality: *lock(&self.quality),
+            receiving_low: stats.rendition == 1,
+            tile_limited: sub
+                .as_ref()
+                .is_some_and(|s| s.fits_lower_level(*self.tile.borrow())),
             sound: sub
                 .as_deref()
                 .filter(|_| {
@@ -279,7 +288,7 @@ pub async fn open_stream_viewer(
         .name("screen-viewer".into())
         .spawn(move || {
             let mut ready = Some(ready);
-            let result = play(subscription, &worker, &mut ready);
+            let result = play(&subscription, &worker, &mut ready);
             if let Some(ready) = ready {
                 let _ = ready.send(result.clone());
             }
@@ -315,7 +324,7 @@ pub async fn open_stream_viewer(
 }
 
 fn play(
-    subscription: Arc<VideoSubscription>,
+    subscription: &Arc<VideoSubscription>,
     viewer: &Viewer,
     ready: &mut Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
 ) -> Result<(), String> {
@@ -325,14 +334,41 @@ fn play(
         .map_err(|e| e.to_string())?;
     runtime.block_on(async {
         let mut decoders = Decoders::default();
-        let backend = decoders.get(&subscription, 0)?.backend().to_owned();
+        let backend = decoders.get(subscription, 0)?.backend().to_owned();
         lock(&viewer.stats).backend = backend;
         if let Some(ready) = ready.take() {
             let _ = ready.send(Ok(()));
         }
-        run(subscription, decoders, viewer).await
+        tokio::select! {
+            result = adapt(subscription, viewer.tile.subscribe()) => result,
+            result = run(subscription.clone(), decoders, viewer) => result,
+        }
     })
 }
+// Coalesce bursts of tile resizes without stalling decode or presentation.
+// Removing the size limit (Focus, fullscreen, pop-out) takes priority.
+async fn adapt(
+    subscription: &VideoSubscription,
+    mut changes: watch::Receiver<Option<(u32, u32)>>,
+) -> Result<(), String> {
+    changes.mark_changed();
+    while changes.changed().await.is_ok() {
+        let mut tile = *changes.borrow_and_update();
+        while tile.is_some() {
+            match tokio::time::timeout(Duration::from_millis(120), changes.changed()).await {
+                Err(_) => break,
+                Ok(Err(_)) => return Ok(()),
+                Ok(Ok(())) => tile = *changes.borrow_and_update(),
+            }
+        }
+        subscription
+            .set_video_tile(tile)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// One decoder per rendition, opened when that rendition first arrives.
 #[derive(Default)]
 struct Decoders([Option<VideoDecoder>; 2]);
@@ -425,7 +461,6 @@ impl Playback {
             if self.rendition != rendition {
                 self.rendition = rendition;
                 self.timing.reset();
-                lock(stats).rendition = rendition;
             }
             let size = u32::try_from(frame.payload.len()).unwrap_or(u32::MAX);
             self.bytes = self.bytes.saturating_add(size);
@@ -468,6 +503,7 @@ impl Playback {
             Timing::Present => {
                 {
                     let mut stats = lock(stats);
+                    stats.rendition = self.rendition;
                     stats.height = frame.size().height;
                     stats.skew_ms = audio.map(|a| delta(timestamp, a) / 48);
                 }
@@ -573,6 +609,8 @@ async fn run(
                 surface.draw(None, None)?;
             }
             if current != 0 {
+                // A replacement source can offer different lower resolutions.
+                viewer.tile.send_modify(|_| {});
                 subscription.enable_share_sound();
             }
             let mut s = lock(stats);
@@ -608,6 +646,9 @@ async fn run(
                         s.bitrate = 0.;
                         s.skew_ms = None;
                     } else {
+                        // The first group after a hidden interval must already have the new cap.
+                        let tile = *viewer.tile.borrow();
+                        subscription.set_video_tile(tile).await.map_err(|e| e.to_string())?;
                         subscription.subscribe().await.map_err(|e| e.to_string())?;
                     }
                 }

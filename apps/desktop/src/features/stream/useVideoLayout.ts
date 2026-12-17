@@ -14,6 +14,12 @@ const overlays = [
   '[popover]:popover-open',
 ].join(',')
 
+function clipped(node: Element, strip: Element) {
+  const area = strip.getBoundingClientRect()
+  const tile = node.getBoundingClientRect()
+  return tile.top < area.top || tile.bottom > area.bottom
+}
+
 function visible(node: HTMLElement, masks: DOMRect[]): VideoBounds | null {
   const { left, top, right, bottom } = node.getBoundingClientRect()
   if (
@@ -59,11 +65,7 @@ function miniBounds(root: HTMLElement) {
 }
 
 /** Only placement crosses IPC. No frame data is exposed to the webview. */
-export function useVideoLayout(
-  labels: string[],
-  pauseHidden: boolean,
-  report: (message: string) => void,
-) {
+export function useVideoLayout(labels: string[], report: (message: string) => void) {
   const ref = useRef<HTMLDivElement>(null)
   const failure = useEffectEvent(report)
   const key = labels.join(' ')
@@ -74,6 +76,7 @@ export function useVideoLayout(
     const previous = new Map<string, string>()
     let live = true
     let composer: Element | null = null
+    const pictures = new Map<string, HTMLElement>()
     const resize = new ResizeObserver(sync)
     function sync() {
       if (!root || !live) return
@@ -89,12 +92,24 @@ export function useVideoLayout(
       )
       for (const label of tracks) {
         const node = root.querySelector<HTMLElement>('[data-picture="' + CSS.escape(label) + '"]')
-        const rect = node && !node.hasAttribute('data-waiting') ? visible(node, masks) : null
-        const pause = !node && pauseHidden
-        const layout = JSON.stringify([rect, pause])
+        const prior = pictures.get(label)
+        if (prior !== node) {
+          if (prior) resize.unobserve(prior)
+          if (node) {
+            resize.observe(node)
+            pictures.set(label, node)
+          } else pictures.delete(label)
+        }
+        const strip = node?.closest('.viewer-strip')
+        const tile = !!strip || (!!node && root.matches('.viewer-grid:not([data-count="1"])'))
+        // A menu masks a native surface temporarily. Only a hidden player
+        // or a scrolled-out thumbnail should release its delivery.
+        const pause = document.hidden || !node || (!!strip && clipped(node, strip))
+        const rect = !pause && !node.hasAttribute('data-waiting') ? visible(node, masks) : null
+        const layout = JSON.stringify([rect, pause, tile])
         if (previous.get(label) === layout) continue
         previous.set(label, layout)
-        void position(label, rect, pause).catch((error) => {
+        void position(label, rect, pause, tile).catch((error) => {
           if (live && previous.get(label) === layout) {
             previous.delete(label)
             failure(message(error))
@@ -111,7 +126,6 @@ export function useVideoLayout(
         })
     }
     resize.observe(root)
-    root.querySelectorAll('[data-picture]').forEach((element) => resize.observe(element))
     // Modal/menu insertion has to invalidate a native picture before paint.
     const changes = new MutationObserver((records) => {
       if (records.some((r) => r.type === 'childList' || r.attributeName === 'open')) sync()
@@ -145,11 +159,13 @@ export function useVideoLayout(
       window.removeEventListener('resize', sync)
       document.removeEventListener('scroll', schedule, true)
       document.removeEventListener('visibilitychange', sync)
-      // Keep already paused shares paused through a layout change.
-      for (const label of tracks)
-        if (previous.get(label) !== JSON.stringify([null, true]))
-          void position(label, null, false).catch(() => {})
+      // A changing list of watches reuses the same root and subscriptions.
+      // Only a genuine unmount should suspend the entire room.
+      queueMicrotask(() => {
+        if (root.isConnected) return
+        for (const label of tracks) void position(label, null, true, false).catch(() => {})
+      })
     }
-  }, [key, pauseHidden])
+  }, [key])
   return ref
 }

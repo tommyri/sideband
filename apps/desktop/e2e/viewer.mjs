@@ -1,22 +1,21 @@
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
-export async function setupViewer(page, member) {
+export async function setupViewer(page, member, count = 2) {
+  const guests = ['Mina', 'Owen', 'Sam', 'Ren'].slice(0, count)
+  const users = guests.map((name) => name.toLowerCase())
   await page.addInitScript(connectRoom, {
     roomName: 'Green Room',
-    members: [member('jules', 'Jules'), member('mina', 'Mina'), member('owen', 'Owen')],
-    occupants: ['mina', 'owen'].map((userId) => ({ userId, channelId: 'voice' })),
+    members: [member('jules', 'Jules'), ...guests.map((name, i) => member(users[i], name))],
+    occupants: users.map((userId) => ({ userId, channelId: 'voice' })),
   })
-  await page.addInitScript(() => {
+  await page.addInitScript((users) => {
     const invoke = window.__TAURI_INTERNALS__.invoke
     window.video = {
       canShare: true,
       share: null,
       watching: [],
-      tracks: [
-        { user: 'mina', track: 7, channel: 'voice' },
-        { user: 'owen', track: 8, channel: 'voice' },
-      ],
+      tracks: users.map((user, i) => ({ user, track: 7 + i, channel: 'voice' })),
     }
     window.placement = {}
     window.actions = []
@@ -37,6 +36,8 @@ export async function setupViewer(page, member) {
           quality: 'auto',
           full: { height: 1440, fps: 30 },
           low: { height: 360, fps: 15 },
+          tileLimited: false,
+          receivingLow: false,
           received: { height: 1440, fps: 30 },
           track: trackId,
           label: 'viewer-' + trackId,
@@ -48,20 +49,36 @@ export async function setupViewer(page, member) {
       }
       if (command === 'viewer_sound') {
         const item = watching.find((v) => v.label === args.label)
+        if (item.sound.muted !== args.mix.muted) item.manualMute = true
         item.sound = { ...item.sound, ...args.mix }
         return structuredClone(item.sound)
       }
       if (command === 'playback_quality') {
         const item = watching.find((v) => v.label === args.label)
         item.quality = args.quality
-        item.received = args.quality === 'dataSaver' ? item.low : item.full
+        item.receivingLow =
+          args.quality === 'dataSaver' || (item.tileLimited && args.quality === 'auto')
+        item.received = item.receivingLow ? item.low : item.full
         return
       }
       if (command === 'position_viewer') {
         window.placement[args.label] = args
+        const item = watching.find((v) => v.label === args.label)
+        if (users.length >= 3 && item && args.bounds) {
+          item.tileLimited = args.tile
+          item.receivingLow = item.quality === 'dataSaver' || (args.tile && item.quality === 'auto')
+          item.received = item.receivingLow ? item.low : item.full
+        }
         return
       }
       if (command === 'viewer_action') {
+        if (args.action === 'select') {
+          for (const player of watching) {
+            if (player.sound && !player.popped && !player.manualMute)
+              player.sound.muted = player.label !== args.label
+          }
+          return ''
+        }
         window.actions.push(args.action)
         if (args.action === 'stop')
           window.video.watching = watching.filter((v) => v.label !== args.label)
@@ -71,7 +88,7 @@ export async function setupViewer(page, member) {
       }
       return invoke(command, args)
     }
-  })
+  }, users)
 }
 
 export async function checkViewer(page, url, member) {
@@ -135,11 +152,13 @@ export async function checkViewer(page, url, member) {
   await page.waitForFunction(() => window.video.watching[0].quality === 'preferFull')
   await page.evaluate(() => {
     const main = window.video.watching[0]
+    main.receivingLow = true
     main.received = main.low
   })
   await stage.locator('.quality-slow').waitFor()
   await page.evaluate(() => {
     const main = window.video.watching[0]
+    main.receivingLow = false
     main.received = main.full
   })
   await stage.locator('.quality-slow').waitFor({ state: 'detached' })
@@ -311,4 +330,172 @@ export async function checkPopup(page, url) {
     'exitFullscreen',
     'return',
   ])
+}
+
+export async function checkGroup(page, url, member) {
+  await setupViewer(page, member, 3)
+  await page.goto(url)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const tile = (track) => page.locator('[data-viewer="viewer-' + track + '"]')
+  const pic = (track) => tile(track).locator('[data-picture]')
+  const desktop = page.viewportSize().width > 960
+  const stage = page.locator('.viewer-grid')
+  const listen = async (tracks) =>
+    page.waitForFunction((expected) => {
+      const audible = window.video.watching
+        .filter((v) => !v.sound.muted && !window.placement[v.label]?.pause)
+        .map((v) => v.track)
+      return String(expected) === String(audible)
+    }, tracks)
+  await button('Members').waitFor()
+  for (const name of ['Mina', 'Owen', 'Sam']) {
+    if (await button('Channels').isVisible()) await button('Channels').click()
+    await button('Watch ' + name + '’s screen').click()
+    await button('Volume for ' + name + '’s share').waitFor()
+  }
+  await page.waitForFunction(
+    () => Object.values(window.placement).filter((p) => p.tile && p.bounds).length === 3,
+  )
+  await listen([7])
+  const quality = tile(7).getByRole('button', { name: 'Playback quality' })
+  await quality.click()
+  await page.getByText('Receiving 360p · 15 FPS for this tile size').waitFor()
+  assert.equal(await stage.locator('.quality-slow').count(), 0)
+  await page.getByRole('menuitemradio', { name: /Data saver/ }).click()
+  await pic(7).dblclick()
+  await button('Grid').waitFor()
+  await page.waitForFunction(
+    () => !window.placement['viewer-7'].tile && window.placement['viewer-7'].bounds,
+  )
+  assert.equal(await page.evaluate(() => window.video.watching[0].quality), 'dataSaver')
+  if (desktop) {
+    await page.waitForFunction(
+      () => window.placement['viewer-9'].tile && window.placement['viewer-9'].bounds,
+    )
+    await pic(9).click()
+  } else {
+    await page.waitForFunction(
+      () => window.placement['viewer-9'].pause && window.placement['viewer-8'].pause,
+    )
+    await button('Sam').press('Enter')
+  }
+  await listen([9])
+  await page.waitForFunction(
+    () => !window.placement['viewer-9'].tile && window.placement['viewer-9'].bounds,
+  )
+  await button('Grid').press('Space')
+  await button('Focus Sam’s screen').waitFor()
+  assert.ok(await button('Focus Sam’s screen').evaluate((b) => b === document.activeElement))
+  await listen([9])
+
+  // Returning from another chat restores the grid, even after switching in the mini player.
+  if (await button('Channels').isVisible()) await button('Channels').click()
+  await button('Open text channel general').click()
+  await button('Choose share, watching Sam').click()
+  await page.getByRole('menuitemradio', { name: 'Mina’s screen' }).click()
+  await listen([7])
+  await button('Return to room').click()
+  await button('Focus Sam’s screen').waitFor()
+  await page.waitForFunction(
+    () => Object.values(window.placement).filter((p) => p.bounds && p.tile).length === 3,
+  )
+  await listen([7])
+  if (desktop) {
+    // The Windows GPU child forwards activations to the same controls.
+    await page.evaluate(() => window.pictureClick('viewer-7', true))
+    await button('Grid').waitFor()
+    await page.evaluate(() => window.pictureClick('viewer-9', false))
+    await listen([9])
+  } else {
+    await button('Focus Sam’s screen').press('Enter')
+    await listen([9])
+    await button('Grid').click()
+  }
+  await button('Volume for Owen’s share').click()
+  await button('Unmute').click()
+  await page.getByRole('slider').fill('25')
+  await button('Mute').and(page.getByRole('dialog').getByRole('button')).click()
+  await button('Unmute').click()
+  await page.waitForFunction(
+    () => window.video.watching[1].sound.volume === 25 && !window.video.watching[1].sound.muted,
+  )
+  if (desktop) assert.ok(await page.evaluate(() => !!window.placement['viewer-9'].bounds))
+  await page.keyboard.press('Escape')
+  await listen([8, 9])
+  if (desktop) {
+    await button('Hide thumbnails').click()
+    await listen([9])
+    await button('Show thumbnails').click()
+    await listen([8, 9])
+    await button('Focus Mina’s screen').press('Enter')
+    await listen([7, 8])
+  } else {
+    await button('Focus Mina’s screen').press('Enter')
+    await listen([7])
+  }
+  // The privacy slate clears a focused picture without selecting a new listener.
+  await page.evaluate(() => {
+    window.video.watching[0].state = 'private'
+  })
+  await tile(7).getByText('Sharing paused').waitFor()
+  await page.waitForFunction(() => !window.placement['viewer-7'].bounds)
+  assert.ok(await page.evaluate(() => window.video.watching[2].sound.muted))
+  await page.evaluate(() => {
+    window.video.watching[0].state = 'playing'
+  })
+  await page.waitForFunction(() => !!window.placement['viewer-7'].bounds)
+  await button('Fullscreen Mina’s screen').click()
+  await listen([7])
+  await page.keyboard.press('Escape')
+  await stage.waitFor()
+  await page.evaluate(() => {
+    window.video.watching = window.video.watching.filter((v) => v.track !== 7)
+    window.video.tracks = window.video.tracks.filter((v) => v.track !== 7)
+  })
+  await page.getByText('Mina stopped sharing.').waitFor()
+  await button('Focus Sam’s screen').waitFor()
+  await listen([8])
+  assert.equal(await page.evaluate(() => window.video.watching[0].sound.volume), 25)
+}
+
+export async function checkStrip(page, url, member) {
+  await setupViewer(page, member, 4)
+  await page.goto(url)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  for (const name of ['Mina', 'Owen', 'Sam', 'Ren']) {
+    await button('Watch ' + name + '’s screen').click()
+    await button('Volume for ' + name + '’s share').waitFor()
+  }
+  await button('Focus Mina’s screen').click()
+  const visiblePair = (first, last, hidden) =>
+    page.waitForFunction(
+      ([first, last, hidden]) => {
+        const p = (n) => window.placement['viewer-' + n]
+        return p(7)?.bounds && !p(7).tile && p(first)?.bounds && p(last)?.bounds && p(hidden)?.pause
+      },
+      [first, last, hidden],
+    )
+  await visiblePair(8, 9, 10)
+  await page.evaluate(() => window.pictureScroll('viewer-8', 1))
+  await visiblePair(9, 10, 8)
+  await button('Focus Owen’s screen').focus()
+  await visiblePair(8, 9, 10)
+  await button('Focus Owen’s screen').press('Enter')
+  await page.waitForFunction(
+    () => !window.placement['viewer-8'].tile && window.placement['viewer-8'].bounds,
+  )
+  await button('Focus Ren’s screen').press('Enter')
+  await page.setViewportSize({ width: 760, height: 600 })
+  await button('Ren').waitFor()
+  await page.setViewportSize({ width: 608, height: 480 })
+  await page.waitForFunction(() => {
+    const names = document.querySelector('.viewer-tabs')
+    const selected = names.querySelector('[aria-pressed=true]')
+    const bounds = names.getBoundingClientRect()
+    const tab = selected.getBoundingClientRect()
+    return tab.left >= bounds.left && tab.right <= bounds.right
+  })
+  await page.waitForFunction(() =>
+    [7, 8, 9].every((track) => window.placement['viewer-' + track]?.pause),
+  )
 }

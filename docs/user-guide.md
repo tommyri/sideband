@@ -329,9 +329,12 @@ share shows **LIVE** without a Watch button. **PAUSED** means the
 sender has hidden the picture and silenced the share. You can stay
 in the player. When they resume, your volume and mute choices remain.
 
-- Watch a second share to see a grid. Choose **Focus** to enlarge one,
-  select another name to switch, or choose **Grid** to see them together.
-  Press Escape to exit **Fullscreen**.
+- Watch a second share to see a grid. Double-click a picture to switch
+  between **Focus** and **Grid**. You can also Tab to either button and
+  press Enter or Space. Press Escape to exit **Fullscreen**.
+- In Focus, choose another thumbnail to enlarge it. **Hide thumbnails**
+  switches to names and pauses the hidden shares. Small windows use
+  names automatically. Select a name to switch pictures.
 - Open another conversation to keep watching in a mini player. Drag its
   grip to a corner or focus the grip and use the arrow keys. Select a
   name to switch shares. Other shares in the mini player pause until
@@ -341,6 +344,27 @@ in the player. When they resume, your volume and mute choices remain.
   **Return to room** moves the picture back above chat.
 - **Stop watching** or close a pop-out to stop just that share and stay
   in voice. Leaving voice ends all shares you were watching.
+
+#### Choose what you hear
+
+The first share with sound starts at 50%. Sound follows the picture you
+focus. Grid keeps that choice. If the person pauses or stops sharing,
+Sideband won’t turn on someone else’s sound.
+
+Use the speaker beside a name to change the volume, mute that share or
+turn on **Lower sound during conversation**. Unmute a second visible
+share to hear both. Sideband remembers your choices when you switch
+pictures. Hidden shares go silent. Pop-outs keep playing independently.
+**Deafen** silences every share and the call.
+
+#### Choose picture quality
+
+**Auto** uses a smaller version for thumbnails and small grid pictures
+when the sender offers one. Focus gives the large picture priority.
+Open **Playback quality** to see why a smaller version is playing.
+**Prefer full quality** tries the larger version even in small tiles.
+**Data saver** keeps the smaller one even in Focus. Each choice affects
+only your view of that share. With just one version, there’s no menu.
 
 ## Audio settings
 

@@ -58,6 +58,8 @@ pub(super) struct Sound {
     pub route: u32,
     pub decoder: Option<Box<app_audio::Playout>>,
     pub mix: Option<ShareMix>,
+    pub focus: Option<bool>,
+    pub manual_mute: bool,
     pub clock: Option<AudioClock>,
     attenuation: Attenuation,
 }

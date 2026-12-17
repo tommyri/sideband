@@ -170,6 +170,37 @@ pub enum PlaybackQuality {
     PreferFull,
 }
 
+/// Physical size is meaningful only for grid tiles and thumbnails. A focused
+/// picture has no layout cap, even on a small display.
+#[derive(Default, Clone, Copy)]
+struct Preference {
+    choice: PlaybackQuality,
+    tile: Option<(u32, u32)>,
+    sent: (u32, u32, bool),
+}
+
+enum Change {
+    Choice(PlaybackQuality),
+    Tile(Option<(u32, u32)>),
+}
+
+impl Preference {
+    fn limits(self, low: Option<&v1::Rendition>) -> (u32, u32, bool) {
+        if let Some(low) = low
+            && (self.choice == PlaybackQuality::DataSaver
+                || (self.choice == PlaybackQuality::Auto && fits_tile(self.tile, low)))
+        {
+            return (low.height, low.fps, false);
+        }
+        (0, 0, self.choice == PlaybackQuality::PreferFull)
+    }
+}
+
+// A letterboxed image is limited by the first edge it reaches.
+fn fits_tile(tile: Option<(u32, u32)>, low: &v1::Rendition) -> bool {
+    tile.is_some_and(|(w, h)| w <= low.width || h <= low.height)
+}
+
 /// A generation-bound video subscription. Drop unsubscribes and frees queued media.
 pub struct VideoSubscription {
     /// Initial announcement. Only the subscription identity stays fixed.
@@ -182,7 +213,7 @@ pub struct VideoSubscription {
     media: MediaLink,
     sound: Mutex<Sound>,
     // Serialize control changes only. Neither media pump takes this lock.
-    quality: tokio::sync::Mutex<PlaybackQuality>,
+    quality: tokio::sync::Mutex<Preference>,
 }
 impl VideoSubscription {
     /// Current video packet route. A zero route means the publisher paused.
@@ -213,34 +244,49 @@ impl VideoSubscription {
         (low.height < full.height || low.fps < full.fps).then(|| low.clone())
     }
 
-    fn limits(&self, quality: PlaybackQuality) -> Result<(u32, u32), Error> {
-        match quality {
-            PlaybackQuality::Auto | PlaybackQuality::PreferFull => Ok((0, 0)),
-            PlaybackQuality::DataSaver => self
-                .data_saver_rendition()
-                .map(|low| (low.height, low.fps))
-                .ok_or(Error::Protocol("lower rendition unavailable")),
-        }
+    /// Whether Auto can serve this physical tile using the smaller picture.
+    pub fn fits_lower_level(&self, tile: Option<(u32, u32)>) -> bool {
+        self.data_saver_rendition()
+            .is_some_and(|low| fits_tile(tile, &low))
     }
 
-    /// Apply a choice to this viewer alone. While hidden, defer the change
-    /// to the first group on resume without resubscribing in the background.
+    /// Change only the layout hint. A missing tile means no size restriction.
+    pub async fn set_video_tile(&self, tile: Option<(u32, u32)>) -> Result<(), Error> {
+        self.update_limits(Change::Tile(tile)).await
+    }
+
+    /// Change the viewer's preference without overwriting the current layout.
     pub async fn set_quality(&self, quality: PlaybackQuality) -> Result<(), Error> {
+        self.update_limits(Change::Choice(quality)).await
+    }
+
+    async fn update_limits(&self, change: Change) -> Result<(), Error> {
         let mut current = self.quality.lock().await;
         if !self.valid() {
             return Err(Error::Disconnected);
         }
-        let (max_height, max_fps) = self.limits(quality)?;
-        if *current != quality && !self.slot.pending.lock().paused {
+        let low = self.data_saver_rendition();
+        let mut next = *current;
+        match change {
+            Change::Choice(PlaybackQuality::DataSaver) if low.is_none() => {
+                return Err(Error::Protocol("lower rendition unavailable"));
+            }
+            Change::Choice(choice) => next.choice = choice,
+            Change::Tile(tile) => next.tile = tile,
+        }
+        let limits = next.limits(low.as_ref());
+        if current.sent != limits && !self.slot.pending.lock().paused {
+            let (max_height, max_fps, prefer_full) = limits;
             self.command(Msg::SetPreferredQuality(v1::SetPreferredQuality {
                 track_id: self.track.track_id,
                 max_height,
                 max_fps,
-                prefer_full: quality == PlaybackQuality::PreferFull,
+                prefer_full,
             }))
             .await?;
+            next.sent = limits;
         }
-        *current = quality;
+        *current = next;
         Ok(())
     }
 
@@ -255,7 +301,7 @@ impl VideoSubscription {
             let slots = self.slots.lock();
             let first = !slots.values().any(|slot| slot.listener.get().is_some());
             self.slot.listener.set(Arc::downgrade(self)).ok()?;
-            sound.mix = Some(ShareMix::new(first));
+            sound.mix = Some(ShareMix::new(sound.focus.unwrap_or(first)));
         }
         sound.mix
     }
@@ -277,12 +323,35 @@ impl VideoSubscription {
         }
         let mut sound = self.sound.lock();
         let previous = sound.mix.ok_or(Error::Protocol("share sound inactive"))?;
+        if previous.muted != mix.muted {
+            sound.manual_mute = true;
+        }
+        self.apply_mix(&mut sound, previous, mix);
+        Ok(())
+    }
+
+    /// Follow the selected picture until the listener explicitly mutes or
+    /// unmutes this share. Volume and conversation attenuation are independent.
+    pub fn focus_share_sound(&self, focused: bool) {
+        let mut sound = self.sound.lock();
+        sound.focus = Some(focused);
+        if !sound.manual_mute
+            && let Some(previous) = sound.mix
+        {
+            let mix = ShareMix {
+                muted: !focused,
+                ..previous
+            };
+            self.apply_mix(&mut sound, previous, mix);
+        }
+    }
+
+    fn apply_mix(&self, sound: &mut Sound, previous: ShareMix, mix: ShareMix) {
         if previous.silent() != mix.silent() {
             sound.clear();
             self.slot.pending.lock().audio = app_audio::Inbox::default();
         }
         sound.mix = Some(mix);
-        Ok(())
     }
 
     /// Pull one 10 ms stereo quantum on a playback worker, outside the audio
@@ -444,10 +513,11 @@ impl VideoSubscription {
 
     /// Start or resume delivery after releasing any host client lock.
     pub async fn subscribe(&self) -> Result<(), Error> {
-        let quality = self.quality.lock().await;
+        let mut quality = self.quality.lock().await;
         // A source change can remove the low lane while this viewer is
         // hidden. Keep the preference and accept the only available picture.
-        let (max_height, max_fps) = self.limits(*quality).unwrap_or_default();
+        let (max_height, max_fps, prefer_full) =
+            quality.limits(self.data_saver_rendition().as_ref());
         // The first keyframe may arrive before the control reply.
         self.slot.pending.lock().paused = false;
         let result = self
@@ -456,10 +526,12 @@ impl VideoSubscription {
                 renditions: true,
                 max_height,
                 max_fps,
-                prefer_full: *quality == PlaybackQuality::PreferFull,
+                prefer_full,
             }))
             .await;
-        if result.is_err() {
+        if result.is_ok() {
+            quality.sent = (max_height, max_fps, prefer_full);
+        } else {
             self.pause_local();
         }
         result
