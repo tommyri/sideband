@@ -17,11 +17,12 @@ code (the Windows hook fallback, or a waiver in T-106).
 ## Current work order
 
 **Screen sharing · 17 December.** [T-196](T-196-screen-share-audio.md)
-has stereo transport and macOS app capture. For a window use its app’s
-audio. For a whole screen add computer audio with Sideband excluded.
-The macOS desktop can capture a supported window’s app. Verify its
-isolation and timing with real devices. Displays and other platforms
-still send video only.
+implements full-screen sound on Windows and macOS. Run the
+[Windows isolation check](T-196-screen-share-audio.md#checking-display-audio)
+on a gaming PC first, then test with a game, a call and a headset switch.
+The Mac passed a local tone check with two external apps and a helper.
+The Windows audio module passed a cross-target type check. Windows
+runtime and installed two-computer checks remain open.
 [T-197](T-197-share-quality.md) adds gaming presets, live quality changes
 and individual viewer limits. A game and desktop comparison with two
 viewers remains before acceptance.

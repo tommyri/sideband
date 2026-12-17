@@ -7489,6 +7489,7 @@ dependencies = [
  "cpal",
  "criterion",
  "dispatch2",
+ "libc",
  "nnnoiseless",
  "objc2",
  "objc2-app-kit",
@@ -7508,6 +7509,9 @@ dependencies = [
  "ss-core",
  "thiserror 2.0.21",
  "tracing",
+ "windows",
+ "windows-core 0.62.2",
+ "windows-version",
 ]
 
 [[package]]

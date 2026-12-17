@@ -64,8 +64,10 @@ use synthetic stereo input without OS recording permission.
 - [x] Implement the source-based picker and check both supported and
       unavailable sources with a simulated desktop bridge.
 - [x] Connect the macOS window sender to its independent Stop sound action.
-- [ ] Check sound timing and isolation on hardware. Display audio needs
-      the exclusion backend tracked in [T-196](T-196-screen-share-audio.md).
+- [x] Connect the same controls to the Windows and macOS display backends
+      in [T-196](T-196-screen-share-audio.md#checking-display-audio).
+- [ ] Check installed sound timing and isolation on hardware, starting
+      with a game and voice chat on a Windows PC.
 - [x] Compare the running layouts with approved desktop and compact frames.
 - [ ] Record live two-viewer checks separately from synthetic results.
 
@@ -98,12 +100,14 @@ sound scope, quality presets, frame rate, bitrate and connection. Failures
 remain visible with the panel closed. Escape closes the quality menu
 before the details panel, then restores focus to LIVE.
 
-Only a supported macOS window can currently send sound. Each picker refresh
-generates new source IDs. The native registry holds the process identity,
-window and Core Audio object. Previews use video only. After Share the
-publisher rechecks ownership, speaking rights and the selected scope before
-opening a private tap. The macOS bundle has the permission explanation.
-A failed tap leaves video available. Silent input alone is never a failure.
+The first implementation in `eba4c56` sent sound from a supported macOS
+window. The display path now uses the same controls for full-screen audio
+on Windows and macOS. A window still requires its own verified owner.
+Each picker refresh generates new source IDs. Previews use video only.
+After Share the publisher checks the source and speaking rights before
+preparing the native capture. The macOS bundle has the permission
+explanation. A failed capture leaves video available. Silent input alone
+is never a failure.
 
 Stop sound targets a single publication and joins the capture worker
 outside the UI thread, even while a new encoder starts or a frame is
@@ -155,9 +159,10 @@ cargo test -p ss-server --test client_core --features ss-client-core/screen-shar
 
 The test clock crosses the 32-bit wrap point. A mixer test injects 25 ms
 of queued playback and checks the expected timestamp and stereo levels.
-No microphone, real application, desktop recording permission or physical
-output device was used. The visible flash, device changes, game audio
-isolation and real listening checks remain open.
+These playback tests used no recording permissions or physical devices.
+See [the separate Mac isolation run](T-196-screen-share-audio.md#checking-display-audio).
+The visible flash, device changes, game audio isolation and live listening
+checks remain open.
 
 ### FigCraft review
 

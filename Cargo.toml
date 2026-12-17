@@ -26,7 +26,7 @@ x11rb = { version = "0.14", features = ["xinput", "xkb"] }
 evdev = "0.13"
 inotify = { version = "0.11", default-features = false }
 zbus = { version = "6.2.1", default-features = false, features = ["tokio"] }
-# Private, single-application Core Audio taps and their owning applications.
+# Private Core Audio taps for window and display sharing.
 objc2-core-audio = { version = "0.3.2", default-features = false, features = [
   "std", "AudioHardware", "HostTime", "block2", "dispatch2", "objc2",
   "objc2-core-audio-types", "objc2-foundation",
@@ -204,6 +204,9 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 ulid = { version = "3", features = ["serde"] }
+libc = "0.2"
+windows-core = "0.62"
+windows-version = "0.1.7"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_Security",

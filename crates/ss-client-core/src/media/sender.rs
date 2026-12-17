@@ -1,9 +1,9 @@
 //! Capture/encode integration with Sideband video groups.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod capture;
-#[cfg(target_os = "macos")]
-pub use capture::AppAudioControl;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use capture::{AppAudioControl, AppAudioTarget};
 
 use crate::{
     ConnectionState, StateStore,
@@ -43,7 +43,7 @@ pub enum ScreenShareError {
 /// pull-driven because native video frames are thread-confined; the desktop shell
 /// owns capture and encoding together on a dedicated local executor.
 pub struct ScreenShareSession {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     sound: capture::Sound,
     client: ScreenShareHandle,
     publisher: ss_video::Publisher,
@@ -102,7 +102,7 @@ impl ScreenShareSession {
         let sender = VideoTrackSender::from_quinn(connection.clone(), track)?;
         Ok((
             Self {
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 sound: capture::Sound::Off,
                 events,
                 client,
@@ -131,7 +131,7 @@ impl ScreenShareSession {
     pub async fn read_picture(&mut self) -> Result<ss_video::Frame, ScreenShareError> {
         let next = self.publisher.read().await;
         if matches!(next, Err(ss_video::Error::SourceEnded)) {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             self.stop_app_audio();
             let _ = self.writer.finish_all();
             let _ = self.client.stop_stream(ss_proto::v1::StopStream {}).await;
@@ -219,7 +219,7 @@ impl ScreenShareSession {
     }
 
     fn screen_time(&self) -> Option<u32> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if let capture::Sound::Active(worker) = &self.sound {
             return Some(worker.now());
         }
@@ -256,7 +256,7 @@ impl ScreenShareSession {
 
     /// Finish the active groups and remove the published track.
     pub async fn stop(mut self) -> Result<(), ScreenShareError> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         self.stop_app_audio();
         let finish = self.writer.finish_all();
         let stop = self.client.stop_stream(ss_proto::v1::StopStream {}).await;

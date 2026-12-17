@@ -1,9 +1,9 @@
-//! A picker entry may carry a native window identity. Only a boolean
+//! A picker entry may carry a display or window grant. Only a boolean
 //! crosses the picker bridge. No audio is opened for a preview.
 use serde::{Serialize, Serializer};
 use ss_client_core::media::{ScreenShareError, ScreenShareHandle, ScreenShareSession};
 use ss_video::{PublisherConfig, Source};
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use {
     ss_client_core::media::{AppAudioControl, AppAudioError, AppAudioTarget},
     std::sync::Arc,
@@ -13,24 +13,17 @@ use {
 pub(super) enum Scope {
     #[default]
     VideoOnly,
-    #[cfg(target_os = "macos")]
-    Window(AppAudioTarget),
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    Selected(AppAudioTarget),
 }
 
 impl Scope {
     pub fn resolve(source: &Source) -> Self {
-        #[cfg(target_os = "macos")]
-        if source.kind == ss_video::SourceKind::Window
-            && let Some(name) = source.app.as_deref()
-            && let Ok(window) = source.id.parse()
-            && let Some(target) = AppAudioTarget::for_window(window)
-            && target.has_name(name)
-        {
-            return Self::Window(target);
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if let Some(target) = AppAudioTarget::resolve(source) {
+            return Self::Selected(target);
         }
-        // Never substitute a monitor mix or a different application.
-        // A display needs guaranteed exclusion of Sideband and its helpers.
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let _ = source;
         Self::VideoOnly
     }
@@ -46,8 +39,8 @@ impl Scope {
     ) -> Result<ScreenShareSession, ScreenShareError> {
         let (session, _) = match self {
             Self::VideoOnly => ScreenShareSession::start_owned(handle, config).await?,
-            #[cfg(target_os = "macos")]
-            Self::Window(target) => {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Self::Selected(target) => {
                 ScreenShareSession::start_owned_with_app_audio(handle, config, target.clone())
                     .await?
             }
@@ -60,15 +53,15 @@ impl Scope {
 pub(super) enum Live {
     #[default]
     Off,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Failed(AppAudioError),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Capture(Arc<AppAudioControl>),
 }
 
 impl Live {
     pub fn attach(session: &ScreenShareSession) -> Self {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             if let Some(control) = session.app_audio_control() {
                 return Self::Capture(control);
@@ -77,13 +70,13 @@ impl Live {
                 return Self::Failed(error);
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let _ = session;
         Self::Off
     }
 
     pub fn stop(&self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if let Self::Capture(control) = self {
             control.stop();
         }
@@ -91,7 +84,7 @@ impl Live {
 
     // Read at snapshot time, independently of video frame delivery.
     fn status(&self) -> &'static str {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             let failure = match self {
                 Self::Off => return "off",
@@ -108,7 +101,7 @@ impl Live {
                 _ => "lost",
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         "off"
     }
 }
@@ -124,7 +117,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_display_portal_or_anonymous_window_can_inherit_an_app() {
+    fn no_invalid_display_portal_or_anonymous_window_can_grant_audio() {
         for kind in [
             ss_video::SourceKind::Display,
             ss_video::SourceKind::Portal,
@@ -132,7 +125,7 @@ mod tests {
         ] {
             let source = Source {
                 kind,
-                id: "8".into(),
+                id: "invalid".into(),
                 app: None,
                 label: "Test".into(),
                 width: 800,
@@ -143,7 +136,7 @@ mod tests {
         assert_eq!(Live::Off.status(), "off");
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
     fn failures_have_only_local_categories() {
         assert_eq!(Live::Failed(AppAudioError::Denied).status(), "denied");

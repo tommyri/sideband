@@ -10,7 +10,7 @@ publish = false
 [features]
 default = []
 macos-voiceio = ["ss-audio/macos-voiceio"]
-screen-share = ["dep:ss-video", "ss-audio/macos-app-audio"]
+screen-share = ["dep:ss-video", "ss-audio/share-audio"]
 
 [dependencies]
 quinn.workspace = true

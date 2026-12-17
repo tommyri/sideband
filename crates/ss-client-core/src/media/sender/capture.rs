@@ -1,12 +1,15 @@
-//! Per-publication macOS sound. The serial HAL callback only fills a ring.
-//! This worker owns the tap and can stop even while video awaits a frame.
+//! Per-publication sound. Each backend only fills a bounded ring.
+//! The worker can stop capture even while video awaits a frame.
 
 use super::{ScreenShareError, ScreenShareHandle, ScreenShareSession};
 use crate::media::{
-    AppAudioError as Error, AppAudioSender, AppAudioTarget, AudioClock, app_audio::publishing_seat,
+    AppAudioError as Error, AppAudioSender, AudioClock, app_audio::publishing_seat,
 };
 use parking_lot::Mutex;
-use ss_audio::{app_audio, platform::macos_app_audio::Capture};
+use ss_audio::{
+    app_audio,
+    platform::share::{self, Capture},
+};
 use ss_video::{Source, SourceKind};
 use std::{
     sync::{Arc, OnceLock, mpsc},
@@ -21,7 +24,7 @@ pub(super) enum Sound {
 }
 
 impl ScreenShareSession {
-    /// Consume a fresh app selection. A failed audio setup leaves a normal
+    /// Consume a fresh grant bound to this video source. A failed audio setup leaves a normal
     /// video publication. Check `app_audio_status` for the local reason.
     pub async fn start_owned_with_app_audio(
         client: ScreenShareHandle,
@@ -29,9 +32,17 @@ impl ScreenShareSession {
         target: AppAudioTarget,
     ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
         let preset = config.preset;
-        let source = window_id(&config.source);
+        let grant = target.bind(&config.source);
         let (publisher, codec) = ss_video::Publisher::open(config).await?;
-        let prepared = source.and_then(|id| Prepared::open(&client, id, target));
+        // Native activation may wait for Windows or a macOS permission
+        // prompt. Keep cancellation and the video executor responsive.
+        // A cancelled preparation drops a stopped device, never a live one.
+        let handle = client.clone();
+        let prepared = tokio::task::spawn_blocking(move || {
+            grant.and_then(|grant| Prepared::open(&handle, grant))
+        })
+        .await
+        .unwrap_or(Err(Error::Capture));
         let (mut session, codec) =
             Self::publish(client, publisher, codec, preset, prepared.is_ok()).await?;
         let result = match prepared {
@@ -69,17 +80,69 @@ impl ScreenShareSession {
     }
 }
 
-// A display needs verified Sideband exclusion. It must never use a window
-// grant, and a missing or malformed window ID must never mean computer audio.
-fn window_id(source: &Source) -> Result<u32, Error> {
-    match source.kind {
-        SourceKind::Window => source
-            .id
-            .parse()
-            .ok()
-            .filter(|id| *id != 0)
-            .ok_or(Error::SourceLost),
-        SourceKind::Display | SourceKind::Portal => Err(Error::Unavailable),
+/// Opaque grant owned by the native source registry. A missing window
+/// identity never becomes a request for computer audio.
+#[derive(Clone)]
+pub struct AppAudioTarget {
+    id: String,
+    grant: Grant,
+}
+
+#[derive(Clone)]
+enum Grant {
+    Display,
+    #[cfg(target_os = "macos")]
+    Window(share::Window),
+}
+
+// Native display IDs come from the selected video backend. Windows uses
+// display:N, ScreenCaptureKit uses N. Zero is a valid first display.
+fn display_id(id: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    let Some(id) = id.strip_prefix("display:") else {
+        return false;
+    };
+    id.parse::<u32>().is_ok_and(|index| index.to_string() == id)
+}
+
+impl AppAudioTarget {
+    /// Resolve metadata only. This never opens or previews audio.
+    pub fn resolve(source: &Source) -> Option<Self> {
+        let grant = match source.kind {
+            SourceKind::Display
+                if display_id(&source.id) && source.app.is_none() && share::display_available() =>
+            {
+                Grant::Display
+            }
+            #[cfg(target_os = "macos")]
+            SourceKind::Window => {
+                let window = share::Window::for_window(source.id.parse().ok()?)?;
+                if !window.has_name(source.app.as_deref()?) {
+                    return None;
+                }
+                Grant::Window(window)
+            }
+            _ => return None,
+        };
+        Some(Self {
+            id: source.id.clone(),
+            grant,
+        })
+    }
+
+    fn bind(self, source: &Source) -> Result<Grant, Error> {
+        if self.id != source.id {
+            return Err(Error::SourceLost);
+        }
+        match (&self.grant, source.kind) {
+            (Grant::Display, SourceKind::Display)
+                if source.app.is_none() && display_id(&source.id) => {}
+            #[cfg(target_os = "macos")]
+            (Grant::Window(window), SourceKind::Window)
+                if source.id.parse().is_ok_and(|id| window.matches(id)) => {}
+            _ => return Err(Error::SourceLost),
+        }
+        Ok(self.grant)
     }
 }
 
@@ -90,16 +153,9 @@ struct Prepared {
 }
 
 impl Prepared {
-    fn open(
-        client: &ScreenShareHandle,
-        window: u32,
-        target: AppAudioTarget,
-    ) -> Result<Self, Error> {
+    fn open(client: &ScreenShareHandle, grant: Grant) -> Result<Self, Error> {
         if publishing_seat(&client.store.read(), client.generation).is_none() {
             return Err(Error::Restricted);
-        }
-        if !target.matches(window) {
-            return Err(Error::SourceLost);
         }
         // Share a monotonic origin between both tracks. A silent microphone
         // or an absent voice clock must not freeze sound or video.
@@ -113,7 +169,12 @@ impl Prepared {
             at: Instant::now(),
         };
         let (input, frames) = app_audio::channel();
-        let capture = target.prepare(input, || clock.after(clock.at.elapsed()))?;
+        let now = || clock.after(clock.at.elapsed());
+        let capture = match grant {
+            Grant::Display => Capture::display(input, now)?,
+            #[cfg(target_os = "macos")]
+            Grant::Window(target) => target.prepare(input, now)?,
+        };
         Ok(Self {
             capture,
             frames,
@@ -232,30 +293,58 @@ mod tests {
     use super::*;
 
     #[test]
-    fn app_audio_window_grants_never_apply_to_displays_or_portal_sources() {
-        let source = |kind, id: &str| Source {
-            kind,
+    fn app_audio_display_grant_needs_the_same_native_display() {
+        let id = if cfg!(target_os = "windows") {
+            "display:0"
+        } else {
+            "0"
+        };
+        let grant = || AppAudioTarget {
             id: id.into(),
-            label: "Example".into(),
+            grant: Grant::Display,
+        };
+        let mut source = Source {
+            kind: SourceKind::Display,
+            id: id.into(),
+            label: "Display".into(),
             app: None,
             width: 800,
             height: 600,
         };
+        assert!(matches!(grant().bind(&source), Ok(Grant::Display)));
         assert_eq!(
-            window_id(&source(SourceKind::Display, "42")),
-            Err(Error::Unavailable)
+            AppAudioTarget::resolve(&source).is_some(),
+            share::display_available()
         );
-        assert_eq!(window_id(&source(SourceKind::Window, "42")), Ok(42));
-        for id in ["", "0", "-1", "window", "4294967296"] {
-            assert_eq!(
-                window_id(&source(SourceKind::Window, id)),
-                Err(Error::SourceLost)
-            );
+        for kind in [SourceKind::Window, SourceKind::Portal] {
+            source.kind = kind;
+            assert!(grant().bind(&source).is_err());
+            assert!(AppAudioTarget::resolve(&source).is_none());
         }
-        assert_eq!(
-            window_id(&source(SourceKind::Portal, "42")),
-            Err(Error::Unavailable)
-        );
+        source.kind = SourceKind::Display;
+        source.app = Some("Studio".into());
+        assert!(grant().bind(&source).is_err());
+        source.app = None;
+        source.id = if cfg!(target_os = "windows") {
+            "display:1"
+        } else {
+            "1"
+        }
+        .into();
+        assert!(grant().bind(&source).is_err());
+        for bad in [
+            "",
+            "window:1",
+            "display:",
+            "display:-1",
+            "+1",
+            "-1",
+            "00",
+            "4294967296",
+        ] {
+            source.id = bad.into();
+            assert!(AppAudioTarget::resolve(&source).is_none());
+        }
     }
 
     fn epoch() -> AudioClock {

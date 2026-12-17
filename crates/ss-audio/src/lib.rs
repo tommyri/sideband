@@ -31,8 +31,19 @@ pub mod platform {
 
     #[cfg(target_os = "macos")]
     pub(crate) mod macos;
-    #[cfg(all(target_os = "macos", feature = "macos-app-audio"))]
-    pub mod macos_app_audio;
+    #[cfg(all(feature = "share-audio", target_os = "macos"))]
+    mod macos_app_audio;
+    #[cfg(all(
+        feature = "share-audio",
+        any(target_os = "macos", target_os = "windows")
+    ))]
+    pub mod share;
+    #[cfg(all(feature = "share-audio", target_os = "windows"))]
+    mod windows_app_audio;
+    // The WASAPI packet math runs on every test host without a recording device.
+    #[cfg(all(test, not(target_os = "windows")))]
+    #[path = "windows_app_audio/pcm.rs"]
+    mod windows_pcm;
 }
 
 #[cfg(test)]

@@ -91,10 +91,71 @@ pub(super) fn process_object(pid: i32) -> Option<u32> {
     }
 }
 
-fn description(object: u32) -> Retained<hal::CATapDescription> {
-    let included = NSArray::from_retained_slice(&[NSNumber::new_u32(object)]);
-    // SAFETY: caller gated macOS 14.2. The included array contains one
-    // Core Audio process id, never a PID or a list of exclusions.
+pub(super) fn process_list() -> Result<Vec<u32>, Error> {
+    let system = hal::kAudioObjectSystemObject.cast_unsigned();
+    let address = hal::AudioObjectPropertyAddress {
+        mSelector: hal::kAudioHardwarePropertyProcessObjectList,
+        mScope: GLOBAL,
+        mElement: hal::kAudioObjectPropertyElementMain,
+    };
+    // A process can start or exit between the size and data reads.
+    // Retry once. An incomplete result cannot widen the mix.
+    for _ in 0..2 {
+        let mut bytes = 0;
+        // SAFETY: global process list has no qualifier and returns AudioObjectIDs.
+        access(unsafe {
+            hal::AudioObjectGetPropertyDataSize(
+                system,
+                NonNull::from(&address),
+                0,
+                ptr::null(),
+                NonNull::from(&mut bytes),
+            )
+        })?;
+        if bytes == 0 || !bytes.is_multiple_of(4) || bytes > 4 * 8192 {
+            return Err(Error::SourceLost);
+        }
+        let mut objects = vec![0u32; bytes as usize / 4];
+        let mut written = bytes;
+        // SAFETY: initialized u32 array of the exact requested byte length.
+        let status = unsafe {
+            hal::AudioObjectGetPropertyData(
+                system,
+                NonNull::from(&address),
+                0,
+                ptr::null(),
+                NonNull::from(&mut written),
+                NonNull::from(&mut objects[0]).cast(),
+            )
+        };
+        if status == 0 && written == bytes {
+            objects.sort_unstable();
+            return Ok(objects);
+        }
+    }
+    Err(Error::SourceLost)
+}
+
+pub(super) fn identity(object: u32) -> Option<(i32, String)> {
+    // SAFETY: the process PID is pid_t. HAL transfers a retained CFString
+    // for the process bundle ID. Reject missing IDs and stale mappings.
+    unsafe {
+        let pid = property::<i32>(object, hal::kAudioProcessPropertyPID, GLOBAL, None)?;
+        if pid <= 0 || process_object(pid)? != object {
+            return None;
+        }
+        let raw =
+            property::<*mut CFString>(object, hal::kAudioProcessPropertyBundleID, GLOBAL, None)?;
+        let name = CFRetained::from_raw(NonNull::new(raw)?);
+        Some((pid, name.to_string()))
+    }
+}
+
+fn description(objects: &[u32]) -> Retained<hal::CATapDescription> {
+    let ids: Vec<_> = objects.iter().copied().map(NSNumber::new_u32).collect();
+    let included = NSArray::from_retained_slice(&ids);
+    // SAFETY: caller gated macOS 14.2. Only positively identified Core
+    // Audio process objects can enter either capture scope.
     unsafe {
         let tap = hal::CATapDescription::initStereoMixdownOfProcesses(
             hal::CATapDescription::alloc(),
@@ -188,6 +249,7 @@ fn access(status: i32) -> Result<(), Error> {
 /// subsequent setup failure. Destruction reverses the order.
 pub(super) struct Stream {
     tap: u32,
+    uuid: Retained<NSUUID>,
     device: u32,
     callback: hal::AudioDeviceIOProcID,
     started: bool,
@@ -196,11 +258,14 @@ pub(super) struct Stream {
 
 impl Stream {
     pub(super) fn open(
-        object: u32,
+        objects: &[u32],
         input: Input,
         clock: impl FnOnce() -> u32,
     ) -> Result<Self, Error> {
-        let desc = description(object);
+        if objects.is_empty() {
+            return Err(Error::SourceLost);
+        }
+        let desc = description(objects);
         let mut tap = 0;
         // SAFETY: macOS 14.2+ was checked before selection. The retained
         // description and output id are valid for this synchronous call.
@@ -210,6 +275,8 @@ impl Stream {
         }
         let mut stream = Self {
             tap,
+            // SAFETY: the description exists and the OS version was checked.
+            uuid: unsafe { desc.UUID() },
             device: 0,
             callback: None,
             started: false,
@@ -276,6 +343,33 @@ impl Stream {
         }
         stream.callback = callback;
         Ok(stream)
+    }
+
+    pub(super) fn update(&self, objects: &[u32]) -> Result<(), Error> {
+        if objects.is_empty() {
+            return Err(Error::SourceLost);
+        }
+        let desc = description(objects);
+        let address = hal::AudioObjectPropertyAddress {
+            mSelector: hal::kAudioTapPropertyDescription,
+            mScope: GLOBAL,
+            mElement: hal::kAudioObjectPropertyElementMain,
+        };
+        let value = Retained::as_ptr(&desc);
+        let bytes = u32::try_from(size_of_val(&value)).map_err(|_| Error::Capture)?;
+        // SAFETY: the description keeps this tap's UUID and lives throughout
+        // the synchronous property write. HAL takes a pointer to the object pointer.
+        unsafe {
+            desc.setUUID(&self.uuid);
+            access(hal::AudioObjectSetPropertyData(
+                self.tap,
+                NonNull::from(&address),
+                0,
+                ptr::null(),
+                bytes,
+                NonNull::from(&value).cast(),
+            ))
+        }
     }
 
     pub(super) fn start(&mut self) -> Result<(), Error> {
@@ -401,7 +495,7 @@ mod tests {
             return;
         }
         // Only build the description. Never ask HAL to start or create a tap.
-        let tap = description(79);
+        let tap = description(&[79]);
         // SAFETY: the description is live and the selectors are version gated.
         unsafe {
             let processes = tap.processes();

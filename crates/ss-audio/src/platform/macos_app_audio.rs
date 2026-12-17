@@ -1,8 +1,8 @@
-//! One-shot macOS window audio. Resolve only the chosen window's owner.
-//! A display cannot borrow a window grant or select an unrelated process.
-
+//! One-shot window or display sound. Both use private, inclusion-only taps.
+mod display;
 mod tap;
 
+use super::share::Error;
 use crate::app_audio::Input;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication};
@@ -11,27 +11,17 @@ use objc2_core_graphics::{CGWindowListCopyWindowInfo, CGWindowListOption, kCGWin
 use objc2_foundation::{NSBundle, NSDate, NSString, ns_string};
 use std::time::{Duration, Instant};
 
-/// Local, intentionally identity-free reasons to continue with video only.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub enum Error {
-    /// This OS or application bundle cannot request process audio.
-    #[error("application audio capture is unavailable")]
-    Unavailable,
-    /// The operating system reported a permission error.
-    #[error("access to shared sound was denied")]
-    Denied,
-    /// The publisher cannot send sound in this voice room.
-    #[error("sharing sound is restricted")]
-    Restricted,
-    /// The chosen application or window no longer matches.
-    #[error("the selected audio source is unavailable")]
-    SourceLost,
-    /// The private tap did not start or stopped working.
-    #[error("application audio capture failed")]
-    Capture,
-    /// The device did not supply the required stream format.
-    #[error("unsupported application audio format")]
-    Format,
+pub fn display_available() -> bool {
+    objc2::available!(macos = 14.2)
+        && has_usage_description()
+        && NSBundle::mainBundle()
+            .bundleIdentifier()
+            .is_some_and(|id| !id.is_empty())
+}
+
+enum Scope {
+    Window(Target),
+    Display(display::Selection),
 }
 
 /// An application instance bound to the visual source. Consumed on start.
@@ -47,7 +37,7 @@ pub struct Target {
 
 /// A private tap. Drop on source loss, cancellation or publication end.
 pub struct Capture {
-    target: Target,
+    scope: Scope,
     stream: Option<tap::Stream>,
     next_check: Instant,
 }
@@ -122,9 +112,9 @@ impl Target {
         if !self.valid() {
             return Err(Error::SourceLost);
         }
-        let stream = tap::Stream::open(self.object, input, clock)?;
+        let stream = tap::Stream::open(&[self.object], input, clock)?;
         Ok(Capture {
-            target: self,
+            scope: Scope::Window(self),
             stream: Some(stream),
             next_check: Instant::now(),
         })
@@ -132,6 +122,21 @@ impl Target {
 }
 
 impl Capture {
+    /// Keep a positive list of external processes. New WebKit helpers are
+    /// silent from their first sample, even between membership updates.
+    pub fn display(input: Input, clock: impl FnOnce() -> u32) -> Result<Self, Error> {
+        if !display_available() {
+            return Err(Error::Unavailable);
+        }
+        let selection = display::Selection::current()?;
+        let stream = tap::Stream::open(selection.included(), input, clock)?;
+        Ok(Self {
+            scope: Scope::Display(selection),
+            stream: Some(stream),
+            next_check: Instant::now(),
+        })
+    }
+
     /// Start only once the server confirms this publication. Revalidate
     /// both before and after a potentially blocking permission request.
     pub fn start(&mut self) -> Result<(), Error> {
@@ -149,14 +154,15 @@ impl Capture {
     pub fn check(&mut self) -> Result<(), Error> {
         let stream = self.stream.as_ref().ok_or(Error::SourceLost)?;
         let mut result = stream.check();
-        // Keep app/window lookups off the device callback and out of the
-        // steady 10 ms worker loop. The tap itself is bound to one object.
+        // The callback never queries the OS. Between checks the tap can only
+        // include objects already approved by this publication.
         if result.is_ok() && Instant::now() >= self.next_check {
-            result = if self.target.valid() {
-                stream.check_format()
-            } else {
-                Err(Error::SourceLost)
-            };
+            result = match &mut self.scope {
+                Scope::Window(target) if !target.valid() => Err(Error::SourceLost),
+                Scope::Window(_) => Ok(()),
+                Scope::Display(selection) => selection.refresh(stream),
+            }
+            .and_then(|()| stream.check_format());
             self.next_check = Instant::now() + Duration::from_millis(200);
         }
         if result.is_err() {

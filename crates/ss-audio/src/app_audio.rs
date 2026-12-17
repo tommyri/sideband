@@ -1,4 +1,4 @@
-//! Bounded handoff from one isolated app capture to its encoding worker.
+//! Bounded handoff from a window or display capture to its encoding worker.
 //! The backend supplies 48 kHz stereo and the first sample's position on
 //! the screen clock. This module never opens an output or microphone device.
 

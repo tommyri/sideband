@@ -38,6 +38,11 @@ Sub-agents pick up individual tasks from `tasks/`. Read this file and
 6. Simple webhooks, third-party apps, shared activities and optional bot
    identities on the same self-hosted server. Mobile clients come later.
 
+**Desktop priority · 17 December 2026.** Start with Windows when sequencing
+desktop work and hands-on testing. The group plays nearly all its games on
+Windows PCs. Exercise the actual game, voice call and headset together.
+Keep macOS and Linux in the platform checks and record gaps separately.
+
 ## Key decisions
 
 | # | Decision | Rationale |

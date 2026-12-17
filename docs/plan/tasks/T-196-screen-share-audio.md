@@ -11,9 +11,9 @@ Paths: `crates/ss-audio/`, `crates/ss-video/`, `crates/ss-net/`, `crates/ss-prot
 
 During [desktop review](T-198-stream-playback.md#figcraft-review), the
 maintainer requested sound on by default and no separate app choice.
-The macOS implementation currently captures a single app. The revised
-design needs a separate computer audio path for screens. Both paths
-must exclude Sideband and leave video running when sound is unavailable.
+A window sends only its app. A whole screen sends computer audio.
+Both must exclude Sideband and leave video running when sound is
+unavailable. Windows gaming PCs are the first desktop test target.
 
 A friend can share the sound of a game while talking or using push-to-talk.
 Only people watching the share receive its sound. Preserve the existing
@@ -119,14 +119,96 @@ cargo test -p ss-audio -p ss-net -p ss-client-core -p ss-server \
   resume_token_reattaches media::sender::tests
 ```
 
-## Native capture in progress
+## Full-screen audio · 17 December
+
+The [single-row controls and playback](T-198-stream-playback.md) landed
+in `eba4c56`. The maintainer prioritizes Windows gaming PCs. Reuse the
+approved **Computer audio** switch, independent Stop sound action and
+video-only fallback. Keep window capture a separate grant.
+
+- [x] Bind a display selection to its own native source ID. A window,
+      portal, stale grant or malformed ID must never start computer audio.
+- [x] Windows first. Use [process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
+      with the current process tree excluded on build 20348 or later.
+      Never open an endpoint-wide monitor as a fallback.
+- [x] macOS. Use private Core Audio capture. Exclude Sideband and helper
+      output even when new audio processes appear during a share.
+- [x] Check failure, teardown and stereo timing with generated samples.
+      Keep platform build checks separate from live listening tests.
+- [ ] Windows gaming PC first, then Mac. Have a listener identify a game
+      and second external tone while the sharer hears a distinct Sideband
+      tone, a friend talking and attachment playback. Only external sounds
+      may arrive. Repeat with new helpers, a headset change, a quality
+      change, permission loss and Stop sound. Check the video, microphone
+      and absence of stale sound after each step.
+
+### Checking display audio
+
+On a Windows gaming PC with the build tools installed, close unrelated
+audio sources, choose the usual headset and run this from the repository.
+
+```powershell
+cargo run --locked -p ss-audio --features share-audio --example share_isolation -- --check
+```
+
+The check plays quiet tones and inspects two seconds of computer audio
+in memory. It never opens the microphone, writes audio or uses the network
+during measurement. A parent plays a reference tone. The capturing child
+plays a different tone. After capture starts, a second external process
+and a child of the capturing process start playing. Expect at least 50
+frames of the reference and 20 frames of the new external tone. Both
+local counts must be zero. Silence alone fails. Repeat with the headset
+and speakers, then use the two-computer checklist above. Keep this test
+out of unattended runs.
+
+The Windows backend requests [WASAPI process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
+with Sideband’s process tree excluded. The capture thread owns the COM
+interfaces, converts 48 kHz stereo PCM and maps the packet timestamp to
+the video clock. Its first acknowledgement means the device is ready.
+The second follows server approval and capture start. A blocked preview,
+cancelled start or failed activation cannot open a different device.
+The Windows target of the audio crate, exclusion test and local test tool
+passed Clippy in a temporary workspace on macOS using unbundled Opus and
+omitting the Criterion benchmark dependency. This checks Rust code and
+Windows API types. The bundled C build requires Visual Studio. Windows
+runtime verification remains open.
+
+On macOS 14.2 or newer the private [Core Audio tap](https://developer.apple.com/documentation/coreaudio/catapdescription)
+includes verified external process objects only. The sender checks the
+client list every 200 ms and updates the tap when membership changes.
+A new process is silent until checked. Sideband, its descendants, shared
+WebKit services and unidentified clients are left out. This can also
+silence unrelated WebKit audio. A failed update or an empty verified
+list ends sound for this share. Video continues.
+
+For the Mac check, build the same example and package it in two temporary
+app bundles with distinct bundle IDs. Include `NSAudioCaptureUsageDescription`
+in the measuring app and sign both locally. Run the reference app’s binary
+with `--check` followed by the measuring app’s executable path. The
+measuring process needs macOS system audio permission.
+
+**Local result · macOS 27.0.1, 17 December 2026.** The first run detected
+the external tone in all 99 frames and the capturing app in none. The
+expanded run detected the reference in 99 of 99 frames, the external app
+that started mid-share in 54, and the capturing app and its new child in
+zero frames each. This exercised the real tap and live membership update.
+Installed Sideband, WebKit playback, a device switch, game latency and
+a real call remain separate checks.
+
+**Regression checks.** The Mac desktop built with weak imports for both
+process tap functions. All 67 audio tests, 198 client tests, 14 focused
+desktop tests and two local QUIC audio tests passed. The Windows packet
+tests also ran on the Mac with generated samples. They cover silence,
+clock wrap, discontinuities and stereo conversion without allocations.
+Workspace Clippy, formatting, plan validation and whitespace checks passed.
+
+## Window capture and shared lifecycle
 
 The first macOS capture implementation (`9d68dc7`) included separate
 display app choices. T-198 removed that API. A window grant now requires
 a valid window ID and its exact owner. A screen, portal or malformed ID
 cannot use it. The owner check excludes Sideband, its helpers and apps
-without a verifiable identity. Display audio remains unavailable until
-the computer audio path can guarantee Sideband exclusion.
+without a verifiable identity. A display has its own capture path.
 The [private Core Audio tap](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
 includes only the selected process. The client checks the launch time,
 running app, Core Audio object and window owner before starting and
@@ -140,8 +222,7 @@ A separate worker drains the bounded queue every 10 ms, including when the
 video is static. Video and audio share a monotonic 48 kHz clock. Revocation
 ends capture. Stopping sound, stopping the share or dropping the session
 joins the worker before another share can start. The desktop uses the
-window path for an eligible selection with Share sound on. It uses
-`start_owned` for video only.
+bound source with Share sound on. It uses `start_owned` for video only.
 
 At `9d68dc7` the expanded command above passed all 29 focused tests on
 macOS. Nine audio tests covered selection, tap descriptions and synthetic
@@ -167,26 +248,22 @@ device or prove live exclusion.
 
 ```sh
 cargo test -p ss-audio -p ss-client-core --features ss-client-core/screen-share \
-  --lib -- app_audio media::sender::capture viewer_sound
+  --lib -- app_audio media::sender::capture viewer_sound windows_pcm
 ```
 
 ## Next implementation steps
 
-1. The [picker and playback task](T-198-stream-playback.md) added the
+1. Verify display sound on Windows using the isolation check and a live
+   game. Separately implement Windows **window** audio with explicit
+   inclusion of the verified owner’s process tree. Individual windows on
+   Windows remain video only. Test launchers, browsers and game restarts. Never widen a failed window capture.
+2. Verify startup and video-only sharing on macOS 13 and 14.0–14.1.
+   The [picker and playback task](T-198-stream-playback.md) added the
    approved `NSAudioCaptureUsageDescription` to the desktop bundle.
-   The publisher now accepts an eligible macOS window and exposes
-   independent Stop sound. Verify startup and video-only sharing on
-   macOS 13 and 14.0–14.1.
-2. On macOS 14.2 or later, verify the process and device on hardware.
-   The first implementation accepts interleaved 48 kHz float stereo.
-   Test 44.1 kHz and planar output, then add conversion on the worker for
-   observed formats. Check apps that delegate playback to helper processes.
-   If a chosen process is silent, keep it silent.
-3. On Windows probe [application loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
-   and include the chosen process tree. Test a game launched by a separate
-   launcher, a browser with several tabs and a game that restarts. Use the
-   exclusion mode for a display after verifying it excludes Sideband and
-   its helpers. Never widen a silent or failed window capture.
+3. On macOS 14.2 or later, test 44.1 kHz and planar output. The first
+   implementation accepts interleaved 48 kHz float stereo. Add conversion
+   on the worker for observed formats. Check apps that delegate playback
+   to helpers. If a chosen window’s process is silent, keep it silent.
 4. On Linux investigate [PipeWire node targeting](https://docs.pipewire.org/page_module_loopback.html)
    and whether the selected app can be reliably identified across a portal
    session. Prove isolation and node removal before offering sound. A
@@ -194,12 +271,6 @@ cargo test -p ss-audio -p ss-client-core --features ss-client-core/screen-share 
 5. Reuse the same session lifetime for the other supported backends.
    Verify that a different process never inherits the grant. Keep playback
    mixing and controls in [T-198](T-198-stream-playback.md).
-
-For display audio on macOS, test the [Core Audio stereo tap with process
-exclusions](https://developer.apple.com/documentation/coreaudio/catapdescription/initstereoglobaltapbutexcludeprocesses%3A?language=objc).
-An exclusion list must cover Sideband’s output and helpers. Fail closed if
-that coverage cannot be established or changes. Probe route changes,
-helper launches, calls and local preview sounds during an active share.
 
 For each supported backend, play different tones in the window’s app, a
 second app and Sideband. Measure the resulting mix on a second client.
