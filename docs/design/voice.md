@@ -47,6 +47,19 @@ lowers the channel bitrate inside the profile range when loss stays above 8%
 for 5 seconds, and restores the configured rate after 30 seconds clean. The
 rate stays inside the profile range.
 
+## Screen-share sound
+
+A screen publisher can opt into one app’s audio for that share. Bind a
+window to its owning app. For a whole display require a separate, explicit
+app choice. Other windows of that app can be audible. Exclude Sideband and
+fail closed if the system cannot isolate the selection. A new publication
+always starts with sound off until the sharer opts in.
+
+Use an independent music encoder and receiver for each such publication.
+Skip mic processing and local speaking gates. The [app audio datagram](../plan/02-protocol.md#42-screen-share-audio-kind-2)
+uses the video timeline and subscription. Moderator mute and speaking
+permission still apply. Deafen silences both voice and shared sound.
+
 ## Decoder
 
 | Control | Setting | Why |

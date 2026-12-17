@@ -121,3 +121,40 @@ fn invalid_values_and_encodings_are_rejected() {
         Err(MediaError::PayloadTooLarge)
     );
 }
+
+#[test]
+fn app_audio_has_its_own_kind_no_talk_flags_and_one_bounded_packet() {
+    let original = DatagramHeader {
+        kind: ss_net::media::APP_AUDIO,
+        flags: 0,
+        ..header(MAX_TRACK_ID)
+    };
+    let mut bytes = BytesMut::new();
+    original.encode_into(&mut bytes).unwrap();
+    assert_eq!(bytes[0], 0x20);
+    assert_eq!(
+        DatagramHeader::parse_app_audio(&bytes),
+        Err(MediaError::EmptyPayload)
+    );
+    bytes.resize(bytes.len() + MAX_AUDIO_PAYLOAD, 42);
+    assert_eq!(DatagramHeader::parse(&bytes), Err(MediaError::Kind));
+    let (parsed, opus) = DatagramHeader::parse_app_audio(&bytes).unwrap();
+    assert_eq!(parsed, original);
+    assert_eq!(opus.len(), MAX_AUDIO_PAYLOAD);
+    bytes.extend_from_slice(&[0]);
+    assert_eq!(
+        DatagramHeader::parse_app_audio(&bytes),
+        Err(MediaError::PayloadTooLarge)
+    );
+    for flags in 1..=15 {
+        bytes[0] = 0x20 | flags;
+        assert_eq!(
+            DatagramHeader::parse_app_audio(&bytes),
+            Err(MediaError::Flags)
+        );
+        assert_eq!(
+            DatagramHeader { flags, ..original }.encode_into(&mut bytes),
+            Err(MediaError::Flags)
+        );
+    }
+}

@@ -97,7 +97,7 @@ pub(super) struct Shared {
     pub stats: RwLock<WorkerStats>,
     pub ptt: Mutex<PttState>,
     pub muted: AtomicBool,
-    pub deaf: AtomicBool,
+    pub deaf: Arc<AtomicBool>,
     pub cue_mask: AtomicU16,
 }
 
@@ -162,7 +162,7 @@ pub(super) async fn start(
             released: None,
         }),
         muted: AtomicBool::new(config.start_muted),
-        deaf: AtomicBool::new(config.start_deafened),
+        deaf: Arc::new(AtomicBool::new(config.start_deafened)),
         cue_mask: AtomicU16::new(u16::MAX),
     });
     let stop = Arc::new(AtomicBool::new(false));
@@ -1889,7 +1889,7 @@ mod tests {
                 released: None,
             }),
             muted: AtomicBool::new(false),
-            deaf: AtomicBool::new(false),
+            deaf: Arc::default(),
             cue_mask: AtomicU16::new(u16::MAX),
         });
         let mut runtime = Runtime::new(

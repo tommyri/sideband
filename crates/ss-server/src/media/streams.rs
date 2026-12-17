@@ -151,6 +151,19 @@ pub(crate) struct State {
     counters: Arc<Counters>,
 }
 impl State {
+    /// Borrow the live subscription list under the same lock as voice seats.
+    /// Only an opted-in screen publication can own this datagram kind.
+    pub(super) fn app_audio_viewers(
+        &self,
+        id: u32,
+        owner: Id,
+        channel: Id,
+    ) -> Option<impl Iterator<Item = Id> + '_> {
+        let track = self.tracks.get(&id)?;
+        (track.owner == owner && track.channel == channel && track.wire.app_audio)
+            .then(|| track.viewers.keys().copied())
+    }
+
     pub(crate) fn new(registry: Arc<ConnectionRegistry>) -> Self {
         Self {
             tracks: HashMap::new(),
@@ -259,6 +272,7 @@ fn added(t: &v1::Track) -> Event {
         kind: t.kind,
         codec: t.codec.clone(),
         channel_id: t.channel_id.clone(),
+        app_audio: t.app_audio,
         renditions: t.renditions.clone(),
     })
 }
@@ -558,6 +572,9 @@ fn start_track(
     if !valid_renditions(&start.renditions) {
         return Err(Error::Invalid("invalid video renditions"));
     }
+    if start.app_audio && start.kind != i32::from(v1::TrackKind::Screen) {
+        return Err(Error::Invalid("app audio requires a screen share"));
+    }
     if rooms.video.tracks.values().any(|t| t.owner == conn) {
         return Err(Error::Invalid("one video track per connection"));
     }
@@ -571,6 +588,7 @@ fn start_track(
         kind: start.kind,
         codec: Some(codec),
         channel_id: id_to_bytes(channel),
+        app_audio: start.app_audio,
         renditions: start.renditions.clone(),
     };
     outcome.broadcast.push(added(&wire));

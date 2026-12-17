@@ -924,3 +924,44 @@ async fn public_quic_renews_without_pinning_and_rejects_downgrade() {
     b.close(0, b"done");
     worker.abort();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn app_audio_yields_to_voice_on_both_quic_send_queues() {
+    use ss_net::media::{APP_AUDIO, MAX_AUDIO_PAYLOAD, try_send_app_audio};
+
+    let mut server = Server::new().await;
+    let (client, _requests, peer, _responses) = server.pair().await;
+    let packet = |kind| {
+        let mut bytes = BytesMut::new();
+        DatagramHeader {
+            version: 0,
+            kind,
+            flags: 0,
+            track_id: 1,
+            seq: 0,
+            timestamp: 0,
+        }
+        .encode_into(&mut bytes)
+        .unwrap();
+        bytes.resize(bytes.len() + MAX_AUDIO_PAYLOAD, 1);
+        bytes.freeze()
+    };
+    // Do not yield while filling each queue. On this single-thread runtime
+    // the driver cannot drain datagrams between calls.
+    for sender in [&client, &peer] {
+        let connection = sender.quic();
+        let capacity = connection.datagram_send_buffer_space();
+        let sound = packet(APP_AUDIO);
+        let mut queued = 0;
+        while try_send_app_audio(connection, sound.clone()) {
+            queued += 1;
+            assert!(queued <= capacity / sound.len());
+        }
+        assert!(queued > 0);
+        assert!(connection.datagram_send_buffer_space() >= capacity / 2);
+        let voice = packet(0);
+        let before = connection.datagram_send_buffer_space();
+        sender.send_datagram(voice.clone()).unwrap();
+        assert!(connection.datagram_send_buffer_space() <= before - voice.len());
+    }
+}

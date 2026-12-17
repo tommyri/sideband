@@ -15,8 +15,8 @@ use std::{
 
 use bytes::Bytes;
 use parking_lot::{Mutex, RwLock};
-use ss_core::Id;
-use ss_net::media::DatagramHeader;
+use ss_core::{Id, VoiceProfile};
+use ss_net::media::{self, DatagramHeader};
 
 use crate::{media::Stats, voice::rooms::Rooms};
 
@@ -28,7 +28,7 @@ pub struct Forwarder {
     rejected: AtomicU64,
     dropped: AtomicU64,
     rate_limited: AtomicU64,
-    budgets: Mutex<HashMap<Id, Budget>>,
+    budgets: Mutex<HashMap<(Id, u8), Budget>>,
 }
 
 const WINDOW: Duration = Duration::from_secs(1);
@@ -73,24 +73,41 @@ impl Forwarder {
     /// Forward one complete wire datagram. The payload stays opaque.
     pub fn forward(&self, sender: Id, bytes: &Bytes) -> ForwardOutcome {
         self.received.fetch_add(1, Ordering::Relaxed);
-        let Ok((header, _)) = DatagramHeader::parse(bytes) else {
-            self.rejected.fetch_add(1, Ordering::Relaxed);
-            return ForwardOutcome::Complete;
+        let app_audio = media::is_app_audio(bytes);
+        let parsed = if app_audio {
+            DatagramHeader::parse_app_audio(bytes)
+        } else {
+            DatagramHeader::parse(bytes)
+        };
+        let Ok((header, _)) = parsed else {
+            return self.reject();
         };
         let rooms = self.rooms.read();
         let Some(seat) = rooms.seat(sender) else {
-            self.rejected.fetch_add(1, Ordering::Relaxed);
-            return ForwardOutcome::Complete;
+            return self.reject();
         };
-        if seat.track != header.track_id
-            || seat.flags.self_mute()
-            || seat.flags.server_mute()
-            || !seat.flags.can_speak()
-        {
-            self.rejected.fetch_add(1, Ordering::Relaxed);
-            return ForwardOutcome::Complete;
+        if seat.flags.server_mute() || !seat.flags.can_speak() {
+            return self.reject();
         }
-        match self.limit(sender, bytes.len(), seat.max_bitrate_bps) {
+        let (viewers, bitrate) = if app_audio {
+            let Some(viewers) =
+                rooms
+                    .video
+                    .app_audio_viewers(header.track_id, sender, seat.channel)
+            else {
+                return self.reject();
+            };
+            (
+                Some(viewers),
+                VoiceProfile::Music.encoder_params().max_bitrate_bps,
+            )
+        } else {
+            if seat.track != header.track_id || seat.flags.self_mute() {
+                return self.reject();
+            }
+            (None, seat.max_bitrate_bps)
+        };
+        match self.limit((sender, header.kind), bytes.len(), bitrate) {
             LimitOutcome::Allowed => {}
             LimitOutcome::Dropped => {
                 self.rejected.fetch_add(1, Ordering::Relaxed);
@@ -103,31 +120,40 @@ impl Forwarder {
                 return ForwardOutcome::Disconnect(wait);
             }
         }
-        let Some(recipients) = rooms.members(seat.channel) else {
-            return ForwardOutcome::Complete;
-        };
-        for id in recipients {
-            if *id == sender {
-                continue;
-            }
-            let Some((connection, deaf)) = rooms.send_target(*id) else {
-                continue;
+        let send = |id| {
+            let Some((connection, false)) = rooms.send_target(id) else {
+                return;
             };
-            if deaf {
-                continue;
-            }
-            if connection.datagram_send_buffer_space() < bytes.len()
-                || connection.send_datagram(bytes.clone()).is_err()
-            {
-                self.dropped.fetch_add(1, Ordering::Relaxed);
+            let delivered = if app_audio {
+                media::try_send_app_audio(connection, bytes.clone())
             } else {
+                connection.datagram_send_buffer_space() >= bytes.len()
+                    && connection.send_datagram(bytes.clone()).is_ok()
+            };
+            if delivered {
                 self.forwarded.fetch_add(1, Ordering::Relaxed);
+            } else {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
             }
+        };
+        if let Some(viewers) = viewers {
+            viewers.for_each(send);
+        } else if let Some(members) = rooms.members(seat.channel) {
+            members
+                .iter()
+                .copied()
+                .filter(|id| *id != sender)
+                .for_each(send);
         }
         ForwardOutcome::Complete
     }
 
-    fn limit(&self, sender: Id, bytes: usize, max_bitrate_bps: u32) -> LimitOutcome {
+    fn reject(&self) -> ForwardOutcome {
+        self.rejected.fetch_add(1, Ordering::Relaxed);
+        ForwardOutcome::Complete
+    }
+
+    fn limit(&self, sender: (Id, u8), bytes: usize, max_bitrate_bps: u32) -> LimitOutcome {
         let now = Instant::now();
         let mut budgets = self.budgets.lock();
         // A budget older than WINDOW is reset on its next use, so dropping it
@@ -178,18 +204,38 @@ mod tests {
     use parking_lot::RwLock;
     use ss_core::Id;
 
-    use super::{Forwarder, PRUNE_ABOVE, WINDOW};
+    use super::{Forwarder, LimitOutcome, PRUNE_ABOVE, WINDOW};
     use crate::{registry::ConnectionRegistry, voice::rooms::Rooms};
+
+    #[test]
+    fn exhausting_the_app_audio_budget_leaves_the_microphone_budget_intact() {
+        let registry = Arc::new(ConnectionRegistry::new(Duration::from_secs(1)));
+        let forwarder = Forwarder::new(Arc::new(RwLock::new(Rooms::new(registry))));
+        let id = Id::generate();
+        let app = (id, ss_net::media::APP_AUDIO);
+        assert!(matches!(
+            forwarder.limit(app, 36_000, 192_000),
+            LimitOutcome::Allowed
+        ));
+        assert!(matches!(
+            forwarder.limit(app, 1, 192_000),
+            LimitOutcome::Dropped
+        ));
+        assert!(matches!(
+            forwarder.limit((id, 0), 300, 80_000),
+            LimitOutcome::Allowed
+        ));
+    }
 
     #[test]
     fn budgets_of_quiet_senders_are_dropped() {
         let registry = Arc::new(ConnectionRegistry::new(Duration::from_secs(1)));
         let forwarder = Forwarder::new(Arc::new(RwLock::new(Rooms::new(registry))));
         for _ in 0..PRUNE_ABOVE {
-            forwarder.limit(Id::generate(), 100, 64_000);
+            forwarder.limit((Id::generate(), 0), 100, 64_000);
         }
         std::thread::sleep(WINDOW + Duration::from_millis(20));
-        forwarder.limit(Id::generate(), 100, 64_000);
+        forwarder.limit((Id::generate(), 0), 100, 64_000);
         assert_eq!(forwarder.budgets.lock().len(), 1);
     }
 }

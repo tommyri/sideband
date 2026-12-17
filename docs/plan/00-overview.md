@@ -68,6 +68,10 @@ Sub-agents pick up individual tasks from `tasks/`. Read this file and
 | 6 | [Sideband Apps](07-sideband-apps.md) | Webhooks and bot transports, author tools, scoped installations, shared activities and channel panels |
 | 7 | Mobile | Not planned in detail; core crates already compile for iOS/Android |
 
+The [screen sharing tasks](tasks/INDEX.md#phase-5--screen-share) are next
+while the installed friend trial is pending. T-196 starts selected app
+audio. Keep microphone delivery ahead of shared sound and video.
+
 Verify [invitation-first and optional startup](notes/invitation-trial.md#figcraft-walkthroughs)
 before starting Sideband Apps. [T-192](tasks/T-192-invitation-first.md)
 and [T-193](tasks/T-193-preferred-server.md) both lead to Welcome.

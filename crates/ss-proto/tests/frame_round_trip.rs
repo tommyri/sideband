@@ -278,6 +278,7 @@ fn track(sample: &Sample) -> Track {
         kind: code(sample.pick, 4),
         codec: Some(codec(sample)),
         channel_id: sample.blob.clone(),
+        app_audio: sample.flag,
         renditions: renditions(sample),
     }
 }
@@ -713,6 +714,7 @@ fn server_msg_low(which: u32, sample: &Sample) -> server_envelope::Msg {
             kind: code(sample.pick, 4),
             codec: Some(codec(sample)),
             channel_id: sample.blob.clone(),
+            app_audio: sample.flag,
             renditions: renditions(sample),
         }),
         _ => server_envelope::Msg::TrackRemoved(TrackRemoved {

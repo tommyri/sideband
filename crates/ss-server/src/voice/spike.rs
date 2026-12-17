@@ -95,6 +95,7 @@ impl Peer {
                 description: bytes::Bytes::new(),
             }),
             channel_id: id_to_bytes(member.channel),
+            app_audio: false,
             renditions: Vec::new(),
         })
     }

@@ -188,6 +188,8 @@ impl MediaLink {
     fn pump(&self, quic: quinn::Connection) -> JoinHandle<()> {
         let mut outgoing = self.outgoing.subscribe();
         let incoming = self.incoming.clone();
+        let video = self.video.clone();
+        let link = quic.stable_id();
         let stats = self.stats.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_millis(500));
@@ -196,10 +198,12 @@ impl MediaLink {
                 tokio::select! {
                     packet = quic.read_datagram() => {
                         let Ok(bytes) = packet else { return };
-                        let _ = incoming.send(IncomingMedia {
-                            bytes,
-                            at: std::time::Instant::now(),
-                        });
+                        let at = std::time::Instant::now();
+                        if ss_net::media::is_app_audio(&bytes) {
+                            video.lock().offer_audio(link, &bytes, at);
+                        } else {
+                            let _ = incoming.send(IncomingMedia { bytes, at });
+                        }
                     }
                     packet = outgoing.recv() => match packet {
                         Ok(packet) => { let _ = quic.send_datagram(packet); }

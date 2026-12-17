@@ -343,6 +343,7 @@ fn screen(full: bool) -> v1::StartStream {
     v1::StartStream {
         kind: v1::TrackKind::Screen.into(),
         codec: Some(codec(65_536)),
+        app_audio: true,
         renditions: (0..2)
             .map(|index| v1::Rendition {
                 index,
@@ -507,6 +508,7 @@ async fn live_share_can_exceed_one_frame_even_after_the_last_dm_is_trimmed() {
         track_id,
         kind: start.kind,
         codec: start.codec,
+        app_audio: start.app_audio,
         renditions: start.renditions,
         ..seat
     };

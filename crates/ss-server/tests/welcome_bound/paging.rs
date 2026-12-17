@@ -220,6 +220,7 @@ async fn negotiated_limit_cases_keep_every_authorized_row_and_full_screen() {
                 track_id,
                 kind: start.kind,
                 codec: start.codec,
+                app_audio: start.app_audio,
                 renditions: start.renditions,
                 ..seat.clone()
             },

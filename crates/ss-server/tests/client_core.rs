@@ -4024,3 +4024,113 @@ async fn private_rooms_grant_immediate_access_and_evict_live() {
     .await;
     https_task.abort();
 }
+
+// A 10 ms quantum contains five left cycles and fifteen right cycles. Compare
+// energy at both frequencies so Opus delay and phase do not affect the test.
+fn stereo_power(samples: &[f32], channel: usize, cycles: f32) -> f32 {
+    let (mut x, mut y) = (0_f32, 0_f32);
+    for (i, frame) in samples.as_chunks::<2>().0.iter().enumerate() {
+        let phase = std::f32::consts::TAU * cycles * f32::from(u16::try_from(i).unwrap()) / 480.0;
+        x += frame[channel] * phase.cos();
+        y += frame[channel] * phase.sin();
+    }
+    x * x + y * y
+}
+
+#[tokio::test]
+async fn app_audio_stereo_crosses_quic_without_entering_room_voice() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let room = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut own_events = owner.subscribe();
+    let mut guest_events = guest.subscribe();
+    owner
+        .join_voice(v1::JoinVoice {
+            channel_id: wire(room),
+            self_mute: true,
+            self_deaf: false,
+        })
+        .await
+        .unwrap();
+    let voice = VoiceSession::start(&guest, room, silent()).await.unwrap();
+    let track = owner
+        .start_stream(v1::StartStream {
+            kind: i32::from(v1::TrackKind::Screen),
+            codec: Some(v1::Codec {
+                name: "avc1.64001f".into(),
+                ..Default::default()
+            }),
+            app_audio: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    until(&owner, &mut own_events, |s| s.tracks.contains_key(&track)).await;
+    until(&guest, &mut guest_events, |s| s.tracks.contains_key(&track)).await;
+    let (mut input, mut sender) = owner.app_audio_sender(track).unwrap();
+    assert!(guest.app_audio_sender(track).is_err());
+    let subscription = guest.prepare_video(track).unwrap();
+    subscription.subscribe().await.unwrap();
+
+    let mut tone = [0.0_f32; 1920];
+    for (i, frame) in tone.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let phase = std::f32::consts::TAU * f32::from(u16::try_from(i).unwrap()) / 96.0;
+        frame[0] = 0.35 * phase.sin();
+        frame[1] = 0.35 * (phase * 3.0).sin();
+    }
+    let start = u32::MAX - 959;
+    let mut output = [0.0; 960];
+    let mut heard = 0;
+    let mut tick = tokio::time::interval(Duration::from_millis(10));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    for quantum in 0..60 {
+        tick.tick().await;
+        if quantum % 2 == 0 {
+            let timestamp = start.wrapping_add(480 * quantum);
+            assert!(input.push(timestamp, &tone[..1024]));
+            assert!(input.push(timestamp.wrapping_add(512), &tone[1024..]));
+            assert_eq!(sender.send_pending(timestamp.wrapping_add(960)).unwrap(), 1);
+        }
+        if let Some(clock) = subscription
+            .render_app_audio(std::time::Instant::now(), &mut output)
+            .unwrap()
+        {
+            assert_eq!(clock.timestamp.wrapping_sub(start) % 480, 0);
+            if stereo_power(&output, 0, 5.0) > 1000.0
+                && stereo_power(&output, 1, 15.0) > 1000.0
+                && stereo_power(&output, 0, 15.0) < 100.0
+                && stereo_power(&output, 1, 5.0) < 100.0
+            {
+                heard += 1;
+            }
+        }
+    }
+    assert!(heard > 20, "only {heard} stereo quanta");
+    assert!(voice.stats().output_rms < 0.001);
+    assert!(!voice.speaking_users().contains(&own_id(&owner)));
+    // No await. The local gate has to silence queued PCM immediately.
+    let pending = voice.set_self_deaf(true);
+    assert!(
+        subscription
+            .render_app_audio(std::time::Instant::now(), &mut output)
+            .unwrap()
+            .is_none()
+    );
+    assert!(output.iter().all(|sample| *sample == 0.0));
+    pending.await.unwrap();
+    voice.set_self_deaf(false).await.unwrap();
+    subscription.pause().await.unwrap();
+    assert!(
+        subscription
+            .render_app_audio(std::time::Instant::now(), &mut output)
+            .unwrap()
+            .is_none()
+    );
+    assert!(output.iter().all(|sample| *sample == 0.0));
+    owner.stop_stream(v1::StopStream {}).await.unwrap();
+    until(&owner, &mut own_events, |s| !s.tracks.contains_key(&track)).await;
+    assert!(input.push(123, &tone));
+    assert_eq!(sender.send_pending(1083).unwrap(), 0);
+    voice.leave().await.unwrap();
+}

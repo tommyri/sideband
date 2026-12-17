@@ -163,8 +163,17 @@ impl Voice {
         user: Id,
         bus: crate::events::EventBus,
     ) -> bool {
-        if !self.rooms.read().is_seated(conn) {
-            return false;
+        // Only voice survives a resume. End publications and subscriptions
+        // before the same connection id can be reclaimed on a new transport.
+        let removed = {
+            let mut rooms = self.rooms.write();
+            if !rooms.is_seated(conn) {
+                return false;
+            }
+            rooms.video.depart(conn)
+        };
+        for event in removed {
+            bus.publish(None, event);
         }
         let granted = self.leases.lock().grant(token.clone(), conn, user);
         let voice = Arc::clone(self);

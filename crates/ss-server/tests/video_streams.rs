@@ -189,6 +189,7 @@ fn start() -> Cmd {
             description: Bytes::from_static(b"opaque codec config"),
             ..Default::default()
         }),
+        app_audio: false,
         renditions: Vec::new(),
     })
 }
@@ -854,4 +855,206 @@ async fn rendition_switches_happen_only_at_a_new_group() {
     assert!(world.server.stream_stats().switches_up >= 1);
     full.reset();
     low.reset();
+}
+
+fn app_audio(track_id: u32) -> Bytes {
+    let mut bytes = BytesMut::new();
+    DatagramHeader {
+        kind: ss_net::media::APP_AUDIO,
+        track_id,
+        ..header(track_id, 0).media
+    }
+    .encode_into(&mut bytes)
+    .unwrap();
+    // Deliberately opaque. A relay must never decode these bytes.
+    bytes.extend_from_slice(b"shared sound");
+    bytes.freeze()
+}
+
+async fn publish_audio(peer: &Peer) -> u32 {
+    let Cmd::StartStream(mut screen) = start() else {
+        unreachable!()
+    };
+    screen.app_audio = true;
+    let v1::ack::Result::TrackId(id) = peer.call(Cmd::StartStream(screen)).await else {
+        panic!("expected track id");
+    };
+    id
+}
+
+async fn assert_rejected(world: &World, peer: &Peer, track: u32) {
+    let before = world.server.media_stats();
+    peer.conn.send_datagram(app_audio(track)).unwrap();
+    timeout(WAIT, async {
+        while world.server.media_stats().rejected == before.rejected {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(world.server.media_stats().forwarded, before.forwarded);
+}
+
+#[tokio::test]
+async fn app_audio_follows_live_subscriptions_even_with_a_muted_microphone() {
+    let world = World::new().await;
+    let sender = world.peer("sharer", None).await;
+    let a = world.peer("first", Some(sender.user())).await;
+    let b = world.peer("second", Some(sender.user())).await;
+    let bystander = world.peer("bystander", Some(sender.user())).await;
+    for peer in [&sender, &a, &b, &bystander] {
+        peer.join().await;
+    }
+    sender
+        .call(Cmd::SetVoiceState(v1::SetVoiceState {
+            self_mute: true,
+            self_deaf: false,
+        }))
+        .await;
+    let track = publish_audio(&sender).await;
+    let sound = app_audio(track);
+    a.subscribe(track).await;
+    b.subscribe(track).await;
+    sender.conn.send_datagram(sound.clone()).unwrap();
+    for viewer in [&a, &b] {
+        assert_eq!(
+            timeout(WAIT, viewer.conn.read_datagram())
+                .await
+                .unwrap()
+                .unwrap(),
+            sound
+        );
+    }
+    a.call(Cmd::SetVoiceState(v1::SetVoiceState {
+        self_deaf: true,
+        self_mute: true,
+    }))
+    .await;
+    sender.conn.send_datagram(sound.clone()).unwrap();
+    assert_eq!(
+        timeout(WAIT, b.conn.read_datagram())
+            .await
+            .unwrap()
+            .unwrap(),
+        sound
+    );
+    b.call(Cmd::UnsubscribeTrack(v1::UnsubscribeTrack {
+        track_id: track,
+    }))
+    .await;
+    a.call(Cmd::LeaveVoice(v1::LeaveVoice {})).await;
+    a.join().await;
+    sender.conn.send_datagram(sound).unwrap();
+    timeout(WAIT, async {
+        while world.server.media_stats().received < 3 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    for peer in [&a, &b, &bystander, &sender] {
+        assert!(
+            timeout(Duration::from_millis(60), peer.conn.read_datagram())
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(world.server.media_stats().forwarded, 3);
+}
+
+#[tokio::test]
+async fn app_audio_rejects_unannounced_forged_muted_revoked_and_stale_sources() {
+    let world = World::new().await;
+    let admin = world.peer("admin", None).await;
+    let sender = world.peer("publisher", Some(admin.user())).await;
+    admin.join().await;
+    sender.join().await;
+    let Cmd::StartStream(mut video) = start() else {
+        unreachable!()
+    };
+    video.kind = i32::from(v1::TrackKind::Video);
+    video.app_audio = true;
+    let reply = sender
+        .control
+        .request(Cmd::StartStream(video))
+        .await
+        .unwrap();
+    assert!(matches!(reply.msg, Some(Event::Error(_))));
+    let silent = sender.start().await;
+    admin.subscribe(silent).await;
+    assert_rejected(&world, &sender, silent).await;
+    sender.call(Cmd::StopStream(v1::StopStream {})).await;
+
+    let track = publish_audio(&sender).await;
+    admin.subscribe(track).await;
+    assert_rejected(&world, &admin, track).await;
+    let mute = |muted| {
+        Cmd::ServerMuteUser(v1::ServerMuteUser {
+            user_id: id_to_bytes(sender.user()),
+            muted,
+        })
+    };
+    admin.call(mute(true)).await;
+    assert_rejected(&world, &sender, track).await;
+    admin.call(mute(false)).await;
+    sender.conn.send_datagram(app_audio(track)).unwrap();
+    assert_eq!(
+        timeout(WAIT, admin.conn.read_datagram())
+            .await
+            .unwrap()
+            .unwrap(),
+        app_audio(track)
+    );
+    let deny = |permission: Permissions| {
+        Cmd::SetChannelOverride(v1::SetChannelOverride {
+            channel_id: admin.channel(),
+            role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
+            allow: 0,
+            deny: permission.bits(),
+        })
+    };
+    admin.call(deny(Permissions::SPEAK)).await;
+    assert_rejected(&world, &sender, track).await;
+    assert_eq!(world.server.stream_stats().active, 1);
+    admin.call(deny(Permissions::STREAM)).await;
+    assert_eq!(world.server.stream_stats().active, 0);
+    assert_rejected(&world, &sender, track).await;
+    admin.call(deny(Permissions::empty())).await;
+    let replacement = publish_audio(&sender).await;
+    admin.subscribe(replacement).await;
+    assert_rejected(&world, &sender, track).await;
+    sender.call(Cmd::StopStream(v1::StopStream {})).await;
+    assert_rejected(&world, &sender, replacement).await;
+}
+
+#[tokio::test]
+async fn reconnect_lease_retains_neither_app_audio_publication_nor_subscription() {
+    let world = World::new().await;
+    let mut observer = world.peer("observer", None).await;
+    let peer = world.peer("peer", Some(observer.user())).await;
+    observer.join().await;
+    peer.join().await;
+    let retained = publish_audio(&observer).await;
+    let removed = publish_audio(&peer).await;
+    peer.subscribe(retained).await;
+    observer.subscribe(removed).await;
+    observer.event(|e| matches!(e, Event::SubscriberHint(h) if h.track_id == retained && h.viewer_count == 1)).await;
+
+    peer.conn.close(73, b"test reconnect");
+    // Events can arrive in either order.
+    let (mut unpublished, mut unwatched) = (false, false);
+    timeout(WAIT, async {
+        while !(unpublished && unwatched) {
+            match observer.events.recv().await.unwrap().msg {
+                Some(Event::TrackRemoved(t)) if t.track_id == removed => unpublished = true,
+                Some(Event::SubscriberHint(h)) if h.track_id == retained && h.viewer_count == 0 => {
+                    unwatched = true;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(world.server.stream_stats().active, 1);
 }

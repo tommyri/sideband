@@ -8,6 +8,29 @@ use bytes::{BufMut, BytesMut};
 pub const MAX_TRACK_ID: u32 = (1 << 21) - 1;
 /// Maximum Opus payload length, independent of the negotiated path MTU.
 pub const MAX_AUDIO_PAYLOAD: usize = 1150;
+/// Stereo app audio uses the screen publication's id, never a microphone id.
+pub const APP_AUDIO: u8 = 2;
+
+/// Classify before routing to either audio parser. This does not validate a packet.
+#[must_use]
+pub fn is_app_audio(packet: &[u8]) -> bool {
+    packet
+        .first()
+        .is_some_and(|first| (first >> 4) & 3 == APP_AUDIO)
+}
+
+/// Shed app sound first under pressure. Leave half the datagram queue for
+/// microphone bursts, including Quinn's per-entry overhead. Never wait for space.
+#[must_use]
+pub fn try_send_app_audio(connection: &quinn::Connection, packet: bytes::Bytes) -> bool {
+    let capacity = match connection.side() {
+        quinn::Side::Client => crate::CLIENT_DATAGRAM_SEND_BUFFER,
+        quinn::Side::Server => crate::SERVER_DATAGRAM_SEND_BUFFER,
+    };
+    connection.datagram_send_buffer_space()
+        >= capacity / 2 + packet.len() + size_of::<bytes::Bytes>()
+        && connection.send_datagram(packet).is_ok()
+}
 /// First packet of a talk burst.
 pub const TALK_START: u8 = 1;
 /// Last packet of a talk burst.
@@ -26,7 +49,7 @@ pub enum MediaError {
     /// Only version zero is defined.
     #[error("unsupported media version")]
     Version,
-    /// Datagram audio is kind zero; stream video is kind one.
+    /// Unexpected media kind for this parser.
     #[error("unsupported media kind")]
     Kind,
     /// Reserved flag bits must be zero.
@@ -38,6 +61,9 @@ pub enum MediaError {
     /// Audio payload exceeds the wire limit.
     #[error("audio payload exceeds 1150 bytes")]
     PayloadTooLarge,
+    /// An app audio packet must contain an Opus payload.
+    #[error("missing app audio payload")]
+    EmptyPayload,
 }
 
 /// Audio datagram header. Sequence and timestamp wrap at their integer widths.
@@ -45,7 +71,7 @@ pub enum MediaError {
 pub struct DatagramHeader {
     /// Wire version (zero).
     pub version: u8,
-    /// Media kind (zero for datagrams).
+    /// Zero for voice, one for video streams, two for app audio.
     pub kind: u8,
     /// `TALK_START` and/or `TALK_END`.
     pub flags: u8,
@@ -65,7 +91,7 @@ impl DatagramHeader {
         if self.kind != kind {
             return Err(MediaError::Kind);
         }
-        if self.flags & !(TALK_START | TALK_END) != 0 {
+        if self.flags & !(TALK_START | TALK_END) != 0 || (kind == APP_AUDIO && self.flags != 0) {
             return Err(MediaError::Flags);
         }
         if self.track_id > MAX_TRACK_ID {
@@ -94,7 +120,7 @@ impl DatagramHeader {
 
     /// Appends the header, leaving `output` unchanged if validation fails.
     pub fn encode_into(self, output: &mut BytesMut) -> Result<(), MediaError> {
-        self.encode(output, 0)
+        self.encode(output, if self.kind == APP_AUDIO { APP_AUDIO } else { 0 })
     }
 
     fn decode(input: &[u8], kind: u8) -> Result<(Self, &[u8]), MediaError> {
@@ -129,9 +155,21 @@ impl DatagramHeader {
         Ok((header, &rest[6..]))
     }
 
-    /// Parses a header and returns the original payload slice without copying.
+    /// Parse microphone audio only. Other kinds must never enter a voice graph.
     pub fn parse(input: &[u8]) -> Result<(Self, &[u8]), MediaError> {
-        let (header, payload) = Self::decode(input, 0)?;
+        Self::parse_packet(input, 0)
+    }
+
+    /// Parse the stereo companion of a screen publication.
+    pub fn parse_app_audio(input: &[u8]) -> Result<(Self, &[u8]), MediaError> {
+        Self::parse_packet(input, APP_AUDIO)
+    }
+
+    fn parse_packet(input: &[u8], kind: u8) -> Result<(Self, &[u8]), MediaError> {
+        let (header, payload) = Self::decode(input, kind)?;
+        if kind == APP_AUDIO && payload.is_empty() {
+            return Err(MediaError::EmptyPayload);
+        }
         if payload.len() > MAX_AUDIO_PAYLOAD {
             return Err(MediaError::PayloadTooLarge);
         }

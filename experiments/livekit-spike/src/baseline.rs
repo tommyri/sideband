@@ -312,6 +312,7 @@ pub async fn publish(
                 channels: 0,
                 description: description.clone(),
             }),
+            app_audio: false,
             renditions: Vec::new(),
         }))
         .await?

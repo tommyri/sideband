@@ -1847,6 +1847,7 @@ A track the client can demux.
 | `codec` | 5 | [`Codec`](#codec) |  | Codec parameters. |
 | `channel_id` | 6 | `bytes` |  | Voice channel the track belongs to. |
 | `renditions` | 7 | [`Rendition`](#rendition) | `repeated` | Renditions the publisher can send, full first. Empty for audio and for a publisher that sends one rendition. |
+| `app_audio` | 8 | `bool` |  | This screen publication includes an optional stereo Opus companion. |
 
 ### `TrackAdded`
 
@@ -1861,6 +1862,7 @@ A track started. Map `track_id` before decoding datagrams.
 | `codec` | 5 | [`Codec`](#codec) |  | Codec parameters. |
 | `channel_id` | 6 | `bytes` |  | Voice channel. |
 | `renditions` | 7 | [`Rendition`](#rendition) | `repeated` | Renditions the publisher can send, full first. Empty for audio and for a publisher that sends one rendition. |
+| `app_audio` | 8 | `bool` |  | This screen publication includes an optional stereo Opus companion. |
 
 ### `TrackRemoved`
 
@@ -1915,6 +1917,7 @@ Publish one screen/video track in the current voice channel.
 | `kind` | 1 | [`TrackKind`](#trackkind) |  |  |
 | `codec` | 2 | [`Codec`](#codec) |  |  |
 | `renditions` | 3 | [`Rendition`](#rendition) | `repeated` | Renditions this publisher can send, full first (index 0, described by `codec`), then at most one lower one (index 1). Empty means one rendition. |
+| `app_audio` | 4 | `bool` |  | Opt in to app audio for this screen publication only. No app identity is sent. |
 
 ### `Rendition`
 

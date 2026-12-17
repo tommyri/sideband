@@ -221,6 +221,7 @@ impl Accounts {
                     kind: v1::TrackKind::Audio.into(),
                     codec: None,
                     channel_id: join.channel_id,
+                    app_audio: false,
                     renditions: Vec::new(),
                 };
                 // The joiner hears of its own track first, then the others'.

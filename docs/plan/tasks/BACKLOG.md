@@ -8,7 +8,8 @@ Ideas and deferred items. Promote to a `T-xxx` task when scheduled.
 - Whisper/private talk to one user while in a channel (TeamSpeak-style).
 - Positional/3D audio for games (per-user pan).
 - Per-channel "voice recording" with consent indicator.
-- Audio from the shared screen/app during streams.
+- Selected app audio moved to [T-196](T-196-screen-share-audio.md) and
+  [T-198](T-198-stream-playback.md).
 - Windows `uiAccess` manifest for PTT visibility into elevated games.
 - Bluetooth LE Audio / LC3 headset quality detection improvements.
 - macOS: `kAudioDevicePropertyVoiceActivityDetectionState` as a

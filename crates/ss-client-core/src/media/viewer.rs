@@ -1,6 +1,6 @@
 //! One uni-stream demultiplexer per connection, with one pending GOP per
 //! viewer and rendition.
-use super::GroupReader;
+use super::{GroupReader, app_audio};
 use crate::{
     Client, ConnectionState, Error, StateStore,
     connection::{Command, MediaLink},
@@ -9,7 +9,10 @@ use parking_lot::Mutex;
 use ss_proto::v1::{self, client_envelope::Msg};
 use std::{
     collections::BTreeMap,
-    sync::Arc,
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -17,12 +20,14 @@ use tokio::sync::{Notify, mpsc, oneshot};
 #[derive(Default)]
 struct Slot {
     pending: Mutex<Pending>,
+    app_audio: bool,
     notify: Notify,
 }
 
 #[derive(Default)]
 struct Pending {
     paused: bool,
+    audio: app_audio::Inbox,
     /// Pending group per rendition (full, low).
     group: [Option<GroupReader>; 2],
     /// Newest group id seen per rendition; each rendition numbers its own.
@@ -50,7 +55,46 @@ impl Slot {
 #[derive(Default)]
 pub(crate) struct Hub {
     generation: u64,
+    link: usize,
+    // A new voice worker replaces this reference. Retaining a viewer never
+    // keeps the previous worker's gate alive.
+    local_deaf: Weak<AtomicBool>,
     slots: Arc<Mutex<BTreeMap<u32, Arc<Slot>>>>,
+}
+
+impl Hub {
+    pub(crate) fn bind_deafen(&mut self, deaf: &Arc<AtomicBool>) {
+        self.local_deaf = Arc::downgrade(deaf);
+    }
+
+    fn deafened(&self) -> bool {
+        self.local_deaf
+            .upgrade()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    }
+
+    /// The datagram pump only queues opaque payloads. Never decode on it or
+    /// let packets from an old connection enter a new subscription.
+    pub(crate) fn offer_audio(&self, link: usize, bytes: &bytes::Bytes, at: Instant) {
+        if link != self.link || self.deafened() {
+            return;
+        }
+        let Ok((header, opus)) = ss_net::media::DatagramHeader::parse_app_audio(bytes) else {
+            return;
+        };
+        if let Some(slot) = self.slots.lock().get(&header.track_id)
+            && slot.app_audio
+        {
+            let mut pending = slot.pending.lock();
+            if !pending.paused {
+                pending.audio.push(app_audio::Packet {
+                    header,
+                    payload: bytes.slice_ref(opus),
+                    at,
+                });
+            }
+        }
+    }
 }
 /// Audio render timestamp paired with the local monotonic clock (not DAC latency).
 #[derive(Clone, Copy, Debug)]
@@ -81,22 +125,51 @@ pub struct VideoSubscription {
     store: StateStore,
     generation: u64,
     media: MediaLink,
+    playout: Mutex<Option<Box<app_audio::Playout>>>,
 }
 impl VideoSubscription {
+    /// Pull one 10 ms stereo quantum on a playback worker, outside the audio
+    /// callback. The clock describes its first sample. Clear queued sound on
+    /// deafen, pause, access loss or disconnect, including any decoder tail.
+    pub fn render_app_audio(
+        &self,
+        now: Instant,
+        output: &mut ss_audio::mixer::StereoFrame,
+    ) -> Result<Option<AudioClock>, Error> {
+        output.fill(0.0);
+        let audible =
+            self.slot.app_audio && !self.media.video.lock().deafened() && self.can_receive(true);
+        let mut playout = self.playout.lock();
+        let mut pending = self.slot.pending.lock();
+        let packets = pending.audio.drain();
+        if pending.paused || !audible {
+            *playout = None;
+            return Ok(None);
+        }
+        drop(pending);
+        app_audio::Playout::render(&mut playout, packets, now, output)
+            .map_err(|e| Error::Voice(e.to_string()))
+    }
+
     /// Recheck on every display tick; a stale frame must not survive access loss.
     #[must_use]
     pub fn valid(&self) -> bool {
+        self.can_receive(false)
+    }
+
+    // A second device signed in as this user cannot inherit this subscription.
+    fn can_receive(&self, audio: bool) -> bool {
         let state = self.store.read();
         state.generation == self.generation
             && state.connection == ConnectionState::Connected
             && state.tracks.contains_key(&self.track.track_id)
-            && state.voice_states.values().any(|voice| {
-                state
-                    .own_user
-                    .as_ref()
-                    .is_some_and(|user| user.id == voice.user_id)
-                    && voice.channel_id.as_ref() == Some(&self.track.channel_id)
-            })
+            && state
+                .own_conn
+                .and_then(|id| state.voice_states.get(&id))
+                .is_some_and(|seat| {
+                    seat.channel_id.as_ref() == Some(&self.track.channel_id)
+                        && (!audio || !seat.self_deaf)
+                })
             && ss_core::Id::try_from(self.track.channel_id.as_ref())
                 .ok()
                 .and_then(|id| state.permissions(id))
@@ -145,25 +218,37 @@ impl VideoSubscription {
     /// Pause network delivery while retaining this track's exclusive local slot.
     /// Discard pending media so the next visible picture starts with a new group.
     pub async fn pause(&self) -> Result<(), Error> {
+        // Silence locally before waiting for network delivery to stop.
+        self.pause_local();
         self.command(Msg::UnsubscribeTrack(v1::UnsubscribeTrack {
             track_id: self.track.track_id,
         }))
-        .await?;
+        .await
+    }
+
+    fn pause_local(&self) {
+        let mut playout = self.playout.lock();
         let mut pending = self.slot.pending.lock();
+        *playout = None;
+        pending.audio = app_audio::Inbox::default();
         pending.paused = true;
         pending.group = [None, None];
-        Ok(())
     }
 
     /// Start or resume delivery after releasing any host client lock.
     pub async fn subscribe(&self) -> Result<(), Error> {
         // The first keyframe may arrive before the control reply.
         self.slot.pending.lock().paused = false;
-        self.command(Msg::SubscribeTrack(v1::SubscribeTrack {
-            track_id: self.track.track_id,
-            renditions: true,
-        }))
-        .await
+        let result = self
+            .command(Msg::SubscribeTrack(v1::SubscribeTrack {
+                track_id: self.track.track_id,
+                renditions: true,
+            }))
+            .await;
+        if result.is_err() {
+            self.pause_local();
+        }
+        result
     }
     async fn command(&self, message: Msg) -> Result<(), Error> {
         if !self.valid() {
@@ -224,6 +309,7 @@ impl Client {
         let mut hub = self.media.video.lock();
         if hub.generation != generation {
             hub.generation = generation;
+            hub.link = connection.stable_id();
             hub.slots = Arc::default();
             let slots = hub.slots.clone();
             let store = self.store.clone();
@@ -250,7 +336,14 @@ impl Client {
         }
         let slots = hub.slots.clone();
         drop(hub);
-        let slot = Arc::new(Slot::default());
+        let slot = Arc::new(Slot {
+            app_audio: track.app_audio,
+            pending: Mutex::new(Pending {
+                paused: true,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
         {
             let mut slots = slots.lock();
             if slots.contains_key(&track_id) || slots.len() >= 8 {
@@ -266,6 +359,7 @@ impl Client {
             store: self.store.clone(),
             generation,
             media: self.media.clone(),
+            playout: Mutex::default(),
         };
         Ok(subscription)
     }

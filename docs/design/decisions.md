@@ -294,7 +294,9 @@ These rules exist so phase 5 does not require a new voice protocol:
    track id, and a codec description. Voice is not a special packet type
    beyond `kind = audio`.
 2. Voice is delivered to every member of the channel who is not deafened.
-   Video is delivered only to clients that subscribed.
+   Video and its optional [app audio](voice.md#screen-share-sound) go only
+   to current subscribers. App sound uses the screen ID, a distinct datagram
+   kind and an independent bitrate budget. Deafened viewers receive video only.
 3. The server keeps a per-subscriber send queue for video and drops the
    oldest group when the queue is over budget. A slow viewer must not stall
    anyone's audio.

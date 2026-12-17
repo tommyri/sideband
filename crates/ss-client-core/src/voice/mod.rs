@@ -338,6 +338,7 @@ impl VoiceSession {
                 return Err(Error::Voice(error));
             }
         };
+        client.media.video.lock().bind_deafen(&worker.shared.deaf);
         let _ = worker.updates.try_send(Update::Tracks {
             own: initial.own,
             remote: initial.remote,

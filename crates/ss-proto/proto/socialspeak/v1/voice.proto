@@ -98,6 +98,8 @@ message Track {
   // Renditions the publisher can send, full first. Empty for audio and for a
   // publisher that sends one rendition.
   repeated Rendition renditions = 7;
+  // This screen publication includes an optional stereo Opus companion.
+  bool app_audio = 8;
 }
 
 // A track started. Map `track_id` before decoding datagrams.
@@ -117,6 +119,8 @@ message TrackAdded {
   // Renditions the publisher can send, full first. Empty for audio and for a
   // publisher that sends one rendition.
   repeated Rendition renditions = 7;
+  // This screen publication includes an optional stereo Opus companion.
+  bool app_audio = 8;
 }
 
 // A track ended.
@@ -167,6 +171,8 @@ message StartStream {
   // Renditions this publisher can send, full first (index 0, described by
   // `codec`), then at most one lower one (index 1). Empty means one rendition.
   repeated Rendition renditions = 3;
+  // Opt in to app audio for this screen publication only. No app identity is sent.
+  bool app_audio = 4;
 }
 
 // One encoded version of a video track. Each rendition is its own run of GOP

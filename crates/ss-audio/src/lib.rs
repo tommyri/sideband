@@ -3,6 +3,7 @@
 //! Device I/O, resampling, the Opus wrapper, the jitter buffer, and the
 //! mixer live here. Nothing in this crate opens a socket.
 
+pub mod app_audio;
 pub mod codec;
 pub mod device;
 pub mod jitter;

@@ -1,7 +1,10 @@
 //! Byte-level screen/video transport. Call StartStream/SubscribeTrack on the
 //! control stream first; capture, decoding, and rendering belong above this API.
+mod app_audio;
 mod switch;
 pub(crate) mod viewer;
+pub use app_audio::AppAudioSender;
+pub use ss_audio::app_audio::Input as AppAudioInput;
 use ss_net::media::{DatagramHeader, LOW_RENDITION, MAX_TRACK_ID, StreamHeader, stream};
 pub use stream::{Error, Frame, GroupReader, GroupWriter};
 pub use switch::{Step, Switcher};

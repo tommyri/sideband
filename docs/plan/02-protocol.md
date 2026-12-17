@@ -44,7 +44,9 @@ base64url. It is the credential for `Hello.session_token` and
 `Hello.resume_token` (the server treats both the same) and the HTTPS bearer
 (section 6). There is no separate short-lived resume token. The short-lived
 part of a resume is the 60-second voice-seat lease the server keys by this
-token after a dropped connection (T-060).
+token after a dropped connection (T-060). Only the voice seat survives.
+Immediately remove published video, its app audio and all subscriptions.
+A resumed client must opt in again to publish or watch.
 
 Lifetimes: a token unused for **90 days** expires (idle lifetime), and every
 token expires **180 days** after the login or registration that issued it,
@@ -198,7 +200,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SetChannelOverride` | `channel_id`, `role_id`, `allow(u64)`, `deny(u64)` | Roles/permissions UI reads saved masks before editing |
 | `UpdateProfile` | `display_name`, `avatar_attachment_id` | |
 | `SetPresence` | `status`, `activity` | Online, idle, or do-not-disturb. Offline is the last disconnect |
-| `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]` / — | One published video track per connection; requires voice membership and STREAM. `renditions` (tag 3) announces a second, low rendition (section 5) |
+| `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio` / — | One published video track per connection; requires voice membership and STREAM. `renditions` (tag 3) announces a second, low rendition (section 5) |
 | `SubscribeTrack` / `UnsubscribeTrack` | `track_id`, `renditions` / `track_id` | Video (phase 5); audio is auto-subscribed. `renditions` (tag 2) says the viewer decodes every rendition, so the server may switch it |
 | `RequestKeyframe` | `track_id` | Video (phase 5); the server asks for the rendition this viewer receives |
 | `SetPreferredQuality` | `track_id`, `max_height`, `max_fps` | Video (phase 5) |
@@ -231,7 +233,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `MemberJoined` / `MemberLeft` / `MemberUpdated` | `Member{user, roles, presence}` | `MemberJoined` when an account registers, before its `PresenceUpdated`; not sent to the new member. Also for a bot: on `CreateBot`, and on the first sign-in (HTTPS or QUIC) of a bot the operator CLI created while the server ran, as the CLI writes from another process. `MemberLeft` is reserved: no server path disables or removes an account, and a banned account stays in the member list |
 | `PresenceUpdated` | `user_id`, `status`, `activity` | |
 | `VoiceStateUpdated` | `user_id`, `conn_id`, `channel_id?`, `self_mute`, `self_deaf`, `server_mute` | |
-| `TrackAdded` | `track_id`, `user_id`, `conn_id`, `kind` (AUDIO/VIDEO/SCREEN), `codec{name, sample_rate, channels}`, `channel_id`, `renditions[]` | Mapping for datagram demux; a video track's renditions (tag 7) with their size, frame rate and codec |
+| `TrackAdded` | `track_id`, `user_id`, `conn_id`, `kind` (AUDIO/VIDEO/SCREEN), `codec{name, sample_rate, channels}`, `channel_id`, `renditions[]`, `app_audio` | Mapping for datagram demux; a video track's renditions (tag 7) with their size, frame rate and codec |
 | `TrackRemoved` | `track_id` | |
 | `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
 | `TypingStarted` | `channel_id`, `user_id` | |
@@ -410,8 +412,9 @@ sections 6 and 7. The ones a client must handle:
 ## 4. Media datagrams (audio)
 
 ```
-byte 0   : vv kk ffff   v=version(2 bits, =0) k=kind(2 bits: 0=audio) f=flags
-                        flags: bit0 TALK_START, bit1 TALK_END, bit2 reserved, bit3 reserved
+byte 0   : vv kk ffff   v=version(2 bits, =0) k=kind(2 bits: 0=voice, 2=app audio) f=flags
+                        voice flags: bit0 TALK_START, bit1 TALK_END, bits2–3 reserved
+                        app audio flags: all reserved, zero
 varint   : track_id (server-assigned per (connection, kind); canonical unsigned LEB128, 1–3 bytes)
 u16 BE   : seq (wraps)
 u32 BE   : timestamp in 48 kHz samples (wraps)
@@ -422,6 +425,9 @@ payload  : one Opus packet (may contain DRED extension; ≤ 1150 bytes)
   per byte, high bit indicates continuation), range `0..=0x1f_ffff`.
   This is not QUIC's 1/2/4/8-byte varint. Overlong encodings, a fourth byte,
   nonzero versions, non-audio datagram kinds, and reserved flags are rejected.
+
+### 4.1 Microphone (kind 0)
+
 - Client sends only while gated open (PTT/VAD). `TALK_START` on the first
   packet of a burst, `TALK_END` on the last (encoder flushed). Receivers derive
   speaking indicators from these plus a 200 ms arrival timeout.
@@ -445,6 +451,29 @@ it; BWE off (voice profile is already fullband).
 Bitrates are decimal (80 kb/s = 80_000 bit/s). Expected loss is set only
 where the table states a percent. Why these profiles, and what the encoder
 must leave off, is in [`docs/design/voice.md`](../design/voice.md).
+
+### 4.2 Screen-share audio (kind 2)
+
+`StartStream.app_audio` (tag 4) opts one SCREEN publication into a stereo
+Opus companion. `Track` and `TrackAdded` mirror this bit (tag 8). It describes
+the publication for its lifetime, even during silence. No process identifier,
+application name or audio-selection preference crosses the wire. VIDEO and
+microphone tracks cannot carry it.
+
+- Reuse the screen ID with a separate sequence counter for sound. Send one
+  nonempty Opus packet each 20 ms on the shared 48 kHz timeline, using the
+  music profile regardless of channel settings. Mark the first sample of
+  each packet. Both video renditions share the same audio.
+- Validate connection ownership, current room and publication on every
+  datagram. Require STREAM and SPEAK. A moderator mute silences app audio.
+  Local mic mute, voice activation and push-to-talk only gate kind 0.
+- Forward unchanged to current non-deafened subscribers. An unsubscribe
+  (including a hidden player), departure, revoked access or publication stop
+  cuts off delivery. Never send app audio through the room broadcast path.
+- Budget app traffic independently of speech. Drop it under send-buffer
+  pressure and skip late frames. The receiver queues at most six packets
+  before its jitter buffer. Discard unknown, paused and stale packets
+  before decode. App sound never contributes to speaking indicators.
 
 ## 5. Media streams (video, phase 5; defined now)
 

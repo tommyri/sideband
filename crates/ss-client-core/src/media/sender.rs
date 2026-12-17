@@ -244,6 +244,7 @@ pub fn start_stream(
     v1::StartStream {
         kind: v1::TrackKind::Screen.into(),
         codec: Some(wire_codec(codec)),
+        app_audio: false,
         renditions: if renditions.len() < 2 {
             Vec::new()
         } else {

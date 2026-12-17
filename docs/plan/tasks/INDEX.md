@@ -16,6 +16,13 @@ code (the Windows hook fallback, or a waiver in T-106).
 
 ## Current work order
 
+**Screen sharing · 17 December.** [T-196](T-196-screen-share-audio.md)
+has a working stereo transport. Next, bind capture to one application.
+[T-197](T-197-share-quality.md) can proceed independently on quality presets.
+Playback and privacy controls follow the audio foundation. Multi-stream
+focus needs both quality and playback. Annotations need safe source changes.
+See [Phase 5](#phase-5--screen-share) for ownership and order.
+
 **Arrival and startup are implemented.** [T-192](T-192-invitation-first.md#verification)
 and [T-193](T-193-preferred-server.md#verification) passed a packaged macOS
 loopback check. Both focus Welcome without opening a channel or joining voice.
@@ -254,6 +261,12 @@ T-100 kept the QUIC backend on 2026-11-16, which unblocks T-074.
 | [T-072](T-072-stream-viewer.md) | Client: viewer (decode + wgpu window) | M | T-070, T-071 | awaiting-acceptance |
 | [T-073](T-073-screen-share-ui.md) | Screen share UI | S | T-071, T-072, T-044 | awaiting-acceptance |
 | [T-074](T-074-adaptive-bitrate.md) | Adaptive bitrate | L | T-070, T-071, T-072, T-100 | awaiting-acceptance |
+| [T-196](T-196-screen-share-audio.md) | P0 · Capture and deliver selected app audio | L | T-070, T-071, T-074, T-157 | in-progress |
+| [T-197](T-197-share-quality.md) | P0 · Gaming presets and live quality changes | M | T-074, T-157, T-159 | todo |
+| [T-198](T-198-stream-playback.md) | P1 · Share sound and mix it independently of voice | M | T-196, T-159 | todo |
+| [T-199](T-199-share-privacy.md) | P1 · Pause privately and switch sources in place | M | T-196, T-157, T-159 | todo |
+| [T-200](T-200-multi-stream.md) | P1 · Prioritize the focused share in a group | M | T-197, T-198, T-159 | todo |
+| [T-201](T-201-share-annotations.md) | P2 · Point and draw on a live share | M | T-159, T-199 | todo |
 
 ## Phase 6 — Sideband Apps
 
@@ -615,6 +628,12 @@ flowchart TD
     T171 & T189 --> T191
     T143 & T150 & T152 --> T192
     T143 & T150 & T153 --> T193
+    T070 & T071 & T074 & T157 --> T196
+    T074 & T157 & T159 --> T197
+    T159 & T196 --> T198
+    T157 & T159 & T196 --> T199
+    T159 & T197 & T198 --> T200
+    T159 & T199 --> T201
 ```
 <!-- plan-index:graph:end -->
 
@@ -650,9 +669,9 @@ The generator uses the tables above and ignores status. Use the
 | 19 | T-145, T-147, T-151, T-152, T-154, T-170 |
 | 20 | T-153, T-158, T-171, T-172, T-176, T-187, T-192 |
 | 21 | T-155, T-157, T-159, T-161, T-177, T-193 |
-| 22 | T-160, T-162, T-163, T-178, T-188 |
-| 23 | T-173, T-186 |
-| 24 | T-174, T-179, T-180 |
+| 22 | T-160, T-162, T-163, T-178, T-188, T-196, T-197 |
+| 23 | T-173, T-186, T-198, T-199 |
+| 24 | T-174, T-179, T-180, T-200, T-201 |
 | 25 | T-175, T-181, T-183 |
 | 26 | T-182, T-184, T-189 |
 | 27 | T-185, T-190, T-191 |

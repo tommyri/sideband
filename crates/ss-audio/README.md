@@ -3,6 +3,7 @@
 The real-time voice path: device capture and playback, resampling, Opus
 encode and decode, the jitter buffer, the mixer, voice activation, and the
 optional processing chain (echo cancellation, noise suppression, gain).
+`app_audio` frames isolated stereo capture separately from microphone input.
 
 Callbacks that run on the audio thread do not allocate, lock, log, or
 await. `unsafe` is confined to `platform`, `device::macos_voiceio::raw`, and the
