@@ -23,6 +23,7 @@ pub struct Preferences {
     ptt: Option<Binding>,
     mute: Option<Binding>,
     deafen: Option<Binding>,
+    sharing: Option<Binding>,
     portal: bool,
     allow_evdev: bool,
 }
@@ -35,15 +36,41 @@ impl Preferences {
             (self.ptt, ShortcutAction::PushToTalk),
             (self.mute, ShortcutAction::ToggleMute),
             (self.deafen, ShortcutAction::ToggleDeafen),
+            (self.sharing, ShortcutAction::ToggleSharing),
         ]
         .into_iter()
         .filter_map(|(b, a)| b.map(|b| b.with_action(a)))
         .collect()
     }
     fn enabled(&self) -> bool {
-        self.has_ptt() || self.mute.is_some() || self.deafen.is_some()
+        self.has_ptt() || self.mute.is_some() || self.deafen.is_some() || self.sharing.is_some()
+    }
+    fn conflicts_with_local(&self, local: &str) -> bool {
+        self.sharing.is_some_and(
+            |b| matches!(b.trigger, ss_input::Trigger::Key(key) if format!("{key:?}")==local),
+        )
     }
     fn validate(&self) -> Result<(), ApiError> {
+        if let Some(binding) = self.sharing {
+            let ss_input::Trigger::Key(key) = binding.trigger else {
+                return Err(error("Choose a keyboard shortcut."));
+            };
+            let m = binding.modifiers;
+            if key.is_modifier()
+                || key == ss_input::Code::Escape
+                || ((m.ctrl || m.meta)
+                    && m.shift
+                    && matches!(
+                        key,
+                        ss_input::Code::KeyM
+                            | ss_input::Code::KeyD
+                            | ss_input::Code::ArrowUp
+                            | ss_input::Code::ArrowDown
+                    ))
+            {
+                return Err(error("Choose a different shortcut."));
+            }
+        }
         let bindings = self.bindings();
         for (i, a) in bindings.iter().enumerate() {
             if bindings[..i].iter().any(|b| b.trigger == a.trigger) {
@@ -104,6 +131,9 @@ pub struct InputManager {
     pub global_enabled: AtomicBool,
 }
 impl InputManager {
+    pub(crate) fn conflicts_with_sharing(&self, local: &str) -> bool {
+        self.lock().preferences.conflicts_with_local(local)
+    }
     pub(crate) fn has_global_ptt(&self) -> bool {
         let rt = self.lock();
         rt.handle.is_some() && rt.preferences.has_ptt()
@@ -377,6 +407,11 @@ async fn drive(app: tauri::AppHandle, mut rx: tokio::sync::mpsc::Receiver<(u64, 
                         let inhibited = || app.state::<InputManager>().inhibited.load(Ordering::Acquire);
                         apply_ptt(&state, &mut arming, event == PttEvent::Pressed, || !inhibited()).await;
                     }
+                    PttEvent::ToggleSharing=>{
+                        if let Some(id)=app.state::<crate::stream::Sharing>().shortcut_target(){
+                            let _=app.emit("ss://toggle-sharing",id);
+                        }
+                    }
                     PttEvent::ToggleMute => toggle_guarded(&app, false, Some(generation)),
                     PttEvent::ToggleDeafen => toggle_guarded(&app, true, Some(generation)),
                 }
@@ -490,6 +525,9 @@ pub async fn save_shortcuts(
     preferences.validate()?;
     let state = app.state::<AppState>();
     let _op = state.operations.lock().await;
+    if preferences.conflicts_with_local(&crate::audio::load(&app)?.binding) {
+        return Err(error("That key is used for push-to-talk."));
+    }
     if !preferences.has_ptt()
         && app.state::<InputManager>().lock().preferences.has_ptt()
         && crate::audio::load(&app)?.needs_global_ptt()

@@ -23,12 +23,13 @@ const MAX_SUBSCRIPTIONS: usize = 8;
 struct Slot {
     listener: OnceLock<Weak<VideoSubscription>>,
     pending: Mutex<Pending>,
-    app_audio: bool,
     notify: Notify,
 }
 
 #[derive(Default)]
 struct Pending {
+    media_id: u32,
+    app_audio: bool,
     paused: bool,
     audio: app_audio::Inbox,
     /// Pending group per rendition (full, low).
@@ -42,6 +43,9 @@ impl Slot {
         let lane = usize::from(group.header.rendition());
         let id = group.header.group_id;
         let mut pending = self.pending.lock();
+        if pending.media_id == 0 || pending.media_id != group.header.media.track_id {
+            return;
+        }
         if pending.newest[lane].is_some_and(|old| id.wrapping_sub(old).cast_signed() <= 0) {
             return;
         }
@@ -66,6 +70,23 @@ pub(crate) struct Hub {
 }
 
 impl Hub {
+    // Keep the subscription but discard every queued packet on the old route.
+    // Local visibility pause and publisher privacy are independent.
+    pub(crate) fn update(&self, track: u32, media_id: u32, app_audio: bool) {
+        if let Some(slot) = self.slots.lock().get(&track) {
+            let mut pending = slot.pending.lock();
+            if pending.media_id != media_id {
+                *pending = Pending {
+                    media_id,
+                    app_audio,
+                    paused: pending.paused,
+                    ..Pending::default()
+                };
+                slot.notify.notify_one();
+            }
+        }
+    }
+
     // Release both hub and slot locks before decoding or consulting the
     // state mirror. No heap allocation on the worker's regular 10 ms tick.
     pub(crate) fn listeners(&self) -> [Option<Arc<VideoSubscription>>; MAX_SUBSCRIPTIONS] {
@@ -95,16 +116,20 @@ impl Hub {
         let Ok((header, opus)) = ss_net::media::DatagramHeader::parse_app_audio(bytes) else {
             return;
         };
-        if let Some(slot) = self.slots.lock().get(&header.track_id)
-            && slot.app_audio
-        {
+        // At most eight slots. Match the packet route, never an old watch ID.
+        for slot in self.slots.lock().values() {
             let mut pending = slot.pending.lock();
-            if !pending.paused {
+            if pending.media_id != 0
+                && pending.media_id == header.track_id
+                && pending.app_audio
+                && !pending.paused
+            {
                 pending.audio.push(app_audio::Packet {
                     header,
                     payload: bytes.slice_ref(opus),
                     at,
                 });
+                break;
             }
         }
     }
@@ -147,7 +172,7 @@ pub enum PlaybackQuality {
 
 /// A generation-bound video subscription. Drop unsubscribes and frees queued media.
 pub struct VideoSubscription {
-    /// Initial track metadata. Identity, audio and the low lane stay fixed.
+    /// Initial announcement. Only the subscription identity stays fixed.
     pub track: v1::Track,
     slot: Arc<Slot>,
     slots: Arc<Mutex<BTreeMap<u32, Arc<Slot>>>>,
@@ -160,8 +185,17 @@ pub struct VideoSubscription {
     quality: tokio::sync::Mutex<PlaybackQuality>,
 }
 impl VideoSubscription {
-    /// Current publisher description. Repeated announcements keep the same
-    /// track and low lane, but may change the full codec and dimensions.
+    /// Current video packet route. A zero route means the publisher paused.
+    pub fn media_id(&self) -> u32 {
+        self.slot.pending.lock().media_id
+    }
+
+    fn audible(&self) -> bool {
+        let p = self.slot.pending.lock();
+        p.media_id != 0 && p.app_audio
+    }
+
+    /// Current publisher description, including the current source's renditions.
     pub fn current_track(&self) -> Option<v1::Track> {
         let state = self.store.read();
         (state.generation == self.generation)
@@ -171,11 +205,12 @@ impl VideoSubscription {
 
     /// The actual lower level, if the publisher supplies a smaller picture
     /// or lower frame rate. The relay cannot manufacture intermediate levels.
-    pub fn data_saver_rendition(&self) -> Option<&v1::Rendition> {
-        let [full, low] = self.track.renditions.as_slice() else {
+    pub fn data_saver_rendition(&self) -> Option<v1::Rendition> {
+        let track = self.current_track()?;
+        let [full, low] = track.renditions.as_slice() else {
             return None;
         };
-        (low.height < full.height || low.fps < full.fps).then_some(low)
+        (low.height < full.height || low.fps < full.fps).then(|| low.clone())
     }
 
     fn limits(&self, quality: PlaybackQuality) -> Result<(u32, u32), Error> {
@@ -212,7 +247,7 @@ impl VideoSubscription {
     /// Attach to the voice session's output once per watched publication.
     /// The worker holds only a weak reference between render calls.
     pub fn enable_share_sound(self: &Arc<Self>) -> Option<ShareMix> {
-        if !self.slot.app_audio || !self.valid() {
+        if !self.audible() || !self.valid() {
             return None;
         }
         let mut sound = self.sound.lock();
@@ -260,7 +295,7 @@ impl VideoSubscription {
     ) -> Result<Option<AudioClock>, Error> {
         output.fill(0.0);
         let audible =
-            self.slot.app_audio && !self.media.video.lock().deafened() && self.can_receive(true);
+            self.audible() && !self.media.video.lock().deafened() && self.can_receive(true);
         let mut sound = self.sound.lock();
         if sound.mix.is_some() {
             return Err(Error::Protocol("voice worker owns share playback"));
@@ -294,8 +329,12 @@ impl VideoSubscription {
         output: &mut ss_audio::mixer::StereoFrame,
     ) -> Result<Option<AudioClock>, Error> {
         let mut pending = self.slot.pending.lock();
+        if sound.route != pending.media_id {
+            sound.clear();
+            sound.route = pending.media_id;
+        }
         let packets = pending.audio.drain();
-        let paused = pending.paused;
+        let paused = pending.paused || pending.media_id == 0 || !pending.app_audio;
         drop(pending);
         if paused || !audible || sound.mix.is_some_and(ShareMix::silent) {
             sound.clear();
@@ -406,7 +445,9 @@ impl VideoSubscription {
     /// Start or resume delivery after releasing any host client lock.
     pub async fn subscribe(&self) -> Result<(), Error> {
         let quality = self.quality.lock().await;
-        let (max_height, max_fps) = self.limits(*quality)?;
+        // A source change can remove the low lane while this viewer is
+        // hidden. Keep the preference and accept the only available picture.
+        let (max_height, max_fps) = self.limits(*quality).unwrap_or_default();
         // The first keyframe may arrive before the control reply.
         self.slot.pending.lock().paused = false;
         let result = self
@@ -443,8 +484,12 @@ impl VideoSubscription {
     /// Use the microphone reference only for video-only publications.
     #[must_use]
     pub fn audio_clock(&self) -> Option<AudioClock> {
-        if self.slot.app_audio {
-            return self.sound.lock().clock;
+        if self.media_id() == 0 {
+            return None;
+        }
+        if self.audible() {
+            let sound = self.sound.lock();
+            return sound.clock.filter(|_| sound.route == self.media_id());
         }
         let state = self.store.read();
         let voice = state.tracks.values().find(|t| {
@@ -501,7 +546,7 @@ impl Client {
                         incoming=connection.accept_uni()=>{
                             let Ok(incoming)=incoming else {break;};
                             if let Ok(Ok(group))=tokio::time::timeout(Duration::from_secs(1),GroupReader::from_stream(incoming)).await
-                                && let Some(slot)=slots.lock().get(&group.header.media.track_id) {
+                                && let Some(slot)=slots.lock().values().find(|s| s.pending.lock().media_id == group.header.media.track_id) {
                                     slot.offer(group);
                             }
                         },
@@ -514,8 +559,9 @@ impl Client {
         let slots = hub.slots.clone();
         drop(hub);
         let slot = Arc::new(Slot {
-            app_audio: track.app_audio,
             pending: Mutex::new(Pending {
+                media_id: track.media_id,
+                app_audio: track.app_audio,
                 paused: true,
                 ..Default::default()
             }),
@@ -526,6 +572,12 @@ impl Client {
             if slots.contains_key(&track_id) || slots.len() >= MAX_SUBSCRIPTIONS {
                 return Err(Error::Protocol("viewer already open or limit reached"));
             }
+            // Close the race between the first metadata read and registering the slot.
+            let state = self.store.read();
+            let current = state.tracks.get(&track_id).ok_or(Error::Disconnected)?;
+            let mut pending = slot.pending.lock();
+            pending.media_id = current.media_id;
+            pending.app_audio = current.app_audio;
             slots.insert(track_id, slot.clone());
         }
         let subscription = VideoSubscription {

@@ -92,6 +92,10 @@ impl Target {
 
     /// Bind to the same window and process instance when Share is pressed.
     #[must_use]
+    pub fn same_app(&self, other: &Self) -> bool {
+        self.pid == other.pid && self.launch == other.launch && self.app == other.app
+    }
+
     pub fn matches(&self, id: &str, name: &str) -> bool {
         id.parse() == Ok(self.window) && self.has_name(name) && self.valid()
     }
@@ -204,6 +208,28 @@ fn has_usage_description() -> bool {
 }
 
 fn window_owner(window: u32) -> Option<i32> {
+    owner_visibility(window).map(|(pid, _)| pid)
+}
+
+/// Window owner, launch time and visibility independent of the audio grant.
+pub fn window_identity(id: &str) -> Option<((i32, u64), bool)> {
+    objc2::rc::autoreleasepool(|_| {
+        let (pid, visible) = owner_visibility(id.parse().ok()?)?;
+        let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
+        if app.isTerminated() || pid == std::process::id().cast_signed() {
+            return None;
+        }
+        Some((
+            (
+                pid,
+                app.launchDate()?.timeIntervalSinceReferenceDate().to_bits(),
+            ),
+            visible,
+        ))
+    })
+}
+
+fn owner_visibility(window: u32) -> Option<(i32, bool)> {
     if window == 0 {
         return None;
     }
@@ -213,13 +239,23 @@ fn window_owner(window: u32) -> Option<i32> {
     }
     // SAFETY: Core Graphics returns a CFArray of window dictionaries keyed
     // by CFString. Keep values untyped until the PID's type has been checked.
-    let owner = unsafe {
+    unsafe {
         let item = list.cast_unchecked::<CFType>().get(0)?;
-        item.downcast_ref::<CFDictionary>()?
-            .cast_unchecked::<CFString, CFType>()
+        let fields = item
+            .downcast_ref::<CFDictionary>()?
+            .cast_unchecked::<CFString, CFType>();
+        let owner = fields
             .get(kCGWindowOwnerPID)?
-    };
-    owner.downcast_ref::<CFNumber>()?.as_i32()
+            .downcast_ref::<CFNumber>()?
+            .as_i32()?;
+        let visible = fields
+            .get(objc2_core_graphics::kCGWindowIsOnscreen)
+            .is_some_and(|v| {
+                v.downcast_ref::<objc2_core_foundation::CFBoolean>()
+                    .is_some_and(objc2_core_foundation::CFBoolean::as_bool)
+            });
+        Some((owner, visible))
+    }
 }
 
 #[cfg(test)]

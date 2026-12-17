@@ -127,9 +127,20 @@ impl Viewer {
             label: stats.label.clone(),
             track: stats.track,
             popped: self.popped.load(Ordering::Acquire),
-            state: stats.state.clone(),
+            state: if track.as_ref().is_some_and(|t| t.media_id == 0) {
+                "private".into()
+            } else {
+                stats.state.clone()
+            },
             quality: *lock(&self.quality),
-            sound: sub.as_deref().and_then(sound),
+            sound: sub
+                .as_deref()
+                .filter(|_| {
+                    track
+                        .as_ref()
+                        .is_some_and(|t| t.media_id != 0 && t.app_audio)
+                })
+                .and_then(sound),
             full: track
                 .as_ref()
                 .and_then(|t| t.renditions.first())
@@ -137,6 +148,7 @@ impl Viewer {
             low: sub
                 .as_ref()
                 .and_then(|s| s.data_saver_rendition())
+                .as_ref()
                 .map(Level::from),
             received: (stats.height > 0 && stats.state == "playing").then_some(Level {
                 height: stats.height,
@@ -544,10 +556,40 @@ async fn run(
     let mut playback = Playback::new();
     let mut tick = tokio::time::interval(Duration::from_millis(8));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut gpu = None;
+    let mut gpu: Option<Gpu> = None;
     let mut paused = false;
     let stats = &viewer.stats;
+    let mut route = None;
+    let mut first: Option<ss_net::media::stream::GroupReader> = None;
     while subscription.valid() {
+        let current = subscription.media_id();
+        if route != Some(current) {
+            if route.is_some() {
+                playback = Playback::new();
+                decoders = Decoders::default();
+            }
+            route = Some(current);
+            if let Some(surface) = &mut gpu {
+                surface.draw(None, None)?;
+            }
+            if current != 0 {
+                subscription.enable_share_sound();
+            }
+            let mut s = lock(stats);
+            s.state = if current == 0 {
+                "private"
+            } else {
+                "connecting"
+            }
+            .into();
+            s.height = 0;
+            s.fps = 0.;
+            s.bitrate = 0.;
+            s.skew_ms = None;
+        }
+        if let Some(group) = first.take().filter(|g| g.header.media.track_id == current) {
+            playback.switcher.offer(group);
+        }
         tokio::select! {
             changed = output.changed() => {
                 let next = output.borrow_and_update().clone();
@@ -570,11 +612,14 @@ async fn run(
                     }
                 }
                 if let Some(target) = next.target {
-                    gpu = Some(renderer(target).await?);
+                    let mut surface = renderer(target).await?;
+                    surface.draw(None,None)?;
+                    gpu = Some(surface);
                 }
             }
-            () = tokio::time::sleep(Duration::from_millis(100)), if paused => {}
-            _ = tick.tick(), if !paused => {
+            () = tokio::time::sleep(Duration::from_millis(100)), if paused || current == 0 => {}
+            _ = tick.tick(), if !paused && current != 0 => {
+                if subscription.media_id() != current { continue; }
                 if !subscription.valid() { break; }
                 playback.schedule(&subscription, stats);
                 let text = playback.overlay(stats, viewer.overlay.load(Ordering::Relaxed));
@@ -589,9 +634,10 @@ async fn run(
             }
             next = subscription.next_group(), if !paused => {
                 let Some(next) = next else { break };
-                playback.switcher.offer(next);
+                if next.header.media.track_id == subscription.media_id() { first = Some(next); }
             }
-            steps = playback.switcher.next(), if !paused => {
+            steps = playback.switcher.next(), if !paused && current != 0 => {
+                if subscription.media_id() != current {continue;}
                 playback.receive(steps, &subscription, &mut decoders, stats)?;
             }
         }

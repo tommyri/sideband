@@ -23,6 +23,7 @@ export async function openPicker(page, images = []) {
         ].map(([label, detail], i) => ({
           quality,
           sound: true,
+          keepSound: i === 2 && share?.resumeSound,
           id: String(i),
           label,
           detail,
@@ -69,6 +70,25 @@ export async function openPicker(page, images = []) {
         share.bitrate = 3200000
         share.limit = 'upload'
         return
+      }
+      if (command === 'share_privacy') {
+        if (!share || args.id !== share.id) throw new Error('Stale action')
+        if (args.paused) {
+          share.resumeSound = share.sound === 'on'
+          share.state = 'paused'
+          share.sound = 'off'
+        } else {
+          share.sound = (args.replacement?.sound ?? share.resumeSound) ? 'on' : 'off'
+          share.state = 'sharing'
+          if (args.replacement) {
+            share.display = args.replacement.source === '0'
+            share.source = share.display ? 'Screen 1' : 'Studio'
+            share.preset = args.replacement.preset
+            share.limit = null
+          }
+        }
+        share.id += '+'
+        return structuredClone(share)
       }
       if (command === 'stop_share_sound') {
         if (args.id !== share.id) throw new Error('Unexpected publication')
@@ -190,6 +210,21 @@ export async function checkLiveQuality(page, url) {
   assert.ok(await quality.evaluate((el) => document.activeElement === el))
   await button('Dismiss quality notice').click()
   await button('Dismiss quality notice').waitFor({ state: 'detached' })
+  await button('Pause').press('Enter')
+  await button('Resume').waitFor()
+  assert.ok(await button('Resume').evaluate((el) => document.activeElement === el))
+  await button('Share details for Studio, paused').click()
+  await page.getByText('Sound on resume').waitFor()
+  await button('Change source').click()
+  await page.getByRole('radio', { name: /Studio/ }).click()
+  assert.ok(await page.getByRole('switch', { name: 'Share sound' }).isChecked())
+  await page.getByRole('radio', { name: /Notes/ }).click()
+  assert.ok(!(await page.getByRole('switch', { name: 'Share sound' }).isChecked()))
+  await page.getByRole('tab', { name: 'Screens' }).click()
+  await page.getByRole('radio', { name: /Screen 1/ }).click()
+  assert.ok(!(await page.getByRole('switch', { name: 'Share sound' }).isChecked()))
+  await page.keyboard.press('Escape')
+  await button('Resume').click()
   await button('Stop sound').click()
   await button('Sound off').waitFor()
   await details.click()
@@ -209,6 +244,21 @@ export async function checkLiveQuality(page, url) {
     stop.y + stop.height <= page.viewportSize().height &&
       stop.x + stop.width <= page.viewportSize().width,
   )
+  for (const [from, tab, to] of [
+    ['Studio', 'Screens', 'Screen 1'],
+    ['Screen 1', 'Windows', 'Studio'],
+  ]) {
+    await button('Share details for ' + from).click()
+    await button('Change source').click()
+    const picker = page.getByRole('dialog', { name: 'Change source' })
+    await picker.getByRole('tab', { name: tab }).click()
+    await picker.getByRole('radio', { name: new RegExp(to) }).click()
+    assert.ok(!(await picker.getByRole('switch', { name: 'Share sound' }).isChecked()))
+    await picker.getByRole('button', { name: 'Resume' }).click()
+    await button('Share details for ' + to).waitFor()
+    await button('Pause').waitFor()
+  }
+  assert.equal(await page.evaluate(() => window.startedShares.length), 1)
   await button('Stop sharing').click()
   await button('Share screen').waitFor()
 }

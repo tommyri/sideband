@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   Maximize,
   Minimize,
+  Pause,
   SquareSquare,
   X,
 } from 'lucide-react'
@@ -47,16 +48,27 @@ function Tool({
   )
 }
 
+function PrivacySlate() {
+  return (
+    <span className="privacy-slate" role="status">
+      <Pause size={20} fill="currentColor" aria-hidden="true" />
+      Sharing paused
+    </span>
+  )
+}
+
 function Video({ picture }: { picture: Picture }) {
+  const paused = picture.state === 'private'
   const waiting = picture.state === 'reconnecting'
   return (
     <div
       className="viewer-picture"
       role="img"
-      aria-label={picture.name + '’s screen'}
+      aria-label={picture.name + '’s screen' + (paused ? ', sharing paused' : '')}
       data-picture={picture.label}
-      data-waiting={waiting || undefined}
+      data-waiting={paused || waiting || undefined}
     >
+      {paused && <PrivacySlate />}
       {waiting && <span role="status">Reconnecting to {picture.name}’s screen…</span>}
     </div>
   )
@@ -242,6 +254,7 @@ function Frame({
     <section
       className="viewer-tile"
       aria-label={picture.name + '’s screen'}
+      data-paused={picture.state === 'private' || undefined}
       data-viewer={picture.label}
     >
       <div className="viewer-controls">
@@ -259,6 +272,7 @@ function Name({ picture }: { picture: Picture }) {
 
 export function ViewerPopup({ label }: { label: string }) {
   const [title, setTitle] = useState('')
+  const [paused, setPaused] = useState(false)
   const [error, setError] = useState('')
   const [full, setFull] = useState(false)
   const ref = useVideoLayout([label], false, setError)
@@ -288,7 +302,12 @@ export function ViewerPopup({ label }: { label: string }) {
       <div className="viewer-controls">
         <strong>{title}</strong>
         <div className="viewer-tools">
-          <PopupVolume label={label} name={title.replace(/’s screen$/, '')} fail={setError} />
+          <PopupVolume
+            setPaused={setPaused}
+            label={label}
+            name={title.replace(/’s screen$/, '')}
+            fail={setError}
+          />
           <button type="button" className="viewer-return" onClick={() => void run('return')}>
             Return to room
           </button>
@@ -308,8 +327,11 @@ export function ViewerPopup({ label }: { label: string }) {
         data-picture={label}
         className="viewer-picture"
         role="img"
-        aria-label={title || 'Screen share'}
-      />
+        aria-label={paused ? 'Sharing paused' : title || 'Screen share'}
+        data-waiting={paused || undefined}
+      >
+        {paused && <PrivacySlate />}
+      </div>
     </div>
   )
 }
@@ -438,7 +460,7 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
     const grid = !focused && !fullscreen && !floating
     const tools = (
       <>
-        {p.sound && (
+        {p.state !== 'private' && p.sound && (
           <ShareVolume
             key={p.label}
             label={p.label}
@@ -452,7 +474,9 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
             }
           />
         )}
-        {!floating && <PlaybackMenu server={server} picture={p} fail={setError} />}
+        {p.state !== 'private' && !floating && (
+          <PlaybackMenu server={server} picture={p} fail={setError} />
+        )}
         {!floating && !fullscreen && pictures.length > 1 && (
           <Tool label={grid ? 'Focus ' + name : 'Grid'} action={() => choose(p.label, grid)}>
             {grid ? <SquareSquare /> : <LayoutGrid />}

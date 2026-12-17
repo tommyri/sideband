@@ -631,7 +631,15 @@ impl Runner {
                 .cloned(),
             _ => None,
         };
+        let route = match &message {
+            Event::TrackAdded(t) => Some((t.track_id, t.media_id, t.app_audio)),
+            Event::TrackRemoved(t) => Some((t.track_id, 0, false)),
+            _ => None,
+        };
         let event = self.store.apply(message)?;
+        if let Some((id, media, audio)) = route {
+            self.media.video.lock().update(id, media, audio);
+        }
         let removed = matches!(event, ClientEvent::Removed { .. });
         let _ = self.events.send(event);
         if let Some(message) = received

@@ -175,6 +175,13 @@ pub(super) struct Selection {
     last_stall: Option<Instant>,
 }
 impl Selection {
+    pub(super) fn restart(&mut self, cap: u8, now: Instant) {
+        let prefer = self.prefer_full;
+        *self = Self::new(self.switchable, now);
+        self.prefer_full(prefer);
+        self.set_cap(cap, now);
+    }
+
     /// A viewer that cannot decode other renditions stays on rendition 0.
     pub(super) fn new(switchable: bool, now: Instant) -> Self {
         Self {

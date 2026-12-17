@@ -129,8 +129,9 @@ impl Streams {
             let channel = rooms.seat(owner).map(|seat| seat.channel);
             let state = &mut rooms.video;
             let Some(track) = state
-                .tracks
-                .get_mut(&header.media.track_id)
+                .routes
+                .get(&header.media.track_id)
+                .and_then(|id| state.tracks.get_mut(id))
                 .filter(|track| track.owner == owner && Some(track.channel) == channel)
                 .filter(|track| index < track.renditions())
             else {

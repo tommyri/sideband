@@ -696,6 +696,8 @@ pub enum ShortcutAction {
     ToggleMute,
     /// Toggle self deafen once per press.
     ToggleDeafen,
+    /// Pause or resume a current screen share.
+    ToggleSharing,
 }
 impl ShortcutAction {
     #[allow(clippy::trivially_copy_pass_by_ref)] // serde skip_serializing_if requires a reference.

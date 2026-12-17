@@ -11,6 +11,7 @@ export function DiagnosticsLauncher() {
   }, [serverId])
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
+      if (document.querySelector('[data-binding-capture="true"]')) return
       if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyD' && !e.repeat) {
         e.preventDefault()
         openDiagnostics()

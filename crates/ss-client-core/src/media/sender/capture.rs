@@ -30,6 +30,8 @@ impl ScreenShareSession {
         client: ScreenShareHandle,
         config: ss_video::PublisherConfig,
         target: AppAudioTarget,
+        resume: Option<u32>,
+        permitted: impl Fn() -> bool,
     ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
         let preset = config.preset;
         let grant = target.bind(&config.source);
@@ -43,8 +45,16 @@ impl ScreenShareSession {
         })
         .await
         .unwrap_or(Err(Error::Capture));
-        let (mut session, codec) =
-            Self::publish(client, publisher, codec, preset, prepared.is_ok()).await?;
+        let (mut session, codec) = Self::publish(
+            client,
+            publisher,
+            codec,
+            preset,
+            prepared.is_ok(),
+            resume,
+            permitted,
+        )
+        .await?;
         let result = match prepared {
             Ok(prepared) => prepared.attach(&session),
             Err(e) => Err(e),
@@ -122,6 +132,12 @@ impl AppAudioTarget {
             id: source.id.clone(),
             grant,
         })
+    }
+
+    /// Only two verified windows from the same process lifetime may share consent.
+    #[must_use]
+    pub fn same_app(&self, other: &Self) -> bool {
+        matches!((&self.grant, &other.grant), (Grant::Window(a), Grant::Window(b)) if a.same_app(b))
     }
 
     fn bind(self, source: &Source) -> Result<Grant, Error> {

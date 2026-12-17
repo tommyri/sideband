@@ -4265,3 +4265,98 @@ async fn app_audio_uses_one_voice_output_per_viewer_and_preserves_each_mix() {
     b.leave().await.unwrap();
     publisher.leave().await.unwrap();
 }
+
+#[tokio::test]
+async fn app_audio_publisher_pause_discards_queued_sound_and_keeps_two_mixes() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let anna = world.named_guest(&owner, "anna").await;
+    let ben = world.named_guest(&owner, "ben").await;
+    let room = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut owner_events = owner.subscribe();
+    let mut anna_events = anna.subscribe();
+    let mut ben_events = ben.subscribe();
+    let publisher = VoiceSession::start(&owner, room, silent()).await.unwrap();
+    publisher.set_self_mute(true).await.unwrap();
+    let a = VoiceSession::start(&anna, room, silent()).await.unwrap();
+    let b = VoiceSession::start(&ben, room, silent()).await.unwrap();
+    let screen = || v1::StartStream {
+        kind: i32::from(v1::TrackKind::Screen),
+        codec: Some(v1::Codec {
+            name: "avc1.64001f".into(),
+            ..Default::default()
+        }),
+        app_audio: true,
+        ..Default::default()
+    };
+    let track = owner.start_stream(screen()).await.unwrap();
+    until(&owner, &mut owner_events, |s| s.tracks.contains_key(&track)).await;
+    until(&anna, &mut anna_events, |s| s.tracks.contains_key(&track)).await;
+    until(&ben, &mut ben_events, |s| s.tracks.contains_key(&track)).await;
+
+    let first = Arc::new(anna.prepare_video(track).unwrap());
+    let second = Arc::new(ben.prepare_video(track).unwrap());
+    first.subscribe().await.unwrap();
+    second.subscribe().await.unwrap();
+    let mix = first.enable_share_sound().unwrap();
+    assert_eq!(
+        (mix.volume, mix.muted, mix.lower_during_speech),
+        (50, false, false)
+    );
+    assert_eq!(second.enable_share_sound(), Some(mix));
+    let mut quarter = mix;
+    quarter.volume = 25;
+    second.set_share_mix(quarter).unwrap();
+    assert_eq!(second.enable_share_sound(), Some(quarter));
+    assert_eq!(first.share_mix(), Some(mix));
+
+    let (mut input, mut old) = owner.app_audio_sender(track).unwrap();
+    let mut time = 0;
+    let (left, right) = measure_share_levels(&mut input, &mut old, &mut time, &a, &b).await;
+    assert!(left > 0.08 && right > 0.04);
+    owner
+        .pause_stream(v1::PauseStream { track_id: track })
+        .await
+        .unwrap();
+    until(&owner, &mut owner_events, |s| {
+        s.tracks[&track].media_id == 0
+    })
+    .await;
+    until(&anna, &mut anna_events, |s| s.tracks[&track].media_id == 0).await;
+    until(&ben, &mut ben_events, |s| s.tracks[&track].media_id == 0).await;
+    assert!(first.audio_clock().is_none() && second.audio_clock().is_none());
+    assert!(owner.app_audio_sender(track).is_err());
+    assert!(input.push(time, &[0.4; 1920]));
+    assert_eq!(old.send_pending(time + 960).unwrap(), 0);
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    assert!(a.stats().output_rms < 0.001 && b.stats().output_rms < 0.001);
+    let resumed = owner
+        .start_stream(v1::StartStream {
+            update_track_id: track,
+            resume: true,
+            ..screen()
+        })
+        .await
+        .unwrap();
+    assert_eq!(resumed, track);
+    until(&owner, &mut owner_events, |s| {
+        s.tracks[&track].media_id != 0
+    })
+    .await;
+    until(&anna, &mut anna_events, |s| s.tracks[&track].media_id != 0).await;
+    until(&ben, &mut ben_events, |s| s.tracks[&track].media_id != 0).await;
+    assert!(input.push(time + 960, &[0.4; 1920]));
+    assert_eq!(old.send_pending(time + 1920).unwrap(), 0);
+    let (mut input, mut new) = owner.app_audio_sender(track).unwrap();
+    let (left, right) = measure_share_levels(&mut input, &mut new, &mut time, &a, &b).await;
+    assert!(
+        left > 0.08 && (1.7..2.3).contains(&(left / right)),
+        "{left} / {right}"
+    );
+    assert_eq!(first.share_mix(), Some(mix));
+    assert_eq!(second.share_mix(), Some(quarter));
+    owner.stop_stream(v1::StopStream {}).await.unwrap();
+    a.leave().await.unwrap();
+    b.leave().await.unwrap();
+    publisher.leave().await.unwrap();
+}

@@ -1,5 +1,6 @@
 import { AppWindow, Check, Volume2, VolumeX, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { replaceShare } from './store'
 import * as api from './api'
 import './stream.css'
 
@@ -10,24 +11,31 @@ function SoundChoice({
   enabled,
   toggle,
   windowName,
+  switching,
   busy,
 }: {
   available: boolean
   enabled: boolean
   toggle: (enabled: boolean) => void
+  switching?: boolean
   windowName?: string | null
   busy: boolean
 }) {
   const scope = windowName === undefined ? 'Computer audio' : windowName || 'Window’s app'
-  const hint = !available
-    ? 'Sideband can’t exclude its own audio here. You can still share video.'
-    : !enabled
-      ? 'Only video will be shared. Your microphone settings won’t change.'
-      : windowName === undefined
-        ? 'Includes notifications, calls and apps on all displays. Excludes Sideband.'
-        : windowName
-          ? 'Other ' + windowName + ' windows may be heard. Sideband and other apps are excluded.'
-          : 'Other windows of the same app may be heard. Sideband is excluded.'
+  const hint =
+    switching && !available
+      ? 'Choose a source to check what people could hear.'
+      : !available
+        ? 'Sideband can’t exclude its own audio here. You can still share video.'
+        : !enabled && !switching
+          ? 'Only video will be shared. Your microphone settings won’t change.'
+          : windowName === undefined
+            ? 'Includes notifications, calls and apps on all displays. Excludes Sideband.'
+            : windowName
+              ? 'Other ' +
+                windowName +
+                ' windows may be heard. Sideband and other apps are excluded.'
+              : 'Other windows of the same app may be heard. Sideband is excluded.'
   return (
     <div className="share-sound-choice">
       <label>
@@ -138,7 +146,11 @@ export function SourcePicker({
   channel,
   allowed,
   close,
+  previous,
+  failed,
 }: {
+  previous?: api.Share
+  failed?: (source: string) => void
   server: string
   channel: string
   allowed: boolean
@@ -148,13 +160,32 @@ export function SourcePicker({
   const storageKey = 'sideband.share.' + server
   const [options, setOptions] = useState(() => preferences(storageKey))
   const [items, setItems] = useState<api.Source[]>([])
-  const [tab, setTab] = useState<Tab>('display')
+  const [tab, setTab] = useState<Tab>(previous && !previous.display ? 'window' : 'display')
   const [selected, setSelected] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const cancelling = useRef(false)
+  function cancel() {
+    if (!busy) {
+      close()
+      return
+    }
+    if (previous && !cancelling.current) {
+      cancelling.current = true
+      void api.cancelChange(previous.id).catch(() => {
+        cancelling.current = false
+      })
+    }
+  }
   const [error, setError] = useState('')
   // A fresh picker owns this choice. Never save it with quality and cursor.
-  const [sound, setSound] = useState(true)
+  const [freshSound, setFreshSound] = useState(true)
+  const [consent, setConsent] = useState('')
+  const [muted, setMuted] = useState(false)
+  function select(id: string) {
+    setSelected(id)
+    setConsent('')
+  }
   const [permission, setPermission] = useState(false)
   const [revision, setRevision] = useState(0)
   useEffect(() => {
@@ -186,7 +217,27 @@ export function SourcePicker({
   const choices = useMemo(() => items.filter((s) => s.kind === tab), [items, tab])
   const source = portal?.id === selected ? portal : choices.find((s) => s.id === selected)
 
-  const soundAvailable = source?.sound ?? choices.some((item) => item.sound)
+  const soundAvailable = source?.sound ?? (!previous && choices.some((item) => item.sound))
+  const same = !!(source?.keepSound && previous?.resumeSound && !muted)
+  const sound = previous ? !!(source?.sound && (same || consent === source.id)) : freshSound
+  function setSound(enabled: boolean) {
+    if (!previous) {
+      setFreshSound(enabled)
+      return
+    }
+    if (!enabled) setMuted(true)
+    setConsent(enabled ? selected : '')
+  }
+  const name = source?.label.split(' · ')[0]
+  const summary = !source
+    ? 'Cancel keeps your current share paused.'
+    : !sound
+      ? 'Resume ' + name + ' without sound.'
+      : same
+        ? 'Same app. ' + name + ' sound stays on.'
+        : tab === 'display'
+          ? 'Resume with computer audio.'
+          : 'Resume with ' + name + ' sound.'
   const unavailable = !!(
     source &&
     options.preset &&
@@ -208,7 +259,7 @@ export function SourcePicker({
             : 'Select an available quality.'
   function changeTab(next: Tab) {
     if (next === tab) return
-    setSelected('')
+    select('')
     setError('')
     setTab(next)
   }
@@ -216,7 +267,7 @@ export function SourcePicker({
     setLoading(true)
     setPermission(false)
     setError('')
-    setSelected('')
+    select('')
     setItems([])
     setRevision((r) => r + 1)
   }
@@ -225,8 +276,26 @@ export function SourcePicker({
     setBusy(true)
     setError('')
     try {
-      await api.start(server, channel, source.id, preset, options.cursor, sound && source.sound)
+      if (previous) {
+        const next = await api.privacy(previous.id, false, {
+          source: source.id,
+          preset,
+          cursor: options.cursor,
+          sound,
+        })
+        if (next.state !== 'sharing') {
+          close()
+          return
+        }
+        replaceShare(next)
+      } else
+        await api.start(server, channel, source.id, preset, options.cursor, sound && source.sound)
     } catch (e) {
+      if (previous) {
+        if (!cancelling.current) failed?.(name ?? 'The source')
+        close()
+        return
+      }
       setError(api.message(e))
       setBusy(false)
       return
@@ -243,19 +312,30 @@ export function SourcePicker({
     <dialog
       ref={dialog}
       className="stream-picker"
+      data-change={previous ? true : undefined}
       aria-labelledby="stream-title"
       onCancel={(e) => {
         e.preventDefault()
-        if (!busy) close()
+        cancel()
       }}
     >
       <header>
-        <h2 id="stream-title">Choose what to share</h2>
-        <button type="button" aria-label="Close screen picker" onClick={close} disabled={busy}>
+        <h2 id="stream-title">{previous ? 'Change source' : 'Choose what to share'}</h2>
+        {previous && <small>{previous.source.split(' · ')[0]} paused</small>}
+        <button
+          type="button"
+          aria-label="Close screen picker"
+          onClick={cancel}
+          disabled={busy && !previous}
+        >
           <X size={16} />
         </button>
       </header>
-      <p>Sharing sound won’t change your microphone settings.</p>
+      <p>
+        {previous
+          ? previous.source.split(' · ')[0] + ' is paused. Only you can see these previews.'
+          : 'Sharing sound won’t change your microphone settings.'}
+      </p>
       {permission ? (
         <div className="stream-permission">
           <div role="alert">
@@ -342,12 +422,13 @@ export function SourcePicker({
                     <span>
                       <strong>{portal.label}</strong>
                       <span>
-                        Select Share to choose and approve a screen or window in the system dialog.
+                        Select {previous ? 'Resume' : 'Share'} to choose and approve a screen or
+                        window in the system dialog.
                       </span>
                     </span>
                   </label>
                 ) : (
-                  <Thumbnails key={tab} items={choices} selected={selected} select={setSelected} />
+                  <Thumbnails key={tab} items={choices} selected={selected} select={select} />
                 )}
               </fieldset>
             )}
@@ -358,6 +439,7 @@ export function SourcePicker({
       {!allowed && <p role="alert">Sharing is unavailable. Join voice with STREAM permission.</p>}
       {!portal && !permission && !loading && choices.length > 0 && (
         <SoundChoice
+          switching={(!!previous && !source) || (!!previous && soundAvailable)}
           available={soundAvailable}
           enabled={sound}
           busy={busy}
@@ -366,8 +448,12 @@ export function SourcePicker({
         />
       )}
       <footer>
-        <span className="quality-hint" aria-live="polite">
-          {hint}
+        <span
+          className="quality-hint"
+          data-audible={(previous && sound) || undefined}
+          aria-live="polite"
+        >
+          {previous && !portal ? summary : hint}
         </span>
         <div className="quality-field">
           Quality
@@ -387,7 +473,7 @@ export function SourcePicker({
           />
           Show cursor
         </label>
-        <button className="button secondary" onClick={close} disabled={busy}>
+        <button className="button secondary" onClick={cancel} disabled={busy && !previous}>
           Cancel
         </button>
         <button
@@ -395,7 +481,7 @@ export function SourcePicker({
           disabled={!allowed || !source || !preset || busy || loading}
           onClick={() => void share()}
         >
-          {busy ? 'Starting…' : 'Share'}
+          {busy ? 'Starting…' : previous ? 'Resume' : 'Share'}
         </button>
       </footer>
     </dialog>

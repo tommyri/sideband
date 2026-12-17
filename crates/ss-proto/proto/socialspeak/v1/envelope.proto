@@ -92,6 +92,7 @@ message ClientEnvelope {
     GetConnectionStats get_connection_stats = 62;
     SetMemberTimeout set_member_timeout = 63;
     GetPostingStatus get_posting_status = 64;
+    PauseStream pause_stream = 65;
   }
 }
 

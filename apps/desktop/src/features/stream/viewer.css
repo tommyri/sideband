@@ -353,3 +353,17 @@
   left: auto;
   right: 20px;
 }
+.viewer-picture .privacy-slate {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.privacy-slate svg {
+  color: #b6c3cd;
+}
+
+.viewer-tile[data-paused] .viewer-controls strong::before {
+  background: var(--secondary);
+}

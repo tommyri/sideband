@@ -22,6 +22,7 @@ export function remember(server: string, preset: Preset, cursor: boolean) {
   }
 }
 export interface Source {
+  keepSound?: boolean
   sound: boolean
   quality: Advice
   id: string
@@ -31,6 +32,8 @@ export interface Source {
   kind: 'display' | 'window' | 'portal'
 }
 export interface Share {
+  reason?: 'minimized' | 'access' | 'closed' | 'failed' | null
+  resumeSound?: boolean
   id: string
   display: boolean
   sound: 'on' | 'off' | 'lost' | 'denied' | 'restricted'
@@ -71,7 +74,7 @@ export interface Watching {
 }
 export interface Snapshot {
   canShare: boolean
-  tracks: { track: number; user: string; channel: string }[]
+  tracks: { paused?: boolean; track: number; user: string; channel: string }[]
   share: Share | null
   watching: Watching[]
 }
@@ -92,6 +95,12 @@ export const start = (
   sound: boolean,
 ) =>
   invokeBridge<void>('start_screen_share', { serverId, channelId, source, preset, cursor, sound })
+export type Replacement = { source: string; preset: Preset; cursor: boolean; sound: boolean }
+export const cancelChange = (id: string) => invokeBridge<void>('cancel_share_change', { id })
+export const privacy = (id: string, paused: boolean, replacement?: Replacement) =>
+  invokeBridge<Share>('share_privacy', { id, paused, replacement })
+export const popupPlayback = (label: string) =>
+  invokeBridge<{ paused: boolean; sound: Sound | null }>('popup_playback', { label })
 export const stopSound = (id: string) => invokeBridge<void>('stop_share_sound', { id })
 export const stop = () => invokeBridge<void>('stop_screen_share')
 export const watch = (serverId: string, trackId: number) =>

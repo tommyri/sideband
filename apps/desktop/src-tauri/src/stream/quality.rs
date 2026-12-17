@@ -79,7 +79,8 @@ pub async fn change_share_quality(
             .as_ref()
             .ok_or_else(|| error("The share has ended."))?;
         let status = lock(&active.status);
-        if status.state != "sharing"
+        if status.transition.is_some()
+            || status.state != "sharing"
             || status.server != server_id
             || !status.quality.available.contains(&name(preset))
         {

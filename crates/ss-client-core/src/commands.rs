@@ -24,7 +24,7 @@ empty_commands! {
     move_user: MoveUser, server_mute_user: ServerMuteUser, delete_role: DeleteRole,
     set_room_invitation: SetRoomInvitation,
     set_channel_admin: SetChannelAdmin, move_role: MoveRole, set_user_roles: SetUserRoles, set_channel_override: SetChannelOverride,
-    subscribe_track: SubscribeTrack, unsubscribe_track: UnsubscribeTrack, stop_stream: StopStream,
+    subscribe_track: SubscribeTrack, unsubscribe_track: UnsubscribeTrack, stop_stream: StopStream, pause_stream: PauseStream,
     request_keyframe: RequestKeyframe, set_preferred_quality: SetPreferredQuality,
     set_presence: SetPresence, delete_webhook: DeleteWebhook, revoke_bot_token: RevokeBotToken,
     add_reaction: AddReaction, remove_reaction: RemoveReaction,

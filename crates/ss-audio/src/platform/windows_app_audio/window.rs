@@ -127,7 +127,7 @@ fn independent(target: u32) -> Result<bool, Error> {
     Ok(separate_trees(&parents, std::process::id(), target))
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Window(Identity);
 
 impl Window {
@@ -139,6 +139,20 @@ impl Window {
         let (id, process) = inspect(handle(id)?)?;
         named(&process, name)?;
         Some(Self(id))
+    }
+
+    /// Capture identity independent of audio support, including video-only windows.
+    pub fn identity(id: &str) -> Option<(Self, bool)> {
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+        let (identity, _process) = inspect(handle(id)?)?;
+        let hwnd = HWND(identity.hwnd as *mut _);
+        // SAFETY: USER32 validates the borrowed picker window.
+        let visible = unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() };
+        Some((Self(identity), visible))
+    }
+
+    pub fn same_app(&self, other: &Self) -> bool {
+        self.0.pid == other.0.pid && self.0.created == other.0.created
     }
 
     pub fn matches(&self, id: &str, name: &str) -> bool {

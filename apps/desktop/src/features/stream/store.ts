@@ -13,6 +13,15 @@ export const useStreams = create<{
 
 // Ignore snapshots started before a local change to a share or player.
 const epochs = new Map<string, number>()
+export function replaceShare(share: Share) {
+  const server = share.server
+  epochs.set(server, (epochs.get(server) ?? 0) + 1)
+  useStreams.setState(({ views }) => {
+    const current = views[server]
+    if (!current?.share || ['stopped', 'stopping'].includes(current.share.state)) return {}
+    return { views: { ...views, [server]: { ...current, share } } }
+  })
+}
 export function updateShare(share: Share, patch: Partial<Pick<Share, 'sound' | 'preset'>>) {
   const { server, id } = share
   epochs.set(server, (epochs.get(server) ?? 0) + 1)

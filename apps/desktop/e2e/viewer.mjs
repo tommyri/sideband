@@ -156,6 +156,24 @@ export async function checkViewer(page, url, member) {
   await button('Unmute').click()
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !window.video.watching[1].sound.muted)
+  await page.evaluate(() => {
+    window.video.watching[0].state = 'private'
+    window.video.tracks[0].paused = true
+  })
+  await page.getByText('Sharing paused').waitFor()
+  await page.waitForFunction(
+    () =>
+      !window.placement['viewer-7'].bounds &&
+      !window.placement['viewer-7'].pause &&
+      window.placement['viewer-8'].bounds,
+  )
+  assert.equal(await volume.count(), 0)
+  assert.ok(await button('Volume for Owen’s share').isVisible())
+  await page.evaluate(() => {
+    window.video.watching[0].state = 'playing'
+    window.video.tracks[0].paused = false
+  })
+  await volume.waitFor()
   await button('Focus Mina’s screen').click()
   await button('Fullscreen Mina’s screen').click()
   await page.getByRole('dialog', { name: 'Fullscreen share' }).waitFor()
@@ -242,6 +260,13 @@ export async function checkPopup(page, url) {
       metadata: { currentWindow: { label: 'viewer-7' } },
       invoke: async (command, args) => {
         if (command === 'position_viewer') window.layout = args
+        if (command === 'popup_playback') {
+          window.mix ??= { volume: 25, muted: false, deafened: false, lowerDuringSpeech: true }
+          return {
+            paused: !!window.paused,
+            sound: window.paused ? null : structuredClone(window.mix),
+          }
+        }
         if (command === 'viewer_sound') {
           window.mix ??= { volume: 25, muted: false, deafened: false, lowerDuringSpeech: true }
           window.mix = { ...window.mix, ...args.mix }
@@ -261,6 +286,14 @@ export async function checkPopup(page, url) {
   assert.equal(layout.bounds.top, 46 / 600)
   assert.equal(await page.locator('.chat').count(), 0)
   const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.evaluate(() => {
+    window.paused = true
+  })
+  await page.getByText('Sharing paused').waitFor()
+  await page.waitForFunction(() => !window.layout.bounds && !window.layout.pause)
+  await page.evaluate(() => {
+    window.paused = false
+  })
   await button('Fullscreen').click()
   await button('Exit fullscreen').waitFor()
   await button('Volume for Mina’s share').click()

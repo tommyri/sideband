@@ -41,6 +41,8 @@ pub enum PttEvent {
     ToggleMute,
     /// A configured deafen chord became held.
     ToggleDeafen,
+    /// A fresh physical press of the sharing shortcut.
+    ToggleSharing,
 }
 
 impl std::fmt::Display for PttEvent {
@@ -50,6 +52,7 @@ impl std::fmt::Display for PttEvent {
             Self::Released => "released",
             Self::ToggleMute => "toggle mute",
             Self::ToggleDeafen => "toggle deafen",
+            Self::ToggleSharing => "toggle sharing",
         })
     }
 }
@@ -163,8 +166,18 @@ impl PttStateMachine {
     /// [`PttEvent::Released`] then [`PttEvent::Pressed`].
     #[must_use]
     pub fn handle(&mut self, event: InputEvent, now: Instant) -> Vec<PttEvent> {
+        // Resuming exposes the screen. Releasing/repressing a modifier,
+        // repeat and extra modifier keys must never create another press.
+        let share = matches!(event,InputEvent::Key{code,pressed:true}
+            if !self.keys.contains(&code) && !self.suppressed_keys.contains(&code)
+            && self.bindings.iter().any(|b| b.action==ShortcutAction::ToggleSharing
+                && b.trigger==crate::Trigger::Key(code)
+                && b.modifiers==crate::ModifierSet::from_key_set(&self.keys)));
         self.apply(event);
         let mut events = self.reconcile(now);
+        if share {
+            events.push(PttEvent::ToggleSharing);
+        }
         for (index, action, event) in [
             (0, ShortcutAction::ToggleMute, PttEvent::ToggleMute),
             (1, ShortcutAction::ToggleDeafen, PttEvent::ToggleDeafen),
@@ -682,6 +695,51 @@ mod shortcut_tests {
         );
         assert!(!state.is_transmitting());
     }
+    #[test]
+    fn sharing_requires_a_new_trigger_press_even_after_modifier_churn_or_focus_loss() {
+        let now = Instant::now();
+        let binding = Binding::key(Code::Digit9)
+            .with_modifiers(crate::ModifierSet {
+                ctrl: true,
+                shift: true,
+                ..crate::ModifierSet::EMPTY
+            })
+            .with_action(ShortcutAction::ToggleSharing);
+        let mut input = PttStateMachine::new([binding]);
+        let down = InputEvent::key_down;
+        let up = InputEvent::key_up;
+        for code in [Code::ControlLeft, Code::ShiftLeft] {
+            assert_eq!(input.handle(down(code), now), Vec::<PttEvent>::new());
+        }
+        assert_eq!(
+            input.handle(down(Code::Digit9), now),
+            [PttEvent::ToggleSharing]
+        );
+        for edge in [
+            down(Code::Digit9),
+            up(Code::ShiftLeft),
+            down(Code::ShiftLeft),
+            down(Code::Digit9),
+        ] {
+            assert_eq!(input.handle(edge, now), Vec::<PttEvent>::new());
+        }
+        assert!(!input.is_transmitting());
+        assert!(input.force_release().is_none());
+        for code in [Code::ControlLeft, Code::ShiftLeft] {
+            let _ = input.handle(up(code), now);
+            let _ = input.handle(down(code), now);
+        }
+        assert_eq!(
+            input.handle(down(Code::Digit9), now),
+            Vec::<PttEvent>::new()
+        );
+        let _ = input.handle(up(Code::Digit9), now);
+        assert_eq!(
+            input.handle(down(Code::Digit9), now),
+            [PttEvent::ToggleSharing]
+        );
+    }
+
     #[test]
     fn legacy_binding_json_keeps_ptt_and_actions_roundtrip() {
         let legacy = Binding::key(Code::KeyV);

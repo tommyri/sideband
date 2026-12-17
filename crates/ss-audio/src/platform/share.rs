@@ -1,6 +1,6 @@
 //! Only the backend for the target OS can open a capture.
 #[cfg(target_os = "macos")]
-pub use super::macos_app_audio::{Capture, Target as Window, display_available};
+pub use super::macos_app_audio::{Capture, Target as Window, display_available, window_identity};
 #[cfg(target_os = "windows")]
 pub use super::windows_app_audio::{Capture, Window, display_available};
 

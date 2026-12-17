@@ -18,6 +18,7 @@ pub struct AppAudioSender {
     store: StateStore,
     generation: u64,
     track: u32,
+    route: u32,
     seq: u16,
 }
 
@@ -61,7 +62,9 @@ impl AppAudioSender {
         generation: u64,
         track: u32,
     ) -> Result<Self, Error> {
+        let route = store.read().tracks.get(&track).map_or(0, |t| t.media_id);
         let sender = Self {
+            route,
             frames,
             encoder: codec::Encoder::new(VoiceProfile::Music)
                 .map_err(|e| Error::Voice(e.to_string()))?,
@@ -91,6 +94,8 @@ impl AppAudioSender {
             return false;
         };
         track.kind == i32::from(v1::TrackKind::Screen)
+            && self.route != 0
+            && track.media_id == self.route
             && track.app_audio
             && track.conn_id == seat.conn_id
             && seat.channel_id.as_ref() == Some(&track.channel_id)
@@ -120,7 +125,7 @@ impl AppAudioSender {
                 version: 0,
                 kind: media::APP_AUDIO,
                 flags: 0,
-                track_id: self.track,
+                track_id: self.route,
                 seq: self.seq,
                 timestamp: frame.timestamp,
             };

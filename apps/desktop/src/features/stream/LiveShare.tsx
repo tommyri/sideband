@@ -1,4 +1,4 @@
-import { ChevronDown, Volume2, VolumeX, X } from 'lucide-react'
+import { Pause, Play, ChevronDown, Volume2, VolumeX, X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ShareQuality } from './QualityMenu'
 import { updateShare } from './store'
@@ -27,7 +27,37 @@ function soundWarning(share: api.Share) {
   }
 }
 
-export function LiveShare({ share }: { share: api.Share }) {
+export function LiveShare({
+  share,
+  toggle,
+  changeSource,
+  failedSource,
+}: {
+  share: api.Share
+  toggle: () => void
+  changeSource: () => void
+  failedSource: string
+}) {
+  const paused = share.state === 'paused'
+  const unavailable = !!(share.reason && share.reason !== 'failed')
+  const title = share.display ? share.source.split(' · ')[0] : share.source
+  const action = paused ? 'Resume' : 'Pause'
+  const notice =
+    share.reason === 'minimized'
+      ? title + ' is minimized. Restore its window to resume.'
+      : share.reason === 'closed'
+        ? title + ' closed. Choose another source to resume.'
+        : share.reason === 'access'
+          ? 'Screen recording access was lost. Check permissions before sharing.'
+          : failedSource
+            ? failedSource + ' couldn’t start. ' + title + ' is still paused.'
+            : share.reason === 'failed'
+              ? 'Couldn’t resume. ' + title + ' is still paused.'
+              : ''
+  function changePicker() {
+    close()
+    changeSource()
+  }
   const [open, setOpen] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [soundDismissed, setSoundDismissed] = useState(false)
@@ -35,12 +65,15 @@ export function LiveShare({ share }: { share: api.Share }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const notices = useRef<HTMLDivElement>(null)
-  const audible = share.sound === 'on'
+  const audible = !paused && share.sound === 'on'
   const scope = share.display ? 'Computer audio' : share.source
   const warning = soundDismissed ? null : soundWarning(share)
-  const stopTitle = audible
-    ? 'Stop sharing ' + (share.display ? 'computer audio' : share.source + ' sound')
-    : 'Sound off'
+  const stopTitle =
+    paused && share.resumeSound
+      ? 'Sound paused'
+      : audible
+        ? 'Stop sharing ' + (share.display ? 'computer audio' : share.source + ' sound')
+        : 'Sound off'
   function close() {
     setOpen(false)
     trigger.current?.focus({ preventScroll: true })
@@ -115,14 +148,16 @@ export function LiveShare({ share }: { share: api.Share }) {
       <button
         className="button secondary share-live"
         type="button"
-        aria-label={'Share details for ' + share.source}
+        aria-label={'Share details for ' + share.source + (paused ? ', paused' : '')}
         title={share.source}
         ref={trigger}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen(!open)}
       >
-        <span className="stream-live">LIVE</span>
+        <span className="stream-live" data-paused={paused || undefined}>
+          {paused ? 'PAUSED' : 'LIVE'}
+        </span>
         <span>{share.display ? share.source.split(' · ')[0] : share.source}</span>
         <ChevronDown size={16} />
       </button>
@@ -147,30 +182,69 @@ export function LiveShare({ share }: { share: api.Share }) {
               <X size={18} />
             </button>
           </div>
-          <div className="share-details-settings">
-            <span>Sound</span>
-            <strong title={audible ? scope : undefined} data-on={audible || undefined}>
-              {audible ? scope : 'Off'}
-            </strong>
-            <span>Quality</span>
-            <ShareQuality
-              live
-              quality={share.quality}
-              value={share.preset}
-              disabled={changing}
-              choose={(next) => void change(next)}
-            />
-          </div>
-          <div className="share-health" title={share.renditions}>
-            <span>
-              {share.fps
-                ? share.fps + ' FPS · ' + (share.bitrate / 1e6).toFixed(1) + ' Mb/s'
-                : 'Measuring…'}
-            </span>
-            <span>{changing ? 'Changing quality…' : status}</span>
+          {paused ? (
+            <>
+              <p>
+                Your picture and shared sound are paused.
+                <br />
+                You’re still in voice.
+              </p>
+              <div className="share-details-settings">
+                <span>Sound on resume</span>
+                <strong>{share.resumeSound ? scope : 'Off'}</strong>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="share-details-settings">
+                <span>Sound</span>
+                <strong title={audible ? scope : undefined} data-on={audible || undefined}>
+                  {audible ? scope : 'Off'}
+                </strong>
+                <span>Quality</span>
+                <ShareQuality
+                  live
+                  quality={share.quality}
+                  value={share.preset}
+                  disabled={changing}
+                  choose={(next) => void change(next)}
+                />
+              </div>
+              <div className="share-health" title={share.renditions}>
+                <span>
+                  {share.fps
+                    ? share.fps + ' FPS · ' + (share.bitrate / 1e6).toFixed(1) + ' Mb/s'
+                    : 'Measuring…'}
+                </span>
+                <span>{changing ? 'Changing quality…' : status}</span>
+              </div>
+            </>
+          )}
+          <div className="change-source">
+            <button type="button" className="button secondary" onClick={changePicker}>
+              Change source
+            </button>
           </div>
         </div>
       )}
+      <button
+        type="button"
+        onKeyDown={(e) => {
+          if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault()
+        }}
+        aria-label={action}
+        title={unavailable ? notice : action}
+        disabled={unavailable}
+        className="button secondary share-pause"
+        data-paused={paused || undefined}
+        onClick={() => {
+          setOpen(false)
+          toggle()
+        }}
+      >
+        {paused ? <Play size={16} fill="currentColor" /> : <Pause size={16} fill="currentColor" />}
+        <span>{action}</span>
+      </button>
       <button
         type="button"
         className="button share-audio"
@@ -178,13 +252,22 @@ export function LiveShare({ share }: { share: api.Share }) {
         disabled={!audible}
         aria-disabled={stopping || undefined}
         onClick={() => void stopSound()}
-        aria-label={audible ? 'Stop sound' : 'Sound off'}
+        aria-label={audible ? 'Stop sound' : stopTitle}
       >
         {audible ? <Volume2 size={20} /> : <VolumeX size={20} />}
-        <span>{audible ? 'Stop sound' : 'Sound off'}</span>
+        <span>{audible ? 'Stop sound' : stopTitle}</span>
       </button>
       <div className="share-notices" ref={notices}>
-        {(warning || soundError) && (
+        {paused && notice && !open && (
+          <div className="share-unavailable" role="status">
+            <Pause size={16} fill="currentColor" />
+            <span>{notice}</span>
+            <button type="button" className="button secondary" onClick={changePicker}>
+              Change source
+            </button>
+          </div>
+        )}
+        {!paused && (warning || soundError) && (
           <div className="share-notice" role="alert">
             <strong>{soundError || warning?.[0]}</strong>
             {!soundError && <span>Video is still live. {warning?.[1]}</span>}
@@ -201,7 +284,7 @@ export function LiveShare({ share }: { share: api.Share }) {
             </button>
           </div>
         )}
-        {(failed || (limited && !dismissed)) && (
+        {!paused && (failed || (limited && !dismissed)) && (
           <div className="share-notice" role={failed ? 'alert' : 'status'}>
             <strong>
               {failed ? 'Still sharing at ' + api.caption(share.preset) : 'Using less bandwidth'}

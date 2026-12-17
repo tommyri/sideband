@@ -301,6 +301,7 @@ pub async fn publish(
     let v1::ack::Result::TrackId(track) = peer
         .call(Cmd::StartStream(v1::StartStream {
         update_track_id: 0,
+        resume: false,
         kind: v1::TrackKind::Screen.into(),
             codec: Some(v1::Codec {
                 name: codec.codec.to_string(),

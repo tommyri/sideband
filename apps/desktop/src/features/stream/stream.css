@@ -506,3 +506,26 @@
   color: var(--alert);
   font-size: 12px;
 }
+.stream-live[data-paused] {
+  background: var(--secondary);
+  color: var(--panel);
+  width: 51px;
+}
+.stream-picker header small {
+  display: none;
+}
+@media (max-height: 560px) {
+  .stream-picker header small {
+    display: block;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--secondary);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+}
+
+.stream-picker .quality-hint[data-audible] {
+  color: var(--mint);
+}

@@ -4,6 +4,8 @@ use crate::{
     state::{AppState, lock},
     types::ApiError,
 };
+mod identity;
+pub mod privacy;
 pub mod quality;
 mod sound;
 mod sources;
@@ -31,6 +33,14 @@ use tokio::sync::{oneshot, watch};
 pub struct ShareView {
     id: String,
     sound: sound::Live,
+    reason: Option<&'static str>,
+    resume_sound: bool,
+    #[serde(skip)]
+    consent: sound::Scope,
+    #[serde(skip)]
+    transition: Option<watch::Sender<bool>>,
+    #[serde(skip)]
+    kind: Option<ss_video::SourceKind>,
     display: bool,
     server: String,
     channel: String,
@@ -52,12 +62,13 @@ pub struct ShareView {
 struct Active {
     stop: watch::Sender<bool>,
     status: Arc<Mutex<ShareView>>,
-    source: ss_video::SourceKind,
+    privacy: tokio::sync::mpsc::Sender<privacy::Command>,
     changes: tokio::sync::mpsc::Sender<quality::Change>,
 }
 #[derive(Clone)]
 struct Choice {
     source: ss_video::Source,
+    identity: identity::Identity,
     quality: quality::Advice,
     audio: sound::Scope,
 }
@@ -69,6 +80,13 @@ pub struct Sharing {
 }
 
 impl Sharing {
+    pub(crate) fn shortcut_target(&self) -> Option<String> {
+        let active = lock(&self.active);
+        let status = lock(&active.as_ref()?.status);
+        (status.transition.is_none() && matches!(status.state.as_str(), "paused" | "sharing"))
+            .then(|| status.id.clone())
+    }
+
     /// The source title and capture errors may contain private document names.
     pub(crate) fn diagnostics(&self, server: &str) -> Option<serde_json::Value> {
         let active = lock(&self.active);
@@ -77,7 +95,7 @@ impl Sharing {
         if status.server != server || status.state != "sharing" {
             return None;
         }
-        let source = match active.source {
+        let source = match status.kind.unwrap_or(ss_video::SourceKind::Window) {
             ss_video::SourceKind::Display => "Screen",
             ss_video::SourceKind::Window => "Window",
             ss_video::SourceKind::Portal => "System picker",
@@ -141,14 +159,20 @@ pub async fn screen_sources(
     let mut available = quality::probe().await?;
     state.performance.apply(&mut available);
     let mut prepared = BTreeMap::new();
+    let consent = lock(&state.active).as_ref().and_then(|active| {
+        let s = lock(&active.status);
+        (s.server == server_id && s.state == "paused" && s.resume_sound).then(|| s.consent.clone())
+    });
     for view in &mut views {
         if let Some(source) = registry.remove(&view.id) {
             view.quality = quality::Advice::for_source(&source, &available, uplink);
             let audio = sound::Scope::resolve(&source);
             view.sound = audio.available();
+            view.keep_sound = consent.as_ref().is_some_and(|prior| prior.same_app(&audio));
             prepared.insert(
                 view.id.clone(),
                 Choice {
+                    identity: identity::Identity::bind(&source),
                     source,
                     quality: view.quality.clone(),
                     audio,
@@ -186,6 +210,7 @@ pub async fn screen_preview(state: State<'_, Sharing>, source: String) -> Result
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackView {
+    paused: bool,
     track: u32,
     user: String,
     channel: String,
@@ -226,6 +251,7 @@ pub async fn screen_snapshot(
         .filter_map(|t| {
             Some(TrackView {
                 track: t.track_id,
+                paused: t.media_id == 0,
                 user: Id::try_from(t.user_id.as_ref()).ok()?.to_string(),
                 channel: Id::try_from(t.channel_id.as_ref()).ok()?.to_string(),
             })
@@ -252,8 +278,7 @@ struct Publisher {
     server: ss_net::pins::ServerId,
     channel: Id,
     connection: Id,
-    config: ss_video::PublisherConfig,
-    audio: sound::Scope,
+    initial: privacy::Selection,
     status: Arc<Mutex<ShareView>>,
 }
 impl Publisher {
@@ -262,6 +287,7 @@ impl Publisher {
         stopped: watch::Receiver<bool>,
         started: oneshot::Sender<Result<(), String>>,
         changes: tokio::sync::mpsc::Receiver<quality::Change>,
+        privacy: tokio::sync::mpsc::Receiver<privacy::Command>,
     ) {
         let mut started = Some(started);
         let status = self.status.clone();
@@ -270,7 +296,9 @@ impl Publisher {
             .enable_all()
             .build()
             .map_err(|e| e.to_string())
-            .and_then(|runtime| runtime.block_on(self.share(stopped, &mut started, changes)));
+            .and_then(|runtime| {
+                runtime.block_on(self.share(stopped, &mut started, changes, privacy))
+            });
         let mut status = lock(&status);
         app.state::<AppState>()
             .diagnostics
@@ -295,11 +323,13 @@ impl Publisher {
         mut stopped: watch::Receiver<bool>,
         started: &mut Option<oneshot::Sender<Result<(), String>>>,
         changes: tokio::sync::mpsc::Receiver<quality::Change>,
+        privacy: tokio::sync::mpsc::Receiver<privacy::Command>,
     ) -> Result<(), String> {
         let result = tokio::select! {
-            result = self.publish(started, changes) => result,
+            biased;
             _ = stopped.changed() => Ok(()),
             () = self.invalidated() => Ok(()),
+            result = self.publish(started, changes, privacy) => result,
         };
         // A canceled startup may already have queued StartStream.
         // This ordered, generation-bound stop also covers that race.
@@ -309,70 +339,6 @@ impl Publisher {
         )
         .await;
         result
-    }
-
-    async fn publish(
-        &self,
-        started: &mut Option<oneshot::Sender<Result<(), String>>>,
-        mut changes: tokio::sync::mpsc::Receiver<quality::Change>,
-    ) -> Result<(), String> {
-        let mut session = self
-            .audio
-            .start(self.handle.clone(), self.config.clone())
-            .await
-            .map_err(|e| e.to_string())?;
-        // A working encoder and a successful announcement are both required
-        // before the picker can remember this choice.
-        while session.stats().frames == 0 {
-            session.publish_next().await.map_err(|e| e.to_string())?;
-        }
-        {
-            let mut status = lock(&self.status);
-            status.sound = sound::Live::attach(&session);
-            status.state = "sharing".into();
-            status.encoder = session.stats();
-            status.renditions = renditions(&status.encoder, session.low_viewers());
-        }
-        self.app
-            .state::<AppState>()
-            .diagnostics
-            .record("Screen sharing started");
-        if let Some(pending) = started.take() {
-            let _ = pending.send(Ok(()));
-        }
-        let mut meter = quality::Meter::new();
-        let sharing = self.app.state::<Sharing>();
-        loop {
-            tokio::select! {
-                Some(change) = changes.recv() => {
-                    let result = session.change_quality(change.preset).await;
-                    if let Err(error @ (ScreenShareError::Stream(_)
-                        | ScreenShareError::Reconnected
-                        | ScreenShareError::Video(ss_video::Error::SourceEnded))) = &result
-                    {
-                        // There is no live share to fall back to.
-                        return Err(error.to_string());
-                    }
-                    if result.is_ok() {
-                        meter = quality::Meter::new();
-                        let mut status = lock(&self.status);
-                        status.preset = quality::name(change.preset);
-                        status.fps = 0.;
-                        status.bitrate = 0.;
-                        status.limit = None;
-                    }
-                    let _ = change.done.send(result.map_err(|e|e.to_string()));
-                }
-                frame = session.read_picture() => {
-                    session.publish_picture(frame.map_err(|e|e.to_string())?).await.map_err(|e|e.to_string())?;
-                }
-            }
-            let mut status = lock(&self.status);
-            status.viewers = session.subscriber_hint().viewer_count;
-            status.encoder = session.stats();
-            meter.sample(&mut status, session.rate_reason(), &sharing.performance);
-            status.renditions = renditions(&status.encoder, session.low_viewers());
-        }
     }
 
     /// Watch membership independently of frame delivery, including while a
@@ -441,17 +407,8 @@ pub async fn start_screen_share(
     };
     let preset = quality::parse(&preset)?;
     let sharing = app.state::<Sharing>();
-    let Choice {
-        source,
-        quality,
-        audio,
-    } = lock(&sharing.sources)
-        .get(&source)
-        .cloned()
-        .ok_or_else(|| error("Refresh the source list."))?;
-    if !quality.available.contains(&quality::name(preset)) {
-        return Err(error("That quality is unavailable."));
-    }
+    let initial = privacy::Selection::from_picker(&sharing, &source, preset, cursor, sound)?;
+    let source = &initial.config.source;
     let (started, ready) = oneshot::channel();
     {
         let mut active = lock(&sharing.active);
@@ -467,11 +424,12 @@ pub async fn start_screen_share(
             source: source.app.clone().unwrap_or_else(|| source.label.clone()),
             preset: quality::name(preset),
             cursor,
-            quality,
+            quality: initial.quality.clone(),
+            kind: Some(source.kind),
             state: "starting".into(),
             ..Default::default()
         }));
-        let kind = source.kind;
+        let (privacy, actions) = tokio::sync::mpsc::channel(1);
         let (changes, receive) = tokio::sync::mpsc::channel(1);
         let worker = Publisher {
             app: app.clone(),
@@ -480,28 +438,17 @@ pub async fn start_screen_share(
             server,
             channel,
             connection,
-            audio: if sound {
-                audio
-            } else {
-                sound::Scope::default()
-            },
-            config: ss_video::PublisherConfig {
-                source,
-                preset,
-                cursor,
-                hardware_only: false,
-                low: ss_video::LowRendition::Auto,
-            },
+            initial,
             status: status.clone(),
         };
         std::thread::Builder::new()
             .name("screen-publisher".into())
-            .spawn(move || worker.run(stopped, started, receive))
+            .spawn(move || worker.run(stopped, started, receive, actions))
             .map_err(error)?;
         *active = Some(Active {
             stop,
             status,
-            source: kind,
+            privacy,
             changes,
         });
     }
@@ -515,8 +462,11 @@ pub async fn stop_share_sound(state: State<'_, Sharing>, id: String) -> Result<(
     let sound = lock(&state.active)
         .as_ref()
         .and_then(|active| {
-            let status = lock(&active.status);
-            (status.id == id && status.state == "sharing").then(|| status.sound.clone())
+            let mut status = lock(&active.status);
+            (status.id == id && status.state == "sharing").then(|| {
+                status.consent = sound::Scope::VideoOnly;
+                status.sound.clone()
+            })
         })
         .ok_or_else(|| error("The share has ended."))?;
     // Release native resources off the UI thread and outside both locks.
@@ -564,7 +514,7 @@ mod tests {
         *lock(&sharing.active) = Some(Active {
             stop,
             status: Arc::new(Mutex::new(status)),
-            source: ss_video::SourceKind::Window,
+            privacy: tokio::sync::mpsc::channel(1).0,
             changes: tokio::sync::mpsc::channel(1).0,
         });
         assert!(sharing.diagnostics("other").is_none());

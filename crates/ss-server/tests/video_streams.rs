@@ -186,6 +186,7 @@ impl Peer {
 fn start() -> Cmd {
     Cmd::StartStream(v1::StartStream {
         update_track_id: 0,
+        resume: false,
         kind: v1::TrackKind::Screen.into(),
         codec: Some(v1::Codec {
             name: "avc1.64001f".into(),
@@ -1251,4 +1252,101 @@ async fn reconnect_lease_retains_neither_app_audio_publication_nor_subscription(
     .await
     .unwrap();
     assert_eq!(world.server.stream_stats().active, 1);
+}
+
+#[tokio::test]
+async fn privacy_pause_retires_picture_and_sound_routes_without_a_second_watch() {
+    let world = World::new().await;
+    let sender = world.peer("publisher", None).await;
+    let other = world.peer("watcher", Some(sender.user())).await;
+    sender.join().await;
+    other.join().await;
+    let viewer = client_viewer(&world, &sender).await;
+    let id = publish_audio(&sender).await;
+    timeout(WAIT, async {
+        while !viewer.state().read().tracks.contains_key(&id) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let watch = viewer.prepare_video(id).unwrap();
+    watch.subscribe().await.unwrap();
+    other.subscribe(id).await;
+    let pause = Cmd::PauseStream(v1::PauseStream { track_id: id });
+    let denied = other.control.request(pause.clone()).await.unwrap();
+    assert!(matches!(denied.msg, Some(Event::Error(_))));
+    let mut group = GroupWriter::open(sender.conn.quic(), header(id, 7))
+        .await
+        .unwrap();
+    group.write_frame(&tagged(17, true)).await.unwrap();
+    let mut active = next_group(other.conn.quic(), WAIT).await.unwrap();
+    active.next_frame().await.unwrap().unwrap();
+    sender.call(pause.clone()).await;
+    timeout(WAIT, async {
+        while watch.media_id() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(timeout(WAIT, active.next_frame()).await.unwrap().is_err());
+    assert!(watch.valid());
+    assert_rejected(&world, &sender, id).await;
+    publish_group(&sender, header(id, 8), 18).await;
+    assert!(
+        timeout(Duration::from_millis(80), watch.next_group())
+            .await
+            .is_err()
+    );
+    let Cmd::StartStream(mut resume) = start() else {
+        unreachable!()
+    };
+    resume.app_audio = true;
+    resume.update_track_id = id;
+    let wrong = sender
+        .control
+        .request(Cmd::StartStream(resume.clone()))
+        .await
+        .unwrap();
+    assert!(matches!(wrong.msg, Some(Event::Error(_))));
+    resume.resume = true;
+    assert_eq!(
+        sender.call(Cmd::StartStream(resume.clone())).await,
+        v1::ack::Result::TrackId(id)
+    );
+    timeout(WAIT, async {
+        while watch.media_id() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let route = watch.media_id();
+    assert_ne!(route, id);
+    assert_rejected(&world, &sender, id).await;
+    publish_group(&sender, header(id, 9), 19).await;
+    publish_group(&sender, header(route, 0), 20).await;
+    let mut first = timeout(WAIT, watch.next_group()).await.unwrap().unwrap();
+    let mut second = next_group(other.conn.quic(), WAIT).await.unwrap();
+    for group in [&mut first, &mut second] {
+        assert_eq!(group.header.media.track_id, route);
+        assert_eq!(group.next_frame().await.unwrap().unwrap().payload[0], 20);
+    }
+    sender.conn.send_datagram(app_audio(route)).unwrap();
+    assert_eq!(
+        timeout(WAIT, other.conn.read_datagram())
+            .await
+            .unwrap()
+            .unwrap(),
+        app_audio(route)
+    );
+    sender.call(pause).await;
+    sender.call(Cmd::StopStream(v1::StopStream {})).await;
+    let late = sender
+        .control
+        .request(Cmd::StartStream(resume))
+        .await
+        .unwrap();
+    assert!(matches!(late.msg, Some(Event::Error(_))));
 }

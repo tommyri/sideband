@@ -2,6 +2,7 @@ import { ChevronRight, Mic, Square } from 'lucide-react'
 import { useAppStore } from '../../../store/app-store'
 import { TalkKey } from './TalkKey'
 import { useTalkBinding, useMicrophoneGuidance } from '../../voice/microphone'
+import { SharingShortcut } from './SharingShortcut'
 import { shortcutLabel } from '../../voice/shortcuts'
 import './audio.css'
 import { openDiagnostics } from '../../diagnostics/api'
@@ -542,6 +543,7 @@ export function AudioSettings({
                   <dt>Next channel</dt>
                   <dd>{shortcutLabel('next')}</dd>
                 </dl>
+                <SharingShortcut ptt={draft.binding} />
               </details>
             </div>
             <details hidden={!advanced} ref={processing} className="audio-disclosure">

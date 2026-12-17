@@ -386,3 +386,30 @@
   min-height: 32px;
   padding: 4px 0;
 }
+
+.sharing-shortcut {
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+}
+.audio-keys .sharing-shortcut dl {
+  margin-bottom: 12px;
+}
+.sharing-shortcut > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 20px 12px 12px;
+}
+.sharing-shortcut .primary {
+  margin-left: auto;
+}
+.audio-keys .sharing-shortcut p[role='alert'] {
+  color: var(--alert);
+}
+.audio-keys .sharing-shortcut p[data-saved] {
+  color: var(--mint);
+}
+.audio-keys .sharing-shortcut[data-binding-capture='true'] dd {
+  color: var(--focus);
+}

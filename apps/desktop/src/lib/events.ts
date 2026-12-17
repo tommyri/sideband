@@ -110,6 +110,9 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               speaking: { ...s.speaking, [payload.serverId]: payload.userIds },
             }))
           }),
+          listen<string>('ss://toggle-sharing', ({ payload }) =>
+            window.dispatchEvent(new CustomEvent('sideband-toggle-sharing', { detail: payload })),
+          ),
           listen('ss://voice-session', () => {
             for (const server of useAppStore.getState().servers)
               if (!server.stamp && server.status.kind === 'connected')

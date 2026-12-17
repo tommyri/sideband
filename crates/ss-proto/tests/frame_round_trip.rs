@@ -278,6 +278,7 @@ fn track(sample: &Sample) -> Track {
         kind: code(sample.pick, 4),
         codec: Some(codec(sample)),
         channel_id: sample.blob.clone(),
+        media_id: sample.pick,
         app_audio: sample.flag,
         renditions: renditions(sample),
     }
@@ -351,7 +352,7 @@ fn client_envelope(selector: u32, sample: &Sample) -> ClientEnvelope {
 }
 
 fn client_msg(selector: u32, sample: &Sample) -> Option<client_envelope::Msg> {
-    let which = selector % 51;
+    let which = selector % 52;
     if which == 0 {
         return None;
     }
@@ -586,6 +587,9 @@ fn client_msg_admin(which: u32, sample: &Sample) -> client_envelope::Msg {
             duration_seconds: sample.extra,
             reason: sample.text.clone(),
         }),
+        51 => client_envelope::Msg::PauseStream(ss_proto::v1::PauseStream {
+            track_id: sample.pick,
+        }),
         50 => client_envelope::Msg::GetPostingStatus(ss_proto::v1::GetPostingStatus {
             user_id: opt_blob(sample),
             channel_id: opt_blob(sample),
@@ -718,6 +722,7 @@ fn server_msg_low(which: u32, sample: &Sample) -> server_envelope::Msg {
             kind: code(sample.pick, 4),
             codec: Some(codec(sample)),
             channel_id: sample.blob.clone(),
+            media_id: sample.pick,
             app_audio: sample.flag,
             renditions: renditions(sample),
         }),
@@ -950,7 +955,7 @@ fn every_variant_round_trips() {
         .expect("runtime");
     for flag in [false, true] {
         let sample = fixed_sample(flag);
-        for selector in 0..51 {
+        for selector in 0..52 {
             let message = client_envelope(selector, &sample);
             assert_sync_round_trip(&message);
             runtime.block_on(assert_async_round_trip(&message));

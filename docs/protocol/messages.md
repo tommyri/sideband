@@ -20,7 +20,7 @@ connection lifecycle, limits and REST are in the
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`SetChannelOverride`](#setchanneloverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
-- [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
+- [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`PauseStream`](#pausestream), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
 
 ## auth.proto
 
@@ -928,6 +928,7 @@ One client control message.
 | `get_connection_stats` | 62 | [`GetConnectionStats`](#getconnectionstats) | `oneof msg` |  |
 | `set_member_timeout` | 63 | [`SetMemberTimeout`](#setmembertimeout) | `oneof msg` |  |
 | `get_posting_status` | 64 | [`GetPostingStatus`](#getpostingstatus) | `oneof msg` |  |
+| `pause_stream` | 65 | [`PauseStream`](#pausestream) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -1848,6 +1849,7 @@ A track the client can demux.
 | `channel_id` | 6 | `bytes` |  | Voice channel the track belongs to. |
 | `renditions` | 7 | [`Rendition`](#rendition) | `repeated` | Renditions the publisher can send, full first. Empty for audio and for a publisher that sends one rendition. |
 | `app_audio` | 8 | `bool` |  | This screen publication includes an optional stereo Opus companion. |
+| `media_id` | 9 | `uint32` |  | Packet routing ID for video and shared audio. Zero while paused or for voice. |
 
 ### `TrackAdded`
 
@@ -1863,6 +1865,7 @@ A track started. Map `track_id` before decoding datagrams.
 | `channel_id` | 6 | `bytes` |  | Voice channel. |
 | `renditions` | 7 | [`Rendition`](#rendition) | `repeated` | Renditions the publisher can send, full first. Empty for audio and for a publisher that sends one rendition. |
 | `app_audio` | 8 | `bool` |  | This screen publication includes an optional stereo Opus companion. |
+| `media_id` | 9 | `uint32` |  | Packet routing ID for video and shared audio. Zero while paused or for voice. |
 
 ### `TrackRemoved`
 
@@ -1923,6 +1926,7 @@ Publish one screen/video track in the current voice channel.
 | `renditions` | 3 | [`Rendition`](#rendition) | `repeated` | Renditions this publisher can send, full first (index 0, described by `codec`), then at most one lower one (index 1). Empty means one rendition. |
 | `app_audio` | 4 | `bool` |  | Opt in to app audio for this screen publication only. No app identity is sent. |
 | `update_track_id` | 5 | `uint32` |  | Nonzero updates only this existing publication at a new keyframe. |
+| `resume` | 6 | `bool` |  | Replace the source of a paused publication. Requires update_track_id. |
 
 ### `Rendition`
 
@@ -1937,6 +1941,14 @@ streams; a stream's header flag bit 0 marks rendition 1.
 | `fps` | 4 | `uint32` |  | Encoded frames per second. |
 | `bitrate` | 5 | `uint64` |  | Target bitrate in bits per second. |
 | `codec` | 6 | [`Codec`](#codec) |  | Codec of this rendition. Absent means the track's `codec`. |
+
+### `PauseStream`
+
+Cut both media paths while retaining the screen subscription.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `track_id` | 1 | `uint32` |  | The current connection's screen publication. |
 
 ### `StopStream`
 

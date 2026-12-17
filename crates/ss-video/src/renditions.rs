@@ -242,6 +242,15 @@ impl Replacement {
 impl Encoders {
     /// Stage a change with an actual captured picture before switching any viewer.
     pub async fn validate(mut self, frame: crate::Frame) -> Result<Replacement, Error> {
+        let frames = self.verified(frame).await?;
+        Ok(Replacement {
+            candidate: self,
+            frames,
+        })
+    }
+
+    /// Stage an independently decodable first picture before resuming a private track.
+    pub async fn verified(&mut self, frame: crate::Frame) -> Result<Vec<EncodedFrame>, Error> {
         let frames = self.encode(frame).await?;
         if frames.first().is_none_or(|f| !f.keyframe) {
             return Err(Error::MissingKeyframe);
@@ -266,10 +275,7 @@ impl Encoders {
         verify(false).or_else(|_| verify(true))?;
         #[cfg(not(feature = "software"))]
         verify(false)?;
-        Ok(Replacement {
-            candidate: self,
-            frames,
-        })
+        Ok(frames)
     }
 
     pub(crate) fn install(&mut self, replacement: Replacement) -> Vec<EncodedFrame> {

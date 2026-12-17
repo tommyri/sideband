@@ -1,3 +1,6 @@
+.voice-dock:has(.stream-controls[data-sharing]) {
+  flex-wrap: nowrap;
+}
 .stream-controls[data-sharing] {
   position: relative;
   flex: none;
@@ -211,5 +214,74 @@
   .stream-controls[data-sharing] {
     padding-right: 6px;
     margin-right: 2px;
+  }
+}
+.voice-dock .button.share-pause {
+  width: 108px;
+  gap: 8px;
+}
+.voice-dock .button.share-pause[data-paused] {
+  color: var(--mint);
+  background: var(--voice-tint);
+}
+.share-details .change-source {
+  padding-block: 12px;
+  border-top: 1px solid var(--border);
+}
+.share-details .change-source .button,
+.share-unavailable .button {
+  width: 100%;
+  padding-inline: 14px;
+}
+.share-details p {
+  margin: 12px 0 0;
+  line-height: 24px;
+}
+.share-unavailable {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 9px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  white-space: normal;
+  font:
+    400 13px/20px Inter,
+    sans-serif;
+}
+.share-unavailable svg {
+  color: var(--secondary);
+}
+@media (max-width: 1320px) {
+  .voice-dock .button.share-pause {
+    width: 38px;
+    padding: 0;
+  }
+  .share-pause span {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  .stream-controls[data-sharing] .button.share-live {
+    width: 132px;
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .stream-controls[data-sharing] .button.share-audio {
+    width: 36px;
+  }
+  .stream-controls[data-sharing] {
+    gap: 6px;
+  }
+  .stream-controls[data-sharing] .button.share-live:has([data-paused]) {
+    font-size: 12px;
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .share-notices:has(.share-unavailable) {
+    width: auto;
+    inset-inline: 18px;
   }
 }

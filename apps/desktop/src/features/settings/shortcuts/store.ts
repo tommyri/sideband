@@ -9,6 +9,7 @@ export interface Preferences {
   ptt: Binding | null
   mute: Binding | null
   deafen: Binding | null
+  sharing?: Binding | null
   portal: boolean
   allowEvdev: boolean
 }
@@ -42,7 +43,7 @@ export async function refreshShortcuts() {
   return s
 }
 export function conflicts(p: Preferences) {
-  const triggers = [p.ptt, p.mute, p.deafen]
+  const triggers = [p.ptt, p.mute, p.deafen, p.sharing]
     .filter((b): b is Binding => !!b)
     .map((b) => JSON.stringify(b.trigger))
   return new Set(triggers).size !== triggers.length

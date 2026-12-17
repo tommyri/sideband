@@ -15,6 +15,8 @@ vi.mock('./api', async (importOriginal) => ({
   change: vi.fn(),
   stop: vi.fn(),
   stopSound: vi.fn(),
+  privacy: vi.fn(),
+  cancelChange: vi.fn(),
   watch: vi.fn(),
 }))
 const share = { track: 7, user: 'friend', channel: 'room' }
@@ -434,4 +436,134 @@ it('uses a supported alternative to a saved quality and explains why', async () 
   fireEvent.click(screen.getByLabelText('Quality'))
   expect(screen.getByRole('menuitemradio', { name: /1440p · 60/ })).toBeDisabled()
   expect(screen.getByRole('menuitemradio', { checked: true })).toHaveTextContent('1080p · 30')
+})
+
+it('opens previews only after Pause, preserves an explicit opt-out and never resumes on cancel', async () => {
+  publish({ source: 'Studio', display: false })
+  const live = useStreams.getState().views.server!.share!
+  let pause!: (next: api.Share) => void
+  vi.mocked(api.privacy).mockReturnValueOnce(
+    new Promise((resolve) => {
+      pause = resolve
+    }),
+  )
+  const one: api.Source = {
+    id: 'same',
+    kind: 'window',
+    label: 'Studio',
+    detail: 'Other',
+    quality,
+    sound: true,
+    keepSound: true,
+    icon: null,
+  }
+  vi.mocked(api.sources).mockResolvedValueOnce([
+    one,
+    { ...one, id: 'different', detail: 'Restarted', keepSound: false },
+    { ...one, id: 'screen', label: 'Screen 1', kind: 'display', keepSound: false },
+  ])
+  vi.mocked(api.preview).mockResolvedValue('')
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: 'Share details for Studio' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+  expect(api.privacy).toHaveBeenCalledWith('current', true)
+  expect(api.sources).not.toHaveBeenCalled()
+  expect(api.preview).not.toHaveBeenCalled()
+  await act(async () =>
+    pause({ ...live, state: 'paused', id: 'paused', sound: 'off', resumeSound: true }),
+  )
+  fireEvent.click(await screen.findByLabelText('Studio, Other'))
+  const sound = screen.getByRole('switch', { name: 'Share sound' })
+  expect(sound).toBeChecked()
+  fireEvent.click(screen.getByLabelText('Studio, Restarted'))
+  expect(sound).not.toBeChecked()
+  fireEvent.click(screen.getByLabelText('Studio, Other'))
+  fireEvent.click(sound)
+  fireEvent.click(screen.getByRole('tab', { name: 'Screens' }))
+  fireEvent.click(screen.getByLabelText('Screen 1, Other'))
+  expect(sound).not.toBeChecked()
+  fireEvent.click(sound)
+  fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
+  fireEvent.click(screen.getByLabelText('Studio, Other'))
+  expect(sound).not.toBeChecked()
+  window.dispatchEvent(new Event('sideband-toggle-sharing'))
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled()
+  expect(api.privacy).toHaveBeenCalledOnce()
+  expect(api.start).not.toHaveBeenCalled()
+})
+it.each(['closed', 'minimized', 'access'] as const)(
+  'does not resume a source when %s, even by shortcut',
+  (reason) => {
+    publish({ state: 'paused', reason })
+    render(<StreamControls server="server" channel="room" connected />)
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Change source' })).toBeEnabled()
+    window.dispatchEvent(new Event('sideband-toggle-sharing'))
+    act(() => publish({ state: 'paused', reason: null }))
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled()
+    window.dispatchEvent(new CustomEvent('sideband-toggle-sharing', { detail: 'previous' }))
+    expect(api.privacy).not.toHaveBeenCalled()
+  },
+)
+it('confirms a new display silently and keeps the previous source private after failure', async () => {
+  publish({ state: 'paused', display: false, source: 'Studio', sound: 'off', resumeSound: true })
+  vi.mocked(api.sources).mockResolvedValueOnce([
+    {
+      id: 'screen',
+      kind: 'display',
+      label: 'Screen 1',
+      detail: 'External',
+      quality,
+      sound: true,
+      icon: null,
+    },
+  ])
+  vi.mocked(api.privacy).mockRejectedValueOnce(new Error('unavailable'))
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Screens' }))
+  fireEvent.click(await screen.findByLabelText('Screen 1, External'))
+  fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
+  expect(await screen.findByText(/Studio is still paused/)).toBeVisible()
+  expect(api.privacy).toHaveBeenCalledWith('current', false, {
+    source: 'screen',
+    sound: false,
+    cursor: true,
+    preset: '1080p30',
+  })
+  expect(api.start).not.toHaveBeenCalled()
+})
+
+it('cancels a pending switch before a delayed capture can publish', async () => {
+  publish({ state: 'paused', source: 'Studio', display: false, sound: 'off' })
+  vi.mocked(api.sources).mockResolvedValueOnce([
+    {
+      id: 'new',
+      kind: 'window',
+      label: 'Notes',
+      detail: 'Example',
+      quality,
+      sound: true,
+      icon: null,
+    },
+  ])
+  let cancelled!: () => void
+  vi.mocked(api.privacy).mockReturnValueOnce(
+    new Promise((_, reject) => {
+      cancelled = () => reject(new Error('Cancelled'))
+    }),
+  )
+  vi.mocked(api.cancelChange).mockImplementationOnce(async () => cancelled())
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+  fireEvent.click(await screen.findByLabelText('Notes, Example'))
+  fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(api.cancelChange).toHaveBeenCalledWith('current')
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled()
+  expect(screen.queryByText(/couldn’t start/)).toBeNull()
 })

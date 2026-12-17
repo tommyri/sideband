@@ -65,17 +65,19 @@ impl ScreenShareSession {
         client: &Client,
         config: ss_video::PublisherConfig,
     ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
-        Self::start_owned(client.screen_share_handle(), config).await
+        Self::start_owned(client.screen_share_handle(), config, None, || true).await
     }
 
     /// Start on a thread-local executor without retaining the host's client lock.
     pub async fn start_owned(
         client: ScreenShareHandle,
         config: ss_video::PublisherConfig,
+        resume: Option<u32>,
+        permitted: impl Fn() -> bool,
     ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
         let preset = config.preset;
         let (publisher, codec) = ss_video::Publisher::open(config).await?;
-        Self::publish(client, publisher, codec, preset, false).await
+        Self::publish(client, publisher, codec, preset, false, resume, permitted).await
     }
 
     async fn publish(
@@ -84,41 +86,71 @@ impl ScreenShareSession {
         codec: ss_video::CodecInfo,
         preset: ss_video::Preset,
         app_audio: bool,
+        resume: Option<u32>,
+        permitted: impl Fn() -> bool,
     ) -> Result<(Self, ss_video::CodecInfo), ScreenShareError> {
+        let staged = if resume.is_some() {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let picture = publisher.read().await?;
+                publisher.encoders().verified(picture).await
+            })
+            .await
+            .map_err(|_| ScreenShareError::ChangeTimeout)??
+        } else {
+            Vec::new()
+        };
+        // A picker choice may have disappeared during the OS prompt or codec probe.
+        if !permitted() {
+            return Err(ss_video::Error::SourceEnded.into());
+        }
         let mut request = start_stream(&codec, publisher.encoders().renditions());
         request.app_audio = app_audio;
+        request.update_track_id = resume.unwrap_or_default();
+        request.resume = resume.is_some();
         // Subscribe first so a fast viewer's keyframe request isn't lost
         // while we wait for our own track announcement.
         let events = client.events.subscribe();
         let track = client.start_stream(request).await?;
-        if !client.wait_for_track(track).await {
-            let _ = client.stop_stream(ss_proto::v1::StopStream {}).await;
+        if !client.wait_for_track(track, false).await {
+            if resume.is_none() {
+                let _ = client.stop_stream(ss_proto::v1::StopStream {}).await;
+            }
             return Err(ScreenShareError::Reconnected);
         }
         let Some(connection) = client.media.quic() else {
             let _ = client.stop_stream(ss_proto::v1::StopStream {}).await;
             return Err(ScreenShareError::Reconnected);
         };
-        let sender = VideoTrackSender::from_quinn(connection.clone(), track)?;
-        Ok((
-            Self {
-                #[cfg(any(target_os = "macos", target_os = "windows"))]
-                sound: capture::Sound::Off,
-                events,
-                client,
-                publisher,
-                writer: RenditionWriter::new(sender),
-                connection,
-                track,
-                hint: ss_video::SubscriberHint::default(),
-                clock_offset: None,
-                rate: RateController::new(preset.bitrate()),
-                next_rate: Instant::now() + RATE_TICK,
-                low_viewers: 0,
-                app_audio,
-            },
-            codec,
-        ))
+        let media_id = client
+            .store
+            .read()
+            .tracks
+            .get(&track)
+            .ok_or(ScreenShareError::Reconnected)?
+            .media_id;
+        let sender = VideoTrackSender::from_quinn(connection.clone(), media_id)?;
+        let mut session = Self {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            sound: capture::Sound::Off,
+            events,
+            client,
+            publisher,
+            writer: RenditionWriter::new(sender),
+            connection,
+            track,
+            hint: ss_video::SubscriberHint::default(),
+            clock_offset: None,
+            rate: RateController::new(preset.bitrate()),
+            next_rate: Instant::now() + RATE_TICK,
+            low_viewers: 0,
+            app_audio,
+        };
+        // Check again after the handshake, before releasing picture or sound.
+        if !permitted() {
+            return Err(ss_video::Error::SourceEnded.into());
+        }
+        session.send_frames(staged).await?;
+        Ok((session, codec))
     }
 
     /// Capture, encode, and transmit the next available picture.
@@ -129,14 +161,7 @@ impl ScreenShareSession {
 
     /// Cancel-safe part of publishing. The host may service a command instead.
     pub async fn read_picture(&mut self) -> Result<ss_video::Frame, ScreenShareError> {
-        let next = self.publisher.read().await;
-        if matches!(next, Err(ss_video::Error::SourceEnded)) {
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            self.stop_app_audio();
-            let _ = self.writer.finish_all();
-            let _ = self.client.stop_stream(ss_proto::v1::StopStream {}).await;
-        }
-        Ok(next?)
+        Ok(self.publisher.read().await?)
     }
 
     /// Complete a picture before starting another command.
@@ -349,6 +374,7 @@ pub fn start_stream(
         codec: Some(wire_codec(codec)),
         app_audio: false,
         update_track_id: 0,
+        resume: false,
         renditions: renditions
             .iter()
             .map(|r| v1::Rendition {
@@ -441,10 +467,16 @@ impl ScreenShareHandle {
     }
     // The ack and TrackAdded can arrive in either order. Both sound and
     // video need the local track before they can safely publish.
-    async fn wait_for_track(&self, track: u32) -> bool {
+    async fn wait_for_track(&self, track: u32, paused: bool) -> bool {
         let mut events = self.events.subscribe();
         tokio::time::timeout(Duration::from_secs(1), async {
-            while !self.store.read().tracks.contains_key(&track) {
+            while self
+                .store
+                .read()
+                .tracks
+                .get(&track)
+                .is_none_or(|t| (t.media_id == 0) != paused)
+            {
                 if !self.valid() || events.recv().await.is_err() {
                     return false;
                 }
@@ -453,6 +485,16 @@ impl ScreenShareHandle {
         })
         .await
         .unwrap_or(false)
+    }
+
+    /// Revoke this publication’s media route and wait for the server's privacy slate.
+    pub async fn pause_stream(&self, track_id: u32) -> Result<(), ScreenShareError> {
+        self.command(Msg::PauseStream(v1::PauseStream { track_id }))
+            .await?;
+        if !self.wait_for_track(track_id, true).await {
+            return Err(ScreenShareError::Reconnected);
+        }
+        Ok(())
     }
 
     async fn start_stream(&self, input: v1::StartStream) -> Result<u32, crate::Error> {
@@ -578,17 +620,18 @@ mod tests {
                 .store
                 .apply(v1::server_envelope::Msg::TrackAdded(v1::TrackAdded {
                     track_id: 42,
+                    media_id: 42,
                     kind: v1::TrackKind::Screen.into(),
                     ..Default::default()
                 }))
                 .unwrap();
             handle.events.send(event).unwrap();
         };
-        let (ready, ()) = tokio::join!(biased; handle.wait_for_track(42), announced);
+        let (ready, ()) = tokio::join!(biased; handle.wait_for_track(42,false), announced);
         assert!(ready);
-        assert!(handle.wait_for_track(42).await);
+        assert!(handle.wait_for_track(42, false).await);
         handle.store.welcome(&welcome()).unwrap();
-        assert!(!handle.wait_for_track(42).await);
+        assert!(!handle.wait_for_track(42, false).await);
     }
 
     #[tokio::test]

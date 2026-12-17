@@ -200,7 +200,8 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `SetChannelOverride` | `channel_id`, `role_id`, `allow(u64)`, `deny(u64)` | Roles/permissions UI reads saved masks before editing |
 | `UpdateProfile` | `display_name`, `avatar_attachment_id` | |
 | `SetPresence` | `status`, `activity` | Online, idle, or do-not-disturb. Offline is the last disconnect |
-| `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio`, `update_track_id` / — | Requires voice membership and STREAM. One publication per connection. A nonzero update ID changes its full rendition in place (section 5). |
+| `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio`, `update_track_id`, `resume` / — | Requires voice membership and STREAM. One publication per connection. A nonzero update ID changes quality or resumes a paused screen (section 5). |
+| `PauseStream` | `track_id` | Owner only. Retire picture and sound together while preserving subscriptions. |
 | `SubscribeTrack` / `UnsubscribeTrack` | `track_id`, `renditions`, `max_height`, `max_fps`, `prefer_full` / `track_id` | Video (phase 5). Voice is auto-subscribed. `renditions` says the viewer decodes every rendition. The initial limits apply before the first group. |
 | `RequestKeyframe` | `track_id` | Video (phase 5); the server asks for the rendition this viewer receives |
 | `SetPreferredQuality` | `track_id`, `max_height`, `max_fps`, `prefer_full` | Video (phase 5) |
@@ -456,11 +457,11 @@ must leave off, is in [`docs/design/voice.md`](../design/voice.md).
 
 `StartStream.app_audio` (tag 4) opts one SCREEN publication into a stereo
 Opus companion. `Track` and `TrackAdded` mirror this bit (tag 8). It describes
-the publication for its lifetime, even during silence. No process identifier,
+the current source, even during silence. No process identifier,
 application name or audio-selection preference crosses the wire. VIDEO and
 microphone tracks cannot carry it.
 
-- Reuse the screen ID with a separate sequence counter for sound. Send one
+- Use the screen media ID with a separate sequence counter for sound. Send one
   nonempty Opus packet each 20 ms on the shared 48 kHz timeline, using the
   music profile regardless of channel settings. Mark the first sample of
   each packet. Both video renditions share the same audio.
@@ -491,6 +492,23 @@ feature in Welcome). `StartStream` appends client envelope tag 39 and returns
 `Ack.track_id` (tag 10); `StopStream` is tag 40. Private server events append
 `RequestKeyframe` tag 30 and `SubscriberHint` tag 31. T-074 appends `SubscriberStats`
 (server envelope tag 33) and new fields only. Existing tags are unchanged.
+
+Control commands, quality feedback and viewer subscriptions use the stable
+`track_id`. Video groups and share audio packets use `Track.media_id`
+(tag 9, also on `TrackAdded`) in the common header's ID field. This starts
+equal to the publication ID. Microphone packets still use their voice track ID.
+
+`PauseStream` (client envelope tag 65) revokes a screen's current media ID,
+resets outstanding groups and announces `media_id = 0`. Viewers immediately
+discard queued sound, pictures and codec state and cover the surface. A
+repeated pause is safe. A pause neither ends the voice call nor removes
+subscribers. To resume, prepare a fresh decodable keyframe, then send
+`StartStream` with the paused `update_track_id` and `resume = true` (tag 6).
+The server checks ownership, room, permissions and metadata again, keeps
+each viewer's preferences, allocates a fresh media ID and broadcasts the
+new description. Both renditions and the audio flag may change. Sequence
+and group counters restart. Reject delayed media from any previous ID.
+No source identity crosses the wire. Stop or leave removes both IDs.
 
 For a live quality change the publisher first verifies a decodable keyframe
 from the replacement encoder. It sets `StartStream.update_track_id` to its

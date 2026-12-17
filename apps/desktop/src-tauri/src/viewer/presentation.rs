@@ -183,6 +183,23 @@ fn owned_viewer(window: &Window, label: &str) -> Result<Arc<Viewer>, ApiError> {
     Ok(viewer)
 }
 
+/// A separate window can only inspect its own picture and mix.
+#[tauri::command]
+pub async fn popup_playback(window: Window, label: String) -> Result<serde_json::Value, ApiError> {
+    let viewer = owned_viewer(&window, &label)?;
+    let sub = viewer
+        .subscription
+        .upgrade()
+        .ok_or_else(|| error("The share has ended."))?;
+    let paused = sub.media_id() == 0;
+    let sound = if !paused && sub.current_track().is_some_and(|t| t.app_audio) {
+        super::sound(&sub)
+    } else {
+        None
+    };
+    Ok(serde_json::json!({"paused":paused,"sound":sound}))
+}
+
 /// Both presentations edit the same subscription. A pop-out can only
 /// read or change its own local playback controls.
 #[tauri::command]

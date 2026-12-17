@@ -342,6 +342,7 @@ fn screen(full: bool) -> v1::StartStream {
     };
     v1::StartStream {
         update_track_id: 0,
+        resume: false,
         kind: v1::TrackKind::Screen.into(),
         codec: Some(codec(65_536)),
         app_audio: true,
@@ -509,6 +510,7 @@ async fn live_share_can_exceed_one_frame_even_after_the_last_dm_is_trimmed() {
         track_id,
         kind: start.kind,
         codec: start.codec,
+        media_id: u32::MAX,
         app_audio: start.app_audio,
         renditions: start.renditions,
         ..seat

@@ -300,6 +300,12 @@ pub async fn save_audio(
         return Err(error("Stop the local audio test before applying settings"));
     }
     let config = preferences.config()?;
+    if app
+        .state::<crate::input::InputManager>()
+        .conflicts_with_sharing(&preferences.binding)
+    {
+        return Err(error("That key is used to pause or resume sharing."));
+    }
     if preferences.needs_global_ptt() && !app.state::<crate::input::InputManager>().has_global_ptt()
     {
         return Err(error("Push-to-talk needs a key."));

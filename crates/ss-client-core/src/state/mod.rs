@@ -765,6 +765,7 @@ impl State {
                         kind: event.kind,
                         codec: event.codec,
                         channel_id: event.channel_id,
+                        media_id: event.media_id,
                         app_audio: event.app_audio,
                         renditions: event.renditions,
                     },

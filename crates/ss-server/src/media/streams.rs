@@ -146,6 +146,8 @@ impl Track {
 }
 pub(crate) struct State {
     tracks: HashMap<u32, Track>,
+    // A subscription outlives its packet route. Retired routes never reopen.
+    routes: HashMap<u32, u32>,
     links: HashMap<Id, Arc<Link>>,
     registry: Arc<ConnectionRegistry>,
     counters: Arc<Counters>,
@@ -159,7 +161,7 @@ impl State {
         owner: Id,
         channel: Id,
     ) -> Option<impl Iterator<Item = Id> + '_> {
-        let track = self.tracks.get(&id)?;
+        let track = self.tracks.get(self.routes.get(&id)?)?;
         (track.owner == owner && track.channel == channel && track.wire.app_audio)
             .then(|| track.viewers.keys().copied())
     }
@@ -167,6 +169,7 @@ impl State {
     pub(crate) fn new(registry: Arc<ConnectionRegistry>) -> Self {
         Self {
             tracks: HashMap::new(),
+            routes: HashMap::new(),
             links: HashMap::new(),
             registry,
             counters: Arc::default(),
@@ -187,13 +190,7 @@ impl State {
             .collect()
     }
     pub(crate) fn depart(&mut self, conn: Id) -> Vec<Event> {
-        let owned: Vec<_> = self
-            .tracks
-            .iter()
-            .filter(|(_, t)| t.owner == conn)
-            .map(|(id, _)| *id)
-            .collect();
-        let events = owned.into_iter().filter_map(|id| self.remove(id)).collect();
+        let events = self.stop_owned(conn).into_iter().collect();
         for track in self.tracks.values_mut() {
             if let Some(sub) = track.viewers.remove(&conn) {
                 sub.cancel();
@@ -204,8 +201,17 @@ impl State {
         self.links.remove(&conn);
         events
     }
+    // A connection can own at most one publication.
+    fn stop_owned(&mut self, conn: Id) -> Option<Event> {
+        let id = self
+            .tracks
+            .iter()
+            .find_map(|(id, t)| (t.owner == conn).then_some(*id))?;
+        self.remove(id)
+    }
     fn remove(&mut self, id: u32) -> Option<Event> {
         let track = self.tracks.remove(&id)?;
+        self.routes.remove(&track.wire.media_id);
         for groups in track.groups {
             cancel_all(groups);
         }
@@ -273,6 +279,7 @@ fn added(t: &v1::Track) -> Event {
         codec: t.codec.clone(),
         channel_id: t.channel_id.clone(),
         app_audio: t.app_audio,
+        media_id: t.media_id,
         renditions: t.renditions.clone(),
     })
 }
@@ -404,6 +411,7 @@ impl Streams {
     ) -> Option<Result<Outcome, Error>> {
         match command {
             Msg::StartStream(_)
+            | Msg::PauseStream(_)
             | Msg::StopStream(_)
             | Msg::SubscribeTrack(_)
             | Msg::UnsubscribeTrack(_)
@@ -420,15 +428,7 @@ impl Streams {
             direct: Vec::new(),
         };
         if matches!(command, Msg::StopStream(_)) {
-            let id = rooms
-                .video
-                .tracks
-                .iter()
-                .find(|(_, t)| t.owner == conn)
-                .map(|(id, _)| *id);
-            if let Some(id) = id {
-                outcome.broadcast.extend(rooms.video.remove(id));
-            }
+            outcome.broadcast.extend(rooms.video.stop_owned(conn));
             return Ok(outcome);
         }
         let channel = rooms
@@ -437,6 +437,9 @@ impl Streams {
             .channel;
         if !allowed(&self.perms, user, channel, Permissions::VIEW_CHANNEL) {
             return Err(Error::Forbidden("missing view channel"));
+        }
+        if let Msg::PauseStream(pause) = command {
+            return pause_track(&mut rooms.video, conn, channel, pause.track_id);
         }
         if let Msg::StartStream(start) = command {
             return start_track(&mut rooms, &self.perms, conn, user, channel, start);
@@ -589,6 +592,9 @@ fn start_track(
     if start.app_audio && start.kind != i32::from(v1::TrackKind::Screen) {
         return Err(Error::Invalid("app audio requires a screen share"));
     }
+    if start.resume {
+        return resume_track(rooms, conn, channel, start);
+    }
     if start.update_track_id != 0 {
         return update_track(rooms, conn, channel, start);
     }
@@ -606,10 +612,12 @@ fn start_track(
         codec: Some(codec),
         channel_id: id_to_bytes(channel),
         app_audio: start.app_audio,
+        media_id: id,
         renditions: start.renditions.clone(),
     };
     outcome.broadcast.push(added(&wire));
     outcome.ack = v1::ack::Result::TrackId(id);
+    rooms.video.routes.insert(id, id);
     rooms.video.tracks.insert(
         id,
         Track {
@@ -635,6 +643,84 @@ fn valid_codec(codec: &v1::Codec) -> bool {
         && codec.channels == 0
 }
 
+fn pause_track(state: &mut State, conn: Id, channel: Id, id: u32) -> Result<Outcome, Error> {
+    let track = state
+        .tracks
+        .get_mut(&id)
+        .filter(|t| {
+            t.owner == conn
+                && t.channel == channel
+                && t.wire.kind == i32::from(v1::TrackKind::Screen)
+        })
+        .ok_or(Error::Forbidden("not your screen share"))?;
+    state.routes.remove(&track.wire.media_id);
+    track.wire.media_id = 0;
+    for groups in &mut track.groups {
+        cancel_all(std::mem::take(groups));
+    }
+    for viewer in track.viewers.values_mut() {
+        for groups in &mut viewer.groups {
+            cancel_all(std::mem::take(groups));
+        }
+    }
+    Ok(Outcome {
+        ack: v1::ack::Result::Empty(v1::Empty {}),
+        broadcast: vec![added(&track.wire)],
+        direct: Vec::new(),
+    })
+}
+
+fn resume_track(
+    rooms: &mut Rooms,
+    conn: Id,
+    channel: Id,
+    start: &v1::StartStream,
+) -> Result<Outcome, Error> {
+    let id = start.update_track_id;
+    if start.kind != i32::from(v1::TrackKind::Screen)
+        || !rooms.video.tracks.get(&id).is_some_and(|t| {
+            t.owner == conn
+                && t.channel == channel
+                && t.wire.kind == start.kind
+                && t.wire.media_id == 0
+        })
+        || start
+            .renditions
+            .first()
+            .is_some_and(|r| r.codec != start.codec)
+    {
+        return Err(Error::Invalid("expected a paused screen share"));
+    }
+    let media = rooms
+        .allocate_track()
+        .ok_or(Error::Invalid("track id space exhausted"))?;
+    let state = &mut rooms.video;
+    let track = state
+        .tracks
+        .get_mut(&id)
+        .ok_or(Error::NotFound("missing share"))?;
+    track.wire.media_id = media;
+    track.wire.codec.clone_from(&start.codec);
+    track.wire.app_audio = start.app_audio;
+    track.wire.renditions.clone_from(&start.renditions);
+    track.last_keyframe = [None; MAX_RENDITIONS];
+    track.counters = Arc::default();
+    track.reported_low = 0;
+    let now = Instant::now();
+    for sub in track.viewers.values_mut() {
+        sub.select
+            .restart(adapt::cap(&start.renditions, sub.height, sub.fps), now);
+    }
+    state.routes.insert(media, id);
+    hint(&state.registry, track);
+    report_low_change(&state.registry, track);
+    Ok(Outcome {
+        ack: v1::ack::Result::TrackId(id),
+        broadcast: vec![added(&track.wire)],
+        direct: Vec::new(),
+    })
+}
+
 /// Only the full encoder is replaced. In particular, no change to source
 /// ownership, app audio, subscriptions or the independently running low lane.
 fn update_track(
@@ -652,7 +738,8 @@ fn update_track(
         .filter(|t| t.owner == conn && t.channel == channel)
         .ok_or(Error::Forbidden("not your publication"))?;
     let wire = &mut track.wire;
-    if wire.kind != start.kind
+    if wire.media_id == 0
+        || wire.kind != start.kind
         || wire.app_audio != start.app_audio
         || start.renditions.is_empty()
         || wire.renditions.len() != start.renditions.len()

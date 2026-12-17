@@ -221,6 +221,7 @@ impl Accounts {
                     kind: v1::TrackKind::Audio.into(),
                     codec: None,
                     channel_id: join.channel_id,
+                    media_id: 0,
                     app_audio: false,
                     renditions: Vec::new(),
                 };

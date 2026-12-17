@@ -55,6 +55,7 @@ impl Attenuation {
 
 #[derive(Default)]
 pub(super) struct Sound {
+    pub route: u32,
     pub decoder: Option<Box<app_audio::Playout>>,
     pub mix: Option<ShareMix>,
     pub clock: Option<AudioClock>,

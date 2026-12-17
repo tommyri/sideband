@@ -32,17 +32,36 @@ impl Scope {
         !matches!(self, Self::VideoOnly)
     }
 
+    pub fn same_app(&self, other: &Self) -> bool {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if let (Self::Selected(a), Self::Selected(b)) = (self, other) {
+            return a.same_app(b);
+        }
+        let _ = other;
+        false
+    }
+
     pub async fn start(
         &self,
         handle: ScreenShareHandle,
         config: PublisherConfig,
+        resume: Option<u32>,
+        permitted: impl Fn() -> bool,
     ) -> Result<ScreenShareSession, ScreenShareError> {
         let (session, _) = match self {
-            Self::VideoOnly => ScreenShareSession::start_owned(handle, config).await?,
+            Self::VideoOnly => {
+                ScreenShareSession::start_owned(handle, config, resume, permitted).await?
+            }
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             Self::Selected(target) => {
-                ScreenShareSession::start_owned_with_app_audio(handle, config, target.clone())
-                    .await?
+                ScreenShareSession::start_owned_with_app_audio(
+                    handle,
+                    config,
+                    target.clone(),
+                    resume,
+                    permitted,
+                )
+                .await?
             }
         };
         Ok(session)
@@ -83,7 +102,7 @@ impl Live {
     }
 
     // Read at snapshot time, independently of video frame delivery.
-    fn status(&self) -> &'static str {
+    pub fn status(&self) -> &'static str {
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             let failure = match self {

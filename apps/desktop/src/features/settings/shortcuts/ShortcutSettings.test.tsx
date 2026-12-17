@@ -1,3 +1,4 @@
+import { SharingShortcut } from '../audio/SharingShortcut'
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -121,4 +122,42 @@ it('suspends for password focus and in-app binding capture, then resumes', async
       expect.objectContaining({ suspended: true }),
     ),
   )
+})
+
+it('checks the local push-to-talk key, global actions and reserved keys before saving sharing', async () => {
+  const prefs = { ...empty, mute: { trigger: { key: 'KeyV' } } }
+  useShortcuts.setState({ snapshot: { ...snapshot, preferences: prefs } })
+  render(<SharingShortcut ptt="Space" />)
+  fireEvent.click(screen.getByText('Set shortcut'))
+  fireEvent.keyDown(window, { code: 'Space', key: ' ' })
+  expect(screen.getByRole('alert')).toHaveTextContent('push-to-talk')
+  fireEvent.keyDown(window, { code: 'KeyV', key: 'v' })
+  expect(screen.getByRole('alert')).toHaveTextContent('mute')
+  fireEvent.keyDown(window, { code: 'KeyD', key: 'd', ctrlKey: true, shiftKey: true })
+  expect(screen.getByRole('alert')).toHaveTextContent('Diagnostics')
+  fireEvent.keyDown(window, { code: 'Escape', key: 'Escape' })
+  expect(screen.getByText('Not set')).toBeVisible()
+  fireEvent.click(screen.getByText('Set shortcut'))
+  fireEvent.keyDown(window, { code: 'Digit9', key: '9', ctrlKey: true, shiftKey: true })
+  expect(screen.getByText('Ctrl + Shift + 9')).toBeVisible()
+  expect(invokeBridge).not.toHaveBeenCalled()
+  vi.mocked(invokeBridge).mockResolvedValueOnce({
+    ...snapshot,
+    preferences: {
+      ...prefs,
+      sharing: { trigger: { key: 'Digit9' }, modifiers: { ctrl: true, shift: true } },
+    },
+  })
+  fireEvent.click(screen.getByText('Save shortcut'))
+  await screen.findByText('Change shortcut')
+  expect(invokeBridge).toHaveBeenCalledWith('save_shortcuts', {
+    preferences: expect.objectContaining({
+      mute: prefs.mute,
+      sharing: expect.objectContaining({ trigger: { key: 'Digit9' } }),
+    }),
+  })
+  await waitFor(() => expect(screen.getByText('Clear')).toBeEnabled())
+  fireEvent.click(screen.getByText('Clear'))
+  expect(screen.getByText('Save shortcut')).toBeVisible()
+  expect(invokeBridge).toHaveBeenCalledTimes(1)
 })

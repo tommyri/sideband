@@ -1,7 +1,7 @@
 import { Volume2, VolumeX, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { message, viewerSound, type ShareMix, type Sound } from './api'
+import { message, popupPlayback, viewerSound, type ShareMix, type Sound } from './api'
 import './share-volume.css'
 
 interface Props {
@@ -14,7 +14,10 @@ interface Props {
 
 // A detached player has no access to the main window's server snapshots.
 // Read only its own mix and deafen gate. Discard polls overtaken by edits.
-export function PopupVolume(props: Pick<Props, 'label' | 'name' | 'fail'>) {
+export function PopupVolume({
+  setPaused,
+  ...props
+}: Pick<Props, 'label' | 'name' | 'fail'> & { setPaused: (paused: boolean) => void }) {
   const [sound, setSound] = useState<Sound | null>(null)
   const revision = useRef(0)
   const { label, fail } = props
@@ -24,10 +27,11 @@ export function PopupVolume(props: Pick<Props, 'label' | 'name' | 'fail'>) {
     async function poll() {
       const current = revision.current
       try {
-        const next = await viewerSound(label)
+        const next = await popupPlayback(label)
         if (stopped) return
-        if (current === revision.current) setSound(next)
-        if (next) timer = setTimeout(() => void poll(), 500)
+        setPaused(next.paused)
+        if (current === revision.current || next.paused) setSound(next.sound)
+        timer = setTimeout(() => void poll(), 500)
       } catch (e) {
         if (!stopped) fail(message(e))
       }
@@ -37,7 +41,7 @@ export function PopupVolume(props: Pick<Props, 'label' | 'name' | 'fail'>) {
       stopped = true
       clearTimeout(timer)
     }
-  }, [fail, label])
+  }, [fail, label, setPaused])
   return (
     sound && (
       <ShareVolume

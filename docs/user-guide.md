@@ -280,8 +280,13 @@ Privacy & Security → Screen & System Audio Recording**. Reopen the app
 if prompted. On Wayland, select **System picker** and then **Share** to
 choose and approve a source in the system dialog.
 
+Check **Share sound** before you share. It starts on for supported
+sources. A window can include other windows of that app. A screen can
+include calls, alerts and apps on other displays. Sideband excludes
+itself. Turn sound off for video only. Your microphone is separate.
+
 Use **Quality** and **Show cursor**, then choose **Share**. The first
-share defaults to 1080p at 30 FPS with the cursor visible. Sideband
+share uses the recommended quality with the cursor visible. Sideband
 remembers those two settings on this device for each server after a
 successful start. You always choose the source again.
 
@@ -289,6 +294,28 @@ With a keyboard, use Left and Right on the tabs. Tab past **Refresh**
 to the sources. Use the arrow keys or Space to select one, then Enter
 to share. Escape closes the picker. Choose **Stop sharing** in the
 dock to end the stream. Sharing video leaves microphone settings alone.
+
+### Pause or change what you share
+
+Select **Pause** in the voice dock to hide your picture and silence
+shared audio together. Everyone watching sees **Sharing paused**. Your
+voice call continues. Choose **Resume** to return to the same source.
+If the window is minimized, restore it first. Restoring a window or
+granting screen recording access won’t resume the share by itself.
+
+Open **LIVE** or **PAUSED** → **Change source**. Sharing pauses before
+you see local previews. Choose a source, check sound and select
+**Resume**. Enabled sound carries over only to a window of the same
+running app. A different app or a screen starts silent. Cancel and
+Escape keep the original share paused. If that source has closed,
+choose another source or stop sharing. On Wayland, confirm the source
+in the system picker again.
+
+To set a key for both actions, open **Settings → Audio → Keyboard
+shortcuts → Set shortcut**, press your combination and choose **Save
+shortcut**. Check whether it works while another app has focus. Release
+the keys before pressing again. The shortcut cannot start a new share
+or confirm a choice in the picker.
 
 ### Watch a screen share
 
@@ -298,7 +325,9 @@ first. Reading the room’s chat leaves your audio connection unchanged.
 
 Select **LIVE** or **Watch** to see the share above the room’s chat.
 With a keyboard, focus **Watch** and press Enter or Space. Your own
-share shows **LIVE** without a Watch button.
+share shows **LIVE** without a Watch button. **PAUSED** means the
+sender has hidden the picture and silenced the share. You can stay
+in the player. When they resume, your volume and mute choices remain.
 
 - Watch a second share to see a grid. Choose **Focus** to enlarge one,
   select another name to switch, or choose **Grid** to see them together.

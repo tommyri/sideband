@@ -1,7 +1,7 @@
 import { MonitorUp, Square } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useVoiceStore } from '../voice/store'
-import { openViewer, useStreams, useStreamPolling } from './store'
+import { replaceShare, openViewer, useStreams, useStreamPolling } from './store'
 import { LiveShare } from './LiveShare'
 import { SourcePicker } from './SourcePicker'
 import * as api from './api'
@@ -20,14 +20,63 @@ export function StreamControls({
   const [picker, setPicker] = useState(false)
   const [error, setError] = useState('')
   const share = view?.share
+  const [switching, setSwitching] = useState<api.Share | null>(null)
+  const [failed, setFailed] = useState('')
+  const pending = useRef(false)
+  const paused = share?.state === 'paused'
+  const running = paused || share?.state === 'sharing'
   const active = share && share.state !== 'stopped'
   const allowed = connected && !!view?.canShare
+  async function transition(changeSource = false) {
+    if (!share || !running || pending.current || switching || picker) return
+    pending.current = true
+    setError('')
+    setFailed('')
+    try {
+      const next = paused && changeSource ? share : await api.privacy(share.id, !paused)
+      if (next.state !== 'paused' && next.state !== 'sharing') return
+      replaceShare(next)
+      if (changeSource && next.state === 'paused') setSwitching(next)
+    } catch (e) {
+      setError(api.message(e))
+    } finally {
+      pending.current = false
+    }
+  }
+  if (!running && (switching || failed)) {
+    setSwitching(null)
+    setFailed('')
+  }
+  useEffect(() => {
+    function toggle(event: Event) {
+      if (event instanceof CustomEvent && event.detail !== share?.id) return
+      if (
+        document.hasFocus() &&
+        document.activeElement?.closest('input,textarea,select,[contenteditable=true]')
+      )
+        return
+      if (
+        !allowed ||
+        (paused && share?.reason && share.reason !== 'failed') ||
+        document.querySelector('dialog[open],[data-binding-capture="true"]')
+      )
+        return
+      void transition()
+    }
+    window.addEventListener('sideband-toggle-sharing', toggle)
+    return () => window.removeEventListener('sideband-toggle-sharing', toggle)
+  })
   return (
-    <div className="stream-controls" data-sharing={share?.state === 'sharing' || undefined}>
+    <div className="stream-controls" data-sharing={running || undefined}>
       {active ? (
         <>
-          {share.state === 'sharing' ? (
-            <LiveShare key={share.id} share={share} />
+          {running ? (
+            <LiveShare
+              share={share}
+              toggle={() => void transition()}
+              changeSource={() => void transition(true)}
+              failedSource={failed}
+            />
           ) : (
             <span role="status">
               {share.state === 'starting' ? 'Starting screen share…' : 'Stopping screen share…'}
@@ -57,6 +106,16 @@ export function StreamControls({
         </button>
       )}
       {(error || share?.error) && <p role="alert">{error || share?.error}</p>}
+      {switching && paused && allowed && (
+        <SourcePicker
+          server={server}
+          channel={channel}
+          allowed={allowed}
+          previous={switching}
+          failed={setFailed}
+          close={() => setSwitching(null)}
+        />
+      )}
       {picker && (
         <SourcePicker
           key={server}
@@ -91,8 +150,8 @@ export function WatchStream({
   // Retry from any surface and native viewer closes invalidate this row's error.
   if (error && (!eligible || busy || error.watching !== watching)) setError(null)
   const badge = (
-    <span className="stream-live" aria-hidden="true">
-      LIVE
+    <span className="stream-live" data-paused={share.paused || undefined} aria-hidden="true">
+      {share.paused ? 'PAUSED' : 'LIVE'}
     </span>
   )
   if (own) return badge
