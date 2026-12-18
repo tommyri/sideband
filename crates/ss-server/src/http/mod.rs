@@ -13,6 +13,7 @@ pub mod hardening;
 pub mod info;
 pub mod internal;
 pub mod invites;
+pub(crate) mod join;
 pub mod messages;
 pub mod moderation_admin;
 mod pairing;

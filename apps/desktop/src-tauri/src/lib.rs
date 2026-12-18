@@ -46,14 +46,35 @@ use tauri::{
 };
 use tauri_plugin_window_state::StateFlags;
 
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects an owned app handle"
+)]
+fn current_app_link(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_deep_link::DeepLinkExt;
+    app.deep_link()
+        .get_current()
+        .ok()
+        .flatten()?
+        .into_iter()
+        .find(|url| url.scheme() == "sideband" && matches!(url.host_str(), Some("pair" | "join")))
+        .map(|url| url.to_string())
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 pub fn run() {
     ss_net::tls::install_default_crypto_provider();
     let mut builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            show_main_window(app);
         }));
     if updates::enabled() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -118,7 +139,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         diagnostics::open_diagnostics_folder,
         testing::test_build_identity,
         testing::export_test_report,
-        profile::pairing::current_pair_link,
+        current_app_link,
         profile::pairing::pair_start,
         profile::pairing::pair_join,
         profile::pairing::pair_update,
@@ -250,6 +271,15 @@ fn apply_display(
 /// App state, background tasks, the app menu and the tray.
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(AppState::open(&app.path().app_data_dir()?)?);
+    // macOS dispatches URL opens to the running app without a second
+    // process. The main window may be minimized or hidden in the tray.
+    #[cfg(target_os = "macos")]
+    {
+        use tauri_plugin_deep_link::DeepLinkExt;
+        let handle = app.handle().clone();
+        app.deep_link()
+            .on_open_url(move |_| show_main_window(&handle));
+    }
     views::watch_directory(app.handle().clone());
     input::init(app.handle());
     notifications::init(app.handle());
@@ -289,12 +319,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let mut tray = TrayIconBuilder::new()
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-            }
+            "show" => show_main_window(app),
             "mute" => input::toggle(app, false),
             "deafen" => input::toggle(app, true),
             "quit" => app.exit(0),

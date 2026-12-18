@@ -14,9 +14,9 @@ probes the QUIC certificate and reads `GET /api/v1/server` before sending creden
    [`docs/security.md`](../security.md) section 3). A server with a publicly
    trusted certificate is checked by hostname and CA chain on every handshake,
    so renewals are accepted (`PublicCertificate`). A self-signed server is
-   pinned on first use (TOFU: first connect shows the fingerprint, the user
-   accepts; later connects must match, `PinnedCertificate`). A failed public
-   check never falls back to TOFU. `ss-net` exposes `PinStore` and a `rustls`
+   pinned on explicit Join after an [invitation match](#server-invitation-links)
+   or on explicit first-use trust by address. Later connections must match
+   (`PinnedCertificate`). A failed public check never falls back to TOFU. `ss-net` exposes `PinStore` and a `rustls`
    verifier.
 2. Client opens **one bidirectional stream**: the *control stream*. All control
    messages flow here, both directions, for the life of the connection.
@@ -597,6 +597,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 
 | Method | Path | Purpose |
 |---|---|---|
+| GET | `/join` | Public invitation page on ACME or operator-supplied TLS. The fragment stays in the browser until the guest chooses **Open Sideband**. |
 | GET | `/api/v1/server` | Public identity, cert fingerprint, registration mode, capabilities, optional iconUrl |
 | GET | `/api/v1/me/profile-devices` | Active devices on the profile session's own membership: key, client name, enrollment time, current |
 | POST | `/api/v1/me/profile-devices/remove` | Remove another device of the membership by key, end its sessions and cancel outstanding recovery grants; repeating it for a revoked key changes nothing |
@@ -645,7 +646,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/healthz` | internal listener only (`127.0.0.1:9101`) |
 | GET | `/metrics` | internal listener only |
 | GET | `/connections` | internal listener only: live connections for `ss-server conn list` |
-| GET | `/.well-known/acme-challenge/{token}` | ACME HTTP-01 listener on TCP 80 only; every other path there redirects to HTTPS |
+| GET | `/.well-known/acme-challenge/{token}` | ACME HTTP-01 listener on TCP 80 only. It rejects `/join` and redirects other non-challenge paths to HTTPS. |
 
 The bot routes take `Authorization: Bot <token>` and refuse a session bearer;
 the other routes refuse a bot token, except the two custom emoji routes
@@ -685,8 +686,10 @@ makes the next request `401`. No redirects are followed.
 The public listener terminates TLS itself with the same hot-reloaded leaf
 certificate as QUIC, so one trust decision covers both transports. Plain HTTP on
 the public port is refused; only the loopback health/metrics listener remains
-unencrypted. ACME HTTP-01 uses TCP 80 for challenges and redirects every other
-request to this HTTPS listener.
+unencrypted. ACME HTTP-01 uses TCP 80 for challenges and redirects other paths
+to this HTTPS listener except `/join`. A [redirect can carry the original URL
+fragment](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.2), so
+an invitation must start on the verified HTTPS origin.
 
 Search takes a literal query `q` of 1 to 16 words and at most 256
 characters, and optional filters: `channel` and `from` (author) are ULIDs,
@@ -1161,6 +1164,30 @@ streams that can see the message's channel, the actor's own included; the
 command's own reply is only the ack. A repeat or a removal of a missing
 reaction sends no event. `MessageUpdated` and `MessageDeleted` carry no
 reactions; a client keeps the ones it holds on an edit.
+
+### Server invitation links
+
+**Copy link** and **Copy invitation** share the same URL. The optional
+surrounding message is display text. The link alone supplies the destination,
+identity policy and 16-byte invitation code. Binary values below use canonical
+unpadded base64url. No code or identity is sent in a discovery request.
+
+| URL | Source of trust and ports |
+|---|---|
+| `sideband://join?address=<endpoint>#s.<payload>` | A private payload contains the raw 16 code bytes followed by all 32 SHA-256 fingerprint bytes from the host’s authenticated connection. |
+| `sideband://join?address=<endpoint>#p.<code>` | Require public verification. Used for browser handoff and public endpoints shared under an edited address. |
+| `https://<authority>/join#<code>` | Only generated for the exact verified DNS endpoint. The HTTPS origin supplies the host and port. Voice uses the same port unless the fragment is `#<voicePort>:<code>`. |
+
+A direct link encodes the host and optional voice port as one query value,
+with IPv6 in brackets. Voice defaults to 443. Include `&https=<port>` only
+for a separate HTTPS port. Require the exact canonical form. Reject missing
+or duplicate fields, unexpected paths, credentials and malformed fragments.
+Device pairing has its own `sideband://pair` handler.
+
+After destination review, **Find server** checks the invitation against
+QUIC and HTTPS without writing new trust. Join checks again with the
+current saved policy before sending credentials. A mismatched invitation
+or changed saved identity stops the flow. See [security §3](../security.md#3-tofu-what-it-protects-and-what-it-does-not).
 
 ### Public server identity
 

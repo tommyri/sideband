@@ -23,10 +23,11 @@ use crate::{
 /// Handshake budget for one resolved address when another one follows.
 const ADDRESS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 enum Rejection {
     Untrusted(Fingerprint),
     Changed(Fingerprint, Fingerprint),
+    InvalidCertificate(rustls::Error),
 }
 
 #[derive(Debug)]
@@ -69,6 +70,8 @@ impl ServerCertVerifier for Verifier {
                         // Only first-use self-signed identities are eligible for TOFU.
                         // A configured public endpoint never offers a downgrade prompt.
                         if policy.is_some() || !self_signed(end_entity.as_ref(), now) {
+                            *self.rejection.lock() =
+                                Some(Rejection::InvalidCertificate(error.clone()));
                             return Err(error);
                         }
                     }
@@ -235,13 +238,18 @@ async fn connect_resolved(
             Ok::<_, Error>((connection, endpoint))
         }
         .await;
-        if let Some(rejected) = *rejection.lock() {
-            return Err(match rejected {
-                Rejection::Untrusted(fingerprint) => Error::Untrusted { fingerprint },
+        if let Some(rejected) = rejection.lock().take() {
+            match rejected {
+                Rejection::Untrusted(fingerprint) => return Err(Error::Untrusted { fingerprint }),
                 Rejection::Changed(expected, received) => {
-                    Error::FingerprintChanged { expected, received }
+                    return Err(Error::FingerprintChanged { expected, received });
                 }
-            });
+                Rejection::InvalidCertificate(error) => {
+                    // Keep trying other DNS answers under the same policy.
+                    last_error = Error::Tls(error);
+                    continue;
+                }
+            }
         }
         match result {
             Ok((inner, endpoint)) => {
@@ -516,7 +524,10 @@ mod trust_tests {
         assert!(!verify(&public, &wrong_host));
         assert!(!verify(&public, &unknown));
         assert!(
-            public.rejection.lock().is_none(),
+            matches!(
+                *public.rejection.lock(),
+                Some(Rejection::InvalidCertificate(_))
+            ),
             "public validation errors must not offer pin approval"
         );
         let pinned = verifier(
@@ -546,7 +557,10 @@ mod trust_tests {
         let expired = params.self_signed(&key).unwrap().der().clone();
         let first_use = verifier(None, &[certificate("friends.example")]);
         assert!(!verify(&first_use, &expired));
-        assert!(first_use.rejection.lock().is_none());
+        assert!(matches!(
+            *first_use.rejection.lock(),
+            Some(Rejection::InvalidCertificate(_))
+        ));
         let public = verifier(
             Some(TrustPolicy::PublicCertificate),
             std::slice::from_ref(&expired),

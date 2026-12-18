@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ServerSummary } from '../../lib/bindings'
 import { serverName } from '../../lib/serverName'
 import { useAppStore } from '../../store/app-store'
-import { groupedFingerprint } from '../onboarding/validation'
+import { ConnectionStopped } from '../onboarding/ServerChecks'
 import { launch, stopLaunch, useLaunch, type Launch } from './launch'
 import { useStartupPreference } from './preference'
 import '../onboarding/onboarding.css'
@@ -43,16 +43,19 @@ function connectionCopy(server: string, { name, phase }: Launch) {
     case 'verify':
       return {
         status: 'Verification required',
-        title: `${server}’s certificate changed.`,
-        hint: 'Automatic connection stopped. Check the new fingerprint with your host before signing in.',
-        action: 'Review fingerprint',
+        title:
+          phase.reason.kind === 'domain'
+            ? 'We couldn’t verify this address'
+            : `${server}’s identity changed`,
+        hint: 'Sideband stopped before signing you in. Check with your host.',
+        action: 'Review change',
       }
     case 'stopped':
       return {
         status: 'Disconnected',
-        title: `Verify ${server} before connecting.`,
-        hint: 'You’re signed out. Ask the host for the new fingerprint before you reconnect.',
-        action: 'Review fingerprint',
+        title: 'You’re disconnected',
+        hint: 'Ask your host why the server changed before reconnecting.',
+        action: 'Review change',
       }
     case 'failure':
       return {
@@ -125,7 +128,7 @@ export function StartupConnection({ server, current }: Props) {
                 })
               }
             >
-              Cancel
+              Stay disconnected
             </button>
           ) : (
             phase.kind !== 'connecting' &&
@@ -138,82 +141,16 @@ export function StartupConnection({ server, current }: Props) {
         </div>
         {error && <p role="alert">{error}</p>}
       </section>
-      {review && 'fingerprint' in phase && (
-        <VerifyServer
-          fingerprint={phase.fingerprint}
-          server={name}
-          close={() => setReview(false)}
-          confirm={() => {
+      {review && phase.kind === 'verify' && (
+        <ConnectionStopped
+          reason={phase.reason}
+          address={server.host}
+          close={() => {
             setReview(false)
-            void launch(server, phase.fingerprint)
+            useLaunch.setState({ current: { ...current, phase: { ...phase, kind: 'stopped' } } })
           }}
         />
       )}
     </main>
-  )
-}
-
-function VerifyServer({
-  fingerprint,
-  server,
-  close,
-  confirm,
-}: {
-  fingerprint: string
-  server: string
-  close: () => void
-  confirm: () => void
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [checked, setChecked] = useState(false)
-  useEffect(() => {
-    const node = dialog.current!
-    node.showModal()
-    return () => node.close()
-  }, [])
-  return (
-    <dialog
-      ref={dialog}
-      className="join-server startup-verify"
-      data-first=""
-      aria-labelledby="trust-title"
-      onCancel={close}
-    >
-      <header className="join-header">
-        <div className="join-brand">
-          <img src="/brand/sideband-mark.svg" width="28" height="28" alt="" /> Sideband
-        </div>
-      </header>
-      <div className="join-scroll">
-        <div className="join-content">
-          <h2 id="trust-title">Check the new fingerprint</h2>
-          <p className="join-intro">
-            {server}’s certificate changed. Ask your host for the new fingerprint in a conversation
-            you already trust.
-          </p>
-          <div className="join-fingerprint">
-            <strong>SHA-256 fingerprint</strong>
-            <code>{groupedFingerprint(fingerprint)}</code>
-          </div>
-          <label className="join-compare">
-            <input
-              type="checkbox"
-              checked={checked}
-              onChange={(event) => setChecked(event.target.checked)}
-            />
-            I compared the fingerprint and it matches.
-          </label>
-          <div className="join-actions">
-            <button className="join-primary" disabled={!checked} onClick={confirm}>
-              Trust and connect
-            </button>
-            <button className="join-link" onClick={close}>
-              Back
-            </button>
-          </div>
-          <p>If it differs, go back and contact your host before signing in.</p>
-        </div>
-      </div>
-    </dialog>
   )
 }

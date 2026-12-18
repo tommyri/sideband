@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { approveFingerprint, connect, disconnect, getSnapshot } from '../../lib/api'
 import type { AppEvent, ConnectResult, ServerSummary } from '../../lib/bindings'
 import { refreshServers, useAppStore } from '../../store/app-store'
-import { launch, openOnLaunch, stopLaunch, useLaunch, watchLaunch } from './launch'
+import { openOnLaunch, stopLaunch, useLaunch, watchLaunch } from './launch'
 import { useStartupPreference } from './preference'
 
 vi.mock('../../lib/api', () => ({
@@ -189,22 +189,23 @@ it.each([
   expect(useAppStore.getState().connectOpen).toBe(false)
 })
 
-it('abandons a pending verification if the user navigates elsewhere', async () => {
-  select(target)
-  const approved = deferred<void>()
-  vi.mocked(approveFingerprint).mockReturnValue(approved.promise)
-  const fingerprint = 'ba'.repeat(32)
-  vi.mocked(connect).mockRejectedValueOnce({ code: 'fingerprint_changed', fingerprint })
-  openOnLaunch()
-  await vi.waitFor(() => expect(useLaunch.getState().current?.phase.kind).toBe('verify'))
-  expect(approveFingerprint).not.toHaveBeenCalled()
-  const retry = launch(night, fingerprint)
-  useAppStore.getState().selectServer(day.id)
-  approved.resolve()
-  await retry
-  expect(connect).toHaveBeenCalledTimes(1)
-  expect(useLaunch.getState().current).toBeNull()
-})
+it.each(['fingerprint_changed', 'certificate_validation'])(
+  'stops on %s without approving or retrying',
+  async (code) => {
+    select(target)
+    const review =
+      code === 'fingerprint_changed'
+        ? { fingerprint: 'ba'.repeat(32), previousFingerprint: '01'.repeat(32) }
+        : {}
+    vi.mocked(connect).mockRejectedValueOnce({ code, ...review })
+    openOnLaunch()
+    await vi.waitFor(() => expect(useLaunch.getState().current?.phase.kind).toBe('verify'))
+    expect(approveFingerprint).not.toHaveBeenCalled()
+    useAppStore.getState().selectServer(day.id)
+    expect(connect).toHaveBeenCalledTimes(1)
+    expect(useLaunch.getState().current).toBeNull()
+  },
+)
 
 it('reports unavailable device storage without claiming the choice was saved', () => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

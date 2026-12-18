@@ -148,22 +148,6 @@ impl Session {
         Ok(())
     }
 }
-#[tauri::command]
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "Tauri injects an owned app handle"
-)]
-pub fn current_pair_link(app: tauri::AppHandle) -> Option<String> {
-    use tauri_plugin_deep_link::DeepLinkExt;
-    app.deep_link()
-        .get_current()
-        .ok()
-        .flatten()?
-        .into_iter()
-        .find(|url| url.scheme() == "sideband" && url.host_str() == Some("pair"))
-        .map(|url| url.to_string())
-}
-
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(TTL_SECONDS)
 }

@@ -262,6 +262,22 @@ fn restore_and_export_the_interoperability_fixture_with_system_credentials() {
     }
 }
 
+#[test]
+fn a_link_preview_respects_restored_membership_without_writing_device_trust() {
+    use ss_net::pins::PinStore;
+    let dir = tempfile::tempdir().unwrap();
+    let app = AppState::open(dir.path()).unwrap();
+    let backup = sample();
+    let member = backup.profile.memberships[0].clone();
+    let server = member.server_id().unwrap();
+    install_portable(&app.profile_path, &[7; 32], backup, &MemoryVault::default()).unwrap();
+    let preview = crate::onboarding::profile_pins(&app, &server, true).unwrap();
+    assert_eq!(preview.policy(&server).unwrap(), Some(member.trust));
+    assert_eq!(app.pins.policy(&server).unwrap(), None);
+    crate::onboarding::profile_pins(&app, &server, false).unwrap();
+    assert_eq!(app.pins.policy(&server).unwrap(), Some(member.trust));
+}
+
 #[tokio::test]
 async fn a_refused_reconnect_cannot_persist_a_requested_default() {
     use crate::profile::selection::{choices, choose, import_path, paths};
@@ -283,6 +299,7 @@ async fn a_refused_reconnect_cannot_persist_a_requested_default() {
     // Studio has no saved membership. The command refuses the reconnect
     // before opening the OS vault or contacting a server.
     let input = crate::types::ConnectInput {
+        invitation_identity: None,
         host: member.host,
         port: member.port,
         https_port: member.https_port,

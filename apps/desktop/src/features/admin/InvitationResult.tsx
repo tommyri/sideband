@@ -2,11 +2,12 @@ import { useTime } from '../display/time'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { CreatedInvite } from '../../lib/generated/CreatedInvite'
-import { DEFAULT_PORT, invitationLabels, parseAddress } from '../onboarding/validation'
-
-function addressText(host: string, port: number) {
-  return (host.includes(':') ? `[${host}]` : host) + (port === DEFAULT_PORT ? '' : `:${port}`)
-}
+import {
+  invitationAddress,
+  invitationInstruction,
+  invitationLink,
+} from '../onboarding/invitation-link'
+import { DEFAULT_PORT, parseAddress } from '../onboarding/validation'
 
 function localAddress(host: string) {
   const address = host.toLowerCase().replace(/\.$/, '')
@@ -18,6 +19,8 @@ function localAddress(host: string) {
   )
 }
 
+type CopyKind = 'link' | 'invitation'
+
 export function InvitationResult({
   server,
   invite,
@@ -28,134 +31,181 @@ export function InvitationResult({
   done: () => void
 }) {
   const time = useTime()
-  const [address, setAddress] = useState(
-    localAddress(server.host) ? '' : addressText(server.host, server.port),
-  )
+  const { endpoint, code, identity } = invite
+  const local = localAddress(endpoint.host)
+  const [address, setAddress] = useState(() => {
+    if (local) return ''
+    const { host, port } = endpoint
+    return (host.includes(':') ? `[${host}]` : host) + (port === DEFAULT_PORT ? '' : `:${port}`)
+  })
+  const [editing, setEditing] = useState(local)
   const [httpsPort, setHttpsPort] = useState(
-    server.httpsPort === server.port ? '' : String(server.httpsPort),
+    endpoint.httpsPort === endpoint.port ? '' : String(endpoint.httpsPort),
   )
-  const [editing, setEditing] = useState(localAddress(server.host))
-  const [status, setStatus] = useState<'ready' | 'copied' | 'manual'>('ready')
+  const [status, setStatus] = useState<{ kind: CopyKind; manual: boolean }>()
+  const attempt = useRef(0)
   const manual = useRef<HTMLTextAreaElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     heading.current?.focus()
   }, [])
   useLayoutEffect(() => {
-    if (status === 'manual') {
+    if (status?.manual) {
       manual.current?.focus()
       manual.current?.select()
     }
   }, [status])
-  let target
+
+  let serverAddress = ''
+  let link = ''
   let problem = ''
   try {
-    target = parseAddress(address, httpsPort, server.port)
-    if (localAddress(target.host)) problem = 'Enter the server address your guest can reach.'
+    const target = parseAddress(address, httpsPort, endpoint.port)
+    const canonical = invitationAddress(target)
+    if (localAddress(parseAddress(canonical).host)) {
+      problem = 'Enter the server address your guest can reach.'
+    } else {
+      link = invitationLink(target, code, identity, endpoint)
+      serverAddress = canonical
+    }
   } catch (error) {
     problem = error instanceof Error ? error.message : 'Check the server address.'
   }
-  const fields = [
-    [
-      invitationLabels.address,
-      target && !problem ? addressText(target.host, target.port) : 'Enter a shared address',
-    ],
-  ]
-  if (target && target.httpsPort !== target.port)
-    fields.push([invitationLabels.httpsPort, String(target.httpsPort)])
-  fields.push([invitationLabels.code, invite.code])
-  if (invite.expiresAt != null) fields.push(['Expires', time.expiry.format(invite.expiresAt)])
-  const title = `Join ${server.label} on Sideband`
-  const instruction =
-    'Open Sideband and paste this whole message. Already set up? Choose Add server first.'
+  const web = link.startsWith('https://')
+  const expires = invite.expiresAt == null ? '' : time.expiry.format(invite.expiresAt)
+  // The server name is untrusted display text. Keep a second URL or line
+  // from masquerading as the host's private invitation.
+  const label = server.label.replace(/[\r\n]+/g, ' ').replaceAll('://', ': //')
+  const title = `Join ${label} on Sideband`
   const invitation = [
     title,
-    instruction,
+    invitationInstruction,
     '',
-    ...fields.map(([label, value]) => `${label}: ${value}`),
+    link,
+    '',
+    'Server: ' + serverAddress,
+    ...(expires ? ['Expires: ' + expires] : []),
   ].join('\n')
-  async function copy() {
+
+  function clearStatus() {
+    attempt.current++
+    setStatus(undefined)
+  }
+  async function copy(kind: CopyKind) {
+    if (!link) return
+    const id = ++attempt.current
     try {
-      await navigator.clipboard.writeText(invitation)
-      setStatus('copied')
+      await navigator.clipboard.writeText(kind === 'link' ? link : invitation)
+      if (id === attempt.current) setStatus({ kind, manual: false })
     } catch {
-      setStatus('manual')
-      manual.current?.focus()
-      manual.current?.select()
+      if (id === attempt.current) setStatus({ kind, manual: true })
     }
   }
+  const copied = status && !status.manual
+  const feedback = copied
+    ? status.kind === 'invitation'
+      ? 'Invitation copied. Your friend can paste the entire message into Sideband.'
+      : web
+        ? 'Web link copied. Your friend can open it in a browser.'
+        : 'Link copied. Send it privately to your friend.'
+    : web
+      ? 'This link opens a web page where your friend can launch Sideband.'
+      : 'If the link won’t open in chat, your friend can paste it into Sideband.'
+
   return (
     <section className="invitation-result" aria-labelledby="invitation-heading">
       <h2 ref={heading} tabIndex={-1} id="invitation-heading">
         Your invitation
       </h2>
-      <p>Copy this message before closing. The code is shown only once.</p>
+      <p>Share it privately. You can only copy this invitation while this window is open.</p>
       <div className="invitation-preview">
-        <h3>{title}</h3>
-        <p>{instruction}</p>
-        <dl>
-          {fields.map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-      <details open={editing} onToggle={(e) => setEditing(e.currentTarget.open)}>
-        <summary>Shared server address</summary>
-        <label>
-          Address your guest can reach
-          <input
-            value={address}
-            placeholder={addressText('friends.example', server.port)}
-            onChange={(e) => {
-              setAddress(e.target.value)
-              setStatus('ready')
-            }}
-          />
-        </label>
-        {server.port !== DEFAULT_PORT && <p>Uses port {server.port} unless you enter another.</p>}
-        <label>
-          HTTPS port (if different)
-          <input
-            value={httpsPort}
-            inputMode="numeric"
-            onChange={(e) => {
-              setHttpsPort(e.target.value)
-              setStatus('ready')
-            }}
-          />
-        </label>
-        {problem && (
-          <p>
-            {address
-              ? problem
-              : 'This connection uses a local address. Enter the address your guest uses to reach this server.'}
-          </p>
+        {status?.manual ? (
+          <>
+            <h3>Copy the {status.kind} manually</h3>
+            <label>
+              Clipboard access is unavailable. Select the {status.kind} and use Copy.
+              <textarea
+                readOnly
+                ref={manual}
+                value={status.kind === 'link' ? link : invitation}
+                onFocus={(e) => e.target.select()}
+                rows={status.kind === 'link' ? 2 : 5}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <h3>{title}</h3>
+            <p>{invitationInstruction}</p>
+            <details open={editing} onToggle={(event) => setEditing(event.currentTarget.open)}>
+              <summary title="Shared server address">
+                <span>Server</span>
+                <strong>{serverAddress || 'Enter a shared address'}</strong>
+              </summary>
+              <label>
+                Address your guest can reach
+                <input
+                  value={address}
+                  placeholder={
+                    endpoint.port === DEFAULT_PORT
+                      ? 'friends.example'
+                      : `friends.example:${endpoint.port}`
+                  }
+                  onChange={(e) => {
+                    setAddress(e.target.value)
+                    clearStatus()
+                  }}
+                />
+              </label>
+              {endpoint.port !== DEFAULT_PORT && (
+                <p>Uses port {endpoint.port} unless you enter another.</p>
+              )}
+              <label>
+                HTTPS port (if different)
+                <input
+                  value={httpsPort}
+                  inputMode="numeric"
+                  onChange={(e) => {
+                    setHttpsPort(e.target.value)
+                    clearStatus()
+                  }}
+                />
+              </label>
+              {problem && (
+                <p role="alert">
+                  {address
+                    ? problem
+                    : 'This connection uses a local address. Enter the address your guest uses to reach this server.'}
+                </p>
+              )}
+            </details>
+            {expires && (
+              <div className="invitation-expiry">
+                <span>Expires</span>
+                <strong>{expires}</strong>
+              </div>
+            )}
+          </>
         )}
-      </details>
-      {status === 'manual' && (
-        <label>
-          Clipboard unavailable. Copy the selected invitation manually.
-          <textarea
-            readOnly
-            ref={manual}
-            value={invitation}
-            onFocus={(e) => e.target.select()}
-            rows={6}
-          />
-        </label>
-      )}
+      </div>
       <div className="invitation-actions">
-        <button className="button primary" disabled={!!problem} onClick={() => void copy()}>
+        <button className="button primary" disabled={!link} onClick={() => void copy('link')}>
+          Copy link
+        </button>
+        <button
+          className="button secondary"
+          disabled={!link}
+          onClick={() => void copy('invitation')}
+        >
           Copy invitation
         </button>
         <button className="button secondary" onClick={done}>
           Back to invites
         </button>
       </div>
-      {status === 'copied' && <p role="status">Invitation copied.</p>}
+      <p role="status" className={copied ? 'invitation-copied' : ''}>
+        {link && feedback}
+      </p>
     </section>
   )
 }

@@ -97,28 +97,3 @@
 .startup-connection .saved-server-actions button {
   min-width: min(192px, 100%);
 }
-@media (min-height: 570px) {
-  .join-server.startup-verify .join-content {
-    padding-block: 32px;
-  }
-  .join-server.startup-verify .join-content .join-intro {
-    margin: 12px 0 28px;
-  }
-}
-.startup-verify .join-content h2 {
-  font-size: 24px;
-}
-.startup-verify .join-fingerprint code {
-  max-width: 40ch;
-  text-transform: uppercase;
-}
-.startup-verify .join-fingerprint {
-  min-height: 114px;
-}
-.startup-verify .join-compare {
-  margin-top: 28px;
-}
-.startup-verify .join-actions {
-  margin: 50px 0 30px;
-  gap: 48px;
-}

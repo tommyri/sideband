@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { parseInvitationLink, parseServerInvitation } from '../onboarding/invitation-link'
 import { InviteManager } from './InviteManager'
 import { canRevoke, inviteStatus, parseUses } from './invites'
 import { invokeBridge } from '../../lib/tauri'
@@ -16,6 +17,9 @@ const server = {
   unread: 0,
   status: { kind: 'connected' as const },
 }
+const endpoint = { host: server.host, port: server.port, httpsPort: server.httpsPort }
+const code = 'Qj5aBXoMRZ0rjx2-D4_Gww'
+const identity = 'ab'.repeat(32)
 const expiresAt = Date.UTC(2026, 10, 26, 18)
 const row: InviteView = {
   id: '00000000000000000000000001',
@@ -59,7 +63,7 @@ beforeEach(() => {
       command === 'invite_page'
         ? [row]
         : command === 'create_server_invite'
-          ? { id: row.id, code: 'new-secret-code', expiresAt }
+          ? { id: row.id, code, identity, endpoint, expiresAt }
           : undefined,
     )
 })
@@ -78,34 +82,51 @@ it('resolves status and revoke permissions exactly like the server', () => {
   for (const value of ['0', '-1', '1.5', '1e3', '4294967296'])
     expect(() => parseUses(value)).toThrow()
 })
-it('creates with limits, copies the one-time code and discards it when the panel closes', async () => {
+it('shares one private link both ways, keeps limits and discards the code on close', async () => {
   const first = render(<InviteManager server={server} view={view} connected close={() => {}} />)
   await screen.findByText('00000001')
   fireEvent.change(screen.getByLabelText('Maximum uses'), { target: { value: '5' } })
   fireEvent.change(screen.getByLabelText('Expires after'), { target: { value: '168' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
-  await screen.findByText('new-secret-code')
+  await screen.findByText('Your invitation')
+  expect(screen.getByRole('heading', { name: 'Your invitation' })).toHaveFocus()
+  expect(screen.queryByText(code)).not.toBeInTheDocument()
+  expect(screen.queryByText(identity)).not.toBeInTheDocument()
   expect(invokeBridge).toHaveBeenCalledWith('create_server_invite', {
     input: { serverId: 'server', maxUses: 5, expiresInHours: 168 },
   })
   expect(screen.queryByRole('button', { name: 'Create invite' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+  await screen.findByText('Link copied. Send it privately to your friend.')
+  const link = copy.mock.calls[0]![0]
+  expect(link).toMatch(/^sideband:\/\/join\?.*#s\./)
+  expect(parseInvitationLink(link)).toEqual({
+    address: '[2001:db8::1]:5781',
+    httpsPort: '8443',
+    code,
+    identity,
+  })
   fireEvent.click(screen.getByRole('button', { name: 'Copy invitation' }))
-  await screen.findByText('Invitation copied.')
-  expect(copy).toHaveBeenCalledWith(
+  await screen.findByText(
+    'Invitation copied. Your friend can paste the entire message into Sideband.',
+  )
+  const message = copy.mock.calls[1]![0]
+  expect(message).toBe(
     [
       'Join Night Shift on Sideband',
-      'Open Sideband and paste this whole message. Already set up? Choose Add server first.',
+      'Open this link or paste the whole message into Sideband.',
+      '',
+      link,
       '',
       'Server: [2001:db8::1]:5781',
-      'Advanced HTTPS port: 8443',
-      'Invite code: new-secret-code',
       'Expires: ' +
         new Date(expiresAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'long' }),
     ].join('\n'),
   )
+  expect(parseServerInvitation(message)).toEqual(parseInvitationLink(link))
   first.unmount()
   render(<InviteManager server={server} view={view} connected close={() => {}} />)
-  expect(screen.queryByText('new-secret-code')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
 })
 it('requires confirmation and reports server denial without removing the row', async () => {
   vi.mocked(invokeBridge).mockImplementation(async (command) => {
@@ -164,23 +185,40 @@ it('paginates from the oldest id and clears metadata when access is lost', async
   await screen.findByText('Access removed')
   expect(screen.getAllByRole('row')).toHaveLength(1)
 })
-it('keeps the code available when clipboard access fails', async () => {
-  copy.mockRejectedValue(new Error('denied'))
-  render(<InviteManager server={server} view={view} connected close={() => {}} />)
-  await screen.findByText('00000001')
-  fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Copy invitation' }))
-  const fallback = await screen.findByRole('textbox', { name: /Clipboard unavailable/ })
-  expect(fallback).toHaveFocus()
-  expect(fallback).toHaveValue(copy.mock.calls[0]![0])
-  expect(screen.getByText('new-secret-code')).toBeInTheDocument()
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Back to invites' })).toBeEnabled())
-})
+it.each(['link', 'invitation'])(
+  'selects the exact %s when clipboard access fails',
+  async (kind) => {
+    copy.mockRejectedValue(new Error('denied'))
+    render(<InviteManager server={server} view={view} connected close={() => {}} />)
+    await screen.findByText('00000001')
+    fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy ' + kind }))
+    const fallback = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: /Clipboard access is unavailable/,
+    })
+    expect(fallback).toHaveFocus()
+    expect(fallback).toHaveValue(copy.mock.calls[0]![0])
+    expect(fallback.selectionStart).toBe(0)
+    expect(fallback.selectionEnd).toBe(fallback.value.length)
+    expect(
+      (kind === 'link' ? parseInvitationLink : parseServerInvitation)(fallback.value).identity,
+    ).toBe(identity)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Back to invites' })).toBeEnabled(),
+    )
+  },
+)
 
 it('asks for a reachable address for a local server and omits expiry for a permanent invite', async () => {
   vi.mocked(invokeBridge).mockImplementation(async (command) =>
     command === 'create_server_invite'
-      ? { id: row.id, code: 'permanent-code', expiresAt: null }
+      ? {
+          id: row.id,
+          code,
+          identity,
+          endpoint: { host: '127.0.0.1', port: 5781, httpsPort: 5781 },
+          expiresAt: null,
+        }
       : [row],
   )
   render(
@@ -199,10 +237,82 @@ it('asks for a reachable address for a local server and omits expiry for a perma
     target: { value: 'friends.example' },
   })
   fireEvent.click(button)
-  await screen.findByText('Invitation copied.')
+  await screen.findByText(/Invitation copied\./)
   const message = copy.mock.calls[0]![0]
   expect(message).toContain('Server: friends.example:5781')
   expect(message).not.toMatch(/Expires:|Advanced HTTPS|127\.0\.0\.1/)
   fireEvent.click(screen.getByRole('button', { name: 'Back to invites' }))
-  expect(screen.queryByText('permanent-code')).not.toBeInTheDocument()
+  expect(parseServerInvitation(message)).toEqual({
+    address: 'friends.example:5781',
+    httpsPort: '',
+    code,
+    identity,
+  })
+  expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
+})
+
+it('only copies HTTPS for the endpoint authenticated by the active public session', async () => {
+  const verified = { ...endpoint, host: 'games.example' }
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'create_server_invite'
+      ? { id: row.id, code, identity: 'public', endpoint: verified, expiresAt }
+      : [row],
+  )
+  render(
+    <InviteManager
+      server={{ ...server, host: 'saved.example' }}
+      view={view}
+      connected
+      close={() => {}}
+    />,
+  )
+  await screen.findByText('00000001')
+  fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
+  const button = await screen.findByRole('button', { name: 'Copy link' })
+  fireEvent.click(button)
+  await screen.findByText('Web link copied. Your friend can open it in a browser.')
+  expect(copy.mock.calls[0]![0]).toBe('https://games.example:8443/join#5781:' + code)
+  fireEvent.click(screen.getByRole('button', { name: 'Copy invitation' }))
+  await screen.findByText(/Invitation copied\./)
+  expect(parseServerInvitation(copy.mock.calls[1]![0])).toEqual(
+    parseInvitationLink(copy.mock.calls[0]![0]),
+  )
+  fireEvent.click(screen.getByText('games.example:5781'))
+  fireEvent.change(screen.getByLabelText('HTTPS port (if different)'), { target: { value: '443' } })
+  expect(screen.queryByText(/Invitation copied\./)).not.toBeInTheDocument()
+  fireEvent.click(button)
+  await screen.findByText('Link copied. Send it privately to your friend.')
+  expect(copy.mock.calls[2]![0]).toBe(
+    'sideband://join?address=games.example%3A5781&https=443#p.' + code,
+  )
+})
+
+it('ignores late clipboard errors after editing the destination', async () => {
+  let deny!: () => void
+  copy.mockReturnValueOnce(
+    new Promise<void>((_, reject) => {
+      deny = () => reject(new Error('Clipboard unavailable'))
+    }),
+  )
+  render(<InviteManager server={server} view={view} connected close={() => {}} />)
+  await screen.findByText('00000001')
+  fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
+  const button = await screen.findByRole('button', { name: 'Copy link' })
+  fireEvent.click(button)
+  fireEvent.click(screen.getByTitle('Shared server address'))
+  fireEvent.change(screen.getByLabelText('Address your guest can reach'), {
+    target: { value: 'other.example:8443' },
+  })
+  fireEvent.click(button)
+  await screen.findByText(/Link copied\./)
+  await act(async () => deny())
+  expect(
+    screen.queryByRole('textbox', { name: /Clipboard access is unavailable/ }),
+  ).not.toBeInTheDocument()
+  expect(parseInvitationLink(copy.mock.calls[1]![0])).toEqual({
+    address: 'other.example:8443',
+    httpsPort: '',
+    code,
+    identity,
+  })
 })

@@ -30,18 +30,19 @@ profile or link this computer to an existing one. Builds with Linux backup
 support use the system file chooser. Test recovery with a temporary profile
 until both Linux packages have passed the installed checks.
 
-1. On first launch, paste your host’s entire invitation into **Server
-   address or invitation**. If you already use Sideband, choose **Add server**
-   first. The address appears along with **Invitation code included** when
-   Sideband finds a code. The code stays on your device until you join.
-2. Choose **Find server**. You can also enter `host`, `host:port`,
-   `ss://host:port` or `[IPv6 address]:port`. The default port is 443.
-   Enter a separate HTTPS port under **Advanced connection options** if
-   the host gave you one. Pasting the full invitation fills this in for you.
-3. Check the destination. For a new self-signed certificate, compare the
-   **entire fingerprint** with the host through a conversation you trust.
-   Only confirm the match and choose **Trust this server** if every group
-   agrees. A verified domain or an unchanged trusted certificate skips this step.
+1. Open the invitation your host sent privately. If it opens a web page,
+   choose **Open Sideband**. If your chat app won’t open it, copy the link
+   or the whole message into **Server address or invitation**. You’ll find
+   that field on first launch or in **Add server**.
+2. Check the address and ports. Only continue if you trust the person who
+   sent the invitation. Choose **Find server** to contact that server from
+   the app. Opening a link pauses automatic connection for this launch.
+   **Cancel** returns to what you were doing. If a second invitation arrives,
+   **Keep current** or Escape keeps the first one.
+3. **Matches your invitation** means Sideband checked the server against the
+   invitation. It can’t tell you who sent it. **Verified domain** means the
+   address passed public certificate checks. In either case, continue to your
+   profile. If these checks fail, stop and ask the host in a chat you trust.
 4. Name your profile and choose **Continue**, or choose **I already have a
    profile** to link another computer or [restore a backup](#use-a-sideband-profile-on-mac-or-windows).
    Your invitation stays ready. If there are several profiles, choose the one
@@ -51,10 +52,19 @@ until both Linux packages have passed the installed checks.
    be different. Choose **Join with profile**. You’ll arrive on **Welcome**
    without opening a channel or starting audio.
 
-If your invite is rejected, ask the host for a fresh code and retry with the
-same username. If your keyring is unavailable, follow the message and choose
-**Try again**. Keep your existing profile. Creating another profile will
-not restore your memberships.
+If an invite expires or is rejected, correct the code at confirmation or
+ask the host for a new invitation. If your keyring is unavailable, follow
+the message and choose **Try again**. Keep your existing profile.
+
+**Only have an address?** Enter `host`, `host:port`, `ss://host:port` or
+`[IPv6 address]:port`. The default port is 443. Set a separate HTTPS port
+under **Advanced connection options** if needed. Choose **Find server**.
+For a first visit to a self-signed server, **Trust this server?** means
+Sideband has no invitation to check against. Someone intercepting this
+first visit could impersonate the server. Ask for a private link if unsure.
+You can check the fingerprint with your host under **Security details**.
+**Trust and continue** remembers this server on this computer. Cancel or
+Escape leaves it untrusted.
 
 If the server declines sign-in, check with the host before removing anything.
 Only if the host confirms the account was deleted should you choose **Remove
@@ -81,9 +91,9 @@ Changing it leaves your current conversation and call alone.
 
 Choose **Cancel** during automatic connection to stay disconnected this time.
 If the server is offline or your profile is locked, resolve the issue and
-select **Try again**. If the certificate changes, verify the new fingerprint
-with the host before reconnecting. Sideband never tries a different profile
-on your behalf.
+select **Try again**. If the server’s identity changes, choose **Review change**
+or **Stay disconnected** and contact the host. Sideband won’t switch profiles
+or accept a replacement identity at sign-in.
 
 ### Use a Sideband profile on Mac or Windows
 
@@ -178,11 +188,11 @@ text channel or direct message to read it. To read a voice room’s messages
 without joining audio, choose the **chat bubble** beside its name. You can
 return to **Welcome** from the top of Channels at any time.
 
-If the app later says **Server certificate changed**, stop and ask the owner.
-It can mean the server was reinstalled, or that someone is intercepting your
-connection. Replace the trusted certificate only after the owner confirms the
-new fingerprint. Why this matters:
-[security §3](security.md#3-tofu-what-it-protects-and-what-it-does-not).
+If you see **This server’s identity changed**, stay disconnected. A reinstall
+or an intercepted connection could explain it. Contact the host through a
+conversation you already trust. Removing the server or opening a different
+invitation for that address won’t replace its saved identity.
+[How Sideband checks a server](security.md#3-tofu-what-it-protects-and-what-it-does-not)
 
 To give a server your own name, choose **Rename…** from the **⋯** menu on its
 home page, or right-click its icon in the server rail (Shift+F10 or the Menu

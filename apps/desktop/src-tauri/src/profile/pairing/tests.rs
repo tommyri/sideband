@@ -137,6 +137,7 @@ mod desktop {
             invite: String,
         ) -> Client {
             let input = crate::types::ConnectInput {
+                invitation_identity: None,
                 profile_id: None,
                 remember_revision: None,
                 default_revision: None,
@@ -333,6 +334,7 @@ mod desktop {
         // and no cached keys. Authentication must keep the linked identity.
         let reopened = AppState::open(pc.dir.path()).unwrap();
         let input = crate::types::ConnectInput {
+            invitation_identity: None,
             host: address.host,
             port: address.port,
             https_port: address.https_port,

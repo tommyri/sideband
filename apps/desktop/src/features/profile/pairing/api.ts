@@ -1,4 +1,3 @@
-import { listen } from '@tauri-apps/api/event'
 import { invokeBridge } from '../../../lib/tauri'
 import type { PairAction } from '../../../lib/generated/PairAction'
 import type { PairView } from '../../../lib/generated/PairView'
@@ -47,27 +46,4 @@ export function readInvitation(input: string, manualCode: string) {
   if (extra.length || (query !== undefined && !/^https=\d+$/.test(query)))
     throw new Error('Copy the full sync server address from the trusted computer.')
   return { target: parseAddress(host ?? '', query?.slice(6)), code }
-}
-export async function listenForPairing(received: (link: string) => void) {
-  let openedWhileStarting = false
-  const accept = (value: string) => {
-    if (!value.startsWith('sideband://pair?')) return
-    try {
-      readInvitation(value, '')
-    } catch {
-      return
-    }
-    openedWhileStarting = true
-    received(value)
-  }
-  const stop = await listen<string[]>('deep-link://new-url', (event) => {
-    for (const url of event.payload) accept(url)
-  })
-  try {
-    const current = await invokeBridge<string | null>('current_pair_link')
-    if (current && !openedWhileStarting) accept(current)
-  } catch {
-    /* The live listener still accepts links after startup. */
-  }
-  return stop
 }

@@ -1,15 +1,17 @@
 import { create } from 'zustand'
-import { approveFingerprint, disconnect } from '../../lib/api'
+import { disconnect } from '../../lib/api'
 import type { ApiError, ServerSummary } from '../../lib/bindings'
 import { useAppStore } from '../../store/app-store'
 import { reconnect } from '../onboarding/reconnect'
 import { friendlyError } from '../onboarding/validation'
 import { membership, sameTarget, useStartupPreference, type StartupTarget } from './preference'
 
+import { serverStop, type ServerStop } from '../onboarding/server-check'
+
 type Phase =
   | { kind: 'connecting'; attempt: string }
   | { kind: 'cancelled' | 'offline' | 'locked' }
-  | { kind: 'verify' | 'stopped'; fingerprint: string }
+  | { kind: 'verify' | 'stopped'; reason: ServerStop }
   | { kind: 'failure'; message: string }
 
 export type Launch = {
@@ -25,7 +27,8 @@ export const useLaunch = create<{ started: boolean; current: Launch | null }>(()
 
 function failure(reason: unknown): Phase {
   const error = reason as Partial<ApiError> | null
-  if (error?.fingerprint) return { kind: 'verify', fingerprint: error.fingerprint }
+  const stop = serverStop(error)
+  if (stop) return { kind: 'verify', reason: stop }
   switch (error?.code) {
     case 'profile_locked':
       return { kind: 'locked' }
@@ -40,7 +43,7 @@ function failure(reason: unknown): Phase {
 
 // The native command validates the same membership again under the sign-in
 // lock. A synced server default is deliberately irrelevant to this choice.
-export async function launch(server: ServerSummary, fingerprint?: string) {
+export async function launch(server: ServerSummary) {
   const app = useAppStore.getState()
   const { preferred } = useStartupPreference.getState()
   if (
@@ -60,10 +63,6 @@ export async function launch(server: ServerSummary, fingerprint?: string) {
   }
   useLaunch.setState({ current })
   try {
-    if (fingerprint) {
-      await approveFingerprint({ host: server.host, port: server.port, fingerprint })
-      if (useLaunch.getState().current !== current) return
-    }
     const result = await reconnect(server, {
       profileId: preferred.profileId,
       userId: preferred.userId,

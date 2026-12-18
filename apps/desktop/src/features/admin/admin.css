@@ -50,82 +50,158 @@
   min-width: 0;
 }
 .invites-dialog:has(.invitation-result) {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   background: var(--voice-canvas);
 }
+.admin-dialog .invitation-bar {
+  height: 60px;
+  justify-content: start;
+  gap: 12px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--secondary);
+  font-size: 14px;
+}
+.invitation-bar > svg:first-child {
+  color: var(--mint);
+}
+.invitation-bar span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--text);
+}
+.invitation-bar h2 {
+  font: inherit;
+}
+.invitation-bar button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  margin-inline: auto -8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  width: 40px;
+  height: 40px;
+}
+.invitation-bar button:hover {
+  background: var(--panel-hover);
+}
 .invitation-result {
-  max-width: 640px;
-  margin: 16px auto;
+  width: min(632px, 100% - 48px);
+  margin: clamp(36px, 43vh - 221px, 166px) auto 36px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--secondary);
 }
 .invitation-result h2 {
-  font-size: 1.75rem;
+  font-size: 36px;
+  line-height: 44px;
   font-weight: 700;
-  margin: 0 0 6px;
+  margin-bottom: 10px;
+  color: var(--text);
 }
-.invitation-result p,
-.invitation-preview dt {
-  color: var(--muted);
+.invitation-result p {
+  margin: 0;
 }
 .invitation-preview {
-  margin-top: 16px;
+  margin-top: 14px;
+  min-height: 211px;
   background: var(--panel);
-  padding: 18px 22px;
+  padding: 17px 21px;
   border: 1px solid var(--border);
   border-radius: 10px;
   user-select: text;
 }
 .invitation-preview h3 {
-  font-size: 1.1rem;
-  font-weight: 650;
-}
-.invitation-preview p {
-  margin-top: 4px;
-}
-.invitation-preview dl {
-  margin-top: 12px;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-  margin-bottom: 0;
-}
-.invitation-preview dl div {
-  display: grid;
-  grid-template-columns: minmax(96px, 27%) 1fr;
-  gap: 12px;
-  padding: 4px 0;
-}
-.invitation-preview dd {
-  margin: 0;
+  color: var(--text);
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
-.invitation-result details,
-.invitation-actions {
-  margin-top: 16px;
+.invitation-preview > p {
+  margin-top: 8px;
 }
-.invitation-result summary {
+.invitation-preview details {
+  margin-top: 20px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.invitation-preview summary,
+.invitation-expiry {
+  display: grid;
+  grid-template-columns: 111px 1fr;
+  gap: 12px;
+  padding: 12px 0;
+}
+.invitation-preview strong {
+  font-size: 14px;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.invitation-preview summary {
   cursor: pointer;
 }
-.invitation-result label {
+.invitation-preview summary::-webkit-details-marker {
+  display: none;
+}
+.invitation-preview summary:is(:hover, :focus-visible) strong {
+  text-decoration: underline;
+}
+.invitation-preview label {
   display: grid;
   gap: 6px;
-  margin-top: 10px;
+  margin: 10px 0;
+}
+.invitation-preview input {
+  color: var(--text);
+}
+.invitation-preview [role='alert'] {
+  color: var(--alert);
+}
+.invitation-preview textarea {
+  width: 100%;
+  resize: vertical;
+  margin-top: 18px;
+  padding: 14px 10px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
 }
 .invitation-actions {
+  margin: 17px 0 10px;
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
 }
 .invitation-actions .button {
   min-height: 42px;
-  min-width: 142px;
-  border-radius: 8px;
-  font-size: 14px;
+  min-width: 148px;
+  border-color: transparent;
 }
-.invitation-actions .primary {
-  min-width: 180px;
+.invitation-actions .button.secondary {
+  color: var(--text);
+  min-width: 166px;
 }
-.invitation-result textarea {
-  width: 100%;
-  color: inherit;
-  background: var(--bg);
+.invitation-actions .button:last-child {
+  margin-left: auto;
+  min-width: 155px;
+}
+.invitation-copied {
+  color: var(--mint);
 }
 .invite-table-wrap {
   overflow: auto;

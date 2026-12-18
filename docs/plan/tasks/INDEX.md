@@ -16,6 +16,17 @@ code (the Windows hook fallback, or a waiver in T-106).
 
 ## Current work order
 
+**Onboarding · 17 December.** [T-203 · clickable invitations](T-203-invitation-links.md)
+and [T-204 · friendlier server verification](T-204-server-verification.md)
+are implemented and awaiting installed checks. See the [sharing](T-203-invitation-links.md#figcraft-review) and
+[verification](T-204-server-verification.md#figcraft-review) flows. Both copy
+options carry the identity, and the app checks it again on Join. One-click
+trust applies only to a first visit by address. Test the combined flow
+on a Windows gaming PC first. A guest should reach Welcome from a link or pasted invitation without giving up
+control of trust, membership or voice. Follow with [simpler profile setup](T-205-first-profile.md)
+and the [first voice check](T-206-first-voice.md). [Download and resume](T-207-download-to-join.md)
+also requires a matching installer and a reviewed website handoff.
+
 **Screen sharing · 17 December.** [T-196](T-196-screen-share-audio.md)
 adds Windows game audio in `6ab4730` after full-screen audio on Windows
 and macOS in `99a1cb5`. Select the game itself to capture its process tree.
@@ -461,6 +472,11 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-165](T-165-text-moderation.md) | Text timeouts and channel slow mode (#83) | M | T-026, T-056G, T-090, T-123, T-149 | awaiting-acceptance |
 | [T-192](T-192-invitation-first.md) | P0 · Join from an invitation and land on Welcome | L | T-143, T-150, T-152 | awaiting-acceptance |
 | [T-193](T-193-preferred-server.md) | P0 · Opt in to a preferred server on launch | M | T-143, T-150, T-153 | awaiting-acceptance |
+| [T-203](T-203-invitation-links.md) | P0 · Open a server invitation from a link | L | T-056A, T-192, T-193 | awaiting-acceptance |
+| [T-204](T-204-server-verification.md) | P0 · Check server identity without a fingerprint exchange | M | T-192, T-193 | awaiting-acceptance |
+| [T-205](T-205-first-profile.md) | P1 · Simplify first profile and username setup | M | T-192 | todo |
+| [T-206](T-206-first-voice.md) | P1 · Check a headset before the first call | M | T-051, T-154, T-192 | todo |
+| [T-207](T-207-download-to-join.md) | P1 · Resume an invitation after installing Sideband | M | T-075, T-203 | todo |
 
 ## Dependency graph
 
@@ -659,6 +675,11 @@ flowchart TD
     T159 & T196 --> T198
     T157 & T159 & T196 --> T199
     T159 & T197 & T198 --> T200
+    T056A & T192 & T193 --> T203
+    T192 & T193 --> T204
+    T192 --> T205
+    T051 & T154 & T192 --> T206
+    T075 & T203 --> T207
 ```
 <!-- plan-index:graph:end -->
 
@@ -693,9 +714,9 @@ The generator uses the tables above and ignores status. Use the
 | 18 | T-141, T-150, T-165 |
 | 19 | T-145, T-147, T-151, T-152, T-154, T-170 |
 | 20 | T-153, T-158, T-171, T-172, T-176, T-187, T-192 |
-| 21 | T-155, T-157, T-159, T-161, T-177, T-193 |
-| 22 | T-160, T-162, T-163, T-178, T-188, T-196, T-197 |
-| 23 | T-173, T-186, T-198, T-199 |
+| 21 | T-155, T-157, T-159, T-161, T-177, T-193, T-205, T-206 |
+| 22 | T-160, T-162, T-163, T-178, T-188, T-196, T-197, T-203, T-204 |
+| 23 | T-173, T-186, T-198, T-199, T-207 |
 | 24 | T-174, T-179, T-180, T-200 |
 | 25 | T-175, T-181, T-183 |
 | 26 | T-182, T-184, T-189 |

@@ -45,6 +45,7 @@ export async function checkPreferredServer(page, url) {
             throw {
               code: 'fingerprint_changed',
               fingerprint: 'c019652e8b12a1d4036e3c89eb6d4742012fd7a22535a15d8bd4c25ea99c34ca',
+              previousFingerprint: '01'.repeat(32),
             }
         }
       }
@@ -95,32 +96,30 @@ export async function checkPreferredServer(page, url) {
   await button('Try again').click()
   await page.getByText('Unlock Tommy to continue.').waitFor()
   await button('Try again').click()
-  await page.getByText('Night Shift’s certificate changed.').waitFor()
-  await button('Cancel').click()
-  await page.getByText('Verify Night Shift before connecting.').waitFor()
-  await button('Review fingerprint').click()
-  await button('Trust and connect').waitFor()
-  assert.ok(await button('Trust and connect').isDisabled())
+  await page.getByText('Night Shift’s identity changed').waitFor()
+  await button('Stay disconnected').click()
+  await page.getByText('You’re disconnected').waitFor()
+  await button('Review change').click()
+  await page.getByText('This server’s identity changed').waitFor()
+  assert.equal(await page.getByText('Saved fingerprint').count(), 0)
+  await button('Security details').click()
+  await page.getByText('Saved fingerprint').waitFor()
   await page.keyboard.press('Escape')
-  await page.getByText('Night Shift’s certificate changed.').waitFor()
+  await page.getByText('This server’s identity changed').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByText('You’re disconnected').waitFor()
   assert.deepEqual(await requests('approve_fingerprint'), [])
-  await button('Review fingerprint').click()
-  await page.getByLabel('I compared the fingerprint and it matches.').check()
-  await button('Trust and connect').click()
-  await button('Open #general').waitFor()
-  const startup = page.getByRole('checkbox', {
-    name: 'Connect to Night Shift when Sideband starts',
-  })
-  assert.ok(await startup.isChecked())
   const attempts = await requests('connect')
-  assert.equal(attempts.length, 5)
+  assert.equal(attempts.length, 4)
   assert.ok(
     attempts.every(
       ({ input }) => input.profileId === 'primary' && input.startup.userId === 'jules',
     ),
   )
-  assert.equal((await requests('approve_fingerprint')).length, 1)
-  // A later cold launch now succeeds without reviewing trust or opening a conversation.
+  const startup = page.getByRole('checkbox', {
+    name: 'Connect to Night Shift when Sideband starts',
+  })
+  // The operator restores the old identity before a later cold launch.
   await page.evaluate(() => sessionStorage.setItem('recovered', 'true'))
   await page.reload()
   await button('Open #general').waitFor()

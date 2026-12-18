@@ -17,7 +17,54 @@ pub(crate) async fn probe(
     input: ProbeInput,
     pins: Arc<dyn PinStore>,
 ) -> Result<ServerProbe, ApiError> {
-    probe_with_policy(input, pins, false).await
+    probe_with_policy(input, pins, Check::Relay).await
+}
+
+#[derive(Clone, Copy)]
+enum Check {
+    // Pairing and recovery apply their own policies to an observed change.
+    Relay,
+    Address,
+    MigrateToPublic,
+    Invitation {
+        expected: TrustPolicy,
+        joining: bool,
+    },
+}
+
+fn parse_invitation_identity(value: &str) -> Result<TrustPolicy, ApiError> {
+    if value == "public" {
+        return Ok(TrustPolicy::PublicCertificate);
+    }
+    let invalid = || ApiError::new("invitation_mismatch", "Invalid server identity.");
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+    {
+        return Err(invalid());
+    }
+    let fingerprint = Fingerprint::try_from(value.to_owned()).map_err(|_| invalid())?;
+    Ok(TrustPolicy::PinnedCertificate { fingerprint })
+}
+
+/// Recheck both transports at Join before releasing any credentials. The
+/// authenticated connection will itself require the same saved policy.
+pub(crate) async fn verify_invitation(
+    address: &ss_client_core::ServerAddr,
+    pins: Arc<dyn PinStore>,
+    identity: &str,
+) -> Result<(), ApiError> {
+    let target = ProbeInput {
+        host: address.host.clone(),
+        port: address.port,
+        https_port: address.https_port,
+    };
+    let check = Check::Invitation {
+        expected: parse_invitation_identity(identity)?,
+        joining: true,
+    };
+    checked_probe(target, pins, check).await.map(|_| ())
 }
 
 /// Server metadata from `GET /api/v1/server`.
@@ -61,8 +108,28 @@ async fn quic_trust(
                 fingerprint: received,
             },
         )),
-        Err(e) => Err(ApiError::new("certificate_validation", e.to_string())),
+        Err(e) => Err(super::commands::api_error(e.into())),
     }
+}
+
+fn https_error(error: reqwest::Error) -> ApiError {
+    // Rustls rejects the HTTPS peer during the connect phase. Follow wrapped
+    // I/O errors so an unreachable endpoint stays distinct from a failed check.
+    use std::error::Error;
+    if error.is_connect() {
+        let mut cause = error.source();
+        while let Some(current) = cause {
+            if let Some(io) = current.downcast_ref::<std::io::Error>() {
+                if io.kind() == std::io::ErrorKind::InvalidData {
+                    return ApiError::new("certificate_validation", "HTTPS verification failed.");
+                }
+                cause = io.get_ref().map(|next| next as &dyn Error);
+            } else {
+                cause = current.source();
+            }
+        }
+    }
+    http_error(error)
 }
 
 /// Only request fixed paths at the same validated host, under the QUIC trust policy.
@@ -92,7 +159,7 @@ async fn public_response(
         .get(format!("https://{host}:{https_port}{path}"))
         .send()
         .await
-        .map_err(http_error)?;
+        .map_err(https_error)?;
     if response.status() != reqwest::StatusCode::OK {
         return Err(http_error(response.status()));
     }
@@ -135,19 +202,29 @@ fn recognized_capabilities(capabilities: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-async fn probe_with_policy(
-    input: ProbeInput,
-    pins: Arc<dyn PinStore>,
-    public: bool,
-) -> Result<ServerProbe, ApiError> {
-    let address = ss_client_core::ServerAddr::new(input.host, input.port)
+pub(crate) fn checked_address(
+    host: &str,
+    port: u16,
+    https_port: u16,
+) -> Result<ss_client_core::ServerAddr, ApiError> {
+    let mut address = ss_client_core::ServerAddr::new(host, port)
         .map_err(|_| ApiError::new("invalid_server", "Enter a valid server address."))?;
-    if input.port == 0 || input.https_port == 0 {
+    if port == 0 || https_port == 0 {
         return Err(ApiError::new(
             "invalid_server",
             "Ports must be between 1 and 65535.",
         ));
     }
+    address.https_port = https_port;
+    Ok(address)
+}
+
+async fn probe_with_policy(
+    input: ProbeInput,
+    pins: Arc<dyn PinStore>,
+    check: Check,
+) -> Result<ServerProbe, ApiError> {
+    let address = checked_address(&input.host, input.port, input.https_port)?;
     let id = address.id().map_err(super::commands::api_error)?;
     let previous_policy = pins
         .policy(&id)
@@ -157,28 +234,76 @@ async fn probe_with_policy(
         _ => None,
     };
     let temporary = Arc::new(MemoryPinStore::default());
-    if let Some(policy) = if public {
-        Some(TrustPolicy::PublicCertificate)
-    } else {
-        previous_policy
-    } {
+    // An invitation never supersedes a local trust decision. A new private
+    // identity must still qualify for first-use self-signed verification.
+    let required = match check {
+        Check::MigrateToPublic => Some(TrustPolicy::PublicCertificate),
+        Check::Invitation {
+            expected: TrustPolicy::PublicCertificate,
+            ..
+        } => previous_policy.or(Some(TrustPolicy::PublicCertificate)),
+        _ => previous_policy,
+    };
+    if let Some(policy) = required {
         temporary
             .compare_exchange(&id, None, policy)
             .map_err(|e| super::commands::api_error(e.into()))?;
     }
-    let (fingerprint, policy) = quic_trust(&address, temporary.clone()).await?;
-    let metadata = server_metadata(policy, &address.host, input.https_port).await?;
+    let (fingerprint, policy) = quic_trust(&address, temporary).await?;
+    if !matches!(check, Check::Relay)
+        && let Some(expected) = previous
+        && expected != fingerprint
+    {
+        return Err(super::commands::api_error(
+            ss_net::Error::FingerprintChanged {
+                expected,
+                received: fingerprint,
+            }
+            .into(),
+        ));
+    }
+    if let Check::Invitation { expected, .. } = check
+        && policy != expected
+    {
+        return Err(ApiError::new(
+            "invitation_mismatch",
+            "This server does not match the invitation.",
+        ));
+    }
+    let private_invitation = matches!(
+        check,
+        Check::Invitation {
+            expected: TrustPolicy::PinnedCertificate { .. },
+            ..
+        }
+    );
+    let metadata = server_metadata(policy, &address.host, input.https_port)
+        .await
+        .map_err(|mut error| {
+            if private_invitation && error.code == "certificate_validation" {
+                error.code = "invitation_mismatch".into();
+            }
+            error
+        })?;
     if policy != TrustPolicy::PublicCertificate
         && Fingerprint::try_from(metadata.fingerprint).ok() != Some(fingerprint)
     {
         return Err(ApiError::new(
-            "invalid_server",
+            if private_invitation {
+                "invitation_mismatch"
+            } else {
+                "invalid_server"
+            },
             "HTTPS metadata and QUIC certificate do not match.",
         ));
     }
-    if policy == TrustPolicy::PublicCertificate {
+    let remember = match check {
+        Check::Invitation { joining, .. } => joining,
+        _ => policy == TrustPolicy::PublicCertificate,
+    };
+    if remember {
         pins.compare_exchange(&id, previous_policy, policy)
-            .map_err(|e| super::commands::api_error(e.into()))?;
+            .map_err(|e| ApiError::new("pin_store", e.to_string()))?;
     }
     Ok(ServerProbe {
         name: metadata.name,
@@ -187,7 +312,9 @@ async fn probe_with_policy(
         registration_mode: metadata.registration_mode,
         fingerprint: fingerprint.to_string(),
         previous_fingerprint: previous.map(|p| p.to_string()),
-        trusted: policy == TrustPolicy::PublicCertificate || previous == Some(fingerprint),
+        trusted: matches!(check, Check::Invitation { .. })
+            || policy == TrustPolicy::PublicCertificate
+            || previous == Some(fingerprint),
         public_certificate: policy == TrustPolicy::PublicCertificate,
     })
 }
@@ -200,15 +327,58 @@ fn http_error(error: impl std::fmt::Display) -> ApiError {
 pub async fn probe_server(
     state: State<'_, AppState>,
     input: ProbeInput,
+    invitation_identity: Option<String>,
 ) -> Result<ServerProbe, ApiError> {
     let id = ServerId::new(&input.host, input.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
-    for (_, path) in crate::profile::selection::paths(&state.profile_path)? {
-        crate::profile::catalog::seed_trust(&path, &*state.pins, &id)?;
+    let check = match invitation_identity.as_deref() {
+        Some(value) => Check::Invitation {
+            expected: parse_invitation_identity(value)?,
+            joining: false,
+        },
+        None => Check::Address,
+    };
+    let pins = profile_pins(&state, &id, invitation_identity.is_some())?;
+    checked_probe(input, pins, check).await
+}
+
+/// A restored profile can supply an existing policy. A link preview may
+/// consult that policy without importing it into the device's trust store.
+pub(crate) fn profile_pins(
+    state: &AppState,
+    id: &ServerId,
+    preview: bool,
+) -> Result<Arc<dyn PinStore>, ApiError> {
+    if state
+        .pins
+        .policy(id)
+        .map_err(|e| super::commands::api_error(e.into()))?
+        .is_some()
+    {
+        return Ok(state.pins.clone());
     }
-    tokio::time::timeout(Duration::from_secs(12), probe(input, state.pins.clone()))
-        .await
-        .map_err(|_| ApiError::new("timeout", "The server did not respond."))?
+    let pins: Arc<dyn PinStore> = if preview {
+        Arc::new(MemoryPinStore::default())
+    } else {
+        state.pins.clone()
+    };
+    for (_, path) in crate::profile::selection::paths(&state.profile_path)? {
+        crate::profile::catalog::seed_trust(&path, &*pins, id)?;
+    }
+    Ok(pins)
+}
+
+async fn checked_probe(
+    input: ProbeInput,
+    pins: Arc<dyn PinStore>,
+    check: Check,
+) -> Result<ServerProbe, ApiError> {
+    tokio::time::timeout(
+        Duration::from_secs(12),
+        probe_with_policy(input, pins, check),
+    )
+    .await
+    .map_err(|_| ApiError::new("timeout", "The server did not respond."))?
 }
 
 /// Load decorative artwork only after the server's trust policy has been accepted.
@@ -273,12 +443,12 @@ pub async fn use_public_certificate(
             "Disconnect this server before changing its trust mode.",
         ));
     }
-    tokio::time::timeout(
-        Duration::from_secs(12),
-        probe_with_policy(input, state.pins.clone(), true),
+    checked_probe(
+        input,
+        profile_pins(&state, &id, false)?,
+        Check::MigrateToPublic,
     )
     .await
-    .map_err(|_| ApiError::new("timeout", "The server did not respond."))?
 }
 
 #[tauri::command]
@@ -470,6 +640,209 @@ mod tests {
     use ss_net::pins::JsonPinStore;
 
     #[test]
+    fn invitation_identity_is_a_full_canonical_pin_or_public_domain_policy() {
+        let hex = "ab".repeat(32);
+        assert_eq!(
+            parse_invitation_identity(&hex).unwrap(),
+            TrustPolicy::PinnedCertificate {
+                fingerprint: Fingerprint::try_from(hex.clone()).unwrap()
+            }
+        );
+        assert_eq!(
+            parse_invitation_identity("public").unwrap(),
+            TrustPolicy::PublicCertificate
+        );
+        for value in [
+            "",
+            "Public",
+            "public ",
+            &hex[2..],
+            &hex.to_uppercase(),
+            &hex.replace('a', "+"),
+        ] {
+            assert_eq!(
+                parse_invitation_identity(value).unwrap_err().code,
+                "invitation_mismatch"
+            );
+        }
+    }
+
+    async fn invitation_probe(
+        input: &ProbeInput,
+        pins: Arc<dyn PinStore>,
+        value: &str,
+    ) -> Result<ServerProbe, ApiError> {
+        checked_probe(
+            input.clone(),
+            pins,
+            Check::Invitation {
+                expected: parse_invitation_identity(value)?,
+                joining: false,
+            },
+        )
+        .await
+    }
+
+    async fn assert_invitation_checks(input: &ProbeInput, address: &ServerAddr, value: &str) {
+        let pins = Arc::new(MemoryPinStore::default());
+        let id = address.id().unwrap();
+        let proposed = invitation_probe(input, pins.clone(), value).await.unwrap();
+        assert!(proposed.trusted);
+        assert!(!proposed.public_certificate);
+        assert_eq!(proposed.fingerprint, value);
+        assert!(pins.policy(&id).unwrap().is_none());
+
+        for i in [0, value.len() - 1] {
+            let mut wrong = value.to_owned();
+            wrong.replace_range(
+                i..=i,
+                if value.as_bytes()[i] == b'0' {
+                    "1"
+                } else {
+                    "0"
+                },
+            );
+            let error = invitation_probe(input, pins.clone(), &wrong)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, "invitation_mismatch");
+        }
+        let error = verify_invitation(address, pins.clone(), "public")
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, "certificate_validation");
+        assert!(pins.policy(&id).unwrap().is_none());
+
+        // A public policy saved earlier must surface the same failed check on
+        // a direct sign-in, including preferred-server startup.
+        let public = Arc::new(MemoryPinStore::default());
+        public
+            .compare_exchange(&id, None, TrustPolicy::PublicCertificate)
+            .unwrap();
+        let failed = Client::connect(
+            address.clone(),
+            Credentials::Session("unused".into()),
+            public.clone(),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(
+            crate::commands::api_error(failed).code,
+            "certificate_validation"
+        );
+        assert_eq!(
+            public.policy(&id).unwrap(),
+            Some(TrustPolicy::PublicCertificate)
+        );
+
+        let race = Arc::new(MemoryPinStore::default());
+        let other = ss_net::tls::fingerprint(b"other identity");
+        // Begin link verification before a simultaneous manual approval.
+        let (attempt, ()) = tokio::join!(
+            biased;
+            verify_invitation(address, race.clone(), value),
+            async { race.set(&id, other).unwrap() }
+        );
+        assert_eq!(attempt.unwrap_err().code, "pin_store");
+        assert_eq!(race.get(&id).unwrap(), Some(other));
+
+        verify_invitation(address, pins.clone(), value)
+            .await
+            .unwrap();
+        assert_eq!(
+            pins.policy(&id).unwrap(),
+            Some(parse_invitation_identity(value).unwrap())
+        );
+
+        pins.set(&id, other).unwrap();
+        for check in [
+            Check::Address,
+            Check::Invitation {
+                expected: parse_invitation_identity(value).unwrap(),
+                joining: true,
+            },
+        ] {
+            let error = checked_probe(input.clone(), pins.clone(), check)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, "fingerprint_changed");
+            assert_eq!(error.previous_fingerprint, Some(other.to_string()));
+            assert_eq!(error.fingerprint.as_deref(), Some(value));
+            assert_eq!(pins.get(&id).unwrap(), Some(other));
+        }
+    }
+
+    async fn assert_wrong_https_peer(
+        address: &ServerAddr,
+        value: &str,
+        pool: Arc<ss_server::db::Pool>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let identity = ss_server::tls::prepare(&ss_server::config::Config::default(), dir.path())
+            .await
+            .unwrap();
+        let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut wrong = address.clone();
+        wrong.https_port = tcp.local_addr().unwrap().port();
+        let https = tokio::spawn(ss_server::http::hardening::serve_tls(
+            tcp,
+            ss_server::http::info::router(pool, identity.fingerprint_slot()),
+            identity.https_config(),
+            std::future::pending(),
+        ));
+        let pins = Arc::new(MemoryPinStore::default());
+        let error = verify_invitation(&wrong, pins.clone(), value)
+            .await
+            .unwrap_err();
+        https.abort();
+        assert_eq!(error.code, "invitation_mismatch");
+        assert!(pins.policy(&address.id().unwrap()).unwrap().is_none());
+    }
+
+    async fn assert_rotation_before_join(
+        data_dir: &std::path::Path,
+        identity: &ss_server::tls::Identity,
+        input: ProbeInput,
+    ) {
+        let device = tempfile::tempdir().unwrap();
+        let state = AppState::open(device.path()).unwrap();
+        let original = identity.fingerprint_text();
+        invitation_probe(&input, state.pins.clone(), &original)
+            .await
+            .unwrap();
+        let replacement = ss_server::tls::rotate_self_signed(data_dir).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while identity.fingerprint_text() != replacement {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        // Even a saved-session sign-in must check the link before using a token.
+        let id = ServerId::new(&input.host, input.port).unwrap();
+        let request = crate::types::ConnectInput {
+            host: input.host,
+            port: input.port,
+            https_port: input.https_port,
+            mode: "saved".into(),
+            username: String::new(),
+            invite_code: String::new(),
+            invitation_identity: Some(original),
+            profile_id: None,
+            remember_revision: None,
+            default_revision: None,
+            startup: None,
+        };
+        let error = crate::commands::connect_client(&state, request)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.code, "invitation_mismatch");
+        assert!(state.pins.policy(&id).unwrap().is_none());
+    }
+
+    #[test]
     fn legacy_metadata_and_unknown_capabilities_are_compatible() {
         let mut value = serde_json::json!({
             "name":"Friends", "fingerprint":"ab".repeat(32), "registrationMode":"invite", "version":"old"
@@ -524,7 +897,7 @@ mod tests {
         };
         let https = tokio::spawn(ss_server::http::hardening::serve_tls(
             tcp,
-            ss_server::http::info::router(pool, identity.fingerprint_slot())
+            ss_server::http::info::router(pool.clone(), identity.fingerprint_slot())
                 .merge(server.public_routes()),
             identity.https_config(),
             std::future::pending(),
@@ -549,6 +922,8 @@ mod tests {
             port: input.port,
             https_port: input.https_port,
         };
+        assert_invitation_checks(&input, &address, &found.fingerprint).await;
+        assert_wrong_https_peer(&address, &found.fingerprint, pool).await;
         let storage = Arc::new(DesktopStorage::open(dir.path().join("sessions.json")).unwrap());
         let rejected = Client::connect_with_storage(
             address.clone(),
@@ -568,7 +943,7 @@ mod tests {
         assert!(probe(input.clone(), pins.clone()).await.unwrap().trusted);
         let old_policy = pins.policy(&id).unwrap();
         assert!(
-            probe_with_policy(input.clone(), pins.clone(), true)
+            probe_with_policy(input.clone(), pins.clone(), Check::MigrateToPublic)
                 .await
                 .is_err()
         );
@@ -623,7 +998,7 @@ mod tests {
         let old = Fingerprint::try_from("ab".repeat(32)).unwrap();
         pins.set(&id, old).unwrap();
         assert!(public_server_icon(&input, &*pins).await.is_err());
-        let changed = probe(input, pins.clone()).await.unwrap();
+        let changed = probe(input.clone(), pins.clone()).await.unwrap();
         assert!(!changed.trusted);
         assert_eq!(changed.previous_fingerprint, Some(old.to_string()));
         assert_eq!(
@@ -631,6 +1006,7 @@ mod tests {
             Some(old),
             "probe must not replace trust"
         );
+        assert_rotation_before_join(dir.path(), &identity, input).await;
         quic.abort();
         https.abort();
         endpoint.close(0, b"test complete");

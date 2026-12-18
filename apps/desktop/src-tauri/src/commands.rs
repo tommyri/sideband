@@ -9,11 +9,11 @@ use crate::{
 };
 use ss_client_core::{
     Client, ClientEvent, ConnectionState, Credentials, DeviceRoute, Error as ClientError,
-    ServerAddr, VoiceDeviceState, VoiceStats,
+    VoiceDeviceState, VoiceStats,
 };
 use ss_net::{
     Error as NetworkError,
-    pins::{PinStore, ServerId},
+    pins::{PinStore, ServerId, TrustPolicy},
     tls::Fingerprint,
 };
 use std::{
@@ -30,13 +30,19 @@ pub(crate) fn api_error(error: ClientError) -> ApiError {
             message: "Approve this server certificate before connecting.".into(),
             detail: None,
             fingerprint: Some(fingerprint.to_string()),
+            previous_fingerprint: None,
         },
         ClientError::Network(NetworkError::FingerprintChanged { expected, received }) => ApiError {
             code: "fingerprint_changed".into(),
-            message: "The server certificate changed. Verify it before replacing the pin.".into(),
+            message: "The server identity changed. Check with your host before connecting.".into(),
             detail: Some(format!("expected {expected}; received {received}")),
             fingerprint: Some(received.to_string()),
+            previous_fingerprint: Some(expected.to_string()),
         },
+        ClientError::Network(NetworkError::Tls(_)) => ApiError::new(
+            "certificate_validation",
+            "The server certificate could not be verified.",
+        ),
         ClientError::Disconnected => ApiError::new("disconnected", error.to_string()),
         ClientError::Timeout => ApiError::new("timeout", error.to_string()),
         ClientError::Server { code, message, .. } => {
@@ -225,13 +231,8 @@ pub(crate) async fn connect_client(
     state: &AppState,
     input: ConnectInput,
 ) -> Result<(Client, Option<String>), ApiError> {
-    let key = ServerId::new(&input.host, input.port)
-        .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
-    let mut address = ServerAddr::new(&input.host, input.port).map_err(api_error)?;
-    address.https_port = input.https_port;
-    if input.port == 0 || input.https_port == 0 {
-        return Err(ApiError::new("invalid_server", "Invalid port."));
-    }
+    let address = crate::onboarding::checked_address(&input.host, input.port, input.https_port)?;
+    let key = address.id().map_err(api_error)?;
     if let Some(startup) = &input.startup
         && (input.mode != "linkedProfile"
             || input.profile_id.is_none()
@@ -240,7 +241,6 @@ pub(crate) async fn connect_client(
     {
         return Err(api_error(ClientError::Disconnected));
     }
-    crate::voice::stop(state, Some(key.as_str())).await?;
     let is_profile = matches!(input.mode.as_str(), "profile" | "linkedProfile");
     let profile_id = input.profile_id.as_deref().unwrap_or("primary");
     let path = if is_profile {
@@ -294,6 +294,11 @@ pub(crate) async fn connect_client(
         Some(s) => s.clone(),
         None => state.storage.clone(),
     };
+    if let Some(identity) = input.invitation_identity {
+        let pins = crate::onboarding::profile_pins(state, &key, false)?;
+        crate::onboarding::verify_invitation(&address, pins, &identity).await?;
+    }
+    crate::voice::stop(state, Some(key.as_str())).await?;
     let request = Client::connect_with_storage(address, credentials, state.pins.clone(), store);
     let client = if let Some(startup) = &input.startup {
         // Interrupt the network exchange, but never drop an in-progress catalog write.
@@ -483,13 +488,19 @@ pub async fn approve_fingerprint(
     state: State<'_, AppState>,
     input: ApproveFingerprintInput,
 ) -> Result<(), ApiError> {
+    approve_reviewed_fingerprint(state.pins.as_ref(), input)
+}
+
+fn approve_reviewed_fingerprint(
+    pins: &dyn PinStore,
+    input: ApproveFingerprintInput,
+) -> Result<(), ApiError> {
     let id = ServerId::new(&input.host, input.port)
         .map_err(|error| ApiError::new("invalid_server", error.to_string()))?;
     let fingerprint = Fingerprint::try_from(input.fingerprint)
         .map_err(|error| ApiError::new("invalid_fingerprint", error))?;
-    state
-        .pins
-        .set(&id, fingerprint)
+    // Manual approval is first use only, never a way to replace a pin.
+    pins.compare_exchange(&id, None, TrustPolicy::PinnedCertificate { fingerprint })
         .map_err(|error| ApiError::new("pin_store", error.to_string()))
 }
 
@@ -688,6 +699,41 @@ pub(crate) async fn history(
 #[cfg(test)]
 mod tests {
     use super::{ClientEvent, broadcast, next_event, parse_server_id};
+
+    #[test]
+    fn fingerprint_approval_can_only_record_a_first_visit() {
+        use ss_net::pins::{MemoryPinStore, PinStore, ServerId, TrustPolicy};
+
+        let pins = MemoryPinStore::default();
+        let id = ServerId::new("friends.example", 443).unwrap();
+        let approve = |fingerprint| {
+            super::approve_reviewed_fingerprint(
+                &pins,
+                super::ApproveFingerprintInput {
+                    host: "friends.example".into(),
+                    port: 443,
+                    fingerprint,
+                },
+            )
+        };
+        let first = ss_net::tls::fingerprint(b"original");
+        let second = ss_net::tls::fingerprint(b"rotation");
+        approve(first.to_string()).unwrap();
+        assert!(approve(second.to_string()).is_err());
+        assert_eq!(pins.get(&id).unwrap(), Some(first));
+
+        pins.compare_exchange(
+            &id,
+            pins.policy(&id).unwrap(),
+            TrustPolicy::PublicCertificate,
+        )
+        .unwrap();
+        assert!(approve(first.to_string()).is_err());
+        assert_eq!(
+            pins.policy(&id).unwrap(),
+            Some(TrustPolicy::PublicCertificate)
+        );
+    }
 
     #[test]
     fn settings_events_only_invalidate_the_webview() {

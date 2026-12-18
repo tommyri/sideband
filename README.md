@@ -88,8 +88,10 @@ invite private; it makes the first account an administrator.
 ([installation and checksums](docs/testing-app.md#install-and-identify)).
 Paste your invitation or enter `host:port` (for the local server above,
 `127.0.0.1:4433` and HTTPS port `8443` under **Advanced connection options**).
-Choose **Find server**. For a self-signed server, verify the full fingerprint
-with the host before trusting it. Name a profile or choose **I already have
+Choose **Find server**. A private invitation carries the server identity.
+If you entered the address alone, check **Security details** against your
+server log before choosing **Trust and continue** for a self-signed server.
+Name a profile or choose **I already have
 a profile** to link another device or restore a backup. Check your username
 and invite code, then choose **Join with profile**. On **Welcome**, open a
 channel when you’re ready. You can also opt in to starting on this server’s

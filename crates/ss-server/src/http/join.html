@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sideband invitation</title>
+    <style>
+      body {
+        margin: 0;
+        background: #11161c;
+        color: #b7c2ca;
+        font: 13px/20px Inter, system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        letter-spacing: .006em;
+      }
+      header, section {
+        background: #171e26;
+        border: 1px solid #34414e;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 61px;
+        padding-inline: 20px;
+        border-width: 0 0 1px;
+        color: #f2f5f6;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      main {
+        max-width: 478px;
+        margin: max(54px, 50vh - 260px) auto 40px;
+        padding-inline: 24px;
+      }
+      h1 {
+        margin: 0;
+        color: #f2f5f6;
+        font-size: 36px;
+        line-height: 45px;
+        letter-spacing: .03em;
+      }
+      p { margin: 0; }
+      .lead {
+        margin: 17px 0 28px;
+        font-size: 16px;
+        line-height: 24px;
+        letter-spacing: .02em;
+      }
+      section {
+        padding: 13px 18px 21px;
+        border-radius: 10px;
+      }
+      strong {
+        display: block;
+        margin: 8px 0 14px;
+        color: #f2f5f6;
+        font-size: 19px;
+        line-height: 26px;
+        font-weight: 600;
+        letter-spacing: .015em;
+        overflow-wrap: anywhere;
+      }
+      .included {
+        margin: 14px 0 32px;
+        color: #86dac3;
+      }
+      button {
+        padding: 11px 16px;
+        width: 187px;
+        max-width: 100%;
+        border: 0;
+        border-radius: 8px;
+        background: #ff766d;
+        color: #17191e;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:focus-visible { outline: 2px solid #a5cfff; outline-offset: 3px; }
+      #invalid { color: #ff928b; }
+      .hint { margin-top: 27px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg aria-hidden="true" width="28" height="28" viewBox="0 0 512 512" fill="#00b79c">
+        <path d="M410 63C427 58 440 70 440 89V143C440 160 431 171 415 176L248 224C213 234 196 255 196 294C151 282 126 257 126 222C126 166 159 132 213 117Z"/>
+        <path transform="rotate(180 256 256)" d="M410 63C427 58 440 70 440 89V143C440 160 431 171 415 176L248 224C213 234 196 255 196 294C151 282 126 257 126 222C126 166 159 132 213 117Z"/>
+      </svg>
+      Sideband
+    </header>
+    <main>
+      <h1>You’re invited</h1>
+      <p class="lead">
+        Open this invitation in the Sideband desktop app.<br>
+        You’ll review the server before joining.
+      </p>
+      <div id="invitation" hidden>
+        <section>
+          Server address
+          <strong id="address"></strong>
+          Voice port <span id="voice"></span>　·　HTTPS port <span id="https"></span>
+        </section>
+        <p class="included">Invitation code included</p>
+        <button type="button">Open Sideband</button>
+      </div>
+      <p id="invalid" hidden>This link is incomplete or invalid. Ask your host for the full link.</p>
+      <p class="hint">If nothing opens, copy the original link and paste it in Sideband.</p>
+    </main>
+    <script>
+      function openSideband(link) {
+        location.assign(link)
+      }
+
+      // Mirror the public form of invitation-link.ts. Only the browser's
+      // HTTPS origin can supply the host. The optional port is for voice.
+      function showInvitation() {
+        const invitation = document.querySelector('#invitation')
+        const invalid = document.querySelector('#invalid')
+        const button = document.querySelector('button')
+        invitation.hidden = true
+        invalid.hidden = false
+        button.onclick = null
+
+        const url = new URL(location.href)
+        history.replaceState(null, '', location.pathname)
+        const host = url.hostname
+        const https = Number(url.port || 443)
+        const match = /^#(?:([1-9]\d{0,4}):)?([\w-]{21}[AQgw])$/.exec(url.hash)
+        if (
+          url.protocol !== 'https:' || url.href !== url.origin + '/join' + url.hash ||
+          host.length > 253 || !/^[a-z0-9.-]+\.[a-z][a-z0-9-]+$/.test(host) ||
+          !host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+          /\.(?:localhost|local|localdomain|lan|internal|home|arpa|onion)$/.test(host) ||
+          !https || !match || Number(match[1]) === https
+        ) return
+        const voice = Number(match[1] || https)
+        if (voice > 65535) return
+
+        const link = new URL('sideband://join')
+        link.searchParams.set('address', host + (voice === 443 ? '' : ':' + voice))
+        if (https !== voice) link.searchParams.set('https', String(https))
+        link.hash = 'p.' + match[2]
+        document.querySelector('#address').textContent = host
+        document.querySelector('#voice').textContent = voice
+        document.querySelector('#https').textContent = https
+        invalid.hidden = true
+        invitation.hidden = false
+        button.onclick = event => {
+          if (event.isTrusted) openSideband(link.href)
+        }
+      }
+
+      showInvitation()
+      window.addEventListener('hashchange', showInvitation)
+    </script>
+  </body>
+</html>

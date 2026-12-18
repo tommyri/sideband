@@ -81,6 +81,23 @@ it('redacts seeded secrets and optional identifiers without mutating the source'
     'seed',
   )
 })
+it('keeps private invitation links and copied invitation codes out of reports', () => {
+  const code = 'Qj5aBXoMRZ0rjx2-D4_Gww'
+  const r = new Recorder('device-recovery', {}, {})
+  r.run.notes = [
+    `https://games.example:8443/join#443:${code}`,
+    `sideband://join?address=games.example&https=8443#${code}`,
+    'Server: games.example',
+    `Invite code: ${code}`,
+    code,
+  ].join('\n')
+  for (const omit of [true, false]) {
+    const output = JSON.stringify(preview(r.run, omit))
+    expect(output).not.toContain(code)
+    expect(output).not.toContain('games.example')
+  }
+})
+
 it('redacts every address form seeded into notes, steps and trial fields', () => {
   const seeded = [
     'sideband://message/voice.friends.example%3A5781/01J0/01J1',

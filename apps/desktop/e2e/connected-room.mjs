@@ -215,6 +215,7 @@ export function connectRoom(options) {
   }
   window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
   window.pttEvents = []
+  window.openAppLink = (url) => emit('deep-link://new-url', [url])
   window.pictureScroll = (label, steps) => emit('ss://picture-scroll', [label, steps])
   window.pictureClick = (label, double) => emit('ss://picture-click', [label, double])
   window.emitRoomEvent = (kind, fields = {}) =>
@@ -314,12 +315,15 @@ export function connectRoom(options) {
           return
         case 'probe_server':
           window.probeRequest = args.input
+          window.probeIdentity = args.invitationIdentity
           return {
             name: server.label,
             registrationMode,
             hasPublicIcon: false,
             capabilities: ['profileSignIn'],
-            trusted,
+            trusted: args.invitationIdentity
+              ? args.invitationIdentity === (selfSigned ? 'ab'.repeat(32) : 'public')
+              : trusted,
             publicCertificate: !selfSigned,
             fingerprint: 'ab'.repeat(32),
           }
@@ -549,8 +553,10 @@ export function connectRoom(options) {
         case 'create_server_invite':
           return {
             id: 'test-invite',
-            code: 'night-shift-test',
-            expiresAt: Date.UTC(2026, 10, 26, 18),
+            code: 'Qj5aBXoMRZ0rjx2-D4_Gww',
+            endpoint: { host: serverHost, port, httpsPort },
+            identity: selfSigned ? 'ab'.repeat(32) : 'public',
+            expiresAt: Date.UTC(2026, 11, 23, 18),
           }
         case 'message_context':
           if (args.messageId === message.id && ['missing', 'deleted'].includes(replyOriginal))

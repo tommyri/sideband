@@ -30,6 +30,8 @@ pub struct ConnectInput {
     pub mode: String,
     pub invite_code: String,
     #[ts(optional)]
+    pub invitation_identity: Option<String>,
+    #[ts(optional)]
     pub profile_id: Option<String>,
     #[ts(optional)]
     pub remember_revision: Option<String>,
@@ -185,6 +187,7 @@ pub struct ApiError {
     pub message: String,
     pub detail: Option<String>,
     pub fingerprint: Option<String>,
+    pub previous_fingerprint: Option<String>,
 }
 
 impl ApiError {
@@ -194,6 +197,7 @@ impl ApiError {
             message: message.into(),
             detail: None,
             fingerprint: None,
+            previous_fingerprint: None,
         }
     }
 

@@ -1,8 +1,15 @@
+import './web-invitation.mjs'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium } from 'playwright'
 import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
+import {
+  checkInvitation,
+  checkAddress,
+  checkStartupLink,
+  checkPairingFirst,
+} from './invitation.mjs'
 import { checkPreferredServer } from './preferred-server.mjs'
 import { checkBackupReminder } from './backup-reminder.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
@@ -35,6 +42,14 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  for (const check of [checkInvitation, checkAddress, checkStartupLink, checkPairingFirst]) {
+    test(`Invitation delivery ${check.name} at ${viewport.width}px`, async (t) => {
+      const page = await browser.newPage({ viewport })
+      t.after(() => page.close())
+      page.setDefaultTimeout(5000)
+      await check(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+    })
+  }
   test(`Preferred server opens Welcome after explicit recovery at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
@@ -322,6 +337,20 @@ async function startReply(t, options = roomName) {
   await assertReachable(leave)
   return { page, dock, input, target, send, leave, audio: button('Audio settings', dock) }
 }
+
+test('an invitation leaves the call and unsent reply intact', async (t) => {
+  const { page, input, leave, target } = await startReply(t)
+  await page.evaluate(() =>
+    window.openAppLink('sideband://join?address=games.example#p.Qj5aBXoMRZ0rjx2-D4_Gww'),
+  )
+  await page.getByText('Invitation code included').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByText('Invitation code included').waitFor({ state: 'hidden' })
+  await assertReachable(leave)
+  assert.ok(await target.isVisible())
+  assert.equal(await input.inputValue(), draft)
+  assert.equal(await page.evaluate(() => window.probeRequest), undefined)
+})
 
 test('a search result opens the room conversation at its message without joining audio', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
@@ -1318,10 +1347,10 @@ test('start with the invitation and keep the verified server during profile link
     await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/welcome.png` })
   await address.evaluate((field) => {
     const data = new DataTransfer()
-    data.setData('text/plain', 'Server: fridaygames.example\nInvite code: Example')
+    data.setData('text/plain', 'https://fridaygames.example/join#Qj5aBXoMRZ0rjx2-D4_Gww')
     field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }))
   })
-  await address.press('Enter')
+  await dialog.getByRole('button', { name: 'Find server' }).press('Enter')
   const name = dialog.getByRole('textbox', { name: 'Profile name' })
   await name.waitFor()
   assert.ok(await name.evaluate((el) => el === document.activeElement))
@@ -1372,7 +1401,7 @@ test('start with the invitation and keep the verified server during profile link
   await pairing.getByRole('button', { name: 'Finish linking' }).click()
   await pairing.getByRole('button', { name: 'Continue' }).click()
   assert.equal(await dialog.getByLabel('Username on Friday Games').inputValue(), 'jules')
-  assert.equal(await dialog.getByLabel('Invite code').inputValue(), 'Example')
+  assert.equal(await dialog.getByLabel('Invite code').inputValue(), 'Qj5aBXoMRZ0rjx2-D4_Gww')
   assert.equal(await page.evaluate(() => window.signInRequest), undefined)
 })
 
@@ -1467,7 +1496,7 @@ test('a pairing link opens on first launch and the compact Windows view waits fo
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => ++callback,
       invoke: async (command, args) => {
-        if (command === 'current_pair_link')
+        if (command === 'current_app_link')
           return 'sideband://pair?relay=relay.example%3A443%3Fhttps%3D8443#ABCD'
         if (command === 'get_snapshot') return { servers: [] }
         if (command === 'get_local_profile') return linked ? 'Jules' : null
@@ -1768,93 +1797,133 @@ for (const outcome of ['automatic', 'manual', 'leave while offline']) {
   })
 }
 
-test('copy the host’s invitation and join explicitly from the guest’s clipboard', async (t) => {
-  const { page, target, input } = await startReply(t, { roomName, port: 5781, httpsPort: 8443 })
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-  await page.getByRole('button', { name: 'Channels', exact: true }).click()
-  await page.getByRole('button', { name: 'Server menu for Night Shift' }).click()
-  await page.getByRole('menuitem', { name: 'Invites', exact: true }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Create invite' }).click()
-  const copy = dialog.getByRole('button', { name: 'Copy invitation' })
-  await copy.waitFor()
-  await assertReachable(copy)
-  await copy.click()
-  await dialog.getByText('Invitation copied.').waitFor()
-  const clipboard = await page.evaluate(() => navigator.clipboard.readText())
-  assert.match(clipboard, /Join Night Shift on Sideband/)
-  assert.match(clipboard, /Open Sideband and paste this whole message/)
-  assert.match(clipboard, /Server: nightshift.example/)
-  assert.match(clipboard, /Invite code: night-shift-test/)
-  assert.match(clipboard, /Expires: .+2026/)
-  await dialog.getByRole('button', { name: 'Back to invites' }).click()
-  assert.ok(await dialog.getByText('night-shift-test').isHidden())
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-  assert.equal(await input.inputValue(), draft)
-  assert.ok(await target.isVisible())
-  const guest = await browser.newPage({ viewport: { width: 760, height: 600 } })
-  t.after(() => guest.close())
-  await guest.addInitScript(connectRoom, {
-    roomName,
-    firstJoin: true,
-    startInVoice: false,
-    serverName: 'Night Shift',
-    registrationMode: 'invite',
-    selfSigned: true,
+for (const selfSigned of [true, false]) {
+  const kind = selfSigned ? 'direct' : 'web'
+  test(`copy the host’s invitation and join explicitly from the guest’s clipboard (${kind})`, async (t) => {
+    const endpoint = { host: 'nightshift.example', port: 443, httpsPort: 8443 }
+    const identity = selfSigned ? 'ab'.repeat(32) : 'public'
+    const code = 'Qj5aBXoMRZ0rjx2-D4_Gww'
+    const { page, target, input } = await startReply(t, { roomName, selfSigned, httpsPort: 8443 })
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.getByRole('button', { name: 'Channels', exact: true }).click()
+    await page.getByRole('button', { name: 'Server menu for Night Shift' }).click()
+    await page.getByRole('menuitem', { name: 'Invites', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Create invite' }).click()
+    const link = dialog.getByRole('button', { name: 'Copy link' })
+    const copy = dialog.getByRole('button', { name: 'Copy invitation' })
+    const back = dialog.getByRole('button', { name: 'Back to invites' })
+    await copy.waitFor()
+    const sizes = [
+      { width: 760, height: 600 },
+      { width: 1440, height: 900 },
+    ]
+    const shot = async (state) => {
+      if (process.env.INVITATION_SHOT)
+        await page.screenshot({ path: `${process.env.INVITATION_SHOT}/${kind}-${state}.png` })
+    }
+    for (const viewport of sizes) {
+      await page.setViewportSize(viewport)
+      for (const button of [link, copy, back]) await assertReachable(button)
+      await shot(viewport.width)
+    }
+    await page.setViewportSize(sizes[0])
+    await link.click()
+    await dialog.getByText(selfSigned ? /^Link copied/ : /^Web link copied/).waitFor()
+    const url = await page.evaluate(() => navigator.clipboard.readText())
+    if (selfSigned) {
+      const payload = Buffer.concat([Buffer.from(code, 'base64url'), Buffer.from(identity, 'hex')])
+      assert.equal(
+        url,
+        'sideband://join?address=nightshift.example&https=8443#s.' + payload.toString('base64url'),
+      )
+    } else assert.equal(url, `https://nightshift.example:8443/join#443:${code}`)
+    await shot('copied')
+    await copy.click()
+    await dialog.getByText(/^Invitation copied/).waitFor()
+    const clipboard = await page.evaluate(() => navigator.clipboard.readText())
+    assert.match(clipboard, /Join Night Shift on Sideband/)
+    assert.match(clipboard, /Open this link or paste the whole message/)
+    assert.match(clipboard, /Server: nightshift.example/)
+    assert.ok(clipboard.includes(url))
+    assert.match(clipboard, /Expires: .+2026/)
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async () => {
+        throw new Error('denied')
+      }
+    })
+    await link.click()
+    const manual = dialog.getByRole('textbox', { name: /Clipboard access is unavailable/ })
+    await manual.waitFor()
+    assert.equal(await manual.inputValue(), url)
+    assert.ok(
+      await manual.evaluate(
+        (field) =>
+          document.activeElement === field &&
+          field.selectionEnd === field.value.length &&
+          !field.selectionStart,
+      ),
+    )
+    await shot('manual')
+    await back.click()
+    assert.ok(await manual.isHidden())
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    assert.equal(await input.inputValue(), draft)
+    assert.ok(await target.isVisible())
+    const guest = await browser.newPage({ viewport: sizes[0] })
+    t.after(() => guest.close())
+    guest.setDefaultTimeout(5000)
+    await guest.addInitScript(connectRoom, {
+      roomName,
+      firstJoin: true,
+      startInVoice: false,
+      serverName: 'Night Shift',
+      registrationMode: 'invite',
+      selfSigned,
+    })
+    await guest.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await guest.goto(page.url())
+    await guest.evaluate((text) => navigator.clipboard.writeText(text), clipboard)
+    const form = guest.getByRole('dialog')
+    await form.getByLabel('Server address or invitation').focus()
+    await guest.keyboard.press('ControlOrMeta+v')
+    await form.getByText('Invitation code included').waitFor()
+    await form.getByText(endpoint.host, { exact: true }).waitFor()
+    await form.getByText(/Voice port 443.*HTTPS port 8443/).waitFor()
+    assert.equal(await guest.evaluate(() => window.probeRequest), undefined)
+    await form.getByRole('button', { name: 'Find server' }).click()
+    const profileName = form.getByLabel('Profile name')
+    await profileName.waitFor()
+    assert.deepEqual(await guest.evaluate(() => window.probeRequest), endpoint)
+    assert.equal(await guest.evaluate(() => window.probeIdentity), identity)
+    const verification = form.getByText(
+      selfSigned ? 'Matches your invitation' : 'Verified domain',
+      { exact: true },
+    )
+    assert.ok(await verification.isVisible())
+    await profileName.fill('Tommy')
+    await profileName.press('Enter')
+    await form.getByLabel(/^Username on /).waitFor()
+    assert.equal(await form.getByRole('checkbox').count(), 1)
+    const join = form.getByRole('button', { name: 'Join with profile' })
+    for (const viewport of sizes) {
+      await guest.setViewportSize(viewport)
+      await assertReachable(join)
+      assert.ok(await verification.isVisible())
+    }
+    assert.equal(await guest.evaluate(() => window.signInRequest), undefined)
+    await join.click()
+    await form.waitFor({ state: 'hidden' })
+    assert.deepEqual(await guest.evaluate(() => window.signInRequest), {
+      ...endpoint,
+      username: 'tommy',
+      inviteCode: code,
+      invitationIdentity: identity,
+      mode: 'profile',
+      profileId: 'primary',
+    })
   })
-  await guest.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-  await guest.goto(page.url())
-  await guest.evaluate((text) => navigator.clipboard.writeText(text), clipboard)
-  const form = guest.getByRole('dialog')
-  const address = form.getByLabel('Server address or invitation')
-  await address.focus()
-  await guest.keyboard.press('ControlOrMeta+v')
-  await guest.waitForFunction(
-    () => document.querySelector('[name=address]')?.value === 'nightshift.example:5781',
-  )
-  assert.equal(await form.getByLabel('HTTPS port').inputValue(), '8443')
-  assert.ok(await form.getByText('Invitation code included').isVisible())
-  assert.equal(await guest.evaluate(() => window.probeRequest), undefined)
-  await form.getByRole('button', { name: 'Find server' }).click()
-  assert.deepEqual(await guest.evaluate(() => window.probeRequest), {
-    host: 'nightshift.example',
-    port: 5781,
-    httpsPort: 8443,
-  })
-  await form.getByRole('button', { name: 'Trust this server' }).click()
-  await form.getByText('Compare the fingerprint with your host before continuing.').waitFor()
-  await assertReachable(form.getByRole('button', { name: 'Back', exact: true }))
-  if (process.env.PROFILE_ACCESS_SHOT)
-    await guest.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/compare.png` })
-  await form.getByRole('checkbox', { name: /I compared/ }).check()
-  await form.getByRole('button', { name: 'Trust this server' }).click()
-  const profileName = form.getByLabel('Profile name')
-  await profileName.fill('Tommy')
-  await profileName.press('Enter')
-  await form.getByLabel(/^Username on /).waitFor()
-  assert.equal(await form.getByRole('checkbox').count(), 1)
-  const join = form.getByRole('button', { name: 'Join with profile' })
-  for (const viewport of [
-    { width: 760, height: 600 },
-    { width: 1440, height: 900 },
-  ]) {
-    await guest.setViewportSize(viewport)
-    await assertReachable(join)
-    assert.equal(await form.getByLabel('Invite code').inputValue(), 'night-shift-test')
-  }
-  assert.equal(await guest.evaluate(() => window.signInRequest), undefined)
-  await join.click()
-  await form.waitFor({ state: 'hidden' })
-  assert.deepEqual(await guest.evaluate(() => window.signInRequest), {
-    host: 'nightshift.example',
-    port: 5781,
-    httpsPort: 8443,
-    username: 'tommy',
-    inviteCode: 'night-shift-test',
-    mode: 'profile',
-    profileId: 'primary',
-  })
-})
+}
 
 async function pickPhoto(page, picker, color) {
   const png = await page.evaluate((fill) => {

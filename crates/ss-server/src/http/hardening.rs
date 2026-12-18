@@ -89,7 +89,7 @@ impl Default for ServeLimits {
     }
 }
 
-/// Content-Security-Policy on every response. API bodies are data, never a
+/// Default Content-Security-Policy. API bodies are data, never a
 /// document: nothing loads, nothing frames it, and an attachment opened as a
 /// top-level page runs sandboxed.
 pub const CSP: &str = "default-src 'none'; frame-ancestors 'none'; sandbox";

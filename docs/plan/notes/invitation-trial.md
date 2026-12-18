@@ -1,5 +1,12 @@
 # From a friend’s invitation to the next launch
 
+**17 December 2026 · Current guest flow.** Use [clickable invitations](../tasks/T-203-invitation-links.md#figcraft-review)
+and [automatic verification](../tasks/T-204-server-verification.md#figcraft-review)
+for new guest trials. Record whether a friend reaches Welcome unaided.
+The archived A/B prototypes, original scripts and historical action counts
+below include manual fingerprint checks. Keep those results separate from
+the new [installed checks](../../alpha-test-checklist.md#mac-and-windows--join-from-a-copied-server-invitation).
+
 **16 December 2026 · Designs and interaction plans approved.** Start with the
 invitation. Open the server’s Welcome page after joining. Let a member opt in
 to returning there on this device. Neither path selects a channel or opens
@@ -23,13 +30,14 @@ enters sample data. The presenter’s next-frame arrows bypass the rules.
 
 | Try | Start here | What to do |
 |---|---|---|
-| A friend’s first visit | **B · Invitation first** → **B · Paste invitation** | Select the field → Find server → compare the [sample fingerprint](#how-to-run-the-comparison) → check the box → Trust this server → select the name field → Continue → Join with profile. Stop on Welcome or choose Open #general → composer → Send. |
-| An already verified domain | **B · Verified domain** → **B · Domain · Paste** | Paste and Find server. This separate example assumes successful certificate validation and goes directly to the name step. |
-| A backup or several profiles | **B · Name** or **B · Multiple profiles** → **B · Choose profile** | At Name, choose I already have a profile. Link this computer or restore from backup. In the separate multiple-profile flow, select Tommy or Tommy · Studio. Both require final confirmation. |
-| The host’s side | **Host · Share an invitation** → **Host · Invitation** | Copy invitation. The message covers a fresh installation and Add server. |
+| A friend’s first visit | **Guest · Direct link** | Review the destination → Find server → Matches your invitation → enter a name → Continue → Join with profile → Welcome. |
+| A verified domain | **Browser · Invitation** | Open Sideband → Find server → Verified domain. |
+| A first visit by address | **Address · Entered** | Find server → Security details → Hide security details → Trust and continue. Cancel or Escape returns to the address. |
+| A backup or several profiles | **Guest · Name** or **B · Choose profile** | At Name, choose I already have a profile. The archived B route demonstrates profile choice and backup. |
+| The host’s side | **Host · Direct link** or **Host · Web link** | Copy link or Copy invitation. Choose the confirmation to follow the guest’s side. |
 | Opt in and change your mind | **B · Server Welcome** or **Desktop · Welcome** → **Desktop · Off** | Check Connect to Night Shift when Sideband starts. Open Settings → Startup. Choose Friday Games and close. You stay on Night Shift. Reopen Settings and select **Choose manually** to turn it off. |
 | Return to the server | **Launch · Connecting** | Wait 4.5 seconds for the sample success, or Cancel. The timer is for review. **Launch · Manual** shows the default without a preference. Try the settings icon there and close to stay disconnected. |
-| Recovery | **Launch · Offline**, **Launch · Profile locked** or **Launch · Trust changed** | Try again after the simulated outage or unlock. A changed certificate requires Review fingerprint and fresh verification. Cancel stops without signing in. |
+| Recovery | **Launch · Offline**, **Launch · Profile locked** or **Startup · Identity changed** | Retry after the outage or unlock. A changed identity offers Review change or Stay disconnected. No replacement is available. |
 | No custom page | **Default · Welcome** → **Default · Off** or **Voice only · Welcome** → **Voice only · Off** | Compare the visible #general shortcut with a server offering only Channels. The Green Room chat icon opens messages. Its name explicitly joins voice. |
 | Earlier ordering | **Archive · A · Profile first** → **A · Welcome** | Create or restore before pasting. Both routes use the same current Welcome and voice actions. |
 
@@ -40,7 +48,7 @@ No real profile, clipboard, audio, preference or server changes occur.
 
 ### Frame directory
 
-On **Join a server**, expand **B · Invitation first · #144** or
+For the original comparison on **Join a server**, expand **Archive · B · Invitation first · #144** or
 **Archive · A · Profile first · #144** in **Layers**. The frame names begin
 with the route letter and a middle dot, for example **B · Name entered**.
 **Chat and voice**, **Settings** and **Interaction plan** contain the

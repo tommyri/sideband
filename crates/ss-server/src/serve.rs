@@ -114,6 +114,7 @@ pub async fn run(data_dir: PathBuf) -> Result<(), Error> {
                     Arc::clone(&pool),
                     identity.fingerprint_slot(),
                 ))
+                .merge(http::join::router(config.tls.mode))
                 .merge(identity.challenge_routes()),
         ),
         https,

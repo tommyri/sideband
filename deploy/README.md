@@ -142,14 +142,14 @@ the existing `deploy_socialspeak` volume. Do not use `down -v` during migration.
    and HTTPS. Public traffic is HTTPS at NGINX; its HTTPS upstream also validates the
    hostname and certificate chain. Keep metrics out of the NGINX site.
 
-Updated clients use normal hostname/CA validation for public certificates; renewal
-does not need fingerprint approval. Existing saved fingerprints migrate to strict
-pins because their original approval method is unknown. Disconnect the server,
-open its connection dialog, expand **Advanced connection options**, and choose
-**Use domain certificate validation**. Both QUIC and HTTPS must validate before
-the pin is replaced. An invalid public certificate never silently falls back to
-self-signed approval. Older desktop builds retain the old strict-pinning behavior
-and need updating; changing the Docker image alone does not change client trust.
+Forward `/join` to Sideband over HTTPS for the browser invitation page.
+Public certificate renewals use hostname and chain validation automatically.
+A saved strict pin stays in force. To migrate a pinned, already publicly
+valid certificate, disconnect, enter the address in **Add server**, expand
+**Advanced connection options** and choose **Use domain certificate
+validation**. The pinned QUIC leaf must still match and both transports
+must validate. If changing certificates would break a pin, plan a different
+endpoint and confirm it independently with your users.
 
 NGINX and QUIC may present different valid certificates for the same hostname to
 updated public-trust clients. This example shares one certificate for operational

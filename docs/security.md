@@ -51,41 +51,43 @@ subcommand prints usage and exits; it never starts a listener.
 
 ## 3. TOFU: what it protects and what it does not
 
-Self-signed is the default (decision D10). The client pins the SHA-256 of the
-leaf on first connect and refuses a different one until the user re-approves
-(`ss_net::pins`). New servers with a WebPKI-valid chain use a persisted public-certificate policy,
-not a leaf pin. Each QUIC/HTTPS handshake validates the configured hostname,
-validity period and chain. Valid renewals are accepted; validation failure never
-falls back to TOFU. HTTPS credentials use the policy captured with the authenticated
-QUIC session, not a subsequent mutable-store lookup. Redirects remain disabled.
+Self-signed is the default (decision D10). The client stores a SHA-256
+leaf fingerprint per host and QUIC port. A pinned connection requires that
+exact leaf, including on HTTPS. An already approved exact pin retains its
+existing identity semantics without hostname or expiry revalidation.
 
-The version-2 trust file migrates all old fingerprints to strict pins, since the
-legacy format did not record whether approval was explicit or via a public CA.
-Switching to domain trust is an explicit disconnected-client action and validates
-both transports before atomically replacing the old policy. Future/invalid trust
-file formats fail closed. Self-signed first-use prompts require a currently valid,
-self-signed certificate; already approved exact pins retain their existing identity
-semantics (including no hostname/expiry revalidation). Removing a saved server
-retains its trust decision. Public trust relies on CA/domain authority and permits
-normal key rotation; an explicit pin is deliberately stricter.
+- **Private invitations.** A connected host shares the complete trusted
+  leaf fingerprint together with the code in a link fragment. The desktop
+  validates the destination locally. **Find server** checks QUIC and HTTPS
+  against the expected identity without saving a new pin. A new private
+  certificate must qualify for self-signed first use. On explicit Join,
+  the client checks both transports again and saves the policy atomically
+  before connecting with credentials. A profile restored during setup may
+  supply existing trust. A conflict stops the operation.
+- **Address only.** A new self-signed server requires **Trust and continue**.
+  That first-use approval can only create a missing pin. On a first visit an
+  interceptor could supply a different self-signed identity. For an independent
+  check compare **Security details** with `ss-server fingerprint` through a
+  trusted channel. An unauthenticated server description cannot establish trust.
+- **Verified domains.** Public policy validates hostname, validity and chain
+  on each QUIC and HTTPS connection. Normal renewals work automatically.
+  Verification failure never falls back to first-use approval. An invitation
+  requiring public verification keeps that requirement through the browser
+  handoff. HTTPS credentials use the policy of the authenticated QUIC session.
+  Redirects are disabled.
+- **Changes.** Removing a saved server retains its trust. Neither startup,
+  manual join nor another invitation can replace a changed pin. The version-2
+  trust file keeps legacy fingerprints as strict pins. An explicit switch to
+  public trust while disconnected requires the pinned QUIC certificate to
+  match and both transports to validate. Future or invalid trust file formats
+  fail closed. See [host recovery](self-hosting.md#5-certificates) for identity loss.
 
-Explicit pinning protects against:
-
-- an attacker who appears **after** the first connection (café Wi-Fi, a
-  hijacked route, a DNS change): the pin no longer matches;
-- passive eavesdropping on QUIC at any time (TLS 1.3);
-- a later certificate swap on the server going unnoticed (`tls rotate`
-  re-prompts every client).
-
-It does not protect against:
-
-- an attacker on the path during the **first** connection: the user pins the
-  attacker's key. Mitigation is out of band: compare the fingerprint printed
-  by `ss-server run` / `ss-server fingerprint` (also at `GET /api/v1/server`,
-  which is itself unauthenticated, so only an out-of-band channel counts);
-- users who click through a changed-fingerprint prompt;
-- a compromised server host or a stolen `tls/identity.json`: the pin matches;
-- an attacker who controls the out-of-band fingerprint channel.
+A matching invitation depends on the sender and the channel that delivered
+it. Someone replacing the entire link can choose a different destination and
+identity. Pinning also cannot detect a stolen server identity or a compromised
+host. Treat the entire link as a bearer secret. The code stays out of HTTP
+request targets and discovery. Chat services, browser history, operating
+system link handlers and clipboard tools can still see the link.
 
 ## 4. Authentication and secrets
 
@@ -547,12 +549,20 @@ resolver as QUIC. Clients verify the same leaf fingerprint for history and
 attachment requests and do not follow redirects. Plain HTTP on that port is
 closed during the TLS handshake. The internal `127.0.0.1:9101` health and
 metrics listener remains plain HTTP and must stay private. ACME HTTP-01 uses a
-separate TCP 80 listener for challenges and redirects all other paths to the
-configured HTTPS port. TLS-ALPN-01 is answered by the HTTPS listener when
+separate TCP 80 listener for challenges. It refuses `/join` to avoid forwarding
+an invitation fragment on a redirect and redirects other ordinary requests
+to the configured HTTPS port. TLS-ALPN-01 is answered by the HTTPS listener when
 `bind_http` shares the QUIC port (the default), and otherwise by its own
 listener with the same per-address cap and 10 s handshake deadline. Either
 closes a connection that negotiated `acme-tls/1` after its handshake, before
 any HTTP is read. `tls/acme/`, which holds the issued key, is created `0700`.
+
+Only the ACME and files HTTPS listeners serve the standalone `/join`
+page. Its route-specific Content Security Policy allows the exact embedded
+script and style by hash. The page uses no external resources, refuses
+framing, disables caching and sends no referrer. Its destination comes from
+the HTTPS origin. It hands off to the desktop only on **Open Sideband**.
+Loading the page cannot consume an invitation.
 
 ### 8.2 Desktop webview
 

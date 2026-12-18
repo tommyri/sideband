@@ -2,11 +2,12 @@
 use crate::{
     commands::{api_error, parse_server_id},
     state::AppState,
-    types::ApiError,
+    types::{ApiError, ProbeInput},
 };
 use serde::{Deserialize, Serialize};
-use ss_client_core::v1;
+use ss_client_core::{ServerAddr, v1};
 use ss_core::Id;
+use ss_net::pins::TrustPolicy;
 use tauri::State;
 use ts_rs::TS;
 #[derive(Serialize, TS)]
@@ -32,6 +33,8 @@ pub struct CreatedInvite {
     expires_at: Option<i64>,
     id: String,
     code: String,
+    endpoint: ProbeInput,
+    identity: String,
 }
 #[derive(Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -99,6 +102,27 @@ fn create_command(input: &CreateInviteInput) -> Result<v1::CreateInvite, ApiErro
         expires_at,
     })
 }
+fn created_invite(
+    invite: v1::Invite,
+    address: &ServerAddr,
+    trust: TrustPolicy,
+) -> Result<CreatedInvite, ApiError> {
+    Ok(CreatedInvite {
+        id: display(&invite.id)?,
+        code: invite.code,
+        expires_at: invite.expires_at,
+        endpoint: ProbeInput {
+            host: address.host.clone(),
+            port: address.port,
+            https_port: address.https_port,
+        },
+        identity: match trust {
+            TrustPolicy::PublicCertificate => "public".into(),
+            TrustPolicy::PinnedCertificate { fingerprint } => fingerprint.to_string(),
+        },
+    })
+}
+
 #[tauri::command]
 pub async fn create_server_invite(
     state: State<'_, AppState>,
@@ -109,12 +133,23 @@ pub async fn create_server_invite(
     let client = state
         .client(&server)
         .ok_or_else(|| error("Server is disconnected"))?;
+    // Bind the code to this authenticated connection, never to editable
+    // server metadata or a pin that might have changed since sign-in.
+    let generation = client.state().read().generation;
+    let trust = client
+        .verified_trust()
+        .ok_or_else(|| error("Server is disconnected"))?;
     let invite = client.create_invite(command).await.map_err(api_error)?;
-    Ok(CreatedInvite {
-        id: display(&invite.id)?,
-        code: invite.code,
-        expires_at: invite.expires_at,
-    })
+    if client.state().read().generation != generation
+        || !state
+            .client(&server)
+            .is_some_and(|current| std::sync::Arc::ptr_eq(&current, &client))
+    {
+        return Err(error(
+            "The connection changed while creating this invitation.",
+        ));
+    }
+    created_invite(invite, client.address(), trust)
 }
 #[tauri::command]
 pub async fn revoke_server_invite(
@@ -139,6 +174,30 @@ pub async fn revoke_server_invite(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn invitation_carries_the_authenticated_policy_and_both_ports() {
+        let fingerprint = ss_net::tls::fingerprint(b"verified server");
+        let invite = v1::Invite {
+            id: Id::generate().as_bytes().to_vec().into(),
+            code: "private".into(),
+            ..Default::default()
+        };
+        let mut address = ServerAddr::new("games.example", 5781).unwrap();
+        address.https_port = 8443;
+        let pinned = created_invite(
+            invite.clone(),
+            &address,
+            TrustPolicy::PinnedCertificate { fingerprint },
+        )
+        .unwrap();
+        assert_eq!(pinned.identity, fingerprint.to_string());
+        let public = created_invite(invite, &address, TrustPolicy::PublicCertificate).unwrap();
+        assert_eq!(public.identity, "public");
+        assert_eq!(public.endpoint, pinned.endpoint);
+        assert_eq!(public.endpoint.host, "games.example");
+        assert_eq!(public.endpoint.port, 5781);
+        assert_eq!(public.endpoint.https_port, 8443);
+    }
     #[test]
     fn validates_use_and_expiry_limits() {
         let mut input = CreateInviteInput {

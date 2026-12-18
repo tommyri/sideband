@@ -24,7 +24,7 @@ with `ss-server <command> --help`.
 - **UDP reachable from the internet.** Voice and the control channel are QUIC,
   which is UDP only. There is no TCP fallback.
 - **Optionally a domain name**, if you want a publicly trusted certificate
-  instead of telling your friends a fingerprint (section 5).
+  and browser links that launch Sideband (section 5).
 - **Sizing.** There is no measured minimum yet. Local load runs are in the
   [load test notes](plan/notes/load-test.md); the full-length VPS runs are
   still owed. The server forwards encoded audio and never decodes it, so CPU
@@ -116,14 +116,24 @@ in.
    `curl -k https://<host>:<https port>/api/v1/server` returns the server name
    and certificate fingerprint (`-k` because a self-signed certificate is not
    publicly trusted; compare the fingerprint instead).
-3. In the desktop app, add the server, compare the fingerprint the app shows
-   with the one in the log, and **Join with profile** using the owner invite. The
-   first account gets the seeded **Admin** role. See the
-   [user guide](user-guide.md#add-a-server).
-4. Create invites for everyone else in the app (**Invites**), and send each
-   person the address, their invite and the fingerprint over a channel you
-   already trust. The fingerprint lets them detect someone in the middle
-   ([security §3](security.md#3-tofu-what-it-protects-and-what-it-does-not)).
+3. In Sideband, add the server by address. For a self-signed server,
+   compare **Security details** with the fingerprint in your private log
+   before choosing **Trust and continue**. Use the owner invite with
+   **Join with profile**. The first account gets the seeded **Admin** role.
+   Keep that invite to yourself. See the [user guide](user-guide.md#add-a-server).
+4. Open **Invites** on the connected server. Create a separate invitation
+   for each friend, check the address and expiry, then choose **Copy link**
+   or **Copy invitation** for a message containing the same link. If the
+   clipboard is unavailable, select and copy the value before closing the
+   result. Send it privately in a conversation your friend trusts.
+   The link already carries the identity your app checked. Anyone who gets
+   a usable link can try to join. Revoke it if it goes astray.
+
+   A verified public domain at the connected address and ports can open
+   a browser page at `/join`. Keep that path available over HTTPS through
+   your reverse proxy. Self-signed servers and edited addresses use direct
+   Sideband links. Either kind can be pasted into the app. If the server is
+   on your LAN, make sure the address is reachable from your friend’s computer.
 5. When everyone has joined, you can set registration to **closed** in
    **Server settings**. Existing accounts, sessions and invites keep working;
    new accounts cannot be created.
@@ -215,7 +225,7 @@ Pick one `tls.mode`:
 
 | Mode | Use it when | What clients do |
 |---|---|---|
-| `self-signed` (default) | No domain, or you are happy to share a fingerprint | Show the fingerprint on first connect and pin it; warn loudly if it ever changes |
+| `self-signed` (default) | No public domain required | Match the private invitation, or ask for trust when only an address is available. Stop if the identity changes. |
 | `acme` | The server has a DNS name pointing straight at it, and TCP 80 (HTTP-01) or TCP 443 (TLS-ALPN-01) reaches it | Validate the hostname and CA chain; renewals need no action |
 | `files` | You already manage certificates, for example with Certbot behind NGINX | As `acme` when the certificate is publicly trusted |
 
@@ -228,13 +238,15 @@ Things worth knowing before you start:
 
 - With a self-signed certificate, the `tls/` directory **is** the server's
   identity. Back it up (backups do not include it) and keep it across
-  reinstalls, or every client sees a "certificate changed" warning.
+  reinstalls. A changed identity stops returning clients.
 - `ss-server fingerprint` prints the current fingerprint at any time.
-  `ss-server tls rotate` replaces a self-signed identity; every client is
-  asked to trust the new one.
-- Switching an existing server from self-signed to a domain certificate needs
-  each client to opt in once: see the end of
-  [host NGINX](../deploy/README.md#host-nginx-and-a-public-domain-certificate).
+  `ss-server tls rotate` replaces a self-signed identity. Affected guests
+  cannot accept a new one at the same address and voice port through Join.
+  Restore the original identity from a trusted backup only if it is safe
+  to reuse. If the key was compromised or unavailable, arrange a different
+  endpoint with members over an independently trusted channel.
+- A switch to public certificates that changes a saved leaf also needs
+  a new endpoint. See [domain certificate validation](../deploy/README.md#host-nginx-and-a-public-domain-certificate).
 
 ## 6. Configuration
 
@@ -466,7 +478,7 @@ and `ss-server conn list` shows whether a client's QUIC connection arrived.
 | "The server did not respond in time" (after about 12 seconds) | UDP does not reach the server. The server check talks QUIC first. |
 | "Cannot reach both the voice and HTTPS services" | The address or a port is wrong, or the HTTPS port is closed. Check the HTTPS port under **Advanced connection options** (section 3). |
 | "HTTPS metadata and QUIC certificate do not match" | Something other than Sideband answers HTTPS, for example a proxy with its own certificate in front of a self-signed server. |
-| "Server certificate changed" | The `tls/` directory was lost or rotated, or someone is intercepting. Confirm with the server's `ss-server fingerprint` before replacing the pin. |
+| “This server’s identity changed” | Investigate the host, DNS and TLS identity before reconnecting. A new invitation cannot replace existing trust. See section 5. |
 
 ### UDP is blocked
 

@@ -13,10 +13,10 @@ For downloadable versioned installers, use the manual
 replacement of an existing development version.
 
 These are internal test builds, not stable releases. T-018's voice comparison
-is still a release gate. On first launch, paste an invitation and choose
-**Find server**. For a new self-signed server, compare the whole fingerprint
-with the host before accepting. Stop on a changed fingerprint until the
-host confirms why it changed. Name a profile or choose **I already have a
+is still a release gate. On first launch, open or paste a private invitation.
+Review the address and choose **Find server**. Check for **Matches your
+invitation** or **Verified domain**. If the identity changes, stay
+disconnected and contact your host. Name a profile or choose **I already have a
 profile** to link a computer or restore a backup. Verify the username and
 invite code, then choose **Join with profile**. From Welcome, choose a
 channel and send a message. Check the backup offer on a new profile.
@@ -232,7 +232,7 @@ stable Developer ID signing and upgrade persistence remain T-057.
 ## Connecting and reporting
 
 Real voice testing will need a reachable test server, its host/ports,
-independently confirmed certificate fingerprint, and account/invite details.
+and a private invitation from a trusted host.
 Keep credentials out of screenshots and reports. To verify voice, join the same room
 from a second installed client and check that you can hear the other participant.
 

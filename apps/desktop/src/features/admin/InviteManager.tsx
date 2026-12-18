@@ -1,4 +1,5 @@
 import { useTime } from '../display/time'
+import { AudioLines, ChevronRight, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { InviteView } from '../../lib/generated/InviteView'
 import type { CreatedInvite } from '../../lib/generated/CreatedInvite'
@@ -156,17 +157,27 @@ export function InviteManager({
         if (!busy) close()
       }}
     >
-      <header>
-        <div>
-          <p className="eyebrow">{serverName(server)}</p>
-          <h2 id="invites-title">
-            {created || !view.canCreateInvites ? 'Invites' : 'Invite a friend'}
-          </h2>
-        </div>
-        <button className="button secondary" disabled={busy} onClick={close}>
-          Close
-        </button>
-      </header>
+      {created ? (
+        <header className="invitation-bar">
+          <AudioLines aria-hidden size={22} />
+          <span>{serverName(server)}</span>
+          <ChevronRight aria-hidden size={18} />
+          <h2 id="invites-title">Invites</h2>
+          <button type="button" aria-label="Close" disabled={busy} onClick={close}>
+            <X aria-hidden size={20} />
+          </button>
+        </header>
+      ) : (
+        <header>
+          <div>
+            <p className="eyebrow">{serverName(server)}</p>
+            <h2 id="invites-title">{!view.canCreateInvites ? 'Invites' : 'Invite a friend'}</h2>
+          </div>
+          <button className="button secondary" disabled={busy} onClick={close}>
+            Close
+          </button>
+        </header>
+      )}
       {created ? (
         <InvitationResult
           server={server}

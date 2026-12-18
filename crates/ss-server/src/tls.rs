@@ -531,6 +531,11 @@ async fn acme_challenge(
 }
 
 async fn acme_redirect(uri: Uri, State(state): State<Arc<AcmeHttp>>) -> Response {
+    // Redirects inherit fragments (RFC 9110 §10.2.2). Never forward an
+    // invitation from an unverified HTTP origin to the configured host.
+    if uri.path() == "/join" {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let Some(base) = state.redirect.as_deref() else {
         return StatusCode::NOT_FOUND.into_response();
     };
@@ -881,6 +886,36 @@ mod tests {
             .path()
             .join(cert_file_name("other.example.com", ACME_DIRECTORY));
         assert_eq!(cached_fingerprint(&missing), None);
+    }
+
+    #[tokio::test]
+    async fn http01_does_not_redirect_invitations() {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode, header},
+        };
+        use tower::ServiceExt as _;
+
+        ss_net::tls::install_default_crypto_provider();
+        let dir = tempfile::tempdir().unwrap();
+        let config = crate::config::parse(crate::config::TEMPLATE).unwrap();
+        let resolver = super::acme_config(&config, dir.path().to_owned())
+            .state()
+            .resolver();
+        let router = super::acme_router(resolver, Some("https://host.example".to_owned()));
+        for path in ["/join", "/join?other", "/api/v1/server"] {
+            let response = router
+                .clone()
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            if path == "/api/v1/server" {
+                assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT);
+            } else {
+                assert_eq!(response.status(), StatusCode::NOT_FOUND);
+                assert!(!response.headers().contains_key(header::LOCATION));
+            }
+        }
     }
 
     /// `init` puts HTTPS on the QUIC port number, and TLS-ALPN-01 answers on

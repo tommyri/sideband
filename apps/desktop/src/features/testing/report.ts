@@ -234,9 +234,11 @@ export function redact(text: string): string {
       .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted email]')
       .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
       .replace(
-        /\b(password|passwd|token|secret|authorization|cookie|invite|api[_-]?key|session)\b["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
+        /\b(password|passwd|token|secret|authorization|cookie|invite(?:[ _-]?code)?|api[_-]?key|session)\b["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
         '$1=[redacted]',
       )
+      // A copied 16-byte base64url invite code may also appear on its own.
+      .replace(/(?<![\w-])[\w-]{21}[AQgw](?![\w-])/g, '[redacted code]')
       .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted token]')
       .replace(
         /(?<![\w:.])\[?[0-9a-f]*:[0-9a-f:.]*:[0-9a-f.]*(?:%[\w.-]+)?\]?(?::\d{1,5})?(?![\w:])/gi,

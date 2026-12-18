@@ -37,8 +37,8 @@ export async function approveFingerprint(input: ApproveFingerprintInput): Promis
   return invokeBridge<void>('approve_fingerprint', { input })
 }
 
-export function probeServer(input: ProbeInput): Promise<ServerProbe> {
-  return invokeBridge('probe_server', { input })
+export function probeServer(input: ProbeInput, invitationIdentity?: string): Promise<ServerProbe> {
+  return invokeBridge('probe_server', { input, invitationIdentity })
 }
 export function getPublicServerIcon(input: ProbeInput): Promise<string> {
   return invokeBridge('get_public_server_icon', { input })

@@ -5,6 +5,8 @@ import { friendlyError } from './validation'
 import { recoveryIntent } from './joinFlow'
 import { membership, useStartupPreference } from '../startup/preference'
 import { serverName } from '../../lib/serverName'
+import { serverStop, type ServerStop } from './server-check'
+import { ConnectionStopped } from './ServerChecks'
 import { reconnect } from './reconnect'
 
 export function SavedServerConnection({
@@ -19,6 +21,7 @@ export function SavedServerConnection({
   const target = servers.find((s) => s.id === preferred?.serverId)
   const member = target && preferred && membership(target, preferred)
   const connecting = useRef(false)
+  const [stopped, setStopped] = useState<ServerStop>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   function signInOptions() {
@@ -42,7 +45,9 @@ export function SavedServerConnection({
       if (app.selectedServerId !== server.id || app.connectOpen) return
       const failure = e as Partial<ApiError> | null
       const intent = recoveryIntent(failure?.code)
-      if (failure?.fingerprint) {
+      const reason = serverStop(failure)
+      if (reason) setStopped(reason)
+      else if (failure?.fingerprint) {
         app.setConnectOpen(true, server, true)
       } else if (server.profileSelection && intent) {
         app.setConnectOpen(true, server, false, intent)
@@ -65,6 +70,13 @@ export function SavedServerConnection({
   }
   return (
     <section className="saved-server-connection" aria-label="Connect to saved server">
+      {stopped && (
+        <ConnectionStopped
+          reason={stopped}
+          address={server.host}
+          close={() => setStopped(undefined)}
+        />
+      )}
       <h2>Connect when you’re ready.</h2>
       <p>
         {target && member
