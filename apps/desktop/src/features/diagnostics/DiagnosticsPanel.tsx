@@ -2,74 +2,72 @@ import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../../lib/errors'
 import { useTime } from '../display/time'
 import { exportTestReport } from '../testing/api'
-import { missing } from '../testing/report'
-import schema from '../testing/report.schema.json'
-import { report, type LocalInfo, type Sample } from './model'
-import { useDiagnostics, type SystemInfo } from './useDiagnostics'
+import { finishProblemReport, onProblemRequest, openedForReport } from './api'
+import { ProblemReport } from './ProblemReport'
+import { asFiles, archive, freeze } from './reports'
+import { useDiagnostics, type Session, type SystemInfo } from './useDiagnostics'
 import { Connection, Overview, Sharing, Storage, Voice, Group } from './Sections'
 import './diagnostics.css'
+import './problem-report.css'
 
 const sections = ['Overview', 'Connection', 'Voice', 'Screen sharing', 'Storage', 'Logs'] as const
 type Section = (typeof sections)[number]
 
 export function DiagnosticsPanel() {
   const { session, info } = useDiagnostics()
-  if (!session)
+  const [origin, setOrigin] = useState<'help' | 'diagnostics' | null>(() =>
+    openedForReport() ? 'help' : null,
+  )
+  const opener = useRef<HTMLButtonElement>(null)
+  useEffect(() => onProblemRequest(() => setOrigin((current) => current ?? 'help')), [])
+  function finish() {
+    setOrigin(null)
+    if (origin === 'help') void finishProblemReport().catch(() => opener.current?.focus())
+    else requestAnimationFrame(() => opener.current?.focus())
+  }
+  if (session === undefined)
     return (
       <p role="status" className="diagnostics-wait">
-        {session === null ? 'Diagnostics unavailable. Retrying…' : 'Reading diagnostics…'}
+        Reading diagnostics…
       </p>
     )
-  return <Workspace key={session.local.sessionKey} {...session} info={info} />
-}
-
-// LocalInfo is never passed to the report builder. Keep the capture frozen
-// across live updates, and discard it when the connection changes.
-function freeze(info: SystemInfo, samples: Sample[]) {
-  const { build, input, audio } = info
-  const prefs = audio?.preferences
-  const bundle = report(
-    build ?? missing('Build information unavailable'),
-    {
-      shortcuts: input
-        ? {
-            running: input.running,
-            suspended: input.suspended,
-            systemBinding: input.systemBinding,
-            backend: input.backend ?? null,
-          }
-        : missing('Input unavailable'),
-      audio: prefs
-        ? {
-            mode: prefs.mode,
-            threshold: prefs.threshold,
-            gain: prefs.gain,
-            noise: prefs.noise,
-            echo: prefs.echo,
-            jitterMin: prefs.jitterMin,
-            jitterMax: prefs.jitterMax,
-          }
-        : missing('Audio settings unavailable'),
-    },
-    samples,
+  // The live view follows connection changes. A report has a different
+  // lifetime and stays mounted even if the next read fails.
+  return (
+    <>
+      <div hidden={!!origin} className="diagnostics-workspace">
+        {session ? (
+          <Workspace
+            key={session.local.sessionKey}
+            {...session}
+            info={info}
+            reportButton={opener}
+            start={() => setOrigin('diagnostics')}
+          />
+        ) : (
+          <p role="status" className="diagnostics-wait">
+            Diagnostics unavailable. Retrying…
+          </p>
+        )}
+      </div>
+      {origin && <ProblemReport session={session} info={info} finish={finish} />}
+    </>
   )
-  return {
-    text: JSON.stringify(bundle, null, 2),
-    log: JSON.stringify(samples.at(-1)?.snapshot.events ?? []),
-  }
 }
 
 function Workspace({
   local,
   samples,
   info,
-}: {
-  local: LocalInfo
-  samples: Sample[]
+  start,
+  reportButton,
+}: Session & {
   info: SystemInfo
+  start: () => void
+  reportButton: React.Ref<HTMLButtonElement>
 }) {
   const [section, setSection] = useState<Section>('Overview')
-  const [preview, setPreview] = useState<ReturnType<typeof freeze> | null>(null)
+  const [preview, setPreview] = useState<ReturnType<typeof archive> | null>(null)
   const [status, setStatus] = useState('')
   const [saving, setSaving] = useState(false)
   const back = useRef<HTMLButtonElement>(null)
@@ -96,18 +94,8 @@ function Workspace({
   async function save() {
     if (!preview || saving) return
     setSaving(true)
-    const bytes = (s: string) => Array.from(new TextEncoder().encode(s))
     try {
-      await exportTestReport(
-        [
-          { name: 'report.json', bytes: bytes(preview.text) },
-          { name: 'schema.json', bytes: bytes(JSON.stringify(schema, null, 2)) },
-          { name: 'diagnostics.log', bytes: bytes(preview.log) },
-          { name: 'notes.txt', bytes: [] },
-        ],
-        false,
-        false,
-      )
+      await exportTestReport(asFiles(preview), false, false)
       setStatus('Saved to Downloads.')
     } catch (e) {
       setStatus('Could not save the bundle. ' + errorText(e, 'Check that Downloads is writable.'))
@@ -160,7 +148,7 @@ function Workspace({
               Review this snapshot before sharing. Live measurements continue in the background.
             </p>
             <pre tabIndex={0} aria-label="Diagnostics export preview">
-              {preview.text}
+              {preview['report.json']}
             </pre>
           </>
         ) : (
@@ -198,7 +186,9 @@ function Workspace({
         {preview ? (
           <>
             <p role="status">{status || 'Local preview only'}</p>
-            <button onClick={() => void copy(preview.text, 'Redacted diagnostics copied.')}>
+            <button
+              onClick={() => void copy(preview['report.json'], 'Redacted diagnostics copied.')}
+            >
               Copy diagnostics
             </button>
             <button className="primary" disabled={saving} onClick={() => void save()}>
@@ -207,13 +197,16 @@ function Workspace({
           </>
         ) : (
           <>
-            <p>Reports omit server names, paths and device identities.</p>
+            <p>Reports stay on this computer until you share them.</p>
+            <button ref={reportButton} onClick={start}>
+              Report a problem
+            </button>
             <button
               className="primary"
               ref={previewButton}
               onClick={() => {
                 setStatus('')
-                setPreview(freeze(info, samples))
+                setPreview(archive(freeze(info, samples)))
               }}
             >
               Preview report

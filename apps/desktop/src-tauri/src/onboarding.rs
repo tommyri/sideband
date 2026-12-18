@@ -17,7 +17,7 @@ pub(crate) async fn probe(
     input: ProbeInput,
     pins: Arc<dyn PinStore>,
 ) -> Result<ServerProbe, ApiError> {
-    probe_with_policy(input, pins, Check::Relay).await
+    checked_probe(input, pins, Check::Relay).await
 }
 
 #[derive(Clone, Copy)]
@@ -163,11 +163,11 @@ async fn quic_trust(
                 fingerprint: received,
             },
         )),
-        Err(e) => Err(super::commands::api_error(e.into())),
+        Err(e) => Err(super::commands::connection_error(e.into())),
     }
 }
 
-fn https_error(error: reqwest::Error) -> ApiError {
+fn https_error(error: &reqwest::Error) -> ApiError {
     // Rustls rejects the HTTPS peer during the connect phase. Follow wrapped
     // I/O errors so an unreachable endpoint stays distinct from a failed check.
     use std::error::Error;
@@ -184,7 +184,13 @@ fn https_error(error: reqwest::Error) -> ApiError {
             }
         }
     }
-    http_error(error)
+    details_unavailable()
+}
+
+fn details_unavailable() -> ApiError {
+    // Never expose a request URL, status text or transport error. The host
+    // needs to know which service failed, not the guest's private address.
+    ApiError::new("server_details", "Could not load public server data.")
 }
 
 /// Only request fixed paths at the same validated host, under the QUIC trust policy.
@@ -197,14 +203,14 @@ async fn public_response(
     let http = reqwest::Client::builder()
         .use_preconfigured_tls(
             ss_net::client::tls_config(policy)
-                .map_err(|e| ApiError::new("client", e.to_string()))?,
+                .map_err(|_| ApiError::new("client", "Could not configure verification."))?,
         )
         .https_only(true)
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(8))
         .build()
-        .map_err(http_error)?;
+        .map_err(|_| details_unavailable())?;
     let host = if host.contains(':') {
         format!("[{host}]")
     } else {
@@ -214,19 +220,19 @@ async fn public_response(
         .get(format!("https://{host}:{https_port}{path}"))
         .send()
         .await
-        .map_err(https_error)?;
+        .map_err(|error| https_error(&error))?;
     if response.status() != reqwest::StatusCode::OK {
-        return Err(http_error(response.status()));
+        return Err(details_unavailable());
     }
     Ok(response)
 }
 
 async fn read_bounded(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, ApiError> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(http_error)? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| details_unavailable())? {
         if bytes.len().saturating_add(chunk.len()) > limit {
             return Err(ApiError::new(
-                "invalid_server",
+                "invalid_details",
                 "Server response is too large.",
             ));
         }
@@ -241,8 +247,12 @@ async fn server_metadata(
     https_port: u16,
 ) -> Result<Metadata, ApiError> {
     let response = public_response(policy, host, https_port, "/api/v1/server").await?;
-    serde_json::from_slice(&read_bounded(response, 16 * 1024).await?)
-        .map_err(|_| ApiError::new("invalid_server", "Invalid server metadata."))
+    decode_metadata(&read_bounded(response, 16 * 1024).await?)
+}
+
+fn decode_metadata(bytes: &[u8]) -> Result<Metadata, ApiError> {
+    serde_json::from_slice(bytes)
+        .map_err(|_| ApiError::new("invalid_details", "Invalid server metadata."))
 }
 
 fn recognized_capabilities(capabilities: Vec<String>) -> Vec<String> {
@@ -274,11 +284,14 @@ pub(crate) fn checked_address(
     Ok(address)
 }
 
-async fn probe_with_policy(
+async fn checked_probe(
     input: ProbeInput,
     pins: Arc<dyn PinStore>,
     check: Check,
 ) -> Result<ServerProbe, ApiError> {
+    // One deadline for both transports. If HTTPS exhausts the remaining
+    // budget we still know that the server answered the QUIC probe.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     let address = checked_address(&input.host, input.port, input.https_port)?;
     let id = address.id().map_err(super::commands::api_error)?;
     let previous_policy = pins
@@ -303,7 +316,9 @@ async fn probe_with_policy(
             .compare_exchange(&id, None, policy)
             .map_err(|e| super::commands::api_error(e.into()))?;
     }
-    let (fingerprint, policy) = quic_trust(&address, temporary).await?;
+    let (fingerprint, policy) = tokio::time::timeout_at(deadline, quic_trust(&address, temporary))
+        .await
+        .map_err(|_| ApiError::new("timeout", "The server did not respond."))??;
     if !matches!(check, Check::Relay)
         && let Some(expected) = previous
         && expected != fingerprint
@@ -328,14 +343,18 @@ async fn probe_with_policy(
         check,
         Check::Invitation(TrustPolicy::PinnedCertificate { .. })
     );
-    let metadata = server_metadata(policy, &address.host, input.https_port)
-        .await
-        .map_err(|mut error| {
-            if private_invitation && error.code == "certificate_validation" {
-                error.code = "invitation_mismatch".into();
-            }
-            error
-        })?;
+    let metadata = tokio::time::timeout_at(
+        deadline,
+        server_metadata(policy, &address.host, input.https_port),
+    )
+    .await
+    .map_err(|_| details_unavailable())?
+    .map_err(|mut error| {
+        if private_invitation && error.code == "certificate_validation" {
+            error.code = "invitation_mismatch".into();
+        }
+        error
+    })?;
     if policy != TrustPolicy::PublicCertificate
         && Fingerprint::try_from(metadata.fingerprint).ok() != Some(fingerprint)
     {
@@ -343,7 +362,7 @@ async fn probe_with_policy(
             if private_invitation {
                 "invitation_mismatch"
             } else {
-                "invalid_server"
+                "certificate_validation"
             },
             "HTTPS metadata and QUIC certificate do not match.",
         ));
@@ -364,10 +383,6 @@ async fn probe_with_policy(
             || previous == Some(fingerprint),
         public_certificate: policy == TrustPolicy::PublicCertificate,
     })
-}
-
-fn http_error(error: impl std::fmt::Display) -> ApiError {
-    ApiError::new("unreachable", error.to_string())
 }
 
 #[tauri::command]
@@ -410,19 +425,6 @@ pub(crate) fn profile_pins(
         crate::profile::catalog::seed_trust(&path, &*pins, id)?;
     }
     Ok(pins)
-}
-
-async fn checked_probe(
-    input: ProbeInput,
-    pins: Arc<dyn PinStore>,
-    check: Check,
-) -> Result<ServerProbe, ApiError> {
-    tokio::time::timeout(
-        Duration::from_secs(12),
-        probe_with_policy(input, pins, check),
-    )
-    .await
-    .map_err(|_| ApiError::new("timeout", "The server did not respond."))?
 }
 
 /// Load decorative artwork only after the server's trust policy has been accepted.
@@ -724,6 +726,107 @@ mod tests {
         .await
     }
 
+    #[tokio::test]
+    async fn a_silent_quic_peer_exhausts_the_discovery_deadline() {
+        let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let input = ProbeInput {
+            host: "127.0.0.1".into(),
+            port: socket.local_addr().unwrap().port(),
+            https_port: 8443,
+        };
+        let probe = tokio::spawn(checked_probe(
+            input,
+            Arc::new(MemoryPinStore::default()),
+            Check::Address,
+        ));
+        // Wait for the actual handshake before fast-forwarding its deadline.
+        tokio::time::timeout(Duration::from_secs(5), socket.recv(&mut [0; 2048]))
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(12)).await;
+        let failure = probe.await.unwrap().unwrap_err();
+        assert_eq!(failure.code, "timeout");
+    }
+
+    #[tokio::test]
+    async fn lost_sign_in_is_not_a_rejected_invitation_or_a_missing_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let tls = ss_net::tls::generate_self_signed(dir.path()).await.unwrap();
+        let expected = ss_net::tls::fingerprint(tls.certificates[0].as_ref());
+        let endpoint = ss_net::server::Endpoint::bind("127.0.0.1:0".parse().unwrap(), tls).unwrap();
+        let address = ServerAddr::new("127.0.0.1", endpoint.local_addr().unwrap().port()).unwrap();
+        let state = AppState::open(dir.path()).unwrap();
+        state.pins.set(&address.id().unwrap(), expected).unwrap();
+        let server = async {
+            let mut peer = endpoint.accept().await.unwrap().accept().await.unwrap();
+            let mut control = peer.accept_control().await.unwrap();
+            let hello = control.recv().await.unwrap();
+            assert!(matches!(
+                hello.msg,
+                Some(v1::client_envelope::Msg::Hello(_))
+            ));
+            peer.close(0, b"private-host.example");
+        };
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            let sign_in = crate::commands::sign_in(
+                &state,
+                address,
+                Credentials::Session("private-token".into()),
+                state.storage.clone(),
+                None,
+                None,
+            );
+            tokio::join!(sign_in, server).0
+        })
+        .await
+        .unwrap();
+        let error = result.err().unwrap();
+        assert_eq!(error.code, "connection_lost");
+        assert!(!error.message.contains("private"));
+    }
+
+    async fn assert_metadata_unavailable(input: &ProbeInput, value: &str) {
+        let pins = Arc::new(MemoryPinStore::default());
+        let id = ServerId::new(&input.host, input.port).unwrap();
+        // Keep the same working QUIC listener and certificate. Only the
+        // metadata service fails, after the invitation identity matched.
+        let unavailable = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let split = ProbeInput {
+            https_port: unavailable.local_addr().unwrap().port(),
+            ..input.clone()
+        };
+        let stop_https = tokio::spawn(async move {
+            drop(unavailable.accept().await.unwrap());
+        });
+        let failure = invitation_probe(&split, pins.clone(), value)
+            .await
+            .unwrap_err();
+        tokio::time::timeout(Duration::from_secs(1), stop_https)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(failure.code, "server_details");
+        assert!(!failure.message.contains(&split.host));
+        assert!(failure.detail.is_none());
+        assert!(pins.policy(&id).unwrap().is_none());
+    }
+
+    #[test]
+    fn malformed_metadata_does_not_disclose_private_response_fields() {
+        for bytes in [
+            br#"{"name":"private-host"}"#.as_slice(),
+            br#"{"capabilities":"private-host"}"#.as_slice(),
+            b"private-host",
+        ] {
+            let error = decode_metadata(bytes).err().unwrap();
+            assert_eq!(error.code, "invalid_details");
+            assert!(!error.message.contains("private-host"));
+            assert!(error.detail.is_none());
+        }
+    }
+
     async fn assert_invitation_checks(input: &ProbeInput, address: &ServerAddr, value: &str) {
         let pins = Arc::new(MemoryPinStore::default());
         let id = address.id().unwrap();
@@ -732,6 +835,8 @@ mod tests {
         assert!(!proposed.public_certificate);
         assert_eq!(proposed.fingerprint, value);
         assert!(pins.policy(&id).unwrap().is_none());
+
+        assert_metadata_unavailable(input, value).await;
 
         for i in [0, value.len() - 1] {
             let mut wrong = value.to_owned();
@@ -987,7 +1092,7 @@ mod tests {
         assert!(probe(input.clone(), pins.clone()).await.unwrap().trusted);
         let old_policy = pins.policy(&id).unwrap();
         assert!(
-            probe_with_policy(input.clone(), pins.clone(), Check::MigrateToPublic)
+            checked_probe(input.clone(), pins.clone(), Check::MigrateToPublic)
                 .await
                 .is_err()
         );

@@ -20,6 +20,9 @@ pub enum Error {
         /// Certificate presented now.
         received: Fingerprint,
     },
+    /// The resolver failed or returned no addresses for the requested host.
+    #[error("server address lookup failed")]
+    AddressLookup,
     /// Filesystem or socket error.
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -50,4 +53,11 @@ pub enum Error {
     /// Only one control stream may be opened per connection.
     #[error("control stream has already been taken")]
     ControlAlreadyTaken,
+}
+
+impl Error {
+    /// A QUIC deadline elapsed, distinct from local socket or storage I/O.
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, Self::Connection(quinn::ConnectionError::TimedOut))
+    }
 }

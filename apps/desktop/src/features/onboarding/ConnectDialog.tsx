@@ -43,6 +43,8 @@ import type { ProfileChoices } from '../../lib/generated/ProfileChoices'
 import type { ProfileChoice } from '../../lib/generated/ProfileChoice'
 import { isTauri } from '../../lib/tauri'
 import { reconnect } from './reconnect'
+import { ConnectionHelp } from './ConnectionHelp'
+import { connectionReason, type Reason } from './connectionFailure'
 import { liveIdentity, serverName } from '../../lib/serverName'
 
 type Field = AccountField | 'address' | 'httpsPort' | 'profileName'
@@ -212,6 +214,11 @@ function Onboarding({
     !(active === 'choices' && step === 'address')
   const [retryDomain, setRetryDomain] = useState(false)
   const [error, setError] = useState('')
+  const [failure, setFailure] = useState<{
+    reason: Reason
+    member?: ProfileChoice
+    reconnect?: boolean
+  }>()
   const [errors, setErrors] = useState<FieldErrors>({})
   const [advanced, setAdvanced] = useState(false)
   const [stopped, setStopped] = useState<ServerStop>()
@@ -313,6 +320,7 @@ function Onboarding({
     if (input instanceof HTMLInputElement) input.focus()
   }
   useEffect(() => {
+    if (failure) return // The recovery actions manage their own focus.
     if (existingProfile && !profileBlocked)
       form.current?.querySelector<HTMLButtonElement>('.join-existing-actions button')?.focus()
     else if (reviewing && !profileBlocked)
@@ -341,6 +349,7 @@ function Onboarding({
     recovering,
     profileBlocked,
     unsupported,
+    failure,
   ])
   // After a native request, wait until the inputs are enabled again before focusing the error.
   useEffect(() => {
@@ -356,6 +365,7 @@ function Onboarding({
   }
   function editAddress(value: string, https = false) {
     flow.cancel()
+    setFailure(undefined)
     setRetryDomain(false)
     setError('')
     setErrors({})
@@ -448,6 +458,16 @@ function Onboarding({
     else setError(friendlyError(reason))
   }
 
+  function connectionFailed(error: unknown, member?: ProfileChoice) {
+    const code = (error as Partial<ApiError> | null)?.code
+    const reason = connectionReason(code)
+    if (serverStop(error)) stopOrReport(error)
+    else if (reason) setFailure({ reason, member })
+    else if (code === 'invalid_server' && !server && !invitation && step === 'address')
+      reportErrors({ address: friendlyError(error) })
+    else setError(friendlyError(error))
+  }
+
   function refreshChoices(target: ProbeInput, done: (list: ProfileChoices) => void) {
     void flow.run(
       'choices',
@@ -459,6 +479,7 @@ function Onboarding({
   function continueSignIn() {
     if (!flow.state.getState().destination?.probe.trusted) flow.send({ type: 'approved' })
     if (!server || !retryConnection.current) return
+    setFailure(undefined)
     if (server.profileUsername && flow.state.getState().profileError) return
     void flow.run(
       'reconnect',
@@ -469,11 +490,14 @@ function Onboarding({
       },
       (e) => {
         const failure = e as Partial<ApiError> | null
-        retryConnection.current = !!failure?.fingerprint
+        const issue = connectionReason(failure?.code)
+        retryConnection.current = !!failure?.fingerprint || !!issue
         if (serverStop(e) || failure?.fingerprint) {
           stopOrReport(e)
         } else if (accessFailure(failure?.code)) {
           flow.send({ type: 'blocked', failure })
+        } else if (issue) {
+          setFailure({ reason: issue, reconnect: true })
         } else if (server.profileSelection) {
           refreshChoices(server, (choices) => {
             flow.send({ type: 'refresh', choices })
@@ -487,6 +511,7 @@ function Onboarding({
   }
   function findServer(domain = false) {
     if (flow.state.getState().operation) return
+    setFailure(undefined)
     setError('')
     setErrors({})
     if (flow.state.getState().destination?.probe.trusted && !domain) {
@@ -540,7 +565,7 @@ function Onboarding({
       },
       (e) => {
         setRetryDomain(domain)
-        stopOrReport(e)
+        connectionFailed(e)
       },
     )
   }
@@ -610,6 +635,7 @@ function Onboarding({
     const choices = current.destination?.choices
     if (!current.localProfile && !chosen) return
     const returning = !!member || returningProfile
+    setFailure(undefined)
     setError('')
     void flow.run(
       'connect',
@@ -655,19 +681,25 @@ function Onboarding({
           setError(
             'This server declined your profile. Check with the server admin. If your account there was deleted, remove this server and join again.',
           )
-        } else setError(friendlyError(e))
+        } else connectionFailed(e, member)
       },
     )
   }
   function pick(profile: ProfileChoice) {
     if (!target || !choices || flow.state.getState().operation) return
     setError('')
+    setFailure(undefined)
     if (profile.username) join(profile)
     else flow.send({ type: 'select', profile })
   }
   function cancelInvitation() {
     if (firstServer) editAddress('')
     else close(false)
+  }
+  function leaveFailure() {
+    setFailure(undefined)
+    if (server && !picking) close(false)
+    else if (step !== 'address' && !picking) goBack()
   }
   function goBack() {
     if (existingProfile && canRegister) {
@@ -684,6 +716,7 @@ function Onboarding({
   function submit(event: FormEvent) {
     event.preventDefault()
     if (stopped || replacement || flow.state.getState().operation || !showForm) return
+    if (failure?.reason === 'server_9') return
     if (step === 'address') void findServer(retryDomain)
     else if (step === 'trust') void trust()
     else if (!picking && !recovering && !existingProfile && !unsupported) {
@@ -751,6 +784,7 @@ function Onboarding({
       data-setup={(showForm && (registering || step === 'profile')) || undefined}
       aria-labelledby="connect-title"
       onCancel={(e) => {
+        if (e.defaultPrevented) return
         e.preventDefault()
         if (pending || e.target !== e.currentTarget) return
         if (reviewing || (invitation && (registering || existingProfile))) cancelInvitation()
@@ -761,8 +795,9 @@ function Onboarding({
         if (e.key !== 'Tab' || (e.target as HTMLElement).closest('dialog') !== e.currentTarget)
           return
         // Start Tab at the first action after the picker or access error heading.
-        const selector =
-          picking || profileBlocked
+        const selector = failure
+          ? 'button,input,summary,.host-summary :focus'
+          : picking || profileBlocked
             ? 'button,input,summary,#connect-title:focus'
             : 'button,input,summary'
         const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(selector)).filter(
@@ -854,6 +889,7 @@ function Onboarding({
           <div
             className="join-content"
             data-invitation={reviewing || undefined}
+            data-failure={failure?.reason}
             data-first-trust={firstTrust || undefined}
           >
             {showIdentity && target && probe && (
@@ -982,7 +1018,7 @@ function Onboarding({
                 </div>
               </>
             )}
-            {showForm && !picking && !recovering && description && (
+            {showForm && !picking && !recovering && description && (!failure || server) && (
               <p className="join-intro">{description}</p>
             )}
             {showForm &&
@@ -1032,34 +1068,36 @@ function Onboarding({
                   issue={errors.address}
                   disabled={pending}
                 />
-                <details open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
-                  <summary>
-                    <ChevronRight size={16} />
-                    Advanced connection options
-                  </summary>
-                  <JoinField
-                    name="httpsPort"
-                    label="HTTPS port"
-                    value={httpsPort}
-                    onChange={(v) => editAddress(v, true)}
-                    placeholder="Same as server port"
-                    hint="Change this only if your host gave you a separate HTTPS port."
-                    issue={errors.httpsPort}
-                    disabled={pending}
-                  />
-                  <p>
-                    Domain validation accepts valid certificate renewals. Disconnect before
-                    switching an existing fingerprint pin.
-                  </p>
-                  <button
-                    type="button"
-                    className="join-link"
-                    disabled={pending || checking || !address.trim()}
-                    onClick={() => void findServer(true)}
-                  >
-                    Use domain certificate validation
-                  </button>
-                </details>
+                {!failure && (
+                  <details open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+                    <summary>
+                      <ChevronRight size={16} />
+                      Advanced connection options
+                    </summary>
+                    <JoinField
+                      name="httpsPort"
+                      label="HTTPS port"
+                      value={httpsPort}
+                      onChange={(v) => editAddress(v, true)}
+                      placeholder="Same as server port"
+                      hint="Change this only if your host gave you a separate HTTPS port."
+                      issue={errors.httpsPort}
+                      disabled={pending}
+                    />
+                    <p>
+                      Domain validation accepts valid certificate renewals. Disconnect before
+                      switching an existing fingerprint pin.
+                    </p>
+                    <button
+                      type="button"
+                      className="join-link"
+                      disabled={pending || checking || !address.trim()}
+                      onClick={() => void findServer(true)}
+                    >
+                      Use domain certificate validation
+                    </button>
+                  </details>
+                )}
               </>
             )}
             {showForm && firstTrust && probe && target && (
@@ -1076,7 +1114,7 @@ function Onboarding({
                   disabled={pending}
                   issue={errors.username ?? usernameTypingError}
                   hint={
-                    errors.invite || error
+                    errors.invite || error || failure
                       ? undefined
                       : '3–32 lowercase letters, digits, underscores or dots.'
                   }
@@ -1129,6 +1167,7 @@ function Onboarding({
               showIdentity &&
               !existingProfile &&
               invitation &&
+              !failure &&
               !probe?.publicCertificate &&
               !unsupported &&
               !recovering && (
@@ -1156,7 +1195,24 @@ function Onboarding({
                 {error}
               </p>
             )}
+            {showForm && failure && (
+              <ConnectionHelp
+                reason={failure.reason}
+                step={failure.reconnect ? 'saved' : step === 'address' ? 'find' : 'join'}
+                back={leaveFailure}
+                cancel={invitation ? cancelInvitation : () => close(false)}
+                retry={
+                  failure.reconnect
+                    ? continueSignIn
+                    : failure.member
+                      ? () => join(failure.member)
+                      : undefined
+                }
+                disabled={pending || checking || (registering && invalidJoin)}
+              />
+            )}
             {showForm &&
+              !failure &&
               !picking &&
               !recovering &&
               !unsupported &&
@@ -1223,6 +1279,7 @@ function Onboarding({
               </span>
             )}
             {showForm &&
+              !failure &&
               !reviewing &&
               !firstTrust &&
               (!server || (selected && choices && choices.profiles.length > 1)) &&

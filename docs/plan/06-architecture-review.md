@@ -12,6 +12,15 @@ using the measurements below.
 
 ## Current priorities
 
+**18 December · Help during a private trial.** A guest can now
+[recover from a connection failure](tasks/T-208-connection-troubleshooting.md)
+and share a short explanation without disclosing their invitation or
+address. [Report a problem](tasks/T-209-report-a-problem.md) freezes a
+separate local snapshot from Help or Diagnostics. Only an explicit choice
+includes the author’s note. Neither action sends anything automatically.
+The [Windows-first trial](../alpha-test-checklist.md#connection-help-and-problem-reports)
+is the remaining check with friends.
+
 **18 December · Before installation.** [Resume an invitation](tasks/T-207-download-to-join.md)
 and the matching website guide passed a two-origin rehearsal with simulated
 Windows and macOS downloads. The website receives only the public commit.

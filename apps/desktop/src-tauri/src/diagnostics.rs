@@ -15,7 +15,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, Window};
 use tauri_plugin_opener::OpenerExt;
 
 const LOG_LIMIT: usize = 64;
@@ -33,7 +33,13 @@ pub(crate) struct Diagnostics {
     events: Mutex<VecDeque<Event>>,
     storage: Mutex<storage::Cache>,
     selected: Mutex<Option<String>>,
-    opening: tokio::sync::Mutex<()>,
+    opening: tokio::sync::Mutex<ReportWindow>,
+}
+
+#[derive(Default)]
+struct ReportWindow {
+    opened_for_help: bool,
+    pending: bool,
 }
 
 impl Diagnostics {
@@ -105,27 +111,79 @@ pub fn diagnostics_selection(state: State<'_, AppState>, server_id: Option<Strin
 
 #[tauri::command]
 pub async fn open_diagnostics(app: AppHandle) -> Result<(), ApiError> {
+    open_window(app, false).await
+}
+
+#[tauri::command]
+pub async fn open_problem_report(app: AppHandle) -> Result<(), ApiError> {
+    open_window(app, true).await
+}
+
+async fn open_window(app: AppHandle, report: bool) -> Result<(), ApiError> {
     let state = app.state::<AppState>();
-    let _guard = state.diagnostics.opening.lock().await;
+    let mut request = state.diagnostics.opening.lock().await;
     let failed = |_| ApiError::new("diagnostics", "Could not open Diagnostics.");
     if let Some(window) = app.get_webview_window("diagnostics") {
         if window.is_minimized().map_err(failed)? {
             window.unminimize().map_err(failed)?;
         }
         window.show().map_err(failed)?;
+        if report {
+            // Coalesce requests until the existing webview has subscribed.
+            request.pending = true;
+            app.emit_to("diagnostics", "report-problem", ())
+                .map_err(failed)?;
+        }
         return window.set_focus().map_err(failed);
     }
-    WebviewWindowBuilder::new(
-        &app,
-        "diagnostics",
-        WebviewUrl::App("index.html#diagnostics".into()),
-    )
-    .title("Diagnostics — Sideband")
-    .inner_size(960., 704.)
-    .min_inner_size(600., 440.)
-    .visible(false)
-    .build()
-    .map_err(failed)?;
+    let url = if report {
+        "index.html#diagnostics/report"
+    } else {
+        "index.html#diagnostics"
+    };
+    WebviewWindowBuilder::new(&app, "diagnostics", WebviewUrl::App(url.into()))
+        .title("Diagnostics — Sideband")
+        .inner_size(960., 704.)
+        .min_inner_size(600., 440.)
+        .visible(false)
+        .build()
+        .map_err(failed)?;
+    *request = ReportWindow {
+        opened_for_help: report,
+        pending: false,
+    };
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn take_problem_request(
+    window: Window,
+    state: State<'_, AppState>,
+) -> Result<bool, ApiError> {
+    if window.label() != "diagnostics" {
+        return Err(ApiError::new("diagnostics", "Expected Diagnostics window."));
+    }
+    Ok(std::mem::take(
+        &mut state.diagnostics.opening.lock().await.pending,
+    ))
+}
+
+#[tauri::command]
+pub async fn finish_problem_report(
+    window: Window,
+    state: State<'_, AppState>,
+) -> Result<(), ApiError> {
+    if window.label() != "diagnostics" {
+        return Err(ApiError::new("diagnostics", "Expected Diagnostics window."));
+    }
+    let mut request = state.diagnostics.opening.lock().await;
+    if request.opened_for_help {
+        window
+            .close()
+            .map_err(|_| ApiError::new("diagnostics", "Could not close Diagnostics."))?;
+        request.opened_for_help = false;
+    }
+    crate::show_main_window(window.app_handle());
     Ok(())
 }
 

@@ -187,7 +187,10 @@ export function report(build: Json, context: Json, samples: Sample[], now = perf
     stages:
       'Measured software processing time per 10 ms frame, not total process CPU; Apple system stage CPU unavailable',
   } as Json)
-  const result = preview(r.run) as Record<string, Json>
+  const result = preview(r.run) as Record<string, Json> & {
+    endedAt: string
+    finalContext: { latest: Snapshot | null }
+  }
   result.measurementNotes = {
     ...(result.measurementNotes as Record<string, Json>),
     origin:

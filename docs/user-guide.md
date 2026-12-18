@@ -4,16 +4,17 @@ How to use the Sideband desktop app: joining a server, talking, setting up
 audio and push-to-talk, and, for administrators, roles and moderation.
 
 To install the app, see [testing builds](testing-app.md#install-and-identify).
-To report a problem with evidence, see
-[guided tests](testing-app.md#connecting-and-reporting).
+If you’re stuck joining, see [Connection help](#connection-help). For a
+frozen stream, audio problem or other fault, [report a problem](#report-a-problem).
 
 **Help** in the server rail leads to common tasks. **Join a server** opens
 [Add server](#add-a-server). **Fix my microphone** opens the
 [audio devices](#devices) settings. **Link another computer** opens
 **Link a device** if this computer has a profile, otherwise **Link this computer**
 ([profiles](#use-a-sideband-profile-on-mac-or-windows)). **User guide** opens this
-guide for your installed version. **Guided voice tests**, under **Testing**,
-records test evidence. In a compact window, open **Channels** to reach the rail.
+guide for your installed version. **Report a problem** lets you review a
+local snapshot. **Guided voice tests**, under **Testing**, records test
+evidence. In a compact window, open **Channels** to reach the rail.
 
 > **What has been checked.** Every feature here is implemented and covered by
 > automated tests. The hands-on checks on real machines are still open for
@@ -91,6 +92,48 @@ saved voice and HTTPS ports. If a session expires, use **Sign-in options**
 to sign in with your profile. Closing the dialog returns to the selected
 server. While adding a server, **Back** lets you correct the address or HTTPS
 port you entered. While open, the app reconnects after a network drop.
+
+### Connection help
+
+If Sideband can’t find your server or sign you in, read the message beside
+**Try again**. You can retry without making another profile. When a saved
+connection fails, Sideband keeps the same server and profile selected.
+
+| What happened | What to try |
+|---|---|
+| Sideband couldn’t find the address | If you typed it, check the spelling. Check your connection and confirm the address with the host. |
+| The connection took too long | Try again. If it keeps happening, ask the host whether the server is available. |
+| The server answered but its details didn’t load | Ask the host to check the server’s web service. |
+| You need a matching build | Ask the host which desktop build matches the server. Reopen the original invitation after installing. |
+| The identity changed or verification failed | Stay disconnected. Check with your host through a conversation you trust. |
+
+Choose **Summary for host** to see what you can share. **Copy summary**
+copies only the text in the box. It includes your app version, short build
+revision, operating system, the step that failed and a brief explanation.
+It leaves out the invitation, address, names and fingerprints. If copying
+is blocked, copy the selected text manually. Paste it into a private
+message to your host. **Back** or Escape returns to the failed step.
+
+### Report a problem
+
+Choose **Help → Report a problem** or open **Diagnostics** and choose
+**Report a problem**. You can do this offline. Keep playing or talking
+while you write. The report keeps the readings available when you opened
+it, even if you disconnect.
+
+1. Describe the problem if you like. Your words stay private unless you
+   check **Include my note when copying or saving**. Editing the note
+   clears that choice. Remove any names or private details yourself.
+2. Choose **Review report**. **Text to copy** shows the message you can
+   paste. Under **ZIP contents**, choose **View** beside a file to read it.
+   An included note goes at the end of the message and in `notes.txt`.
+3. Choose **Copy text** for a short message or **Save ZIP** to choose a
+   filename and location. Use a new filename. Share it yourself with
+   someone you trust. Sideband sends nothing automatically.
+
+**Discard** clears the draft. It leaves previously saved files and
+clipboard contents alone. See [testing instructions](testing-app.md#live-diagnostics)
+for the measurements and guided tests.
 
 ### Choose what opens on launch
 

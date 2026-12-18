@@ -168,7 +168,10 @@ pub async fn connect_with_roots(
         .trim_start_matches('[')
         .trim_end_matches(']')
         .trim_end_matches('.');
-    let addresses: Vec<_> = tokio::net::lookup_host((host, port)).await?.collect();
+    let addresses = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| Error::AddressLookup)?
+        .collect();
     connect_resolved(host, port, pins, roots, addresses).await
 }
 
@@ -208,7 +211,7 @@ async fn connect_resolved(
         .map_err(|_| Error::Config("TLS provider lacks QUIC cipher"))?;
     let mut config = quinn::ClientConfig::new(Arc::new(crypto));
     config.transport_config(Arc::new(crate::transport_config(true)));
-    let mut last_error = Error::Config("hostname resolved to no addresses");
+    let mut last_error = Error::AddressLookup;
     let last = addresses.len().saturating_sub(1);
     for (index, address) in addresses.into_iter().enumerate() {
         let unspecified = if address.is_ipv4() {
@@ -296,6 +299,24 @@ async fn remember(
 mod tests {
     use super::*;
     use crate::{pins::MemoryPinStore, server::Endpoint, tls::generate_self_signed};
+
+    #[tokio::test]
+    async fn resolver_failures_are_not_generic_socket_errors() {
+        let pins = Arc::new(MemoryPinStore::default());
+        // A NUL triggers a local resolver error without relying on external DNS.
+        assert!(matches!(
+            connect("private\0host", 443, pins.clone()).await,
+            Err(Error::AddressLookup)
+        ));
+        let roots =
+            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        assert!(matches!(
+            connect_resolved("localhost", 443, pins, roots, Vec::new()).await,
+            Err(Error::AddressLookup)
+        ));
+        assert!(Error::Connection(quinn::ConnectionError::TimedOut).is_timeout());
+        assert!(!Error::Io(std::io::ErrorKind::TimedOut.into()).is_timeout());
+    }
 
     #[tokio::test]
     async fn address_setup_failure_tries_next_address() {

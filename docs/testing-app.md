@@ -77,7 +77,23 @@ are requested. The built-in deafen shortcut remains **Ctrl/Cmd+Shift+Alt+D**.
   stay in memory. **Logs** retains up to 64 categorized events. Copy logs
   copies the displayed lines.
 
-**Preview report** freezes the measurements while live sampling continues.
+For a fault you just noticed, choose **Report a problem** here or in
+**Help**. The report uses up to a minute of available readings from the
+current connection. On first open you may see one reading. Offline, you
+can report your build and the time without any connection measurements.
+Opening the action again brings back the same draft. A report doesn’t
+start a recording or interrupt a guided voice test.
+
+Choose **Review report**. **Copy text** uses the short preview. **Save ZIP**
+opens a file chooser. Under **ZIP contents** you can inspect `report.json`,
+`diagnostics.log`, `schema.json` and `notes.txt`. Your note starts excluded.
+Only **Include my note when copying or saving** adds it to the short
+preview and `notes.txt`. Editing clears the choice. Check for private
+details before sharing. Nothing is uploaded. See the
+[installed trial](alpha-test-checklist.md#connection-help-and-problem-reports).
+
+For the existing diagnostics-only export, **Preview report** freezes
+the measurements while live sampling continues.
 **Copy diagnostics** copies the preview. **Save log bundle** writes a local ZIP
 with the T-076 report, schema, diagnostic events and an empty notes file.
 The report excludes server names and addresses, paths, device identities,

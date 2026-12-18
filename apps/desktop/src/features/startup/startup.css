@@ -62,7 +62,8 @@
   margin-block: 64px 16px;
 }
 .server-home.startup-connection > p,
-.startup-connection .saved-server-connection p:not([role='alert']) {
+.startup-connection .saved-server-connection > p:not([role='alert']),
+.startup-connection .connection-help h3 + p {
   color: var(--secondary);
   font-size: 13px;
 }
@@ -81,7 +82,7 @@
 .startup-connection .server-connection-status .status-dot {
   background: var(--secondary);
 }
-.startup-connection .status-dot:is(.offline, .verify, .locked, .failure) {
+.startup-connection .status-dot:is(.trouble, .verify, .locked, .failure) {
   background: var(--alert);
 }
 .startup-connection .saved-server-connection {

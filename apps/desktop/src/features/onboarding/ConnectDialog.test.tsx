@@ -927,16 +927,16 @@ it('explicitly switches a legacy pin only through the validated domain action', 
 })
 
 it('keeps a failed domain switch out of the join step', async () => {
-  vi.mocked(enablePublicCertificate).mockRejectedValue({ message: 'Certificate validation failed' })
+  vi.mocked(enablePublicCertificate).mockRejectedValue({ code: 'timeout' })
   fireEvent.change(await open(), {
     target: { value: 'friends.example:443' },
   })
   fireEvent.click(screen.getByText('Advanced connection options'))
   fireEvent.click(screen.getByRole('button', { name: 'Use domain certificate validation' }))
-  await screen.findByText('Certificate validation failed')
+  await screen.findByText('The server took too long to respond')
   expect(screen.queryByLabelText(/^Username on /)).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Retry domain validation' }))
-  await screen.findByText('Certificate validation failed')
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByText('The server took too long to respond')
   expect(enablePublicCertificate).toHaveBeenCalledTimes(2)
   expect(probeServer).not.toHaveBeenCalled()
   expect(approveFingerprint).not.toHaveBeenCalled()
@@ -1048,7 +1048,7 @@ it('creates once, joins with the fresh revision, and retries only the refused fi
   vi.mocked(connect)
     .mockRejectedValueOnce({ code: 'server_6' })
     .mockRejectedValueOnce({ code: 'server_4', message: 'Invalid invite' })
-    .mockRejectedValueOnce({ code: 'unreachable' })
+    .mockRejectedValueOnce({ code: 'connection_lost' })
     .mockResolvedValueOnce({
       serverId: 'friends.example:5781',
       label: 'Friends',
@@ -1091,8 +1091,11 @@ it('creates once, joins with the fresh revision, and retries only the refused fi
   expect(screen.getByLabelText('Username on Friends')).toHaveValue('night.owl')
   fireEvent.change(invite, { target: { value: 'replacement' } })
   fireEvent.click(retry)
-  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach')
-  fireEvent.click(retry)
+  expect(await screen.findByRole('alert')).toHaveTextContent('We lost the connection while joining')
+  fireEvent.click(screen.getByRole('button', { name: 'Summary for host' }))
+  expect(screen.getByLabelText('Host summary')).toHaveTextContent('Join with profile')
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await waitFor(() => expect(useAppStore.getState().connectOpen).toBe(false))
   expect(connect).toHaveBeenCalledTimes(4)
   expect(connect).toHaveBeenLastCalledWith({
@@ -1155,7 +1158,7 @@ it.each(['profile_cancelled', 'profile_locked'])(
     expect(username).toHaveValue('night.owl')
     expect(connect).not.toHaveBeenCalled()
     fireEvent.click(join)
-    await screen.findByText(/did not respond/)
+    await screen.findByText('The server took too long to respond')
     expect(screen.getByLabelText('Username on Friends')).toHaveValue('night.owl')
     expect(screen.getByText('海 · Åse')).toBeVisible()
     expect(connect).toHaveBeenCalledOnce()
@@ -1335,4 +1338,178 @@ it('signs in with an existing profile on a closed server without requesting regi
     expect.objectContaining({ mode: 'profile', username: '', inviteCode: '' }),
   )
   expect(screen.queryByRole('button', { name: 'Sign in with username and password' })).toBeNull()
+})
+
+describe('connection troubleshooting', () => {
+  const secret = 'https://private.example:443/join#' + code
+  const native = (data: unknown) => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command !== 'test_build_identity') throw new Error('Unexpected command ' + command)
+      return data
+    })
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
+    return invoke
+  }
+
+  const button = (name: string) => screen.getByRole('button', { name })
+  function escape() {
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  }
+
+  it.each([
+    [
+      'address_lookup',
+      'We couldn’t find this address',
+      'The server address couldn’t be looked up.',
+    ],
+    ['timeout', 'The server took too long to respond', 'The connection timed out.'],
+    [
+      'server_details',
+      'We couldn’t load the server details',
+      'The server answered, but its details didn’t load.',
+    ],
+    [
+      'invalid_details',
+      'We couldn’t read the server details',
+      'The server returned unreadable details.',
+    ],
+    ['server_9', 'You need a matching build', 'The app and server use incompatible protocols.'],
+    ['client', 'We couldn’t connect', 'The connection failed. Cause unknown.'],
+    ['unexpected', 'We couldn’t connect', 'The connection failed. Cause unknown.'],
+  ])(
+    'explains %s without sending or copying any private fields',
+    async (reason, title, outcome) => {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      vi.stubGlobal('navigator', { clipboard: { writeText } })
+      const invoke = native({
+        version: '0.1.4-alpha.5',
+        commit: '3ecee3b' + 'e'.repeat(33),
+        target: 'x86_64-pc-windows-msvc',
+        origin: secret,
+      })
+      vi.mocked(probeServer).mockRejectedValueOnce({
+        code: reason,
+        message: secret,
+        detail: secret,
+      })
+      fireEvent.paste(await open(), { clipboardData: { getData: () => link } })
+      fireEvent.click(button('Find server'))
+      expect(await screen.findByRole('alert')).toHaveTextContent(title)
+      expect(screen.queryByText(secret)).toBeNull()
+      const action = reason === 'server_9' ? 'Back' : 'Try again'
+      expect(button(action)).toHaveFocus()
+      if (reason === 'server_9') {
+        expect(screen.queryByText('Try again')).toBeNull()
+        expect(await screen.findByText(/Your build is 3ecee3b/)).toBeVisible()
+      }
+      fireEvent.click(button('Summary for host'))
+      expect(screen.getByRole('heading', { name: 'Summary for your host' })).toHaveFocus()
+      expect(writeText).not.toHaveBeenCalled()
+      const expected =
+        'Sideband 0.1.4-alpha.5  ·  3ecee3b  ·  Windows\nStep    Find server\n' + outcome
+      const box = screen.getByLabelText('Host summary')
+      expect(box.textContent).toBe(expected)
+      button('Copy summary').focus()
+      fireEvent.click(button('Copy summary'))
+      await screen.findByText(/^Copied\./)
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(expected)
+      expect(button('Copy summary')).toHaveFocus()
+      escape()
+      expect(button('Summary for host')).toHaveFocus()
+      escape()
+      expect(button('Find server')).toHaveFocus()
+      expect(screen.getByText('friends.example')).toBeVisible()
+      expect(invoke).toHaveBeenCalledOnce()
+      expect(probeServer).toHaveBeenCalledExactlyOnceWith(address, metadata.fingerprint)
+      expect(connect).not.toHaveBeenCalled()
+      expect(approveFingerprint).not.toHaveBeenCalled()
+    },
+  )
+
+  it('focuses and selects the same allowlisted text on clipboard denial, then retries the manual destination', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error(secret))
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    vi.mocked(probeServer).mockRejectedValueOnce({ code: 'timeout', message: secret })
+    const input = await open()
+    native({ version: secret, commit: secret, target: 'aarch64-apple-darwin' })
+    fireEvent.change(input, { target: { value: 'friends.example:5781' } })
+    fireEvent.click(button('Find server'))
+    await screen.findByRole('alert')
+    fireEvent.click(button('Summary for host'))
+    fireEvent.click(button('Copy summary'))
+    await screen.findByText(/press Command\+C/)
+    const box = screen.getByLabelText('Host summary')
+    expect(box).toHaveFocus()
+    expect(box.textContent).toBe(
+      'Sideband Unknown version  ·  Unknown revision  ·  macOS\nStep    Find server\nThe connection timed out.',
+    )
+    expect(window.getSelection()?.toString()).toBe(box.textContent)
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(box.textContent)
+    fireEvent.click(button('Back'))
+    expect(button('Summary for host')).toHaveFocus()
+    vi.unstubAllGlobals()
+    fireEvent.click(button('Try again'))
+    await screen.findByText('Trust this server?')
+    expect(probeServer).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(probeServer).mock.calls[0]).toEqual(vi.mocked(probeServer).mock.calls[1])
+    expect(screen.queryByText(/Clipboard blocked/)).toBeNull()
+  })
+
+  it('does not apply an old failure or retry after editing the target', async () => {
+    const lookup = deferred<typeof metadata>()
+    vi.mocked(probeServer)
+      .mockReturnValueOnce(lookup.promise)
+      .mockRejectedValueOnce({ code: 'timeout' })
+    const input = await open()
+    fireEvent.change(input, { target: { value: 'first.example' } })
+    fireEvent.click(button('Find server'))
+    fireEvent.change(input, { target: { value: 'second.example' } })
+    fireEvent.click(button('Find server'))
+    await screen.findByText('The server took too long to respond')
+    await act(async () => lookup.reject({ code: 'server_details' }))
+    expect(screen.queryByText('We couldn’t load the server details')).toBeNull()
+    fireEvent.change(input, { target: { value: 'third.example' } })
+    expect(screen.queryByText('Summary for host')).toBeNull()
+    expect(button('Find server')).toBeEnabled()
+    expect(probeServer).toHaveBeenCalledTimes(2)
+  })
+
+  it('recovers a saved server without switching the membership or exposing raw errors', async () => {
+    const saved = {
+      ...address,
+      id: 'friends',
+      label: 'Friends',
+      profileUsername: 'night.owl',
+      unread: 0,
+      profileSelection: {
+        memberships: [{ profileId: 'primary', userId: 'u', name: 'Tommy' }],
+        defaultId: 'primary',
+        revision: 'r1',
+      },
+      status: { kind: 'disconnected' as const },
+    }
+    useAppStore.setState({ servers: [saved], selectedServerId: saved.id, connectOpen: false })
+    vi.mocked(connect)
+      .mockRejectedValueOnce({ code: 'timeout', message: secret })
+      .mockResolvedValueOnce({
+        serverId: saved.id,
+        label: saved.label,
+        status: { kind: 'connected' },
+      })
+    render(<ServerHome />)
+    fireEvent.click(button('Connect as Tommy'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t reconnect in time')
+    expect(screen.queryByText(secret)).toBeNull()
+    fireEvent.click(button('Summary for host'))
+    const box = screen.getByLabelText('Host summary')
+    expect(box).toHaveTextContent('Reconnect to saved server')
+    expect(box).not.toHaveTextContent(/night.owl|friends|Tommy|primary|r1/)
+    expect(connect).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(button('Summary for host')).toHaveFocus()
+    fireEvent.click(button('Try again'))
+    await waitFor(() => expect(useAppStore.getState().servers[0]?.status.kind).toBe('connected'))
+    expect(connect).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(connect).mock.calls[0]).toEqual(vi.mocked(connect).mock.calls[1])
+  })
 })

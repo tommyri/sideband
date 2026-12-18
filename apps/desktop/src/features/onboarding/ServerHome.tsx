@@ -120,7 +120,13 @@ export function ServerHome() {
           )}
           <ServerNotices server={server.id} />
           {offline && (
-            <SavedServerConnection key={server.id} server={server} profileName={profile?.name} />
+            <SavedServerConnection
+              key={[server.id, server.httpsPort, server.profileUsername, selection?.revision].join(
+                ':',
+              )}
+              server={server}
+              profileName={profile?.name}
+            />
           )}
           {server.status.kind === 'connecting' && <p role="status">Connecting to the server…</p>}
           <details className="setup-checklist" open={!offline}>

@@ -52,6 +52,32 @@ pub(crate) fn api_error(error: ClientError) -> ApiError {
     }
 }
 
+/// Only classify evidence from discovery or the initial sign-in. In particular,
+/// a closed control stream is not a missing saved session (`disconnected`).
+pub(crate) fn connection_error(error: ClientError) -> ApiError {
+    use ss_net::control::ControlError;
+    match error {
+        ClientError::Network(NetworkError::AddressLookup) => {
+            ApiError::new("address_lookup", "Could not look up the server address.")
+        }
+        ClientError::Network(ref source) if source.is_timeout() => api_error(ClientError::Timeout),
+        ClientError::Control(
+            ControlError::Closed | ControlError::Read(_) | ControlError::Write(_),
+        ) => ApiError::new("connection_lost", "The connection was lost during sign-in."),
+        // Preserve existing trust, authentication and protocol decisions.
+        ClientError::Network(
+            NetworkError::Untrusted { .. }
+            | NetworkError::FingerprintChanged { .. }
+            | NetworkError::Tls(_),
+        )
+        | ClientError::Server { .. }
+        | ClientError::Disconnected
+        | ClientError::Timeout => api_error(error),
+        // Transport and storage errors can include an address or a local path.
+        _ => ApiError::new("client", "The connection failed."),
+    }
+}
+
 pub(crate) fn status(state: &ConnectionState) -> ConnectionStatus {
     match state {
         ConnectionState::Disconnected => ConnectionStatus::Disconnected,
@@ -356,7 +382,7 @@ pub(crate) async fn sign_in(
     } else {
         request.await
     }
-    .map_err(api_error)?;
+    .map_err(connection_error)?;
     if let Some(verified) = invitation
         && let Err(error) = verified.remember()
     {
@@ -734,6 +760,50 @@ pub(crate) async fn history(
 #[cfg(test)]
 mod tests {
     use super::{ClientEvent, broadcast, next_event, parse_server_id};
+
+    #[test]
+    fn connection_failures_use_evidence_not_error_text() {
+        use super::{ClientError, NetworkError, connection_error};
+        use ss_client_core::v1;
+        let secret = "lookup timeout: private-host.example:8443/invite";
+        for (source, expected) in [
+            (NetworkError::AddressLookup.into(), "address_lookup"),
+            (ClientError::Timeout, "timeout"),
+            (
+                ss_net::control::ControlError::Closed.into(),
+                "connection_lost",
+            ),
+            (ClientError::Disconnected, "disconnected"),
+            (
+                NetworkError::Io(std::io::Error::other(secret)).into(),
+                "client",
+            ),
+            (ClientError::Protocol(secret), "client"),
+            (ClientError::Storage(secret.into()), "client"),
+        ] {
+            let failure = connection_error(source);
+            assert_eq!(failure.code, expected);
+            assert!(!failure.message.contains(secret));
+            assert!(failure.detail.is_none());
+        }
+        // Only the server's explicit protocol-version response warrants
+        // asking a guest to install a different build.
+        for (code, expected) in [
+            (v1::ErrorCode::ProtocolVersion, "server_9"),
+            (v1::ErrorCode::Invalid, "server_4"),
+            (v1::ErrorCode::Unauthenticated, "server_1"),
+        ] {
+            let failure = connection_error(
+                v1::Error {
+                    code: code.into(),
+                    message: "unsupported protocol version".into(),
+                    ..Default::default()
+                }
+                .into(),
+            );
+            assert_eq!(failure.code, expected);
+        }
+    }
 
     #[test]
     fn fingerprint_approval_can_only_record_a_first_visit() {

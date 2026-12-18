@@ -16,6 +16,18 @@ code (the Windows hook fallback, or a waiver in T-106).
 
 ## Current work order
 
+**18 December · Help during the first trial.** [Connection troubleshooting](T-208-connection-troubleshooting.md)
+offers recovery in place and a short summary for the host.
+[Report a problem](T-209-report-a-problem.md) opens from Help and Diagnostics,
+including offline. The note stays out unless the author includes it.
+Both approved designs are implemented. Next, run the [installed checks](../../alpha-test-checklist.md#connection-help-and-problem-reports)
+on Windows x64 first. Repeat reporting on Apple silicon.
+
+The desktop suite passed 786 frontend tests, 290 native tests and 126
+Chromium checks. Two native tests were ignored. All 52 transport tests
+passed. The 22 affected browser checks passed again after the final
+focus, sizing and first-reading changes.
+
 **18 December · Installation.** [Resume an invitation after installation](T-207-download-to-join.md)
 and the website’s **W-009 · Return to your invitation** passed a local
 two-site check with simulated downloads. Guests still ask their host for
@@ -485,6 +497,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-205](T-205-first-profile.md) | P1 · Simplify first profile and username setup | M | T-192 | awaiting-acceptance |
 | [T-206](T-206-first-voice.md) | P1 · Check a headset before the first call | M | T-051, T-154, T-192 | awaiting-acceptance |
 | [T-207](T-207-download-to-join.md) | P1 · Resume an invitation after installing Sideband | M | T-075, T-203 | awaiting-acceptance |
+| [T-208](T-208-connection-troubleshooting.md) | P0 · Help guests troubleshoot a failed connection | M | T-203, T-204, T-205 | awaiting-acceptance |
+| [T-209](T-209-report-a-problem.md) | P1 · Report a problem with a local diagnostic snapshot | M | T-076, T-160 | awaiting-acceptance |
 
 ## Dependency graph
 
@@ -688,6 +702,8 @@ flowchart TD
     T192 --> T205
     T051 & T154 & T192 --> T206
     T075 & T203 --> T207
+    T203 & T204 & T205 --> T208
+    T076 & T160 --> T209
 ```
 <!-- plan-index:graph:end -->
 
@@ -724,7 +740,7 @@ The generator uses the tables above and ignores status. Use the
 | 20 | T-153, T-158, T-171, T-172, T-176, T-187, T-192 |
 | 21 | T-155, T-157, T-159, T-161, T-177, T-193, T-205, T-206 |
 | 22 | T-160, T-162, T-163, T-178, T-188, T-196, T-197, T-203, T-204 |
-| 23 | T-173, T-186, T-198, T-199, T-207 |
+| 23 | T-173, T-186, T-198, T-199, T-207, T-208, T-209 |
 | 24 | T-174, T-179, T-180, T-200 |
 | 25 | T-175, T-181, T-183 |
 | 26 | T-182, T-184, T-189 |

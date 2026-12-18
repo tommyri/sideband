@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict'
 import { fixture, local } from '../src/features/diagnostics/fixture.ts'
 
-export async function checkDiagnostics(page, url, capture = async () => {}) {
-  const errors = []
-  page.on('pageerror', (error) => errors.push(error.message))
+async function setup(page) {
   await page.addInitScript(
     ({ fixture, local }) => {
       const stream = {
@@ -54,9 +52,38 @@ export async function checkDiagnostics(page, url, capture = async () => {}) {
         logs: 'No file logs on this device',
       }
       window.reading = { snapshot, local }
+      const callbacks = new Map()
+      let handler = 0
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+        unregisterListener: (_, id) => callbacks.delete(id),
+      }
       window.__TAURI_INTERNALS__ = {
+        transformCallback: (callback) => {
+          callbacks.set(++handler, callback)
+          return handler
+        },
+        unregisterCallback: (id) => callbacks.delete(id),
         metadata: { currentWindow: { label: 'diagnostics' } },
         invoke: async (command, args) => {
+          if (command === 'plugin:event|listen') {
+            window.signalReport = () => {
+              window.requested = true
+              callbacks.get(args.handler)?.({ event: args.event, id: args.handler, payload: null })
+            }
+            return args.handler
+          }
+          if (command === 'take_problem_request') {
+            const pending = window.requested
+            window.requested = false
+            return pending
+          }
+          if (command === 'finish_problem_report') window.finished = true
+          if (command === 'save_problem_report') {
+            if (window.save === 'denied') throw new Error('Simulated write error')
+            if (window.save === 'cancelled') return false
+            window.saved = args.files
+            return true
+          }
           if (command === 'diagnostics_snapshot') return structuredClone(window.reading)
           if (command === 'test_build_identity')
             return { version: '0.1.3', channel: 'Alpha', commit: '9a509b0' }
@@ -69,6 +96,11 @@ export async function checkDiagnostics(page, url, capture = async () => {}) {
     },
     { fixture, local },
   )
+}
+export async function checkDiagnostics(page, url, capture = async () => {}) {
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await setup(page)
   await page.goto(url + '/#diagnostics')
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.getByText('24 ms').waitFor()
@@ -133,5 +165,139 @@ export async function checkDiagnostics(page, url, capture = async () => {}) {
   })
   await page.getByText('Offline', { exact: true }).waitFor()
   assert.equal(await page.getByText('24 ms').count(), 0)
+  assert.deepEqual(errors, [])
+}
+
+export async function checkProblemReport(page, url) {
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await setup(page)
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text) => {
+          if (window.refuse) throw new Error('Clipboard unavailable')
+          window.copied = text
+        },
+      },
+    })
+  })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const note = page.getByRole('textbox', { name: 'What happened?' })
+  const include = page.getByRole('checkbox', { name: /Include my note/ })
+  const preview = page.getByRole('region', { name: 'Text to copy' })
+  const words = 'The stream froze when I switched to fullscreen. I could still hear everyone.'
+  const capture = async (name) => {
+    const size = page.viewportSize().width
+    assert.ok(
+      await page
+        .locator('main.problem-report')
+        .evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth + 1 &&
+            el.querySelector('footer').getBoundingClientRect().bottom <= innerHeight + 1,
+        ),
+      name,
+    )
+    if (process.env.PROFILE_ACCESS_SHOT)
+      await page.screenshot({
+        path: process.env.PROFILE_ACCESS_SHOT + '/report-' + name + '-' + size + '.png',
+      })
+  }
+  await page.goto(url + '/#diagnostics')
+  await page.getByText('24 ms').waitFor()
+  await button('Report a problem').click()
+  await note.fill(words)
+  assert.ok(!(await include.isChecked()))
+  await capture('draft')
+  // A disconnected session and a second request from Help must not replace the draft.
+  await page.evaluate(() => {
+    const { local, snapshot } = window.reading
+    Object.assign(local, { sessionKey: null, host: null, serverName: null, room: null })
+    Object.assign(snapshot, {
+      connection: null,
+      transport: null,
+      voice: null,
+      details: null,
+      watching: [],
+      sending: null,
+    })
+    window.signalReport()
+  })
+  await page.waitForFunction(
+    () =>
+      !window.requested &&
+      document.querySelector('.diagnostics-workspace[hidden]')?.textContent.includes('Offline'),
+  )
+  assert.equal(await note.inputValue(), words)
+  await button('Review report').click()
+  const initial = await preview.textContent()
+  assert.ok(!initial.includes(words))
+  assert.match(initial, /24 ms/)
+  await button('ZIP contents').click()
+  await button('View notes.txt').click()
+  assert.equal(await page.getByLabel('notes.txt preview').innerText(), 'Empty file')
+  await page.keyboard.press('Escape')
+  await button('Edit').click()
+  await include.check()
+  await button('Review report').click()
+  const text = await preview.textContent()
+  assert.equal(text, initial + '\nMy note\n' + words)
+  await capture('review')
+  await button('Copy text').click()
+  await page.getByText(/Copied. Paste the report/).waitFor()
+  assert.equal(await page.evaluate(() => window.copied), text)
+  await page.evaluate(() => {
+    window.refuse = true
+  })
+  await button('Copy text').click()
+  await page.getByText(/Clipboard blocked/).waitFor()
+  await preview.press('Control+a')
+  assert.equal(await page.evaluate(() => getSelection().toString()), text)
+  await button('ZIP contents').click()
+  await capture('files')
+  const expected = {}
+  for (const filename of ['report.json', 'schema.json', 'diagnostics.log', 'notes.txt']) {
+    await button('View ' + filename).click()
+    expected[filename] = await page.getByLabel(filename + ' preview').textContent()
+    await button('Back to files').click()
+    for (const value of Object.values(local).flat()) assert.ok(!expected[filename].includes(value))
+    assert.equal(expected[filename].includes(words), filename === 'notes.txt')
+  }
+  assert.equal(JSON.parse(expected['report.json']).finalContext.latest.transport.rttMs, 24)
+  await page.evaluate(() => {
+    window.save = 'denied'
+  })
+  await button('Save ZIP').click()
+  await page.getByText(/Couldn’t save the ZIP/).waitFor()
+  await page.evaluate(() => {
+    window.save = 'cancelled'
+  })
+  await button('Save ZIP').click()
+  assert.equal(await page.evaluate(() => window.saved), undefined)
+  await page.evaluate(() => {
+    window.save = 'allowed'
+  })
+  await button('Save ZIP').click()
+  await page.getByText(/ZIP saved/).waitFor()
+  const saved = await page.evaluate(() =>
+    Object.fromEntries(
+      window.saved.map((file) => [file.name, new TextDecoder().decode(new Uint8Array(file.bytes))]),
+    ),
+  )
+  assert.deepEqual(saved, expected)
+  await button('Done').click()
+  await button('Report a problem').waitFor()
+  await page.evaluate(() => window.signalReport())
+  await note.waitFor()
+  assert.equal(await note.inputValue(), '')
+  await page.getByText(/You’re offline/).waitFor()
+  await capture('offline')
+  await button('Discard').click()
+  await page.waitForFunction(() => window.finished)
+  await page.goto(url + '/?help#diagnostics/report')
+  await note.waitFor()
+  assert.equal(await note.inputValue(), '')
+  await page.waitForFunction(() => location.hash === '#diagnostics')
   assert.deepEqual(errors, [])
 }

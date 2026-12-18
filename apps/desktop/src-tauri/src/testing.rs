@@ -1,9 +1,10 @@
 //! Local, explicit export only. No app stores, raw logs or microphone data are read.
-use crate::types::ApiError;
+use crate::{file_dialog::FileDialog, types::ApiError};
 use serde::Deserialize;
 use std::{
     fs::OpenOptions,
     io::Write,
+    path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::Manager;
@@ -134,6 +135,60 @@ fn archive(
     word(&mut out, 0);
     Ok(out)
 }
+
+pub(crate) const REPORT_DIALOG: FileDialog = FileDialog {
+    title: "Save problem report",
+    filter: "Sideband report",
+    extension: "zip",
+    save_as: Some("Sideband report.zip"),
+};
+
+fn save_report(path: &Path, files: &[ExportFile]) -> Result<(), ApiError> {
+    // Unlike guided tests, a problem report can never carry a recording.
+    // The archive validator also requires unique, known filenames.
+    if files.len() != 4 {
+        return Err(error("Expected four report files"));
+    }
+    let bytes = archive(files, false, false)?;
+    let mut dest = path.to_owned();
+    match path.extension() {
+        None => {
+            dest.set_extension("zip");
+        }
+        Some(ext) if ext.eq_ignore_ascii_case("zip") => {}
+        _ => return Err(error("Choose a ZIP file")),
+    }
+    let failed = |_| error("Could not save the report");
+    let mut file =
+        tempfile::NamedTempFile::new_in(dest.parent().ok_or_else(|| error("Choose a folder"))?)
+            .map_err(failed)?;
+    file.write_all(&bytes).map_err(failed)?;
+    file.as_file().sync_all().map_err(failed)?;
+    file.persist_noclobber(dest).map_err(|e| failed(e.error))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn save_problem_report(
+    window: tauri::Window,
+    files: Vec<ExportFile>,
+) -> Result<bool, ApiError> {
+    if window.label() != "diagnostics" {
+        return Err(error("Expected Diagnostics window"));
+    }
+    let Some(path) = REPORT_DIALOG
+        .pick(&window)
+        .await
+        .map_err(|()| error("Cannot choose a file"))?
+    else {
+        return Ok(false);
+    };
+    tauri::async_runtime::spawn_blocking(move || save_report(&path, &files))
+        .await
+        .map_err(|_| error("Could not save the report"))??;
+    Ok(true)
+}
+
 #[tauri::command]
 pub async fn export_test_report(
     app: tauri::AppHandle,
@@ -173,6 +228,44 @@ mod tests {
             name: "report.json".into(),
             bytes: br#"{"schemaVersion":1,"runId":"test"}"#.to_vec(),
         }
+    }
+
+    #[test]
+    fn problem_report_writes_exactly_the_reviewed_files_without_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report");
+        let mut files = vec![report()];
+        for (name, body) in [
+            ("schema.json", "{}"),
+            ("diagnostics.log", "[]"),
+            ("notes.txt", "No sound"),
+        ] {
+            files.push(ExportFile {
+                name: name.into(),
+                bytes: body.as_bytes().to_vec(),
+            });
+        }
+        save_report(&path, &files).unwrap();
+        let zip = path.with_extension("zip");
+        let saved = std::fs::read(&zip).unwrap();
+        let mut offset = 0;
+        for file in &files {
+            assert_eq!(&saved[offset..offset + 4], b"PK\x03\x04");
+            let start = offset + 30;
+            let data = start + file.name.len();
+            assert_eq!(&saved[start..data], file.name.as_bytes());
+            offset = data + file.bytes.len();
+            assert_eq!(&saved[data..offset], &file.bytes);
+        }
+        assert_eq!(&saved[offset..offset + 4], b"PK\x01\x02");
+        files[3].bytes.clear();
+        assert!(save_report(&zip, &files).is_err());
+        assert_eq!(saved, std::fs::read(&zip).unwrap());
+        assert!(save_report(&path.with_extension("exe"), &files).is_err());
+        assert!(save_report(&path, &files[0..3]).is_err());
+        files[3].name = "recording.wav".into();
+        assert!(save_report(&dir.path().join("other.zip"), &files).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
     #[test]
     fn zip_has_valid_crc_and_directory() {

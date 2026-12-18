@@ -6,16 +6,17 @@ import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
 import {
   checkInvitation,
+  checkConnectionHelp,
   checkProfileRetry,
   checkAddress,
   checkStartupLink,
   checkPairingFirst,
 } from './invitation.mjs'
-import { checkPreferredServer } from './preferred-server.mjs'
+import { checkPreferredServer, checkSavedRetry } from './preferred-server.mjs'
 import { checkHeadset } from './headset.mjs'
 import { checkBackupReminder } from './backup-reminder.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
-import { checkDiagnostics } from './diagnostics.mjs'
+import { checkDiagnostics, checkProblemReport } from './diagnostics.mjs'
 import { checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
 import { checkPicker, checkLiveQuality } from './share-picker.mjs'
 import { checkAttachments } from './attachments.mjs'
@@ -46,6 +47,7 @@ for (const viewport of [
 ]) {
   for (const check of [
     checkInvitation,
+    checkConnectionHelp,
     checkProfileRetry,
     checkAddress,
     checkStartupLink,
@@ -58,11 +60,24 @@ for (const viewport of [
       await check(page, 'http://127.0.0.1:' + server.httpServer.address().port)
     })
   }
+  const diagnosticsSize = viewport.width === 760 ? viewport : { width: 960, height: 704 }
+  test(`Problem reports preserve a private snapshot at ${diagnosticsSize.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport: diagnosticsSize })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkProblemReport(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
   test(`Local headset check from Welcome and Settings at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkHeadset(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`Saved connection retries the same membership at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkSavedRetry(page, 'http://127.0.0.1:' + server.httpServer.address().port)
   })
   test(`Preferred server opens Welcome after explicit recovery at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
@@ -1602,7 +1617,7 @@ test('restore from a verified address, then confirm the restored membership', as
             }
           case 'connect':
             window.profileSignIn = args.input
-            throw { code: 'unreachable', message: 'Server is offline.' }
+            throw { code: 'connection_lost', message: 'Internal connection error' }
           case 'plugin:event|listen':
             return args.handler
           default:
@@ -1649,7 +1664,10 @@ test('restore from a verified address, then confirm the restored membership', as
   assert.equal(await page.getByLabel('Password', { exact: true }).count(), 0)
   assert.equal(await page.getByLabel('Invite code', { exact: true }).count(), 0)
   await signIn.click()
-  await page.getByRole('alert').filter({ hasText: 'Cannot reach' }).waitFor()
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'We lost the connection while joining' })
+    .waitFor()
   assert.deepEqual(await page.evaluate(() => window.profileSignIn), {
     host: 'games.example',
     port: 443,
@@ -3224,6 +3242,7 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
     'Fix my microphone',
     'Link another computer',
     'User guide',
+    'Report a problem',
     'Guided voice tests',
   ]
   for (const [index, viewport] of [
@@ -3236,6 +3255,7 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
     await page.addInitScript(connectRoom, { roomName })
     await page.addInitScript(() => {
       window.openedLinks = []
+      window.requestedReports = 0
       window.helpProfile = 'Jules'
       const ready = setInterval(() => {
         const bridge = window.__TAURI_INTERNALS__
@@ -3244,6 +3264,10 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
         const invoke = bridge.invoke
         bridge.helpWrapped = true
         bridge.invoke = async (command, args) => {
+          if (command === 'open_problem_report') {
+            window.requestedReports++
+            return
+          }
           if (command === 'get_local_profile') return window.helpProfile
           if (command === 'test_build_identity') return { commit: 'unknown', dirty: true }
           if (command === 'open_chat_link') {
@@ -3329,6 +3353,13 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
       )
       assert.ok(await focused(help))
 
+      await choose('Report a problem', keyboard)
+      assert.equal(await page.evaluate(() => window.requestedReports), keyboard ? 2 : 1)
+      assert.ok(await focused(help))
+      await page
+        .getByRole('region', { name: 'Voice controls' })
+        .getByText(roomName, { exact: true })
+        .waitFor()
       await choose('Guided voice tests', keyboard)
       const tests = page.getByRole('dialog', { name: 'Guided voice tests' })
       await assertReachable(tests.getByRole('button', { name: 'Start run' }))

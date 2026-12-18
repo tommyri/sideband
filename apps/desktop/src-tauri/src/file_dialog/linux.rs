@@ -1,49 +1,49 @@
 //! Tauri owns the GTK main loop. Keep the native dialog on that thread and
 //! return only a local path to the existing bounded reader or no-clobber writer.
-use super::{ApiError, PathBuf, file_error};
+use super::{FileDialog, PathBuf};
 use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType, prelude::*};
 
-pub(super) async fn pick(window: &tauri::Window, save: bool) -> Result<Option<PathBuf>, ApiError> {
-    if window.label() != "main" {
-        return Err(file_error("window"));
-    }
+pub(super) async fn pick(
+    window: &tauri::Window,
+    options: FileDialog,
+) -> Result<Option<PathBuf>, ()> {
     let (send, receive) = tokio::sync::oneshot::channel();
     let parent = window.clone();
     window
         .run_on_main_thread(move || {
             gtk::glib::MainContext::default().spawn_local(async move {
                 let result = match parent.gtk_window() {
-                    Ok(parent) => choose(&parent, save).await,
-                    Err(error) => Err(file_error(error)),
+                    Ok(parent) => choose(&parent, options).await,
+                    Err(_) => Err(()),
                 };
                 let _ = send.send(result);
             });
         })
-        .map_err(file_error)?;
-    receive.await.map_err(file_error)?
+        .map_err(|_| ())?;
+    receive.await.map_err(|_| ())?
 }
 
-async fn choose(parent: &impl IsA<gtk::Window>, save: bool) -> Result<Option<PathBuf>, ApiError> {
-    let (title, action) = if save {
-        ("Save profile backup", FileChooserAction::Save)
+async fn choose(
+    parent: &impl IsA<gtk::Window>,
+    options: FileDialog,
+) -> Result<Option<PathBuf>, ()> {
+    let action = if options.save_as.is_some() {
+        FileChooserAction::Save
     } else {
-        ("Choose a backup file", FileChooserAction::Open)
+        FileChooserAction::Open
     };
-    let dialog = FileChooserNative::new(Some(title), Some(parent), action, None, None);
+    let dialog = FileChooserNative::new(Some(options.title), Some(parent), action, None, None);
     dialog.set_modal(true);
     dialog.set_local_only(true);
     let filter = FileFilter::new();
-    filter.set_name(Some("Sideband profile backup"));
-    filter.add_pattern("*.sideband-backup");
+    filter.set_name(Some(options.filter));
+    filter.add_pattern(&format!("*.{}", options.extension));
     dialog.add_filter(filter);
-    if save {
-        dialog.set_current_name("My profile.sideband-backup");
+    if let Some(name) = options.save_as {
+        dialog.set_current_name(name);
     }
     let result = match dialog.run_future().await {
-        ResponseType::Accept => dialog
-            .filename()
-            .map(Some)
-            .ok_or_else(|| file_error("path")),
+        ResponseType::Accept => dialog.filename().map(Some).ok_or(()),
         _ => Ok(None),
     };
     dialog.destroy();
@@ -59,16 +59,31 @@ mod tests {
     fn linux_backup_cancel_native_pickers() {
         gtk::init().unwrap();
         let parent = gtk::Window::new(gtk::WindowType::Toplevel);
-        for save in [true, false] {
+        for options in [
+            FileDialog {
+                title: "Backup",
+                filter: "Backup",
+                extension: "sideband-backup",
+                save_as: Some("My profile.sideband-backup"),
+            },
+            FileDialog {
+                title: "Open",
+                filter: "Backup",
+                extension: "sideband-backup",
+                save_as: None,
+            },
+            crate::testing::REPORT_DIALOG,
+        ] {
+            let save = options.save_as.is_some();
             gtk::glib::idle_add_local_once(move || {
                 let dialog = gtk::Window::list_toplevels()
                     .into_iter()
                     .find_map(|window| window.downcast::<gtk::FileChooserDialog>().ok())
-                    .expect("visible native backup picker");
+                    .expect("visible native file picker");
                 assert_eq!(dialog.action() == FileChooserAction::Save, save);
                 dialog.response(ResponseType::Cancel);
             });
-            let result = gtk::glib::MainContext::default().block_on(choose(&parent, save));
+            let result = gtk::glib::MainContext::default().block_on(choose(&parent, options));
             assert!(result.unwrap().is_none());
         }
     }

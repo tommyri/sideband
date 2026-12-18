@@ -238,3 +238,87 @@ export async function checkPairingFirst(page, url) {
   assert.equal(await field.inputValue(), '')
   assert.equal(await page.getByText(/privatetest/).count(), 0)
 }
+
+// The failed HTTPS request can contain the full URL. Neither its text nor
+// surrounding invitation fields may reach the clipboard or manual selection.
+export async function checkConnectionHelp(page, url) {
+  await setup(page, url, direct)
+  await page.evaluate((link) => {
+    const bridge = window.__TAURI_INTERNALS__
+    const base = bridge.invoke
+    window.probes = 0
+    window.creations = 0
+    window.logins = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          if (window.copied) throw new Error('Clipboard unavailable')
+          window.copied = text
+        },
+      },
+    })
+    bridge.invoke = async (command, args, options) => {
+      if (command === 'test_build_identity')
+        return {
+          commit: '3ecee3b' + 'f'.repeat(33),
+          version: '0.1.3',
+          target: 'x86_64-pc-windows-msvc',
+        }
+      if (command === 'probe_server' && ++window.probes === 1)
+        throw { code: 'server_details', message: link, detail: 'C:\\Users\\private' }
+      if (command === 'create_local_profile') window.creations++
+      if (command === 'connect') {
+        window.logins.push(args.input)
+        if (window.logins.length === 1) throw { code: 'connection_lost', message: link }
+      }
+      return base(command, args, options)
+    }
+  }, direct)
+  const trigger = button(page, 'Summary for host')
+  const retry = button(page, 'Try again')
+  const preview = page.getByLabel('Host summary')
+  const focused = (control) => control.evaluate((el) => el === document.activeElement)
+  await button(page, 'Find server').click()
+  await page.getByRole('alert').filter({ hasText: 'We couldn’t load the server details' }).waitFor()
+  await capture(page, 'connection-details')
+  assert.ok(await focused(retry))
+  await page.keyboard.press('Tab')
+  assert.ok(await focused(trigger))
+  await page.keyboard.press('Enter')
+  await page.getByText(/Sideband 0.1.3/).waitFor()
+  assert.ok(await focused(page.getByRole('heading', { name: 'Summary for your host' })))
+  const expected =
+    'Sideband 0.1.3  ·  3ecee3b  ·  Windows\nStep    Find server\nThe server answered, but its details didn’t load.'
+  assert.equal(await preview.textContent(), expected)
+  await capture(page, 'connection-summary')
+  await button(page, 'Copy summary').click()
+  await page.getByText(/Copied. Paste the summary/).waitFor()
+  assert.equal(await page.evaluate(() => window.copied), expected)
+  await button(page, 'Copy summary').click()
+  await page.getByText(/Clipboard blocked/).waitFor()
+  assert.equal(await page.evaluate(() => getSelection().toString()), expected)
+  await capture(page, 'connection-blocked')
+  await page.keyboard.press('Escape')
+  await trigger.waitFor()
+  assert.ok(await focused(trigger))
+  assert.equal(await page.evaluate(() => window.probes), 1)
+  assert.equal(await page.evaluate(() => window.trustWrites), 0)
+  await retry.click()
+  await page.getByLabel('Profile name').fill('Tommy')
+  await page.getByLabel('Username on Night Shift').fill('nightowl')
+  await button(page, 'Join with profile').click()
+  await page.getByText('We lost the connection while joining').waitFor()
+  await capture(page, 'connection-retry')
+  await trigger.click()
+  assert.match(await preview.textContent(), /Join with profile/)
+  assert.doesNotMatch(await preview.textContent(), /Night Shift|nightowl|Tommy|sideband:\/\//i)
+  await button(page, 'Back').click()
+  assert.equal(await page.getByLabel('Username on Night Shift').inputValue(), 'nightowl')
+  await retry.click()
+  await button(page, 'Open #general').waitFor()
+  const [first, next] = await page.evaluate(() => window.logins)
+  assert.equal(first.inviteCode, code)
+  assert.deepEqual(first, next)
+  assert.equal(await page.evaluate(() => window.creations), 1)
+}

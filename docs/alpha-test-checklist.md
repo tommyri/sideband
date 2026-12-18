@@ -8,6 +8,20 @@ Use this list after installing a matched Sideband alpha on the Mac, Windows PC a
 - Use a test membership that can send a text message and join a voice room on the VPS. For sync and pairing, enable **Offer profile sync to members** on that test server. On the Mac, select it as your sync server and use **Link a device** to pair a fresh Windows installation if needed. Keep the Mac signed in, outside voice, and note the server username and role you expect on Windows. [Hosting sync](self-hosting.md#offer-encrypted-profile-sync-to-members) · [Pairing guide](user-guide.md#use-a-sideband-profile-on-mac-or-windows)
 - For a fresh-profile check, use a separate OS user or a spare test installation. Keep your everyday profile and its Keychain entries intact.
 
+## Connection help and problem reports
+
+Use the same revision on both sides. Start on Windows x64, then repeat
+the report checks on Apple silicon. Use disposable data. Keep reports,
+addresses, invitation codes, notes and fingerprints out of test records.
+
+| Step | Check |
+|---|---|
+| Connection help | Pause a disposable test server. Ask a guest to open its invitation, choose **Find server** and explain what happened without coaching. Have them preview **Summary for host**. Compare the copied text in a local editor. Only the build, OS, step and reason should appear. |
+| Retry | Restore service. Return to the failure and retry through Welcome. Repeat during Join, from the saved membership and with automatic startup. Keep the same profile, username and invitation. Verify a changed identity still stops sign-in. |
+| Capture while gaming | During a call with a screen share, open **Help → Report a problem**. Try the same action from Diagnostics. Verify the call continues and a pending note and snapshot survive a connection change. Check the first reading and an offline launch separately. |
+| Review and save | Type a harmless marker. Review and copy with the checkbox off. Check the clipboard and extract the saved ZIP locally. The marker must be absent everywhere. Opt in and repeat with a new filename. Only the copied note and `notes.txt` should contain it. Compare the other three files to their previews. |
+| Cancel and recover | Try Escape, cancel the file chooser and retry a failed save. Confirm no partial ZIP and no replacement of an earlier file. Check that closing and reopening the window clears an unfinished draft. |
+
 ## Windows · connect a saved server after pairing
 
 [Issue #52](https://github.com/tommyri/sideband/issues/52)

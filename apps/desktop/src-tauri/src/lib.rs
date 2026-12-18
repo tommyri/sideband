@@ -11,6 +11,7 @@ mod config_tests;
 mod diagnostics;
 mod dm;
 mod emoji;
+mod file_dialog;
 mod input;
 mod moderation_admin;
 mod notifications;
@@ -136,9 +137,13 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         diagnostics::diagnostics_snapshot,
         diagnostics::diagnostics_selection,
         diagnostics::open_diagnostics,
+        diagnostics::open_problem_report,
+        diagnostics::take_problem_request,
+        diagnostics::finish_problem_report,
         diagnostics::open_diagnostics_folder,
         testing::test_build_identity,
         testing::export_test_report,
+        testing::save_problem_report,
         current_app_link,
         profile::pairing::pair_start,
         profile::pairing::pair_join,

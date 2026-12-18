@@ -118,7 +118,12 @@ fn capability_grants_only_what_the_frontend_imports() {
     assert_eq!(popup["permissions"], serde_json::json!(startup));
     let diagnostics = json("capabilities/diagnostics.json");
     assert_eq!(diagnostics["windows"], serde_json::json!(["diagnostics"]));
-    assert_eq!(diagnostics["permissions"], serde_json::json!(startup));
+    let mut report_permissions = startup.clone();
+    report_permissions.extend(["core:event:allow-listen", "core:event:allow-unlisten"]);
+    assert_eq!(
+        diagnostics["permissions"],
+        serde_json::json!(report_permissions)
+    );
     needed.extend(startup.into_iter().map(str::to_owned));
     let capability = json("capabilities/default.json");
     assert_eq!(capability["windows"], serde_json::json!(["main"]));

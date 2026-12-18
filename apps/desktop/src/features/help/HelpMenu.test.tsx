@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.mocked(invokeBridge).mockImplementation(async (command) => {
     if (command === 'get_local_profile') return profile
     if (command === 'test_build_identity') return identity
-    if (command === 'open_chat_link') return undefined
+    if (command === 'open_chat_link' || command === 'open_problem_report') return undefined
     throw new Error(`Unexpected ${command}`)
   })
 })
@@ -42,7 +42,13 @@ it('puts member help first and guided tests under a separate testing label', () 
     within(help)
       .getAllByRole('menuitem')
       .map((item) => item.textContent),
-  ).toEqual(['Join a server', 'Fix my microphone', 'Link another computer', 'User guide'])
+  ).toEqual([
+    'Join a server',
+    'Fix my microphone',
+    'Link another computer',
+    'User guide',
+    'Report a problem',
+  ])
   const testing = within(menu).getByRole('group', { name: 'Testing' })
   expect(testing).toHaveClass('menu-divider')
   expect(within(testing).getByRole('menuitem')).toHaveTextContent('Guided voice tests')
@@ -65,10 +71,18 @@ it('moves through every item by keyboard without stopping on the headings', () =
   expect(within(menu).getByRole('menuitem', { name: 'Join a server' })).toHaveFocus()
   fireEvent.keyDown(menu, { key: 'End' })
   fireEvent.keyDown(menu, { key: 'ArrowUp' })
-  expect(within(menu).getByRole('menuitem', { name: 'User guide' })).toHaveFocus()
+  expect(within(menu).getByRole('menuitem', { name: 'Report a problem' })).toHaveFocus()
   fireEvent.keyDown(menu, { key: 'Escape' })
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   expect(trigger).toHaveFocus()
+})
+
+it('opens a report without disturbing the active guided test', () => {
+  const menu = openMenu(true)
+  fireEvent.click(within(menu).getByRole('menuitem', { name: 'Report a problem' }))
+  expect(invokeBridge).toHaveBeenCalledWith('open_problem_report')
+  expect(testsOpened).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Help' })).toHaveFocus()
 })
 
 it('opens Add server for Join a server', () => {

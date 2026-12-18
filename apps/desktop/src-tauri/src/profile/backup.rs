@@ -21,10 +21,6 @@ use std::{
 use tauri::State;
 use zeroize::Zeroizing;
 mod format;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
-use linux::pick;
 
 pub(crate) use ss_client_core::profile::{Grant, Grants};
 
@@ -221,30 +217,23 @@ pub(crate) struct Saved {
     words: String,
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 async fn pick(window: &tauri::Window, save: bool) -> Result<Option<PathBuf>, ApiError> {
     if window.label() != "main" {
         return Err(file_error("window"));
     }
-    let dialog = rfd::AsyncFileDialog::new()
-        .set_parent(window)
-        .add_filter("Sideband profile backup", &["sideband-backup"]);
-    let file = if save {
-        dialog
-            .set_file_name("My profile.sideband-backup")
-            .save_file()
-            .await
-    } else {
-        dialog.pick_file().await
-    };
-    Ok(file.map(|f| f.path().to_owned()))
-}
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-fn pick(_: &tauri::Window, _: bool) -> std::future::Ready<Result<Option<PathBuf>, ApiError>> {
-    std::future::ready(Err(ApiError::new(
-        "profile_unavailable",
-        "Profile backups are unavailable on this platform.",
-    )))
+    crate::file_dialog::FileDialog {
+        title: if save {
+            "Save profile backup"
+        } else {
+            "Choose a backup file"
+        },
+        filter: "Sideband profile backup",
+        extension: "sideband-backup",
+        save_as: save.then_some("My profile.sideband-backup"),
+    }
+    .pick(window)
+    .await
+    .map_err(|()| file_error("picker"))
 }
 
 #[tauri::command]

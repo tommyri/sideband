@@ -174,7 +174,9 @@ it.each(['cancel', 'switch', 'invitation', 'disconnect', 'replace'])(
 
 it.each([
   ['profile_locked', 'locked'],
-  ['timeout', 'offline'],
+  ['timeout', 'trouble'],
+  ['client', 'trouble'],
+  ['server_9', 'trouble'],
   ['server_7', 'failure'],
   ['membership_missing', 'failure'],
 ])('stops on %s without an implicit retry or identity change', async (code, kind) => {

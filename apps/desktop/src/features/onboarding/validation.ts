@@ -81,10 +81,12 @@ const errors: Record<string, string> = {
   server_6: 'That username is already taken. Choose another.',
   server_7: 'This account is banned from the server. Contact its owner.',
   server_8: 'The server encountered a problem. Try again later.',
-  server_9: 'This app and server use different protocol versions. Update the older one.',
+  server_9: 'Ask the host for a matching build of Sideband.',
+  invalid_server: 'Check the server address and ports, then try again.',
+  pin_store:
+    'Sideband couldn’t access the saved server identity. Check access to your local data and try again.',
+  untrusted_certificate: 'This server needs verification before you can sign in.',
   timeout: 'The server did not respond in time. Check the address and network, then try again.',
-  unreachable:
-    'Cannot reach both the voice and HTTPS services. Check the address, ports, and firewall.',
   disconnected: 'No saved session is available. Connect again with your profile.',
 }
 export function friendlyError(caught: unknown): string {

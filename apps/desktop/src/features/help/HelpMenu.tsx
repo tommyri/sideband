@@ -1,6 +1,7 @@
 import { CircleQuestionMark } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { openChatLink } from '../chat/api'
+import { openProblemReport } from '../diagnostics/api'
 import { getLocalProfile } from '../onboarding/localProfile'
 import { openSettings } from '../settings/navigation'
 import { useAppStore } from '../../store/app-store'
@@ -44,6 +45,7 @@ export function HelpMenu({ guidedTests }: { guidedTests: { running: boolean; ope
               .then(openChatLink)
               .catch((e: unknown) => console.error('Could not open the user guide', e)),
         },
+        { group: 'Get help', label: 'Report a problem', onSelect: openProblemReport },
         {
           group: 'Testing',
           label: guidedTests.running ? 'Guided voice tests · running' : 'Guided voice tests',

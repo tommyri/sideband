@@ -4,13 +4,15 @@ import type { ApiError, ServerSummary } from '../../lib/bindings'
 import { useAppStore } from '../../store/app-store'
 import { reconnect } from '../onboarding/reconnect'
 import { friendlyError } from '../onboarding/validation'
+import { connectionReason, type Reason } from '../onboarding/connectionFailure'
 import { membership, sameTarget, useStartupPreference, type StartupTarget } from './preference'
 
 import { serverStop, type ServerStop } from '../onboarding/server-check'
 
 type Phase =
   | { kind: 'connecting'; attempt: string }
-  | { kind: 'cancelled' | 'offline' | 'locked' }
+  | { kind: 'cancelled' | 'locked' }
+  | { kind: 'trouble'; reason: Reason }
   | { kind: 'verify' | 'stopped'; reason: ServerStop }
   | { kind: 'failure'; message: string }
 
@@ -29,16 +31,11 @@ function failure(reason: unknown): Phase {
   const error = reason as Partial<ApiError> | null
   const stop = serverStop(error)
   if (stop) return { kind: 'verify', reason: stop }
-  switch (error?.code) {
-    case 'profile_locked':
-      return { kind: 'locked' }
-    case 'timeout':
-    case 'unreachable':
-    case 'client':
-      return { kind: 'offline' }
-    default:
-      return { kind: 'failure', message: friendlyError(reason) }
-  }
+  if (error?.code === 'profile_locked') return { kind: 'locked' }
+  const issue = connectionReason(error?.code)
+  return issue
+    ? { kind: 'trouble', reason: issue }
+    : { kind: 'failure', message: friendlyError(reason) }
 }
 
 // The native command validates the same membership again under the sign-in

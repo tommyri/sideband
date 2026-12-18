@@ -3,6 +3,7 @@ import type { ServerSummary } from '../../lib/bindings'
 import { serverName } from '../../lib/serverName'
 import { useAppStore } from '../../store/app-store'
 import { ConnectionStopped } from '../onboarding/ServerChecks'
+import { ConnectionHelp } from '../onboarding/ConnectionHelp'
 import { launch, stopLaunch, useLaunch, type Launch } from './launch'
 import { useStartupPreference } from './preference'
 import '../onboarding/onboarding.css'
@@ -26,13 +27,8 @@ function connectionCopy(server: string, { name, phase }: Launch) {
         hint: 'You can connect manually now. Sideband will try again next time you start it.',
         action: `Connect as ${name}`,
       }
-    case 'offline':
-      return {
-        status: 'Server unavailable',
-        title: `Can’t reach ${server}.`,
-        hint: 'Check your connection or ask the host whether the server is online.',
-        action: 'Try again',
-      }
+    case 'trouble':
+      return { status: 'Auto-connect failed' }
     case 'locked':
       return {
         status: 'Profile locked',
@@ -112,33 +108,48 @@ export function StartupConnection({ server, current }: Props) {
         <span className={`status-dot ${phase.kind}`} aria-hidden="true" />
         {status}
       </p>
-      <section className="saved-server-connection" aria-labelledby="launch-title">
-        <h2 id="launch-title">{title}</h2>
-        <p>{hint}</p>
-        <div className="saved-server-actions">
-          <button className="button primary" onClick={proceed}>
-            {action}
-          </button>
-          {phase.kind === 'verify' ? (
-            <button
-              className="button secondary"
-              onClick={() =>
-                useLaunch.setState({
-                  current: { ...current, phase: { ...phase, kind: 'stopped' } },
-                })
-              }
-            >
-              Stay disconnected
-            </button>
-          ) : (
-            phase.kind !== 'connecting' &&
-            phase.kind !== 'stopped' && (
-              <button className="button secondary" onClick={() => select(null)}>
-                Turn off auto-connect
+      <section
+        className="saved-server-connection"
+        aria-labelledby={phase.kind === 'trouble' ? undefined : 'launch-title'}
+      >
+        {phase.kind === 'trouble' ? (
+          <ConnectionHelp
+            step="startup"
+            reason={phase.reason}
+            retry={proceed}
+            back={() => stopLaunch(true)}
+            turnOff={() => select(null)}
+          />
+        ) : (
+          <>
+            <h2 id="launch-title">{title}</h2>
+            <p>{hint}</p>
+            <div className="saved-server-actions">
+              <button className="button primary" onClick={proceed}>
+                {action}
               </button>
-            )
-          )}
-        </div>
+              {phase.kind === 'verify' ? (
+                <button
+                  className="button secondary"
+                  onClick={() =>
+                    useLaunch.setState({
+                      current: { ...current, phase: { ...phase, kind: 'stopped' } },
+                    })
+                  }
+                >
+                  Stay disconnected
+                </button>
+              ) : (
+                phase.kind !== 'connecting' &&
+                phase.kind !== 'stopped' && (
+                  <button className="button secondary" onClick={() => select(null)}>
+                    Turn off auto-connect
+                  </button>
+                )
+              )}
+            </div>
+          </>
+        )}
         {error && <p role="alert">{error}</p>}
       </section>
       {review && phase.kind === 'verify' && (

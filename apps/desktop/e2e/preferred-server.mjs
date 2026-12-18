@@ -92,7 +92,13 @@ export async function checkPreferredServer(page, url) {
     { serverId: 'night', startupAttempt: first.input.startup.attempt },
   ])
   await button('Connect as Tommy').click()
-  await page.getByText('Can’t reach Night Shift.').waitFor()
+  await page.getByText('We couldn’t connect at startup').waitFor()
+  await button('Summary for host').click()
+  const summary = page.getByLabel('Host summary')
+  assert.match(await summary.innerText(), /Automatic startup/)
+  assert.doesNotMatch(await summary.innerText(), /Tommy|Night Shift|nightshift|primary|jules/i)
+  await page.keyboard.press('Escape')
+  assert.equal((await requests('connect')).length, 2)
   await button('Try again').click()
   await page.getByText('Unlock Tommy to continue.').waitFor()
   await button('Try again').click()
@@ -140,4 +146,47 @@ export async function checkPreferredServer(page, url) {
   await page.reload()
   await page.getByText('Connect when you’re ready.').waitFor()
   assert.deepEqual(await requests('connect'), [])
+}
+
+export async function checkSavedRetry(page, url) {
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    savedProfile: true,
+    startInVoice: false,
+    profileName: 'Tommy',
+  })
+  await page.addInitScript(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const invoke = bridge.invoke
+    window.reconnects = []
+    bridge.invoke = async (command, args, options) => {
+      if (command === 'connect') {
+        window.reconnects.push(args.input)
+        if (window.reconnects.length === 1) throw { code: 'timeout', message: 'private-host:443' }
+      }
+      const value = await invoke(command, args, options)
+      if (command === 'get_snapshot') value.servers[0].profileSelection.defaultId = 'primary'
+      return value
+    }
+  })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.goto(url)
+  await button('Connect as Tommy').click()
+  await page.getByText('We couldn’t reconnect in time').waitFor()
+  await button('Summary for host').click()
+  const summary = await page.getByLabel('Host summary').textContent()
+  assert.match(summary, /Reconnect to saved server/)
+  assert.doesNotMatch(summary, /Tommy|nightshift|private-host|jules|443/i)
+  if (process.env.PROFILE_ACCESS_SHOT)
+    await page.screenshot({
+      path: process.env.PROFILE_ACCESS_SHOT + '/saved-' + page.viewportSize().width + '.png',
+    })
+  await page.keyboard.press('Escape')
+  assert.equal(await page.evaluate(() => window.reconnects.length), 1)
+  await button('Try again').click()
+  await button('Open #general').waitFor()
+  const attempts = await page.evaluate(() => window.reconnects)
+  assert.equal(attempts.length, 2)
+  assert.equal(attempts[0].profileId, 'primary')
+  assert.deepEqual(attempts[0], attempts[1])
 }

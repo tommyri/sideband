@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ApiError, ServerSummary } from '../../lib/bindings'
 import { useAppStore } from '../../store/app-store'
 import { friendlyError } from './validation'
@@ -8,6 +8,8 @@ import { serverName } from '../../lib/serverName'
 import { serverStop, type ServerStop } from './server-check'
 import { ConnectionStopped } from './ServerChecks'
 import { reconnect } from './reconnect'
+import { connectionReason, type Reason } from './connectionFailure'
+import { ConnectionHelp } from './ConnectionHelp'
 
 export function SavedServerConnection({
   server,
@@ -22,8 +24,18 @@ export function SavedServerConnection({
   const member = target && preferred && membership(target, preferred)
   const connecting = useRef(false)
   const [stopped, setStopped] = useState<ServerStop>()
+  const firstAction = useRef<HTMLButtonElement>(null)
+  const [issue, setIssue] = useState<Reason>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  // A different selected server or membership unmounts this attempt.
+  // Do not open a sign-in dialog for its late error.
+  useEffect(
+    () => () => {
+      connecting.current = false
+    },
+    [],
+  )
   function signInOptions() {
     useAppStore.getState().setConnectOpen(true, server)
   }
@@ -31,6 +43,7 @@ export function SavedServerConnection({
     if (connecting.current) return
     connecting.current = true
     setPending(true)
+    setIssue(undefined)
     setError('')
     const { profileUsername } = server
     try {
@@ -42,10 +55,11 @@ export function SavedServerConnection({
       useAppStore.getState().applyReconnectResult(result)
     } catch (e) {
       const app = useAppStore.getState()
-      if (app.selectedServerId !== server.id || app.connectOpen) return
+      if (!connecting.current || app.selectedServerId !== server.id || app.connectOpen) return
       const failure = e as Partial<ApiError> | null
       const intent = recoveryIntent(failure?.code)
       const reason = serverStop(failure)
+      const problem = connectionReason(failure?.code)
       if (reason) setStopped(reason)
       else if (failure?.fingerprint) {
         app.setConnectOpen(true, server, true)
@@ -56,6 +70,8 @@ export function SavedServerConnection({
         (failure?.code === 'disconnected' || failure?.code === 'server_1')
       ) {
         signInOptions()
+      } else if (problem) {
+        setIssue(problem)
       } else {
         setError(
           profileUsername && failure?.code === 'server_1'
@@ -68,6 +84,20 @@ export function SavedServerConnection({
       setPending(false)
     }
   }
+  if (issue)
+    return (
+      <section className="saved-server-connection" aria-label="Connect to saved server">
+        <ConnectionHelp
+          step="saved"
+          reason={issue}
+          retry={() => void enter()}
+          back={() => {
+            setIssue(undefined)
+            queueMicrotask(() => firstAction.current?.focus())
+          }}
+        />
+      </section>
+    )
   return (
     <section className="saved-server-connection" aria-label="Connect to saved server">
       {stopped && (
@@ -84,7 +114,12 @@ export function SavedServerConnection({
           : 'You’ll open Welcome. Choose a channel or join voice whenever you like.'}
       </p>
       <div className="saved-server-actions">
-        <button className="button primary" disabled={pending} onClick={() => void enter()}>
+        <button
+          ref={firstAction}
+          className="button primary"
+          disabled={pending}
+          onClick={() => void enter()}
+        >
           {pending
             ? 'Connecting…'
             : server.profileSelection && !server.profileSelection.defaultId

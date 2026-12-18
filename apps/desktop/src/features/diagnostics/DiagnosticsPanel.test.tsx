@@ -42,6 +42,16 @@ it('routes the exact shortcut to the native window, forwards selection and never
   expect(invokeBridge).not.toHaveBeenCalledWith('diagnostics_snapshot')
 })
 it('isolates local values and exports the same frozen report that was previewed', async () => {
+  // A future event may contain a URL. The separate log in the ZIP must
+  // never bypass the redaction applied to the preview.
+  const invitation = 'https://private.example/join#Qj5aBXoMRZ0rjx2-D4_Gww'
+  reading = {
+    local,
+    snapshot: {
+      ...fixture,
+      events: [...fixture.events, { atMs: 1000, atSeconds: 1, message: invitation }],
+    },
+  }
   render(<DiagnosticsPanel />)
   await screen.findByText('24 ms')
   click('Connection')
@@ -76,12 +86,19 @@ it('isolates local values and exports the same frozen report that was previewed'
   ])
   const contents = files.map((file) => new TextDecoder().decode(new Uint8Array(file.bytes)))
   expect(contents[0]).toBe(preview)
-  expect(JSON.parse(contents[2]!)).toEqual(fixture.events)
+  expect(latest.events).toEqual([
+    ...fixture.events,
+    { atMs: 1000, atSeconds: 1, message: '[redacted URL]' },
+  ])
+  expect(JSON.parse(contents[2]!)).toEqual(latest.events)
+  expect(contents[3]).toBe('')
   for (const text of contents)
     for (const secret of [
       'secret-input',
       'secret-key',
       'private microphone',
+      'private.example',
+      'Qj5aBXoMRZ0rjx2-D4_Gww',
       ...Object.values(local).flat(),
     ])
       expect(text).not.toContain(secret)
