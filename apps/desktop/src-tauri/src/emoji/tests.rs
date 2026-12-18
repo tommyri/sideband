@@ -171,13 +171,12 @@ fn the_cache_misses_then_hits_and_survives_a_restart() {
         store.image(&server, key(id)).as_deref(),
         Some(&b"image"[..])
     );
-    // A stray file from an interrupted write is cleared on the next start.
     let folder = store.folder(&server);
+    // Only the server component is encoded. The cache root can include a drive letter.
+    let encoded = data_encoding::HEXLOWER.encode(server.as_str().as_bytes());
+    assert_eq!(folder, dir.path().join(encoded));
+    // A stray file from an interrupted write is cleared on the next start.
     std::fs::write(folder.join("images").join(".tmpXYZ"), b"partial").unwrap();
-    assert!(
-        !folder.to_string_lossy().contains(':'),
-        "no host or port character in a path"
-    );
 
     let restarted = Store::new(dir.path().to_path_buf(), store::CAP);
     assert_eq!(restarted.set(&server), Some(set));
