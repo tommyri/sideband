@@ -63,11 +63,14 @@ beforeEach(() => {
       command === 'invite_page'
         ? [row]
         : command === 'create_server_invite'
-          ? { id: row.id, code, identity, endpoint, expiresAt }
+          ? { id: row.id, code, identity, endpoint, expiresAt, installRevision: null }
           : undefined,
     )
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllEnvs()
+})
 it('resolves status and revoke permissions exactly like the server', () => {
   expect(inviteStatus(row, 2000)).toBe('Active')
   expect(inviteStatus({ ...row, uses: 1 }, 2000)).toBe('Used up')
@@ -97,7 +100,7 @@ it('shares one private link both ways, keeps limits and discards the code on clo
   })
   expect(screen.queryByRole('button', { name: 'Create invite' })).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
-  await screen.findByText('Link copied. Send it privately to your friend.')
+  await screen.findByText('Link copied. Your friend can open it in Sideband.')
   const link = copy.mock.calls[0]![0]
   expect(link).toMatch(/^sideband:\/\/join\?.*#s\./)
   expect(parseInvitationLink(link)).toEqual({
@@ -107,13 +110,14 @@ it('shares one private link both ways, keeps limits and discards the code on clo
     identity,
   })
   fireEvent.click(screen.getByRole('button', { name: 'Copy invitation' }))
-  await screen.findByText(
-    'Invitation copied. Your friend can paste the entire message into Sideband.',
-  )
+  await screen.findByText('Invitation copied. Send the whole message to your friend.')
   const message = copy.mock.calls[1]![0]
   expect(message).toBe(
     [
       'Join Night Shift on Sideband',
+      '',
+      'Need the app? Ask me for the installer, then come back here.',
+      '',
       'Open this link or paste the whole message into Sideband.',
       '',
       link,
@@ -127,6 +131,49 @@ it('shares one private link both ways, keeps limits and discards the code on clo
   first.unmount()
   render(<InviteManager server={server} view={view} connected close={() => {}} />)
   expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument()
+})
+
+it('only includes a reviewed installer in a complete private message for the same revision', async () => {
+  const revision = 'ab'.repeat(20)
+  const url = `https://get.example/download/${revision}/`
+  vi.stubEnv('VITE_SIDEBAND_INSTALL_URL', url)
+  const invite = { id: row.id, code, identity, endpoint, expiresAt }
+  vi.mocked(invokeBridge)
+    .mockResolvedValueOnce([row])
+    .mockResolvedValueOnce({ ...invite, installRevision: revision })
+    .mockResolvedValueOnce([row])
+    .mockResolvedValueOnce({ ...invite, installRevision: revision.slice(0, 8) + 'b'.repeat(32) })
+  render(<InviteManager server={server} view={view} connected close={() => {}} />)
+  await screen.findByText('00000001')
+  fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
+  await screen.findByText(
+    'Copy invitation includes an install link. Copy link opens the app directly.',
+  )
+  expect(screen.queryByText(url)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+  await screen.findByText(/^Link copied/)
+  const link = copy.mock.calls[0]![0]
+  expect(link).toMatch(/^sideband:\/\/join\?[^\n]+$/)
+  fireEvent.click(screen.getByRole('button', { name: 'Copy invitation' }))
+  await screen.findByText(/^Invitation copied/)
+  const full = copy.mock.calls[1]![0]
+  expect(full.split('\n').filter(Boolean)).toEqual([
+    'Join Night Shift on Sideband',
+    'Need the app? Install it first, then return to this message.',
+    url,
+    'Open this link or paste the whole message into Sideband.',
+    link,
+    'Server: [2001:db8::1]:5781',
+    expect.stringMatching(/^Expires: /),
+  ])
+  expect(parseServerInvitation(full)).toEqual(parseInvitationLink(link))
+  fireEvent.click(screen.getByRole('button', { name: 'Back to invites' }))
+  await screen.findByText('00000001')
+  fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
+  await screen.findByText('Copy invitation tells your friend to ask you for the installer.')
+  fireEvent.click(screen.getByRole('button', { name: 'Copy invitation' }))
+  await screen.findByText(/^Invitation copied/)
+  expect(copy.mock.calls[2]![0]).not.toContain('https://')
 })
 it('requires confirmation and reports server denial without removing the row', async () => {
   vi.mocked(invokeBridge).mockImplementation(async (command) => {
@@ -253,9 +300,11 @@ it('asks for a reachable address for a local server and omits expiry for a perma
 
 it('only copies HTTPS for the endpoint authenticated by the active public session', async () => {
   const verified = { ...endpoint, host: 'games.example' }
+  const installRevision = 'cd'.repeat(20)
+  vi.stubEnv('VITE_SIDEBAND_INSTALL_URL', `https://get.example/download/${installRevision}/`)
   vi.mocked(invokeBridge).mockImplementation(async (command) =>
     command === 'create_server_invite'
-      ? { id: row.id, code, identity: 'public', endpoint: verified, expiresAt }
+      ? { id: row.id, code, identity: 'public', endpoint: verified, expiresAt, installRevision }
       : [row],
   )
   render(
@@ -274,6 +323,7 @@ it('only copies HTTPS for the endpoint authenticated by the active public sessio
   expect(copy.mock.calls[0]![0]).toBe('https://games.example:8443/join#5781:' + code)
   fireEvent.click(screen.getByRole('button', { name: 'Copy invitation' }))
   await screen.findByText(/Invitation copied\./)
+  expect(copy.mock.calls[1]![0]).not.toContain('Need the app?')
   expect(parseServerInvitation(copy.mock.calls[1]![0])).toEqual(
     parseInvitationLink(copy.mock.calls[0]![0]),
   )
@@ -281,7 +331,7 @@ it('only copies HTTPS for the endpoint authenticated by the active public sessio
   fireEvent.change(screen.getByLabelText('HTTPS port (if different)'), { target: { value: '443' } })
   expect(screen.queryByText(/Invitation copied\./)).not.toBeInTheDocument()
   fireEvent.click(button)
-  await screen.findByText('Link copied. Send it privately to your friend.')
+  await screen.findByText('Link copied. Your friend can open it in Sideband.')
   expect(copy.mock.calls[2]![0]).toBe(
     'sideband://join?address=games.example%3A5781&https=443#p.' + code,
   )

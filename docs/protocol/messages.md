@@ -1312,6 +1312,7 @@ An invite. Admins receive create and revoke events.
 | `expires_at` | 6 | `int64` | `optional` | Expiry, Unix milliseconds. Absent means it does not expire. |
 | `created_at` | 7 | `int64` |  | Creation time, Unix milliseconds. |
 | `revoked_at` | 8 | `int64` | `optional` | Revocation time. Absent when still active. |
+| `install_revision` | 9 | `string` | `optional` | Public release commit, only in the create acknowledgement and only for a paired alpha with a download site. Never a server-supplied URL. |
 
 ### `CreateInvite`
 

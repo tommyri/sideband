@@ -3,6 +3,10 @@ name: Package desktop installers
 on:
   workflow_call:
     inputs:
+      install_url:
+        description: Public revision-specific download route for a matched alpha
+        type: string
+        default: ''
       workspace_test_targets:
         description: JSON array of targets covered by the caller's workspace tests
         type: string
@@ -80,6 +84,7 @@ jobs:
         shell: bash
         env:
           BUILD_VERSION: ${{ inputs.version || '0.0.1' }}
+          VITE_SIDEBAND_INSTALL_URL: ${{ inputs.install_url }}
           APPIMAGE_EXTRACT_AND_RUN: "1"
           BUILD_UPDATES: ${{ inputs.updates }}
           UNBUNDLED: ${{ matrix.target == 'x86_64-pc-windows-msvc' && inputs.environment != '' && inputs.updates }}

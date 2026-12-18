@@ -35,6 +35,7 @@ pub struct CreatedInvite {
     code: String,
     endpoint: ProbeInput,
     identity: String,
+    install_revision: Option<String>,
 }
 #[derive(Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +111,7 @@ fn created_invite(
     Ok(CreatedInvite {
         id: display(&invite.id)?,
         code: invite.code,
+        install_revision: invite.install_revision,
         expires_at: invite.expires_at,
         endpoint: ProbeInput {
             host: address.host.clone(),
@@ -180,6 +182,7 @@ mod tests {
         let invite = v1::Invite {
             id: Id::generate().as_bytes().to_vec().into(),
             code: "private".into(),
+            install_revision: Some("b".repeat(40)),
             ..Default::default()
         };
         let mut address = ServerAddr::new("games.example", 5781).unwrap();
@@ -191,6 +194,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pinned.identity, fingerprint.to_string());
+        assert_eq!(pinned.install_revision, Some("b".repeat(40)));
         let public = created_invite(invite, &address, TrustPolicy::PublicCertificate).unwrap();
         assert_eq!(public.identity, "public");
         assert_eq!(public.endpoint, pinned.endpoint);
@@ -223,11 +227,13 @@ mod tests {
             id: Id::generate().as_bytes().to_vec().into(),
             created_by: Id::generate().as_bytes().to_vec().into(),
             code: "secret".into(),
+            install_revision: Some("b".repeat(40)),
             ..Default::default()
         })
         .unwrap();
         let value = serde_json::to_value(row).unwrap();
         assert!(value.get("code").is_none());
+        assert!(value.get("installRevision").is_none());
         assert!(!value.to_string().contains("secret"));
     }
 }

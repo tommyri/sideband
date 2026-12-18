@@ -1,7 +1,12 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { invitationLink, parseInvitationLink, invitationInstruction } from './invitation-link'
+import {
+  askHost,
+  invitationLink,
+  parseInvitationLink,
+  invitationInstruction,
+} from './invitation-link'
 import { ConnectDialog } from './ConnectDialog'
 import { ServerHome } from './ServerHome'
 import { useAppStore } from '../../store/app-store'
@@ -47,6 +52,7 @@ const address = { host: 'friends.example', port: 5781, httpsPort: 8443 }
 const link = invitationLink(address, code, metadata.fingerprint)
 const message = [
   'Join Friends on Sideband',
+  askHost,
   invitationInstruction,
   '',
   link,

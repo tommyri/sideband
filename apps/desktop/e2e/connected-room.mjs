@@ -34,6 +34,7 @@ export function connectRoom(options) {
     serverName = firstJoin ? 'Friday Games' : 'Night Shift',
     serverHost = firstJoin ? 'fridaygames.example' : 'nightshift.example',
     selfSigned = false,
+    installRevision = null,
     linkPreview = null,
     sendDelay = 0,
     // Extra voice rooms ({ id, name, canJoin }) and other members' seats
@@ -557,6 +558,7 @@ export function connectRoom(options) {
             code: 'Qj5aBXoMRZ0rjx2-D4_Gww',
             endpoint: { host: serverHost, port, httpsPort },
             identity: selfSigned ? 'ab'.repeat(32) : 'public',
+            installRevision,
             expiresAt: Date.UTC(2026, 11, 23, 18),
           }
         case 'message_context':

@@ -724,6 +724,10 @@ fn replied(ack: ack::Result, event: server_envelope::Msg) -> CommandReply {
 fn wire_invite(invite: &db::Invite, code: Option<String>) -> v1::Invite {
     v1::Invite {
         id: id_to_bytes(invite.id),
+        install_revision: code
+            .as_ref()
+            .and_then(|_| crate::install::release())
+            .map(|r| r.revision.to_owned()),
         code: code.unwrap_or_default(),
         created_by: id_to_bytes(invite.created_by),
         max_uses: invite.max_uses.and_then(|value| u32::try_from(value).ok()),

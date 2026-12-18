@@ -1,5 +1,7 @@
-import { expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import {
+  askHost,
+  installationStep,
   invitationLink,
   parseInvitationLink,
   parseServerInvitation,
@@ -9,6 +11,9 @@ import { parseAddress } from './validation'
 
 const code = 'Qj5aBXoMRZ0rjx2-D4_Gww'
 const link = `sideband://join?address=games.example#p.${code}`
+const revision = 'a5'.repeat(20)
+const installUrl = `https://get.example/download/${revision}/`
+afterEach(() => vi.unstubAllEnvs())
 
 it.each([
   ['games.example', '', 'games.example'],
@@ -214,6 +219,7 @@ it('includes the full pinned identity in a binary fragment following the 16 code
 it('parses exactly one complete host message, binding its visible server to the link', () => {
   const full = [
     'Join Night Shift on Sideband',
+    askHost,
     invitationInstruction,
     '',
     link,
@@ -225,6 +231,7 @@ it('parses exactly one complete host message, binding its visible server to the 
   for (const bad of [
     'Server: games.example\nInvite code: ' + code,
     full.replace(link, ''),
+    full.replace(askHost, ''),
     full.replace('#p.', '#'),
     full.replace('Server: games.example', 'Server: test.example'),
     full.replace('Server: games.example', 'Server: games.example:443'),
@@ -234,4 +241,54 @@ it('parses exactly one complete host message, binding its visible server to the 
     full.replace('Night Shift', link),
   ])
     expect(() => parseServerInvitation(bad)).toThrow(/incomplete or invalid/)
+})
+
+it('accepts one exact installation step without taking any join fields from it', () => {
+  vi.stubEnv('VITE_SIDEBAND_INSTALL_URL', installUrl)
+  const step = installationStep(link, revision)!
+  expect(step.url).toBe(installUrl)
+  const full = [
+    'Join Night Shift on Sideband',
+    step.instruction,
+    step.url,
+    invitationInstruction,
+    link,
+    'Server: games.example',
+  ].join('\n')
+  expect(parseServerInvitation(full)).toEqual(parseInvitationLink(link))
+  for (const bad of [
+    full.replace(installUrl, ''),
+    full.replace(installUrl, link),
+    full.replace(installUrl, 'https://games.example/join#' + code),
+    full.replace(installUrl, installUrl + '\n' + installUrl),
+    full.replace('get.example', 'get.example.other'),
+    full.replace(revision, revision.slice(0, 8) + '0'.repeat(32)),
+    full.replace(installUrl, installUrl + '?address=other.example'),
+    full.replace(installUrl, installUrl + '#' + code),
+    full.replace(step.instruction, askHost),
+    full.replace(link, 'https://games.example/join#' + code),
+    full.replace(link, installUrl),
+  ])
+    expect(() => parseServerInvitation(bad)).toThrow(/incomplete or invalid/)
+  vi.stubEnv('VITE_SIDEBAND_INSTALL_URL', '')
+  expect(() => parseServerInvitation(full)).toThrow(/incomplete or invalid/)
+})
+
+it('keeps unsafe or malformed build settings out of invitations', () => {
+  for (const bad of [
+    '',
+    'not a URL',
+    installUrl.replace('https:', 'http:'),
+    installUrl.replace('get.example', 'someone@get.example'),
+    installUrl.replace('get.example', 'get.example:8080'),
+    installUrl.replace('get.example', 'host.local'),
+    installUrl.replace('download', 'unreviewed'),
+    installUrl.replace('download', 'tmp/../download'),
+    installUrl.replace(revision, revision.slice(0, 8)),
+    installUrl + '?key=' + code,
+    installUrl + '#' + code,
+  ]) {
+    vi.stubEnv('VITE_SIDEBAND_INSTALL_URL', bad)
+    expect(installationStep(link, revision)).toEqual({ instruction: askHost, url: null })
+  }
 })

@@ -6,10 +6,27 @@ import path from 'node:path'
 import test from 'node:test'
 import { parseOptions, validateVersion } from './build-test-desktop.mjs'
 import {
-  prepareAssets, publishRelease, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
+  invitationDownload, prepareAssets, publishRelease, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
 } from './release-desktop.mjs'
 
 const commit = 'a'.repeat(40)
+test('only a paired alpha with a public site gets a fixed installation route', () => {
+  const site = 'https://download.example.org'
+  const env = { RELEASE_ALPHA: 'true', GITHUB_SHA: commit, SIDEBAND_DOWNLOAD_ORIGIN: site }
+  assert.equal(invitationDownload({ ...env, RELEASE_ALPHA: 'false' }), '')
+  assert.equal(invitationDownload({ ...env, SIDEBAND_DOWNLOAD_ORIGIN: '' }), '')
+  for (const value of [site, site + '/']) {
+    assert.equal(invitationDownload({ ...env, SIDEBAND_DOWNLOAD_ORIGIN: value }), site + '/download/' + commit + '/')
+  }
+  for (const value of ['http://download.example.org', 'https://10.0.0.1', 'https://domain.local', 'https://domain.localdomain',
+    'https://secret@download.example.org', site + ':444', site + '/other', site + '?a', site + '#b', site + '\n']) {
+    assert.throws(() => invitationDownload({ ...env, SIDEBAND_DOWNLOAD_ORIGIN: value }))
+  }
+  for (const sha of [undefined, 'abcdef0', commit.toUpperCase(), commit + '#invite']) {
+    assert.throws(() => invitationDownload({ ...env, GITHUB_SHA: sha }), /full release commit/)
+  }
+})
+
 const b64 = (value) => Buffer.from(value).toString('base64')
 
 // Real `tauri signer` 2.12.4 output for the bytes "payload bytes" (disposable key).

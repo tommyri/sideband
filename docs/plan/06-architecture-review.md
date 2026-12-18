@@ -12,6 +12,13 @@ using the measurements below.
 
 ## Current priorities
 
+**18 December · Before installation.** [Resume an invitation](tasks/T-207-download-to-join.md)
+and the matching website guide passed a two-origin rehearsal with simulated
+Windows and macOS downloads. The website receives only the public commit.
+Until a paired alpha includes the reviewed download site, the host supplies
+the installer. Start the clean-machine trial on Windows x64. Track
+[installation time and time to first message](../alpha-test-checklist.md#install-from-an-invitation) separately.
+
 **18 December · Before the first call.** The invitation and verification
 changes landed in `4b88676`. [First profile setup](tasks/T-205-first-profile.md)
 now combines both names and confirmation. The [first headset check](tasks/T-206-first-voice.md)

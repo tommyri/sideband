@@ -35,6 +35,7 @@ jobs:
       contents: read
     outputs:
       matrix: ${{ steps.selection.outputs.matrix }}
+      install_url: ${{ steps.selection.outputs.install_url }}
     steps:
       - name: Require main
         run: test "$GITHUB_REF" = refs/heads/main
@@ -47,6 +48,7 @@ jobs:
         id: selection
         env:
           RELEASE_ALPHA: ${{ inputs.alpha || false }}
+          SIDEBAND_DOWNLOAD_ORIGIN: ${{ vars.SIDEBAND_DOWNLOAD_ORIGIN }}
           RELEASE_UPDATES: ${{ inputs.updates }}
           TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
           RELEASE_VERSION: ${{ inputs.version }}
@@ -74,6 +76,7 @@ jobs:
     with:
       workspace_test_targets: '["x86_64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'
       matrix: ${{ needs.prepare.outputs.matrix }}
+      install_url: ${{ needs.prepare.outputs.install_url }}
       version: ${{ inputs.version }}
       updates: ${{ inputs.updates }}
       # OS code-signing and notarization credentials, if configured, for the
@@ -82,7 +85,8 @@ jobs:
 
   server-build:
     if: inputs.alpha
-    needs: preflight
+    needs: [prepare, preflight]
     uses: ./.github/workflows/package-server.yml
     with:
       version: ${{ inputs.version }}
+      install_url: ${{ needs.prepare.outputs.install_url }}

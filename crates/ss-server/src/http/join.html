@@ -30,7 +30,7 @@
       }
       main {
         max-width: 478px;
-        margin: max(54px, 50vh - 260px) auto 40px;
+        margin: max(28px, 50vh - 288px) auto 32px;
         padding-inline: 24px;
       }
       h1 {
@@ -42,7 +42,7 @@
       }
       p { margin: 0; }
       .lead {
-        margin: 17px 0 28px;
+        margin: 15px 0 22px;
         font-size: 16px;
         line-height: 24px;
         letter-spacing: .02em;
@@ -62,25 +62,68 @@
         overflow-wrap: anywhere;
       }
       .included {
-        margin: 14px 0 32px;
+        margin: 12px 0 22px;
         color: #86dac3;
       }
-      button {
-        padding: 11px 16px;
-        width: 187px;
+      [hidden] { display: none !important; }
+      .actions, #get {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      button, a {
+        box-sizing: border-box;
+        padding: 11px 12px;
+        width: 168px;
         max-width: 100%;
         border: 0;
         border-radius: 8px;
-        background: #ff766d;
-        color: #17191e;
+        background: #202b35;
+        color: #f2f5f6;
         font: inherit;
         font-size: 14px;
         font-weight: 600;
+        text-align: center;
+        text-decoration: none;
         cursor: pointer;
       }
-      button:focus-visible { outline: 2px solid #a5cfff; outline-offset: 3px; }
+      #open { width: 192px; color: #17191e; background: #ff766d; }
+      a { width: 155px; }
+      :focus-visible { outline: 2px solid #a5cfff; outline-offset: 3px; }
+      #intro { white-space: pre-line; }
+      #computer strong, #ask strong { font-size: 14px; line-height: 22px; }
       #invalid { color: #ff928b; }
-      .hint { margin-top: 27px; }
+      #get { gap: 16px; margin-top: 34px; }
+      #hint { margin-top: 21px; }
+      #ask { margin-top: 50px; }
+      #ask strong { margin-bottom: 10px; }
+      #feedback:not(:empty) { margin-top: 12px; color: #86dac3; }
+      #feedback:not(:empty) ~ #get { margin-top: 19px; }
+      #feedback:not(:empty) ~ #ask { margin-top: 18px; }
+      #feedback:not(:empty) ~ #hint { display: none; }
+      #desktop:has(#manual:not([hidden])) #feedback { margin-top: 17px; color: inherit; }
+      #manual:focus { outline: 1px solid #a5cfff; outline-offset: -1px; }
+      #manual {
+        box-sizing: border-box;
+        margin-top: 12px;
+        width: 100%;
+        height: 68px;
+        resize: none;
+        padding: 11px;
+        border: 1px solid #34414e;
+        border-radius: 8px;
+        background: #202b35;
+        color: #f2f5f6;
+        font: inherit;
+        overflow-wrap: anywhere;
+      }
+      #reopen, noscript h1 { padding-top: 83px; }
+      .phone { margin-top: 63px; }
+      .phone h1 { font-size: 24px; line-height: 32px; }
+      .phone .lead { margin: 24px 0 39px; }
+      #computer strong { margin-top: 46px; }
+      #computer .lead { margin: 16px 0 65px; }
     </style>
   </head>
   <body>
@@ -92,40 +135,81 @@
       Sideband
     </header>
     <main>
-      <h1>You’re invited</h1>
-      <p class="lead">
-        Open this invitation in the Sideband desktop app.<br>
-        You’ll review the server before joining.
-      </p>
+      <noscript>
+        <h1>Use the original link</h1>
+        <p class="lead">Copy the original link from your host’s message<br>and paste it into the Sideband desktop app.</p>
+        <p>Need the app or a new invitation? Ask your host.</p>
+      </noscript>
+      <div id="reopen" hidden>
+        <h1>Reopen the invitation</h1>
+        <p class="lead">This tab no longer has the full invitation. Open the link<br>from your host’s message again.</p>
+        <p>Need the app or a new invitation? Ask your host.</p>
+      </div>
+      <p id="invalid" hidden>This link is incomplete or invalid. Ask your host for the full link.</p>
       <div id="invitation" hidden>
+        <h1>You’re invited</h1>
+        <p class="lead" id="intro" aria-live="polite"></p>
         <section>
           Server address
           <strong id="address"></strong>
           Voice port <span id="voice"></span>　·　HTTPS port <span id="https"></span>
         </section>
-        <p class="included">Invitation code included</p>
-        <button type="button">Open Sideband</button>
+        <div id="computer" hidden>
+          <strong>On your computer</strong>
+          <p class="lead">Open the invitation link again. If you<br>need the app, choose Get Sideband<br>or ask your host for the installer.</p>
+          <p>Keep your invitation private.</p>
+        </div>
+        <div id="desktop" hidden>
+          <p class="included">Invitation code included</p>
+          <div class="actions">
+            <button id="open" type="button">Open Sideband</button>
+            <button id="copy" type="button">Copy invitation</button>
+          </div>
+          <p id="feedback" role="status"></p>
+          <textarea id="manual" aria-label="Invitation link" readonly autocomplete="off" spellcheck="false" hidden></textarea>
+          <div id="get" hidden>
+            <a id="download" data-install-link target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Get Sideband</a>
+            <p>Opens downloads in a new tab.<br>Come back here after installing.</p>
+          </div>
+          <p id="hint" hidden>If nothing opens, copy the invitation and paste it into Sideband.</p>
+          <p id="ask" hidden>
+            <strong>Need Sideband?</strong>
+            Ask your host for the matching installer, then return to this tab.
+          </p>
+        </div>
       </div>
-      <p id="invalid" hidden>This link is incomplete or invalid. Ask your host for the full link.</p>
-      <p class="hint">If nothing opens, copy the original link and paste it in Sideband.</p>
     </main>
     <script>
+      const byId = id => document.getElementById(id)
+      const download = byId('download')
+      const intro = byId('intro')
+      const manual = byId('manual')
+      const feedback = byId('feedback')
+      const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+
       function openSideband(link) {
         location.assign(link)
+      }
+
+      function showHelp(blocked) {
+        byId('get').hidden = byId('hint').hidden = blocked || !download.href
+        byId('ask').hidden = blocked || !!download.href
+        manual.hidden = !blocked
+        manual.value = ''
       }
 
       // Mirror the public form of invitation-link.ts. Only the browser's
       // HTTPS origin can supply the host. The optional port is for voice.
       function showInvitation() {
-        const invitation = document.querySelector('#invitation')
-        const invalid = document.querySelector('#invalid')
-        const button = document.querySelector('button')
-        invitation.hidden = true
-        invalid.hidden = false
-        button.onclick = null
-
         const url = new URL(location.href)
         history.replaceState(null, '', location.pathname)
+        byId('invitation').hidden = true
+        byId('reopen').hidden = !!url.hash
+        byId('invalid').hidden = !url.hash
+        byId('open').onclick = byId('copy').onclick = null
+        feedback.textContent = ''
+        showHelp(false)
         const host = url.hostname
         const https = Number(url.port || 443)
         const match = /^#(?:([1-9]\d{0,4}):)?([\w-]{21}[AQgw])$/.exec(url.hash)
@@ -143,16 +227,47 @@
         link.searchParams.set('address', host + (voice === 443 ? '' : ':' + voice))
         if (https !== voice) link.searchParams.set('https', String(https))
         link.hash = 'p.' + match[2]
-        document.querySelector('#address').textContent = host
-        document.querySelector('#voice').textContent = voice
-        document.querySelector('#https').textContent = https
-        invalid.hidden = true
-        invitation.hidden = false
-        button.onclick = event => {
-          if (event.isTrusted) openSideband(link.href)
+        byId('address').textContent = host
+        byId('voice').textContent = voice
+        byId('https').textContent = https
+        byId('invalid').hidden = byId('reopen').hidden = true
+        byId('invitation').hidden = false
+        if (phone) {
+          document.querySelector('main').classList.add('phone')
+          intro.textContent = 'Open your host’s message on the\ncomputer where you’ll use Sideband.'
+          byId('computer').hidden = false
+          return
+        }
+
+        byId('desktop').hidden = false
+        intro.textContent = 'Open this invitation in the Sideband desktop app.\nYou’ll review the server before joining.'
+        byId('open').onclick = event => {
+          if (!event.isTrusted) return
+          intro.textContent = 'If nothing opened, try again or copy the invitation\nand paste it into the Sideband desktop app.'
+          openSideband(link.href)
+        }
+        byId('copy').onclick = async function copy(event) {
+          if (!event.isTrusted) return
+          // Ignore delayed permission results after a different link opens.
+          try {
+            await navigator.clipboard.writeText(url.href)
+            if (byId('copy').onclick !== copy) return
+            showHelp(false)
+            feedback.textContent = 'Invitation copied. Paste it into Sideband to continue.'
+          } catch {
+            if (byId('copy').onclick !== copy) return
+            showHelp(true)
+            feedback.textContent = 'Couldn’t copy. Select the link below and copy it into Sideband.'
+            manual.value = url.href
+            manual.focus()
+            manual.select()
+          }
         }
       }
 
+      download.onclick = () => {
+        intro.textContent = 'Once you’ve installed Sideband, open the invitation\nhere. You’ll review the server before joining.'
+      }
       showInvitation()
       window.addEventListener('hashchange', showInvitation)
     </script>

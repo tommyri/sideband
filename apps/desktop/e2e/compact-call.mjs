@@ -1823,7 +1823,15 @@ for (const selfSigned of [true, false]) {
     const endpoint = { host: 'nightshift.example', port: 443, httpsPort: 8443 }
     const identity = selfSigned ? 'ab'.repeat(32) : 'public'
     const code = 'Qj5aBXoMRZ0rjx2-D4_Gww'
-    const { page, target, input } = await startReply(t, { roomName, selfSigned, httpsPort: 8443 })
+    // Exercise the host-assisted build by default and the matched alpha
+    // when the same public URL is set during both the build and this test.
+    const install = process.env.VITE_SIDEBAND_INSTALL_URL
+    const { page, target, input } = await startReply(t, {
+      roomName,
+      selfSigned,
+      httpsPort: 8443,
+      installRevision: install?.split('/').at(-2) ?? null,
+    })
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.getByRole('button', { name: 'Channels', exact: true }).click()
     await page.getByRole('button', { name: 'Server menu for Night Shift' }).click()
@@ -1861,20 +1869,39 @@ for (const selfSigned of [true, false]) {
     await shot('copied')
     await copy.click()
     await dialog.getByText(/^Invitation copied/).waitFor()
-    const clipboard = await page.evaluate(() => navigator.clipboard.readText())
+    const clipboard = (await page.evaluate(() => navigator.clipboard.readText())).replaceAll(
+      '\r\n',
+      '\n',
+    )
     assert.match(clipboard, /Join Night Shift on Sideband/)
     assert.match(clipboard, /Open this link or paste the whole message/)
     assert.match(clipboard, /Server: nightshift.example/)
     assert.ok(clipboard.includes(url))
     assert.match(clipboard, /Expires: .+2026/)
+    const webLinks = clipboard.split('\n').filter((line) => line.startsWith('https://'))
+    if (!selfSigned) {
+      assert.deepEqual(webLinks, [url])
+      assert.doesNotMatch(clipboard, /Need the app/)
+    } else if (install) {
+      assert.deepEqual(webLinks, [install])
+      assert.match(clipboard, /Install it first, then return to this message/)
+    } else {
+      assert.deepEqual(webLinks, [])
+      assert.match(clipboard, /Ask me for the installer/)
+    }
     await page.evaluate(() => {
       navigator.clipboard.writeText = async () => {
         throw new Error('denied')
       }
     })
-    await link.click()
+    await copy.click()
     const manual = dialog.getByRole('textbox', { name: /Clipboard access is unavailable/ })
     await manual.waitFor()
+    assert.equal(await manual.inputValue(), clipboard)
+    assert.ok(await manual.evaluate((field) => field.selectionEnd === field.value.length))
+    await assertReachable(back)
+    await link.click()
+    await dialog.getByText('Copy the link manually').waitFor()
     assert.equal(await manual.inputValue(), url)
     assert.ok(
       await manual.evaluate(
@@ -1909,6 +1936,7 @@ for (const selfSigned of [true, false]) {
     await guest.keyboard.press('ControlOrMeta+v')
     await form.getByText('Invitation code included').waitFor()
     await form.getByText(endpoint.host, { exact: true }).waitFor()
+    assert.ok(!(await form.innerText()).includes('/download/'))
     await form.getByText(/Voice port 443.*HTTPS port 8443/).waitFor()
     assert.equal(await guest.evaluate(() => window.probeRequest), undefined)
     await form.getByRole('button', { name: 'Find server' }).click()

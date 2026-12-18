@@ -1,6 +1,12 @@
 # From a friend’s invitation to the next launch
 
-**17 December 2026 · Current guest flow.** Use [clickable invitations](../tasks/T-203-invitation-links.md#figcraft-review)
+**18 December 2026 · Current guest flow.** For a clean computer, measure
+[installation and return](../../alpha-test-checklist.md#install-from-an-invitation)
+separately from joining. Use the [single profile form](../tasks/T-205-first-profile.md#progress)
+for both names. The [local headset check](../tasks/T-206-first-voice.md)
+is optional. Only a listener can confirm a successful first conversation.
+
+**17 December 2026 · Invitation and trust.** Use [clickable invitations](../tasks/T-203-invitation-links.md#figcraft-review)
 and [automatic verification](../tasks/T-204-server-verification.md#figcraft-review)
 for new guest trials. Record whether a friend reaches Welcome unaided.
 The archived A/B prototypes, original scripts and historical action counts

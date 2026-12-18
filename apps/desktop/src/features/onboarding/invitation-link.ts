@@ -3,6 +3,8 @@ import { DEFAULT_PORT, parseAddress } from './validation'
 
 const INVALID = 'This link is incomplete or invalid. Ask your host for the full link.'
 export const invitationInstruction = 'Open this link or paste the whole message into Sideband.'
+export const askHost = 'Need the app? Ask me for the installer, then come back here.'
+const installFirst = 'Need the app? Install it first, then return to this message.'
 const dnsLabel = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/
 
 function linkHost(host: string) {
@@ -32,6 +34,35 @@ function domainName(host: string) {
     /^[a-z0-9.-]+\.[a-z][a-z0-9-]+$/.test(host) &&
     !/\.(?:localhost|local|localdomain|lan|internal|home|arpa|onion)$/.test(host)
   )
+}
+
+// Only release packaging supplies a website. Never construct a download URL
+// using a host name, revision or other data from a server or pasted invitation.
+function buildDownload() {
+  const url: string | undefined = import.meta.env.VITE_SIDEBAND_INSTALL_URL
+  if (!url) return
+  try {
+    const { hostname, pathname } = new URL(url)
+    const revision = /^\/download\/([0-9a-f]{40})\/$/.exec(pathname)?.[1]
+    if (
+      url === `https://${hostname}${pathname}` &&
+      hostname.length <= 253 &&
+      domainName(hostname) &&
+      hostname.split('.').every((label) => dnsLabel.test(label)) &&
+      revision
+    )
+      return { url, revision }
+  } catch {
+    // An unconfigured or malformed build still supports a direct invitation.
+  }
+}
+
+export function installationStep(link: string, revision: string | null) {
+  if (!link.startsWith('sideband://')) return null
+  const download = buildDownload()
+  return download && download.revision === revision
+    ? { instruction: installFirst, url: download.url }
+    : { instruction: askHost, url: null }
 }
 
 function base64url(bytes: string) {
@@ -136,15 +167,27 @@ export function parseInvitationLink(text: string) {
  * cannot override the destination, trust policy or code in that link. */
 export function parseServerInvitation(text: string) {
   if (text.length > 2048) throw new Error(INVALID)
-  const [title, instruction, link, server, expires, extra] = text
+  const [title, ...lines] = text
     .split(/\r\n?|\n/)
     .map((line) => line.trim())
     .filter(Boolean)
+  // Direct messages have one installation step. A verified HTTPS invitation
+  // already offers installation on its own page. Neither may supply two joins.
+  const direct = lines[0] !== invitationInstruction
+  if (direct) {
+    const step = lines.shift()
+    if (step === installFirst) {
+      const download = buildDownload()
+      if (!download || lines.shift() !== download.url) throw new Error(INVALID)
+    } else if (step !== askHost) throw new Error(INVALID)
+  }
+  const [instruction, link, server, expires, extra] = lines
   if (
     !title?.startsWith('Join ') ||
     !title.endsWith(' on Sideband') ||
     instruction !== invitationInstruction ||
     !link ||
+    direct !== link.startsWith('sideband://') ||
     (expires && !expires.startsWith('Expires: ')) ||
     extra ||
     title.includes('://') ||

@@ -597,7 +597,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/join` | Public invitation page on ACME or operator-supplied TLS. The fragment stays in the browser until the guest chooses **Open Sideband**. |
+| GET | `/join` | Public invitation page on ACME or operator-supplied TLS. The invitation stays in the tab for explicit opening or copying. |
 | GET | `/api/v1/server` | Public identity, cert fingerprint, registration mode, capabilities, optional iconUrl |
 | GET | `/api/v1/me/profile-devices` | Active devices on the profile session's own membership: key, client name, enrollment time, current |
 | POST | `/api/v1/me/profile-devices/remove` | Remove another device of the membership by key, end its sessions and cancel outstanding recovery grants; repeating it for a revoked key changes nothing |
@@ -1167,8 +1167,8 @@ reactions; a client keeps the ones it holds on an edit.
 
 ### Server invitation links
 
-**Copy link** and **Copy invitation** share the same URL. The optional
-surrounding message is display text. The link alone supplies the destination,
+**Copy link** and **Copy invitation** use the same invitation URL.
+Only that link supplies the destination,
 identity policy and 16-byte invitation code. Binary values below use canonical
 unpadded base64url. No code or identity is sent in a discovery request.
 
@@ -1183,6 +1183,20 @@ with IPv6 in brackets. Voice defaults to 443. Include `&https=<port>` only
 for a separate HTTPS port. Require the exact canonical form. Reject missing
 or duplicate fields, unexpected paths, credentials and malformed fragments.
 Device pairing has its own `sideband://pair` handler.
+
+A paired alpha with a configured download site includes the public full
+Git revision in `Invite.install_revision` on the creator’s acknowledgement
+only. Broadcasts and lists omit it. A direct invitation’s full message adds
+a separate installation step. Only include the desktop’s packaged download
+URL when its revision matches. Otherwise ask the guest to get the installer
+from the host. Pasting a full message accepts only the packaged URL in
+that position and never treats it as a destination. A verified HTTPS
+invitation uses its own page for installation help.
+
+**Get Sideband** opens the build’s fixed `/download/<revision>/` route in
+a separate tab. No host data or invitation accompanies this visit. Return
+to the original tab for **Open Sideband** or **Copy invitation**. The page
+never infers launch success or attempts to join.
 
 After destination review, **Find server** checks the invitation against
 QUIC and HTTPS without writing new trust. Join checks again with the

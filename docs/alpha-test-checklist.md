@@ -242,6 +242,29 @@ Use a disposable profile on a build containing [#67](https://github.com/tommyri/
 | BK3 · Leave deliberately | Request Audio again and choose **Leave backup**. Find the file you saved. Reopen Manage backup and create a second backup with a different filename. Repeat an explicit exit using Back or Close. | Sideband goes to the requested section, previous page or app. The first file remains on disk. Reopening starts a fresh backup, and the second file has its own words. |
 | BK4 · Finish the handoff | Keep a test file and its words separately. Choose **I saved my key**, then **Done**. Navigate between sections and close Settings. On a spare installation, restore the test file using the saved words. | The words disappear after acknowledgment. Done opens Profile and devices. Navigation proceeds normally, and the matching words open the file on the spare installation. |
 
+## Install from an invitation
+
+For [resuming an invitation](plan/tasks/T-207-download-to-join.md), start
+with a clean Windows x64 computer and repeat on Apple silicon. Use a private
+test conversation, disposable single-use invitations and a reviewed
+[matching alpha](desktop-releases.md#guest-installation-checks). Record the
+browser, chat client, OS, processor, installer format and public build revision.
+Keep the server address, invitation and raw logs out of reports. Use a new
+invitation for each successful join.
+
+| Check | What to try | Expected result |
+|---|---|---|
+| Install | Start with the host’s message and no app. Try both a verified domain and a private server. Install, then return to the same invitation. | No retyping. Confirm the address and both ports against the host’s message. **Find server** checks the destination and **Join with profile** confirms membership. Welcome opens without audio. |
+| Retry | Cancel a download, decline the browser launch prompt, then retry. Separately reload or close the invitation tab and reopen the original message. Block clipboard access and try a manual paste from chat. | No automatic launch, trust change or use of the invitation. Only a deliberate action resumes setup. The first successful join uses the invitation once. |
+| Unavailable | Try a phone, an unsupported processor, a missing or withdrawn release and a different revision with the same version. Let a disposable code expire during setup. | No substitute installer. A guest can find out how to continue on a supported computer or contact the host. An expired code can be replaced without creating a second profile. |
+| Privacy | Allow a chat preview, then inspect the browser’s network and storage views, server access logs and installation command locally. | Previewing cannot spend an invitation. The server sees the invitation page path without the code. No private link, code, identity or server address reaches the download site or installer. No invitation is retained in website storage. |
+
+Measure **installation** from opening the message to the desktop app being
+ready and **joining** from there to the first message a friend sees. Note
+retries, interruptions and any help separately. For guests with the app
+already installed, skip the installation measurement. Continue with the
+[first profile check](#first-profile-and-username).
+
 ## First profile and username
 
 Use [the same start and finish](plan/tasks/T-205-first-profile.md#progress)

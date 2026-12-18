@@ -142,6 +142,7 @@ fn invite(sample: &Sample) -> Invite {
         expires_at: sample.flag.then_some(sample.time),
         created_at: sample.time,
         revoked_at: sample.flag.then_some(sample.time),
+        install_revision: sample.flag.then(|| sample.text2.clone()),
     }
 }
 

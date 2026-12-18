@@ -221,6 +221,18 @@ Source identity/checksums remain attached to each platform download.
 
 ## Publish a matched alpha
 
+To enable **Get Sideband** in a future paired release, first review the
+website’s public HTTPS origin and test the [guest installation checks](desktop-releases.md#guest-installation-checks).
+Set the repository variable `SIDEBAND_DOWNLOAD_ORIGIN` to that bare origin
+before building. Leave it unset until the site can handle an unavailable
+build. An unset variable or an unpaired build keeps the host-assisted route.
+
+The paired workflow appends `/download/<full Git revision>/` once. It passes
+the resulting URL to the server as `SIDEBAND_INSTALL_URL` and the desktop
+as `VITE_SIDEBAND_INSTALL_URL`. Neither artifact takes this value from a
+server operator at runtime. Website release review and deployment remain
+separate. Only expose verified installers for the same alpha and commit.
+
 Choose **Publish alpha** on `main`. Enter the version from
 `crates/ss-server/Cargo.toml`, for example `0.1.4-alpha.1`. When changing the
 server version, update the Cargo locks and any incompatible workspace dependency

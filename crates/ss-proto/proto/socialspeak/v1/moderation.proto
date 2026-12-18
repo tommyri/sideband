@@ -23,6 +23,9 @@ message Invite {
   int64 created_at = 7;
   // Revocation time. Absent when still active.
   optional int64 revoked_at = 8;
+  // Public release commit, only in the create acknowledgement and only
+  // for a paired alpha with a download site. Never a server-supplied URL.
+  optional string install_revision = 9;
 }
 
 // Create a server invite.

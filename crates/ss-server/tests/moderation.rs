@@ -481,6 +481,7 @@ async fn move_respects_view_and_bypass_a_full_channel() {
     .await
     .unwrap();
     assert_eq!(published.code, "");
+    assert_eq!(published.install_revision, None);
     let revoked = command(
         &mut ada,
         9,

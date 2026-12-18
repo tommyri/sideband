@@ -38,6 +38,24 @@ gh workflow run release-desktop.yml --ref main \
 
 Matched Mac, Windows and server alphas build on dispatch. One approval publishes the installers, Docker image and dedicated signed update feeds. See [Publish a matched alpha](release.md#publish-a-matched-alpha).
 
+## Guest installation checks
+
+For [an invitation that spans installation](alpha-test-checklist.md#install-from-an-invitation),
+use a [matched alpha](release.md#publish-a-matched-alpha). Confirm the
+server image and the desktop installer for the guest’s processor came from
+the same full Git revision. Check the platform’s build record and checksum
+against the reviewed files. A version label or short revision by itself
+cannot establish a match.
+
+The separate website project selects the reviewed installers. Open the
+pinned `/download/<40 lowercase Git hex digits>/` route on the reviewed
+site. Confirm the exact revision offers the expected files and a different
+revision with the same short prefix offers none. Verify the unavailable
+page before enabling `SIDEBAND_DOWNLOAD_ORIGIN` in the release workflow. If the
+release was withdrawn or a platform is absent, ask the host for the right
+build. Keep the invitation in the original message or the server’s invitation
+tab. Never pass it to a release page, installer, updater or test report.
+
 ## Reusing a version during development
 
 Rerunning `0.0.1` replaces the selected platforms' assets in the existing

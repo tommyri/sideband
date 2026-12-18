@@ -30,10 +30,20 @@ profile or link this computer to an existing one. Builds with Linux backup
 support use the system file chooser. Test recovery with a temporary profile
 until both Linux packages have passed the installed checks.
 
+**Need to install Sideband first?** On your computer, open the invitation
+page and choose **Get Sideband**. Leave that tab open. If your host sent
+installation instructions in a private message, keep the message handy
+instead. Choose the build for your computer and confirm the version and
+revision with your host. If there’s no matching download, ask your host for
+the installer. Keep your invitation private. The download site never needs it.
+
+After installation, return to the original tab or message. If you closed
+or refreshed the invitation page, reopen the original link from your host.
+
 1. Open the invitation your host sent privately. If it opens a web page,
-   choose **Open Sideband**. If your chat app won’t open it, copy the link
-   or the whole message into **Server address or invitation**. You’ll find
-   that field on first launch or in **Add server**.
+   choose **Open Sideband**. If nothing opens, choose **Copy invitation**
+   or copy the link or whole message from chat. Paste it into
+   **Server address or invitation** on first launch or in **Add server**.
 2. Check the address and ports. Only continue if you trust the person who
    sent the invitation. Choose **Find server** to contact that server from
    the app. Opening a link pauses automatic connection for this launch.

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { CreatedInvite } from '../../lib/generated/CreatedInvite'
 import {
+  installationStep,
   invitationAddress,
   invitationInstruction,
   invitationLink,
@@ -72,6 +73,7 @@ export function InvitationResult({
     problem = error instanceof Error ? error.message : 'Check the server address.'
   }
   const web = link.startsWith('https://')
+  const install = installationStep(link, invite.installRevision)
   const expires = invite.expiresAt == null ? '' : time.expiry.format(invite.expiresAt)
   // The server name is untrusted display text. Keep a second URL or line
   // from masquerading as the host's private invitation.
@@ -79,6 +81,7 @@ export function InvitationResult({
   const title = `Join ${label} on Sideband`
   const invitation = [
     title,
+    ...(install ? ['', install.instruction, ...(install.url ? [install.url] : []), ''] : []),
     invitationInstruction,
     '',
     link,
@@ -104,13 +107,17 @@ export function InvitationResult({
   const copied = status && !status.manual
   const feedback = copied
     ? status.kind === 'invitation'
-      ? 'Invitation copied. Your friend can paste the entire message into Sideband.'
+      ? web
+        ? 'Invitation copied. Your friend can paste the entire message into Sideband.'
+        : 'Invitation copied. Send the whole message to your friend.'
       : web
         ? 'Web link copied. Your friend can open it in a browser.'
-        : 'Link copied. Send it privately to your friend.'
+        : 'Link copied. Your friend can open it in Sideband.'
     : web
       ? 'This link opens a web page where your friend can launch Sideband.'
-      : 'If the link won’t open in chat, your friend can paste it into Sideband.'
+      : install?.url
+        ? 'Copy invitation includes an install link. Copy link opens the app directly.'
+        : 'Copy invitation tells your friend to ask you for the installer.'
 
   return (
     <section className="invitation-result" aria-labelledby="invitation-heading">
@@ -136,7 +143,15 @@ export function InvitationResult({
         ) : (
           <>
             <h3>{title}</h3>
-            <p>{invitationInstruction}</p>
+            <p>
+              {install && (
+                <>
+                  {install.instruction}
+                  <br />
+                </>
+              )}
+              {invitationInstruction}
+            </p>
             <details open={editing} onToggle={(event) => setEditing(event.currentTarget.open)}>
               <summary title="Shared server address">
                 <span>Server</span>

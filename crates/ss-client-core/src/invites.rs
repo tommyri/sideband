@@ -55,6 +55,7 @@ impl Row {
             id: id(&self.id)?,
             created_by: id(&self.created_by)?,
             code: String::new(),
+            install_revision: None,
             max_uses: self.max_uses,
             uses: self.uses,
             created_at: stamp(&self.created_at)?,

@@ -19,6 +19,7 @@ pub mod events;
 pub mod fuzzing;
 pub mod handlers;
 pub mod http;
+mod install;
 pub mod limits;
 pub mod media;
 pub mod observe;

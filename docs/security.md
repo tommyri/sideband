@@ -564,7 +564,18 @@ page. Its route-specific Content Security Policy allows the exact embedded
 script and style by hash. The page uses no external resources, refuses
 framing, disables caching and sends no referrer. Its destination comes from
 the HTTPS origin. It hands off to the desktop only on **Open Sideband**.
-Loading the page cannot consume an invitation.
+Loading the page cannot consume an invitation. Once the script runs, it
+removes the fragment from the address bar. The original HTTPS URL stays
+in the tab’s memory for retry or explicit copying. If copying fails, the
+page selects the link for manual copying. Reloading requires the original
+message. With scripts off, copy the link from that message.
+
+**Get Sideband** opens a separate tab without an opener or referrer. Only
+the release workflow supplies the public download origin and full revision.
+A private invitation can include a separate installation URL when the
+creator’s desktop build and server agree on the revision. The desktop
+accepts only its own packaged URL in that step. The installer, download
+site and release manifests have no role in establishing server trust.
 
 ### 8.2 Desktop webview
 

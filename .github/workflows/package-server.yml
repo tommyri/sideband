@@ -2,6 +2,10 @@ name: Package and smoke-test server
 on:
   workflow_call:
     inputs:
+      install_url:
+        description: Public revision-specific download route for a matched alpha
+        type: string
+        default: ''
       version:
         required: true
         type: string
@@ -41,6 +45,7 @@ jobs:
           cache-on-failure: true
       - name: Static binary
         env:
+          SIDEBAND_INSTALL_URL: ${{ inputs.install_url }}
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: musl-gcc
           CC_aarch64_unknown_linux_musl: musl-gcc

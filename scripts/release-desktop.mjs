@@ -30,6 +30,23 @@ export function selectPlatforms(selection) {
   return { include }
 }
 
+// One public URL for both artifacts. A missing site keeps the host-assisted
+// path. Never fall through to the site's generic (possibly newer) release.
+export function invitationDownload(env) {
+  const site = env.SIDEBAND_DOWNLOAD_ORIGIN
+  if (env.RELEASE_ALPHA !== 'true' || !site) return ''
+  const url = new URL(site)
+  const labels = url.hostname.split('.')
+  if (url.protocol !== 'https:' || url.port || (site !== url.origin && site !== url.origin + '/') ||
+      url.hostname.length > 253 || labels.length < 2 ||
+      labels.some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+      !/^[a-z]{2,}$/.test(labels.at(-1)) || /\.(invalid|test|localhost|local|localdomain|example|internal|lan|home|arpa|onion)$/.test(url.hostname)) {
+    throw new Error('SIDEBAND_DOWNLOAD_ORIGIN must be a bare public HTTPS origin')
+  }
+  if (!/^[0-9a-f]{40}$/.test(env.GITHUB_SHA)) throw new Error('A full release commit is required')
+  return `${url.origin}/download/${env.GITHUB_SHA}/`
+}
+
 export function selectRelease(env) {
   validateVersion(env.RELEASE_VERSION)
   const matrix = selectPlatforms(Object.fromEntries(Object.keys(platforms).map((key) => [key, env[`RELEASE_${key.toUpperCase()}`] === 'true'])))
@@ -284,7 +301,9 @@ async function main() {
         await readFile(path.join(root, 'crates/ss-server/Cargo.toml'), 'utf8'))
       if (server !== process.env.RELEASE_VERSION) throw new Error(`ss-server is ${server}; expected ${process.env.RELEASE_VERSION}`)
     }
-    await appendFile(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(selectRelease(process.env))}\n`)
+    const matrix = selectRelease(process.env)
+    const install = invitationDownload(process.env)
+    await appendFile(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\ninstall_url=${install}\n`)
     return
   }
   const version = validateVersion(process.env.RELEASE_VERSION)

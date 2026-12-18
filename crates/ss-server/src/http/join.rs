@@ -15,7 +15,15 @@ use sha2::{Digest, Sha256};
 
 use crate::config::TlsMode;
 
-const PAGE: &str = include_str!("join.html");
+const TEMPLATE: &str = include_str!("join.html");
+// Only the paired build can supply a download link. No HTTP request or
+// invitation value participates in rendering the page or its policy.
+static PAGE: LazyLock<String> = LazyLock::new(|| {
+    let attribute = crate::install::release()
+        .map(|release| format!(r#"href="{}""#, release.url))
+        .unwrap_or_default();
+    TEMPLATE.replacen("data-install-link", &attribute, 1)
+});
 
 // Authorize exactly the embedded code and styles. In particular, no other
 // resource on this origin (such as an upload) may read the private fragment.
@@ -47,7 +55,7 @@ async fn landing(uri: Uri) -> Result<impl IntoResponse, StatusCode> {
     }
     Ok((
         [(header::CONTENT_SECURITY_POLICY, POLICY.clone())],
-        Html(PAGE),
+        Html(PAGE.as_str()),
     ))
 }
 
@@ -98,7 +106,13 @@ mod tests {
             assert!(!csp.contains("unsafe-inline"));
             assert!(!csp.contains("'self'"));
             let body = to_bytes(response.into_body(), PAGE.len()).await.unwrap();
-            assert_eq!(body, PAGE);
+            assert_eq!(body, PAGE.as_str());
+            let link = crate::install::release().map(|r| format!(r#"href="{}""#, r.url));
+            assert_eq!(PAGE.contains("href=\""), link.is_some());
+            if let Some(link) = link {
+                assert!(PAGE.contains(&link));
+            }
+            assert!(!PAGE.contains("data-install-link"));
         }
         let preview = request(TlsMode::Acme, "HEAD", "/join").await;
         assert_eq!(preview.status(), StatusCode::OK);
