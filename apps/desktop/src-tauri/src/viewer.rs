@@ -566,7 +566,7 @@ impl Playback {
     }
 }
 
-async fn renderer(child: Arc<Child>) -> Result<Gpu, String> {
+pub(crate) async fn renderer(child: Arc<Child>) -> Result<Gpu, String> {
     use crate::viewer_gpu::Target;
     let instance = wgpu::Instance::default();
     let create = instance.clone();

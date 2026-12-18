@@ -16,6 +16,7 @@ export function StreamControls({
   connected: boolean
 }) {
   useStreamPolling(server)
+  const root = useRef<HTMLDivElement>(null)
   const view = useStreams((s) => s.views[server])
   const [picker, setPicker] = useState(false)
   const [error, setError] = useState('')
@@ -27,6 +28,15 @@ export function StreamControls({
   const running = paused || share?.state === 'sharing'
   const active = share && share.state !== 'stopped'
   const allowed = connected && !!view?.canShare
+  useEffect(() => {
+    function open(event: Event) {
+      if (!(event instanceof CustomEvent) || event.detail !== server || picker || switching) return
+      if (active) root.current?.querySelector<HTMLButtonElement>('.share-live')?.click()
+      else if (allowed) setPicker(true)
+    }
+    window.addEventListener('sideband-share-controls', open)
+    return () => window.removeEventListener('sideband-share-controls', open)
+  }, [server, active, allowed, picker, switching])
   async function transition(changeSource = false) {
     if (!share || !running || pending.current || switching || picker) return
     pending.current = true
@@ -67,7 +77,7 @@ export function StreamControls({
     return () => window.removeEventListener('sideband-toggle-sharing', toggle)
   })
   return (
-    <div className="stream-controls" data-sharing={running || undefined}>
+    <div ref={root} className="stream-controls" data-sharing={running || undefined}>
       {active ? (
         <>
           {running ? (
@@ -169,6 +179,7 @@ export function WatchStream({
     <>
       <button
         className="stream-watch"
+        title={!eligible ? 'Join to watch' : undefined}
         disabled={!eligible}
         aria-disabled={busy || undefined}
         aria-busy={busy || undefined}
@@ -177,7 +188,7 @@ export function WatchStream({
         onClick={() => void watch()}
       >
         {badge}
-        {label}
+        <span className="stream-watch-label">{label}</span>
       </button>
       {error && (
         <small className="stream-error" role="alert">

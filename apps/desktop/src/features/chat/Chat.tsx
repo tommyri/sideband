@@ -18,7 +18,15 @@ import {
 } from './navigation'
 import { useTyping } from './useTyping'
 import { useVoiceStore } from '../voice/store'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { chatAction, errorText, messageContext, replyIsMissing } from './api'
@@ -32,6 +40,9 @@ import { useAppStore } from '../../store/app-store'
 import { serverName } from '../../lib/serverName'
 import './chat.css'
 
+// Only the current voice visit holds this anchor. The native cache still
+// owns the messages, including edits and removals while the panel was hidden.
+export type ReadingPosition = { id: string; offset: number }
 const empty: BridgeMessage[] = []
 export function Chat({
   server,
@@ -43,6 +54,7 @@ export function Chat({
   direct = false,
   slowMode = false,
   place = name,
+  position,
 }: {
   server: string
   channel: string
@@ -54,11 +66,13 @@ export function Chat({
   slowMode?: boolean
   /** The conversation in copy, such as “#general” or a DM's name. */
   place?: string
+  position?: RefObject<ReadingPosition | null>
 }) {
   const time = useTime()
   const { view, error, setError, loading, hasOlder, load, loadNewer, show, refresh } = useChat(
     server,
     channel,
+    position,
   )
   // After a jump the view is the run around the target, which may not reach
   // the newest message: newer pages then load below it.
@@ -171,9 +185,15 @@ export function Chat({
   useLayoutEffect(() => {
     if (view && initialRead.current === undefined) {
       initialRead.current = view.lastRead
-      virtual.scrollToEnd()
+      const anchor = position?.current
+      const index = anchor ? view.messages.findIndex((m) => m.id === anchor.id) : -1
+      if (index >= 0 && anchor) {
+        virtual.scrollToIndex(index, { align: 'start' })
+        if (anchor.offset) virtual.scrollBy(anchor.offset)
+        setBottom(false)
+      } else virtual.scrollToEnd()
     }
-  }, [view, virtual])
+  }, [view, virtual, position])
   useEffect(() => {
     const element = scroll.current
     if (!element) return
@@ -404,6 +424,14 @@ export function Chat({
         onScroll={() => {
           if (scroll.current) setBottom(atBottom(scroll.current))
           noteReading()
+          if (position) {
+            const offset = virtual.scrollOffset ?? 0
+            const row = virtual.getVirtualItemForOffset(offset)
+            position.current =
+              row && !(latest && reading.current.end)
+                ? { id: String(row.key), offset: offset - row.start }
+                : null
+          }
           void markRead()
         }}
       >

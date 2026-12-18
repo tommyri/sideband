@@ -73,8 +73,12 @@ Keep macOS and Linux in the platform checks and record gaps separately.
 | 6 | [Sideband Apps](07-sideband-apps.md) | Webhooks and bot transports, author tools, scoped installations, shared activities and channel panels |
 | 7 | Mobile | Not planned in detail; core crates already compile for iOS/Android |
 
-The [screen sharing tasks](tasks/INDEX.md#phase-5--screen-share) are next
-while the installed friend trial is pending. [T-196](tasks/T-196-screen-share-audio.md)
+The [workspace redesign](https://github.com/tommyri/sideband/issues/181)
+is implemented locally. Follow the [approved walkthrough](../design/replay/workspace-redesign.md)
+and run the [installed workspace checks](../alpha-test-checklist.md#workspace-redesign-on-an-installed-build)
+with a friend on Windows first. Record results on the linked tickets.
+
+[T-196](tasks/T-196-screen-share-audio.md)
 covers window and full-screen sound on Windows and macOS. Start hardware
 checks on a Windows gaming PC with the [window](tasks/T-196-screen-share-audio.md#checking-windows-window-audio)
 and [display](tasks/T-196-screen-share-audio.md#checking-display-audio)

@@ -1,68 +1,57 @@
-import { Users, X } from 'lucide-react'
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useMemo } from 'react'
+import type { ServerView } from '../../lib/generated/ServerView'
+import { MemberRow } from './MemberRow'
 
-export function ChatMembers({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const close = () => setOpen(false)
-  const dialog = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const sheet = dialog.current
-    if (!sheet || !open) return
-    const opener = trigger.current
-    sheet.showModal()
-    return () => {
-      sheet.close()
-      if (opener?.isConnected) opener.focus({ preventScroll: true })
+export function ChatMembers({
+  server,
+  view,
+  onMenu,
+}: {
+  server: string
+  view: ServerView
+  onMenu: (id: string) => void
+}) {
+  const seats = useMemo(
+    () => new Map(view.participants.map((p) => [p.userId, p])),
+    [view.participants],
+  )
+  const groups = useMemo(() => {
+    const byRole = new Map<
+      string,
+      { name: string; position: number; users: ServerView['members'] }
+    >()
+    for (const member of view.members) {
+      // Deleted accounts are retained for old messages only.
+      if (member.deleted) continue
+      const id = member.rolePosition + ':' + member.roleName
+      let group = byRole.get(id)
+      if (!group) {
+        group = { name: member.roleName, position: member.rolePosition, users: [] }
+        byRole.set(id, group)
+      }
+      group.users.push(member)
     }
-  }, [open])
+    return Array.from(byRole.values()).sort((a, b) => b.position - a.position)
+  }, [view.members])
   return (
     <>
-      <button
-        ref={trigger}
-        className="button secondary"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? 'chat-members' : undefined}
-        onClick={(event) => {
-          event.currentTarget.focus()
-          setOpen(true)
-        }}
-      >
-        <Users size={16} /> Members
-      </button>
-      {open && (
-        <dialog
-          ref={dialog}
-          className="chat-members-sheet"
-          id="chat-members"
-          aria-labelledby="chat-members-title"
-          onCancel={(event) => {
-            event.preventDefault()
-            close()
-          }}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) {
-              const box = event.currentTarget.getBoundingClientRect()
-              if (
-                event.clientX < box.left ||
-                event.clientX > box.right ||
-                event.clientY < box.top ||
-                event.clientY > box.bottom
-              )
-                close()
-            }
-          }}
-        >
-          <header>
-            <h2 id="chat-members-title">Members</h2>
-            <button className="icon-button" aria-label="Close members" autoFocus onClick={close}>
-              <X size={18} />
-            </button>
-          </header>
-          <div className="chat-members-list">{children}</div>
-        </dialog>
-      )}
+      {groups.map((group) => (
+        <section key={group.position + ':' + group.name}>
+          <h3>
+            {group.name} — {group.users.length}
+          </h3>
+          {group.users.map((member) => (
+            <MemberRow
+              key={member.id}
+              server={server}
+              inChatRoster
+              member={member}
+              participant={seats.get(member.id)}
+              onMenu={onMenu}
+            />
+          ))}
+        </section>
+      ))}
     </>
   )
 }

@@ -56,6 +56,7 @@ export function connectRoom(options) {
   let callbackId = 0
   let ready = true
   let muted = false
+  let deafened = false
   const callbacks = new Map()
   const listeners = new Map()
   const emit = (event, payload) => {
@@ -218,6 +219,15 @@ export function connectRoom(options) {
   window.pttEvents = []
   window.emitAudioLevel = (level) => emit('ss://audio-level', level)
   window.openAppLink = (url) => emit('deep-link://new-url', [url])
+  window.pictureActivity = () => emit('ss://picture-activity', null)
+  window.previewRoomMessage = (text) =>
+    emit('ss://room-preview', {
+      server: server.id,
+      channel: roomId,
+      user: 'jules',
+      author: 'mina',
+      text,
+    })
   window.pictureScroll = (label, steps) => emit('ss://picture-scroll', [label, steps])
   window.pictureClick = (label, double) => emit('ss://picture-click', [label, double])
   window.emitRoomEvent = (kind, fields = {}) =>
@@ -390,7 +400,7 @@ export function connectRoom(options) {
                       serverId: server.id,
                       channelId: voiceRoom,
                       muted,
-                      deafened: false,
+                      deafened,
                       ready,
                     }
                   : null,
@@ -401,7 +411,7 @@ export function connectRoom(options) {
                         connectionId: 'local',
                         channelId: voiceRoom,
                         muted,
-                        deafened: false,
+                        deafened,
                         serverMuted: false,
                       },
                     ]
@@ -440,8 +450,8 @@ export function connectRoom(options) {
                       userId: 'jules',
                       connectionId: 'local',
                       channelId: voiceRoom,
-                      muted: false,
-                      deafened: false,
+                      muted,
+                      deafened,
                       serverMuted: false,
                     },
                   ]
@@ -469,7 +479,7 @@ export function connectRoom(options) {
                   serverId: server.id,
                   channelId: voiceRoom,
                   muted,
-                  deafened: false,
+                  deafened,
                   ready,
                 }
               : null,
@@ -649,6 +659,7 @@ export function connectRoom(options) {
         case 'voice_control':
           if (args.action === 'ptt') window.pttEvents.push(args.enabled)
           if (args.action === 'mute') muted = args.enabled
+          if (args.action === 'deafen') deafened = args.enabled
           if (args.action !== 'ptt') publish({ kind: 'call' })
           return
         case 'member_action': {
@@ -669,6 +680,7 @@ export function connectRoom(options) {
           inVoice = true
           ready = true
           muted = args.startMuted ?? false
+          deafened = args.startDeafened ?? false
           publish({ kind: 'call' })
           return
         case 'leave_voice':

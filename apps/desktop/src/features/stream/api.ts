@@ -32,6 +32,7 @@ export interface Source {
   kind: 'display' | 'window' | 'portal'
 }
 export interface Share {
+  previewError?: string | null
   reason?: 'minimized' | 'access' | 'closed' | 'failed' | null
   resumeSound?: boolean
   id: string

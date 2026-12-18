@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatSnapshot } from '../../lib/generated/ChatSnapshot'
 import { onConversationChange, revisions } from '../../lib/view-revisions'
 import { chatSnapshot, errorText, loadHistory, loadNewer, onChatEvent } from './api'
@@ -9,7 +9,11 @@ import { chatSnapshot, errorText, loadHistory, loadNewer, onChatEvent } from './
 // The projection is one run of loaded messages with nothing missing inside:
 // the newest run, or after a jump the run around the jumped-to message
 // (`show`). `loadNewer` extends that run until it reaches the newest.
-export function useChat(server: string, channel: string) {
+export function useChat(
+  server: string,
+  channel: string,
+  position?: RefObject<{ id: string } | null>,
+) {
   const [view, setView] = useState<ChatSnapshot>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -22,7 +26,7 @@ export function useChat(server: string, channel: string) {
     let running: Promise<void> | undefined
     let dirty = false
     let paging = false
-    let around: string | null = null
+    let around: string | null = position?.current?.id ?? null
     // Only an error from reading the projection is cleared by the next
     // successful read; a failed page stays reported until the next attempt.
     let snapshotFailed = false
@@ -104,7 +108,7 @@ export function useChat(server: string, channel: string) {
       stop()
       stopScoped()
     }
-  }, [server, channel])
+  }, [server, channel, position])
   return {
     view,
     error,

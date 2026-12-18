@@ -1,14 +1,19 @@
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { DmView } from '../../lib/generated/DmView'
 import { canAddMembers } from './model'
+import { MemberRow } from '../channels/MemberRow'
 import type { DmMode } from './DmDialog'
 export function DmHeader({
+  server,
+  onMenu,
   conversation,
   view,
   connected,
   canInvite = true,
   manage,
 }: {
+  server: string
+  onMenu: (id: string) => void
   conversation: DmView
   view: ServerView
   connected: boolean
@@ -24,12 +29,24 @@ export function DmHeader({
           {conversation.memberIds.length === 1 ? 'participant' : 'participants'}
         </h3>
         <ul>
-          {conversation.memberIds.map((id) => (
-            <li key={id}>
-              {members.get(id)?.displayName || 'Former member'}{' '}
-              <small>@{members.get(id)?.username ?? id}</small>
-            </li>
-          ))}
+          {conversation.memberIds.map((id) => {
+            const member = members.get(id)
+            return (
+              <li key={id}>
+                {member && !member.deleted ? (
+                  <MemberRow
+                    server={server}
+                    inChatRoster
+                    member={member}
+                    participant={view.participants.find((p) => p.userId === id)}
+                    onMenu={onMenu}
+                  />
+                ) : (
+                  'Former member'
+                )}
+              </li>
+            )
+          })}
         </ul>
       </section>
       {conversation.kind === 5 && (

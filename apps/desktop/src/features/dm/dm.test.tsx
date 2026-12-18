@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { DmDialog } from './DmDialog'
 import { DmList } from './DmList'
+import { MemberAccess } from '../channels/memberAccess'
+import { useStreams } from '../stream/store'
 import { DmHeader } from './DmHeader'
 import { dmName, sortedDms, canAddMembers, dmOnline, unreadBadge, unreadLabel } from './model'
 import { dmAction, openDm } from './api'
@@ -93,6 +95,8 @@ it('keeps existing DMs accessible while a timeout prevents starting or expanding
         create={vi.fn()}
       />
       <DmHeader
+        server="s"
+        onMenu={vi.fn()}
         conversation={conversation}
         view={view}
         connected
@@ -259,6 +263,8 @@ it('limits adds to nonmembers and gates creator controls and disconnected change
   expect(canAddMembers({ ...conversation, memberIds: Array(10).fill('own') }, 'own')).toBe(false)
   const { unmount } = render(
     <DmHeader
+      server="s"
+      onMenu={vi.fn()}
       conversation={conversation}
       view={{ ...view, ownUserId: 'alice' }}
       connected
@@ -357,4 +363,54 @@ it('loads the next page of conversations when the end of the list scrolls into v
   reach()
   expect(invokeBridge).toHaveBeenCalledOnce()
   vi.unstubAllGlobals()
+})
+
+it('keeps the roster quick menu scoped to existing DMs and the connected voice room', () => {
+  const pair = { ...conversation, id: 'pair', kind: 4, memberIds: ['own', 'alice'] }
+  const current = { ...view, directMessages: [conversation, pair] }
+  useVoiceStore.setState({
+    views: { s: current },
+    active: { serverId: 's', channelId: 'room', ready: true, muted: false, deafened: false },
+  })
+  useStreams.setState({
+    views: {
+      s: {
+        canShare: true,
+        share: null,
+        watching: [],
+        tracks: [
+          { user: 'alice', channel: 'room', track: 7 },
+          { user: 'bob', channel: 'other', track: 8 },
+        ],
+      },
+    },
+  })
+  const profile = vi.fn()
+  const { unmount } = render(
+    <MemberAccess value="existing">
+      <DmHeader
+        server="s"
+        conversation={conversation}
+        view={current}
+        connected
+        onMenu={profile}
+        manage={vi.fn()}
+      />
+    </MemberAccess>,
+  )
+  try {
+    fireEvent.click(screen.getByRole('button', { name: /@alice/ }))
+    expect(screen.getByRole('menuitem', { name: /Message Same display name/ })).toBeEnabled()
+    expect(screen.getByRole('menuitem', { name: 'Watch screen' })).toBeEnabled()
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: /@bob/ }))
+    expect(screen.getByRole('menuitem', { name: /Message Same display name/ })).toBeDisabled()
+    expect(screen.queryByRole('menuitem', { name: 'Watch screen' })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View profile' }))
+    expect(profile).toHaveBeenCalledWith('bob')
+  } finally {
+    unmount()
+    useVoiceStore.setState({ views: {}, active: null })
+    useStreams.setState({ views: {} })
+  }
 })

@@ -1,6 +1,6 @@
 import { AppWindow, Check, Volume2, VolumeX, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { replaceShare } from './store'
+import { replaceShare, startSharing } from './store'
 import * as api from './api'
 import './stream.css'
 
@@ -289,7 +289,14 @@ export function SourcePicker({
         }
         replaceShare(next)
       } else
-        await api.start(server, channel, source.id, preset, options.cursor, sound && source.sound)
+        await startSharing(
+          server,
+          channel,
+          source.id,
+          preset,
+          options.cursor,
+          sound && source.sound,
+        )
     } catch (e) {
       if (previous) {
         if (!cancelling.current) failed?.(name ?? 'The source')

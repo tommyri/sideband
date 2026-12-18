@@ -60,7 +60,12 @@ export async function checkTextModeration(page, url, openGeneral, withCustomEmoj
       })
   }
   await button('Members').click()
-  await page.getByRole('button', { name: /Owen/ }).first().click()
+  await page
+    .getByRole('complementary', { name: 'Members' })
+    .getByRole('button', { name: /Owen/ })
+    .first()
+    .click()
+  await page.getByRole('menuitem', { name: 'View profile' }).click()
   const apply = button('Time out…')
   await apply.click()
   await page.keyboard.press('Escape')

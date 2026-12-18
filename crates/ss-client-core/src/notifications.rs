@@ -28,11 +28,15 @@ pub enum Level {
 /// The serde shape is the desktop's saved `sessions.json` format.
 #[derive(Clone, Default, Deserialize, Serialize, PartialEq, Eq, Debug)]
 #[serde(default, rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // Independent switches in the saved preferences.
 pub struct Preferences {
     /// Show desktop notifications.
     pub desktop: bool,
     /// Show message text in desktop notifications.
     pub previews: bool,
+    /// Keep unread badges but suppress the foreground voice room preview.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hide_room_previews: bool,
     /// Do not disturb: no alerts, sounds or notifications anywhere.
     pub dnd: bool,
     /// Device-wide sound switches. An empty set keeps all sounds enabled.
@@ -205,6 +209,49 @@ pub fn alert(
     let cue = (!prefs.disabled_sounds.contains(&cue)).then_some(cue);
     let desktop = (prefs.desktop && !focused).then(|| body(prefs, message, dm));
     (cue.is_some() || desktop.is_some()).then_some(Alert { cue, desktop })
+}
+
+/// Room chat banners are local to the active room. Unlike desktop alerts,
+/// they show ordinary room activity unless explicitly silenced.
+pub fn room_preview(
+    state: &State,
+    prefs: &Preferences,
+    server: &str,
+    channel: Id,
+    message: Id,
+) -> Option<(Id, Id, String)> {
+    if prefs.hide_room_previews
+        || !prefs.sounds(server)
+        || !can_open(state, channel)
+        || state.direct_messages.contains_key(&channel)
+    {
+        return None;
+    }
+    let row = state
+        .messages
+        .get(&channel)?
+        .ordered()
+        .into_iter()
+        .find(|m| Id::try_from(m.id.as_ref()).ok() == Some(message))?;
+    let own = Id::try_from(state.own_user.as_ref()?.id.as_ref()).ok()?;
+    let author = Id::try_from(row.author.as_ref()?.id.as_ref()).ok()?;
+    if author == own {
+        return None;
+    }
+    match prefs.channels.get(&format!("{server}/{channel}")) {
+        Some(Level::None) => return None,
+        Some(Level::Mentions) if !state.mentions_me(row) => return None,
+        _ => {}
+    }
+    Some((
+        own,
+        author,
+        row.content
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(PREVIEW_CHARS)
+            .collect(),
+    ))
 }
 
 fn body(prefs: &Preferences, message: &v1::Message, dm: bool) -> String {
@@ -411,6 +458,33 @@ mod tests {
         fn state(&self) -> State {
             self.store.snapshot()
         }
+    }
+
+    #[test]
+    fn foreground_room_preview_keeps_private_or_silenced_content_out() {
+        let f = Fixture::new();
+        let msg = f.receive(f.channel, f.other, "hello", &[]);
+        let own = f.receive(f.channel, f.own, "me", &[]);
+        let dm = f.receive(f.dm, f.other, "private", &[]);
+        let mut state = f.state();
+        let mut prefs = Preferences::default();
+        let preview = |p: &Preferences| room_preview(&state, p, "s", f.channel, msg);
+        assert_eq!(preview(&prefs), Some((f.own, f.other, "hello".to_string())));
+        assert!(room_preview(&state, &prefs, "s", f.channel, own).is_none());
+        assert!(room_preview(&state, &prefs, "s", f.dm, dm).is_none());
+        prefs.dnd = true;
+        assert!(preview(&prefs).is_none());
+        prefs.dnd = false;
+        prefs.hide_room_previews = true;
+        assert!(preview(&prefs).is_none());
+        prefs.hide_room_previews = false;
+        prefs
+            .channels
+            .insert(format!("s/{}", f.channel), Level::Mentions);
+        assert!(preview(&prefs).is_none());
+        prefs.channels.clear();
+        state.connection = ConnectionState::Disconnected;
+        assert!(room_preview(&state, &prefs, "s", f.channel, msg).is_none());
     }
 
     fn opted_in() -> Preferences {

@@ -1,3 +1,6 @@
+import { HeadphoneOff, MicOff, ShieldOff, VolumeX } from 'lucide-react'
+import { MemberActions } from './MemberActions'
+import { ParticipantAvatar } from './ParticipantAvatar'
 import { WatchStream } from '../stream/StreamControls'
 import { useStreams } from '../stream/store'
 import { memo, useId } from 'react'
@@ -43,7 +46,6 @@ export const MemberRow = memo(function MemberRow({
   const talking =
     speaking && !participant?.muted && !participant?.deafened && !participant?.serverMuted
   const name = member.displayName || member.username
-  const showHandle = !inChatRoster || name.toLowerCase() !== member.username.toLowerCase()
   const presence = (
     <span
       className={`member-presence ${member.presence.replaceAll(' ', '-')}`}
@@ -51,6 +53,54 @@ export const MemberRow = memo(function MemberRow({
       aria-label={member.presence}
       title={member.presence}
     />
+  )
+  const contents = (
+    <>
+      <span
+        className={`live-avatar ${talking ? 'speaking' : ''}`}
+        aria-label={talking ? 'Speaking' : undefined}
+      >
+        <ParticipantAvatar name={name} user={member.id} />
+        {inChatRoster && presence}
+      </span>
+      <span className="member-names">
+        <strong>
+          {name}
+          {name.toLowerCase() !== member.username.toLowerCase() && (
+            <span className="sr-only"> @{member.username}</span>
+          )}
+          {share && <span className="sr-only"> is sharing their screen</span>}
+          {member.bot && (
+            <span className="member-bot-tag" title="Bot account">
+              BOT
+            </span>
+          )}
+        </strong>
+        {inChatRoster && <small>{participant ? 'In voice' : member.presence}</small>}
+      </span>
+      <span className="member-flags">
+        {participant?.muted && (
+          <span role="img" title="Microphone muted" aria-label="Microphone muted">
+            <MicOff size={16} aria-hidden="true" />
+          </span>
+        )}
+        {participant?.deafened && (
+          <span role="img" title="Deafened" aria-label="Deafened">
+            <HeadphoneOff size={16} aria-hidden="true" />
+          </span>
+        )}
+        {participant?.serverMuted && (
+          <span role="img" title="Server muted" aria-label="Server muted">
+            <ShieldOff size={16} aria-hidden="true" />
+          </span>
+        )}
+        {member.localMuted && (
+          <span role="img" title="Muted for you" aria-label="Muted for you">
+            <VolumeX size={16} aria-hidden="true" />
+          </span>
+        )}
+      </span>
+    </>
   )
   return (
     <div
@@ -73,66 +123,34 @@ export const MemberRow = memo(function MemberRow({
       }}
       onDragEnd={() => onDrag?.(null)}
     >
-      <button
-        className="live-member-button"
-        id={inChatRoster ? `chat-member-${member.id}` : undefined}
-        aria-haspopup="dialog"
-        aria-describedby={inChatRoster ? undefined : tooltip}
-        onClick={(event) => {
-          event.currentTarget.focus()
-          onMenu(member.id)
-        }}
-        onContextMenu={(event) => {
-          event.preventDefault()
-          event.currentTarget.focus()
-          onMenu(member.id)
-        }}
-      >
-        <span
-          className={`live-avatar ${talking ? 'speaking' : ''}`}
-          aria-label={talking ? 'Speaking' : undefined}
+      {inChatRoster ? (
+        <MemberActions
+          server={server}
+          member={member}
+          onMenu={onMenu}
+          className="live-member-button"
+          id={`chat-member-${member.id}`}
         >
-          <span aria-hidden="true">
-            {inChatRoster ? Array.from(name)[0]?.toUpperCase() : name.slice(0, 2).toUpperCase()}
-          </span>
-          {(inChatRoster || share) && presence}
-        </span>
-        <span className="member-names">
-          <strong>
-            {name}
-            {share && <span className="sr-only"> is sharing their screen</span>}
-            {member.bot && (
-              <span className="member-bot-tag" title="Bot account">
-                BOT
-              </span>
-            )}
-          </strong>
-          {showHandle && <small>@{member.username}</small>}
-        </span>
-        <span className="member-flags">
-          {participant?.muted && (
-            <span title="Microphone muted" aria-label="Microphone muted">
-              M
-            </span>
-          )}
-          {participant?.deafened && (
-            <span title="Deafened" aria-label="Deafened">
-              D
-            </span>
-          )}
-          {participant?.serverMuted && (
-            <span title="Server muted" aria-label="Server muted">
-              S
-            </span>
-          )}
-          {member.localMuted && (
-            <span title="Muted for you" aria-label="Muted for you">
-              L
-            </span>
-          )}
-        </span>
-        {!inChatRoster && !share && presence}
-      </button>
+          {contents}
+        </MemberActions>
+      ) : (
+        <button
+          className="live-member-button"
+          aria-haspopup="dialog"
+          aria-describedby={tooltip}
+          onClick={(event) => {
+            event.currentTarget.focus()
+            onMenu(member.id)
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault()
+            event.currentTarget.focus()
+            onMenu(member.id)
+          }}
+        >
+          {contents}
+        </button>
+      )}
       {share && (
         <WatchStream key={`${server}:${share.track}`} server={server} share={share} name={name} />
       )}

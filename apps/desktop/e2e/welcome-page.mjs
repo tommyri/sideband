@@ -1,3 +1,4 @@
+import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { connectRoom } from './connected-room.mjs'
@@ -128,7 +129,7 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   await button('Welcome').click()
   await member.waitFor()
   assert.equal(await startup.isChecked(), true)
-  await button('Personal settings').click()
+  await (await openDock(page)).click()
   await button('Server administration').click()
   await button('Welcome page').click()
   const dialog = page.getByRole('dialog', { name: 'Welcome page', exact: true })

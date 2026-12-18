@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { HelpSettings } from '../help/HelpSettings'
 import { TestingPanel } from './TestingPanel'
 import { invokeBridge } from '../../lib/tauri'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
@@ -20,9 +21,8 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 it('exports a human-judged sanitized run without recording', async () => {
-  render(<TestingPanel />)
-  fireEvent.click(screen.getByRole('button', { name: 'Help' }))
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Guided voice tests' }))
+  render(<TestingPanel>{(tests) => <HelpSettings guidedTests={tests} />}</TestingPanel>)
+  fireEvent.click(screen.getByRole('button', { name: 'Guided voice tests' }))
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }))
   await screen.findByText(/events retained/)
   expect(screen.getByLabelText('Outcome for step 1')).toHaveValue('not-run')
@@ -59,9 +59,8 @@ it('reports the native reason when an export is refused', async () => {
       throw { code: 'too_large', message: 'The report bundle is larger than 16 MiB.' }
     throw new Error('Unavailable test environment')
   })
-  render(<TestingPanel />)
-  fireEvent.click(screen.getByRole('button', { name: 'Help' }))
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Guided voice tests' }))
+  render(<TestingPanel>{(tests) => <HelpSettings guidedTests={tests} />}</TestingPanel>)
+  fireEvent.click(screen.getByRole('button', { name: 'Guided voice tests' }))
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }))
   await screen.findByText(/events retained/)
   fireEvent.click(screen.getByRole('button', { name: 'Finish run' }))

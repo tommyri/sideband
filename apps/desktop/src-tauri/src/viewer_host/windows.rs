@@ -13,8 +13,8 @@ use windows::{
             WindowsAndMessaging::{
                 CreateWindowExW, DestroyWindow, GetSystemMetrics, HTCLIENT, HWND_TOP,
                 SM_CXDOUBLECLK, SM_CYDOUBLECLK, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-                SetWindowPos, WINDOW_EX_STYLE, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_NCDESTROY,
-                WM_NCHITTEST, WS_CHILD, WS_CLIPSIBLINGS,
+                SetWindowPos, WINDOW_EX_STYLE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+                WM_MOUSEWHEEL, WM_NCDESTROY, WM_NCHITTEST, WS_CHILD, WS_CLIPSIBLINGS,
             },
         },
     },
@@ -27,12 +27,13 @@ pub(super) struct View {
 }
 
 // The WebView2 renderer and this HWND need not share an input thread.
-// Route only local picture activation, never pointer coordinates, to React.
+// Route only local picture activity, never pointer coordinates, to React.
 struct Clicks {
     app: tauri::AppHandle,
     label: String,
     last: Option<(Instant, i32, i32)>,
     wheel: i32,
+    activity: Option<Instant>,
 }
 
 thread_local! {
@@ -59,6 +60,7 @@ impl Child {
                     label: label.to_owned(),
                     last: None,
                     wheel: 0,
+                    activity: None,
                 },
             )
         });
@@ -83,6 +85,25 @@ unsafe extern "system" fn picture_event(
         WM_NCHITTEST => return LRESULT(isize::try_from(HTCLIENT).unwrap_or(1)),
         WM_NCDESTROY => {
             CLICKS.with_borrow_mut(|map| map.remove(&id));
+        }
+        WM_MOUSEMOVE | WM_LBUTTONDOWN => {
+            // The native child receives movement instead of the webview.
+            // Wake the room toolbar without sending pointer data over IPC.
+            let activity = CLICKS.with_borrow_mut(|map| {
+                let clicks = map.get_mut(&id)?;
+                if msg == WM_MOUSEMOVE
+                    && clicks
+                        .activity
+                        .is_some_and(|last| last.elapsed().as_millis() < 100)
+                {
+                    return None;
+                }
+                clicks.activity = Some(Instant::now());
+                Some(clicks.app.clone())
+            });
+            if let Some(app) = activity {
+                let _ = app.emit_to("main", "ss://picture-activity", ());
+            }
         }
         WM_MOUSEWHEEL => {
             let event = CLICKS.with_borrow_mut(|map| {

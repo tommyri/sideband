@@ -1,3 +1,4 @@
+import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -324,11 +325,14 @@ export async function checkAttachments(page, url, openGeneral) {
   await button('Enlarge Blue hour.jpg').waitFor()
   assert.equal(await page.evaluate(() => window.previews.length), 3)
   await channels()
-  await button('Open Green Room chat').click()
+  await button(compact ? 'Show Green Room' : 'Open Green Room chat').click()
+  if (compact) await button('Room chat').click()
   await page.waitForFunction(() => document.querySelector('video')?.poster)
   const video = page.locator('video')
   assert.equal(await video.evaluate((el) => el.paused && el.controls), true)
-  assert.equal((await video.boundingBox()).width, compact ? 440 : 512)
+  const width = (await video.boundingBox()).width
+  if (compact) assert.ok(width > 150 && width <= 382)
+  else assert.equal(width, 512)
   assert.deepEqual(await page.evaluate(() => window.previews.at(-1)), ['movie', 'video'])
   await button('Play Rehearsal.webm').click()
   await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0)
@@ -337,6 +341,7 @@ export async function checkAttachments(page, url, openGeneral) {
   await page.evaluate(() => document.exitFullscreen())
   await stage()
   await clearUpload()
+  if (compact) await button('Close room chat').click()
   await channels()
   await button('Open direct message Mina').click()
   await page.getByText(/Above the 5 MiB automatic preview limit/).waitFor()
@@ -362,7 +367,8 @@ export async function checkAttachments(page, url, openGeneral) {
   await stage(Math.round(2.4 * 1024 * 1024))
   await staged.getByText('Breakdown.pdf · 2.4 MiB').waitFor()
   const strip = await staged.boundingBox()
-  assert.deepEqual([strip.width, strip.height], [compact ? 724 : 1016, 60])
+  assert.equal(strip.width, (await page.locator('.chat-composer').boundingBox()).width)
+  assert.equal(strip.height, 60)
   await shot('ready')
   await page.evaluate(() => window.setPeriod({ value: 1, unit: 'years' }))
   await staged.getByText('Files expire 1 year after upload.').waitFor()
@@ -388,7 +394,7 @@ export async function checkAttachments(page, url, openGeneral) {
   assert.deepEqual(await page.evaluate(() => window.actions), [
     { id: 'receipt-archive', action: 'reveal' },
   ])
-  await button('Personal settings').click()
+  await (await openDock(page)).click()
   await button('Display').click()
   const auto = page.getByRole('switch', { name: 'Automatically load media' })
   assert.ok(await auto.isChecked())

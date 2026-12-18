@@ -1,3 +1,4 @@
+import { receiveRoomMessage } from '../channels/roomMessages'
 import { useEffect, useState } from 'react'
 import { notificationPreferences, saveNotificationPreferences, testNotification } from './api'
 import { useAppStore } from '../../store/app-store'
@@ -52,6 +53,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
     setStatus('')
     try {
       await saveNotificationPreferences(draft)
+      receiveRoomMessage(null)
       setSavedDnd(draft.dnd)
       if (test) await testNotification()
       setStatus(
@@ -85,6 +87,22 @@ export function NotificationSettings({ close }: { close: () => void }) {
               />
             </label>
           ))}
+          <label className="notification-option">
+            <span>
+              Room message previews
+              <small>
+                Unread badges stay on. Sharing a screen or window always hides message previews.
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="settings-switch"
+              aria-label="Room message previews"
+              checked={!draft.hideRoomPreviews}
+              onChange={(event) => edit({ hideRoomPreviews: !event.target.checked })}
+            />
+          </label>
           <button
             className="button secondary notification-test"
             onClick={() => void save(true)}

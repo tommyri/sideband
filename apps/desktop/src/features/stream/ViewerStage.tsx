@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import {
   ArrowLeft,
   ChevronDown,
@@ -9,13 +17,17 @@ import {
   Minimize,
   Pause,
   PanelRight,
+  PanelsTopLeft,
+  Square,
+  UsersRound,
   SquareSquare,
   X,
 } from 'lucide-react'
 import type { MemberView } from '../../lib/generated/MemberView'
 import { useVoiceStore } from '../voice/store'
-import { control, message, type Watching, type ViewerAction } from './api'
-import { locateViewer, refreshPlayers, updateWatching, useStreams } from './store'
+import { control, message, privacy, stop, type Watching, type ViewerAction } from './api'
+import { locateViewer, refreshPlayers, replaceShare, updateWatching, useStreams } from './store'
+import { ViewerPeople } from './ViewerPeople'
 import { useVideoLayout } from './useVideoLayout'
 import './viewer.css'
 import { PopupVolume, ShareVolume } from './ShareVolume'
@@ -230,7 +242,15 @@ function Chooser({
   )
 }
 
-function Fullscreen({ children, leave }: { children: ReactNode; leave: () => void }) {
+function Expanded({
+  children,
+  leave,
+  cinema,
+}: {
+  children: ReactNode
+  leave: () => void
+  cinema: boolean
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     const modal = ref.current!
@@ -241,7 +261,8 @@ function Fullscreen({ children, leave }: { children: ReactNode; leave: () => voi
     <dialog
       ref={ref}
       className="viewer-full"
-      aria-label="Fullscreen share"
+      data-cinema={cinema || undefined}
+      aria-label={cinema ? 'Cinema' : 'Fullscreen share'}
       onCancel={(e) => {
         e.preventDefault()
         leave()
@@ -358,22 +379,34 @@ type StageProps = {
   channel?: string
   members: Map<string, MemberView>
   connected: boolean
+  onMember: (user: string) => void
 }
-function useDesktopLayout(active: boolean) {
-  const query = '(min-width: 961px) and (min-height: 681px)'
-  const [desktop, setDesktop] = useState(false)
+// Resizing either sidebar can leave a desktop viewer with no space for
+// thumbnails. Cinema measures the full window, independently of those widths.
+function useThumbnailSpace(
+  stage: RefObject<HTMLDivElement | null>,
+  active: boolean,
+  cinema: boolean,
+) {
+  const [fits, setFits] = useState(false)
   useLayoutEffect(() => {
-    if (!active) return
-    const media = window.matchMedia(query)
-    const sync = () => setDesktop(media.matches)
+    const node = stage.current
+    if (!active || !node) return
+    const media = window.matchMedia('(min-width: 901px) and (min-height: 681px)')
+    const sync = () => setFits(media.matches && (cinema || node.clientWidth >= 560))
     sync()
+    const resize = new ResizeObserver(sync)
+    resize.observe(node)
     media.addEventListener('change', sync)
-    return () => media.removeEventListener('change', sync)
-  }, [active])
-  return desktop
+    return () => {
+      resize.disconnect()
+      media.removeEventListener('change', sync)
+    }
+  }, [stage, active, cinema])
+  return fits
 }
 
-export function ViewerStage({ server, channel, members, connected }: StageProps) {
+export function ViewerStage({ server, channel, members, connected, onMember }: StageProps) {
   const view = useStreams((s) => s.views[server])
   const request = useStreams((s) => (s.request?.server === server ? s.request : null))
   const failure = useStreams((s) => s.failure)
@@ -389,6 +422,8 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
   const [thumbnails, setThumbnails] = useState(true)
   const [corner, setCorner] = useState<Corner>({ left: false, top: false })
   const [full, setFull] = useState('')
+  const [people, setPeople] = useState(true)
+  const [cinema, setCinema] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const last = useRef<Picture[]>([])
@@ -413,16 +448,17 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
   const current = selected ?? pictures.at(-1)
   const fullscreen = pictures.find((p) => p.label === full)
   const floating = !!current && !fullscreen && channel !== current.channel
+  if (cinema && (!current || floating)) setCinema(false)
   const focused = selection.focus && !!selected && pictures.length > 1
   const canToggle = !floating && !fullscreen && pictures.length > 1
-  const desktop = useDesktopLayout(pictures.length > 1)
-  const strip = canToggle && focused && desktop && thumbnails
-  const names = canToggle && focused && !strip
-  const shown = fullscreen ? [fullscreen] : current && (floating || focused) ? [current] : pictures
   const stage = useVideoLayout(
     pictures.map((p) => p.label),
     setError,
   )
+  const desktop = useThumbnailSpace(stage, canToggle, cinema)
+  const strip = canToggle && focused && desktop && thumbnails
+  const names = canToggle && focused && !strip
+  const shown = fullscreen ? [fullscreen] : current && (floating || focused) ? [current] : pictures
   const requested = request && pictures.find((p) => p.track === request.track)?.label
   if (request && requested && request.sequence !== selection.sequence) {
     setSelection({
@@ -431,6 +467,14 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
       sequence: request.sequence,
       restore: false,
     })
+  }
+  function toggleCinema() {
+    setCinema(!cinema)
+    requestAnimationFrame(() =>
+      stage.current
+        ?.querySelector<HTMLButtonElement>('[data-tool=cinema]')
+        ?.focus({ preventScroll: true }),
+    )
   }
   function choose(label: string, focus = true) {
     setSelection((s) => ({ ...s, label, focus: floating ? s.focus : focus, restore: !floating }))
@@ -590,12 +634,12 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
     const name = p.name + '’s screen'
     const grid = !focused && !fullscreen && !floating
     const toggle = () => choose(p.label, grid)
+    const primary = !floating && !fullscreen && shown[0]?.label === p.label
     const tools = (
       <>
         {p.state !== 'private' && !floating && (
           <PlaybackMenu server={server} picture={p} fail={setError} />
         )}
-        {speaker(p)}
         {canToggle && focused && desktop && (
           <Tool
             label={strip ? 'Hide thumbnails' : 'Show thumbnails'}
@@ -608,6 +652,27 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
         {canToggle && (
           <Tool kind="focus" label={grid ? 'Focus ' + name : 'Grid'} action={toggle}>
             {grid ? <SquareSquare /> : <LayoutGrid />}
+            <span>{grid ? 'Focus' : 'Grid'}</span>
+          </Tool>
+        )}
+        {primary && !cinema && (
+          <Tool
+            kind="people"
+            label={people ? 'Hide people' : 'Show people'}
+            action={() => setPeople(!people)}
+          >
+            <UsersRound />
+          </Tool>
+        )}
+        {primary && (
+          <Tool kind="cinema" label={cinema ? 'Exit cinema' : 'Cinema'} action={toggleCinema}>
+            <PanelsTopLeft />
+            <span>{cinema ? 'Exit cinema' : 'Cinema'}</span>
+          </Tool>
+        )}
+        {!fullscreen && !floating && (
+          <Tool kind="popout" label={'Pop out ' + name} action={() => void run(p, 'popOut')}>
+            <ExternalLink />
           </Tool>
         )}
         {floating ? (
@@ -627,12 +692,21 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
             label={fullscreen ? 'Exit fullscreen' : 'Fullscreen ' + name}
             action={() => void run(p, fullscreen ? 'exitFullscreen' : 'fullscreen')}
           >
-            {fullscreen ? <Minimize /> : <Maximize />}
+            {fullscreen ? (
+              <>
+                <Minimize />
+                <span>Exit fullscreen</span>
+              </>
+            ) : (
+              <Maximize />
+            )}
           </Tool>
         )}
-        <Tool label={'Pop out ' + name} action={() => void run(p, 'popOut')}>
-          <ExternalLink />
-        </Tool>
+        {floating && (
+          <Tool label={'Pop out ' + name} action={() => void run(p, 'popOut')}>
+            <ExternalLink />
+          </Tool>
+        )}
         <Tool kind="stop" label={'Stop watching ' + name} action={() => void run(p, 'stop')}>
           <X />
         </Tool>
@@ -663,34 +737,81 @@ export function ViewerStage({ server, channel, members, connected }: StageProps)
             ))}
           </div>
         ) : (
-          <Name picture={p} short={canToggle} />
+          <Name picture={p} short={!floating} />
         )}
+        {speaker(p)}
       </Frame>
     )
   }
   if (!watched.length && !notice && !error) return null
+  const grid = !floating && !fullscreen && current && (
+    <div className="viewer-grid" data-count={shown.length} data-strip={strip || undefined}>
+      {shown.map(tile)}
+      {strip && (
+        <div className="viewer-strip" aria-label="Other shares">
+          {pictures.filter((p) => p.label !== current.label).map(thumbnail)}
+        </div>
+      )}
+    </div>
+  )
+  const share = view?.share
   return (
     <>
       {pictures.length > 0 && (
         <div
           ref={stage}
-          className={fullscreen ? 'viewer-expanded' : floating ? 'viewer-float' : 'viewer-grid'}
+          className={
+            fullscreen || cinema ? 'viewer-expanded' : floating ? 'viewer-float' : 'viewer-stage'
+          }
           data-left={corner.left || undefined}
           data-top={corner.top || undefined}
-          data-count={shown.length}
-          data-strip={strip || undefined}
         >
-          {fullscreen ? (
-            <Fullscreen leave={() => void run(fullscreen, 'exitFullscreen')}>
-              {tile(fullscreen)}
-            </Fullscreen>
-          ) : (
+          {fullscreen || cinema ? (
+            <Expanded
+              cinema={!fullscreen}
+              leave={() => (fullscreen ? void run(fullscreen, 'exitFullscreen') : toggleCinema())}
+            >
+              {fullscreen ? tile(fullscreen) : grid}
+              {share && (share.state === 'sharing' || share.state === 'paused') && (
+                <div className="viewer-privacy">
+                  {share.state === 'sharing' && (
+                    <Tool
+                      label="Pause sharing"
+                      action={() =>
+                        void privacy(share.id, true)
+                          .then(replaceShare)
+                          .catch((e) => setError(message(e)))
+                      }
+                    >
+                      <Pause />
+                    </Tool>
+                  )}
+                  <Tool
+                    kind="stop"
+                    label="Stop sharing"
+                    action={() => void stop().catch((e) => setError(message(e)))}
+                  >
+                    <Square />
+                  </Tool>
+                </div>
+              )}
+              {error && <div role="alert">{error}</div>}
+            </Expanded>
+          ) : floating ? (
             shown.map(tile)
-          )}
-          {strip && (
-            <div className="viewer-strip" aria-label="Other shares">
-              {pictures.filter((p) => p.label !== current?.label).map(thumbnail)}
-            </div>
+          ) : (
+            <>
+              {grid}
+              {people && current && (
+                <ViewerPeople
+                  server={server}
+                  channel={current.channel}
+                  members={members}
+                  onMember={onMember}
+                  fail={setError}
+                />
+              )}
+            </>
           )}
         </div>
       )}

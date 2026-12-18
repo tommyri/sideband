@@ -3,11 +3,14 @@
 Choose **Search messages** in the connected server's channel header. Search words
 must all appear in a message. Search is case-insensitive and ignores diacritics;
 quotes, `OR`, `*`, and other punctuation do not enable advanced query syntax.
-Use Channel, From, After/Before (exclusive UTC midnight boundaries), or Contains
+Open **Search filters** and use Channel, From, After/Before (exclusive UTC midnight boundaries), or Contains
 (link, file, image) to narrow the newest 50 matches. Select a result to open its
-conversation at that message. Attachment contents are not indexed.
+conversation at that message. On desktop, results stay beside the conversation.
+In a compact window, choose **Back to results**. Select **Members** or **Room chat**
+to switch panels. Reopen Search to return to the query, filters and matches.
+Escape or **Close search** closes the panel. Attachment contents are not indexed.
 
-Search includes readable text channels, voice room chats on supporting servers
+Search includes readable text channels, voice room chats
 and DMs you belong to, including group DMs. Opening a room result leaves
 your audio connection alone. Administrator status does not reveal other
 people's DMs. Edits and deletions update the index transactionally. The

@@ -107,10 +107,8 @@ export function DefaultWelcome({
               ? 'You’re connected. Open #general to say hello, or choose a channel.'
               : hasText
                 ? 'You’re connected. Choose a text channel to read messages.'
-                : 'You’re connected. Choose a room name to join voice or use the chat bubble to read messages without joining.'}
-            {hasText && hasVoice && (
-              <> Voice stays off until you choose a room name or Join voice.</>
-            )}
+                : 'You’re connected. Select a voice room to read messages. Choose Join voice to talk.'}
+            {hasText && hasVoice && <> Select a room for chat. Choose Join voice to talk.</>}
           </p>
           <div className="welcome-actions">
             {general && (

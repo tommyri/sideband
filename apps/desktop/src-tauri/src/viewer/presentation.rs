@@ -139,6 +139,11 @@ fn place_on_main(
     pause: bool,
     tile: bool,
 ) -> Result<(), ApiError> {
+    if let Some(id) = label.strip_prefix("preview-") {
+        let size = window.inner_size().map_err(error)?;
+        let rect = bounds.and_then(|r| r.physical(size)).filter(|_| !pause);
+        return crate::stream::preview::place(window, id, rect).map_err(error);
+    }
     let Ok(viewer) = window.state::<Viewers>().get(label) else {
         // A delayed layout after Stop is harmless.
         return Ok(());

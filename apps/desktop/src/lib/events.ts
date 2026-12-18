@@ -1,3 +1,4 @@
+import { receiveRoomMessage, type RoomMessage } from '../features/channels/roomMessages'
 import { locateViewer, updateWatching, useStreams } from '../features/stream/store'
 import { navigateMessage } from '../features/chat/navigation'
 import { messageLink } from '../features/chat/rich-model'
@@ -36,6 +37,10 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
             },
           ),
           watchSessions(),
+          listen<RoomMessage>('ss://room-preview', ({ payload }) => receiveRoomMessage(payload)),
+          listen('ss://picture-activity', () => {
+            window.dispatchEvent(new Event('sideband-picture-activity'))
+          }),
           listen<[string, number]>('ss://picture-scroll', ({ payload: [label, steps] }) => {
             const strip = document.querySelector<HTMLElement>(
               '.viewer-strip:has([data-picture="' + CSS.escape(label) + '"])',

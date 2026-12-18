@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SourcePicker } from './SourcePicker'
 import { StreamControls, WatchStream } from './StreamControls'
-import { useStreams } from './store'
+import { isBroadcasting, startSharing, useStreams } from './store'
 import { useVoiceStore } from '../voice/store'
 import * as api from './api'
 vi.mock('./api', async (importOriginal) => ({
@@ -63,6 +63,7 @@ beforeEach(() => {
   vi.mocked(api.preview).mockResolvedValue('data:image/png;base64,iVBORw0KGgo=')
   vi.mocked(api.start).mockResolvedValue()
   useStreams.setState({
+    broadcasting: false,
     views: {
       server: {
         canShare: true,
@@ -568,4 +569,24 @@ it('cancels a pending switch before a delayed capture can publish', async () => 
   expect(api.cancelChange).toHaveBeenCalledWith('current')
   expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled()
   expect(screen.queryByText(/couldn’t start/)).toBeNull()
+})
+
+it('hides message previews before the native worker starts and rolls back a failed start', async () => {
+  function ExamplePreview() {
+    return useStreams(isBroadcasting) ? null : <span>Private alert</span>
+  }
+  render(<ExamplePreview />)
+  expect(screen.getByText('Private alert')).toBeVisible()
+  vi.mocked(api.start).mockImplementationOnce(async () => {
+    expect(screen.queryByText('Private alert')).toBeNull()
+    throw new Error('Permission was declined')
+  })
+  await act(async () => {
+    await expect(startSharing('server', 'room', 'display', '720p30', true, false)).rejects.toThrow(
+      'Permission was declined',
+    )
+  })
+  expect(screen.getByText('Private alert')).toBeVisible()
+  await act(async () => startSharing('server', 'room', 'display', '720p30', true, false))
+  expect(screen.queryByText('Private alert')).toBeNull()
 })

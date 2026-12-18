@@ -266,6 +266,14 @@ export async function runVoice(
   useVoiceStore.setState({ busy: true, joining, error: '' })
   try {
     await action()
+    // A retry from the dock restores audio without interrupting the page
+    // or draft the member kept open during the outage.
+    if (joining && !('phase' in joining)) {
+      const { serverId, channelId } = joining
+      const state = useVoiceStore.getState()
+      if (state.views[serverId]?.channels.some((c) => c.id === channelId))
+        state.select(serverId, channelId)
+    }
   } catch (error) {
     const failure = (error ?? {}) as Partial<ApiError>
     const reason =

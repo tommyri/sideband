@@ -7,14 +7,14 @@ To install the app, see [testing builds](testing-app.md#install-and-identify).
 If you’re stuck joining, see [Connection help](#connection-help). For a
 frozen stream, audio problem or other fault, [report a problem](#report-a-problem).
 
-**Help** in the server rail leads to common tasks. **Join a server** opens
+**Settings → Help** leads to common tasks. **Join a server** opens
 [Add server](#add-a-server). **Fix my microphone** opens the
 [audio devices](#devices) settings. **Link another computer** opens
 **Link a device** if this computer has a profile, otherwise **Link this computer**
 ([profiles](#use-a-sideband-profile-on-mac-or-windows)). **User guide** opens this
 guide for your installed version. **Report a problem** lets you review a
 local snapshot. **Guided voice tests**, under **Testing**, records test
-evidence. In a compact window, open **Channels** to reach the rail.
+evidence. In a compact window, open **Channels** for the Settings gear.
 
 > **What has been checked.** Every feature here is implemented and covered by
 > automated tests. The hands-on checks on real machines are still open for
@@ -116,7 +116,7 @@ message to your host. **Back** or Escape returns to the failed step.
 
 ### Report a problem
 
-Choose **Help → Report a problem** or open **Diagnostics** and choose
+Choose **Settings → Help → Report a problem** or open **Diagnostics** and choose
 **Report a problem**. You can do this offline. Keep playing or talking
 while you write. The report keeps the readings available when you opened
 it, even if you disconnect.
@@ -141,7 +141,7 @@ By default, you choose when to connect. On a connected server’s **Welcome**
 page, check **Connect to … when Sideband starts** to open that server’s
 Welcome page as the current profile the next time you launch Sideband.
 
-In **Personal settings → Startup**, choose another saved server and profile,
+In **Settings → Startup**, choose another saved server and profile,
 or select **Choose manually** to turn this off. The choice applies only on
 this device. It’s separate from which profile you remember for a server.
 Changing it leaves your current conversation and call alone.
@@ -162,9 +162,9 @@ When you choose **Join with profile**, check the username others will see on
 this server. You can pick a different username for each community. For an invite-only server, use the included code or enter one from the host. Your roles
 and messages belong to your membership on that server.
 
-Click your avatar at the bottom of the server rail to see who you are on the selected server, including your server username. Choose **Device profile · …** to edit the named profile on this computer. When disconnected, choose **Profile settings**. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
+Click your avatar in the account bar to see who you are on the selected server, including your server username. Choose **Manage profile** to edit the named profile on this computer. When disconnected, choose **Profile settings**. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
 
-Open **Personal settings → Profile and devices** to manage your devices and backups.
+Open **Settings → Profile and devices** to manage your devices and backups.
 
 - Open **Sync servers** in settings to see which connected communities offer
   encrypted profile storage. Browsing and refreshing the list use public server
@@ -196,7 +196,7 @@ Open **Personal settings → Profile and devices** to manage your devices and ba
 On a fresh Mac or Windows installation, verify the server, then choose
 **I already have a profile → Restore from backup**. Select the file and
 enter its words. Your pending invitation stays ready. To restore while
-every server is offline, close **Join a server** and open **Personal settings
+every server is offline, close **Join a server** and open **Settings
 → Profile and devices → Restore from backup**. Choose a restored server
 when it is reachable and confirm your profile. Its current roles, bans and device
 permissions still apply. If that server revoked the device that made your
@@ -232,7 +232,7 @@ leaves unread messages alone and keeps your microphone off.
 Choose **Open #general** to say hello when that channel is available. After
 your first successful message with a new profile, choose **Save a backup**.
 Keep the recovery words separate from the backup file. **Later** returns you
-to the conversation. You can also back up from **Personal settings → Profile
+to the conversation. You can also back up from **Settings → Profile
 and devices**, including before sending your first message.
 
 A server can show a greeting, an announcement, resources and events on
@@ -242,7 +242,7 @@ buttons and web links open in your browser when you select them.
 
 In a compact window, choose **Channels** or the default page’s **Open Channels**. Select a
 text channel or direct message to read it. To read a voice room’s messages
-without joining audio, choose the **chat bubble** beside its name. You can
+without joining audio, select the room once. You can
 return to **Welcome** from the top of Channels at any time.
 
 If you see **This server’s identity changed**, stay disconnected. A reinstall
@@ -266,7 +266,7 @@ rail.
 
 ## Display settings
 
-Open **Personal settings → Display**. Changes take effect immediately and
+Open **Settings → Display**. Changes take effect immediately and
 stay on this computer across profiles and restarts. Tab moves between
 groups. Arrow keys select an option. Escape closes Settings and keeps
 your choices.
@@ -290,20 +290,34 @@ skin tone for each server in the emoji picker.
 
 ## Talk
 
-Check who's in each voice room under its name in **Channels**. Selecting
-the **room name** joins voice and opens its chat. If you're already in
-voice, selecting another room's name moves you to that room. To
-read first, choose the **chat bubble**. You can then choose **Join voice**
-in the header when you're ready.
+Select a voice room once to read its chat. To talk, choose **Join voice**
+in the header. When Channels stays open beside the conversation, you can
+also double-click the room. In the compact Channels drawer, use the header
+after opening the room. Joining another room moves your call.
 
-You can visit Welcome or read other chats while you talk. Choosing
-**Leave voice** in the dock keeps the page you're reading open.
+When you join, you’ll see the people in the room. A mint outline shows
+who’s speaking. Open **Room chat** to pick up your draft. You can switch
+between **Room chat**, **Members** and **Search** in the same panel.
+Drag the edge of Channels or the right panel to resize it. With the
+divider focused, use the arrow keys. Sideband remembers each width on
+this computer. Compact windows use drawers instead.
+
+Read any conversation while talking. Select your connected room or its
+name in the call bar to return to the people or screen share with the
+last panel restored. Leaving and joining again starts with chat closed.
+**Leave voice** ends the call and keeps your current conversation open.
+
+Move the pointer, tap in the room or Tab to its controls for microphone,
+deafen, sharing, more actions and leaving. The toolbar fades after three
+idle seconds. The dock and compact call bar stay available. You can set
+mute or deafen before joining from the account bar in Channels.
+
 You can also drag your own name in the channel list onto another voice room to
 switch to it. While you drag, rooms you can enter are outlined; the room you
 are in and rooms you can’t join are dimmed, with the reason under the room.
 
-Open **Personal settings** at the bottom of the channel list or in the compact
-channel header. While in voice, **Audio** in the dock opens the same preferences.
+Use the gear beside your account to open **Settings → Audio**. From the room
+toolbar, choose **More voice actions → Audio settings**.
 
 - **Push-to-talk** is the default. Hold your assigned key to speak.
   If you join without a key, you can listen straight away. Choose
@@ -390,7 +404,9 @@ Look for **LIVE** on a person’s avatar in **Channels** or **Members**.
 If you see **Join to watch**, open their room and choose **Join voice**
 first. Reading the room’s chat leaves your audio connection unchanged.
 
-Select **LIVE** or **Watch** to see the share above the room’s chat.
+Select **LIVE** or **Watch** to see the picture in the room. Open
+**Room chat** alongside it. The people strip below the picture can be
+hidden separately from the thumbnails of other shares.
 With a keyboard, focus **Watch** and press Enter or Space. Your own
 share shows **LIVE** without a Watch button. **PAUSED** means the
 sender has hidden the picture and silenced the share. You can stay
@@ -398,7 +414,9 @@ in the player. When they resume, your volume and mute choices remain.
 
 - Watch a second share to see a grid. Double-click a picture to switch
   between **Focus** and **Grid**. You can also Tab to either button and
-  press Enter or Space. Press Escape to exit **Fullscreen**.
+  press Enter or Space. Choose **Cinema** to use the whole app window
+  while keeping your desktop taskbar available. **Fullscreen** shows
+  just the chosen share. Escape returns one step at a time.
 - In Focus, choose another thumbnail to enlarge it. **Hide thumbnails**
   switches to names and pauses the hidden shares. Small windows use
   names automatically. Select a name to switch pictures.
@@ -408,7 +426,7 @@ in the player. When they resume, your volume and mute choices remain.
   you select them or return to the room.
 - **Pop out** moves that share to a separate window. **Watching** takes
   you to the existing player or brings its window forward.
-  **Return to room** moves the picture back above chat.
+  **Return to room** moves the picture back to the room.
 - **Stop watching** or close a pop-out to stop just that share and stay
   in voice. Leaving voice ends all shares you were watching.
 
@@ -435,13 +453,13 @@ only your view of that share. With just one version, there’s no menu.
 
 ## Audio settings
 
-Choose your microphone, output device and talking mode in **Personal settings**.
+Choose your microphone, output device and talking mode in **Settings**.
 **Apply settings** saves changes and applies them even while you’re in voice.
 **Done** or Escape returns you to the conversation. **Cancel** discards unapplied changes.
 
 ### Check your headset
 
-Choose **Check your headset** on Welcome or in **Personal settings → Audio**.
+Choose **Check your headset** on Welcome or in **Settings → Audio**.
 You can skip the check and go straight to chat. **Dismiss** hides the offer
 on this device, as does finishing the check or joining voice for the first
 time. You can still open the check from Audio when you’re out of voice.
@@ -455,7 +473,7 @@ time. You can still open the check from Audio when you’re out of voice.
    Nothing is recorded or sent to a room. Select **Stop test** to end it early.
 3. If you see **Set up key** under Push-to-talk, select it and press the
    key you want. The in-app key works while Sideband has focus. For a key
-   that works during a game, see **Personal settings → Global shortcuts**.
+   that works during a game, see **Settings → Global shortcuts**.
 4. **Apply** saves your changes. **Done** finishes if nothing changed.
    **Cancel** or Escape closes the check without saving. Joining voice
    still takes a separate action.
@@ -605,7 +623,7 @@ The desktop-by-desktop details are in
 
 ## Keyboard shortcuts
 
-See **Personal settings → Audio → Keyboard shortcuts** for the built-in mute, deafen and channel controls. Previous and next channel open messages without joining audio.
+See **Settings → Audio → Keyboard shortcuts** for the built-in mute, deafen and channel controls. Previous and next channel open messages without joining audio.
 
 `Ctrl/Cmd` means Ctrl on Windows and Linux, Cmd on macOS.
 
@@ -644,8 +662,8 @@ mentions, replies, edits, attachments and link previews. **Search messages**
 in the channel header searches conversations you can read. See
 [message search](message-search.md).
 
-Use the chat bubble beside a voice room to read or post without changing
-your voice connection. Message links and search results also open just the conversation.
+Select an unjoined voice room once or open **Room chat** in your current
+room to read or post without changing your voice connection. Message links and search results also open just the conversation.
 Messages stay available when the room empties. Anyone who can see the
 room can read the chat, including members who have never joined its audio.
 
@@ -760,11 +778,21 @@ three dots beside **Reply**) to copy its text, link, or ID. **Edit** and
 **Delete** appear there when available.
 
 Choose **Members** in the conversation header to see the server roster or
-the participants in a direct message. In a text channel, members are grouped by role. Click a person or focus their row and press Enter to see their handle, status and member actions. Closing those actions returns you to the same row. Press Escape or choose **Close members**
+the participants in a direct message. In a text channel, members are grouped by role. Click a person or focus their row and press Enter. Choose **View profile** for their handle, status and member controls. Closing those actions returns you to the same row. Press Escape or choose **Close members**
 to return to the Members button. Your draft and reply stay in place. In a
 compact window, **Channels** opens the channel list and server rail.
 
-Open **Settings → Notifications** or choose the bell in the server rail.
+Open **Settings → Notifications**. **Room message previews** briefly
+shows new messages when you’re looking at the room with chat closed.
+Turning this off keeps the unread badge. Selecting a preview opens chat.
+
+While you share a screen or window, Sideband hides these previews and
+suppresses automatic desktop message alerts, even when paused. You can
+choose **Preview** on your own tile to check the picture. Anyone watching
+a full display can still see windows you open, the local preview itself,
+notifications already on screen and alerts from other apps. Pause before
+opening anything private.
+
 Turn on **Desktop notifications** to get alerts while Sideband is in the
 background. **Show message text** is off by default. **Save and send test
 notification** saves your changes and checks desktop delivery. Your
@@ -790,7 +818,7 @@ notifications and shows your presence as Do not disturb.
 
 Choose **Save settings** to apply changes. **Close** discards unsaved edits.
 
-**App updates** in the server rail checks for a newer version on builds with
+Open **Settings → Updates and build** to check for a newer version on builds with
 signed updates. Updating restarts Sideband, so leave voice first. Other
 builds update by installing a newer download; on Linux only the AppImage
 updates itself.
@@ -816,7 +844,7 @@ disconnect, ban) is also in that member's menu.
 
 ### Customize Welcome
 
-Open **Personal settings → Server administration → Welcome page**.
+Open **Settings → Server administration → Welcome page**.
 You can leave any section empty.
 
 - **Greeting and cover** sets the introduction. Add a PNG, JPEG or WebP

@@ -10,6 +10,7 @@ export const sections = {
   display: 'Display',
   startup: 'Startup',
   updates: 'Updates and build',
+  help: 'Help',
   admin: 'Server administration',
 } as const
 

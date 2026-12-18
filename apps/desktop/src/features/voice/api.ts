@@ -1,3 +1,4 @@
+import { useJoinAudio } from './joinAudio'
 import { record } from '../testing/report'
 import { dismissHeadsetCheck } from '../settings/audio/headsetOffer'
 import { invokeBridge } from '../../lib/tauri'
@@ -7,15 +8,12 @@ import type { DeviceRoutePayload } from '../../lib/generated/DeviceRoutePayload'
 
 export const getServerView = (serverId: string) =>
   invokeBridge<ServerView>('get_server_view', { serverId })
-export const joinVoice = (
-  serverId: string,
-  channelId: string,
-  state?: { muted: boolean; deafened: boolean },
-) =>
+export const joinVoice = (serverId: string, channelId: string, state = useJoinAudio.getState()) =>
   invokeBridge<void>('join_voice', {
     serverId,
     channelId,
-    ...(state && { startMuted: state.muted, startDeafened: state.deafened }),
+    startMuted: state.muted,
+    startDeafened: state.deafened,
   }).then(dismissHeadsetCheck)
 export const leaveVoice = () => invokeBridge<void>('leave_voice')
 // Each invoke runs as its own native task, so a fast tap could apply release

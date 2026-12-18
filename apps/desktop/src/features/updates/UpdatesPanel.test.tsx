@@ -1,12 +1,21 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { CHECK_INTERVAL, UpdateControl } from './UpdateControl'
+import { CHECK_INTERVAL, SettingsButton } from '../settings/SettingsButton'
 import { useUpdates } from './store'
 import { SettingsWindow } from '../settings/SettingsWindow'
 import { closeSettings, openSettings } from '../settings/navigation'
 import { invokeBridge } from '../../lib/tauri'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
+vi.mock('../notifications/NotificationSettings', () => ({ NotificationSettings: () => null }))
+function openUpdates() {
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  expect(screen.getByRole('button', { name: 'Notifications' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Updates and build' }))
+}
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true
@@ -26,7 +35,7 @@ afterEach(() => {
 it('checks on startup and every six hours without installing automatically; cleans up timer', async () => {
   vi.useFakeTimers()
   vi.mocked(invokeBridge).mockResolvedValue({ enabled: true, version: '0.0.2', notes: 'Changes' })
-  const view = render(<UpdateControl />)
+  const view = render(<SettingsButton />)
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0)
   })
@@ -49,11 +58,21 @@ it('renders release notes as text and requires explicit install; failures allow 
   })
   render(
     <>
-      <UpdateControl />
+      <SettingsButton />
       <SettingsWindow />
     </>,
   )
-  fireEvent.click(await screen.findByRole('button', { name: 'Update available: 0.0.2' }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute(
+      'aria-description',
+      'Update available: 0.0.2',
+    ),
+  )
+  openUpdates()
+  expect(screen.getByRole('button', { name: 'Updates and build' })).toHaveAttribute(
+    'aria-description',
+    'Update available: 0.0.2',
+  )
   expect(screen.getByText('<script>untrusted()</script>')).toBeInTheDocument()
   expect(document.querySelector('script')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Install and restart' }))
@@ -71,11 +90,11 @@ it('explains manual updates when signing configuration or package support is abs
   })
   render(
     <>
-      <UpdateControl />
+      <SettingsButton />
       <SettingsWindow />
     </>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'App updates' }))
+  openUpdates()
   expect(await screen.findByText(/This build uses manual updates/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull()
 })
@@ -89,11 +108,11 @@ it('reports offline failures and recovers on manual retry', async () => {
   })
   render(
     <>
-      <UpdateControl />
+      <SettingsButton />
       <SettingsWindow />
     </>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'App updates' }))
+  openUpdates()
   expect(await screen.findByRole('alert')).toHaveTextContent('Offline')
   fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
   expect(await screen.findByText('You’re up to date.')).toBeInTheDocument()
@@ -122,11 +141,11 @@ it('switches signed feeds, drops the old offer and displays the original build i
   })
   render(
     <>
-      <UpdateControl />
+      <SettingsButton />
       <SettingsWindow />
     </>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'App updates' }))
+  openUpdates()
   expect(await screen.findByText('f1d52de')).toBeVisible()
   await screen.findByText('You’re up to date.')
   fireEvent.click(screen.getByRole('radio', { name: 'Alpha' }))
@@ -164,11 +183,11 @@ it.each(['offer', 'error'])(
     })
     render(
       <>
-        <UpdateControl />
+        <SettingsButton />
         <SettingsWindow />
       </>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'App updates' }))
+    openUpdates()
     await screen.findByText('Checking for updates…')
     const stable = screen.getByRole('radio', { name: 'Stable' })
     await waitFor(() => expect(stable).toBeEnabled())

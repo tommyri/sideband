@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { Profiler } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { receiveRoomMessage } from './roomMessages'
 import { ChannelWorkspace } from './ChannelWorkspace'
 import { MemberRow } from './MemberRow'
 import { useStreams } from '../stream/store'
@@ -174,6 +175,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 describe('live channels and voice', () => {
@@ -307,7 +309,7 @@ describe('live channels and voice', () => {
     render(<ChannelWorkspace server="server" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open text channel general' }))
     fireEvent.click(screen.getByRole('button', { name: 'Members' }))
-    const roster = within(screen.getByRole('dialog', { name: 'Members' }))
+    const roster = within(screen.getByRole('complementary', { name: 'Members' }))
     expect(roster.getByRole('button', { name: /@real_account/ })).toBeVisible()
     expect(roster.queryByRole('button', { name: /deleted-01/ })).toBeNull()
     expect(roster.queryByText('Deleted member')).toBeNull()
@@ -320,9 +322,15 @@ describe('live channels and voice', () => {
     render(<ChannelWorkspace server="server" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open text channel general' }))
     fireEvent.click(screen.getByRole('button', { name: 'Members' }))
-    const roster = within(screen.getByRole('dialog', { name: 'Members' }))
+    const roster = within(screen.getByRole('complementary', { name: 'Members' }))
     const row = roster.getByRole('button', { name: /@real_account/ })
     fireEvent.click(row)
+    const quick = screen.getByRole('menu', { name: 'Same nickname actions' })
+    expect(within(quick).getByRole('menuitem', { name: 'Message Same nickname' })).toHaveFocus()
+    fireEvent.keyDown(quick, { key: 'Escape' })
+    expect(row).toHaveFocus()
+    fireEvent.click(row)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'View profile' }))
     const actions = screen.getByRole('dialog', { name: member.displayName })
     vi.mocked(getServerView).mockResolvedValue({
       ...view,
@@ -368,17 +376,17 @@ describe('live channels and voice', () => {
     render(<ChannelWorkspace server="server" />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open text channel general' }))
     const trigger = screen.getByRole('button', { name: 'Members' })
-    expect(screen.queryByRole('dialog', { name: 'Members' })).toBeNull()
+    expect(screen.queryByRole('complementary', { name: 'Members' })).toBeNull()
     fireEvent.click(trigger)
-    const roster = screen.getByRole('dialog', { name: 'Members' })
-    expect(within(roster).getByText('@real_account')).toBeInTheDocument()
-    fireEvent(roster, new Event('cancel', { cancelable: true }))
+    const roster = screen.getByRole('complementary', { name: 'Members' })
+    expect(within(roster).getByRole('button', { name: /@real_account/ })).toBeInTheDocument()
+    fireEvent.keyDown(roster, { key: 'Escape' })
     expect(trigger).toHaveFocus()
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(screen.getByRole('button', { name: 'Open group message Crew' }))
     const dmTrigger = screen.getByRole('button', { name: 'Members' })
     fireEvent.click(dmTrigger)
-    const dm = within(screen.getByRole('dialog', { name: 'Members' }))
+    const dm = within(screen.getByRole('complementary', { name: 'Members' }))
     expect(dm.getByText('@me')).toBeInTheDocument()
     expect(dm.queryByText('@real_account')).toBeNull()
     expect(dm.getByRole('button', { name: 'Rename' })).toBeInTheDocument()
@@ -479,7 +487,7 @@ describe('live channels and voice', () => {
     render(<ChannelWorkspace server="server" />)
     await act(async () => {})
     expect(screen.getByRole('heading', { name: 'Welcome' })).toBeVisible()
-    expect(screen.getByText(/choose a room name/i)).toBeVisible()
+    expect(screen.getByText(/Select a voice room/i)).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Show Studio' }))
     expect(screen.getByRole('heading', { name: 'Studio' })).toHaveFocus()
     expect(screen.queryByRole('button', { name: 'Join voice' })).toBeNull()
@@ -527,15 +535,17 @@ describe('live channels and voice', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect to another server' }))
     expect(useAppStore.getState().connectOpen).toBe(true)
   })
-  it('releases the dock row when idle and keeps failed joins dismissible', () => {
+  it('retains account controls when idle and keeps failed joins dismissible', () => {
     const { container } = render(<VoiceDock />)
     expect(screen.getByRole('region', { name: 'Voice controls' })).toBeInTheDocument()
     act(() => useVoiceStore.setState({ active: null }))
-    expect(container).toBeEmptyDOMElement()
+    expect(container.querySelector('[data-in-voice]')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
     act(() => useVoiceStore.setState({ error: 'Could not join voice.' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Could not join voice.')
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss voice notice' }))
-    expect(container).toBeEmptyDOMElement()
+    expect(container.querySelector('[data-in-voice]')).toBeNull()
+    expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
   })
   it.each([
     ['ptt', /After joining, hold Space/, /Hold Space to speak/, 'Hold Space'],
@@ -714,13 +724,169 @@ describe('live channels and voice', () => {
     expect(screen.queryByRole('button', { name: 'Show Studio' })).not.toBeInTheDocument()
     await waitFor(() => expect(getServerView).toHaveBeenCalled())
   })
-  it('joins by room name and ignores repeated requests until it completes', async () => {
+  it('restores the panel and draft for this visit and keeps the draft on a fresh join', async () => {
+    const view = fixture()
+    view.channels.push({ ...channel, id: 'general', name: 'general', kind: 2 })
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: { server: view }, selected: { server: 'voice' } })
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    const panel = () => screen.queryByRole('complementary', { name: 'Room chat' })
+    const input = () => screen.getByRole('textbox', { name: 'Message' })
+    expect(panel()).toBeNull()
+    click('Room chat')
+    const first = await screen.findByRole('textbox', { name: 'Message' })
+    fireEvent.change(first, { target: { value: 'My private draft' } })
+    click('Members')
+    expect(panel()).toBeNull()
+    click('Room chat')
+    click('Open text channel general')
+    expect(panel()).toBeNull()
+    click('Show Studio')
+    expect(panel()).toBeVisible()
+    expect(input()).toHaveValue('My private draft')
+    click('Close room chat')
+    click('Open text channel general')
+    click('Show Studio')
+    expect(panel()).toBeNull()
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Show Studio' }))
+    expect(joinVoice).not.toHaveBeenCalled()
+    click('Room chat')
+    act(() => useVoiceStore.setState({ active: null }))
+    expect(input()).toHaveValue('My private draft')
+    act(() => useVoiceStore.setState({ active }))
+    expect(panel()).toBeNull()
+    click('Room chat')
+    expect(input()).toHaveValue('My private draft')
+    fireEvent.change(input(), { target: { value: '' } })
+  })
+
+  it('keeps the compact drawer chat-only even on a double-click', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
     const view = { ...fixture(), activeVoice: null }
     vi.mocked(getServerView).mockResolvedValue(view)
     useVoiceStore.setState({ views: { server: view }, active: null })
     render(<ChannelWorkspace server="server" />)
     await act(async () => {})
-    const row = screen.getByRole('button', { name: 'Join Studio' })
+    fireEvent.click(screen.getByRole('button', { name: 'Channels' }))
+    const row = screen.getByRole('button', { name: 'Open Studio chat' })
+    fireEvent.click(row)
+    fireEvent.doubleClick(row)
+    expect(screen.getByRole('button', { name: 'Channels' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    expect(screen.getByRole('button', { name: 'Join voice' })).toBeEnabled()
+    expect(joinVoice).not.toHaveBeenCalled()
+  })
+
+  it('keeps simultaneous speakers in stable seats and offers solo invitations only when allowed', async () => {
+    const view = fixture()
+    const mine = { ...view.participants[0]!, userId: 'own', connectionId: 'here' }
+    view.participants.push(mine)
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: { server: view }, selected: { server: 'voice' } })
+    const { container } = render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    const seats = () => Array.from(container.querySelectorAll('.person-tile'))
+    const before = seats()
+    expect(before).toHaveLength(2)
+    act(() => useVoiceStore.setState({ speaking: { server: ['own', 'remote'] } }))
+    expect(seats().every((tile) => tile.hasAttribute('data-speaking'))).toBe(true)
+    act(() => useVoiceStore.setState({ speaking: { server: ['remote'] } }))
+    expect(seats()[0]).toBe(before[0])
+    expect(seats()[1]).toBe(before[1])
+    const solo = { ...view, participants: [mine] }
+    act(() => useVoiceStore.setState({ views: { server: solo } }))
+    expect(screen.queryByRole('button', { name: 'Invite friends' })).toBeNull()
+    act(() => useVoiceStore.setState({ views: { server: { ...solo, canCreateInvites: true } } }))
+    expect(screen.getByRole('button', { name: 'Invite friends' })).toBeVisible()
+  })
+
+  it('hides ephemeral messages during capture without replay, leaving badges and normal chat available', async () => {
+    const view = fixture()
+    view.channels[1] = { ...channel, unread: true, mentions: 3 }
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: { server: view }, selected: { server: 'voice' } })
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    vi.useFakeTimers()
+    const send = (text: string, server = 'server') =>
+      act(() =>
+        receiveRoomMessage({ server, channel: 'voice', user: 'own', author: 'remote', text }),
+      )
+    send('other', 'different')
+    expect(screen.queryByText('other')).toBeNull()
+    send('first')
+    expect(screen.getByText('first')).toBeVisible()
+    act(() => useStreams.setState({ broadcasting: true }))
+    expect(screen.queryByText('first')).toBeNull()
+    send('private')
+    act(() => useStreams.setState({ broadcasting: false }))
+    expect(screen.queryByText('private')).toBeNull()
+    const trigger = screen.getByRole('button', { name: 'Room chat' })
+    expect(trigger).toHaveTextContent('3')
+    send('later')
+    act(() => vi.advanceTimersByTime(2000))
+    send('latest')
+    expect(screen.queryByText('later')).toBeNull()
+    act(() => vi.advanceTimersByTime(2999))
+    expect(screen.getByText('latest')).toBeVisible()
+    act(() => vi.advanceTimersByTime(1))
+    expect(screen.queryByText('latest')).toBeNull()
+    send('open this')
+    fireEvent.click(screen.getByText('open this'))
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    send('already open')
+    expect(screen.queryByText('already open')).toBeNull()
+  })
+
+  it('reveals controls on activity and waits three idle seconds after hover or keyboard focus', async () => {
+    useVoiceStore.setState({ selected: { server: 'voice' } })
+    vi.useFakeTimers()
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    const bar = screen.getByRole('group', { name: 'Room controls' })
+    const tick = (time: number) => act(() => vi.advanceTimersByTime(time))
+    tick(2999)
+    expect(bar).not.toHaveAttribute('data-idle')
+    tick(1)
+    expect(bar).toHaveAttribute('data-idle')
+    fireEvent.pointerMove(bar.parentElement!)
+    expect(bar).not.toHaveAttribute('data-idle')
+    fireEvent.pointerEnter(bar)
+    tick(6000)
+    expect(bar).not.toHaveAttribute('data-idle')
+    fireEvent.pointerLeave(bar)
+    const more = within(bar).getByRole('button', { name: 'More voice actions' })
+    act(() => more.focus())
+    tick(6000)
+    expect(bar).not.toHaveAttribute('data-idle')
+    act(() => more.blur())
+    tick(3000)
+    expect(bar).toHaveAttribute('data-idle')
+    act(() => {
+      window.dispatchEvent(new Event('sideband-picture-activity'))
+    })
+    expect(bar).not.toHaveAttribute('data-idle')
+    tick(3000)
+    expect(bar).toHaveAttribute('data-idle')
+    fireEvent.pointerDown(bar.parentElement!)
+    expect(bar).not.toHaveAttribute('data-idle')
+  })
+
+  it('opens chat first, joins on desktop double click and ignores repeated requests until it completes', async () => {
+    const view = { ...fixture(), activeVoice: null }
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: { server: view }, active: null })
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    const row = screen.getByRole('button', { name: 'Open Studio chat' })
     expect(row).toHaveAccessibleDescription(/1\/30 in voice/)
     let finish!: () => void
     vi.mocked(joinVoice).mockReturnValueOnce(
@@ -730,6 +896,9 @@ describe('live channels and voice', () => {
     )
     fireEvent.click(row)
     expect(screen.getByRole('heading', { name: 'Studio' })).toHaveFocus()
+    expect(joinVoice).not.toHaveBeenCalled()
+    fireEvent.doubleClick(row)
+    fireEvent.doubleClick(row)
     const joining = screen.getByRole('button', { name: 'Joining…' })
     expect(joining).toBeDisabled()
     expect(screen.getByText('Joining Studio…')).toBeVisible()
@@ -754,7 +923,7 @@ describe('live channels and voice', () => {
     )
     const row = screen.getByRole('button', { name: 'Open Backstage chat' })
     fireEvent.click(row)
-    expect(screen.getByText('Joining Backstage will disconnect you from Studio.')).toBeVisible()
+    expect(screen.queryByText(/disconnect you from Studio/)).toBeNull()
     expect(screen.getByRole('region', { name: 'Voice controls' })).toHaveTextContent('Studio')
     expect(leaveVoice).not.toHaveBeenCalled()
     expect(joinVoice).not.toHaveBeenCalled()
@@ -901,7 +1070,7 @@ describe('live channels and voice', () => {
     useVoiceStore.setState({ views: { server: view }, active: null })
     vi.mocked(getServerView).mockResolvedValue(view)
     render(<ChannelWorkspace server="server" />)
-    expect(screen.getByRole('button', { name: 'Join Studio' })).toBeDisabled()
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Open Studio chat' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open Studio chat' }))
     expect(screen.getByRole('button', { name: 'Join voice' })).toBeDisabled()
     expect(screen.getByText(/permission to join/)).toBeVisible()
@@ -1043,7 +1212,7 @@ describe('dragging members between voice rooms (#113)', () => {
   const row = (name: RegExp) => tree().getByRole('button', { name }).closest('.live-member')!
   const room = (name: string) =>
     tree()
-      .getByRole('button', { name: `Open ${name} chat` })
+      .getByRole('button', { name: name === 'Studio' ? 'Show Studio' : `Open ${name} chat` })
       .closest('.room-channel-row')!.parentElement!
   const transfer = () => ({
     setData: vi.fn(),

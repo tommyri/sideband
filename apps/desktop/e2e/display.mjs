@@ -1,3 +1,4 @@
+import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -5,7 +6,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true })
 const choice = (page, group, name) =>
   page.getByRole('group', { name: group, exact: true }).getByRole('radio', { name, exact: true })
 const display = async (page) => {
-  await button(page, 'Personal settings').click()
+  await (await openDock(page)).click()
   await button(page, 'Display').click()
 }
 
@@ -72,9 +73,10 @@ export async function checkDisplay(page, url, openGeneral) {
   await page.getByRole('combobox', { name: 'Settings section' }).waitFor()
   await choice(page, 'Message spacing', 'Compact').scrollIntoViewIfNeeded()
   await button(page, 'Close settings').click()
+  await button(page, 'Close Channels').click()
   for (const control of [
     button(page, 'Leave voice'),
-    button(page, 'Personal settings'),
+    button(page, 'Channels'),
     page.locator('.chat-composer textarea'),
   ]) {
     assert.ok(
@@ -93,7 +95,7 @@ export async function checkDisplay(page, url, openGeneral) {
   })
   assert.equal(await theme(), 'light')
   assert.equal(await html.getAttribute('data-spacing'), 'compact')
-  await button(page, 'Personal settings').click()
+  await (await openDock(page)).click()
   await page.getByRole('combobox', { name: 'Settings section' }).selectOption('display')
   assert.ok(await choice(page, 'Time format', '12-hour').isChecked())
   assert.equal(await page.locator('vite-error-overlay').count(), 0)
@@ -113,6 +115,7 @@ export async function checkLightSurfaces(page, url, openGeneral, withCustomEmoji
   await display(page)
   await choice(page, 'Theme', 'Light').check()
   await button(page, 'Close settings').click()
+  if (await button(page, 'Close Channels').isVisible()) await button(page, 'Close Channels').click()
   const checkSurface = async (element) => {
     await element.waitFor()
     const [background, color] = await element.evaluate((el) => {
@@ -137,7 +140,7 @@ export async function checkLightSurfaces(page, url, openGeneral, withCustomEmoji
   await checkSurface(remove)
   await button(page, 'Keep emoji').click()
   await page.keyboard.press('Escape')
-  await button(page, 'Personal settings').click()
+  await (await openDock(page)).click()
   await button(page, 'Server administration').click()
   await button(page.getByRole('dialog', { name: 'Settings', exact: true }), 'Emoji').click()
   await button(page, 'Remove :tapeloop:').click()

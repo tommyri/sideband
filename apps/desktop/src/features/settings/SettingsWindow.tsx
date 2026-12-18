@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Bell,
+  CircleQuestionMark,
   ChevronRight,
   Download,
   Keyboard,
@@ -22,6 +23,8 @@ import { ShortcutSettings } from './shortcuts/ShortcutSettings'
 import { NotificationSettings } from '../notifications/NotificationSettings'
 import { StartupSettings } from '../startup/StartupSettings'
 import { DisplaySettings } from '../display/DisplaySettings'
+import { HelpSettings } from '../help/HelpSettings'
+import { TestingPanel, type GuidedTests } from '../testing/TestingPanel'
 import { UpdatesPanel } from '../updates/UpdatesPanel'
 import { useUpdates } from '../updates/store'
 import { getLocalProfile } from '../onboarding/localProfile'
@@ -56,6 +59,7 @@ const icons = {
   display: Monitor,
   startup: StartupIcon,
   updates: Download,
+  help: CircleQuestionMark,
   admin: Shield,
 }
 
@@ -122,6 +126,10 @@ function SyncPage() {
 }
 
 export function SettingsWindow() {
+  return <TestingPanel>{(tests) => <SettingsRoute guidedTests={tests} />}</TestingPanel>
+}
+
+function SettingsRoute({ guidedTests }: { guidedTests: GuidedTests }) {
   const route = useSettings((state) => state.route)
   if (!route) return null
   // Keep recovery words mounted even if the conversation goes away. The
@@ -133,12 +141,14 @@ export function SettingsWindow() {
         close={() => useSettings.setState({ route: null })}
       />
     )
-  return <WindowContents route={route} />
+  return <WindowContents route={route} guidedTests={guidedTests} />
 }
 
 function WindowContents({
   route,
+  guidedTests,
 }: {
+  guidedTests: GuidedTests
   route: NonNullable<ReturnType<typeof useSettings.getState>['route']>
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -147,6 +157,7 @@ function WindowContents({
   const deviceName = useProfileDetails((s) => s.profile?.name)
   const visit = useSettings((state) => state.visit)
   const [installing, setInstalling] = useState(false)
+  const availableUpdate = useUpdates((state) => state.status?.version)
   const installingUpdate = useUpdates((state) => state.busy === 'install')
   const locked = installing || installingUpdate
   const server = useAppStore((s) => s.servers.find((v) => v.id === s.selectedServerId))
@@ -169,7 +180,7 @@ function WindowContents({
       if (document.activeElement !== trigger)
         Array.from(
           document.querySelectorAll<HTMLElement>(
-            '.personal-settings-compact,.personal-settings-sidebar,.rail-avatar',
+            '.dock-settings,.rail-avatar,.room-toolbar [aria-label="Channels"]',
           ),
         )
           .find((control) => control.getClientRects().length)
@@ -212,11 +223,19 @@ function WindowContents({
                 key={key}
                 className={key === 'admin' ? 'settings-admin-link' : undefined}
                 disabled={locked}
+                aria-description={
+                  key === 'updates' && availableUpdate
+                    ? 'Update available: ' + availableUpdate
+                    : undefined
+                }
                 aria-current={key === section ? 'page' : undefined}
                 onClick={() => openSettings(key)}
               >
                 <Icon size={17} aria-hidden="true" />
                 {sections[key]}
+                {key === 'updates' && availableUpdate && (
+                  <span className="update-indicator" aria-hidden="true" />
+                )}
               </button>
             )
           })}
@@ -224,6 +243,7 @@ function WindowContents({
         <label className="settings-picker">
           Settings section
           <select
+            aria-description={availableUpdate ? 'Update available: ' + availableUpdate : undefined}
             value={section}
             disabled={locked}
             onChange={(e) => openSettings(e.target.value as SettingsSection)}
@@ -269,6 +289,7 @@ function WindowContents({
           {section === 'display' && <DisplaySettings />}
           {section === 'startup' && <StartupSettings />}
           {section === 'updates' && <UpdatesPanel />}
+          {section === 'help' && <HelpSettings guidedTests={guidedTests} />}
           {section === 'admin' && server && view && (
             <ServerAdministration
               key={`${server.id}:${view.ownUserId}`}

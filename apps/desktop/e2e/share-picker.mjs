@@ -2,10 +2,23 @@ import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
 export async function openPicker(page, images = []) {
-  await page.addInitScript(connectRoom, { roomName: 'Green Room' })
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    members: [
+      {
+        id: 'jules',
+        username: 'jules',
+        displayName: 'Jules',
+        presence: 'online',
+        roleName: 'Member',
+        otherRoles: [],
+      },
+    ],
+  })
   await page.addInitScript((images) => {
     const invoke = window.__TAURI_INTERNALS__.invoke
     window.startedShares = []
+    window.placements = {}
     let share = null
     const quality = {
       available: ['720p30', '1080p30', '1080p60', '1440p30', '1440p60'],
@@ -13,6 +26,10 @@ export async function openPicker(page, images = []) {
       uploadBps: 12000000,
     }
     window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === 'position_viewer') {
+        window.placements[args.label] = args
+        return
+      }
       if (command === 'screen_sources') {
         return [
           ['Screen 1 · Built-in display', '3024 × 1964'],
@@ -107,7 +124,9 @@ export async function openPicker(page, images = []) {
 export async function checkPicker(page, url) {
   await openPicker(page)
   await page.goto(url)
-  const open = page.getByRole('button', { name: 'Share screen', exact: true })
+  const open = page
+    .locator('.voice-dock')
+    .getByRole('button', { name: 'Share screen', exact: true })
   await open.click()
   const picker = page.getByRole('dialog', { name: 'Choose what to share' })
   const share = picker.getByRole('button', { name: 'Share', exact: true })
@@ -180,7 +199,11 @@ export async function checkLiveQuality(page, url) {
   await openPicker(page)
   await page.goto(url)
   const button = (name) => page.getByRole('button', { name, exact: true })
-  await button('Share screen').click()
+  await button('Return to Green Room').click()
+  await page
+    .getByRole('group', { name: 'Room controls' })
+    .getByRole('button', { name: 'Share screen' })
+    .click()
   await page.getByRole('tab', { name: 'Windows' }).click()
   await page.getByRole('radio', { name: /Studio/ }).click()
   await page.getByText(/Other Studio windows may be heard/).waitFor()
@@ -192,6 +215,19 @@ export async function checkLiveQuality(page, url) {
   assert.match(await quality.innerText(), /1440p · 30/)
   await button('Share').click()
   await button('Stop sharing').waitFor()
+  await button('Preview').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.placements), {})
+  await button('Preview').click()
+  await page.getByText('Only you · Studio').waitFor()
+  await page.waitForFunction(() => window.placements['preview-first']?.bounds)
+  await button('Close preview').press('Escape')
+  await page.waitForFunction(() =>
+    document.activeElement?.classList.contains('local-preview-trigger'),
+  )
+  await page.waitForFunction(() => window.placements['preview-first']?.pause)
+  await button('Preview').click()
+  await page.waitForFunction(() => window.placements['preview-first']?.bounds)
+  assert.equal(await page.evaluate(() => window.startedShares.length), 1)
   const details = button('Share details for Studio')
   assert.equal(await page.getByText('30 FPS · 7.8 Mb/s').count(), 0)
   await details.press('Enter')
@@ -212,6 +248,8 @@ export async function checkLiveQuality(page, url) {
   await button('Dismiss quality notice').waitFor({ state: 'detached' })
   await button('Pause').press('Enter')
   await button('Resume').waitFor()
+  await page.waitForFunction(() => window.placements['preview-first']?.pause)
+  assert.equal(await button('Preview').count(), 0)
   assert.ok(await button('Resume').evaluate((el) => document.activeElement === el))
   await button('Share details for Studio, paused').click()
   await page.getByText('Sound on resume').waitFor()
@@ -225,6 +263,8 @@ export async function checkLiveQuality(page, url) {
   assert.ok(!(await page.getByRole('switch', { name: 'Share sound' }).isChecked()))
   await page.keyboard.press('Escape')
   await button('Resume').click()
+  await button('Preview').waitFor()
+  assert.equal(await button('Close preview').count(), 0)
   await button('Stop sound').click()
   await button('Sound off').waitFor()
   await details.click()
@@ -238,8 +278,15 @@ export async function checkLiveQuality(page, url) {
   assert.ok(await details.evaluate((el) => document.activeElement === el))
   assert.ok(await button('Sound off').isDisabled())
   const stop = await button('Stop sharing').boundingBox()
-  const leave = await button('Leave voice').boundingBox()
-  assert.ok(Math.abs(stop.y - leave.y) < 3, 'Share and voice use one row')
+  const pause = await button('Pause').boundingBox()
+  assert.ok(Math.abs(stop.y - pause.y) < 3, 'Pause and Stop stay together in the voice dock')
+  const dock = await page.locator('.voice-dock').boundingBox()
+  assert.ok(
+    stop.x >= dock.x &&
+      stop.y >= dock.y &&
+      stop.x + stop.width <= dock.x + dock.width &&
+      stop.y + stop.height <= dock.y + dock.height,
+  )
   assert.ok(
     stop.y + stop.height <= page.viewportSize().height &&
       stop.x + stop.width <= page.viewportSize().width,
@@ -260,5 +307,5 @@ export async function checkLiveQuality(page, url) {
   }
   assert.equal(await page.evaluate(() => window.startedShares.length), 1)
   await button('Stop sharing').click()
-  await button('Share screen').waitFor()
+  await page.locator('.voice-dock').getByRole('button', { name: 'Share screen' }).waitFor()
 }

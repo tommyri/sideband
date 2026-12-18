@@ -1,17 +1,12 @@
-import { TestingPanel } from '../features/testing/TestingPanel'
-import { UpdateControl } from '../features/updates/UpdateControl'
-import { isTauri } from '../lib/tauri'
-import { QuickProfile } from '../features/profile/QuickProfile'
-import { openSettings } from '../features/settings/navigation'
-import { Bell, Bug, Plus } from 'lucide-react'
+import { Bug, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useAppStore } from '../store/app-store'
 import { ActionMenu } from './ActionMenu'
 import { RenameServerDialog } from '../features/onboarding/RenameServerDialog'
 import { DefaultProfileDialog } from '../features/onboarding/ServerProfiles'
 import { serverName } from '../lib/serverName'
-
-import { initials } from '../lib/initials'
+import { useVoiceStore } from '../features/voice/store'
+import { ServerMark } from './ServerIdentity'
 
 export function ServerRail() {
   const servers = useAppStore((state) => state.servers)
@@ -23,11 +18,24 @@ export function ServerRail() {
   const [choosing, setChoosing] = useState<string | null>(null)
   const renamed = servers.find((s) => s.id === renaming)
   const chosen = servers.find((s) => s.id === choosing)
+  const connected = servers.find((s) => s.id === selected && s.status.kind === 'connected')
+  const mark = <img src="/brand/sideband-mark.svg" width={32} height={32} alt="" />
   return (
     <nav className="server-rail" aria-label="Servers">
-      <div className="brand-mark" aria-label="Sideband">
-        <img src="/brand/sideband-mark.svg" width={32} height={32} alt="" />
-      </div>
+      {connected ? (
+        <button
+          className="brand-mark icon-button"
+          aria-label="Sideband"
+          title="Welcome"
+          onClick={() => useVoiceStore.getState().select(connected.id, '')}
+        >
+          {mark}
+        </button>
+      ) : (
+        <div className="brand-mark" aria-label="Sideband">
+          {mark}
+        </div>
+      )}
       <div className="rail-rule" />
       <div className="server-buttons">
         {servers.map((server) => (
@@ -42,7 +50,14 @@ export function ServerRail() {
               { label: 'Default profile…', onSelect: () => setChoosing(server.id) },
             ]}
           >
-            {initials(serverName(server))}
+            <ServerMark
+              key={server.appearance?.revision}
+              name={serverName(server)}
+              target={server}
+              hasPublicIcon={
+                server.status.kind === 'connected' && !!server.appearance?.hasPublicIcon
+              }
+            />
             <span className={`status-dot ${server.status.kind}`} />
             {server.unread > 0 && (
               <span className="rail-unread" aria-label={`${server.unread} unread channels`}>
@@ -64,35 +79,16 @@ export function ServerRail() {
           <Plus size={20} />
         </button>
       </div>
-      <div className="rail-tools" role="group" aria-label="App tools">
+      {import.meta.env.DEV && (
         <button
           className="server-button"
-          aria-label="Notification settings"
-          onClick={(event) => {
-            event.currentTarget.focus()
-            openSettings('notifications')
-          }}
+          aria-label="Toggle event inspector"
+          title="Event inspector (development builds only)"
+          onClick={toggleDebug}
         >
-          <Bell size={20} />
+          <Bug size={20} />
         </button>
-        {isTauri() && (
-          <>
-            <UpdateControl />
-            <TestingPanel />
-          </>
-        )}
-        {import.meta.env.DEV && (
-          <button
-            className="server-button"
-            aria-label="Toggle event inspector"
-            title="Event inspector (development builds only)"
-            onClick={toggleDebug}
-          >
-            <Bug size={20} />
-          </button>
-        )}
-      </div>
-      <QuickProfile />
+      )}
     </nav>
   )
 }

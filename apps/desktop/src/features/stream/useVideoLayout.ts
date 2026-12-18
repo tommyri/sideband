@@ -8,6 +8,7 @@ const overlays = [
   '[role="listbox"]',
   '.toast',
   '.viewer-notice',
+  '.room-preview',
   '.share-notice',
   '.emoji-picker',
   '.reaction-picker-anchor',
@@ -37,7 +38,7 @@ function visible(node: HTMLElement, masks: DOMRect[]): VideoBounds | null {
     return null
   // Native pictures cannot rely on CSS overflow or z-index for clipping.
   // Sample inside the tile’s rounded lower corners.
-  const inset = Math.min(8, (right - left) / 2)
+  const inset = Math.min(16, (right - left) / 2)
   for (const x of [left + inset, right - inset])
     for (const y of [top + 1, bottom - 1]) {
       if (!node.contains(document.elementFromPoint(x, y))) return null
@@ -101,7 +102,7 @@ export function useVideoLayout(labels: string[], report: (message: string) => vo
           } else pictures.delete(label)
         }
         const strip = node?.closest('.viewer-strip')
-        const tile = !!strip || (!!node && root.matches('.viewer-grid:not([data-count="1"])'))
+        const tile = !!strip || !!node?.closest('.viewer-grid:not([data-count="1"])')
         // A menu masks a native surface temporarily. Only a hidden player
         // or a scrolled-out thumbnail should release its delivery.
         const pause = document.hidden || !node || (!!strip && clipped(node, strip))

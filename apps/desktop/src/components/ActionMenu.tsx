@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 
 interface MenuAction {
   label: string
+  icon?: ReactNode
   onSelect: () => void
   hidden?: boolean
   disabled?: boolean
@@ -27,6 +28,10 @@ function enabledItems(menu: HTMLElement) {
 
 export function ActionMenu({
   label,
+  triggerId,
+  labelFromContents,
+  menuClassName,
+  onContextAction,
   className,
   children,
   actions,
@@ -37,6 +42,11 @@ export function ActionMenu({
   returnFocus = (button) => button.focus({ preventScroll: true }),
 }: {
   label: string
+  triggerId?: string
+  /** Preserve the accessible name of a rich trigger such as a member row. */
+  labelFromContents?: boolean
+  menuClassName?: string
+  onContextAction?: () => void
   /** Tooltip for the trigger. Defaults to the label. */
   title?: string
   /**
@@ -102,10 +112,11 @@ export function ActionMenu({
     <>
       <button
         ref={ref}
+        id={triggerId}
         type="button"
         disabled={disabled}
         className={className}
-        aria-label={label}
+        aria-label={labelFromContents ? undefined : label}
         title={title}
         aria-haspopup="menu"
         aria-expanded={!!anchor}
@@ -121,11 +132,16 @@ export function ActionMenu({
           setAnchor(anchor ? null : event.currentTarget)
         }}
         onContextMenu={
-          onActivate &&
+          (onActivate || onContextAction) &&
           ((event) => {
             event.preventDefault()
             openAtEnd.current = false
             event.currentTarget.focus({ preventScroll: true })
+            if (onContextAction) {
+              setAnchor(null)
+              onContextAction()
+              return
+            }
             setAnchor(event.currentTarget)
           })
         }
@@ -158,7 +174,7 @@ export function ActionMenu({
       {anchor &&
         createPortal(
           <div
-            className="action-menu"
+            className={menuClassName ? 'action-menu ' + menuClassName : 'action-menu'}
             role="menu"
             aria-label={label}
             ref={panel}
@@ -215,6 +231,7 @@ export function ActionMenu({
                     action.onSelect()
                   }}
                 >
+                  {action.icon}
                   {action.label}
                 </button>
               ))

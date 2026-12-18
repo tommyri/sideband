@@ -1,15 +1,50 @@
 import { useEffect } from 'react'
+import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { useVoiceStore } from '../voice/store'
 import { isTauri } from '../../lib/tauri'
-import { snapshot, watch, type Share, type Snapshot, type Watching } from './api'
+import { snapshot, start, watch, type Share, type Snapshot, type Watching } from './api'
 
 export const useStreams = create<{
   views: Record<string, Snapshot>
+  broadcasting: boolean
   opening: ReadonlySet<string>
   request?: { server: string; track: number; focus: boolean; sequence: number }
   failure?: { label: string; message: string }
-}>(() => ({ views: {}, opening: new Set() }))
+}>(() => ({ views: {}, broadcasting: false, opening: new Set() }))
+
+export function hasRoomViewer(view: Snapshot | undefined, channel: string) {
+  return !!view?.watching.some(
+    (p) => !p.popped && view.tracks.some((t) => t.track === p.track && t.channel === channel),
+  )
+}
+
+export function openShareControls(server: string) {
+  window.dispatchEvent(new CustomEvent('sideband-share-controls', { detail: server }))
+}
+
+export const isBroadcasting = (s: ReturnType<typeof useStreams.getState>) => s.broadcasting
+
+// The native snapshot reports this computer's only publisher regardless of which
+// server is being browsed. Never reveal previews on a failed or stale poll.
+let captureRevision = 0
+let starting = false
+export async function startSharing(...args: Parameters<typeof start>) {
+  if (starting) throw new Error('Another share is starting.')
+  starting = true
+  const prior = useStreams.getState().broadcasting
+  flushSync(() => useStreams.setState({ broadcasting: true }))
+  try {
+    await start(...args)
+  } catch (error) {
+    useStreams.setState({ broadcasting: prior })
+    throw error
+  } finally {
+    starting = false
+    captureRevision++
+    refreshPlayers(args[0])
+  }
+}
 
 // Ignore snapshots started before a local change to a share or player.
 const epochs = new Map<string, number>()
@@ -87,14 +122,20 @@ export function useStreamPolling(server?: string) {
       const poll = async () => {
         const generation = ++current
         const epoch = epochs.get(server)
+        const revision = captureRevision
         try {
           const view = await snapshot(server)
           if (live && generation === current && epoch === epochs.get(server))
-            useStreams.setState((s) =>
-              JSON.stringify(s.views[server]) === JSON.stringify(view)
+            useStreams.setState((s) => {
+              const broadcasting =
+                starting || revision !== captureRevision
+                  ? s.broadcasting
+                  : !!view.share && view.share.state !== 'stopped'
+              return JSON.stringify(s.views[server]) === JSON.stringify(view) &&
+                broadcasting === s.broadcasting
                 ? s
-                : { views: { ...s.views, [server]: view } },
-            )
+                : { views: { ...s.views, [server]: view }, broadcasting }
+            })
         } catch {
           if (live && generation === current && epoch === epochs.get(server))
             useStreams.setState((s) => {

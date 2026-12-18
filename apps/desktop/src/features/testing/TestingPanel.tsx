@@ -1,4 +1,4 @@
-import { HelpMenu } from '../help/HelpMenu'
+import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { buildIdentity, exportTestReport } from './api'
 import { useAppStore } from '../../store/app-store'
@@ -31,7 +31,10 @@ async function captureContext(): Promise<Json> {
 }
 const message = (e: unknown) =>
   errorText(e, 'The native operation failed. Check that Downloads is writable.')
-export function TestingPanel() {
+export type GuidedTests = { running: boolean; open: () => void }
+
+// Keep the in-memory run and event subscriptions alive between Settings visits.
+export function TestingPanel({ children }: { children: (tests: GuidedTests) => ReactNode }) {
   const [open, setOpen] = useState(false)
   const [run, setRun] = useState<Run | null>(null)
   const [testId, setTestId] = useState<TestId>('ptt-focus')
@@ -202,7 +205,7 @@ export function TestingPanel() {
   }
   return (
     <>
-      <HelpMenu guidedTests={{ running, open: () => setOpen(true) }} />
+      {children({ running, open: () => setOpen(true) })}
       {open && (
         <dialog
           ref={dialog}

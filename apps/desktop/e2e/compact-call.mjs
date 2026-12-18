@@ -1,3 +1,4 @@
+import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
@@ -17,7 +18,7 @@ import { checkHeadset } from './headset.mjs'
 import { checkBackupReminder } from './backup-reminder.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
 import { checkDiagnostics, checkProblemReport } from './diagnostics.mjs'
-import { checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
+import { setupViewer, checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
 import { checkPicker, checkLiveQuality } from './share-picker.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkInlineEmoji } from './inline-emoji.mjs'
@@ -114,7 +115,7 @@ test('pop-out has an independent toolbar and hands the same share back', async (
   await checkPopup(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })
 
-test('Live share quality and sound at 125% size stay on one row', async (t) => {
+test('Live share privacy controls stay reachable at 125% size', async (t) => {
   const page = await browser.newPage({ viewport: { width: 608, height: 480 } })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
@@ -153,7 +154,10 @@ for (const viewport of [
 // A locator click can scroll a clipped control into view. Check the original viewport first.
 async function assertReachable(control) {
   assert.ok(await control.isEnabled(), 'Control must be enabled')
-  const result = await control.evaluate((element) => {
+  const result = await control.evaluate(async (element) => {
+    // The panel slides into its final position. Wait without scrolling it.
+    const panel = element.closest('.workspace-panel')
+    if (panel) await Promise.all(panel.getAnimations().map((animation) => animation.finished))
     const { left, top, right, bottom, width, height } = element.getBoundingClientRect()
     const hit = document.elementFromPoint(left + width / 2, top + height / 2)
     return {
@@ -209,15 +213,14 @@ async function assertActionPair(first, second, width, height, gap = 8) {
   assert.equal(b.left - a.right, gap)
 }
 
-test('sidebar tools keep their spacing and position while servers scroll', async (t) => {
+test('the account dock stays clear as servers scroll and Channels resizes', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
   await page.addInitScript(connectRoom, { roomName, extraServers: 29 })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-  await page.getByRole('button', { name: 'Channels', exact: true }).click()
+  const gear = await openDock(page)
   const rail = page.getByRole('navigation', { name: 'Servers' })
-  const tools = rail.getByRole('group', { name: 'App tools' })
-  const notifications = tools.getByRole('button', { name: 'Notification settings' })
+  const dock = page.getByRole('region', { name: 'Voice controls' })
   const add = rail.getByRole('button', { name: 'Add server' })
   for (const viewport of [
     { width: 760, height: 600 },
@@ -225,23 +228,57 @@ test('sidebar tools keep their spacing and position while servers scroll', async
   ]) {
     await page.setViewportSize(viewport)
     await rail.getByRole('button', { name: 'Night Shift', exact: true }).focus()
-    const top = (await notifications.boundingBox()).y
-    let bottom
-    for (const tile of await tools.getByRole('button').all()) {
-      await assertReachable(tile)
-      const rect = await tile.boundingBox()
-      if (bottom !== undefined) assert.ok(rect.y - bottom >= 8, 'Separate adjacent app tools')
-      assert.equal(rect.height, 42)
-      bottom = rect.y + rect.height
-    }
+    await assertReachable(gear)
+    await assertReachable(dock.getByRole('button', { name: /^Open profile/ }))
+    const top = (await dock.boundingBox()).y
     await add.focus()
     await assertReachable(add)
     const bounds = await add.boundingBox()
-    assert.ok(top - bounds.y - bounds.height >= 12, 'Separate servers from app tools')
-    await page.keyboard.press('Tab')
-    assert.ok(await notifications.evaluate((el) => document.activeElement === el))
-    assert.equal((await notifications.boundingBox()).y, top, 'Only the server list scrolls')
+    assert.ok(top > bounds.y + bounds.height, 'Servers scroll clear of the dock')
+    assert.equal((await dock.boundingBox()).y, top)
+    assert.equal(await page.getByRole('button', { name: /^Open profile/ }).count(), 1)
+    for (const name of ['Help', 'App updates', 'Notification settings', 'Personal settings'])
+      assert.equal(await rail.getByRole('button', { name }).count(), 0)
   }
+})
+
+test('mute and deafen reach the native join command and follow room switches', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    startInVoice: false,
+    extraRooms: [{ id: 'backstage', name: 'Backstage' }],
+  })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
+  const dock = page.getByRole('region', { name: 'Voice controls' })
+  await openDock(page)
+  await button('Mute').click()
+  await button('Deafen').click()
+  await button('Open Green Room chat').click()
+  assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+  await button('Join voice').click()
+  await button('Undeafen', dock).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.rejoinRequest), {
+    serverId: 'night',
+    channelId: 'voice',
+    startMuted: true,
+    startDeafened: true,
+  })
+  await button('Undeafen', dock).click()
+  await button('Deafen', dock).waitFor()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await button('Open Backstage chat').dblclick()
+  await button('Return to Backstage', dock).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.rejoinRequest), {
+    serverId: 'night',
+    channelId: 'backstage',
+    startMuted: true,
+    startDeafened: false,
+  })
+  await assertReachable(button('Unmute', dock))
 })
 
 async function openGeneral(page) {
@@ -286,8 +323,7 @@ test('Sound switches save independently of previews, desktop alerts and channel 
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const toggle = (name) => page.getByRole('switch', { name, exact: true })
-  await button('Personal settings').click()
-  await button('Notifications').click()
+  await (await openDock(page)).click()
   const panel = page.getByRole('region', { name: 'Sounds' })
   assert.equal(await panel.getByRole('switch').count(), 10)
   const dm = toggle('Direct messages')
@@ -395,6 +431,7 @@ test('a search result opens the room conversation at its message without joining
   const button = (name) => page.getByRole('button', { name, exact: true })
   await button('Search messages').click()
   await page.getByLabel('Search words').fill('soundcheck')
+  await button('Search filters').click()
   await page
     .getByRole('combobox', { name: 'Channel' })
     .selectOption({ label: 'Voice · Green Room' })
@@ -432,7 +469,7 @@ for (const viewport of [
     await page.addInitScript(liveSettings)
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
-    await button('Personal settings').click()
+    await (await openDock(page)).click()
     await button('Server administration').click()
     await button('Server settings').click()
     const dialog = page.getByRole('dialog', { name: 'Server settings', exact: true })
@@ -564,7 +601,7 @@ for (const viewport of [
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const tree = page.locator('#channel-tree')
-    const panel = page.getByRole('dialog', { name: 'Members', exact: true })
+    const panel = page.getByRole('complementary', { name: 'Members', exact: true })
     const button = (root, name) => root.getByRole('button', { name, exact: true })
     const watch = (root) => button(root, 'Watch Mina’s screen')
     const watching = (root) => button(root, 'Watching Mina’s screen. Bring viewer forward')
@@ -572,7 +609,7 @@ for (const viewport of [
       const outside = button(root, `Join to watch ${longName}’s screen`)
       await outside.waitFor()
       assert.ok(await outside.isDisabled())
-      assert.match(await outside.innerText(), /Join to watch/)
+      assert.match(await outside.innerText(), /LIVE/)
       assert.equal(await root.locator('.stream-live').count(), 3)
       assert.equal(await root.locator('.stream-watch').count(), 2)
       for (const row of await root.locator('.has-share').all()) {
@@ -615,7 +652,7 @@ for (const viewport of [
     await page.evaluate(() => window.viewerReady())
     await page.getByRole('heading', { name: 'Green Room', exact: true }).waitFor()
     await page.getByRole('img', { name: 'Mina’s screen' }).waitFor()
-    await button(page, 'Members').click()
+    if (!(await panel.isVisible())) await button(page, 'Members').click()
     await assertReachable(watching(panel))
     await watching(panel).press('Enter')
     const call = { serverId: 'night', trackId: 7 }
@@ -623,8 +660,7 @@ for (const viewport of [
     await page.evaluate(() => {
       window.shares.watching = []
     })
-    await panel.waitFor({ state: 'hidden' })
-    await button(page, 'Members').click()
+    if (!(await panel.isVisible())) await button(page, 'Members').click()
     await watch(panel).waitFor()
     await page.evaluate(() => {
       window.shares.tracks = []
@@ -679,10 +715,9 @@ for (const viewport of [
     assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
     await shot('welcome')
     if (viewport.width === 760) await button('Open Channels').press('Enter')
-    await assertReachable(button('Join Green Room'))
-    await button('Join Green Room').focus()
+    await assertReachable(button('Open Green Room chat'))
+    await button('Open Green Room chat').focus()
     if (viewport.width === 760) await shot('drawer')
-    await page.keyboard.press('Tab')
     assert.ok(await button('Open Green Room chat').evaluate((el) => document.activeElement === el))
     await page.keyboard.press('Space')
     await heading('Green Room').waitFor()
@@ -690,15 +725,16 @@ for (const viewport of [
     await page.getByText('Ready for soundcheck?').waitFor()
     await shot('before')
     assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
-    await channels()
-    await button('Join Green Room').press('Enter')
+    if (viewport.width === 760) await button('Join voice').press('Enter')
+    else await button('Open Green Room chat').dblclick()
     const dock = page.getByRole('region', { name: 'Voice controls' })
     await dock.getByText('Green Room', { exact: true }).waitFor()
     await heading('Green Room').waitFor()
     await shot('joined')
     await channels()
     await button('Open Backstage chat').click()
-    await page.getByText('Joining Backstage will disconnect you from Green Room.').waitFor()
+    await heading('Backstage').waitFor()
+    assert.equal(await page.getByText(/disconnect you from/).count(), 0)
     await dock.getByText('Green Room', { exact: true }).waitFor()
     await shot('switch')
     await button('Join voice').click()
@@ -743,21 +779,23 @@ for (const viewport of [
       await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
       await assertReachable(button('Search messages'))
       await assertReachable(button('Members'))
-      await assertReachable(button('Personal settings'))
       await tree()
-      const open = button('Open Green Room chat')
+      await assertReachable(page.locator('.dock-settings'))
+      const open = button(startInVoice ? 'Show Green Room' : 'Open Green Room chat')
       await assertReachable(open)
       await open.press('Enter')
+      if (startInVoice) await button('Room chat').click()
       await page.getByText('Ready for soundcheck?', { exact: true }).waitFor()
       assert.equal(await page.getByText('Who can bring a recorder?').count(), 0)
       await input.fill('I’ll bring the field recorder.')
-      await assertReachable(button('Personal settings'))
+      if (startInVoice && viewport.width === 760) await button('Close room chat').click()
       if (!startInVoice) await assertReachable(button('Join voice'))
       await tree()
       await button('Welcome').press('Enter')
       await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
       await tree()
       await open.click()
+      if (startInVoice && viewport.width === 760) await button('Room chat').click()
       assert.equal(await input.inputValue(), 'I’ll bring the field recorder.')
       await assertReachable(button('Send'))
       await button('Send').click()
@@ -844,6 +882,98 @@ for (const viewport of [
   })
 }
 
+test('room alerts leave a native picture in place at 125% and moving over it reveals controls', async (t) => {
+  const page = await browser.newPage({
+    viewport: { width: 608, height: 480 },
+    reducedMotion: 'reduce',
+  })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await setupViewer(page, member)
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  const click = async (name) => page.getByRole('button', { name, exact: true }).first().click()
+  await click('Channels')
+  await click('Watch Mina’s screen')
+  await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
+  const before = await page.evaluate(() => window.placement['viewer-7'].bounds)
+  await page.evaluate(() => window.previewRoomMessage('Who is ready?'))
+  await page.getByText('Who is ready?').waitFor()
+  await assertReachable(page.getByRole('button', { name: 'Room chat', exact: true }))
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.deepEqual(await page.evaluate(() => window.placement['viewer-7'].bounds), before)
+  await page.mouse.move(1, 1)
+  await page.locator('.floating-controls[data-idle]').waitFor({ state: 'attached' })
+  await page.evaluate(() => window.pictureActivity())
+  await page.locator('.floating-controls:not([data-idle])').waitFor()
+})
+
+test('a room keeps the draft and reading position across panels and browsing', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    roomChat: true,
+    startInVoice: true,
+  })
+  await page.addInitScript(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      const result = await invoke(command, args)
+      if (command === 'chat_snapshot' && args.channelId === 'voice') {
+        const [example] = result.messages
+        result.messages = Array.from({ length: 65 }, (_, i) => ({
+          ...example,
+          id: String(100 + i),
+          content: 'Soundcheck ' + i + ' — the next take is ready.',
+          createdAt: example.createdAt + i * 600000,
+        }))
+      }
+      return result
+    }
+  })
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const input = page.getByRole('textbox', { name: 'Message', exact: true })
+  await button('Show Green Room').click()
+  await button('Room chat').click()
+  await input.fill('Keep my place')
+  const list = page.locator('.chat-scroll')
+  await list.getByText(/^Soundcheck 64 /).waitFor()
+  await list.evaluate((el) => {
+    el.scrollTop = el.scrollHeight / 2
+  })
+  const firstVisible = () =>
+    list.evaluate((el) => {
+      const { top } = el.getBoundingClientRect()
+      const row = [...el.querySelectorAll('[data-message-id]')].find(
+        (item) => item.getBoundingClientRect().bottom > top + 2,
+      )
+      return row?.getAttribute('data-message-id')
+    })
+  await list.getByText(/^Soundcheck 32 /).waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  const anchor = await firstVisible()
+  assert.ok(anchor)
+  await button('Members').click()
+  await button('Room chat').click()
+  await list.locator('[data-message-id="' + anchor + '"]').waitFor()
+  assert.equal(await input.inputValue(), 'Keep my place')
+  assert.equal(await firstVisible(), anchor)
+  await button('Open text channel general').click()
+  await button('Show Green Room').click()
+  await list.locator('[data-message-id="' + anchor + '"]').waitFor()
+  assert.equal(await input.inputValue(), 'Keep my place')
+  assert.equal(await firstVisible(), anchor)
+  await button('Close room chat').click()
+  await button('Open text channel general').click()
+  await button('Show Green Room').click()
+  assert.equal(await input.count(), 0)
+  assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+})
+
 test('the message box keeps focus and typed text while a message sends', async (t) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   t.after(() => page.close())
@@ -902,7 +1032,7 @@ test('connect to Welcome, read chat, and join from compact and wide Windows layo
     const general = page.getByRole('button', { name: 'Open text channel general' })
     const voice = page.getByRole('button', { name: `Open ${roomName} chat` })
     if (width <= 900) {
-      assert.equal((await channels.innerText()).trim(), 'Channels')
+      assert.equal(await channels.getAttribute('aria-label'), 'Channels')
       await assertReachable(channels)
       await channels.click()
       assert.ok(
@@ -922,7 +1052,10 @@ test('connect to Welcome, read chat, and join from compact and wide Windows layo
     const join = page.getByRole('button', { name: 'Join voice', exact: true })
     await assertReachable(join)
     await join.click()
-    await page.getByRole('button', { name: 'Leave voice', exact: true }).waitFor()
+    await page
+      .locator('.voice-dock')
+      .getByRole('button', { name: 'Leave voice', exact: true })
+      .waitFor()
     if (width <= 900) await channels.click()
     await assertReachable(general)
     await general.focus()
@@ -1126,6 +1259,7 @@ test('settings rows leave room for selection and shortcut actions align at both 
       return native(command, args)
     }
   })
+  await openDock(page)
   await page.getByRole('button', { name: 'Audio settings', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
   const sections = dialog.getByRole('navigation', { name: 'Settings sections' })
@@ -1246,10 +1380,8 @@ test('choose a feed by keyboard while a check is in flight and keep the installe
       return native(command, args)
     }
   })
-  const updates = page.getByRole('button', { name: 'App updates', exact: true })
-  // The compact call keeps the server rail inside the Channels drawer.
-  await page.getByRole('button', { name: 'Channels', exact: true }).click()
-  await updates.click()
+  await (await openDock(page)).click()
+  await page.getByRole('button', { name: 'Updates and build', exact: true }).click()
   const panel = page.getByRole('dialog', { name: 'Settings', exact: true })
   const alpha = panel.getByRole('radio', { name: 'Alpha', exact: true })
   const stable = panel.getByRole('radio', { name: 'Stable', exact: true })
@@ -1291,12 +1423,12 @@ test('navigate settings by keyboard and return to the same draft with the origin
     await openGeneral(page)
     const message = page.getByRole('textbox', { name: 'Message', exact: true })
     await message.fill(draft)
-    const opener = page.getByRole('button', { name: 'Personal settings', exact: true })
+    const opener = await openDock(page)
     await opener.press('Enter')
     const dialog = page.getByRole('dialog', { name: /^(Personal settings|Settings)$/ })
     const nav = dialog.getByRole('navigation', { name: 'Settings sections' })
     const current = nav.locator('[aria-current="page"]')
-    assert.equal(await current.textContent(), 'Profile and devices')
+    assert.equal(await current.textContent(), 'Notifications')
     const admin = nav.getByRole('button', { name: 'Server administration' })
     assert.equal(await admin.count(), canCreateInvites ? 1 : 0)
     await nav.getByRole('button', { name: 'Notifications' }).focus()
@@ -1312,6 +1444,10 @@ test('navigate settings by keyboard and return to the same draft with the origin
     await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: 'Updates and build' }).waitFor()
     assert.equal(await current.textContent(), 'Updates and build')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await dialog.getByRole('heading', { name: 'Help', exact: true }).waitFor()
+    assert.equal(await current.textContent(), 'Help')
     if (canCreateInvites) {
       await page.keyboard.press('Tab')
       await page.keyboard.press('Enter')
@@ -1337,7 +1473,7 @@ test('separate admin rows open the permitted tools for the selected server', asy
     permissions: { canModerateMembers: true, canManageRoles: true, canViewAuditLog: true },
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-  await page.getByRole('button', { name: 'Personal settings', exact: true }).click()
+  await (await openDock(page)).click()
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   const admin = settings.getByRole('button', { name: 'Server administration', exact: true })
   assert.equal((await admin.boundingBox()).height, 36, 'The sidebar label fits on one line')
@@ -1452,6 +1588,7 @@ test('reach sync and recovery backup in compact personal settings', async (t) =>
       return invoke(command, args)
     }
   })
+  await openDock(page)
   await dock.getByRole('button', { name: 'Audio settings', exact: true }).click()
   const entry = page.getByRole('button', { name: 'Profile and devices', exact: true })
   await assertReachable(entry)
@@ -1495,6 +1632,7 @@ test('pairing invitation, matching phrase and approval fit the compact Mac windo
       return original(command, args)
     }
   })
+  await openDock(page)
   await dock.getByRole('button', { name: 'Audio settings', exact: true }).click()
   await page.getByRole('button', { name: 'Profile and devices', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
@@ -1681,6 +1819,7 @@ test('restore from a verified address, then confirm the restored membership', as
 
 test('open dock Audio by keyboard, return to the reply, and send it in the call', async (t) => {
   const { page, input, target, send, leave, audio } = await startReply(t)
+  await openDock(page)
   const hasFocus = () => audio.evaluate((el) => document.activeElement === el)
   for (let tabs = 0; tabs < 25 && !(await hasFocus()); tabs++) await page.keyboard.press('Tab')
   assert.ok(await hasFocus(), 'Tab from the composer should reach dock Audio')
@@ -1698,6 +1837,7 @@ test('open dock Audio by keyboard, return to the reply, and send it in the call'
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   assert.ok(await hasFocus(), 'Escape should return focus to dock Audio')
+  await page.getByRole('button', { name: 'Close Channels' }).press('Enter')
   assert.equal(await input.inputValue(), draft)
   assert.ok(await target.isVisible())
   await assertReachable(send)
@@ -1760,9 +1900,9 @@ test('the roster fills after voice resumes without losing an open reply', async 
   await page.evaluate(() => window.roomConnection('restoring', 'waiting'))
   await dock.getByText(/Rejoining voice/).waitFor()
   await page.evaluate(() => window.roomConnection('connected', 'seated'))
-  await dock.getByText('In voice', { exact: true }).waitFor()
+  await dock.getByRole('button', { name: 'Return to ' + roomName, exact: true }).waitFor()
   await page.getByRole('button', { name: 'Members', exact: true }).click()
-  const panel = page.getByRole('dialog', { name: 'Members', exact: true })
+  const panel = page.getByRole('complementary', { name: 'Members', exact: true })
   await panel.getByRole('heading', { name: 'Members — 1' }).waitFor()
   const roster = [own, member('lina', 'Lina')]
   await page.evaluate((rows) => window.replaceMembers(rows), roster)
@@ -1820,7 +1960,7 @@ for (const outcome of ['automatic', 'manual', 'leave while offline']) {
           startDeafened: false,
         })
       }
-      await dock.getByText('In voice', { exact: true }).waitFor()
+      await dock.getByRole('button', { name: 'Return to ' + roomName, exact: true }).waitFor()
     }
     assert.ok(await target.isVisible())
     assert.equal(await input.inputValue(), draft + ' Bring headphones.')
@@ -2026,6 +2166,7 @@ test('profile edits survive settings detours and close requires a deliberate cho
     const name = page.getByRole('textbox', { name: 'Profile name' })
     const photo = settings.locator('.profile-editor .profile-picture img')
     const open = async () => {
+      await openDock(page)
       await button('Audio settings').click()
       await button('Profile and devices').click()
       await name.waitFor()
@@ -2115,27 +2256,26 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     page.setDefaultTimeout(5000)
     await page.addInitScript(connectRoom, { roomName, profileName: 'Alex Morgan' })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-    const rail = page.getByRole('navigation', { name: 'Servers' })
-    const avatar = rail.getByRole('button', { name: /^Open profile for / })
+    const avatar = page.getByRole('button', { name: /^Open profile for / })
     const card = page.locator('dialog.quick-profile')
-    const edit = card.getByRole('button', { name: /^Device profile · / })
+    const edit = card.getByRole('button', { name: 'Manage profile' })
     const editor = page.getByRole('dialog', { name: 'Settings', exact: true })
     const close = editor.getByRole('button', { name: 'Close settings', exact: true })
     const picker = editor.getByLabel('Profile photo file')
     const save = editor.getByRole('button', { name: 'Save profile', exact: true })
     const saved = editor.getByText('Profile saved.', { exact: true })
     async function showRail() {
-      if (width === 760) await page.getByRole('button', { name: 'Channels', exact: true }).click()
+      await openDock(page)
       await assertReachable(avatar)
     }
     await showRail()
     await avatar.press('Space')
     await card.getByRole('heading', { name: 'Alex Morgan' }).waitFor()
-    await card.getByText('Connected to Night Shift', { exact: true }).waitFor()
-    await card.getByText('@jules', { exact: true }).waitFor()
-    assert.deepEqual(await card.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [340, 172])
+    await card.getByText('@jules · Night Shift', { exact: true }).waitFor()
+    assert.deepEqual(await card.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [304, 248])
     assert.equal(await card.locator('.profile-picture').textContent(), 'A')
-    assert.equal(await card.getByRole('button').count(), 1)
+    await assertReachable(card.getByRole('button', { name: 'Linked devices' }))
+    await assertReachable(card.getByRole('button', { name: 'Close profile' }))
     assert.ok(await edit.evaluate((el) => el === document.activeElement))
     await page.keyboard.press('Escape')
     assert.ok(await avatar.evaluate((el) => el === document.activeElement))
@@ -2361,7 +2501,7 @@ test('chat Members fits a single row and returns to the same person in a scrolle
       const composer = page.getByRole('textbox', { name: 'Message', exact: true })
       await composer.fill('Unsent rehearsal note')
       await opener.press('Enter')
-      const panel = page.getByRole('dialog', { name: 'Members', exact: true })
+      const panel = page.getByRole('complementary', { name: 'Members', exact: true })
       const list = panel.locator('.chat-members-list')
       const row = list.getByRole('button').last()
       const current = many ? others.at(-1) : own
@@ -2369,7 +2509,7 @@ test('chat Members fits a single row and returns to the same person in a scrolle
       assert.equal(await panel.getByText('@riska', { exact: true }).count(), 0)
       if (many) {
         await panel.getByRole('heading', { name: 'Members — 24' }).waitFor()
-        await row.getByText('@listener23').waitFor()
+        await row.getByText(current.displayName).waitFor()
         assert.equal(await panel.getByText('@listener0', { exact: true }).count(), 0)
         await list.evaluate((el) => {
           el.scrollTop = el.scrollHeight
@@ -2408,6 +2548,7 @@ test('chat Members fits a single row and returns to the same person in a scrolle
       }
       await assertReachable(panel.getByRole('button', { name: 'Close members' }))
       await row.press(many ? 'Space' : 'Enter')
+      if (many) await page.getByRole('menuitem', { name: 'View profile' }).click()
       const actions = page.getByRole('dialog', { name: current.displayName, exact: true })
       await actions.getByText('@' + current.username, { exact: true }).waitFor()
       await actions.getByText('Soundcheck', { exact: true }).waitFor()
@@ -2458,7 +2599,7 @@ for (const [width, height] of [
       await dialog.getByRole('combobox', { name: 'Speak', exact: true }).inputValue(),
       'deny',
     )
-    await button('Settings').click()
+    await dialog.getByRole('button', { name: 'Settings', exact: true }).click()
     await dialog.getByLabel('Topic').fill('Field recording')
     await button('Save changes').click()
     await opener.click()
@@ -2508,7 +2649,7 @@ test('a manager appoints and removes a room admin and a revoked editor returns t
   await button('Appoint').click()
   await button('Remove Mina (@mina)').click()
   await dialog.getByText('No appointed room admins.').waitFor()
-  await button('Settings').click()
+  await dialog.getByRole('button', { name: 'Settings', exact: true }).click()
   await dialog.getByLabel('Name', { exact: true }).fill('pending edit')
   await page.evaluate(() => window.revokeRoom('general'))
   await dialog.getByText('You no longer manage this room.').waitFor()
@@ -2562,7 +2703,7 @@ for (const [width, height] of [
     await button('Join voice').waitFor()
     assert.equal(await button('Leave voice').count(), 0)
     if (width === 760) await button('Channels').click()
-    await button('Join Green Room (invite only)').waitFor()
+    await button('Open Green Room chat (invite only)').waitFor()
     await button('Room settings for Green Room').click()
     await button('Access').click()
     const settings = page.getByRole('dialog', { name: 'Room settings' })
@@ -2589,7 +2730,7 @@ test('a live invitation adds a room, chat waits for Join voice, and removal clos
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
   const button = (name) => page.getByRole('button', { name, exact: true })
-  const row = button('Open Green Room chat')
+  const row = button('Open Green Room chat (invite only)')
   await row.waitFor()
   await page.evaluate(() => window.setRoomAccess('voice', false))
   await row.waitFor({ state: 'detached' })
@@ -2600,10 +2741,13 @@ test('a live invitation adds a room, chat waits for Join voice, and removal clos
   await button('Join voice').waitFor()
   assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
   await button('Join voice').click()
-  await button('Leave voice').waitFor()
+  await page.locator('.voice-dock').getByRole('button', { name: 'Leave voice' }).waitFor()
   await page.evaluate(() => window.setRoomAccess('voice', false))
   await row.waitFor({ state: 'detached' })
-  await button('Leave voice').waitFor({ state: 'detached' })
+  await page
+    .locator('.voice-dock')
+    .getByRole('button', { name: 'Leave voice', exact: true })
+    .waitFor({ state: 'detached' })
   await page.getByRole('heading', { name: 'Welcome', exact: true }).waitFor()
 })
 
@@ -2667,7 +2811,10 @@ for (const viewport of [
     await joinVoice.waitFor()
     assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
     await joinVoice.press('Enter')
-    await page.getByRole('button', { name: 'Leave voice', exact: true }).waitFor()
+    await page
+      .locator('.voice-dock')
+      .getByRole('button', { name: 'Leave voice', exact: true })
+      .waitFor()
     assert.equal(await page.locator('vite-error-overlay').count(), 0)
     assert.deepEqual(errors, [])
   })
@@ -2868,7 +3015,8 @@ for (const viewport of [
           : invoke(command, args)
     })
     const button = (name) => page.getByRole('button', { name, exact: true })
-    await button('Personal settings').click()
+    await (await openDock(page)).click()
+    await button('Profile and devices').click()
     const start = async () => {
       await page.getByRole('button', { name: /^Manage backup/ }).click()
       await button('Save backup file').click()
@@ -2919,7 +3067,8 @@ for (const viewport of [
         await page
           .getByRole('dialog', { name: 'Settings', exact: true })
           .waitFor({ state: 'hidden' })
-        await button('Personal settings').click()
+        await (await openDock(page)).click()
+        await button('Profile and devices').click()
       }
       await page.getByRole('button', { name: /^Manage backup/ }).waitFor()
       assert.equal(await key.count(), 0)
@@ -2988,6 +3137,7 @@ for (const viewport of [
       }
     })
     const button = (name) => page.getByRole('button', { name, exact: true })
+    await openDock(page)
     await button('Audio settings').click()
     const mode = page.getByRole('combobox', { name: 'Talking mode' })
     await button('Got it').click()
@@ -3100,7 +3250,8 @@ for (const viewport of [
       )
       return { heading, backButton }
     }
-    await button('Personal settings').click()
+    await (await openDock(page)).click()
+    await button('Profile and devices').click()
     await settings.getByRole('heading', { level: 2, name: 'Profile and devices' }).waitFor()
     for (const { row, task, first, step } of [
       {
@@ -3154,9 +3305,9 @@ for (const viewport of [
     await page.keyboard.press('Escape')
     await settings.waitFor({ state: 'hidden' })
     // From the avatar card, Back names the device profile it acts on.
-    if (viewport.width === 760) await button('Channels').click()
+    await openDock(page)
     await button('Open profile for Jules').press('Enter')
-    await page.getByRole('button', { name: 'Device profile · Jules' }).press('Enter')
+    await page.getByRole('button', { name: 'Manage profile' }).press('Enter')
     await settings.getByRole('heading', { level: 2, name: 'Device profile · Jules' }).waitFor()
     const backup = settings.getByRole('button', { name: /^Manage backup/ })
     await backup.click()
@@ -3196,9 +3347,9 @@ test('the card follows the selected membership and edits only the device profile
     const avatar = button('Open profile for Studio')
     await avatar.press('Enter')
     const card = page.getByRole('dialog', { name: 'Studio', exact: true })
-    await card.getByText('Connected to Night Shift').waitFor()
-    await card.getByText('@desk.mix').waitFor()
-    const link = card.getByRole('button', { name: 'Device profile · Tommy' })
+    await card.getByText('@desk.mix · Night Shift').waitFor()
+    await card.getByText('Tommy', { exact: true }).waitFor()
+    const link = card.getByRole('button', { name: 'Manage profile' })
     assert.ok(await link.evaluate((el) => document.activeElement === el))
     await link.press('Enter')
     await page.getByRole('heading', { name: 'Device profile · Tommy' }).waitFor()
@@ -3210,7 +3361,7 @@ test('the card follows the selected membership and edits only the device profile
     await page.keyboard.press('Escape')
     assert.ok(await avatar.evaluate((el) => el === document.activeElement))
     await avatar.click()
-    await card.getByRole('button', { name: 'Device profile · Tommy Home' }).waitFor()
+    await card.getByText('Tommy Home', { exact: true }).waitFor()
     await card.getByText('@desk.mix').waitFor()
     await page.keyboard.press('Escape')
     await button('Server 0').click()
@@ -3218,9 +3369,8 @@ test('the card follows the selected membership and edits only the device profile
     const otherAvatar = button('Open profile for Server member')
     await otherAvatar.press('Enter')
     const passwordCard = page.getByRole('dialog', { name: 'Server member', exact: true })
-    await passwordCard.getByText('Connected to Server 0').waitFor()
-    await passwordCard.getByText('@other.login').waitFor()
-    await passwordCard.getByRole('button', { name: 'Device profile · Tommy Home' }).waitFor()
+    await passwordCard.getByText('@other.login · Server 0').waitFor()
+    await passwordCard.getByText('Tommy Home', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
     await button('Server 1').click()
     const deviceAvatar = button('Open profile for Tommy Home')
@@ -3283,43 +3433,30 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
       .getByRole('region', { name: 'Voice controls' })
       .getByText(roomName, { exact: true })
       .waitFor()
-    const help = page
-      .getByRole('group', { name: 'App tools' })
-      .getByRole('button', { name: 'Help', exact: true })
-    const menu = page.getByRole('menu', { name: 'Help' })
+    const opener = await openDock(page)
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const help = settings.getByRole('button', { name: 'Help', exact: true })
+    const actions = settings.getByRole('group', { name: 'Help' })
     const focused = (locator) => locator.evaluate((el) => document.activeElement === el)
-    const heading = menu.getByText('Get help', { exact: true })
+    const action = (name) => actions.getByRole('button', { name, exact: true })
 
     async function choose(name, keyboard) {
-      // The compact window keeps the server rail behind Channels.
-      if (!(await help.isVisible()))
-        await page.getByRole('button', { name: 'Channels', exact: true }).click()
+      if (!(await settings.isVisible())) await opener.press('Enter')
+      if (!(await actions.isVisible())) await help.press('Enter')
       if (keyboard) {
-        await help.focus()
-        await page.keyboard.press('Enter')
-        assert.ok(await focused(menu.getByRole('menuitem', { name: items[0] })))
-        for (let step = 0; step < items.indexOf(name); step++)
-          await page.keyboard.press('ArrowDown')
-        assert.ok(await focused(menu.getByRole('menuitem', { name, exact: true })))
+        await action(items[0]).focus()
+        for (let step = 0; step < items.indexOf(name); step++) await page.keyboard.press('Tab')
+        assert.ok(await focused(action(name)))
         await page.keyboard.press('Enter')
       } else {
-        await assertReachable(help)
-        await help.click()
-        await menu.waitFor()
-        for (const item of items) await assertReachable(menu.getByRole('menuitem', { name: item }))
-        assert.equal(
-          await heading.evaluate((el) => getComputedStyle(el).textTransform),
-          'uppercase',
-        )
-        await assertReachable(menu.getByRole('group', { name: 'Testing' }))
-        await menu.getByRole('menuitem', { name, exact: true }).click()
+        for (const item of items) await assertReachable(action(item))
+        await action(name).click()
       }
-      await menu.waitFor({ state: 'hidden' })
     }
-    async function closeAndReturn(surface) {
+    async function closeAndReturn(surface, label) {
       await page.keyboard.press('Escape')
       await surface.waitFor({ state: 'hidden' })
-      assert.ok(await focused(help), 'Focus returns to Help')
+      assert.ok(await focused(label ? action(label) : opener))
     }
 
     for (const keyboard of [false, true]) {
@@ -3329,10 +3466,9 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
         .filter({ has: page.getByLabel('Server address or invitation') })
       await join.waitFor()
       assert.ok(await focused(join.getByLabel('Server address or invitation')))
-      await closeAndReturn(join)
+      await closeAndReturn(join, 'Join a server')
 
       await choose('Fix my microphone', keyboard)
-      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
       const microphone = settings.getByRole('combobox', { name: 'Microphone', exact: true })
       await microphone.waitFor()
       assert.ok(await focused(microphone))
@@ -3351,11 +3487,11 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
         await page.evaluate(() => window.openedLinks.at(-1)),
         'https://github.com/tommyri/sideband/blob/main/docs/user-guide.md',
       )
-      assert.ok(await focused(help))
+      assert.ok(await focused(action('User guide')))
 
       await choose('Report a problem', keyboard)
       assert.equal(await page.evaluate(() => window.requestedReports), keyboard ? 2 : 1)
-      assert.ok(await focused(help))
+      assert.ok(await focused(action('Report a problem')))
       await page
         .getByRole('region', { name: 'Voice controls' })
         .getByText(roomName, { exact: true })
@@ -3363,7 +3499,7 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
       await choose('Guided voice tests', keyboard)
       const tests = page.getByRole('dialog', { name: 'Guided voice tests' })
       await assertReachable(tests.getByRole('button', { name: 'Start run' }))
-      await closeAndReturn(tests)
+      await closeAndReturn(tests, 'Guided voice tests')
     }
   }
 })
@@ -3452,11 +3588,8 @@ test('chat and sidebar headings use the FigCraft text styles at both window size
     const title = page.getByRole('heading', { name: 'general', exact: true })
     await title.waitFor()
     const compact = width < 900
-    assert.equal(await font(title), compact ? '600 19px/26px' : '700 24px/32px')
+    assert.equal(await font(title), '600 19px/26px')
     if (compact) {
-      const label = page.locator('.conversation-title small')
-      assert.equal(await label.innerText(), 'Night Shift')
-      assert.equal(await font(label), '500 12px/18px')
       await page.getByRole('button', { name: 'Channels', exact: true }).click()
     }
     const serverName = page.getByRole('heading', {
@@ -4154,7 +4287,7 @@ test('reaction limits keep the frame’s type and spacing inside Server settings
   })
   await page.addInitScript(withReactionLimits)
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-  await page.getByRole('button', { name: 'Personal settings', exact: true }).click()
+  await (await openDock(page)).click()
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   await settings.getByRole('button', { name: 'Server administration', exact: true }).click()
   await settings.getByRole('button', { name: 'Server settings', exact: true }).click()

@@ -5,6 +5,7 @@ use crate::{
     types::ApiError,
 };
 mod identity;
+pub(crate) mod preview;
 pub mod privacy;
 pub mod quality;
 mod sound;
@@ -35,6 +36,9 @@ pub struct ShareView {
     sound: sound::Live,
     reason: Option<&'static str>,
     resume_sound: bool,
+    preview_error: Option<&'static str>,
+    #[serde(skip)]
+    preview: Option<preview::Target>,
     #[serde(skip)]
     consent: sound::Scope,
     #[serde(skip)]
@@ -80,6 +84,14 @@ pub struct Sharing {
 }
 
 impl Sharing {
+    /// Keep automatic message previews hidden throughout capture, including
+    /// the permission prompt, paused source changes and worker teardown.
+    pub(crate) fn broadcasting(&self) -> bool {
+        lock(&self.active)
+            .as_ref()
+            .is_some_and(|active| lock(&active.status).state != "stopped")
+    }
+
     pub(crate) fn shortcut_target(&self) -> Option<String> {
         let active = lock(&self.active);
         let status = lock(&active.as_ref()?.status);
@@ -441,16 +453,23 @@ pub async fn start_screen_share(
             initial,
             status: status.clone(),
         };
-        std::thread::Builder::new()
-            .name("screen-publisher".into())
-            .spawn(move || worker.run(stopped, started, receive, actions))
-            .map_err(error)?;
         *active = Some(Active {
             stop,
-            status,
+            status: status.clone(),
             privacy,
             changes,
         });
+        drop(active);
+        // Other notification paths must already see broadcasting() before
+        // dismissing existing alerts. No capture starts until both gates hold.
+        crate::notifications::hide_message_alerts(&app);
+        std::thread::Builder::new()
+            .name("screen-publisher".into())
+            .spawn(move || worker.run(stopped, started, receive, actions))
+            .map_err(|e| {
+                lock(&status).state = "stopped".into();
+                error(e)
+            })?;
     }
     // First wait for native capture (including any portal consent) and
     // server acceptance. Only then should the picker remember preferences.
@@ -493,6 +512,25 @@ pub fn stop_screen_share(state: State<'_, Sharing>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn notification_privacy_lasts_through_pause_and_worker_teardown() {
+        let sharing = Sharing::default();
+        assert!(!sharing.broadcasting());
+        let status = Arc::new(Mutex::new(ShareView::default()));
+        *lock(&sharing.active) = Some(Active {
+            stop: watch::channel(false).0,
+            status: status.clone(),
+            privacy: tokio::sync::mpsc::channel(1).0,
+            changes: tokio::sync::mpsc::channel(1).0,
+        });
+        for state in ["starting", "sharing", "paused", "sharing", "stopping"] {
+            lock(&status).state = state.into();
+            assert!(sharing.broadcasting(), "{state}");
+        }
+        lock(&status).state = "stopped".into();
+        assert!(!sharing.broadcasting());
+    }
+
     #[test]
     fn sender_diagnostics_never_export_capture_names_or_errors() {
         let sharing = Sharing::default();

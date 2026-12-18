@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
-export async function setupViewer(page, member, count = 2) {
+export async function setupViewer(page, member, count = 2, extra = 0) {
   const guests = ['Mina', 'Owen', 'Sam', 'Ren'].slice(0, count)
   const users = guests.map((name) => name.toLowerCase())
+  const audience = Array.from({ length: extra }, (_, i) => member('guest-' + i, 'Guest ' + i))
   await page.addInitScript(connectRoom, {
     roomName: 'Green Room',
-    members: [member('jules', 'Jules'), ...guests.map((name, i) => member(users[i], name))],
-    occupants: users.map((userId) => ({ userId, channelId: 'voice' })),
+    members: [
+      member('jules', 'Jules'),
+      ...guests.map((name, i) => member(users[i], name)),
+      ...audience,
+    ],
+    occupants: [...users, ...audience.map((m) => m.id)].map((userId) => ({
+      userId,
+      channelId: 'voice',
+    })),
   })
   await page.addInitScript((users) => {
     const invoke = window.__TAURI_INTERNALS__.invoke
@@ -22,6 +30,14 @@ export async function setupViewer(page, member, count = 2) {
     window.__TAURI_INTERNALS__.invoke = async (command, args) => {
       const { watching } = window.video
       if (command === 'screen_snapshot') return structuredClone(window.video)
+      if (command === 'share_privacy' && args.id === window.video.share?.id && args.paused) {
+        window.video.share = { ...window.video.share, state: 'paused', id: 'paused' }
+        return structuredClone(window.video.share)
+      }
+      if (command === 'stop_screen_share') {
+        window.video.share = null
+        return
+      }
       if (command === 'open_stream_viewer') {
         const { trackId } = args
         const existing = watching.find((v) => v.track === trackId)
@@ -106,6 +122,36 @@ export async function checkViewer(page, url, member) {
   await button('Watch Mina’s screen').click()
   await stage.waitFor()
   await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
+  const beforeMessage = await page.evaluate(() => window.placement['viewer-7'].bounds)
+  await page.evaluate(() => window.previewRoomMessage('Soundcheck tonight'))
+  await page.getByText('Soundcheck tonight').waitFor()
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  )
+  assert.deepEqual(await page.evaluate(() => window.placement['viewer-7'].bounds), beforeMessage)
+  const people = page.getByRole('group', { name: 'People in voice' })
+  await people.waitFor()
+  await button('Hide people').click()
+  await people.waitFor({ state: 'detached' })
+  await button('Room chat').click()
+  const chat = page.locator('.workspace-panel[data-panel=chat]')
+  await chat.waitFor()
+  await chat.evaluate((node) => Promise.all(node.getAnimations().map((a) => a.finished)))
+  const beforeCinema = await chat.boundingBox()
+  await button('Cinema').click()
+  const cinema = page.getByRole('dialog', { name: 'Cinema', exact: true })
+  await cinema.waitFor()
+  await page.waitForFunction(() => window.placement['viewer-7'].bounds?.right > 0.9)
+  assert.ok((await cinema.boundingBox()).width === page.viewportSize().width)
+  assert.deepEqual(await page.evaluate(() => window.actions), [])
+  await page.keyboard.press('Escape')
+  await cinema.waitFor({ state: 'detached' })
+  await page.waitForFunction(() => document.activeElement?.dataset.tool === 'cinema')
+  assert.deepEqual(await chat.boundingBox(), beforeCinema)
+  assert.equal(await people.count(), 0)
+  await button('Close room chat').click()
+  await button('Show people').click()
+  await people.waitFor()
   const volume = button('Volume for Mina’s share')
   const panel = page.getByRole('dialog', { name: 'Mina’s share' })
   const slider = panel.getByRole('slider')
@@ -166,11 +212,18 @@ export async function checkViewer(page, url, member) {
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
   await button('Members').click()
-  await page.waitForFunction(() => !window.placement['viewer-7'].bounds)
-  await page
-    .getByRole('dialog', { name: 'Members', exact: true })
-    .getByRole('button', { name: 'Watch Owen’s screen' })
-    .click()
+  const members = page.locator('.workspace-panel[data-panel=members]')
+  await members.waitFor()
+  await page.waitForFunction(() => {
+    const bounds = window.placement['viewer-7'].bounds
+    return (
+      bounds &&
+      bounds.right * innerWidth <=
+        document.querySelector('.workspace-panel').getBoundingClientRect().left
+    )
+  })
+  await members.getByRole('button', { name: 'Watch Owen’s screen' }).click()
+  if (await members.isVisible()) await button('Close members').click()
   await button('Volume for Owen’s share').click()
   await button('Unmute').click()
   await page.keyboard.press('Escape')
@@ -194,6 +247,8 @@ export async function checkViewer(page, url, member) {
   })
   await volume.waitFor()
   await button('Focus Mina’s screen').click()
+  await button('Cinema').click()
+  await cinema.waitFor()
   await button('Fullscreen Mina’s screen').click()
   await page.getByRole('dialog', { name: 'Fullscreen share' }).waitFor()
   await volume.click()
@@ -202,9 +257,13 @@ export async function checkViewer(page, url, member) {
   await page.keyboard.press('Escape')
   assert.ok(await button('Exit fullscreen').isVisible())
   await page.keyboard.press('Escape')
-  await stage.waitFor()
+  await cinema.waitFor()
   assert.deepEqual(await page.evaluate(() => window.actions), ['fullscreen', 'exitFullscreen'])
   await page.waitForFunction(() => document.activeElement?.dataset.tool === 'fullscreen')
+  await button('Exit cinema').click()
+  await people.waitFor()
+  await button('Grid').waitFor()
+  assert.equal(await page.evaluate(() => window.video.watching.length), 2)
   await channels()
   await button('Open text channel general').click()
   const mini = page.locator('.viewer-float .viewer-tile')
@@ -349,13 +408,47 @@ export async function checkGroup(page, url, member) {
     }, tracks)
   await button('Members').waitFor()
   for (const name of ['Mina', 'Owen', 'Sam']) {
-    if (await button('Channels').isVisible()) await button('Channels').click()
-    await button('Watch ' + name + '’s screen').click()
+    if (name === 'Mina') {
+      if (await button('Channels').isVisible()) await button('Channels').click()
+      await button('Watch ' + name + '’s screen').click()
+    } else
+      await page
+        .getByRole('group', { name: 'People in voice' })
+        .getByRole('button', { name: 'Watch ' + name })
+        .click()
     await button('Volume for ' + name + '’s share').waitFor()
   }
   await page.waitForFunction(
     () => Object.values(window.placement).filter((p) => p.tile && p.bounds).length === 3,
   )
+  await listen([7])
+  // Starting a local publication never replaces the current viewing session.
+  await page.evaluate(() => {
+    window.video.share = {
+      id: 'local',
+      server: 'night',
+      channel: 'voice',
+      source: 'Studio',
+      sound: 'off',
+      state: 'sharing',
+      viewers: 0,
+      preset: '1080p30',
+      quality: { available: ['1080p30'], recommended: '1080p30' },
+    }
+  })
+  await button('Pause').waitFor()
+  assert.equal(await button('Preview').count(), 0)
+  await button('Cinema').click()
+  const expanded = page.getByRole('dialog', { name: 'Cinema', exact: true })
+  await expanded.waitFor()
+  assert.equal(await expanded.locator('[data-picture]').count(), 3)
+  await expanded.getByRole('button', { name: 'Pause sharing' }).click()
+  await page.waitForFunction(() => window.video.share.state === 'paused')
+  await expanded.getByRole('button', { name: 'Stop sharing' }).click()
+  await page.waitForFunction(() => !window.video.share)
+  await page.keyboard.press('Escape')
+  await expanded.waitFor({ state: 'detached' })
+  assert.equal(await stage.locator('[data-picture]').count(), 3)
   await listen([7])
   const quality = tile(7).getByRole('button', { name: 'Playback quality' })
   await quality.click()
@@ -459,13 +552,17 @@ export async function checkGroup(page, url, member) {
 }
 
 export async function checkStrip(page, url, member) {
-  await setupViewer(page, member, 4)
+  await setupViewer(page, member, 4, 15)
   await page.goto(url)
   const button = (name) => page.getByRole('button', { name, exact: true })
   for (const name of ['Mina', 'Owen', 'Sam', 'Ren']) {
     await button('Watch ' + name + '’s screen').click()
     await button('Volume for ' + name + '’s share').waitFor()
   }
+  const people = page.getByRole('group', { name: 'People in voice' })
+  assert.ok(await people.evaluate((el) => el.scrollWidth > el.clientWidth))
+  await people.getByRole('button').last().focus()
+  await page.waitForFunction(() => document.querySelector('.viewer-people').scrollLeft > 0)
   await button('Focus Mina’s screen').click()
   const visiblePair = (first, last, hidden) =>
     page.waitForFunction(

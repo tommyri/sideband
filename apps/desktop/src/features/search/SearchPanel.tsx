@@ -1,82 +1,131 @@
-import { useTime } from '../display/time'
-import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, Hash, RefreshCw, Search, SlidersHorizontal, Volume2 } from 'lucide-react'
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { SearchResult } from '../../lib/generated/SearchResult'
+import { onConversationChange, revisions } from '../../lib/view-revisions'
+import { useTime } from '../display/time'
 import { searchMessages } from './api'
 import { errorText, onChatEvent } from '../chat/api'
 import { navigateMessage } from '../chat/navigation'
 import { messageLink } from '../chat/rich-model'
 import { dmName } from '../dm/model'
+import { ParticipantAvatar } from '../channels/ParticipantAvatar'
 import './search.css'
+
+type SearchState =
+  | { phase: 'idle' | 'loading' | 'stale' }
+  | { phase: 'failed'; message: string }
+  | { phase: 'ready'; rows: SearchResult[]; words: string; selected?: string }
 
 export function SearchPanel({
   server,
   view,
-  close,
+  active,
+  onJump,
 }: {
   server: string
   view: ServerView
-  close: () => void
+  active: boolean
+  onJump: (channel: string) => void
 }) {
   const time = useTime()
-  const dialog = useRef<HTMLDialogElement>(null)
   const generation = useRef(0)
+  const words = useRef<HTMLInputElement>(null)
+  const scroll = useRef<HTMLDivElement>(null)
+  const position = useRef(0)
+  const focusResult = useRef(false)
   const [q, setQ] = useState('')
   const [channel, setChannel] = useState('')
   const [author, setAuthor] = useState('')
   const [before, setBefore] = useState('')
   const [after, setAfter] = useState('')
   const [has, setHas] = useState('')
-  const [rows, setRows] = useState<SearchResult[]>([])
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState(
-    'Newest matches first. Search words are matched together. Dates use UTC.',
+  const [filters, setFilters] = useState(false)
+  const [state, setState] = useState<SearchState>({ phase: 'idle' })
+  const busy = state.phase === 'loading'
+  const members = useMemo(() => new Map(view.members.map((m) => [m.id, m])), [view.members])
+  const channels = useMemo(
+    () =>
+      new Map<string, { name: string; type: 'text' | 'voice' | 'dm' }>([
+        ...view.channels
+          .filter((c) => c.kind === 2 || c.roomChat)
+          .map((c) => [c.id, { name: c.name, type: c.roomChat ? 'voice' : 'text' }] as const),
+        ...view.directMessages.map(
+          (d) => [d.id, { name: dmName(d, members, view.ownUserId), type: 'dm' }] as const,
+        ),
+      ]),
+    [view.channels, view.directMessages, view.ownUserId, members],
   )
-  const [error, setError] = useState('')
-  const members = new Map(view.members.map((m) => [m.id, m]))
-  const channels = new Map([
-    ...view.channels
-      .filter((c) => c.kind === 2 || c.roomChat)
-      .map((c) => [c.id, c.roomChat ? `Voice · ${c.name}` : `#${c.name}`] as const),
-    ...view.directMessages.map((d) => [d.id, dmName(d, members, view.ownUserId)] as const),
-  ])
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    const element = dialog.current
-    element?.showModal()
+
+  // A hidden Search keeps its scroll offset and selection but must continue
+  // discarding unavailable results. A revoked room must not reappear with old
+  // excerpts even if the same account regains access.
+  const invalidate = useEffectEvent((changedChannel?: string) => {
+    if (state.phase === 'idle' || state.phase === 'stale') return
+    if (
+      changedChannel &&
+      state.phase === 'ready' &&
+      !state.rows.some((r) => r.channelId === changedChannel)
+    )
+      return
+    generation.current++
+    setState({ phase: 'stale' })
+  })
+  useLayoutEffect(() => {
     const requests = generation
     const stop = onChatEvent(({ serverId, event }) => {
-      if (
-        serverId !== server ||
-        ![
-          'resynced',
-          'membersChanged',
-
-          'channelsChanged',
-          'messagesChanged',
-          'connection',
-          'removed',
-        ].includes(event.kind)
+      if (serverId !== server) return
+      // A presence change also emits membersChanged. When a session has a
+      // stamp, permission changes are delivered separately by view-sync.
+      if (event.kind === 'membersChanged' && revisions.scoped(server)) return
+      if (event.kind === 'messagesChanged') invalidate(event.channel)
+      else if (
+        ['resynced', 'membersChanged', 'channelsChanged', 'connection', 'removed'].includes(
+          event.kind,
+        )
       )
-        return
-      requests.current++
-      setRows([])
-      setBusy(false)
-      setNotice('Messages or access changed. Search again for current results.')
+        invalidate()
+    })
+    // View revisions can revoke access before the next roster refresh.
+    const stopViews = onConversationChange((id, channel, revoked) => {
+      if (server === id && (revoked || channel === undefined)) invalidate(channel)
     })
     return () => {
       requests.current++
       stop()
-      element?.close()
-      previous?.focus()
+      stopViews()
     }
   }, [server])
+  useLayoutEffect(() => {
+    if (active && scroll.current) scroll.current.scrollTop = position.current
+    if (!active) focusResult.current = false
+  }, [active])
+  useLayoutEffect(() => {
+    if (!focusResult.current || state.phase === 'loading') return
+    focusResult.current = false
+    if (!active || state.phase !== 'ready' || !scroll.current) return
+    const focused = document.activeElement
+    if (focused !== document.body && !scroll.current.contains(focused)) return
+    scroll.current
+      .querySelector<HTMLButtonElement>('.search-results button')
+      ?.focus({ preventScroll: true })
+  }, [active, state])
+
+  const previous = useRef(channels)
+  useLayoutEffect(() => {
+    for (const id of previous.current.keys()) {
+      if (!channels.has(id)) invalidate(id)
+    }
+    previous.current = channels
+  }, [channels])
+  if (channel && !channels.has(channel)) setChannel('')
+  if (author && !members.has(author)) setAuthor('')
+
   async function search() {
+    if (!q.trim() || busy) return
+    focusResult.current = true
     const revision = ++generation.current
-    setRows([])
-    setBusy(true)
-    setError('')
-    setNotice('')
+    setState({ phase: 'loading' })
     try {
       if (after && before && after >= before) throw new Error('After must be earlier than before.')
       const result = await searchMessages(server, {
@@ -84,58 +133,88 @@ export function SearchPanel({
         channel: channel || null,
         from: author || null,
         has: has || null,
-        before: before ? Date.parse(`${before}T00:00:00Z`) : null,
-        after: after ? Date.parse(`${after}T00:00:00Z`) : null,
+        before: before ? Date.parse(before + 'T00:00:00Z') : null,
+        after: after ? Date.parse(after + 'T00:00:00Z') : null,
       })
       if (revision !== generation.current) return
-      setRows(result)
-      setNotice(
-        result.length === 50
-          ? 'Newest 50 matches. Narrow your filters to find more.'
-          : `${result.length} ${result.length === 1 ? 'match' : 'matches'}`,
-      )
+      setFilters(false)
+      position.current = 0
+      if (scroll.current) scroll.current.scrollTop = 0
+      setState({
+        phase: 'ready',
+        rows: result.filter((row) => channels.has(row.channelId)),
+        words: q,
+      })
     } catch (e) {
-      if (revision === generation.current) setError(errorText(e))
-    } finally {
-      if (revision === generation.current) setBusy(false)
+      if (revision === generation.current) setState({ phase: 'failed', message: errorText(e) })
     }
   }
+
+  if (!active) return null
   return (
-    <dialog className="search-dialog" ref={dialog} onCancel={close} aria-labelledby="search-title">
-      <header>
-        <div>
-          <p className="eyebrow">This server · visible conversations</p>
-          <h2 id="search-title">Search messages</h2>
-        </div>
-        <button className="button secondary" onClick={close}>
-          Close
-        </button>
-      </header>
+    <div
+      className="workspace-search"
+      ref={scroll}
+      onScroll={(event) => {
+        if (active) position.current = event.currentTarget.scrollTop
+      }}
+    >
+      <p>This server · Visible conversations</p>
       <form
-        onSubmit={(e) => {
-          e.preventDefault()
+        onChange={() => {
+          // The next edit supersedes a request still in flight.
+          if (busy) {
+            generation.current++
+            setState({ phase: 'idle' })
+          }
+        }}
+        onSubmit={(event) => {
+          event.preventDefault()
           void search()
         }}
       >
-        <label className="search-words">
-          Search words
-          <input
-            autoFocus
-            required
-            maxLength={256}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Find a conversation…"
-          />
-        </label>
-        <div className="search-filters">
+        <div className="search-query">
+          <div className="search-words">
+            <button
+              type="submit"
+              disabled={busy || !q.trim()}
+              aria-label={filters ? 'Submit search' : 'Search'}
+              title="Search"
+            >
+              <Search size={18} />
+            </button>
+            <input
+              ref={words}
+              required
+              maxLength={256}
+              value={q}
+              aria-label="Search words"
+              onChange={(event) => setQ(event.target.value)}
+              placeholder="Find a conversation…"
+            />
+          </div>
+          <button
+            className="search-options"
+            type="button"
+            aria-expanded={filters}
+            aria-label="Search filters"
+            title="Search filters"
+            aria-controls="search-filters"
+            data-filtered={!!(channel || author || after || before || has) || undefined}
+            onClick={() => setFilters(!filters)}
+          >
+            <SlidersHorizontal size={19} />
+          </button>
+        </div>
+        <div className="search-filters" id="search-filters" hidden={!filters}>
           <label>
             Channel
             <select value={channel} onChange={(e) => setChannel(e.target.value)}>
               <option value="">All conversations</option>
-              {[...channels].map(([id, name]) => (
+              {[...channels].map(([id, item]) => (
                 <option key={id} value={id}>
-                  {name}
+                  {item.type === 'voice' ? 'Voice · ' : item.type === 'text' ? '#' : ''}
+                  {item.name}
                 </option>
               ))}
             </select>
@@ -169,47 +248,107 @@ export function SearchPanel({
             </select>
           </label>
           <button className="button primary" disabled={busy || !q.trim()}>
-            {busy ? 'Searching…' : 'Search'}
+            Search
           </button>
         </div>
       </form>
-      {error && <p role="alert">{error}</p>}
-      <p role="status">{notice}</p>
-      <ol className="search-results">
-        {rows
-          .filter((r) => channels.has(r.channelId))
-          .map((row) => (
-            <li key={row.id}>
-              <button
-                onClick={() => {
-                  try {
-                    navigateMessage(messageLink(server, row.channelId, row.id))
-                    close()
-                  } catch (e) {
-                    setError(errorText(e))
+      {state.phase === 'failed' ? (
+        <p role="alert">{state.message}</p>
+      ) : (
+        <p
+          role="status"
+          data-centered={busy || (state.phase === 'ready' && !state.rows.length) || undefined}
+        >
+          {busy && 'Searching…'}
+          {state.phase === 'idle' &&
+            'Newest matches first. Search words are matched together. Dates use UTC.'}
+          {state.phase === 'stale' &&
+            'Messages or access changed. Search again for current results.'}
+          {state.phase === 'ready' &&
+            (state.rows.length === 0
+              ? 'No results for “' + state.words + '”'
+              : state.rows.length === 50
+                ? 'Newest 50 results. Narrow your filters to find more.'
+                : state.rows.length +
+                  (state.rows.length === 1 ? ' result' : ' results') +
+                  ' · Newest first')}
+        </p>
+      )}
+      {(state.phase === 'failed' || state.phase === 'stale') && (
+        <button className="button secondary" disabled={!q.trim()} onClick={() => void search()}>
+          <RefreshCw size={16} />
+          Try again
+        </button>
+      )}
+      {state.phase === 'ready' && !state.rows.length && (
+        <button className="button secondary" onClick={() => words.current?.focus()}>
+          <ArrowLeft size={16} />
+          Edit search
+        </button>
+      )}
+      {!filters && state.phase === 'ready' && (
+        <ol className="search-results">
+          {state.rows.map((row) => {
+            const conversation = channels.get(row.channelId)
+            if (!conversation) return null
+            const date = Number(row.createdAt)
+            return (
+              <li key={row.id}>
+                <button
+                  aria-current={state.selected === row.id || undefined}
+                  aria-label={'Jump to message by ' + row.authorName}
+                  aria-description={
+                    conversation.name +
+                    ' · ' +
+                    time.dateTime.format(date) +
+                    ' · ' +
+                    row.excerpt.replaceAll('\u0001', '').replaceAll('\u0002', '')
                   }
-                }}
-                aria-label={`Jump to message by ${row.authorName}`}
-              >
-                <span className="search-meta">
-                  <strong>{row.authorName}</strong>
-                  <span>{channels.get(row.channelId)}</span>
-                  <time>{time.dateTime.format(Number(row.createdAt))}</time>
-                </span>
-                <span className="search-excerpt">
-                  {row.excerpt
-                    // FTS returns these two text delimiters; no HTML is interpreted.
-                    // eslint-disable-next-line no-control-regex
-                    .split(/(\u0001[^\u0002]*\u0002)/g)
-                    .map((part, i) =>
-                      part.startsWith('\u0001') ? <mark key={i}>{part.slice(1, -1)}</mark> : part,
-                    )}
-                </span>
-                <span className="search-jump">Jump to message →</span>
-              </button>
-            </li>
-          ))}
-      </ol>
-    </dialog>
+                  onClick={() => {
+                    try {
+                      navigateMessage(messageLink(server, row.channelId, row.id))
+                      setState({ ...state, selected: row.id })
+                      onJump(row.channelId)
+                    } catch (e) {
+                      setState({ phase: 'failed', message: errorText(e) })
+                    }
+                  }}
+                >
+                  <span className="search-channel">
+                    {conversation.type === 'voice' ? (
+                      <Volume2 size={16} />
+                    ) : conversation.type === 'text' ? (
+                      <Hash size={16} />
+                    ) : null}
+                    {conversation.name}
+                  </span>
+                  <span className="search-result-avatar">
+                    <ParticipantAvatar
+                      name={row.authorName}
+                      user={row.authorId ?? row.authorName}
+                    />
+                  </span>
+                  <span className="search-meta">
+                    <strong>{row.authorName}</strong>
+                    <time title={time.dateTime.format(date)}>
+                      {time.addedOn(date)} · {time.clock.format(date)}
+                    </time>
+                  </span>
+                  <span className="search-excerpt">
+                    {row.excerpt
+                      // The server delimits matched text. Never interpret excerpts as HTML.
+                      // eslint-disable-next-line no-control-regex
+                      .split(/(\u0001[^\u0002]*\u0002)/g)
+                      .map((part, i) =>
+                        part.startsWith('\u0001') ? <mark key={i}>{part.slice(1, -1)}</mark> : part,
+                      )}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </div>
   )
 }

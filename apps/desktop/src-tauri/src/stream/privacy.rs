@@ -358,6 +358,7 @@ impl Publisher {
         session: &mut ScreenShareSession,
         changes: &mut mpsc::Receiver<quality::Change>,
     ) -> Result<(), ScreenShareError> {
+        let mut preview = super::preview::Preview::new(&self.status);
         let mut meter = quality::Meter::new();
         let sharing = self.app.state::<Sharing>();
         loop {
@@ -380,7 +381,12 @@ impl Publisher {
                     }
                     let _ = change.done.send(result.map_err(|e| e.to_string()));
                 }
-                frame = session.read_picture() => session.publish_picture(frame?).await?,
+                () = preview.changed() => continue,
+                frame = session.read_picture() => {
+                    let picture = frame?;
+                    preview.draw(&picture);
+                    session.publish_picture(picture).await?;
+                }
             }
             let mut status = lock(&self.status);
             status.viewers = session.subscriber_hint().viewer_count;

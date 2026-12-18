@@ -1,0 +1,243 @@
+import { ArrowLeft, MessageSquare, Search, Users, X } from 'lucide-react'
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react'
+import type { ServerView } from '../../lib/generated/ServerView'
+import { unreadBadge, unreadLabel } from '../dm/model'
+import { useVoiceStore } from '../voice/store'
+import { SearchPanel } from '../search/SearchPanel'
+import { PanelDivider } from './PanelDivider'
+import { readPanelWidth } from './panelWidth'
+import './workspace-panel.css'
+
+const kinds = {
+  chat: { title: 'Room chat', icon: MessageSquare, width: 386 },
+  search: { title: 'Search', icon: Search, width: 414 },
+  members: { title: 'Members', icon: Users, width: 314 },
+}
+export type PanelKind = keyof typeof kinds
+const names = Object.keys(kinds) as PanelKind[]
+const minimum = 280
+const maximum = 620
+
+type Controls = {
+  panel: PanelKind | null
+  setPanel: (next: PanelKind | null) => void
+  connected: boolean
+}
+
+export function PanelButtons({
+  panel,
+  setPanel,
+  connected,
+  roomChat,
+  unread = 0,
+  drawer = false,
+}: Controls & { roomChat: boolean; unread?: number; drawer?: boolean }) {
+  return (
+    <div className="workspace-panel-buttons" data-drawer={drawer || undefined}>
+      {names.map((kind) => {
+        if (kind === 'chat' && !roomChat) return null
+        const { title, icon: Icon } = kinds[kind]
+        const label = kind === 'search' ? 'Search messages' : title
+        const open = panel === kind
+        const count = kind === 'chat' && !open ? unread : 0
+        return (
+          <button
+            className="workspace-panel-toggle"
+            id={drawer ? undefined : 'workspace-toggle-' + kind}
+            key={kind}
+            title={label}
+            disabled={kind === 'search' && !connected}
+            aria-label={label}
+            aria-description={count ? unreadLabel(count) : undefined}
+            aria-expanded={open}
+            aria-controls="workspace-panel"
+            onClick={() => setPanel(open ? null : kind)}
+          >
+            <Icon size={20} aria-hidden="true" />
+            <span className="workspace-panel-label">{title}</span>
+            {count > 0 && (
+              <span className="workspace-unread" aria-hidden="true">
+                {unreadBadge(count)}
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+type Props = Controls & {
+  compact: boolean
+  server: string
+  view: ServerView
+  members: ReactNode
+  roomChat: ReactNode
+}
+
+export function WorkspacePanel(props: Props) {
+  // Scope both saved positions and pending requests to the current identity.
+  return <PanelHost key={JSON.stringify([props.server, props.view.ownUserId])} {...props} />
+}
+
+function PanelHost({
+  panel,
+  setPanel,
+  connected,
+  compact,
+  server,
+  view,
+  members,
+  roomChat,
+}: Props) {
+  const [widths, setWidths] = useState(() => ({
+    chat: readPanelWidth('chat', kinds.chat.width, minimum, maximum),
+    members: readPanelWidth('members', kinds.members.width, minimum, maximum),
+    search: readPanelWidth('search', kinds.search.width, minimum, maximum),
+  }))
+  const dismiss = useEffectEvent(() => setPanel(null))
+  useEffect(() => {
+    if (!connected && panel === 'search') dismiss()
+  }, [connected, panel])
+  const [visited, setVisited] = useState(false)
+  if (panel === 'search' && !visited) setVisited(true)
+  const [back, setBack] = useState<string | null>(null)
+  const selected = useVoiceStore((state) => state.selected[server])
+  if (back && (selected !== back || panel || !connected)) setBack(null)
+  const aside = useRef<HTMLElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
+  const previous = useRef<PanelKind | null>(null)
+  const roster = useRef<HTMLDivElement>(null)
+  const positions = useRef(new Map<string, number>())
+  const rosterKey = view.directMessages.find((dm) => dm.id === selected)?.id ?? 'server'
+  useLayoutEffect(() => {
+    if (roster.current) roster.current.scrollTop = positions.current.get(rosterKey) ?? 0
+  }, [panel, rosterKey])
+
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = panel
+    if (panel) {
+      const field =
+        panel === 'search'
+          ? (aside.current?.querySelector<HTMLButtonElement>(
+              '.search-results button[aria-current]',
+            ) ?? aside.current?.querySelector<HTMLInputElement>('.search-words input'))
+          : null
+      const initial = field ?? close.current
+      initial?.focus({ preventScroll: true })
+    } else if (before && !back && !document.querySelector('dialog[open]')) {
+      document.getElementById('workspace-toggle-' + before)?.focus({ preventScroll: true })
+    }
+  }, [panel, back])
+
+  useEffect(() => {
+    if (!panel) return
+    function escape(event: KeyboardEvent) {
+      if (
+        event.key !== 'Escape' ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector('dialog[open], [role="menu"], [data-channels-open]')
+      )
+        return
+      event.preventDefault()
+      dismiss()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [panel])
+
+  return (
+    <>
+      {back && (
+        <button className="workspace-back button secondary" onClick={() => setPanel('search')}>
+          <ArrowLeft size={16} />
+          Back to results
+        </button>
+      )}
+      {compact && panel && (
+        <div aria-hidden="true" className="workspace-panel-scrim" onClick={() => setPanel(null)} />
+      )}
+      <aside
+        className="workspace-panel"
+        id="workspace-panel"
+        data-panel={panel}
+        ref={aside}
+        hidden={!panel}
+        aria-labelledby="workspace-panel-title"
+        style={
+          { '--workspace-panel-width': panel ? widths[panel] + 'px' : undefined } as CSSProperties
+        }
+      >
+        {panel && (
+          <>
+            {!compact && (
+              <PanelDivider
+                key={panel}
+                edge="left"
+                storageKey={panel}
+                label={kinds[panel].title}
+                min={minimum}
+                max={maximum}
+                width={widths[panel]}
+                onWidth={(value) => setWidths((prev) => ({ ...prev, [panel]: value }))}
+              />
+            )}
+            <header className="workspace-panel-heading">
+              <h2 id="workspace-panel-title">{kinds[panel].title}</h2>
+              {compact && (
+                <PanelButtons
+                  panel={panel}
+                  setPanel={setPanel}
+                  connected={connected}
+                  roomChat={!!roomChat}
+                  drawer
+                />
+              )}
+              <button
+                ref={close}
+                type="button"
+                aria-label={'Close ' + kinds[panel].title.toLowerCase()}
+                onClick={() => setPanel(null)}
+              >
+                <X size={20} />
+              </button>
+            </header>
+          </>
+        )}
+        {visited && connected && (
+          <SearchPanel
+            server={server}
+            view={view}
+            active={panel === 'search'}
+            onJump={(channel) => {
+              if (compact) {
+                setBack(channel)
+                setPanel(null)
+              }
+            }}
+          />
+        )}
+        {panel === 'members' && (
+          <div
+            className="chat-members-list"
+            ref={roster}
+            onScroll={(event) => positions.current.set(rosterKey, event.currentTarget.scrollTop)}
+          >
+            {members}
+          </div>
+        )}
+        {panel === 'chat' && roomChat}
+      </aside>
+    </>
+  )
+}

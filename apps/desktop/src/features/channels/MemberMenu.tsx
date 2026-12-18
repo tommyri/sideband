@@ -43,17 +43,17 @@ export function MemberMenu({
   const serverMuted = view.participants.some((p) => p.userId === member.id && p.serverMuted)
   useLayoutEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    const roster = previous?.closest<HTMLDialogElement>('.chat-members-sheet')
+    const roster = previous?.closest<HTMLElement>('.workspace-panel')
     const dialog = modal.current
     dialog?.showModal()
     return () => {
       dialog?.close()
       // A live role change can remount the row under a different heading.
       let target = previous
-      if (!target?.isConnected && roster?.open) {
+      if (!target?.isConnected && roster?.isConnected && !roster.hidden) {
         target =
           (previous?.id && document.getElementById(previous.id)) ||
-          roster.querySelector<HTMLButtonElement>('header button')
+          roster.querySelector<HTMLButtonElement>('[aria-label="Close members"]')
       }
       if (target?.isConnected) target.focus({ preventScroll: true })
     }

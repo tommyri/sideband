@@ -62,7 +62,7 @@ export async function checkPreferredServer(page, url) {
   await page.goto(url)
   await page.getByText('Connect when you’re ready.').waitFor()
   assert.deepEqual(await requests('connect'), [])
-  await button('Personal settings').click()
+  await button('Settings').click()
   await button('Startup').click()
   const manual = button(/Choose manually/)
   const friday = button(/Friday Games Tommy/)

@@ -409,9 +409,14 @@ export function Composer({
       <span className="sr-only" id={`compose-hint-${channel}`}>
         Enter to send · Shift + Enter for a new line
       </span>
-      <button type="submit" className="button primary chat-send" disabled={cannotSend}>
+      <button
+        type="submit"
+        className="button primary chat-send"
+        disabled={cannotSend}
+        title={busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}
+      >
         <SendHorizontal size={16} aria-hidden="true" />{' '}
-        {busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}
+        <span>{busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}</span>
       </button>
       {error && <p role="alert">{error} Your message is still here; retry when ready.</p>}
     </div>

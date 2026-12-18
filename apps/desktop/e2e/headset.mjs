@@ -1,3 +1,4 @@
+import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -140,7 +141,7 @@ export async function checkHeadset(page, url) {
   await page.reload()
   await button('Open #general').waitFor()
   assert.equal(await offer.count(), 0)
-  await button('Personal settings').click()
+  await (await openDock(page)).click()
   await button('Audio').click()
   await offer.waitFor()
   await shot('settings')

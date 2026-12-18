@@ -102,16 +102,30 @@
   background: var(--panel-hover, var(--panel-raised));
   color: var(--text);
 }
-.settings-navigation button[aria-current='page'] svg {
+.settings-navigation button[aria-current='page'] {
+  background: var(--voice-tint);
   color: var(--mint);
 }
-.settings-navigation button[aria-current='page']::before {
-  content: '';
+.update-indicator {
+  flex: none;
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  background: var(--coral);
+  border-radius: 50%;
+}
+.help-actions {
+  display: grid;
+  gap: 16px;
+}
+.help-actions > button {
+  position: relative;
+  padding-inline: 36px;
+  min-height: 40px;
+}
+.help-actions svg {
   position: absolute;
-  inset-inline-start: 0;
-  width: 3px;
-  height: 16px;
-  background: var(--mint);
+  left: 12px;
 }
 .settings-picker {
   display: none;
@@ -300,21 +314,6 @@
   border-radius: 50%;
   object-fit: cover;
 }
-button.rail-avatar {
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  cursor: pointer;
-  background: transparent;
-}
-.rail-avatar .profile-picture {
-  width: 36px;
-  height: 36px;
-}
-.rail-avatar .presence-dot {
-  right: 2px;
-  bottom: 3px;
-}
 .quick-profile {
   position: fixed;
   inset: auto;
@@ -326,7 +325,7 @@ button.rail-avatar {
   background: var(--voice-canvas);
 }
 .quick-profile .quick-context {
-  margin: 0 8px 7px;
+  margin: 0 36px 7px 8px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
@@ -343,12 +342,22 @@ button.rail-avatar {
 }
 .quick-identity .profile-picture {
   align-self: flex-start;
-  margin-top: 6px;
-  width: 40px;
-  height: 40px;
+  width: 50px;
+  height: 50px;
 }
 [data-secondary-profile] .profile-picture {
   background: var(--avatar-lilac);
+}
+.quick-profile[data-connected='true'] {
+  background: var(--panel-raised);
+  padding: 18px 15px 23px;
+  width: min(304px, calc(100vw - 16px));
+  border-radius: 16px;
+}
+.quick-profile[data-connected='true'] .quick-identity {
+  margin: 0;
+  padding: 0 25px 16px 2px;
+  gap: 14px;
 }
 .quick-profile[data-connected='false'] {
   padding-block: 13px;
@@ -375,6 +384,26 @@ button.rail-avatar {
   font-size: 13px;
   line-height: 20px;
 }
+.quick-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 2px;
+  min-height: 50px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.quick-device span {
+  flex: none;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.quick-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
 .quick-profile-settings {
   display: flex;
   align-items: center;
@@ -393,12 +422,21 @@ button.rail-avatar {
   line-height: 20px;
   cursor: pointer;
 }
-.quick-profile-settings svg:last-child {
-  color: var(--secondary);
-  flex: none;
-  margin-inline-start: auto;
+.quick-profile[data-connected='true'] .quick-profile-settings {
+  background: var(--panel);
+  min-height: 40px;
+  position: relative;
+  justify-content: center;
+  padding-inline: 36px;
 }
-.quick-profile-settings:is(:hover, :focus-visible) {
+.quick-profile-settings + .quick-profile-settings {
+  margin-top: 8px;
+}
+.quick-profile-settings svg {
+  position: absolute;
+  left: 12px;
+}
+.quick-profile[data-connected] .quick-profile-settings:is(:hover, :focus-visible) {
   background: var(--panel-hover);
   color: var(--text);
 }
@@ -521,15 +559,6 @@ button.rail-avatar {
 }
 .settings-navigation {
   background: var(--panel);
-}
-.settings-navigation button[aria-current='page']::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0;
-  top: calc(50% - 8px);
-  width: 3px;
-  height: 16px;
-  background: var(--mint);
 }
 .settings-navigation .settings-admin-link {
   margin-top: 20px;

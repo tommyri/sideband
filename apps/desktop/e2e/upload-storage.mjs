@@ -1,3 +1,4 @@
+import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -133,7 +134,7 @@ export async function checkStorage(page, url) {
   await storage.waitFor({ state: 'hidden' })
   assert.deepEqual(await page.evaluate(() => window.applied), [])
   await page.reload()
-  await button('Personal settings').click()
+  await (await openDock(page)).click()
   await button('Server administration').click()
   await button('Storage').waitFor()
   await shot('entry')

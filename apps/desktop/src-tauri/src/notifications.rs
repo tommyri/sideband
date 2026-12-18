@@ -230,6 +230,23 @@ async fn voice_cues(
     }
 }
 
+/// Serialize clearing existing desktop alerts with message delivery. A desktop
+/// alert already handed to the OS can remain visible when capture starts.
+pub(crate) fn hide_message_alerts(app: &AppHandle) {
+    let mut guard = runtime(app);
+    let _ = app.notification().remove_all_active();
+    guard.targets.clear();
+}
+
+#[derive(Clone, Serialize)]
+struct RoomPreview<'a> {
+    server: &'a str,
+    channel: String,
+    user: String,
+    author: String,
+    text: String,
+}
+
 /// Play the alert for, and possibly show a desktop notification of, one new
 /// message.
 async fn notify_message(
@@ -251,6 +268,27 @@ async fn notify_message(
         .is_some_and(|w| w.is_focused().unwrap_or(true));
     let active = state.voice.lock().await;
     let prefs = state.storage.notifications();
+    let sharing = app.state::<crate::stream::Sharing>();
+    if focused
+        && active
+            .as_ref()
+            .is_some_and(|a| a.server.as_str() == server && a.session.channel() == channel)
+        && !sharing.broadcasting()
+        && let Some((user, author, text)) =
+            policy::room_preview(&store.read(), &prefs, server, channel, message_id)
+    {
+        let _ = app.emit_to(
+            "main",
+            "ss://room-preview",
+            RoomPreview {
+                server,
+                channel: channel.to_string(),
+                user: user.to_string(),
+                author: author.to_string(),
+                text,
+            },
+        );
+    }
     let Some(alert) = policy::alert(&store.read(), &prefs, server, channel, message_id, focused)
     else {
         return;
@@ -270,25 +308,27 @@ async fn notify_message(
     let Some(body) = alert.desktop else {
         return;
     };
-    let id = {
-        let mut runtime = runtime(app);
-        runtime.next = runtime.next.checked_add(1).unwrap_or(1);
-        let id = runtime.next;
-        if runtime.targets.len() >= 128
-            && let Some(old) = runtime.targets.keys().next().copied()
-        {
-            runtime.targets.remove(&old);
-        }
-        runtime.targets.insert(
-            id,
-            Target {
-                server: server.into(),
-                channel: channel.to_string(),
-                message: message_id.to_string(),
-            },
-        );
-        id
-    };
+    // During capture, sounds and unread counts still work. Do not deliver
+    // automatic message content to the operating system from any server.
+    let mut runtime = runtime(app);
+    if sharing.broadcasting() {
+        return;
+    }
+    runtime.next = runtime.next.checked_add(1).unwrap_or(1);
+    let id = runtime.next;
+    if runtime.targets.len() >= 128
+        && let Some(old) = runtime.targets.keys().next().copied()
+    {
+        runtime.targets.remove(&old);
+    }
+    runtime.targets.insert(
+        id,
+        Target {
+            server: server.into(),
+            channel: channel.to_string(),
+            message: message_id.to_string(),
+        },
+    );
     let _ = app
         .notification()
         .builder()

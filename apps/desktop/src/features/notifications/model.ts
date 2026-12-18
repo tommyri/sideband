@@ -32,6 +32,7 @@ export type Level = 'all' | 'mentions' | 'none'
 export type Preferences = {
   desktop: boolean
   previews: boolean
+  hideRoomPreviews?: boolean
   dnd: boolean
   disabledSounds?: Sound[]
   mutedServers: string[]

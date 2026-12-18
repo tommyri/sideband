@@ -25,10 +25,9 @@ export function ServerHome() {
   const [defaultServer, setDefaultServer] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
-  function showSettings(button: HTMLButtonElement, destination: AudioSettingsFocus | 'general') {
+  function showSettings(button: HTMLButtonElement, destination: AudioSettingsFocus) {
     button.focus()
-    if (destination === 'general') openSettings('profile')
-    else openSettings('audio', { audioFocus: destination })
+    openSettings('audio', { audioFocus: destination })
   }
 
   async function change(action: () => Promise<void>) {
@@ -77,12 +76,6 @@ export function ServerHome() {
         {server && defaultServer === server.id && (
           <DefaultProfileDialog server={server} close={() => setDefaultServer(null)} />
         )}
-        <button
-          className="button secondary"
-          onClick={(e) => showSettings(e.currentTarget, 'general')}
-        >
-          Personal settings
-        </button>
       </header>
       {!server ? (
         <>
