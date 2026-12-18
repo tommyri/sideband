@@ -141,7 +141,7 @@ mod tests {
     #[ignore = "requires an isolated locked keyring"]
     fn linux_profile_locked_provider() {
         assert_eq!(available(None).unwrap_err().code, "profile_locked");
-        let current = record(&test_path()).unwrap().unwrap();
+        let current = record(&test_path()).unwrap().unwrap().profile;
         assert_eq!(
             available(Some(&current.key_id)).unwrap_err().code,
             "profile_locked"
@@ -203,7 +203,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.code, "profile_cancelled");
         assert_eq!(std::fs::read(&path).unwrap(), before);
-        let saved = record(&path).unwrap().unwrap();
+        let saved = record(&path).unwrap().unwrap().profile;
         let roots = original.read(&saved.key_id).unwrap();
         assert_eq!(saved.identity, Some(local_identity(&roots[..32])));
     }
@@ -215,7 +215,7 @@ mod tests {
         assert!(record(&path).unwrap().is_none());
         available(None).unwrap();
         let response = create(&path, "River", &System).unwrap();
-        let key_id = record(&path).unwrap().unwrap().key_id;
+        let key_id = record(&path).unwrap().unwrap().profile.key_id;
         available(Some(&key_id)).unwrap();
         let first = System.read(&key_id).unwrap();
         assert_eq!(first.len(), 64);
@@ -246,7 +246,7 @@ mod tests {
     #[ignore = "run after locking and unlocking the test keyring"]
     fn linux_profile_reopen() {
         let path = test_path();
-        let current = record(&path).unwrap().unwrap();
+        let current = record(&path).unwrap().unwrap().profile;
         let key_id = current.key_id;
         available(Some(&key_id)).unwrap();
         let roots = System.read(&key_id).unwrap();

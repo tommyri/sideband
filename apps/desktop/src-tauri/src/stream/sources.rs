@@ -44,8 +44,13 @@ pub(super) async fn prepare(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        let metadata = platform::desktop(&items);
-        Ok(choices(items, &metadata))
+        // Window metadata can require blocking X11 requests or native icon reads.
+        tokio::task::spawn_blocking(move || {
+            let metadata = platform::desktop(&items);
+            choices(items, &metadata)
+        })
+        .await
+        .map_err(error)
     }
 }
 

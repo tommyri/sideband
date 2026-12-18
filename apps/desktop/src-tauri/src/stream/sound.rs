@@ -33,12 +33,13 @@ impl Scope {
     }
 
     pub fn same_app(&self, other: &Self) -> bool {
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if let (Self::Selected(a), Self::Selected(b)) = (self, other) {
-            return a.same_app(b);
+        match (self, other) {
+            (Self::VideoOnly, _) => false,
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            (_, Self::VideoOnly) => false,
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            (Self::Selected(a), Self::Selected(b)) => a.same_app(b),
         }
-        let _ = other;
-        false
     }
 
     pub async fn start(
@@ -95,33 +96,37 @@ impl Live {
     }
 
     pub fn stop(&self) {
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if let Self::Capture(control) = self {
-            control.stop();
+        match self {
+            Self::Off => {}
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Self::Failed(_) => {}
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Self::Capture(control) => control.stop(),
         }
     }
 
     // Read at snapshot time, independently of video frame delivery.
     pub fn status(&self) -> &'static str {
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
-        {
-            let failure = match self {
-                Self::Off => return "off",
-                Self::Failed(error) => *error,
-                Self::Capture(control) => match control.status() {
-                    None => return "off",
-                    Some(Ok(())) => return "on",
-                    Some(Err(error)) => error,
-                },
-            };
-            match failure {
-                AppAudioError::Denied => "denied",
-                AppAudioError::Restricted => "restricted",
-                _ => "lost",
-            }
+        match self {
+            Self::Off => "off",
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Self::Failed(error) => failure_status(*error),
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Self::Capture(control) => match control.status() {
+                None => "off",
+                Some(Ok(())) => "on",
+                Some(Err(error)) => failure_status(error),
+            },
         }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-        "off"
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn failure_status(error: AppAudioError) -> &'static str {
+    match error {
+        AppAudioError::Denied => "denied",
+        AppAudioError::Restricted => "restricted",
+        _ => "lost",
     }
 }
 
