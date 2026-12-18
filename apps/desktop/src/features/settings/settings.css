@@ -208,6 +208,7 @@
 }
 .settings-form > footer > .button {
   min-inline-size: 132px;
+  padding-inline: 8px;
 }
 .settings-content .profile-settings-content,
 .settings-page {
@@ -532,6 +533,7 @@ button.rail-avatar {
 }
 .settings-navigation .settings-admin-link {
   margin-top: 20px;
+  padding-inline-end: 0;
 }
 .settings-admin-link::after {
   content: '';
