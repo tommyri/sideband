@@ -158,7 +158,7 @@ with the server on the VPS.
 | Dispatch `ci.yml` (first Linux run of the feature steps and Compose smoke, first `windows-2025`) and `public-repo.yml` with Gitleaks | [T-098](T-098-deploy-ci-hygiene.md) | – | – | – | GitHub open |
 | Dispatch `ci.yml`: the uncompiled Windows Mark of the Web code builds and `saved_downloads_carry_the_mark_of_the_web` passes | [T-104](T-104-download-provenance-marks.md) | – | open | – | GitHub |
 | Dispatch `fuzz.yml` with every target | [T-101](T-101-router-tolerance-parser-fuzzing.md), [T-067](T-067-security-acceptance.md) | – | – | – | GitHub open |
-| Dispatch `ci.yml`: `cargo deny` passes with the dated RUSTSEC-2026-0459 ignore | [T-110](T-110-ci-release-followups.md) | – | – | – | GitHub open |
+| Dispatch `ci.yml` and verify that `cargo deny` passes without the SQLite advisory exception | [T-110](T-110-ci-release-followups.md) | – | – | – | GitHub open |
 | Dispatch `ci.yml`: the Linux job installs `libdbus-1-dev` and builds `ss-audio` with `audio_thread_priority/with_dbus`; container smoke and reconnect chaos still build | [T-117](T-117-linux-realtime-audio.md) | – | – | – | GitHub open |
 | Dispatch `fuzz.yml`: all seven targets on `ubuntu-24.04`, locked fetch passes, `fuzz/Cargo.lock` unchanged; Dependabot accepts `/.github/buildkit` | [T-110](T-110-ci-release-followups.md) | – | – | – | GitHub open |
 | Environments `desktop-release`, `desktop-signing`, `server-release` with secrets moved in; rulesets for `main` and `server-v*` | [T-097](T-097-release-pipeline-gating.md) | – | – | – | GitHub open |

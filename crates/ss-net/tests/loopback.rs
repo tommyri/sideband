@@ -591,13 +591,11 @@ async fn incompatible_alpn_and_missing_datagram_support_are_rejected() {
         let server = Server::new().await;
         let mut roots = rustls::RootCertStore::empty();
         roots.add(server.certificate.clone()).unwrap();
-        let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_protocol_versions(&[&rustls::version::TLS13])
-        .unwrap()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+        let mut tls = rustls::ClientConfig::builder_with_provider(tls::crypto_provider())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
         tls.alpn_protocols = vec![if datagrams {
             b"wrong-protocol".to_vec()
         } else {
@@ -685,13 +683,11 @@ async fn mtu_discovery_respects_a_smaller_peers_receive_limit() {
     let mut server = Server::new().await;
     let mut roots = rustls::RootCertStore::empty();
     roots.add(server.certificate.clone()).unwrap();
-    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let mut tls = rustls::ClientConfig::builder_with_provider(tls::crypto_provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     tls.alpn_protocols = vec![ss_net::ALPN.to_vec()];
     let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls).unwrap();
     // The stock Quinn endpoint advertises only 1472 bytes, like an older peer.

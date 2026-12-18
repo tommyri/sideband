@@ -657,28 +657,16 @@ the only source. T-061 dropped the unmaintained `rustls-pemfile`
 (RUSTSEC-2025-0134) for `rustls-pki-types` PEM parsing and updated `h2` past
 RUSTSEC-2026-0258.
 
-Ignored advisories are listed in `deny.toml`, each with its reason. All but
-one are maintenance notices. The exception is RUSTSEC-2026-0459 (CVE-2026-119375),
-ignored on 2026-11-11 with a review date of 2027-02-11 (T-110):
+The only ignored advisory is the [chrono maintenance notice](https://rustsec.org/advisories/RUSTSEC-2026-0543.html).
+The server uses chrono for retention dates and the upload CLI. Its ACME
+dependency also uses chrono. Remove the exception once both have migrated.
 
-- SQLite before 3.54.0 can return uninitialized page-cache memory from
-  ordinary queries when it opens a database together with a `-wal` file
-  whose page size differs. The files must be crafted, and the process must
-  open them.
-- `libsqlite3-sys` 0.37.0 bundles SQLite 3.51.3. The fix is in 0.39
-  (SQLite 3.54), but `sqlx-sqlite` 0.9.0, the newest sqlx, requires
-  `<0.38`.
-- Only `ss-server` links SQLite; the desktop app and `ss-cli` do not (they
-  reach it only as a test dependency). The server opens only
-  `socialspeak.db` in its own data directory. A crafted `-wal` there needs
-  write access to that directory, which already allows replacing the
-  database. Backups from `ss-server backup` contain no WAL, and the restore
-  commands in `deploy/README.md` delete the WAL files first. A tar from an
-  untrusted source can still carry a `-wal`; restore only your own
-  backups.
-- Upgrade sqlx and remove the ignore when a release allows
-  `libsqlite3-sys` 0.39. `cargo deny` warns about an ignore that no longer
-  matches.
+The December dependency refresh removed the exception for
+[RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html).
+SQLx 0.9.1 now uses `libsqlite3-sys` 0.40.0 with bundled SQLite 3.54.1.
+Only the server links SQLite in production. Keep its data directory private
+and restore only trusted backups. A foreign archive can include a write-ahead
+log alongside the database.
 
 Build tooling is pinned too. Actions are pinned by commit, and the Docker
 base images and the release BuildKit image (`.github/buildkit/Dockerfile`)
@@ -715,9 +703,6 @@ ship code inside a signed release, but it cannot use or take the key.
   Until a dispatched test build passes `signtool verify /pa` on the
   executable, the uninstaller and both installers, Windows signing is
   unverified.
-- RUSTSEC-2026-0459 (bundled SQLite before 3.54) is ignored in `deny.toml`
-  until `sqlx` allows `libsqlite3-sys` 0.39; review by 2027-02-11 (section
-  11, T-110).
 - A ban recorded by the operator CLI ends a bot's open event streams only
   at their next 30 s recheck (a ban from the app ends them at once). Events
   between two of a bot's streams are not replayed (T-080).

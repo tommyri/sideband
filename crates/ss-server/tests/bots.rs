@@ -1270,14 +1270,12 @@ impl Drop for KillOnDrop {
 /// The public router on a TLS listener with the world's certificate.
 async fn https(world: &World) -> (u16, JoinHandle<()>) {
     let identity = tls::generate_self_signed(world.dir.path()).await.unwrap();
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(identity.certificates, identity.private_key)
-    .unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(tls::crypto_provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(identity.certificates, identity.private_key)
+        .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let app = ss_server::http::hardening::harden(world.server.public_routes());

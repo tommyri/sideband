@@ -69,6 +69,10 @@ only GitHub and crates.io calls were reads.
 
 ### RUSTSEC-2026-0459
 
+Resolved locally on 2026-12-18. SQLx 0.9.1 permits `libsqlite3-sys` 0.40.0,
+which bundles SQLite 3.54.1. The release audit passed after the exception
+was removed. The original November decision follows.
+
 - No sqlx release allows `libsqlite3-sys` 0.39. On crates.io (2026-11-11)
   the newest `sqlx` and `sqlx-sqlite` are 0.9.0 (2026-05-21), and
   `sqlx-sqlite` 0.9.0 requires `libsqlite3-sys >=0.30.1, <0.38.0`.
@@ -205,8 +209,6 @@ this task file, `INDEX.md` and `ACCEPTANCE.md`. `fuzz/README.md` is inside
 - [ ] Decide whether the Windows signing split above becomes its own task.
       Until it does, do not configure `WINDOWS_CERTIFICATE`, or accept the
       exposure recorded in `docs/security.md` §11.
-- [ ] By 2027-02-11, or as soon as sqlx allows `libsqlite3-sys` 0.39, upgrade
-      sqlx and remove the RUSTSEC-2026-0459 ignore.
-- [ ] Remove the stale `cargo deny` line from `docs/security.md` §12 when
-      merging.
+- [x] Upgrade SQLx and remove the RUSTSEC-2026-0459 exception.
+- [x] Remove the stale SQLite item from `docs/security.md` §12.
 

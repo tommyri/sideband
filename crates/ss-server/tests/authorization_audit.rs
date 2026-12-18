@@ -1011,6 +1011,15 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         open("public server description and certificate fingerprint"),
     ),
     (
+        "http/join.rs",
+        "get",
+        "/join",
+        scoped(
+            &["uri.query().is_some()", "header::CONTENT_SECURITY_POLICY"],
+            "public invitation handoff rejects query strings and serves a fixed page with a restrictive policy",
+        ),
+    ),
+    (
         "tls.rs",
         "get",
         "/.well-known/acme-challenge/{token}",

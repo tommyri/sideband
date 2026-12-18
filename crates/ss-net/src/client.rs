@@ -17,7 +17,7 @@ use rustls::{
 use crate::{
     ALPN, Connection, Error,
     pins::{PinStore, ServerId, TrustPolicy},
-    tls::{Fingerprint, fingerprint},
+    tls::{Fingerprint, crypto_provider, fingerprint},
 };
 
 /// Handshake budget for one resolved address when another one follows.
@@ -127,7 +127,7 @@ pub fn pinned_tls_config(pin: Fingerprint) -> Result<rustls::ClientConfig, Error
 
 /// HTTPS verification using the policy authenticated by the QUIC connection.
 pub fn tls_config(policy: TrustPolicy) -> Result<rustls::ClientConfig, Error> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crypto_provider();
     let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let webpki = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
         .build()
@@ -188,7 +188,7 @@ async fn connect_resolved(
         let server = server.clone();
         tokio::task::spawn_blocking(move || store.policy(&server)).await??
     };
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crypto_provider();
     let webpki = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
         .build()
         .map_err(|_| Error::Config("invalid or empty CA root store"))?;
@@ -505,7 +505,7 @@ mod trust_tests {
             .clone()
     }
     fn verifier(policy: Option<TrustPolicy>, roots: &[CertificateDer<'static>]) -> Verifier {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = crypto_provider();
         let mut store = rustls::RootCertStore::empty();
         for root in roots {
             store.add(root.clone()).unwrap();

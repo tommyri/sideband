@@ -43,7 +43,7 @@ use rustls::{
 };
 use rustls_acme::{AcmeConfig, UseChallenge, caches::DirCache};
 use sha2::{Digest, Sha256};
-use ss_net::tls::{CertResolver, Fingerprint, TlsConfig};
+use ss_net::tls::{CertResolver, Fingerprint, TlsConfig, crypto_provider};
 use tokio::{io::AsyncWriteExt, net::TcpListener, sync::Semaphore};
 use tokio_rustls::TlsAcceptor;
 
@@ -130,10 +130,19 @@ impl Identity {
 /// resolver. Transport tests use this to exercise reloads without starting a
 /// filesystem watcher.
 pub fn https_config(resolver: Arc<dyn ResolvesServerCert>) -> Arc<rustls::ServerConfig> {
-    let mut config = rustls::ServerConfig::builder()
+    listener_config(resolver, vec![b"h2".to_vec(), b"http/1.1".to_vec()])
+}
+
+fn listener_config(
+    resolver: Arc<dyn ResolvesServerCert>,
+    protocols: Vec<Vec<u8>>,
+) -> Arc<rustls::ServerConfig> {
+    let mut config = rustls::ServerConfig::builder_with_provider(crypto_provider())
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default TLS versions")
         .with_no_client_auth()
         .with_cert_resolver(resolver);
-    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    config.alpn_protocols = protocols;
     Arc::new(config)
 }
 
@@ -392,11 +401,7 @@ fn http01_routes(
 /// Rustls configuration for the `tls-alpn-01` listener: it offers only
 /// `acme-tls/1`, for which `resolver` answers with the challenge certificate.
 fn challenge_config(resolver: Arc<dyn ResolvesServerCert>) -> Arc<rustls::ServerConfig> {
-    let mut config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_cert_resolver(resolver);
-    config.alpn_protocols = vec![ACME_TLS_ALPN.to_vec()];
-    Arc::new(config)
+    listener_config(resolver, vec![ACME_TLS_ALPN.to_vec()])
 }
 
 /// Accepts TLS-ALPN-01 validation connections until `stop` resolves. Each

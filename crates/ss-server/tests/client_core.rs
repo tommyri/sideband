@@ -2345,7 +2345,7 @@ async fn https_with(
     })
     .await
     .unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = tls::crypto_provider();
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()

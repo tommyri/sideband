@@ -1,9 +1,14 @@
 //! Persistent server identities and certificate fingerprints. TLS stays on 0.23.
 
-use std::{fmt, path::Path, sync::Arc};
+use std::{
+    fmt,
+    path::Path,
+    sync::{Arc, LazyLock},
+};
 
 use arc_swap::ArcSwap;
 use rustls::{
+    crypto::CryptoProvider,
     pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
     server::{ClientHello, ResolvesServerCert},
     sign::CertifiedKey,
@@ -112,8 +117,8 @@ fn certified(tls: TlsConfig) -> Result<CertifiedKey, Error> {
     if tls.certificates.is_empty() {
         return Err(Error::Config("certificate chain is empty"));
     }
-    let provider = rustls::crypto::ring::default_provider();
-    CertifiedKey::from_der(tls.certificates, tls.private_key, &provider).map_err(Error::from)
+    CertifiedKey::from_der(tls.certificates, tls.private_key, &crypto_provider())
+        .map_err(Error::from)
 }
 
 fn leaf_fingerprint(tls: &TlsConfig) -> Result<Fingerprint, Error> {
@@ -127,12 +132,10 @@ fn leaf_fingerprint(tls: &TlsConfig) -> Result<Fingerprint, Error> {
 pub(crate) fn server_config(
     resolver: Arc<dyn ResolvesServerCert>,
 ) -> Result<quinn::ServerConfig, Error> {
-    let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])?
-    .with_no_client_auth()
-    .with_cert_resolver(resolver);
+    let mut tls = rustls::ServerConfig::builder_with_provider(crypto_provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_no_client_auth()
+        .with_cert_resolver(resolver);
     tls.alpn_protocols = vec![ALPN.to_vec()];
     let crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)
         .map_err(|_| Error::Config("TLS provider lacks QUIC cipher"))?;
@@ -198,8 +201,21 @@ pub async fn generate_self_signed(data_dir: impl AsRef<Path>) -> Result<TlsConfi
     .await?
 }
 
+/// Use the same explicit provider for QUIC, HTTPS and certificate loading.
+pub fn crypto_provider() -> Arc<CryptoProvider> {
+    #[expect(
+        deprecated,
+        reason = "ring lacks post-quantum support but is required by the static musl build (deny.toml)"
+    )]
+    static PROVIDER: LazyLock<Arc<CryptoProvider>> =
+        LazyLock::new(|| Arc::new(rustls::crypto::ring::default_provider()));
+    Arc::clone(&PROVIDER)
+}
+
 /// Configure ring for HTTP libraries that require a process-wide TLS provider.
 /// Repeated calls preserve the provider already installed by this process.
 pub fn install_default_crypto_provider() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    if CryptoProvider::get_default().is_none() {
+        let _ = crypto_provider().as_ref().clone().install_default();
+    }
 }

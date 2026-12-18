@@ -1,10 +1,27 @@
 # Dependency maintenance
 
-Last reviewed: 2026-11-11 (workflow and toolchain sections, T-098 and T-110).
+The Rust and desktop package review was on 2026-12-18. The workflow and
+toolchain review was on 2026-11-11 (T-098 and T-110).
 
 GitHub workflows remain manually triggered. Dependency maintenance must not add
 push, pull-request, or scheduled CI runs. Dependabot may propose updates; merge
 only after reviewing compatibility and running the relevant checks.
+
+## Alpha dependency review, 2026-12-18
+
+The review covered 117 direct Rust crates in the product workspace and 33
+direct desktop packages. The lockfiles updated 25 and 14 respectively.
+`cargo update --dry-run --verbose` proposed only transitive changes after
+the refresh. The release audit and `pnpm audit` passed. The fuzz and LiveKit
+workspaces passed their separate advisory checks.
+
+| Remaining update | What to verify before adopting it |
+| --- | --- |
+| Tauri runtime, build tools, window state, API and CLI | Move GTK, GDK Wayland and GDK X11 bindings together. Verify window state, screen sharing and packaging. |
+| `hang`, `moq-net`, `moq-video` and `quinn-udp` | Preserve the matched media versions and Quinn's UDP backend. Retest live playback and transport. |
+| `windows`, `windows-core`, `windows-version`, `mach2`, `audio_thread_priority`, `signal-hook`, `wgpu` and `rfd` | Check native bindings, audio scheduling, rendering and file dialogs on their target systems. |
+| `bip39`, `metrics`, `metrics-exporter-prometheus`, `miniz_oxide`, `moxcms` and `notify` | Review incompatible releases against profile recovery, metrics, upload validation and certificate reload tests. |
+| TypeScript 7.1.2 and pnpm | Respect the release-age cutoff. Change pnpm together with the CI and local toolchain pins. |
 
 ## Toolchains and Actions
 
@@ -41,10 +58,18 @@ supports the new API. See [TypeScript's migration guidance](https://devblogs.mic
 Vite 8 uses Oxc minification. The Safari 16 target matches the existing macOS 13
 minimum and supports the BigInt permission masks; Windows targets Chrome 105.
 
-Keep pnpm's release-age protection. A few just-published package versions can
-remain ineligible even after `pnpm update --latest`. The scoped minimatch override
-and release-age exception address [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)
-in lint tooling; remove them when upstream dependencies require a patched version.
+Keep pnpm's release-age protection. Check changes to `pnpm-workspace.yaml`
+after an update because pnpm can add exceptions automatically. The lint
+packages now accept patched minimatch releases without an override.
+Check the TypeScript aliases with `pnpm view typescript version` and
+`pnpm view @typescript/typescript6 version` as `pnpm outdated` can miss them.
+On 2026-12-18, TypeScript 7.1.2 satisfied the lint parser's optional native
+peer but was inside the 24-hour waiting period. Recheck with `pnpm peers check`
+after updating the alias.
+
+Keep the Tauri API and CLI on the same minor as the Rust runtime. Tauri 2.13
+needs the 0.19 GTK and GDK bindings. Upgrade those together with the Linux
+Wayland and X11 bindings and test native views on both window systems.
 
 ## Rust compatibility and checks
 
@@ -52,22 +77,27 @@ Direct dependencies and Cargo.lock were reviewed against crates.io stable
 releases, including major updates. Keep pre-release TLS versions out until the
 QUIC stack supports them. `quinn-udp` stays on 0.5 to match Quinn 0.11: its
 macOS batching feature must apply to the actual transport dependency, rather
-than an unused parallel 0.6 copy. The reqwest and ACME features explicitly retain the
-ring TLS provider.
+than an unused parallel 0.6 copy. The reqwest and ACME features retain the
+ring TLS provider. `ss_net::tls::crypto_provider` makes the same selection for
+QUIC and HTTPS. [Rustls 0.23.48](https://github.com/rustls/rustls/releases/tag/v%2F0.23.48)
+deprecated ring because it lacks post-quantum support. Revisit the provider
+when a replacement can support the static musl builds and Quinn together.
 
-`cargo deny check` enforces the repository's license and advisory policy. It
-checks the graph with every feature enabled (`[graph] all-features` in
-`deny.toml`); before 2026-11-11 the optional VA-API and NVENC crates were never
-checked. Scoped
-maintenance-only exceptions remain for unmaintained transitive helpers that have
-no safe upstream upgrade. These are recorded in `deny.toml`; they do not disable
-vulnerability checks generally. One vulnerability is ignored, by id and with a
-review date: RUSTSEC-2026-0459 (bundled SQLite), until an sqlx release allows
-`libsqlite3-sys` 0.39. Its exposure is in `docs/security.md` §11.
+`cargo deny --locked check` checks every workspace feature, including VA-API
+and NVENC. The only exception covers the chrono maintenance notice
+([security guide](security.md#11-dependencies)). Refresh the [fuzz lockfile](../fuzz/README.md)
+from the workspace after a change. Check standalone lockfiles separately from
+the repository root.
+
+```sh
+cargo deny --manifest-path fuzz/Cargo.toml --config deny.toml --locked check advisories
+cargo deny --manifest-path experiments/livekit-spike/Cargo.toml --config deny.toml --locked check advisories
+```
 
 Before publishing a dependency refresh, run frontend checks and production build,
-workspace tests and strict Clippy, packaging-script tests, npm audit, and cargo
-deny. Build the selected release platforms to catch native API differences.
+workspace tests and strict Clippy, packaging-script tests, `pnpm audit` in
+`apps/desktop` and `cargo deny --locked check`. Build the selected release
+platforms to catch native API differences.
 
 ### Real-time audio on Linux
 
