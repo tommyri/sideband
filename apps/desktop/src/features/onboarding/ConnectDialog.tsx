@@ -17,6 +17,7 @@ import {
   friendlyError,
   InvalidHttpsPort,
   parseAddress,
+  profileNameIssue,
   usernameTypingIssue,
   type AccountField,
 } from './validation'
@@ -35,7 +36,7 @@ import { ProfileSettings } from '../profile/ProfileSettings'
 import { ProfileImage } from '../profile/ProfileImage'
 import { useProfileDetails } from '../profile/details'
 import './onboarding.css'
-import { createLocalProfile, getLocalProfile, suggestedUsername } from './localProfile'
+import { createLocalProfile, getLocalProfile } from './localProfile'
 import { getServerProfiles } from './server-profile-api'
 import { ProfileRows } from './ServerProfiles'
 import type { ProfileChoices } from '../../lib/generated/ProfileChoices'
@@ -54,6 +55,7 @@ function matchesServer(server: ServerSummary, input: ProbeInput) {
 function JoinField({
   name,
   label,
+  caption,
   value,
   onChange,
   onPaste,
@@ -61,11 +63,10 @@ function JoinField({
   placeholder,
   issue,
   disabled,
-  required = name !== 'httpsPort',
-  autoComplete = 'off',
 }: {
   name: Field
   label: string
+  caption?: string
   value: string
   onChange: (value: string) => void
   onPaste?: (event: ClipboardEvent<HTMLInputElement>) => void
@@ -73,25 +74,29 @@ function JoinField({
   placeholder?: string
   issue?: string
   disabled: boolean
-  required?: boolean
-  autoComplete?: string
 }) {
+  const description = [caption && `join-${name}-caption`, (issue || hint) && `join-${name}-hint`]
+    .filter(Boolean)
+    .join(' ')
   return (
     <div className="join-field">
-      <label htmlFor={`join-${name}`}>{label}</label>
+      <div className="join-label">
+        <label htmlFor={`join-${name}`}>{label}</label>
+        {caption && <span id={`join-${name}-caption`}>{caption}</span>}
+      </div>
       <input
         id={`join-${name}`}
         name={name}
         type="text"
         value={value}
         disabled={disabled}
-        required={required}
+        required={name !== 'httpsPort'}
         inputMode={name === 'httpsPort' ? 'numeric' : undefined}
         spellCheck={false}
         autoCapitalize="none"
-        autoComplete={autoComplete}
+        autoComplete="off"
         aria-invalid={!!issue}
-        aria-describedby={issue || hint ? `join-${name}-hint` : undefined}
+        aria-describedby={description || undefined}
         placeholder={placeholder}
         onPaste={onPaste}
         onChange={(e) => onChange(e.target.value)}
@@ -212,9 +217,10 @@ function Onboarding({
   const [stopped, setStopped] = useState<ServerStop>()
   const [invitation, setInvitation] = useState<Invitation>()
   const [replacement, setReplacement] = useState<Invitation>()
-  const [enteredUsername, setUsername] = useState<{ id: string; value: string }>()
+  const [usernames, setUsernames] = useState<Record<string, string>>({})
   const profileId = selected?.id ?? 'primary'
   const [invite, setInvite] = useState('')
+  const [editingCode, setEditingCode] = useState(false)
   const retryConnection = useRef(useAppStore.getState().reconnectAfterTrust)
   const canRegister = probe?.registrationMode === 'invite' || probe?.registrationMode === 'open'
   const reviewing = step === 'address' && !!invitation
@@ -228,9 +234,7 @@ function Onboarding({
   const returningProfile = !!knownUsername || !canRegister
   const needsInvite = !returningProfile && probe?.registrationMode === 'invite'
   const unsupported = step === 'auth' && !profileCapable
-  const username =
-    knownUsername ??
-    (enteredUsername?.id === profileId ? enteredUsername.value : suggestedUsername(localProfile))
+  const username = usernames[profileId] ?? ''
   // Derived from the value: the form clears stored field errors on every edit.
   const usernameTypingError = returningProfile ? undefined : usernameTypingIssue(username)
   // Certificate review and a saved session's reconnect work without a profile.
@@ -239,6 +243,24 @@ function Onboarding({
   const showForm = !profileBlocked && !loadingProfile
   const verified = !!destination?.probe.trusted
   const showIdentity = step === 'auth' || step === 'profile'
+  // A closed server cannot enroll a new profile even with an invitation.
+  const existingProfile = step === 'profile' && (haveProfile || !canRegister)
+  const registering =
+    showIdentity && !existingProfile && !returningProfile && !picking && !recovering && !unsupported
+  // An older backup can lack the membership record. An existing key may
+  // still sign in without a code. A brand new profile never can.
+  const codeRequired = needsInvite && (step === 'profile' || !!invitation)
+  const nameIssue = step === 'profile' ? profileNameIssue(profileName) : undefined
+  const accountIssues = registering
+    ? accountErrors(username, codeRequired, invite, probe?.name)
+    : {}
+  const invalidJoin = !!(
+    nameIssue ||
+    accountIssues.username ||
+    accountIssues.invite ||
+    errors.username ||
+    errors.invite
+  )
   // Known members connect from their rows. New profiles choose Remember
   // only at confirmation unless the mixed picker already offered it.
   const rememberInPicker =
@@ -291,7 +313,9 @@ function Onboarding({
     if (input instanceof HTMLInputElement) input.focus()
   }
   useEffect(() => {
-    if (reviewing && !profileBlocked)
+    if (existingProfile && !profileBlocked)
+      form.current?.querySelector<HTMLButtonElement>('.join-existing-actions button')?.focus()
+    else if (reviewing && !profileBlocked)
       form.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus()
     else if (step === 'trust' || (step === 'address' && server))
       dialog.current?.querySelector<HTMLElement>('h2')?.focus()
@@ -307,6 +331,7 @@ function Onboarding({
       focusField(step === 'address' ? 'address' : step === 'profile' ? 'profileName' : 'username')
   }, [
     step,
+    existingProfile,
     reviewing,
     invitation,
     localProfile,
@@ -323,7 +348,7 @@ function Onboarding({
       focusField(invalidFocus.current)
       invalidFocus.current = undefined
     }
-  }, [errors, pending])
+  }, [errors, pending, editingCode])
 
   function reportErrors(issues: FieldErrors) {
     invalidFocus.current = Object.keys(issues)[0] as Field | undefined
@@ -336,8 +361,9 @@ function Onboarding({
     setErrors({})
     flow.send({ type: 'address' })
     setInvite('')
+    setEditingCode(false)
     setInvitation(undefined)
-    setUsername(undefined)
+    setUsernames({})
     setHaveProfile(false)
     setProfileName('')
     if (https) {
@@ -534,47 +560,56 @@ function Onboarding({
       stopOrReport,
     )
   }
-  function profileReady(name: string) {
+  function profileReady(name: string, created = false) {
+    function ready(choices?: ProfileChoices) {
+      flow.send({ type: 'profileReady', name, choices })
+      if (!created) return
+      // Only the profile just created was approved for this join. A linked
+      // membership, a sync conflict or another profile needs a fresh choice.
+      const { selected } = flow.state.getState()
+      if (choices && (selected?.id !== 'primary' || selected.name !== name || selected.username))
+        return
+      if (remember) flow.send({ type: 'remember', checked: true })
+      join()
+    }
     // Creating, pairing or restoring may change the complete set of
     // memberships and the preference revision for this particular server.
     if (target && isTauri()) {
       void flow.run(
         'choices',
         () => getServerProfiles(target),
-        (choices) => flow.send({ type: 'profileReady', name, choices }),
+        ready,
         (failure) => flow.send({ type: 'blocked', failure }),
       )
     } else {
-      flow.send({ type: 'profileReady', name })
+      ready()
       if (!address && useAppStore.getState().servers.length) close(false)
     }
   }
   function saveProfile() {
-    const name = profileName.trim()
-    if (!name || [...name].length > 64) {
-      reportErrors({ profileName: 'Choose a profile name between 1 and 64 characters.' })
-      return
-    }
     setError('')
     void flow.run(
       'create',
-      () => createLocalProfile(name),
-      profileReady,
+      () => createLocalProfile(profileName.trim()),
+      (name) => profileReady(name, true),
       (failure) => {
-        if (accessFailure((failure as ApiError | null)?.code))
+        const code = (failure as ApiError | null)?.code
+        if (code === 'profile_locked') setError('Unlock your system keyring, then try again.')
+        else if (accessFailure(code) && code !== 'profile_cancelled')
           flow.send({ type: 'blocked', failure })
         else setError(friendlyError(failure))
       },
     )
   }
   function join(member?: ProfileChoice) {
-    if (!target || !probe || unsupported || flow.state.getState().operation) return
-    if (!localProfile && !member) return
-    const chosen = member ?? selected
+    // The create → choices → connect sequence can finish before React
+    // renders. Read the refreshed selection and revision synchronously.
+    const current = flow.state.getState()
+    if (!target || !probe || unsupported || current.operation || current.step !== 'auth') return
+    const chosen = member ?? current.selected
+    const choices = current.destination?.choices
+    if (!current.localProfile && !chosen) return
     const returning = !!member || returningProfile
-    const invalid = returning ? {} : accountErrors(username, false, invite, probe.name)
-    reportErrors(invalid)
-    if (Object.keys(invalid).length) return
     setError('')
     void flow.run(
       'connect',
@@ -585,7 +620,7 @@ function Onboarding({
           ...(chosen
             ? {
                 profileId: chosen.id,
-                ...(remember && choices ? { rememberRevision: choices.revision } : {}),
+                ...(current.remember && choices ? { rememberRevision: choices.revision } : {}),
               }
             : {}),
           username: returning ? '' : username.trim(),
@@ -612,7 +647,8 @@ function Onboarding({
           failure?.code === 'server_4' &&
           /invite/i.test(failure.message ?? '')
         ) {
-          reportErrors({ invite: 'This invite was rejected. Ask your host for a new code.' })
+          setEditingCode(true)
+          reportErrors({ invite: 'Ask the host for a new code, then replace this one.' })
         } else if (!returning && failure?.code === 'server_6') {
           reportErrors({ username: friendlyError(e) })
         } else if (failure?.code === 'server_1') {
@@ -634,6 +670,10 @@ function Onboarding({
     else close(false)
   }
   function goBack() {
+    if (existingProfile && canRegister) {
+      setHaveProfile(false)
+      return
+    }
     flow.send({ type: 'back' })
     setErrors({})
     setError('')
@@ -644,18 +684,21 @@ function Onboarding({
   function submit(event: FormEvent) {
     event.preventDefault()
     if (stopped || replacement || flow.state.getState().operation || !showForm) return
-    if (step === 'profile') {
-      saveProfile()
-    } else if (step === 'address') void findServer(retryDomain)
+    if (step === 'address') void findServer(retryDomain)
     else if (step === 'trust') void trust()
-    else if (!picking && !recovering && !profileBlocked) join()
+    else if (!picking && !recovering && !existingProfile && !unsupported) {
+      if (nameIssue) return reportErrors({ profileName: nameIssue })
+      if (invalidJoin) return reportErrors({ ...accountIssues, ...errors })
+      if (step === 'profile') saveProfile()
+      else join()
+    }
   }
 
   const { title, description, action } = {
     profile: {
-      title: 'Name your profile',
-      description: `Choose a name for your Sideband profile. You can choose a different username on ${probe?.name}.`,
-      action: 'Continue',
+      title: `Join ${probe?.name}`,
+      description: existingProfile ? `Use your existing profile to join ${probe?.name}.` : '',
+      action: 'Join with profile',
     },
     address: {
       title: server
@@ -705,12 +748,12 @@ function Onboarding({
       data-auth={
         showIdentity || (step === 'address' && (server || unsupportedPlatform)) ? true : undefined
       }
-      data-setup={step === 'profile' || undefined}
+      data-setup={(showForm && (registering || step === 'profile')) || undefined}
       aria-labelledby="connect-title"
       onCancel={(e) => {
         e.preventDefault()
         if (pending || e.target !== e.currentTarget) return
-        if (reviewing) cancelInvitation()
+        if (reviewing || (invitation && (registering || existingProfile))) cancelInvitation()
         else if (!server && showForm && step !== 'address' && !recovering) goBack()
         else close(false)
       }}
@@ -760,6 +803,9 @@ function Onboarding({
           onRestored={(name) => {
             if (!flow.finish(operation)) return
             pairing.clear()
+            setUsernames({})
+            setErrors({})
+            setError('')
             profileReady(name)
           }}
         />
@@ -786,7 +832,7 @@ function Onboarding({
       <JoinHeader
         profile={showIdentity || unsupportedPlatform}
         disabled={pending}
-        close={() => (reviewing ? cancelInvitation() : close(false))}
+        close={() => (invitation ? cancelInvitation() : close(false))}
       />
       <form
         ref={form}
@@ -796,7 +842,12 @@ function Onboarding({
           const input = e.target
           if (!(input instanceof HTMLInputElement)) return
           const field = input.name as Field
-          if (errors[field]) setErrors((current) => ({ ...current, [field]: undefined }))
+          if (errors[field])
+            setErrors((current) => {
+              const next = { ...current }
+              delete next[field]
+              return next
+            })
         }}
       >
         <div className="join-scroll" key={step}>
@@ -957,15 +1008,14 @@ function Onboarding({
                   </div>
                 </div>
               )}
-            {showForm && step === 'profile' && (
+            {showForm && step === 'profile' && !existingProfile && (
               <JoinField
                 name="profileName"
                 label="Profile name"
-                placeholder="Enter your name"
+                caption="For your devices and backups"
                 value={profileName}
                 onChange={setProfileName}
-                autoComplete="nickname"
-                issue={errors.profileName}
+                issue={errors.profileName ?? (profileName ? nameIssue : undefined)}
                 disabled={pending}
               />
             )}
@@ -1015,40 +1065,69 @@ function Onboarding({
             {showForm && firstTrust && probe && target && (
               <FirstTrust target={target} fingerprint={probe.fingerprint} />
             )}
+            {showForm && registering && (
+              <>
+                <JoinField
+                  name="username"
+                  label={`Username on ${probe?.name}`}
+                  caption="What friends will see"
+                  value={username}
+                  onChange={(value) => setUsernames((names) => ({ ...names, [profileId]: value }))}
+                  disabled={pending}
+                  issue={errors.username ?? usernameTypingError}
+                  hint={
+                    errors.invite || error
+                      ? undefined
+                      : '3–32 lowercase letters, digits, underscores or dots.'
+                  }
+                />
+                {(errors.invite || error) && (
+                  <p className="join-error" role="alert" id="join-account-error">
+                    {errors.invite || error}
+                  </p>
+                )}
+                {needsInvite && (
+                  <div className="join-code join-field">
+                    {invitation && !editingCode ? (
+                      <p>Invitation code included</p>
+                    ) : (
+                      <>
+                        <label htmlFor="join-invite">Invite code</label>
+                        <input
+                          id="join-invite"
+                          name="invite"
+                          autoComplete="off"
+                          spellCheck={false}
+                          autoCapitalize="none"
+                          value={invite}
+                          onChange={(e) => setInvite(e.target.value)}
+                          required={codeRequired}
+                          disabled={pending}
+                          aria-invalid={!!errors.invite}
+                          aria-describedby={errors.invite ? 'join-account-error' : undefined}
+                        />
+                      </>
+                    )}
+                    {invitation && !errors.invite && (
+                      <button
+                        type="button"
+                        className="join-link"
+                        disabled={pending || (editingCode && !invite.trim())}
+                        onClick={() => {
+                          if (!editingCode) invalidFocus.current = 'invite'
+                          setEditingCode(!editingCode)
+                        }}
+                      >
+                        {editingCode ? 'Done' : 'Edit'}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
             {showForm &&
-              step === 'auth' &&
-              !picking &&
-              !recovering &&
-              !unsupported &&
-              localProfile && (
-                <>
-                  {!returningProfile && (
-                    <JoinField
-                      name="username"
-                      label={`Username on ${probe?.name ?? server?.label ?? 'this server'}`}
-                      autoComplete="username"
-                      value={username}
-                      onChange={(value) => setUsername({ id: profileId, value })}
-                      disabled={pending}
-                      issue={errors.username ?? usernameTypingError}
-                      hint="3–32 lowercase letters, digits, underscores or dots."
-                    />
-                  )}
-                  {needsInvite && (
-                    <JoinField
-                      name="invite"
-                      label="Invite code"
-                      required={false}
-                      value={invite}
-                      onChange={setInvite}
-                      disabled={pending}
-                      issue={errors.invite}
-                    />
-                  )}
-                </>
-              )}
-            {showForm &&
-              step === 'auth' &&
+              showIdentity &&
+              !existingProfile &&
               invitation &&
               !probe?.publicCertificate &&
               !unsupported &&
@@ -1057,18 +1136,22 @@ function Onboarding({
                   Joining saves this server’s identity on this computer.
                 </p>
               )}
-            {showForm && step === 'auth' && selected && !recovering && !rememberInPicker && (
-              <label className="remember-profile">
-                <input
-                  type="checkbox"
-                  checked={remember}
-                  disabled={pending}
-                  onChange={(e) => flow.send({ type: 'remember', checked: e.target.checked })}
-                />
-                Remember this profile for {probe?.name}
-              </label>
-            )}
-            {showForm && error && (
+            {showForm &&
+              (selected || (step === 'profile' && !existingProfile)) &&
+              showIdentity &&
+              !recovering &&
+              !rememberInPicker && (
+                <label className="remember-profile">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    disabled={pending}
+                    onChange={(e) => flow.send({ type: 'remember', checked: e.target.checked })}
+                  />
+                  Remember this profile for {probe?.name}
+                </label>
+              )}
+            {showForm && !registering && error && (
               <p role="alert" className="join-error">
                 {error}
               </p>
@@ -1077,6 +1160,7 @@ function Onboarding({
               !picking &&
               !recovering &&
               !unsupported &&
+              !existingProfile &&
               !(step === 'address' && server && !error) && (
                 <div className="join-actions">
                   <button
@@ -1085,7 +1169,7 @@ function Onboarding({
                     disabled={
                       checking ||
                       pending ||
-                      (step === 'profile' && !profileName.trim()) ||
+                      (showIdentity && invalidJoin) ||
                       (step === 'address' && !address.trim())
                     }
                   >
@@ -1101,39 +1185,38 @@ function Onboarding({
                       Cancel
                     </button>
                   )}
-                  {step === 'profile' && !haveProfile && (
+                  {step === 'profile' && (
                     <button
                       type="button"
-                      className="join-link"
+                      className="join-secondary"
                       disabled={pending}
                       onClick={() => setHaveProfile(true)}
                     >
                       I already have a profile
                     </button>
                   )}
-                  {step === 'profile' && haveProfile && (
-                    <div className="join-existing-actions">
-                      <button
-                        autoFocus
-                        type="button"
-                        className="join-link"
-                        disabled={pending}
-                        onClick={() => flow.begin('join')}
-                      >
-                        Link this computer
-                      </button>
-                      <button
-                        type="button"
-                        className="join-link"
-                        disabled={pending}
-                        onClick={() => flow.begin('restore')}
-                      >
-                        Restore from backup
-                      </button>
-                    </div>
-                  )}
                 </div>
               )}
+            {showForm && existingProfile && (
+              <div className="join-actions join-existing-actions">
+                <button
+                  type="button"
+                  className="join-secondary"
+                  disabled={pending}
+                  onClick={() => flow.begin('join')}
+                >
+                  Link this computer
+                </button>
+                <button
+                  type="button"
+                  className="join-secondary"
+                  disabled={pending}
+                  onClick={() => flow.begin('restore')}
+                >
+                  Restore from backup
+                </button>
+              </div>
+            )}
             {checking && (
               <span className={server ? 'join-checking' : 'sr-only'} role="status">
                 Checking server…

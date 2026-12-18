@@ -1,6 +1,9 @@
 import { ChevronRight, Mic, Square } from 'lucide-react'
 import { useAppStore } from '../../../store/app-store'
 import { TalkKey } from './TalkKey'
+import { DeviceSelect } from './DeviceSelect'
+import { HeadsetCheck } from './HeadsetCheck'
+import { dismissHeadsetCheck } from './headsetOffer'
 import { useTalkBinding, useMicrophoneGuidance } from '../../voice/microphone'
 import { SharingShortcut } from './SharingShortcut'
 import { shortcutLabel } from '../../voice/shortcuts'
@@ -13,6 +16,7 @@ import { useVoiceStore, refreshVoice } from '../../voice/store'
 import { memberAction } from '../../voice/api'
 import {
   acknowledgeVoiceActivation,
+  audioError as message,
   audioLevel,
   defaults,
   effectiveInput,
@@ -76,11 +80,6 @@ function InputChannel({
     </>
   )
 }
-function message(error: unknown) {
-  return error && typeof error === 'object' && 'message' in error
-    ? String(error.message)
-    : String(error)
-}
 function InputMeter({ testing, active }: { testing: boolean; active: boolean }) {
   const [level, setLevel] = useState(-96)
   useEffect(() => {
@@ -135,6 +134,7 @@ export function AudioSettings({
   const restoreApplyFocus = useRef(false)
   const advancedButton = useRef<HTMLButtonElement>(null)
   const [advanced, setAdvanced] = useState(false)
+  const [checkingHeadset, setCheckingHeadset] = useState(false)
   const [applying, setApplying] = useState(false)
   const [applyError, setApplyError] = useState('')
   const appleProcessing = useRef<HTMLInputElement>(null)
@@ -325,7 +325,6 @@ export function AudioSettings({
       setError(message(e))
     }
   }
-  const defaultMic = env?.devices.find((d) => d.id === env.defaultInput && d.input)?.name
   function slider(key: keyof AudioPreferences, label: string, min: number, max: number, step = 1) {
     return (
       <label className="audio-control">
@@ -382,27 +381,14 @@ export function AudioSettings({
                 {(['input', 'output'] as const).map((key) => (
                   <label key={key}>
                     {key === 'input' ? 'Microphone' : 'Output device'}
-                    <select
-                      ref={key === 'input' ? microphone : undefined}
-                      aria-label={key === 'input' ? 'Microphone' : 'Output device'}
+                    <DeviceSelect
+                      kind={key}
+                      env={env}
+                      selectRef={key === 'input' ? microphone : undefined}
                       disabled={draft.apple}
-                      value={draft[key] ?? ''}
-                      onChange={(e) => change(key, e.target.value || null)}
-                    >
-                      <option value="">
-                        System default{key === 'input' && defaultMic ? ` · ${defaultMic}` : ''}
-                      </option>
-                      {draft[key] && !env.devices.some((d) => d.id === draft[key]) && (
-                        <option value={draft[key]}>Unavailable device — choose another</option>
-                      )}
-                      {env.devices
-                        .filter((d) => d[key])
-                        .map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name}
-                          </option>
-                        ))}
-                    </select>
+                      value={draft[key]}
+                      onChange={(value) => change(key, value)}
+                    />
                   </label>
                 ))}
                 <label className="talking-mode-field">
@@ -486,16 +472,25 @@ export function AudioSettings({
                   )}
                 </div>
               </section>
-              <section className="audio-check" aria-label="Microphone check">
+              <section className="audio-check" aria-label="Headset check">
                 <div className="audio-check-summary">
-                  <div>
-                    <strong>Microphone check</strong>
-                    <p id="mic-check-hint">
-                      {active
-                        ? 'Leave voice to run a local mic check.'
-                        : 'Use headphones. This 10-second check plays your mic back locally after a one-second delay.'}
-                    </p>
-                  </div>
+                  {active ? (
+                    <div>
+                      <strong>Check your headset</strong>
+                      <p>Leave voice to run a local check.</p>
+                    </div>
+                  ) : (
+                    <button
+                      className="button secondary"
+                      disabled={busy || applying || capturing}
+                      onClick={(event) => {
+                        event.currentTarget.focus()
+                        requestSettingsLeave(() => setCheckingHeadset(true))
+                      }}
+                    >
+                      Check your headset
+                    </button>
+                  )}
                   <button
                     ref={advancedButton}
                     className="button secondary"
@@ -505,28 +500,6 @@ export function AudioSettings({
                     Advanced audio
                   </button>
                 </div>
-                {!active && (
-                  <div className="audio-local-test">
-                    {testing ? (
-                      <button className="button secondary" onClick={() => void stopTest()}>
-                        <Square size={14} /> Stop test
-                      </button>
-                    ) : (
-                      <button
-                        className="button secondary"
-                        aria-describedby="mic-check-hint"
-                        disabled={busy || applying}
-                        onClick={() => void test('mic')}
-                      >
-                        <Mic size={17} /> Check mic
-                      </button>
-                    )}
-                    <InputMeter
-                      active={false}
-                      testing={testing === 'mic' || testing === 'calibrate'}
-                    />
-                  </div>
-                )}
               </section>
               <details className="audio-disclosure audio-keys">
                 <summary>
@@ -653,6 +626,27 @@ export function AudioSettings({
                 <button disabled={!!active} onClick={() => void test('output')}>
                   Test output
                 </button>
+                {!active && (
+                  <>
+                    <p id="mic-check-hint">
+                      Use headphones. This 10-second check plays your mic back locally after a
+                      one-second delay.
+                    </p>
+                    <div className="audio-local-test">
+                      <button
+                        className="button secondary"
+                        aria-describedby="mic-check-hint"
+                        onClick={() => void test('mic')}
+                      >
+                        <Mic size={17} /> Check mic
+                      </button>
+                      <InputMeter
+                        active={false}
+                        testing={testing === 'mic' || testing === 'calibrate'}
+                      />
+                    </div>
+                  </>
+                )}
               </fieldset>
               <fieldset disabled={busy || applying}>
                 <legend>Talking controls</legend>
@@ -844,6 +838,19 @@ export function AudioSettings({
             change('mode', saved.mode)
             change('binding', saved.binding)
             setCapturing(false)
+          }}
+        />
+      )}
+      {checkingHeadset && (
+        <HeadsetCheck
+          devices={{ input: draft.input, output: draft.output }}
+          onClose={() => setCheckingHeadset(false)}
+          onComplete={(choices, next) => {
+            setEnv(next)
+            setDraft((pending) => ({ ...pending, ...choices }))
+            setApplyError('')
+            setCheckingHeadset(false)
+            dismissHeadsetCheck()
           }}
         />
       )}

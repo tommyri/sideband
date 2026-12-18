@@ -66,6 +66,31 @@ describe('join transitions', () => {
     expect(flow.state.getState()).toMatchObject({ step: 'auth', selected: primary })
   })
 
+  it('creates one profile on repeated submit and retains it after a username conflict', async () => {
+    const flow = createJoinFlow(null, null)
+    flow.send({ type: 'profileRead', name: null })
+    flow.send({ type: 'found', destination: { target, probe } })
+    const create = vi.fn().mockResolvedValue('Åse')
+    const ready = (name: string) => flow.send({ type: 'profileReady', name })
+    const fail = vi.fn()
+    await Promise.all([
+      flow.run('create', create, ready, fail),
+      flow.run('create', create, ready, fail),
+    ])
+    expect(create).toHaveBeenCalledOnce()
+    expect(fail).not.toHaveBeenCalled()
+    const conflict = { code: 'server_6' }
+    await flow.run('connect', () => Promise.reject(conflict), vi.fn(), fail)
+    expect(fail).toHaveBeenCalledWith(conflict)
+    expect(flow.state.getState()).toMatchObject({
+      localProfile: 'Åse',
+      destination: { target, probe },
+      recovery: null,
+      operation: null,
+    })
+    expect(recoveryIntent(conflict.code)).toBeNull()
+  })
+
   it('leaves ambiguous choices explicit even if only one profile is currently available', () => {
     const flow = createJoinFlow(null, null)
     flow.send({ type: 'profileRead', name: 'Jules' })

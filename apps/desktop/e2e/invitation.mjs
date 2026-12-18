@@ -67,19 +67,38 @@ export async function checkInvitation(page, url) {
   await capture(page, 'replace')
   await page.keyboard.press('Escape')
   await page.getByText('nightshift.example', { exact: true }).waitFor()
-  await find.press('Enter')
+  // Measure the normal route from an already open link, after exercising
+  // replacement. Keep the compact keyboard path and desktop pointer path.
+  const keyboard = page.viewportSize().width === 760
+  const activate = (control) => (keyboard ? control.press('Enter') : control.click())
+  await activate(find)
   await page.getByText('Matches your invitation').waitFor()
   await capture(page, 'matched')
-  await page.getByLabel('Profile name').fill('Tommy')
-  await button(page, 'Continue').click()
-  await page.getByLabel('Invite code').waitFor()
-  assert.equal(await page.getByLabel('Invite code').inputValue(), code)
+  const name = page.getByLabel('Profile name')
+  const username = page.getByLabel('Username on Night Shift')
+  const join = button(page, 'Join with profile')
+  assert.ok(await name.evaluate((el) => el === document.activeElement))
+  await name.fill('Tommy')
+  if (keyboard) {
+    await page.keyboard.press('Tab')
+    assert.ok(await username.evaluate((el) => el === document.activeElement))
+  }
+  assert.equal(await username.inputValue(), '')
+  assert.ok(await join.isDisabled())
+  assert.equal(await page.getByLabel('Invite code').count(), 0)
+  await username.fill('nightowl')
+  assert.ok(await join.isEnabled())
+  assert.ok(
+    await button(page, 'Back').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+  )
   await capture(page, 'confirm')
   assert.equal(await page.evaluate(() => window.trustWrites), 0)
   assert.equal(await page.evaluate(() => window.signInRequest), undefined)
-  await button(page, 'Join with profile').click()
+  if (keyboard) await username.press('Enter')
+  else await join.click()
   await button(page, 'Open #general').waitFor()
   const request = await page.evaluate(() => window.signInRequest)
+  assert.equal(request.username, 'nightowl')
   assert.equal(request.inviteCode, code)
   assert.equal(request.invitationIdentity, 'ab'.repeat(32))
   assert.equal(request.httpsPort, 8443)
@@ -87,6 +106,81 @@ export async function checkInvitation(page, url) {
     await page.evaluate(() => JSON.stringify(localStorage)).then((data) => data.includes(code)),
     false,
   )
+  await activate(button(page, 'Open #general'))
+  const editor = page.getByRole('textbox', { name: 'Message', exact: true })
+  const reminder = page.getByRole('complementary', { name: 'Profile backup' })
+  await editor.fill('See you in Green Room')
+  assert.ok(await reminder.isHidden())
+  if (keyboard) await editor.press('Enter')
+  else await button(page, 'Send').click()
+  await reminder.waitFor()
+  await page.getByText('See you in Green Room', { exact: true }).waitFor()
+  const { messagesSent, audioTests } = await page.evaluate(() => window.compactCall)
+  assert.equal(messagesSent.length, 1)
+  assert.equal(audioTests, 0)
+  assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
+}
+
+export async function checkProfileRetry(page, url) {
+  await setup(page, url, direct)
+  await page.evaluate(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const base = bridge.invoke
+    window.creations = 0
+    window.attempts = 0
+    bridge.invoke = async (command, args, options) => {
+      if (command === 'create_local_profile' && ++window.creations === 1)
+        throw { code: 'profile_locked' }
+      if (command === 'connect') {
+        if (++window.attempts === 1) throw { code: 'server_6' }
+        if (window.attempts === 2) throw { code: 'server_4', message: 'Invalid invite' }
+      }
+      return base(command, args, options)
+    }
+  })
+  await page.getByText('Invitation code included').waitFor()
+  await button(page, 'Find server').click()
+  await page.getByLabel('Profile name').fill('Tommy')
+  const username = page.getByLabel('Username on Night Shift')
+  const invite = page.getByLabel('Invite code')
+  const join = button(page, 'Join with profile')
+  await username.fill('night owl')
+  assert.ok(await join.isDisabled())
+  await capture(page, 'validation-live')
+  await username.fill('owl')
+  await button(page, 'Edit').click()
+  assert.ok(await invite.evaluate((el) => el === document.activeElement))
+  assert.equal(await invite.inputValue(), code)
+  await capture(page, 'editing-live')
+  await button(page, 'Done').click()
+  await join.click()
+  await page.getByText(/Unlock your system keyring/).waitFor()
+  await capture(page, 'locked-live')
+  await join.click()
+  await page.getByText(/already taken/).waitFor()
+  assert.ok(await username.evaluate((el) => el === document.activeElement))
+  assert.ok(await join.isDisabled())
+  await capture(page, 'taken-live')
+  await username.fill('nightowl')
+  await username.press('Enter')
+  await invite.waitFor()
+  assert.ok(await invite.evaluate((el) => el === document.activeElement))
+  assert.equal(await invite.inputValue(), code)
+  assert.ok(await join.isDisabled())
+  await capture(page, 'rejected-live')
+  await invite.fill('replacement')
+  await invite.press('Enter')
+  await button(page, 'Open #general').waitFor()
+  const { creations, attempts, signInRequest } = await page.evaluate(() => ({
+    creations: window.creations,
+    attempts: window.attempts,
+    signInRequest: window.signInRequest,
+  }))
+  assert.equal(creations, 2) // Locked once, then created once.
+  assert.equal(attempts, 3)
+  assert.equal(signInRequest.username, 'nightowl')
+  assert.equal(signInRequest.inviteCode, 'replacement')
+  assert.equal(signInRequest.invitationIdentity, 'ab'.repeat(32))
 }
 
 export async function checkAddress(page, url) {

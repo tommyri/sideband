@@ -210,7 +210,7 @@ Run MR1–MR6 when the alpha includes [issue #66](https://github.com/tommyri/sid
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| SP1 · No profile | Start on a fresh installation. Paste an invitation and verify the destination. Create a profile and join. On a second installation choose **I already have a profile** after verification. | The first screen takes the invitation. Creation continues to confirmation with the code intact. **Link this computer** and **Restore from backup** both keep the server in view. The new profile gets its backup offer after the first successful message. |
+| SP1 · No profile | Start on a fresh installation. Paste an invitation and verify the destination. Create a profile and join. On a second installation choose **I already have a profile** after verification. | The first screen takes the invitation. Both names appear on the same screen. The supplied code stays behind **Edit**. **Link this computer** and **Restore from backup** both keep the server in view. The new profile gets its backup offer after the first successful message. |
 | SP2 · Existing installation | Upgrade a single-profile installation with one profile membership. Reopen it. | The profile retains its server username, roles and history. The visit does not create a duplicate member. |
 | SP3 · Use once | With two profiles and no default, open the first community. Compare each profile name and photo or initial with its server username. Choose one without remembering it. Disconnect and repeat with the other, using the keyboard. | Each choice opens its existing membership directly. The identity and roles in chat match the row selected. Both visits leave the next choice open. |
 | SP4 · Remember, change and clear | Remember a profile for the first community, restart the app and choose Connect. Change that community’s default to the other profile, reconnect, then clear it. Check the second community after each change. | Connect uses the remembered membership in one action. Changing it takes effect on the next connection. Clearing it brings back the picker. The second community keeps its own behavior. |
@@ -241,6 +241,32 @@ Use a disposable profile on a build containing [#67](https://github.com/tommyri/
 | BK2 · Copy and return | Choose **Copy words**. Try switching to Audio and return to the words with the keyboard. | Copying alone still triggers the safeguard. The same words, filename and copy confirmation are present. There is no second save-file dialog. |
 | BK3 · Leave deliberately | Request Audio again and choose **Leave backup**. Find the file you saved. Reopen Manage backup and create a second backup with a different filename. Repeat an explicit exit using Back or Close. | Sideband goes to the requested section, previous page or app. The first file remains on disk. Reopening starts a fresh backup, and the second file has its own words. |
 | BK4 · Finish the handoff | Keep a test file and its words separately. Choose **I saved my key**, then **Done**. Navigate between sections and close Settings. On a spare installation, restore the test file using the saved words. | The words disappear after acknowledgment. Done opens Profile and devices. Navigation proceeds normally, and the matching words open the file on the spare installation. |
+
+## First profile and username
+
+Use [the same start and finish](plan/tasks/T-205-first-profile.md#progress)
+at 760 × 600 with the keyboard and 1440 × 900 with a pointer. Give an
+unaided guest a private test invitation. Count each field entry as one
+action. Record actions to Welcome and through the first delivered message.
+Ask which name a friend sees, and how the guest would sign in on a new
+computer. Repeat with a non-Latin profile name. Use INV5 for error recovery.
+Keep codes, profile keys and recovery words out of the report.
+
+## First headset check
+
+Checks for [first voice setup](plan/tasks/T-206-first-voice.md). Start
+on a Windows gaming PC with a USB headset and a different system default.
+Repeat on macOS and supported Linux packages. Record the build, OS, window
+size, input, output and talking mode. Try the keyboard at 760 × 600 and a
+pointer at 1440 × 900. Use an isolated test account for permission changes.
+
+| Check | Action | Expected |
+|---|---|---|
+| HS1 · Chat first | Open a private invitation, reach Welcome, send a message and start another draft. Skip the headset check. | No permission request, microphone capture, voice connection or change to the draft. |
+| HS2 · Routing | Play the local cue on the system default, then the USB headset. Explicitly start the input test and talk into the selected microphone. | Report which device actually played the cue and whether the meter responded. No room participant receives the test. |
+| HS3 · Interruption | Try a silent input, denied access and unplugging the active headset. Exit during startup and while the test runs. Reconnect the device and retry from Audio. | Closing a queued test cannot start capture later. Losing a device ends the test. A new test requires a deliberate action. Chat remains usable. |
+| HS4 · Existing call | While muted in a room, visit Audio and return to chat. Also try first setup without a push-to-talk key while disconnected. | Testing cannot take over the call or change mute. Missing key guidance leaves transmission off. |
+| HS5 · Two-way call | After the local check, explicitly join a room with a friend. Have each person say a short phrase and the other repeat it. | Record both directions separately from the local results. A moving meter or a completed cue alone cannot pass this check. |
 
 ## Mac and Windows · change the microphone while in voice
 
@@ -291,8 +317,8 @@ Use a matching server and desktop build. Start with a Windows guest, then repeat
 | INV1 · Open or paste | On the host, use **Copy link** and **Copy invitation**. Try opening and pasting in Discord and Steam separately. Test with Sideband closed and already running. Also deny clipboard access and use manual copy. | For HTTPS, only **Open Sideband** hands off. Direct links and the complete message also work as paste. The address and both ports are visible. **Find server** has focus. A browser preview and desktop review leave the invite unused. Record which chats allow clicking. |
 | INV2 · Check the destination | Choose **Find server** and cancel before Join. Retry, name or select a profile, then join. Repeat with a verified domain. | **Matches your invitation** or **Verified domain** appears without a manual comparison. Cancelling saves no new trust. Only **Join with profile** uses the code and creates the new membership. Verify a message on the host. |
 | INV3 · Another invitation | With a split-port invitation open, deliver a duplicate, a malformed link and a different invitation. Try Escape, then **Replace invitation**. | The first two cannot replace the current request. **Keep current** has focus and Escape keeps the first one. Replacement clears the old code, ports and comparison. |
-| INV4 · Address only | Enter the address and any separate HTTPS port by hand. Expand and hide **Security details**. Try Cancel and Escape, then **Trust and continue** on the known test server. | First-use trust is explicit, details are optional and cancellation saves nothing. The invite code can be supplied at confirmation. The next visit skips the question. |
-| INV5 · Creation and restore | With a fresh installation, paste a complete invitation. After trust, cancel restore, then restore a test backup. Separately create a profile named Åse Lund, enter a valid username and go Back and forward. Retry a rejected code. | No repeated setup or paste. The destination, username and current code survive correction. Verify a single profile goes directly to confirmation. A locked keyring never creates a replacement. |
+| INV4 · Address only | Enter the address and any separate HTTPS port by hand. Expand and hide **Security details**. Try Cancel and Escape, then **Trust and continue** on the known test server. | First-use trust is explicit, details are optional and cancellation saves nothing. The invite code can be supplied on the join screen. The next visit skips the question. |
+| INV5 · Creation and restore | With a fresh installation, paste a complete invitation. After trust, cancel restore, then restore a test backup. Separately create a profile named Åse Lund, enter a valid username and go Back and forward. Retry a rejected code. | No repeated setup or paste. The destination, username and current code survive correction. A new username starts blank. A taken username or rejected code creates no duplicate key or new saved trust. A locked keyring never creates a replacement. |
 | INV6 · Arrival | With keyboard and pointer, try a default page, a custom page with a #general shortcut, a hidden or removed #general and a voice-only server. | Welcome has focus. No channel opens or becomes read. At most one **Open #general** appears, only with access. A room’s bubble opens messages silently. Its name joins voice explicitly. |
 | INV7 · First message | Quit before sending. Relaunch, send a rejected message, then send successfully while starting another draft. Try Later and Save a backup on separate profiles. | Only a delivered message triggers the inline reminder. The next draft and caret stay intact. Check the file and separate words, then return to chat. No repeat after Later, completion or restore. |
 | INV8 · Interruptions | Open an invitation during preferred startup, a pairing request and a live call with an unsent reply. Cancel the review. | No automatic sign-in for that launch. The preference survives. Pairing can finish. Voice and draft stay intact. |
@@ -319,7 +345,7 @@ Run on a build containing [#74](https://github.com/tommyri/sideband/issues/74), 
 | --- | --- | --- |
 | HLP1 · Read the menu | Open **Help** in the server rail. | The whole menu fits in the window. **Get help** lists **Join a server**, **Fix my microphone**, **Link another computer** and **User guide**. A divider and **Testing** separate **Guided voice tests**. From the keyboard, the first item has focus, the arrow keys skip both headings, and Escape returns focus to **Help**. |
 | HLP2 · Join a server | Choose **Join a server**. Close the dialog with Escape. | **Add server** opens with **Server address or invitation** focused. Closing it returns focus to **Help** without changing the open conversation. |
-| HLP3 · Fix the microphone | Choose **Fix my microphone**, use **Check mic**, then close Settings. | Settings opens on **Audio** with **Microphone** focused and the permission state visible. Closing returns focus to **Help**. |
+| HLP3 · Fix the microphone | Choose **Fix my microphone**, use **Check your headset**, then close Settings. | Settings opens on **Audio** with **Microphone** focused and the permission state visible. Closing returns focus to **Help**. |
 | HLP4 · Link another computer | Choose **Link another computer** on a computer with a profile, then on one without a profile. Close Settings each time without creating a code. | With a profile, **Link a device** opens with **Create one-time code**. Without one, **Link this computer** opens with the pairing link field. Neither step starts pairing until you act. |
 | HLP5 · Open the guide and guided tests | Choose **User guide**. Then choose **Guided voice tests**, start a run, close the panel and reopen **Help**. Finish or discard the run. | The browser opens the user guide at the installed alpha’s revision. A local build opens the current guide on `main`. The test panel opens unchanged. While the run is active, the item reads **Guided voice tests · running**. |
 

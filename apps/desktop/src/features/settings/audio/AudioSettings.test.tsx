@@ -20,6 +20,7 @@ const env = {
     { id: 'virtual', name: 'Virtual cable', input: true, output: false, inputChannels: null },
   ],
   defaultInput: 'mic',
+  defaultOutput: 'desk',
   microphone: 'Granted',
   apple: true,
   sonora: false,
@@ -117,6 +118,7 @@ describe('audio preferences', () => {
       if (command === 'stop_audio_test') stop()
     })
     const { unmount } = render(<AudioSettings close={() => {}} />)
+    await expand()
     const check = await screen.findByRole('button', { name: 'Check mic' })
     expect(screen.getByText('Ready')).toBeVisible()
     expect(invokeBridge).not.toHaveBeenCalledWith('test_audio', expect.anything())
@@ -140,9 +142,43 @@ describe('audio preferences', () => {
       if (command === 'test_audio') return new Promise(() => {})
     })
     const { unmount } = render(<AudioSettings close={() => {}} />)
+    await expand()
     fireEvent.click(await screen.findByRole('button', { name: 'Check mic' }))
     unmount()
     expect(invokeBridge).toHaveBeenCalledWith('stop_audio_test')
+  })
+  it('tests only the selected output when microphone access is denied, without saving the draft', async () => {
+    vi.mocked(invokeBridge).mockResolvedValueOnce({ ...env, microphone: 'Denied' })
+    render(<AudioSettings close={() => {}} />)
+    fireEvent.change(await screen.findByLabelText('Output device'), { target: { value: 'desk' } })
+    await expand()
+    fireEvent.click(screen.getByRole('button', { name: 'Test output' }))
+    await screen.findByText('Local audio test complete.')
+    expect(vi.mocked(invokeBridge).mock.calls.filter(([cmd]) => cmd === 'test_audio')).toEqual([
+      ['test_audio', { kind: 'output', preferences: { ...env.preferences, output: 'desk' } }],
+    ])
+    expect(invokeBridge).not.toHaveBeenCalledWith('save_audio', expect.anything())
+    expect(useAudioStore.getState().preferences.output).toBeNull()
+  })
+  it('keeps both local checks unavailable and leaves mute intact during a call', async () => {
+    const active = {
+      serverId: 'night',
+      channelId: 'green',
+      ready: true,
+      muted: true,
+      deafened: false,
+    }
+    useVoiceStore.setState({ active })
+    const { unmount } = render(<AudioSettings close={() => {}} />)
+    await screen.findByText('Leave voice to run a local check.')
+    expect(screen.queryByRole('button', { name: 'Check your headset' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check mic' })).toBeNull()
+    await expand()
+    expect(screen.getByRole('button', { name: 'Test output' })).toBeDisabled()
+    unmount()
+    expect(invokeBridge).not.toHaveBeenCalledWith('test_audio', expect.anything())
+    expect(invokeBridge).not.toHaveBeenCalledWith('stop_audio_test')
+    expect(useVoiceStore.getState().active).toEqual(active)
   })
   it('migrates old records without enabling processing or open mic', () => {
     expect(migratePreferences({ version: 0, master: 75 })).toEqual({ ...defaults, master: 75 })

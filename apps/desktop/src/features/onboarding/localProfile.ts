@@ -9,8 +9,3 @@ export async function createLocalProfile(name: string) {
   void refreshProfileDetails().catch(() => {})
   return created
 }
-
-export function suggestedUsername(name: string | null | undefined): string {
-  const candidate = name?.trim().toLowerCase() ?? ''
-  return /^[a-z0-9_.]{3,32}$/.test(candidate) ? candidate : ''
-}

@@ -61,9 +61,11 @@ existing identity semantics without hostname or expiry revalidation.
   validates the destination locally. **Find server** checks QUIC and HTTPS
   against the expected identity without saving a new pin. A new private
   certificate must qualify for self-signed first use. On explicit Join,
-  the client checks both transports again and saves the policy atomically
-  before connecting with credentials. A profile restored during setup may
-  supply existing trust. A conflict stops the operation.
+  the client checks both transports again. The credential exchange requires
+  the same policy in memory. Only an authenticated Welcome commits the new
+  policy to the device, with an atomic check against the previous policy.
+  Rejected credentials leave the new identity unsaved. A restored profile
+  may supply existing trust. A conflict stops the operation.
 - **Address only.** A new self-signed server requires **Trust and continue**.
   That first-use approval can only create a missing pin. On a first visit an
   interceptor could supply a different self-signed identity. For an independent

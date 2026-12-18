@@ -1,4 +1,5 @@
 import { record } from '../testing/report'
+import { dismissHeadsetCheck } from '../settings/audio/headsetOffer'
 import { invokeBridge } from '../../lib/tauri'
 import type { MemberAction } from '../../lib/generated/MemberAction'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -15,7 +16,7 @@ export const joinVoice = (
     serverId,
     channelId,
     ...(state && { startMuted: state.muted, startDeafened: state.deafened }),
-  })
+  }).then(dismissHeadsetCheck)
 export const leaveVoice = () => invokeBridge<void>('leave_voice')
 // Each invoke runs as its own native task, so a fast tap could apply release
 // before press and leave the gate open. Send each PTT change only after the

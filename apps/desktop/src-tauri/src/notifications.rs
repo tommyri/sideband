@@ -359,7 +359,7 @@ async fn play_idle(app: &AppHandle, server: Option<String>, cue: Cue) -> Result<
     let state = app.state::<AppState>();
     // Serialize output-only cues with device tests and voice setup.
     let _operation = state.operations.lock().await;
-    if state.voice.lock().await.is_some() || state.audio_test.lock().await.is_some() {
+    if state.voice.lock().await.is_some() || state.audio_test.in_progress().await {
         return Err(playback_error());
     }
     let audio = crate::audio::load(app)?;

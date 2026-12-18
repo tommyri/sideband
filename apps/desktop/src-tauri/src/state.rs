@@ -25,7 +25,7 @@ pub struct AppState {
     /// Cancels a specific startup connect even while it owns the operations lock.
     pub(crate) cancelled_startup: tokio::sync::watch::Sender<String>,
     pub voice: Mutex<Option<crate::voice::ActiveVoice>>,
-    pub audio_test: Mutex<Option<Arc<AtomicBool>>>,
+    pub(crate) audio_test: crate::audio::LocalAudioTest,
     pub close_to_tray: AtomicBool,
     /// Custom emoji sets and their image cache, under `emoji/`.
     pub emoji: crate::emoji::Emoji,
@@ -51,7 +51,7 @@ impl AppState {
             operations: Mutex::new(()),
             cancelled_startup: tokio::sync::watch::channel(String::new()).0,
             voice: Mutex::new(None),
-            audio_test: Mutex::new(None),
+            audio_test: crate::audio::LocalAudioTest::default(),
             close_to_tray: AtomicBool::new(true),
             emoji: crate::emoji::Emoji::open(path.join("emoji")),
             diagnostics: crate::diagnostics::Diagnostics::new(),

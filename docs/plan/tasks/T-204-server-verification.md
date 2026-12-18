@@ -96,6 +96,11 @@ arrange a separately confirmed new endpoint. See [host guidance](../../self-host
 
 ## FigCraft review
 
+**18 December update.** The original frame inventory below records the
+verification decision. The active links now lead to the
+[combined profile screen](T-205-first-profile.md#figcraft-review).
+Previous name and confirmation frames are marked **Archive**.
+
 Open [Sideband workspace](../../design/Sideband%20workspace.figcraft) on
 **Join a server** and **Interaction plan**. Frames with
 **· desktop** use 1440 × 900. The others use 760 × 600.

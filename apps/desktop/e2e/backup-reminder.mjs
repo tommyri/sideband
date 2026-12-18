@@ -40,10 +40,8 @@ export async function checkBackupReminder(page, url) {
   const join = async (create) => {
     await page.getByLabel('Server address or invitation').fill('fridaygames.example')
     await button('Find server').click()
-    if (create) {
-      await page.getByLabel('Profile name').fill('Jules')
-      await button('Continue').click()
-    }
+    if (create) await page.getByLabel('Profile name').fill('Jules')
+    await page.getByLabel(/^Username on /).fill('jules')
     await button('Join with profile').click()
     await button('Open #general').click()
   }

@@ -26,6 +26,12 @@ export function parseAddress(
     throw new InvalidHttpsPort()
   return { host: match[1].replace(/^\[|\]$/g, '').toLowerCase(), port, httpsPort: https }
 }
+export function profileNameIssue(value: string): string | undefined {
+  const name = value.trim()
+  if (!name || [...name].length > 64) return 'Choose a profile name between 1 and 64 characters.'
+  if (/\p{Cc}/u.test(name)) return 'Remove control characters from your profile name.'
+}
+
 /**
  * What is wrong with a new username while it is still being typed.
  *

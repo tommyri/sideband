@@ -108,6 +108,9 @@ async function trust() {
   fireEvent.click(screen.getByRole('button', { name: 'Trust and continue' }))
   await screen.findByLabelText(/^Username on /)
 }
+function enterUsername(value: string) {
+  fireEvent.change(screen.getByLabelText('Username on Friends'), { target: { value } })
+}
 describe('onboarding', () => {
   function paste(text: string) {
     fireEvent.paste(screen.getByLabelText('Server address or invitation'), {
@@ -129,7 +132,10 @@ describe('onboarding', () => {
       fireEvent.click(find)
       expect(probeServer).toHaveBeenCalledExactlyOnceWith(address, metadata.fingerprint)
       expect(await screen.findByText('Matches your invitation')).toBeVisible()
-      expect(screen.getByLabelText('Invite code')).toHaveValue(code)
+      expect(screen.getByText('Invitation code included')).toBeVisible()
+      expect(screen.queryByLabelText('Invite code')).toBeNull()
+      expect(screen.getByLabelText('Username on Friends')).toHaveValue('')
+      enterUsername('tommy')
       expect(getPublicServerIcon).not.toHaveBeenCalled()
       expect(approveFingerprint).not.toHaveBeenCalled()
       expect(connect).not.toHaveBeenCalled()
@@ -478,6 +484,7 @@ describe('onboarding', () => {
   })
   it('reports a declined profile without saving the server', async () => {
     await trust()
+    enterUsername('tommy')
     vi.mocked(connect).mockRejectedValue({ code: 'server_1', message: 'internal detail' })
     fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('declined your profile')
@@ -486,6 +493,7 @@ describe('onboarding', () => {
   })
   it('submits one join when Enter repeats before the pending state renders', async () => {
     await trust()
+    enterUsername('tommy')
     const request = deferred<Awaited<ReturnType<typeof connect>>>()
     vi.mocked(connect).mockReturnValue(request.promise)
     const form = screen.getByRole('button', { name: 'Join with profile' }).closest('form')!
@@ -499,6 +507,7 @@ describe('onboarding', () => {
   })
   it('stops when the identity changes during sign-in without re-probing', async () => {
     await trust()
+    enterUsername('tommy')
     vi.mocked(connect).mockRejectedValue({
       code: 'fingerprint_changed',
       fingerprint: 'cd'.repeat(32),
@@ -518,12 +527,11 @@ describe('onboarding', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('lowercase')
     expect(connect).not.toHaveBeenCalled()
   })
-  it('names the server on the username field and in its empty error', async () => {
+  it('requires the guest to choose a username for each new membership', async () => {
     await trust()
-    fireEvent.change(screen.getByLabelText('Username on Friends'), { target: { value: '' } })
+    expect(screen.getByLabelText('Username on Friends')).toHaveValue('')
     fireEvent.change(screen.getByLabelText('Invite code'), { target: { value: 'invite' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Enter your username on Friends.')
+    expect(screen.getByRole('button', { name: 'Join with profile' })).toBeDisabled()
     expect(connect).not.toHaveBeenCalled()
   })
   it('flags a disallowed username character while typing and clears it once fixed', async () => {
@@ -550,6 +558,7 @@ describe('onboarding', () => {
     })
     await discover()
     expect(screen.queryByLabelText('Invite code')).toBeNull()
+    if (register) enterUsername('friend')
     expect(
       screen.getByRole('button', {
         name: register ? 'Join with profile' : 'Sign in with profile',
@@ -690,11 +699,12 @@ describe('onboarding', () => {
     expect(screen.queryByRole('checkbox')).toBeNull()
     choose()
     const username = screen.getByLabelText('Username on Friends')
-    expect(username).toHaveValue('studio')
+    expect(username).toHaveValue('')
     fireEvent.change(username, { target: { value: 'new_studio' } })
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     fireEvent.click(screen.getByRole('button', { name: /Tommy/ }))
-    expect(screen.getByLabelText('Username on Friends')).toHaveValue('tommy')
+    expect(screen.getByLabelText('Username on Friends')).toHaveValue('')
+    enterUsername('other.name')
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     choose()
     expect(screen.getByLabelText('Username on Friends')).toHaveValue('new_studio')
@@ -748,8 +758,9 @@ describe('onboarding', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore profile' }))
     const success = await screen.findByRole('region', { name: 'Welcome back, River' })
     fireEvent.click(within(success).getByRole('button', { name: 'Continue' }))
-    expect(await screen.findByLabelText('Username on Friends')).toHaveValue('river')
-    expect(screen.getByLabelText('Invite code')).toHaveValue(code)
+    expect(await screen.findByLabelText('Username on Friends')).toHaveValue('')
+    expect(screen.queryByLabelText('Invite code')).toBeNull()
+    enterUsername('river')
     expect(probeServer).toHaveBeenCalledTimes(1)
     expect(createLocalProfile).not.toHaveBeenCalled()
     expect(connect).not.toHaveBeenCalled()
@@ -801,6 +812,7 @@ describe('onboarding', () => {
 
   it('keeps the newly opened server when the previous join finally succeeds', async () => {
     await trust()
+    enterUsername('friend')
     const request = deferred<Awaited<ReturnType<typeof connect>>>()
     vi.mocked(connect).mockReturnValueOnce(request.promise)
     fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
@@ -883,7 +895,7 @@ it('uses domain validation without asking for a fingerprint', async () => {
   vi.mocked(probeServer).mockResolvedValue({ ...metadata, publicCertificate: true, trusted: true })
   await discover()
   expect(screen.getByText(/Verified domain/)).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Join with profile' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Join with profile' })).toBeDisabled()
   expect(approveFingerprint).not.toHaveBeenCalled()
 })
 
@@ -925,36 +937,54 @@ it('keeps a failed domain switch out of the join step', async () => {
   expect(connect).not.toHaveBeenCalled()
 })
 
-it('starts with a pasted invitation and keeps it through verification, profile creation and Back', async () => {
+async function firstProfile() {
   vi.mocked(getLocalProfile).mockResolvedValue(null)
-  vi.mocked(createLocalProfile).mockResolvedValue('Åse Lund')
-  const address = await open()
-  expect(screen.getByRole('heading', { name: 'Join a server' })).toBeVisible()
-  fireEvent.paste(address, {
-    clipboardData: { getData: () => link },
-  })
   vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
+  fireEvent.paste(await open(), { clipboardData: { getData: () => link } })
   fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
-  await screen.findByText('Matches your invitation')
   const name = await screen.findByLabelText('Profile name')
+  return {
+    name,
+    username: screen.getByLabelText('Username on Friends'),
+    join: screen.getByRole('button', { name: 'Join with profile' }),
+  }
+}
+
+it('keeps independent names and the edited code through Back, dropping them on Cancel', async () => {
+  const { name, username, join } = await firstProfile()
   expect(name).toHaveFocus()
+  expect(name).toHaveAccessibleDescription('For your devices and backups')
+  expect(username).toHaveAccessibleDescription(/What friends will see/)
   expect(screen.getByText('friends.example:5781')).toBeVisible()
-  const button = screen.getByRole('button', { name: 'Continue' })
-  expect(button).toBeDisabled()
-  fireEvent.change(name, { target: { value: ' Åse Lund ' } })
-  fireEvent.click(button)
-  const username = await screen.findByLabelText('Username on Friends')
+  expect(join).toBeDisabled()
+  fireEvent.change(name, { target: { value: 'Tommy' } })
   expect(username).toHaveValue('')
-  expect(screen.getByLabelText('Invite code')).toHaveValue(code)
-  fireEvent.change(username, { target: { value: 'ase.lund' } })
+  expect(join).toBeDisabled()
+  enterUsername('night.owl')
+  expect(name).toHaveValue('Tommy')
+  fireEvent.change(name, { target: { value: '海 · Åse' } })
+  expect(username).toHaveValue('night.owl')
+  expect(join).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  const field = screen.getByLabelText('Invite code')
+  expect(field).toHaveFocus()
+  expect(field).toHaveValue(code)
+  fireEvent.change(field, { target: { value: '' } })
+  expect(join).toBeDisabled()
+  expect(screen.getByText('Done')).toBeDisabled()
+  fireEvent.change(field, { target: { value: 'replacement' } })
+  fireEvent.click(screen.getByText('Done'))
+  expect(screen.queryByLabelText('Invite code')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(screen.getByText('friends.example')).toBeVisible()
   fireEvent.click(screen.getByText('Find server'))
-  expect(await screen.findByLabelText('Username on Friends')).toHaveValue('ase.lund')
-  expect(screen.getByLabelText('Invite code')).toHaveValue(code)
+  expect(await screen.findByLabelText('Username on Friends')).toHaveValue('night.owl')
+  expect(screen.getByLabelText('Profile name')).toHaveValue('海 · Åse')
+  fireEvent.click(screen.getByText('Edit'))
+  expect(screen.getByLabelText('Invite code')).toHaveValue('replacement')
   expect(connect).not.toHaveBeenCalled()
   expect(probeServer).toHaveBeenCalledTimes(2)
-  expect(createLocalProfile).toHaveBeenCalledExactlyOnceWith('Åse Lund')
+  expect(createLocalProfile).not.toHaveBeenCalled()
   fireEvent.click(screen.getByText('Back'))
   fireEvent.click(screen.getByText('Cancel'))
   vi.mocked(probeServer).mockResolvedValue(metadata)
@@ -964,13 +994,175 @@ it('starts with a pasted invitation and keeps it through verification, profile c
   expect(screen.queryByText('Invitation code included')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
   await screen.findByRole('heading', { name: 'Trust this server?' })
-  expect(screen.queryByRole('checkbox')).toBeNull()
+  fireEvent.click(screen.getByText('Trust and continue'))
+  expect(await screen.findByLabelText('Profile name')).toHaveValue('')
+  expect(screen.getByLabelText('Username on Friends')).toHaveValue('')
+  expect(screen.getByLabelText('Invite code')).toHaveValue('')
 })
+
+it('checks both names and requires a missing code before creating a new profile', async () => {
+  vi.mocked(getLocalProfile).mockResolvedValue(null)
+  await trust()
+  const name = screen.getByLabelText('Profile name')
+  const join = screen.getByRole('button', { name: 'Join with profile' })
+  const invite = screen.getByLabelText('Invite code')
+  expect(invite).toBeRequired()
+  fireEvent.change(name, { target: { value: '🦉'.repeat(65) } })
+  expect(name).toBeInvalid()
+  fireEvent.change(name, { target: { value: '🦉'.repeat(64) } })
+  expect(name).toBeValid()
+  enterUsername('night owl')
+  expect(screen.getByRole('alert')).toHaveTextContent('Usernames can’t contain spaces.')
+  expect(join).toBeDisabled()
+  enterUsername('night_owl')
+  expect(join).toBeDisabled()
+  fireEvent.submit(join.closest('form')!)
+  expect(invite).toHaveFocus()
+  fireEvent.change(invite, { target: { value: 'replacement' } })
+  expect(join).toBeEnabled()
+  expect(createLocalProfile).not.toHaveBeenCalled()
+  expect(connect).not.toHaveBeenCalled()
+})
+
+it('creates once, joins with the fresh revision, and retries only the refused field', async () => {
+  let created = false
+  const request = deferred<string>()
+  vi.mocked(createLocalProfile).mockReturnValue(request.promise)
+  vi.stubGlobal('__TAURI_INTERNALS__', {
+    invoke: async (command: string) =>
+      command === 'server_profile_choices'
+        ? {
+            profiles: created
+              ? [{ id: 'primary', name: 'Åse Lund', username: null, photo: null }]
+              : [],
+            revision: created ? 'fresh' : 'before',
+          }
+        : null,
+  })
+  vi.mocked(connect)
+    .mockRejectedValueOnce({ code: 'server_6' })
+    .mockRejectedValueOnce({ code: 'server_4', message: 'Invalid invite' })
+    .mockRejectedValueOnce({ code: 'unreachable' })
+    .mockResolvedValueOnce({
+      serverId: 'friends.example:5781',
+      label: 'Friends',
+      status: { kind: 'connected' },
+    })
+  const { name, join } = await firstProfile()
+  fireEvent.change(name, { target: { value: ' Åse Lund ' } })
+  enterUsername('owl')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Remember this profile for Friends' }))
+  const form = join.closest('form')!
+  act(() => {
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+  })
+  expect(connect).not.toHaveBeenCalled()
+  created = true
+  await act(async () => request.resolve('Åse Lund'))
+  const membership = {
+    ...address,
+    mode: 'profile',
+    profileId: 'primary',
+    username: 'owl',
+    inviteCode: code,
+    invitationIdentity: metadata.fingerprint,
+    rememberRevision: 'fresh',
+  }
+  expect(connect).toHaveBeenCalledExactlyOnceWith(membership)
+  expect(screen.getByRole('alert')).toHaveTextContent('already taken')
+  expect(screen.getByLabelText('Username on Friends')).toHaveFocus()
+  expect(screen.queryByLabelText('Profile name')).toBeNull()
+  expect(screen.getByText('Åse Lund')).toBeVisible()
+  const retry = screen.getByText('Join with profile')
+  expect(retry).toBeDisabled()
+  enterUsername('night.owl')
+  fireEvent.click(retry)
+  const invite = await screen.findByLabelText('Invite code')
+  expect(invite).toHaveFocus()
+  expect(invite).toHaveValue(code)
+  expect(retry).toBeDisabled()
+  expect(screen.getByLabelText('Username on Friends')).toHaveValue('night.owl')
+  fireEvent.change(invite, { target: { value: 'replacement' } })
+  fireEvent.click(retry)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach')
+  fireEvent.click(retry)
+  await waitFor(() => expect(useAppStore.getState().connectOpen).toBe(false))
+  expect(connect).toHaveBeenCalledTimes(4)
+  expect(connect).toHaveBeenLastCalledWith({
+    ...membership,
+    username: 'night.owl',
+    inviteCode: 'replacement',
+  })
+  expect(createLocalProfile).toHaveBeenCalledExactlyOnceWith('Åse Lund')
+  expect(probeServer).toHaveBeenCalledTimes(1)
+})
+
+it('pauses for a fresh choice if another profile appears during creation', async () => {
+  let created = false
+  vi.stubGlobal('__TAURI_INTERNALS__', {
+    invoke: async (command: string) =>
+      command === 'server_profile_choices'
+        ? {
+            profiles: created
+              ? [
+                  { id: 'primary', name: 'Owl', photo: null, username: null },
+                  { id: 'other', name: 'Studio', photo: null, username: 'studio' },
+                ]
+              : [],
+            revision: 'changed',
+          }
+        : null,
+  })
+  vi.mocked(createLocalProfile).mockImplementation(async (name) => {
+    created = true
+    return name
+  })
+  const { name, join } = await firstProfile()
+  fireEvent.change(name, { target: { value: 'Owl' } })
+  enterUsername('night.owl')
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(join)
+  expect(await screen.findByText('Choose a profile')).toBeVisible()
+  expect(screen.getByRole('checkbox')).not.toBeChecked()
+  expect(connect).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /Owl/ }))
+  expect(screen.getByLabelText('Username on Friends')).toHaveValue('night.owl')
+  expect(createLocalProfile).toHaveBeenCalledOnce()
+})
+
+it.each(['profile_cancelled', 'profile_locked'])(
+  'retains both names after %s during creation',
+  async (code) => {
+    const { name, username, join } = await firstProfile()
+    vi.mocked(createLocalProfile)
+      .mockRejectedValueOnce({ code, message: 'Access cancelled' })
+      .mockResolvedValueOnce('海 · Åse')
+    vi.mocked(connect).mockRejectedValueOnce({ code: 'timeout' })
+    fireEvent.change(name, { target: { value: '海 · Åse' } })
+    enterUsername('night.owl')
+    fireEvent.click(join)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      code === 'profile_locked' ? 'Unlock your system keyring' : 'Access cancelled',
+    )
+    expect(name).toHaveValue('海 · Åse')
+    expect(username).toHaveValue('night.owl')
+    expect(connect).not.toHaveBeenCalled()
+    fireEvent.click(join)
+    await screen.findByText(/did not respond/)
+    expect(screen.getByLabelText('Username on Friends')).toHaveValue('night.owl')
+    expect(screen.getByText('海 · Åse')).toBeVisible()
+    expect(connect).toHaveBeenCalledOnce()
+    expect(probeServer).toHaveBeenCalledOnce()
+  },
+)
 
 it('keeps a verified destination when an existing profile owner cancels a restore', async () => {
   vi.mocked(getLocalProfile).mockResolvedValue(null)
   vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
   await discover()
+  fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: '海' } })
+  enterUsername('night.owl')
   fireEvent.click(await screen.findByRole('button', { name: 'I already have a profile' }))
   expect(screen.getByRole('button', { name: 'Link this computer' })).toBeEnabled()
   fireEvent.click(screen.getByRole('button', { name: 'Restore from backup' }))
@@ -979,7 +1171,12 @@ it('keeps a verified destination when an existing profile owner cancels a restor
   const recovery = screen.getByRole('dialog', { name: 'Profile recovery' })
   fireEvent.click(within(recovery).getByRole('button', { name: 'Back' }))
   await waitFor(() => expect(restore).not.toBeInTheDocument())
-  expect(screen.getByRole('heading', { name: 'Name your profile' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Join Friends' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Link this computer' })).toHaveFocus()
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(screen.getByLabelText('Profile name')).toHaveFocus()
+  expect(screen.getByLabelText('Profile name')).toHaveValue('海')
+  expect(screen.getByLabelText('Username on Friends')).toHaveValue('night.owl')
   expect(screen.getByText('friends.example:5781')).toBeVisible()
   expect(createLocalProfile).not.toHaveBeenCalled()
   expect(connect).not.toHaveBeenCalled()
@@ -1034,7 +1231,7 @@ it('joins with a profile after trust and keeps the profile available when an inv
   await discover()
   expect(connect).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Trust and continue' }))
-  expect(await screen.findByLabelText(/^Username on /)).toHaveValue('tommy')
+  expect(await screen.findByLabelText(/^Username on /)).toHaveValue('')
   expect(screen.queryByLabelText('Password')).toBeNull()
   fireEvent.change(screen.getByLabelText(/^Username on /), { target: { value: 'tommy!' } })
   expect(screen.getByRole('alert')).toHaveTextContent('“!” can’t be used')
@@ -1087,9 +1284,29 @@ it('lets a returning profile sign in to an invite-only server without another co
   })
   await discover()
   expect(screen.getByLabelText('Invite code')).not.toBeRequired()
+  enterUsername('tommy')
   fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
   await waitFor(() => expect(useAppStore.getState().connectOpen).toBe(false))
   expect(connect).toHaveBeenCalledWith(expect.objectContaining({ mode: 'profile', inviteCode: '' }))
+})
+
+it('offers link and restore instead of creating a new profile when enrollment is closed', async () => {
+  vi.mocked(getLocalProfile).mockResolvedValue(null)
+  vi.mocked(probeServer).mockResolvedValue({
+    ...metadata,
+    trusted: true,
+    registrationMode: 'closed',
+  })
+  fireEvent.paste(await open(), { clipboardData: { getData: () => link } })
+  fireEvent.click(screen.getByText('Find server'))
+  expect(await screen.findByText('Link this computer')).toHaveFocus()
+  expect(screen.getByText('Restore from backup')).toBeEnabled()
+  expect(screen.queryByLabelText('Profile name')).toBeNull()
+  expect(screen.queryByText('Join with profile')).toBeNull()
+  fireEvent.click(screen.getByText('Back'))
+  expect(screen.getByText('Find server')).toHaveFocus()
+  expect(createLocalProfile).not.toHaveBeenCalled()
+  expect(connect).not.toHaveBeenCalled()
 })
 
 it('signs in with an existing profile on a closed server without requesting registration details', async () => {

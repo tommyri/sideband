@@ -215,6 +215,7 @@ export function connectRoom(options) {
   }
   window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
   window.pttEvents = []
+  window.emitAudioLevel = (level) => emit('ss://audio-level', level)
   window.openAppLink = (url) => emit('deep-link://new-url', [url])
   window.pictureScroll = (label, steps) => emit('ss://picture-scroll', [label, steps])
   window.pictureClick = (label, double) => emit('ss://picture-click', [label, double])

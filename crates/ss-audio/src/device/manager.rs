@@ -100,6 +100,14 @@ impl DeviceManager {
         snapshot(Listing::WithInputs).0
     }
 
+    /// The device list and the default input and output from the same poll.
+    #[must_use]
+    pub fn available_devices_and_defaults() -> (Vec<DeviceInfo>, Option<DeviceId>, Option<DeviceId>)
+    {
+        let (devices, defaults) = snapshot(Listing::WithInputs);
+        (devices, defaults.input, defaults.output)
+    }
+
     /// Devices visible right now, with each capture device's
     /// [`DeviceInfo::input_channels`].
     #[must_use]
@@ -273,6 +281,8 @@ impl Drop for DeviceManager {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         if let Some(thread) = self.thread.take() {
+            // Don't hold up a voice join for the remainder of the poll interval.
+            thread.thread().unpark();
             let _ = thread.join();
         }
     }
@@ -378,7 +388,7 @@ fn input_channels(device: &cpal::Device) -> Option<u16> {
 fn poll_loop(stop: &AtomicBool, active: &Mutex<Active>, tx: &SyncSender<DeviceEvent>) {
     let (mut previous, mut previous_defaults) = snapshot(Listing::Inventory);
     while !stop.load(Ordering::Acquire) {
-        thread::sleep(POLL_INTERVAL);
+        thread::park_timeout(POLL_INTERVAL);
         if stop.load(Ordering::Acquire) {
             break;
         }

@@ -319,43 +319,86 @@
   color: var(--mint);
   margin-top: 14px;
 }
+.join-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 30px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.join-label span {
+  font-size: 13px;
+  color: var(--secondary);
+}
+.join-server[data-setup] .join-content {
+  padding-bottom: 6px;
+}
+.join-server[data-setup] .join-primary:disabled {
+  background: var(--panel-raised);
+  color: var(--muted);
+  opacity: 1;
+}
+.join-server[data-setup] .join-content h2 {
+  margin-bottom: 18px;
+}
 .join-server[data-setup] .join-intro {
-  margin-bottom: 26px;
+  margin-bottom: 29px;
+}
+.join-server[data-setup] .join-profile {
+  min-height: 50px;
+  margin-block: 0 32px;
+}
+.join-server[data-setup] .join-field:not(.join-code) input {
+  margin-top: 6px;
+}
+.join-server[data-setup] .join-field + .join-field:not(.join-code) {
+  margin-top: 14px;
+}
+.join-server[data-setup] .join-content > .join-error {
+  margin: 4px 0 12px;
+}
+.join-code {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 42px;
+}
+.join-code p,
+.join-code input {
+  margin: 0;
+}
+.join-code input {
+  flex: 1;
+  min-width: 0;
+  max-width: 308px;
+}
+.join-code label {
+  flex: 0 0 84px;
+}
+.join-code .join-link {
+  min-width: 58px;
+}
+.join-server[data-setup] .join-remember {
+  margin-top: 8px;
+}
+.join-server[data-setup] .remember-profile {
+  margin-block: 15px;
 }
 .join-server[data-setup] .join-back {
-  margin-top: 35px;
+  margin-top: 7px;
 }
-.join-server[data-setup] .join-actions > .join-link {
+.join-server[data-setup] .join-secondary {
   min-width: 230px;
 }
-.join-server[data-setup] .join-actions {
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 34px;
+.join-server .join-existing-actions .join-secondary {
+  min-width: 200px;
 }
-.join-server[data-setup] .join-actions button {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  line-height: 20px;
+.join-server .join-existing-actions .join-secondary + .join-secondary {
+  min-width: 208px;
 }
-.join-existing-actions {
-  display: grid;
-  gap: 1px;
-  justify-items: start;
-}
-.join-server[data-setup] .join-content:has(.join-existing-actions) .join-back {
-  margin-top: 0;
-}
-.join-server[data-setup] .join-actions .join-link {
-  padding-inline: 20px;
-  min-height: 42px;
-  color: var(--text);
-  background: var(--panel-raised);
-  border-radius: 8px;
-}
-.join-server[data-setup] .join-actions .join-link:enabled:hover {
-  background: var(--panel-hover);
+.join-server .join-existing-actions + .join-back {
+  margin-top: 18px;
 }
 @media (max-width: 480px) {
   .join-header {

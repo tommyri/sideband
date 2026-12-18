@@ -26,10 +26,7 @@ enum Check {
     Relay,
     Address,
     MigrateToPublic,
-    Invitation {
-        expected: TrustPolicy,
-        joining: bool,
-    },
+    Invitation(TrustPolicy),
 }
 
 fn parse_invitation_identity(value: &str) -> Result<TrustPolicy, ApiError> {
@@ -48,23 +45,81 @@ fn parse_invitation_identity(value: &str) -> Result<TrustPolicy, ApiError> {
     Ok(TrustPolicy::PinnedCertificate { fingerprint })
 }
 
-/// Recheck both transports at Join before releasing any credentials. The
-/// authenticated connection will itself require the same saved policy.
+/// One verified destination. The transport reads this policy during the
+/// handshake, but a refused sign-in cannot add a server to the pin store.
+pub(crate) struct InvitationTrust {
+    pins: Arc<dyn PinStore>,
+    server: ServerId,
+    previous: Option<TrustPolicy>,
+    expected: TrustPolicy,
+}
+
+impl PinStore for InvitationTrust {
+    fn policy(&self, server: &ServerId) -> Result<Option<TrustPolicy>, ss_net::Error> {
+        if server != &self.server
+            || self
+                .pins
+                .policy(server)?
+                .is_some_and(|p| p != self.expected)
+        {
+            return Err(ss_net::Error::Config("server trust changed during sign-in"));
+        }
+        Ok(Some(self.expected))
+    }
+
+    fn compare_exchange(
+        &self,
+        _: &ServerId,
+        _: Option<TrustPolicy>,
+        _: TrustPolicy,
+    ) -> Result<(), ss_net::Error> {
+        Err(ss_net::Error::Config(
+            "invitation trust is read-only during sign-in",
+        ))
+    }
+}
+
+impl InvitationTrust {
+    pub(crate) fn remember(&self) -> Result<(), ApiError> {
+        self.pins
+            .compare_exchange(&self.server, self.previous, self.expected)
+            .map_err(|e| ApiError::new("pin_store", e.to_string()))
+    }
+}
+
+/// Check both transports again at Join, before releasing credentials.
 pub(crate) async fn verify_invitation(
     address: &ss_client_core::ServerAddr,
     pins: Arc<dyn PinStore>,
     identity: &str,
-) -> Result<(), ApiError> {
+) -> Result<Arc<InvitationTrust>, ApiError> {
     let target = ProbeInput {
         host: address.host.clone(),
         port: address.port,
         https_port: address.https_port,
     };
-    let check = Check::Invitation {
-        expected: parse_invitation_identity(identity)?,
-        joining: true,
-    };
-    checked_probe(target, pins, check).await.map(|_| ())
+    let server = address.id().map_err(super::commands::api_error)?;
+    let expected = parse_invitation_identity(identity)?;
+    let previous = pins
+        .policy(&server)
+        .map_err(|e| ApiError::new("pin_store", e.to_string()))?;
+    checked_probe(target, pins.clone(), Check::Invitation(expected)).await?;
+    if pins
+        .policy(&server)
+        .map_err(|e| ApiError::new("pin_store", e.to_string()))?
+        != previous
+    {
+        return Err(ApiError::new(
+            "pin_store",
+            "Server trust changed during verification. Try again.",
+        ));
+    }
+    Ok(Arc::new(InvitationTrust {
+        pins,
+        server,
+        previous,
+        expected,
+    }))
 }
 
 /// Server metadata from `GET /api/v1/server`.
@@ -238,10 +293,9 @@ async fn probe_with_policy(
     // identity must still qualify for first-use self-signed verification.
     let required = match check {
         Check::MigrateToPublic => Some(TrustPolicy::PublicCertificate),
-        Check::Invitation {
-            expected: TrustPolicy::PublicCertificate,
-            ..
-        } => previous_policy.or(Some(TrustPolicy::PublicCertificate)),
+        Check::Invitation(TrustPolicy::PublicCertificate) => {
+            previous_policy.or(Some(TrustPolicy::PublicCertificate))
+        }
         _ => previous_policy,
     };
     if let Some(policy) = required {
@@ -262,7 +316,7 @@ async fn probe_with_policy(
             .into(),
         ));
     }
-    if let Check::Invitation { expected, .. } = check
+    if let Check::Invitation(expected) = check
         && policy != expected
     {
         return Err(ApiError::new(
@@ -272,10 +326,7 @@ async fn probe_with_policy(
     }
     let private_invitation = matches!(
         check,
-        Check::Invitation {
-            expected: TrustPolicy::PinnedCertificate { .. },
-            ..
-        }
+        Check::Invitation(TrustPolicy::PinnedCertificate { .. })
     );
     let metadata = server_metadata(policy, &address.host, input.https_port)
         .await
@@ -297,11 +348,7 @@ async fn probe_with_policy(
             "HTTPS metadata and QUIC certificate do not match.",
         ));
     }
-    let remember = match check {
-        Check::Invitation { joining, .. } => joining,
-        _ => policy == TrustPolicy::PublicCertificate,
-    };
-    if remember {
+    if !matches!(check, Check::Invitation(_)) && policy == TrustPolicy::PublicCertificate {
         pins.compare_exchange(&id, previous_policy, policy)
             .map_err(|e| ApiError::new("pin_store", e.to_string()))?;
     }
@@ -312,7 +359,7 @@ async fn probe_with_policy(
         registration_mode: metadata.registration_mode,
         fingerprint: fingerprint.to_string(),
         previous_fingerprint: previous.map(|p| p.to_string()),
-        trusted: matches!(check, Check::Invitation { .. })
+        trusted: matches!(check, Check::Invitation(_))
             || policy == TrustPolicy::PublicCertificate
             || previous == Some(fingerprint),
         public_certificate: policy == TrustPolicy::PublicCertificate,
@@ -332,10 +379,7 @@ pub async fn probe_server(
     let id = ServerId::new(&input.host, input.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
     let check = match invitation_identity.as_deref() {
-        Some(value) => Check::Invitation {
-            expected: parse_invitation_identity(value)?,
-            joining: false,
-        },
+        Some(value) => Check::Invitation(parse_invitation_identity(value)?),
         None => Check::Address,
     };
     let pins = profile_pins(&state, &id, invitation_identity.is_some())?;
@@ -675,10 +719,7 @@ mod tests {
         checked_probe(
             input.clone(),
             pins,
-            Check::Invitation {
-                expected: parse_invitation_identity(value)?,
-                joining: false,
-            },
+            Check::Invitation(parse_invitation_identity(value)?),
         )
         .await
     }
@@ -709,7 +750,8 @@ mod tests {
         }
         let error = verify_invitation(address, pins.clone(), "public")
             .await
-            .unwrap_err();
+            .err()
+            .unwrap();
         assert_eq!(error.code, "certificate_validation");
         assert!(pins.policy(&id).unwrap().is_none());
 
@@ -744,24 +786,25 @@ mod tests {
             verify_invitation(address, race.clone(), value),
             async { race.set(&id, other).unwrap() }
         );
-        assert_eq!(attempt.unwrap_err().code, "pin_store");
+        assert_eq!(attempt.err().unwrap().code, "pin_store");
         assert_eq!(race.get(&id).unwrap(), Some(other));
 
-        verify_invitation(address, pins.clone(), value)
+        let pending = verify_invitation(address, pins.clone(), value)
             .await
             .unwrap();
+        assert_eq!(pins.policy(&id).unwrap(), None);
         assert_eq!(
-            pins.policy(&id).unwrap(),
+            pending.policy(&id).unwrap(),
             Some(parse_invitation_identity(value).unwrap())
         );
-
         pins.set(&id, other).unwrap();
+        assert!(pending.policy(&id).is_err());
+        assert_eq!(pending.remember().unwrap_err().code, "pin_store");
+        assert_eq!(pins.get(&id).unwrap(), Some(other));
+
         for check in [
             Check::Address,
-            Check::Invitation {
-                expected: parse_invitation_identity(value).unwrap(),
-                joining: true,
-            },
+            Check::Invitation(parse_invitation_identity(value).unwrap()),
         ] {
             let error = checked_probe(input.clone(), pins.clone(), check)
                 .await
@@ -794,7 +837,8 @@ mod tests {
         let pins = Arc::new(MemoryPinStore::default());
         let error = verify_invitation(&wrong, pins.clone(), value)
             .await
-            .unwrap_err();
+            .err()
+            .unwrap();
         https.abort();
         assert_eq!(error.code, "invitation_mismatch");
         assert!(pins.policy(&address.id().unwrap()).unwrap().is_none());
@@ -953,15 +997,29 @@ mod tests {
             "failed public validation must preserve explicit trust"
         );
 
-        let client = Client::connect_with_storage(
-            address.clone(),
-            crate::test_support::member(&address, "owner", &invite),
-            pins.clone(),
-            storage.clone(),
-        )
-        .await
-        .unwrap();
-        assert_native_logo(&client, &input, &*pins).await;
+        // A fresh installation can retry a rejected code. The first attempt
+        // must not trust the server or persist a session.
+        let guest = tempfile::tempdir().unwrap();
+        let state = AppState::open(guest.path()).unwrap();
+        let supplied_identity = identity.fingerprint_text();
+        let attempt = |code: &str| {
+            crate::commands::sign_in(
+                &state,
+                address.clone(),
+                crate::test_support::member(&address, "owner", code),
+                storage.clone(),
+                Some(&supplied_identity),
+                None,
+            )
+        };
+        let refused = attempt("invalid").await.err().unwrap();
+        assert_eq!(refused.code, "server_4");
+        assert_eq!(state.pins.policy(&id).unwrap(), None);
+        assert_eq!(storage.session(&id).unwrap(), None);
+
+        let client = attempt(&invite).await.unwrap();
+        assert_eq!(state.pins.policy(&id).unwrap(), old_policy);
+        assert_native_logo(&client, &input, &*state.pins).await;
         client.close().await;
         let reopened = Arc::new(DesktopStorage::open(dir.path().join("sessions.json")).unwrap());
         let client = Client::connect_with_storage(

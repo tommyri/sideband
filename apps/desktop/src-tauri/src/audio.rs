@@ -1,27 +1,34 @@
 //! Persisted preferences and local-only device checks. No PCM crosses IPC.
+mod preview;
+
 use crate::{state::AppState, types::ApiError};
+use preview::TestKind;
 use serde::{Deserialize, Serialize};
 use ss_audio::{
-    device::{CaptureChannel, DeviceInfo, DeviceManager, GraphConfig},
+    device::{CaptureChannel, DeviceInfo, DeviceManager, Error as DeviceError},
     processing::{Backend, NoiseSuppression, ProcessingConfig, SuppressionLevel},
     vad,
 };
 use ss_client_core::{AudioConfig, TalkGate, voice::DeviceBackend};
-use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Duration};
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_store::StoreExt;
+use tokio::sync::{Mutex, watch};
 use ts_rs::TS;
 
 fn error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new("audio", e.to_string())
 }
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+const DEVICE_UNAVAILABLE: &str =
+    "Selected device is unavailable; choose System default or reconnect it";
+fn device_error(e: DeviceError) -> ApiError {
+    match e {
+        DeviceError::PermissionDenied => ApiError::new("microphone_denied", e.to_string()),
+        DeviceError::NoDevice => ApiError::new("audio_device_unavailable", DEVICE_UNAVAILABLE),
+        _ => error(e),
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(default, rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct AudioPreferences {
@@ -75,6 +82,13 @@ impl AudioPreferences {
         self.mode == "ptt" && self.binding.trim().is_empty()
     }
 
+    fn only_devices_changed(&self, mut previous: Self) -> bool {
+        previous.input.clone_from(&self.input);
+        previous.input_channel = self.input_channel;
+        previous.output.clone_from(&self.output);
+        *self == previous
+    }
+
     pub fn config(&self) -> Result<AudioConfig, ApiError> {
         if self.version != 1
             || self.input_channel > MAX_INPUT_CHANNEL
@@ -126,7 +140,15 @@ impl AudioPreferences {
         }
         let devices = DeviceManager::available_devices();
         let resolve = |id: &Option<String>, input: bool| -> Result<_, ApiError> {
-            id.as_ref().map(|id| devices.iter().find(|d| d.id.as_str() == id && if input { d.input } else { d.output }).map(|d| d.id.clone()).ok_or_else(|| error("Selected device is unavailable; choose System default or reconnect it"))).transpose()
+            id.as_ref()
+                .map(|id| {
+                    devices
+                        .iter()
+                        .find(|d| d.id.as_str() == id && if input { d.input } else { d.output })
+                        .map(|d| d.id.clone())
+                        .ok_or_else(|| device_error(DeviceError::NoDevice))
+                })
+                .transpose()
         };
         Ok(AudioConfig {
             input_device: resolve(&self.input, true)?,
@@ -253,6 +275,7 @@ pub struct AudioEnvironment {
     /// The system default input, whose inputs the select offers while the
     /// microphone is "System default".
     default_input: Option<String>,
+    default_output: Option<String>,
     microphone: String,
     apple: bool,
     sonora: bool,
@@ -268,14 +291,14 @@ pub async fn audio_environment(app: tauri::AppHandle) -> Result<AudioEnvironment
     tauri::async_runtime::spawn_blocking(move || {
         let caps = ss_input::Backend::detect().capabilities();
         let (preferences, open_microphone_removed) = read_preferences(&app)?;
+        let (devices, default_input, default_output) =
+            DeviceManager::available_devices_and_defaults();
         Ok(AudioEnvironment {
             preferences,
             open_microphone_removed,
-            devices: DeviceManager::available_devices()
-                .into_iter()
-                .map(AudioDevice::from)
-                .collect(),
-            default_input: DeviceManager::system_default_input().map(|id| id.as_str().to_owned()),
+            devices: devices.into_iter().map(AudioDevice::from).collect(),
+            default_input: default_input.map(|id| id.to_string()),
+            default_output: default_output.map(|id| id.to_string()),
             microphone: format!("{:?}", ss_audio::device::microphone_access()),
             apple: cfg!(target_os = "macos"),
             sonora: Backend::Sonora.is_available(),
@@ -296,7 +319,7 @@ pub async fn save_audio(
     preferences: AudioPreferences,
 ) -> Result<(), ApiError> {
     let _op = state.operations.lock().await;
-    if state.audio_test.lock().await.is_some() {
+    if state.audio_test.in_progress().await {
         return Err(error("Stop the local audio test before applying settings"));
     }
     let config = preferences.config()?;
@@ -306,7 +329,11 @@ pub async fn save_audio(
     {
         return Err(error("That key is used to pause or resume sharing."));
     }
-    if preferences.needs_global_ptt() && !app.state::<crate::input::InputManager>().has_global_ptt()
+    // A first headset selection may leave an already unassigned key alone.
+    // Never allow this to remove a binding or change the talking mode.
+    if preferences.needs_global_ptt()
+        && !app.state::<crate::input::InputManager>().has_global_ptt()
+        && !preferences.only_devices_changed(load(&app)?)
     {
         return Err(error("Push-to-talk needs a key."));
     }
@@ -365,133 +392,153 @@ pub async fn audio_level(state: State<'_, AppState>) -> Result<f32, ApiError> {
         .as_ref()
         .map_or(-96.0, |v| v.session.input_level()))
 }
+
+/// The only receiver is owned by the queued check, then by the device worker.
+/// Its drop proves all streams have been released, even on error or panic.
+pub(crate) struct LocalAudioTest(Mutex<watch::Sender<bool>>);
+
+impl Default for LocalAudioTest {
+    fn default() -> Self {
+        Self(Mutex::new(watch::channel(false).0))
+    }
+}
+
+impl LocalAudioTest {
+    pub(crate) async fn in_progress(&self) -> bool {
+        !self.0.lock().await.is_closed()
+    }
+
+    pub(crate) async fn begin(&self) -> Result<watch::Receiver<bool>, ApiError> {
+        let stop = self.0.lock().await;
+        if !stop.is_closed() {
+            return Err(error("An audio test is already running"));
+        }
+        stop.send_replace(false);
+        Ok(stop.subscribe())
+    }
+
+    pub(crate) async fn cancel_and_wait(&self) {
+        let stop = self.0.lock().await;
+        stop.send_replace(true);
+        stop.closed().await;
+    }
+}
+
 #[tauri::command]
 pub async fn stop_audio_test(state: State<'_, AppState>) -> Result<(), ApiError> {
-    if let Some(stop) = state.audio_test.lock().await.as_ref() {
-        stop.store(true, Ordering::Release);
-    }
+    state.audio_test.cancel_and_wait().await;
     Ok(())
 }
+
 #[tauri::command]
 pub async fn test_audio(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     preferences: AudioPreferences,
-    kind: String,
+    kind: TestKind,
 ) -> Result<f32, ApiError> {
-    let stop = Arc::new(AtomicBool::new(false));
-    {
-        let _op = state.operations.lock().await;
-        if state.voice.lock().await.is_some() {
-            return Err(error("Leave voice before running a local device test"));
-        }
-        let mut test = state.audio_test.lock().await;
-        if test.is_some() {
-            return Err(error("An audio test is already running"));
-        }
-        *test = Some(Arc::clone(&stop));
-    }
-    let target = app.clone();
-    let result =
-        tauri::async_runtime::spawn_blocking(move || preview(&target, &preferences, &kind, &stop))
-            .await
-            .map_err(error);
-    *state.audio_test.lock().await = None;
-    result?
+    run_test(&state, move |stop| {
+        preview::run(&app, preferences, kind, stop)
+    })
+    .await
 }
-fn preview(
-    app: &tauri::AppHandle,
-    preferences: &AudioPreferences,
-    kind: &str,
-    stop: &AtomicBool,
+
+async fn run_test(
+    state: &AppState,
+    check: impl FnOnce(&watch::Receiver<bool>) -> Result<f32, ApiError> + Send + 'static,
 ) -> Result<f32, ApiError> {
-    if !["mic", "output", "calibrate"].contains(&kind) {
-        return Err(error("Unknown audio test"));
-    }
-    let config = preferences.config()?;
-    let manager = DeviceManager::new();
-    let mut capture = if kind == "output" {
-        None
-    } else {
-        Some(
-            manager
-                .open_capture(
-                    config.input_device.as_ref(),
-                    GraphConfig::MONO.with_input(config.input_channel),
-                )
-                .map_err(error)?,
-        )
+    // Register before waiting. A voice join may already own operations
+    // while waiting for this check to release its reservation.
+    let mut stop = state.audio_test.begin().await?;
+    let in_voice = tokio::select! {
+        _ = stop.changed() => return Err(test_stopped()),
+        active = async {
+            let _op = state.operations.lock().await;
+            state.voice.lock().await.is_some()
+        } => active,
     };
-    let mut playback = if kind == "calibrate" {
-        None
-    } else {
-        Some(
-            manager
-                .open_playback(config.output_device.as_ref(), GraphConfig::STEREO)
-                .map_err(error)?,
-        )
-    };
-    let start = Instant::now();
-    let mut delay = std::collections::VecDeque::from(vec![0.0_f32; 48_000]);
-    let mut levels = Vec::new();
-    let mut frame = Vec::with_capacity(480);
-    let mut phase = 0.0_f32;
-    let duration = Duration::from_secs(if kind == "calibrate" {
-        2
-    } else if kind == "output" {
-        1
-    } else {
-        10
-    });
-    while start.elapsed() < duration && !stop.load(Ordering::Acquire) {
-        if let Some((_, consumer)) = &mut capture {
-            while frame.len() < 480 {
-                match consumer.pop() {
-                    Ok(s) => frame.push(s),
-                    Err(_) => break,
-                }
-            }
-            if frame.len() == 480 {
-                let db = (10.0
-                    * (frame.iter().map(|s| s * s).sum::<f32>() / 480.0)
-                        .max(1e-10)
-                        .log10())
-                .clamp(-96.0, 0.0);
-                levels.push(db);
-                let _ = app.emit("ss://audio-level", db);
-                if let Some((_, producer)) = &mut playback {
-                    for sample in &frame {
-                        delay.push_back(*sample);
-                        let sample = delay.pop_front().unwrap_or_default() * config.master_gain;
-                        let _ = producer.push(sample.clamp(-1.0, 1.0));
-                        let _ = producer.push(sample.clamp(-1.0, 1.0));
-                    }
-                }
-                frame.clear();
-            }
-        } else if let Some((_, producer)) = &mut playback {
-            for _ in 0..480 {
-                let sample = phase.sin() * 0.15 * config.master_gain * config.cue_gain;
-                phase += 440.0 * std::f32::consts::TAU / 48_000.0;
-                let _ = producer.push(sample);
-                let _ = producer.push(sample);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(if kind == "output" { 10 } else { 2 }));
+    if in_voice {
+        return Err(error("Leave voice before running a local device test"));
     }
-    if stop.load(Ordering::Acquire) {
-        return Err(error("Audio test stopped"));
+    tauri::async_runtime::spawn_blocking(move || {
+        check_test(&stop, false)?;
+        check(&stop)
+    })
+    .await
+    .map_err(error)?
+}
+
+fn test_stopped() -> ApiError {
+    ApiError::new("audio_test_stopped", "Audio test stopped")
+}
+
+fn check_test(stop: &watch::Receiver<bool>, lost_device: bool) -> Result<(), ApiError> {
+    if *stop.borrow() {
+        return Err(test_stopped());
     }
-    if kind == "calibrate" && levels.len() < 100 {
-        return Err(error("Not enough microphone samples to calibrate"));
+    if lost_device {
+        return Err(device_error(DeviceError::NoDevice));
     }
-    levels.sort_by(f32::total_cmp);
-    Ok((levels.get(levels.len() / 2).copied().unwrap_or(-52.0) + 12.0).clamp(-96.0, 0.0))
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_first_devices_without_a_key_cannot_remove_a_key_or_change_mode() {
+        let edited = AudioPreferences {
+            input: Some("headset".into()),
+            input_channel: 2,
+            output: Some("speakers".into()),
+            ..Default::default()
+        };
+        assert!(edited.only_devices_changed(AudioPreferences::default()));
+        assert!(!edited.only_devices_changed(AudioPreferences {
+            binding: "KeyV".into(),
+            ..Default::default()
+        }));
+        assert!(!edited.only_devices_changed(AudioPreferences {
+            mode: "vad".into(),
+            ..Default::default()
+        }));
+    }
+
+    #[tokio::test]
+    async fn closing_audio_while_waiting_for_a_connection_never_opens_a_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::open(dir.path()).unwrap();
+        let connection = state.operations.lock().await;
+        let pending = run_test(&state, |_| panic!("cancelled test opened a device"));
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            _ = &mut pending => panic!("test did not wait for the connection"),
+            () = std::future::ready(()) => {}
+        }
+        let (result, ()) = tokio::join!(pending, state.audio_test.cancel_and_wait());
+        drop(connection);
+        assert_eq!(result.unwrap_err().message, "Audio test stopped");
+        assert!(!state.audio_test.in_progress().await);
+        assert!(run_test(&state, |_| Ok(0.0)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn device_loss_releases_the_test_and_allows_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::open(dir.path()).unwrap();
+        let failed = run_test(&state, |stop| {
+            check_test(stop, false)?;
+            check_test(stop, true)?;
+            panic!("device loss did not stop the test");
+        })
+        .await;
+        assert_eq!(failed.unwrap_err().message, DEVICE_UNAVAILABLE);
+        assert!(!state.audio_test.in_progress().await);
+        assert!(run_test(&state, |_| Ok(0.0)).await.is_ok());
+    }
+
     #[test]
     fn stored_open_mic_becomes_voice_activation_before_join() {
         let (mut prefs, notice) = decode(Some(serde_json::json!({

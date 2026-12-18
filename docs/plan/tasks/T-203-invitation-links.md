@@ -83,6 +83,11 @@ with disposable invitations, starting on Windows.
 
 ## FigCraft review
 
+**18 December update.** The original frame inventory below records the
+verification decision. The active links now lead to the
+[combined profile screen](T-205-first-profile.md#figcraft-review).
+Previous name and confirmation frames are marked **Archive**.
+
 Open [Sideband workspace](../../design/Sideband%20workspace.figcraft) on
 **Join a server** and **Interaction plan**. The
 [replay script](../../design/replay/invitation-links.py) checks both routes
@@ -99,7 +104,7 @@ Frames ending in **· desktop** are 1440 × 900.
 
 Start at **Host · Web link**. Select **Copy link**, then the confirmation
 to play the guest’s part. Choose **Open Sideband**, **Find server**, the
-name field, **Continue** and **Join with profile**. Repeat from **Host ·
+profile name, the username and **Join with profile**. Repeat from **Host ·
 Direct link** to see **Matches your invitation** during profile setup.
 There is no intermediate trust prompt on a match.
 Try **Guest · Replace invitation** separately.

@@ -6,11 +6,13 @@ import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
 import {
   checkInvitation,
+  checkProfileRetry,
   checkAddress,
   checkStartupLink,
   checkPairingFirst,
 } from './invitation.mjs'
 import { checkPreferredServer } from './preferred-server.mjs'
+import { checkHeadset } from './headset.mjs'
 import { checkBackupReminder } from './backup-reminder.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
 import { checkDiagnostics } from './diagnostics.mjs'
@@ -42,7 +44,13 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
-  for (const check of [checkInvitation, checkAddress, checkStartupLink, checkPairingFirst]) {
+  for (const check of [
+    checkInvitation,
+    checkProfileRetry,
+    checkAddress,
+    checkStartupLink,
+    checkPairingFirst,
+  ]) {
     test(`Invitation delivery ${check.name} at ${viewport.width}px`, async (t) => {
       const page = await browser.newPage({ viewport })
       t.after(() => page.close())
@@ -50,6 +58,12 @@ for (const viewport of [
       await check(page, 'http://127.0.0.1:' + server.httpServer.address().port)
     })
   }
+  test(`Local headset check from Welcome and Settings at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkHeadset(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
   test(`Preferred server opens Welcome after explicit recovery at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
@@ -678,6 +692,7 @@ for (const viewport of [
     await button('Welcome').click()
     await heading('Welcome to Night Shift').waitFor()
     await dock.getByText('Backstage', { exact: true }).waitFor()
+    assert.equal(await button('Check your headset').count(), 0)
     await button('Leave voice').click()
     await dock.waitFor({ state: 'detached' })
     await heading('Welcome').waitFor()
@@ -964,12 +979,13 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
   await find.click()
   const join = dialog.getByRole('button', { name: 'Join with profile' })
   const back = dialog.getByRole('button', { name: 'Back', exact: true })
-  await assertReachable(join)
+  assert.ok(await join.isDisabled())
   await assertReachable(back)
   assert.equal(await dialog.locator('.profile-picture').textContent(), 'T')
   assert.ok(await dialog.getByText('Tommy', { exact: true }).isVisible())
-  assert.equal(await dialog.getByLabel(/^Username on /).inputValue(), 'tommy')
+  assert.equal(await dialog.getByLabel(/^Username on /).inputValue(), '')
   await dialog.getByLabel(/^Username on /).fill('friday.tommy')
+  await assertReachable(join)
   await back.focus()
   await page.keyboard.press('Enter')
   await address.waitFor()
@@ -1074,6 +1090,7 @@ test('saved server options confirm the sole profile and return focus at 760 × 6
   await options.click()
   await dialog.getByLabel('Username on Night Shift').waitFor()
   assert.equal(await dialog.getByLabel('Password', { exact: true }).count(), 0)
+  await username.fill('jules')
   await assertReachable(dialog.getByRole('button', { name: 'Join with profile' }))
   // Opening the form never signs in or creates a membership by itself.
   assert.equal(await page.evaluate(() => window.signInRequest), undefined)
@@ -1355,7 +1372,7 @@ test('start with the invitation and keep the verified server during profile link
   await name.waitFor()
   assert.ok(await name.evaluate((el) => el === document.activeElement))
   await name.fill('Tommy')
-  await assertReachable(dialog.getByRole('button', { name: 'Continue', exact: true }))
+  assert.ok(await dialog.getByRole('button', { name: 'Join with profile' }).isDisabled())
   if (process.env.PROFILE_ACCESS_SHOT)
     await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/name.png` })
   await dialog.getByRole('button', { name: 'I already have a profile' }).click()
@@ -1374,7 +1391,9 @@ test('start with the invitation and keep the verified server during profile link
     await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/link.png` })
   await page.keyboard.press('Escape')
   await pairing.waitFor({ state: 'hidden' })
+  await dialog.getByRole('button', { name: 'Back', exact: true }).click()
   assert.equal(await name.inputValue(), 'Tommy')
+  await dialog.getByRole('button', { name: 'I already have a profile' }).click()
   await page.evaluate(() => {
     const bridge = window.__TAURI_INTERNALS__
     const invoke = bridge.invoke
@@ -1400,7 +1419,8 @@ test('start with the invitation and keep the verified server during profile link
   await pairing.getByRole('button', { name: 'Request access' }).click()
   await pairing.getByRole('button', { name: 'Finish linking' }).click()
   await pairing.getByRole('button', { name: 'Continue' }).click()
-  assert.equal(await dialog.getByLabel('Username on Friday Games').inputValue(), 'jules')
+  assert.equal(await dialog.getByLabel('Username on Friday Games').inputValue(), '')
+  await dialog.getByRole('button', { name: 'Edit', exact: true }).click()
   assert.equal(await dialog.getByLabel('Invite code').inputValue(), 'Qj5aBXoMRZ0rjx2-D4_Gww')
   assert.equal(await page.evaluate(() => window.signInRequest), undefined)
 })
@@ -1902,8 +1922,9 @@ for (const selfSigned of [true, false]) {
     )
     assert.ok(await verification.isVisible())
     await profileName.fill('Tommy')
-    await profileName.press('Enter')
-    await form.getByLabel(/^Username on /).waitFor()
+    const username = form.getByLabel(/^Username on /)
+    assert.equal(await username.inputValue(), '')
+    await username.fill('tommy')
     assert.equal(await form.getByRole('checkbox').count(), 1)
     const join = form.getByRole('button', { name: 'Join with profile' })
     for (const viewport of sizes) {
@@ -2570,11 +2591,13 @@ for (const viewport of [
     const username = dialog.getByLabel(/^Username on /)
     await username.waitFor()
     assert.ok(await username.evaluate((el) => el === document.activeElement))
-    await assertReachable(dialog.getByRole('button', { name: 'Join with profile' }))
+    assert.equal(await username.inputValue(), '')
     if (process.env.PROFILE_ACCESS_SHOT)
       await page.screenshot({
         path: `${process.env.PROFILE_ACCESS_SHOT}/join-${viewport.width}.png`,
       })
+    await page.keyboard.type('jules')
+    await assertReachable(dialog.getByRole('button', { name: 'Join with profile' }))
     await page.keyboard.press('Enter')
     await dialog.waitFor({ state: 'hidden' })
     const welcome = page.getByRole('heading', { name: 'Welcome', exact: true })

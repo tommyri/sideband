@@ -16,16 +16,19 @@ code (the Windows hook fallback, or a waiver in T-106).
 
 ## Current work order
 
-**Onboarding · 17 December.** [T-203 · clickable invitations](T-203-invitation-links.md)
-and [T-204 · friendlier server verification](T-204-server-verification.md)
-are implemented and awaiting installed checks. See the [sharing](T-203-invitation-links.md#figcraft-review) and
-[verification](T-204-server-verification.md#figcraft-review) flows. Both copy
-options carry the identity, and the app checks it again on Join. One-click
-trust applies only to a first visit by address. Test the combined flow
-on a Windows gaming PC first. A guest should reach Welcome from a link or pasted invitation without giving up
-control of trust, membership or voice. Follow with [simpler profile setup](T-205-first-profile.md)
-and the [first voice check](T-206-first-voice.md). [Download and resume](T-207-download-to-join.md)
-also requires a matching installer and a reviewed website handoff.
+**Onboarding · 18 December.** [Simpler profile setup](T-205-first-profile.md)
+and the [first headset check](T-206-first-voice.md) are implemented.
+Guests choose both names on one screen and can check devices locally
+from Welcome or Audio. Automated checks passed at both sizes.
+Next, [try a first join](../../alpha-test-checklist.md#first-profile-and-username)
+with an unaided guest and [check a USB headset](../../alpha-test-checklist.md#first-headset-check)
+on Windows before a two-way call.
+
+[Clickable invitations](T-203-invitation-links.md) and
+[friendlier server verification](T-204-server-verification.md) landed in
+`4b88676`. [Installed checks](ACCEPTANCE.md) start with a Windows guest.
+[Download and resume](T-207-download-to-join.md) needs a matching installer
+and a reviewed website handoff.
 
 **Screen sharing · 17 December.** [T-196](T-196-screen-share-audio.md)
 adds Windows game audio in `6ab4730` after full-screen audio on Windows
@@ -474,8 +477,8 @@ and decisions in the [acceptance matrix](ACCEPTANCE.md).
 | [T-193](T-193-preferred-server.md) | P0 · Opt in to a preferred server on launch | M | T-143, T-150, T-153 | awaiting-acceptance |
 | [T-203](T-203-invitation-links.md) | P0 · Open a server invitation from a link | L | T-056A, T-192, T-193 | awaiting-acceptance |
 | [T-204](T-204-server-verification.md) | P0 · Check server identity without a fingerprint exchange | M | T-192, T-193 | awaiting-acceptance |
-| [T-205](T-205-first-profile.md) | P1 · Simplify first profile and username setup | M | T-192 | todo |
-| [T-206](T-206-first-voice.md) | P1 · Check a headset before the first call | M | T-051, T-154, T-192 | todo |
+| [T-205](T-205-first-profile.md) | P1 · Simplify first profile and username setup | M | T-192 | awaiting-acceptance |
+| [T-206](T-206-first-voice.md) | P1 · Check a headset before the first call | M | T-051, T-154, T-192 | awaiting-acceptance |
 | [T-207](T-207-download-to-join.md) | P1 · Resume an invitation after installing Sideband | M | T-075, T-203 | todo |
 
 ## Dependency graph

@@ -43,18 +43,22 @@ until both Linux packages have passed the installed checks.
    invitation. It can’t tell you who sent it. **Verified domain** means the
    address passed public certificate checks. In either case, continue to your
    profile. If these checks fail, stop and ask the host in a chat you trust.
-4. Name your profile and choose **Continue**, or choose **I already have a
-   profile** to link another computer or [restore a backup](#use-a-sideband-profile-on-mac-or-windows).
-   Your invitation stays ready. If there are several profiles, choose the one
-   you want to use here.
-5. Check the profile, username and any invite code. A server username needs
-   3–32 lowercase letters, digits, underscores or dots. Your profile name can
-   be different. Choose **Join with profile**. You’ll arrive on **Welcome**
-   without opening a channel or starting audio.
+4. On the join screen, enter your **Profile name** for your devices and backups.
+   Choose your **Username** for this server. Friends see this name when you
+   join. Use 3–32 lowercase letters, digits, underscores or dots. For example,
+   your profile could be Åse Lund and your username could be nightowl.
+   If you already use Sideband, choose **I already have a profile** to link
+   another computer or [restore a backup](#use-a-sideband-profile-on-mac-or-windows).
+   With several profiles, choose the one you want to use here.
+5. Choose **Join with profile**. If the invitation included a code, Sideband
+   has it ready. Use **Edit** to check or replace it. On **Welcome**, you
+   can open a conversation, [check your headset](#check-your-headset) or
+   join voice whenever you’re ready. Nothing starts automatically.
 
-If an invite expires or is rejected, correct the code at confirmation or
-ask the host for a new invitation. If your keyring is unavailable, follow
-the message and choose **Try again**. Keep your existing profile.
+If someone has that username, choose another and try again. If the code
+expires or the server rejects it, ask the host for a fresh invitation.
+You can retry with the profile you just created. If the system keyring
+is locked, unlock it and retry.
 
 **Only have an address?** Enter `host`, `host:port`, `ss://host:port` or
 `[IPv6 address]:port`. The default port is 443. Set a separate HTTPS port
@@ -102,7 +106,7 @@ same profile on this computer to join several communities without creating a
 password for each one.
 
 When you choose **Join with profile**, check the username others will see on
-this server. You can pick a different username for each community. For an invite-only server, check the code filled from the invitation or enter the code from your host. Your roles
+this server. You can pick a different username for each community. For an invite-only server, use the included code or enter one from the host. Your roles
 and messages belong to your membership on that server.
 
 Click your avatar at the bottom of the server rail to see who you are on the selected server, including your server username. Choose **Device profile · …** to edit the named profile on this computer. When disconnected, choose **Profile settings**. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
@@ -382,6 +386,32 @@ Choose your microphone, output device and talking mode in **Personal settings**.
 **Apply settings** saves changes and applies them even while you’re in voice.
 **Done** or Escape returns you to the conversation. **Cancel** discards unapplied changes.
 
+### Check your headset
+
+Choose **Check your headset** on Welcome or in **Personal settings → Audio**.
+You can skip the check and go straight to chat. **Dismiss** hides the offer
+on this device, as does finishing the check or joining voice for the first
+time. You can still open the check from Audio when you’re out of voice.
+
+1. Choose an **Output device** and select **Play test sound**. Listen for the
+   cue. On a Windows gaming PC, try **System default** first. If you hear
+   it on the monitor, select your USB headset by name and play it again.
+2. Choose the headset’s **Microphone** and select **Test microphone**.
+   Allow access if asked. Speak and watch the input level. Only this step
+   starts the microphone in the check. It runs locally for up to ten seconds.
+   Nothing is recorded or sent to a room. Select **Stop test** to end it early.
+3. If you see **Set up key** under Push-to-talk, select it and press the
+   key you want. The in-app key works while Sideband has focus. For a key
+   that works during a game, see **Personal settings → Global shortcuts**.
+4. **Apply** saves your changes. **Done** finishes if nothing changed.
+   **Cancel** or Escape closes the check without saving. Joining voice
+   still takes a separate action.
+
+If the meter stays still, check the physical mute switch and the selected
+input. If a headset disconnects, plug it back in, select the device and
+start a new test. To verify a call, join a voice room with a friend and
+check that each of you can hear the other.
+
 ### Devices
 
 - **Microphone** and **Output device**: **System default** follows the
@@ -389,7 +419,8 @@ Choose your microphone, output device and talking mode in **Personal settings**.
 - **Microphone input**: for audio interfaces with several inputs, pick the one
   your microphone is plugged into. **Average of all inputs** lowers a single
   microphone's level and adds the noise of the unused inputs.
-- **Check mic** plays your raw microphone back for 10 seconds after a one-second
+- **Advanced audio → More audio controls → Check mic** plays your raw
+  microphone back for 10 seconds after a one-second
   delay. Use headphones. **Test output** plays a sound. Leave voice before
   running these local tests. They send nothing to the server.
 

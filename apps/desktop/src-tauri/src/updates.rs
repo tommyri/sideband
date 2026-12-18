@@ -179,7 +179,7 @@ pub async fn install_update(
     // Keep joins and device checks out of the installation window.
     let _operation = state.operations.lock().await;
     let in_voice = state.voice.lock().await.is_some();
-    require_idle_audio(in_voice, state.audio_test.lock().await.is_some())?;
+    require_idle_audio(in_voice, state.audio_test.in_progress().await)?;
     update
         .download_and_install(|_, _| {}, || {})
         .await

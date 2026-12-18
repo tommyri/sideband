@@ -294,24 +294,15 @@ pub(crate) async fn connect_client(
         Some(s) => s.clone(),
         None => state.storage.clone(),
     };
-    if let Some(identity) = input.invitation_identity {
-        let pins = crate::onboarding::profile_pins(state, &key, false)?;
-        crate::onboarding::verify_invitation(&address, pins, &identity).await?;
-    }
-    crate::voice::stop(state, Some(key.as_str())).await?;
-    let request = Client::connect_with_storage(address, credentials, state.pins.clone(), store);
-    let client = if let Some(startup) = &input.startup {
-        // Interrupt the network exchange, but never drop an in-progress catalog write.
-        let mut cancelled = state.cancelled_startup.subscribe();
-        tokio::select! {
-            biased;
-            _ = cancelled.wait_for(|id| *id == startup.attempt) => Err(ClientError::Disconnected),
-            result = request => result,
-        }
-    } else {
-        request.await
-    }
-    .map_err(api_error)?;
+    let client = sign_in(
+        state,
+        address,
+        credentials,
+        store,
+        input.invitation_identity.as_deref(),
+        input.startup.as_ref(),
+    )
+    .await?;
     if let Some(scoped) = scoped {
         let verified = async {
             let (owner, user) = crate::profile::catalog::remember_at(&path, &client).await?;
@@ -329,6 +320,50 @@ pub(crate) async fn connect_client(
         }
     }
     Ok((client, is_profile.then(|| profile_id.to_owned())))
+}
+
+/// Bind the initial handshake to the reviewed invitation. Commit its
+/// identity only once authentication and membership checks have succeeded.
+pub(crate) async fn sign_in(
+    state: &AppState,
+    address: ss_client_core::ServerAddr,
+    credentials: Credentials,
+    store: std::sync::Arc<dyn ss_client_core::storage::Storage>,
+    identity: Option<&str>,
+    startup: Option<&crate::types::StartupAttempt>,
+) -> Result<Client, ApiError> {
+    let key = address.id().map_err(api_error)?;
+    let invitation = if let Some(identity) = identity {
+        let pins = crate::onboarding::profile_pins(state, &key, false)?;
+        Some(crate::onboarding::verify_invitation(&address, pins, identity).await?)
+    } else {
+        None
+    };
+    let pins: std::sync::Arc<dyn PinStore> = match &invitation {
+        Some(verified) => verified.clone(),
+        None => state.pins.clone(),
+    };
+    crate::voice::stop(state, Some(key.as_str())).await?;
+    let request = Client::connect_with_storage(address, credentials, pins, store);
+    let client = if let Some(startup) = startup {
+        // Interrupt the network exchange, but never drop an in-progress catalog write.
+        let mut cancelled = state.cancelled_startup.subscribe();
+        tokio::select! {
+            biased;
+            _ = cancelled.wait_for(|id| *id == startup.attempt) => Err(ClientError::Disconnected),
+            result = request => result,
+        }
+    } else {
+        request.await
+    }
+    .map_err(api_error)?;
+    if let Some(verified) = invitation
+        && let Err(error) = verified.remember()
+    {
+        client.close().await;
+        return Err(error);
+    }
+    Ok(client)
 }
 
 fn public_server_name(store: &ss_client_core::StateStore) -> Option<String> {

@@ -91,13 +91,13 @@
   padding: 10px 0 0;
   border-top: 1px solid var(--border);
 }
-.audio-check > div,
+.audio-local-test,
 .personal-audio .audio-meter {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.audio-check .audio-meter {
+.audio-local-test .audio-meter {
   flex: 1;
 }
 .personal-audio .audio-meter meter {
@@ -326,6 +326,7 @@
 }
 .audio-check-summary {
   justify-content: space-between;
+  padding-bottom: 8px;
 }
 .audio-check-summary > button {
   flex: none;
@@ -334,8 +335,8 @@
 .audio-check-summary strong {
   font-weight: 600;
 }
-.audio-local-test {
-  margin-top: 10px;
+.audio-check-summary button:first-child {
+  min-width: min(192px, 55%);
 }
 .personal-audio-body > [role='status'],
 .personal-audio-body > [role='alert'] {

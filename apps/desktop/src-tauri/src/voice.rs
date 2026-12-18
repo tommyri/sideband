@@ -226,6 +226,9 @@ pub async fn join_voice(
     start_muted: Option<bool>,
     start_deafened: Option<bool>,
 ) -> Result<(), ApiError> {
+    // A request to join ends the local check even if loading the selected
+    // devices fails or another operation delays the join.
+    state.audio_test.cancel_and_wait().await;
     let mut config = crate::audio::load(&app)?.config()?;
     config.start_muted |= start_muted.unwrap_or(false);
     config.start_deafened |= start_deafened.unwrap_or(false);
@@ -239,12 +242,9 @@ async fn join_with_config(
     config: AudioConfig,
 ) -> Result<(), ApiError> {
     let _operation = state.operations.lock().await;
-    if state.audio_test.lock().await.is_some() {
-        return Err(ApiError::new(
-            "audio",
-            "Stop the local audio test before joining voice",
-        ));
-    }
+    // Catch a check started while we were waiting. The operation lock keeps
+    // further checks from opening hardware until voice has taken ownership.
+    state.audio_test.cancel_and_wait().await;
     let server = self::server_id(&server_id)?;
     let channel = id(&channel_id)?;
     {
@@ -553,6 +553,33 @@ mod tests {
     use super::*;
     use ss_client_core::{AudioSource, ServerAddr};
     use ss_net::{pins::PinStore, server::Endpoint, tls};
+
+    #[tokio::test]
+    async fn join_cancels_the_check_and_waits_for_its_device_to_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::open(dir.path()).unwrap();
+        let mut device = state.audio_test.begin().await.unwrap();
+        assert!(state.audio_test.begin().await.is_err());
+        // Invalid channel on purpose. Even a failed join releases the test
+        // and must not open or restart the microphone.
+        let join = join_with_config(
+            &state,
+            "localhost:1234".into(),
+            String::new(),
+            AudioConfig::default(),
+        );
+        tokio::pin!(join);
+        tokio::select! {
+            biased;
+            _ = &mut join => panic!("join did not wait for device release"),
+            result = device.changed() => result.unwrap(),
+        }
+        assert!(*device.borrow());
+        drop(device);
+        assert_ne!(join.await.unwrap_err().code, "audio");
+        assert!(!state.audio_test.in_progress().await);
+        assert!(state.voice.lock().await.is_none());
+    }
 
     /// An HTTPS port that accepts connections and never answers, so every
     /// history request stalls until its deadline.

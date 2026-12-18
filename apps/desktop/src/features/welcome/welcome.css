@@ -216,6 +216,45 @@ html[data-theme='light'] [data-welcome-accent='sand'] {
   color: var(--text);
 }
 /* Device controls stay outside the published section order and accent. */
+.welcome-headset,
+.welcome-headset > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.welcome-headset {
+  flex-wrap: wrap;
+  margin-top: 30px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--secondary);
+}
+.welcome-headset > span {
+  min-width: 170px;
+}
+.welcome-headset > span svg,
+.welcome-headset > .button.secondary {
+  color: var(--text);
+}
+.welcome-headset > .button {
+  min-height: 36px;
+}
+.welcome-headset > .button.secondary {
+  min-width: 182px;
+}
+.welcome-headset > .button:not(.secondary) {
+  color: var(--secondary);
+  background: transparent;
+}
+.welcome-headset > .button:not(.secondary):hover {
+  color: var(--text);
+}
+.welcome-content > .welcome-headset + .welcome-startup {
+  margin-top: 16px;
+}
+.server-welcome > .welcome-headset + .welcome-startup {
+  margin-top: 32px;
+}
 .welcome-startup {
   margin-top: 32px;
   padding-top: 8px;

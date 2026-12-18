@@ -2,7 +2,8 @@ import type { Ref } from 'react'
 import { bindingLabel } from '../../voice/microphone'
 
 type Props = {
-  buttonRef: Ref<HTMLButtonElement>
+  buttonRef?: Ref<HTMLButtonElement>
+  compact?: boolean
   binding: string
   mouse: boolean
   disabled: boolean
@@ -13,6 +14,7 @@ type Props = {
 
 export function TalkKey({
   buttonRef,
+  compact,
   binding,
   mouse,
   disabled,
@@ -24,16 +26,27 @@ export function TalkKey({
     onChange(code)
     onCapture(false)
   }
+  const label = binding ? (compact ? '' : 'In-app key · ') + bindingLabel(binding) : 'Set up key'
+  const prompt = mouse ? 'Press a key or mouse button' : 'Press a key'
   return (
     <>
       <button
         ref={buttonRef}
         type="button"
         disabled={disabled}
-        className={capturing ? 'capture-key' : binding ? 'button secondary' : 'button primary'}
+        className={
+          compact || (binding && !capturing)
+            ? 'button secondary'
+            : capturing
+              ? 'capture-key'
+              : 'button primary'
+        }
         onClick={(event) => {
           event.currentTarget.focus()
-          onCapture(true)
+          onCapture(!compact || !capturing)
+        }}
+        onBlur={() => {
+          if (compact && capturing) onCapture(false)
         }}
         onKeyDown={(event) => {
           if (!capturing || event.key === 'Tab') return
@@ -60,15 +73,9 @@ export function TalkKey({
         }}
         onContextMenu={(event) => event.preventDefault()}
       >
-        {capturing
-          ? mouse
-            ? 'Press a key or mouse button'
-            : 'Press a key'
-          : binding
-            ? 'In-app key · ' + bindingLabel(binding)
-            : 'Set up key'}
+        {capturing ? (compact ? 'Cancel key' : prompt) : label}
       </button>
-      {capturing && (
+      {!compact && capturing && (
         <button type="button" onClick={() => onCapture(false)}>
           Cancel
         </button>

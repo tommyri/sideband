@@ -12,6 +12,14 @@ using the measurements below.
 
 ## Current priorities
 
+**18 December · Before the first call.** The invitation and verification
+changes landed in `4b88676`. [First profile setup](tasks/T-205-first-profile.md)
+now combines both names and confirmation. The [first headset check](tasks/T-206-first-voice.md)
+runs locally from Welcome or Audio. Both passed automated checks at the
+compact and desktop sizes. Start [installed testing](tasks/ACCEPTANCE.md)
+on a Windows gaming PC. Measure an unaided join through the first message,
+switch to a USB headset and verify two-way voice with a friend.
+
 **17 December · From a link to a first conversation.** The approved
 [clickable invitation](tasks/T-203-invitation-links.md) and
 [server verification](tasks/T-204-server-verification.md) flows share a
@@ -19,9 +27,7 @@ destination check. An invitation carries the identity the host already trusts.
 The app checks it at discovery and again on Join. A first visit by address
 alone has a separate trust decision for self-signed servers. Conflicts stop
 sign-in. Test both routes through Welcome with Windows guests first.
-Then simplify [first profile setup](tasks/T-205-first-profile.md) and
-offer a [first voice check](tasks/T-206-first-voice.md). The
-[download handoff](tasks/T-207-download-to-join.md) also needs a reviewed
+The [download handoff](tasks/T-207-download-to-join.md) also needs a reviewed
 distribution target. Keep installation time, first message and two-way
 voice separate in the [guest trial](notes/invitation-trial.md#participant-results).
 

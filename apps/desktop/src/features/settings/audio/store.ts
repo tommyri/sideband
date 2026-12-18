@@ -7,6 +7,18 @@ import type { AudioPreferences } from '../../../lib/generated/AudioPreferences'
 export type { AudioDevice } from '../../../lib/generated/AudioDevice'
 export type { AudioEnvironment } from '../../../lib/generated/AudioEnvironment'
 export type { AudioPreferences } from '../../../lib/generated/AudioPreferences'
+export type DeviceKind = 'input' | 'output'
+
+export function deviceMissing(env: AudioEnvironment, kind: DeviceKind, id: string | null) {
+  return !env.devices.some((device) => device[kind] && (!id || device.id === id))
+}
+
+export function audioError(error: unknown) {
+  return error && typeof error === 'object' && 'message' in error
+    ? String(error.message)
+    : String(error)
+}
+
 export const defaults: AudioPreferences = {
   version: 1,
   input: null,
@@ -84,7 +96,7 @@ export const useAudioStore = create<{ preferences: AudioPreferences; loaded: boo
   loaded: false,
 }))
 let saveRevision = 0
-export async function environment() {
+export async function environment({ publish = true } = {}) {
   const revision = saveRevision
   const result = await invokeBridge<AudioEnvironment>('audio_environment')
   // Device enumeration can finish after a newly applied talking mode.
@@ -92,7 +104,8 @@ export async function environment() {
     revision === saveRevision
       ? migratePreferences(result.preferences)
       : useAudioStore.getState().preferences
-  useAudioStore.setState({ preferences, loaded: true })
+  // Refreshing the device list during a headset check is local to its draft.
+  if (publish) useAudioStore.setState({ preferences, loaded: true })
   return { ...result, preferences }
 }
 export const acknowledgeVoiceActivation = () => invokeBridge<void>('acknowledge_voice_activation')
