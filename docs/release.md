@@ -233,13 +233,22 @@ as `VITE_SIDEBAND_INSTALL_URL`. Neither artifact takes this value from a
 server operator at runtime. Website release review and deployment remain
 separate. Only expose verified installers for the same alpha and commit.
 
-Choose **Publish alpha** on `main`. Enter the version from
-`crates/ss-server/Cargo.toml`, for example `0.1.4-alpha.1`. When changing the
-server version, update the Cargo locks and any incompatible workspace dependency
-requirements before dispatching. The CLI equivalent is:
+Before upgrading from alpha.2, have password-only members link their accounts
+while both the app and server still run alpha.2. Verify the owner can sign in
+with a profile. Take a [restorable backup](../deploy/README.md#backup-and-restore)
+including separate copies of `config.toml` and `tls/`. Keep the old image.
+If the upgrade fails, restore the pre-upgrade data before restarting the old
+version. An older server cannot undo the migrations.
+
+Choose **Publish alpha** on `main` once it contains the reviewed commit. Use
+the version from `crates/ss-server/Cargo.toml` and the [alpha.3 notes](releases/0.1.4-alpha.3.md)
+for both the release page and App updates. The workflow supplies the source
+revision and image tag. From a matching checkout of `main`, this command
+queues the same workflow.
 
 ```sh
-gh workflow run release-alpha.yml --ref main -f version=0.1.4-alpha.1
+gh workflow run release-alpha.yml --ref main -f version=0.1.4-alpha.3 \
+  -f notes="$(cat docs/releases/0.1.4-alpha.3.md)"
 ```
 
 The workflow runs preflight and platform CI once, packages Windows x64 and
@@ -252,17 +261,19 @@ If a build or smoke test fails, the run stops before requesting approval.
 The image uses only the exact alpha tag. The GitHub prerelease and both signed
 update manifests reference the same commit. Reruns can finish a draft and
 repair a feed. Use a fresh alpha number for changes to published binaries.
+Update the server manifest, workspace dependency requirements and Cargo
+lockfiles together. Packaging supplies the desktop version at build time.
 
 Install the first alpha from its GitHub release. **App updates** then checks
 `desktop-alpha-updates` for that platform, with separate NSIS and MSI payloads
 on Windows. The version signed by the updater includes the alpha suffix.
 From the 0.1.4 series, native MSI and macOS build numbers allocate 100 slots per
 patch (alpha 1 through 99, followed by the final). The patch range is 0–654.
-To test an in-app upgrade, install alpha 1, publish alpha 2, and choose
-**Install and restart** on each machine.
+To test an in-app upgrade, start on alpha.2 with the Alpha channel selected.
+After alpha.3 is published, choose **Install and restart** on each machine.
 
 On the VPS, put the exact tag in the existing Compose environment, for example
-`SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:0.1.4-alpha.1`. Use your usual
+`SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:0.1.4-alpha.3`. Use your usual
 Compose files and port overrides with `docker compose pull socialspeak` and
 `docker compose up -d socialspeak`. The service reuses its existing data volume.
 

@@ -1,6 +1,31 @@
 # Desktop alpha test checklist
 
-Use this list after installing a matched Sideband alpha on the Mac, Windows PC and VPS. It tracks the hands-on checks for changes going into the next alpha. Add a check here as each subsequent fix becomes ready to test.
+## First session with 0.1.4-alpha.3
+
+Start on a Windows gaming PC with a friend on a second computer. Repeat on
+Apple silicon. Use the [alpha.3 release notes](releases/0.1.4-alpha.3.md)
+and record the exact build and results below.
+
+1. **Before upgrading**, link any password-only accounts on alpha.2, including
+   the owner's. Verify profile access and save a [server backup](../deploy/README.md#backup-and-restore)
+   plus the configuration and TLS identity. Keep the old desktop and server
+   available until the backup has been checked.
+2. **Check the match.** Compare both installers' full revisions with the
+   server image revision. Use `ghcr.io/tommyri/sideband-server:0.1.4-alpha.3`.
+   Check an existing member's role, message history and uploads. For a new
+   guest, send the matching installer link separately from the private
+   invitation. [Install from an invitation](#install-from-an-invitation)
+3. **Meet in chat.** Welcome opens without voice. Send a message, react to
+   it, run the optional [headset check](#first-headset-check) and join voice.
+4. **Share a game.** Use harmless test audio. Try one window, then a full
+   screen. Check that call audio never echoes through the share. Mute the
+   microphone and verify the game is still audible. Pause and confirm the
+   viewer loses picture and shared sound together. Cancel a source change
+   and confirm the share stays paused until Resume.
+5. **Watch while chatting.** Open another conversation and check the mini
+   player. If two friends are sharing, switch focus and confirm a manual
+   mute survives. End the share and return to voice. Record any issue
+   using [the local report checks](#connection-help-and-problem-reports).
 
 ## Before testing
 
@@ -55,7 +80,7 @@ Count **Sideband profile Keychain prompts** separately for browsing and for savi
 | --- | --- | --- |
 | S1 · Navigate and return | On each desktop, leave an unsent draft in chat. At 760 × 600 open **Personal settings**. Use Tab, Shift+Tab and Enter to visit Profile and devices, Sync servers, Audio, Global shortcuts, Notifications and Updates and build. Press Escape. Repeat at your regular window size. | The section list and current selection stay visible. The heading matches the selected section. Closing returns keyboard focus to the opener. Your channel and draft are still there. |
 | S2 · Audio entry points | From a disconnected saved server, follow the microphone and talking-mode setup links in turn. Then connect, join voice and open **Audio** from the dock. Close settings after each visit. | The setup links focus their respective controls. Dock Audio opens the Audio section. Closing returns to the control you used, and you stay in voice. **Leave voice** is still in the dock and **Disconnect from server** is in the server menu. |
-| S3 · Profile and server access | From **Profile and devices**, open device linking, existing accounts and backup. Then use accounts with different permissions to inspect **Server administration** on the VPS. | All three profile flows are reachable. Administration identifies the selected server. Invites, Members, Roles and permissions, and Audit log each open their own tool when permitted. Compare a moderator with a role manager and check that each sees only their permitted rows. An account with no administrative or invite permissions has no administration entry. |
+| S3 · Profile and server access | From **Profile and devices**, open device linking, sync servers and backup. Then use accounts with different permissions to inspect **Server administration** on the VPS. | All three profile flows are reachable. Administration identifies the selected server. Invites, Members, Roles and permissions, and Audit log each open their own tool when permitted. Compare a moderator with a role manager and check that each sees only their permitted rows. An account with no administrative or invite permissions has no administration entry. |
 
 ## Mac and Windows · identify the installed build
 
@@ -220,7 +245,7 @@ Run MR1–MR6 when the alpha includes [issue #66](https://github.com/tommyri/sid
 
 ## Mac and Windows · choose a profile for each server
 
-[Issue #60](https://github.com/tommyri/sideband/issues/60) covers the FigCraft profile picker and per-server defaults. Run SP1–SP9 on Mac and Windows with `0.1.4-alpha.2`. For SP3–SP6, use two test profiles with different usernames and visibly different roles on the same disposable community. Give a second community the same display name and a different address or QUIC port to check the scope of each choice.
+[Issue #60](https://github.com/tommyri/sideband/issues/60) covers the FigCraft profile picker and per-server defaults. Run SP1–SP9 on Mac and Windows with the matched alpha. For SP3–SP6, use two test profiles with different usernames and visibly different roles on the same disposable community. Give a second community the same display name and a different address or QUIC port to check the scope of each choice.
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
@@ -423,7 +448,7 @@ Run on a build containing [#51](https://github.com/tommyri/sideband/issues/51) a
 
 ## Mac and Windows · Name a server
 
-Run on a build containing T-119 at **760 × 600** and **1440 × 900**. Use a Mac and a Windows PC that share a profile and its sync server (Friday Games), plus a password-only server (Night Shift). FigCraft: **Chat and voice → Name a server · local names**.
+Test local server names at **760 × 600** and **1440 × 900**. Use a Mac and a Windows PC that share a profile and its sync server (Friday Games), plus a second server (Night Shift) saved under a separate, unsynced profile. See **Chat and voice → Name a server · local names** in FigCraft.
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
@@ -439,5 +464,5 @@ Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for e
 
 | Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Display DSP1–DSP4 (Mac / Windows) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P8 (when available, Mac / Windows) | Join J1–J6 (Mac / Windows) | Channels C1–C5 (Mac / Windows) | Members R1–R4 (Mac / Windows) | Channel delegation D1–D7 (Mac / Windows) | Private rooms I1–I6 (Mac / Windows) | Moderator roles MR1–MR6 (Mac / Windows) | Server profiles SP1–SP13 (when available) | Backup BK1–BK4 (Mac / Windows) | Microphone MIC0–MIC7 (Mac / Windows) | Avatar AV1–AV5 (Mac / Windows) | Reply drafts RP1–RP4 (Mac / Windows) | Invitations INV1–INV7 and startup START1–START4 (Mac / Windows) | Help HLP1–HLP5 (Mac / Windows) | Fonts FT1–FT4 (Mac / Windows) | Failures or follow-up |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Next alpha | Pending | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Pending | `v0.1.4-alpha.3` (commit pending) | Pending | `0.1.4-alpha.3` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
 | 2026-11-29 / user report | `v0.1.4-alpha.2` (`930e7de`) | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | **Mac U4 Pass** — updated in-app from `0.1.4-alpha.1` to `0.1.4-alpha.2`. Mac U1–U3, U5 and Windows EXE/MSI tests pending. | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
