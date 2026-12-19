@@ -899,6 +899,15 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
     ),
     (
         "http/role_admin.rs",
+        "post",
+        "/api/v1/members/{member_id}/role-access",
+        perms_and(
+            &["MANAGE_ROLES"],
+            &["caller(", "db::users::get(", "preview_roles("],
+        ),
+    ),
+    (
+        "http/role_admin.rs",
         "get",
         "/api/v1/channels/{channel_id}/room-access",
         scoped(
@@ -1080,6 +1089,17 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         &["MemberTimeoutChanged", "can_time_out("],
     ),
     ("http/audit.rs", "entry_json", &["can_time_out("]),
+    // The preview must only list channels visible to the requesting manager.
+    (
+        "perms.rs",
+        "preview_roles",
+        &[
+            "server_permissions(actor)",
+            "Permissions::MANAGE_ROLES",
+            "channel_permissions(actor,",
+            "Permissions::VIEW_CHANNEL",
+        ],
+    ),
     // Profile and Welcome share a bearer check and manager guard across modules.
     (
         "http/server_settings.rs",
