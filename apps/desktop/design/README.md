@@ -4,7 +4,7 @@ The values below describe the original scaffold. For current workspace and
 onboarding work, use the [desktop design system](../../../DESIGN.md) and
 [FigCraft prototypes](../../../docs/design/README.md#desktop-prototypes).
 
-`socialspeak-shell-concept.png` is the reference composition for the scaffold.
+The [original shell concept](https://github.com/tommyri/sideband/blob/0dcca8d0fc595e2275bd482d3d1c519d02a05207/apps/desktop/design/socialspeak-shell-concept.png) shows the scaffold layout.
 
 - Graphite surfaces (`#0d1116` through `#1b222b`) with hairline separators.
 - The Sideband offset-bands mark is teal (`#00b79c`); app icons use warm white

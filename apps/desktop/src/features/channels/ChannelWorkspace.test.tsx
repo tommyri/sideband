@@ -977,6 +977,20 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('button', { name: 'Show Studio' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Join voice' })).toBeNull()
   })
+  it('describes occupancy without a switching reminder when the active room is missing', async () => {
+    const current = { ...active, channelId: 'unlisted' }
+    const view = { ...fixture(), activeVoice: current }
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: { server: view }, active: current })
+    render(<ChannelWorkspace server="server" />)
+    await act(async () => {})
+    expect(useVoiceStore.getState().active?.channelId).toBe('unlisted')
+    const row = screen.getByRole('button', { name: 'Open Studio chat' })
+    expect(row).toHaveAccessibleDescription('1/30 in voice')
+    expect(screen.getByRole('complementary', { name: 'Channel tree' })).not.toHaveTextContent(
+      /switching rooms|your current voice room/i,
+    )
+  })
   it('keeps the current call while reading another room and allows retry after a failed join', async () => {
     const view = fixture()
     view.channels.push({ ...channel, id: 'other', name: 'Backstage' })
@@ -990,7 +1004,8 @@ describe('live channels and voice', () => {
     )
     const row = screen.getByRole('button', { name: 'Open Backstage chat' })
     fireEvent.click(row)
-    expect(screen.queryByText(/disconnect you from Studio/)).toBeNull()
+    expect(row).toHaveAccessibleDescription('0/30 in voice')
+    expect(screen.queryByText(/disconnects? you from Studio/)).toBeNull()
     expect(screen.getByRole('region', { name: 'Voice controls' })).toHaveTextContent('Studio')
     expect(leaveVoice).not.toHaveBeenCalled()
     expect(joinVoice).not.toHaveBeenCalled()

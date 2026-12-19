@@ -175,7 +175,22 @@ For the implemented compact layout, the desktop browser test exercises Send, Lea
 
 Edit shared variables, text styles and main components on **Design system**, then review their instances in the affected flows. Record changed values or usage in [DESIGN.md](../../DESIGN.md) and interaction changes on **Interaction plan**. Update the corresponding preview when its frame changes so reviewers can see the result in Git.
 
-The sidebar preview is a window capture from the FigCraft editor. From the repository root, these commands inspect the saved file and reproduce the frame previews with FigCraft CLI 0.18.1.
+#### Which previews to keep
+
+Keep previews linked from this guide, component notes, test instructions and task records. The sidebar preview is a capture of the editor window, so exporting a frame cannot replace it. Review any further removals with the maintainer and point readers to the replacement preview or the exact page, section and frame.
+
+For one-off comparisons, export to a temporary directory. For example, on **Join a server**, the sections **Archive · First profile · guided setup** and **First join with a profile · #59** preserve two earlier onboarding flows. Run these commands from the repository root with FigCraft CLI 0.18.1.
+
+```sh
+workspace="docs/design/Sideband workspace.figcraft"
+preview_dir=$(mktemp -d)
+figcraft-cli export "$workspace" --page 'Join a server' --node 'First profile · 1 · welcome' -o "$preview_dir/profile-first-preview.png"
+figcraft-cli export "$workspace" --page 'Join a server' --node 'First join · invitation and profile initial' -o "$preview_dir/profile-join-preview.png"
+```
+
+#### Refresh checked-in previews
+
+Inspect the workspace and run just the exports for the frames that changed.
 
 ```sh
 workspace="docs/design/Sideband workspace.figcraft"
@@ -252,9 +267,7 @@ figcraft-cli export "$workspace" --node 'B · Backup reminder' -o docs/design/ba
 figcraft-cli export "$workspace" --node 'Startup · Night Shift' -o docs/design/startup-settings-preview.png
 figcraft-cli export "$workspace" --node 'Launch · Connecting' -o docs/design/startup-connect-preview.png
 figcraft-cli export "$workspace" --node 'Two profiles · choose once' -o docs/design/server-profile-picker-preview.png
-figcraft-cli export "$workspace" --node 'First profile · 1 · welcome' -o docs/design/profile-first-preview.png
 figcraft-cli export "$workspace" --node 'Paired devices · Studio after sync' -o docs/design/server-profile-pairing-preview.png
-figcraft-cli export "$workspace" --node 'First join · invitation and profile initial' -o docs/design/profile-join-preview.png
 figcraft-cli export "$workspace" --node 'Chat restored · voice reconnecting' -o docs/design/call-recovery-preview.png
 figcraft-cli export "$workspace" --node 'Link a computer · compare the phrase' -o docs/design/profile-link-preview.png
 figcraft-cli export "$workspace" --node 'Sync servers · eleventh membership' -o docs/design/profile-sync-preview.png

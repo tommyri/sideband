@@ -3,6 +3,7 @@ import { checkRoleLevels } from './role-levels.mjs'
 import { chooseTool, checkAdministration } from './administration.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
+import { checkSearchDismissal } from './search-dismissal.mjs'
 import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
@@ -80,6 +81,14 @@ for (const viewport of [
       'http://127.0.0.1:' + server.httpServer.address().port,
       assertReachable,
     )
+  })
+  test(`Closing Search from a channel preserves the conversation at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName: 'Green Room', startInVoice: false })
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await checkSearchDismissal(page, openGeneral)
   })
   test(`Search and Move field alignment at ${viewport.width}px and 125% size`, async (t) => {
     const page = await browser.newPage({ viewport })
@@ -756,8 +765,11 @@ for (const viewport of [
     await page.goto(url)
     const button = (name) => page.getByRole('button', { name, exact: true })
     const heading = (name) => page.getByRole('heading', { name, exact: true })
-    const channels = async () => {
+    const checkChannels = async (room) => {
       if (viewport.width === 760) await button('Channels').click()
+      await button('Show ' + room).waitFor()
+      const tree = page.getByRole('complementary', { name: 'Channel tree' })
+      assert.doesNotMatch(await tree.ariaSnapshot(), /switching rooms|disconnects? you from/i)
     }
     const shot = async (name) => {
       if (process.env.WELCOME_SHOT) {
@@ -788,15 +800,20 @@ for (const viewport of [
     await dock.getByText('Green Room', { exact: true }).waitFor()
     await heading('Green Room').waitFor()
     await shot('joined')
-    await channels()
+    await checkChannels('Green Room')
+    await shot('active-channels')
     await button('Open Backstage chat').click()
     await heading('Backstage').waitFor()
-    assert.equal(await page.getByText(/disconnect you from/).count(), 0)
+    assert.equal(await page.getByText(/disconnects? you from/).count(), 0)
     await dock.getByText('Green Room', { exact: true }).waitFor()
     await shot('switch')
+    await checkChannels('Green Room')
+    await shot('browsing-channels')
+    if (viewport.width === 760) await page.keyboard.press('Escape')
     await button('Join voice').click()
     await dock.getByText('Backstage', { exact: true }).waitFor()
-    await channels()
+    await checkChannels('Backstage')
+    await shot('switched-channels')
     await button('Welcome').click()
     await heading('Welcome to Night Shift').waitFor()
     await dock.getByText('Backstage', { exact: true }).waitFor()

@@ -2,8 +2,8 @@
 
 Offset bands (concept 01) was selected for the Sideband working identity on
 2026-11-03. The user chose to proceed with this name and defer domain decisions.
-These original exploration boards were generated with the built-in image
-generation tool; the production vector master is in `../../public/brand/`.
+The links below open the original generated boards at a fixed revision.
+Use the [vector master](../../public/brand/sideband-mark.svg) for production.
 Internal package names and the existing application identifier remain stable.
 
 ## Name check — 2026-11-03
@@ -25,9 +25,9 @@ No domain, handle or repository was reserved.
 
 ## Concepts
 
-1. [**Offset bands**](01-offset-bands.png): two rounded bent bands suggest an S around a diagonal gap.
-2. [**Open channel**](02-open-channel.png): opposing staggered brackets suggest a shared conversation.
-3. [**Shared frequency**](03-shared-frequency.png): paired wave ribbons move together through a simple bend.
+1. [**Offset bands**](https://github.com/tommyri/sideband/blob/0dcca8d0fc595e2275bd482d3d1c519d02a05207/apps/desktop/design/sideband-exploration/01-offset-bands.png) uses two rounded bent bands to suggest an S around a diagonal gap.
+2. [**Open channel**](https://github.com/tommyri/sideband/blob/0dcca8d0fc595e2275bd482d3d1c519d02a05207/apps/desktop/design/sideband-exploration/02-open-channel.png) uses opposing staggered brackets to suggest a shared conversation.
+3. [**Shared frequency**](https://github.com/tommyri/sideband/blob/0dcca8d0fc595e2275bd482d3d1c519d02a05207/apps/desktop/design/sideband-exploration/03-shared-frequency.png) pairs wave ribbons that move together through a simple bend.
 
 These are raster concept boards, not final vector masters or production icons.
 The symbols can inform another name if the naming direction changes.

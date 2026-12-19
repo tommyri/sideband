@@ -1,8 +1,8 @@
 # Sideband identity
 
 Selected on 2026-11-03: **Sideband**, with the **offset-bands** logo (concept 01).
-Domain selection is deferred. The original naming research and concept boards
-remain in [the exploration](../../design/sideband-exploration/README.md).
+Domain selection is deferred. The [exploration notes](../../design/sideband-exploration/README.md)
+preserve the naming research, logo decision and links to the historical boards.
 
 `sideband-mark.svg` is the editable vector master, redrawn from the selected
 concept. Its two offset bands form an S. Teal is `#00b79c`; the app icon uses
