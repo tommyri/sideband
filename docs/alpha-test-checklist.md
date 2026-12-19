@@ -1,31 +1,35 @@
 # Desktop alpha test checklist
 
-## First session with 0.1.4-alpha.3
+## First session with 0.1.4-alpha.4
 
 Start on a Windows gaming PC with a friend on a second computer. Repeat on
-Apple silicon. Use the [alpha.3 release notes](releases/0.1.4-alpha.3.md)
+Apple silicon. Read the [alpha.4 release notes](releases/0.1.4-alpha.4.md)
 and record the exact build and results below.
 
-1. **Before upgrading**, link any password-only accounts on alpha.2, including
-   the owner's. Verify profile access and save a [server backup](../deploy/README.md#backup-and-restore)
-   plus the configuration and TLS identity. Keep the old desktop and server
-   available until the backup has been checked.
-2. **Check the match.** Compare both installers' full revisions with the
-   server image revision. Use `ghcr.io/tommyri/sideband-server:0.1.4-alpha.3`.
-   Check an existing member's role, message history and uploads. For a new
-   guest, send the matching installer link separately from the private
-   invitation. [Install from an invitation](#install-from-an-invitation)
-3. **Meet in chat.** Welcome opens without voice. Send a message, react to
-   it, run the optional [headset check](#first-headset-check) and join voice.
-4. **Share a game.** Use harmless test audio. Try one window, then a full
-   screen. Check that call audio never echoes through the share. Mute the
-   microphone and verify the game is still audible. Pause and confirm the
-   viewer loses picture and shared sound together. Cancel a source change
-   and confirm the share stays paused until Resume.
-5. **Watch while chatting.** Open another conversation and check the mini
-   player. If two friends are sharing, switch focus and confirm a manual
-   mute survives. End the share and return to voice. Record any issue
-   using [the local report checks](#connection-help-and-problem-reports).
+1. **Before upgrading**, check that the owner can sign in. Save a
+   [server backup](../deploy/README.md#backup-and-restore), configuration
+   and TLS identity. Keep the previous image and installers. If upgrading
+   from alpha.2, link password-only accounts while both sides still run alpha.2.
+2. **Check the match.** Update from alpha.3 on the Alpha channel. Compare
+   both desktop revisions with the image revision for
+   `ghcr.io/tommyri/sideband-server:0.1.4-alpha.4`. Check existing
+   memberships, roles, history and uploads.
+3. **Open an invitation.** With Sideband closed, use Brave on Windows to
+   open a disposable invitation. Compare the destination and ports with
+   paste, cancel, then repeat with Sideband running and join. Keep the
+   invitation out of test records. [Invitation checks](#mac-and-windows--join-from-a-copied-server-invitation)
+4. **Meet in voice.** Click an unjoined room once for chat. Join from the
+   header, then try a desktop double-click. Browse another conversation
+   without changing voice. Open Search and close it before, during and
+   after a query. Check focus, draft and scroll at both window sizes.
+5. **Share a game.** Try a window and a screen with harmless audio. Check
+   that Sideband never echoes. Pause, change source, watch in Cinema and
+   return to chat. Follow the [workspace checks](#workspace-redesign-on-an-installed-build).
+6. **Check administration.** In a disposable server, verify Invite only,
+   Open without a password and Open with a password. Change the password
+   while two members are connected. On reconnect, try the stale password,
+   then the replacement. Remove protection and check for a prompt-free
+   reconnect. Leave the live server’s registration unchanged.
 
 ## Before testing
 
@@ -480,5 +484,6 @@ Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for e
 
 | Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Display DSP1–DSP4 (Mac / Windows) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P8 (when available, Mac / Windows) | Join J1–J6 (Mac / Windows) | Channels C1–C5 (Mac / Windows) | Members R1–R4 (Mac / Windows) | Channel delegation D1–D7 (Mac / Windows) | Private rooms I1–I6 (Mac / Windows) | Moderator roles MR1–MR6 (Mac / Windows) | Server profiles SP1–SP13 (when available) | Backup BK1–BK4 (Mac / Windows) | Microphone MIC0–MIC7 (Mac / Windows) | Avatar AV1–AV5 (Mac / Windows) | Reply drafts RP1–RP4 (Mac / Windows) | Invitations INV1–INV7 and startup START1–START4 (Mac / Windows) | Help HLP1–HLP5 (Mac / Windows) | Fonts FT1–FT4 (Mac / Windows) | Failures or follow-up |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pending | `v0.1.4-alpha.3` (commit pending) | Pending | `0.1.4-alpha.3` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Pending | `v0.1.4-alpha.4` (commit pending) | Pending | `0.1.4-alpha.4` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Pending | `v0.1.4-alpha.3` (`0dcca8d`) | Pending | `0.1.4-alpha.3` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
 | 2026-11-29 / user report | `v0.1.4-alpha.2` (`930e7de`) | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | **Mac U4 Pass** — updated in-app from `0.1.4-alpha.1` to `0.1.4-alpha.2`. Mac U1–U3, U5 and Windows EXE/MSI tests pending. | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
