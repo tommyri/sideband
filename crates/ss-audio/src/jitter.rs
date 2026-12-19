@@ -15,6 +15,10 @@ const INITIAL_DELAY: Duration = Duration::from_millis(40);
 const TIMEOUT: Duration = Duration::from_millis(200);
 const WINDOW: Duration = Duration::from_secs(2);
 const OBSERVATIONS: usize = 200;
+// At 20 observations the 95th percentile can first exclude an outlier.
+const MIN_STABLE_OBSERVATIONS: usize = 20;
+const ENTER_MINIMUM: Duration = Duration::from_millis(1);
+const LEAVE_MINIMUM: Duration = Duration::from_millis(3);
 /// How long playout may run a frame or more behind its schedule while waiting
 /// for decoded silence to hide the catch-up in.
 const LAG_PATIENCE: Duration = Duration::from_millis(500);
@@ -141,6 +145,7 @@ pub struct JitterBuffer {
     started: bool,
     burst_start: Option<u16>,
     last_arrival: Duration,
+    last_loss: Option<Duration>,
     newest: Option<(PacketHeader, Duration)>,
     observations: [Observation; OBSERVATIONS],
     observation_count: usize,
@@ -171,6 +176,7 @@ impl JitterBuffer {
             started: false,
             burst_start: None,
             last_arrival: Duration::ZERO,
+            last_loss: None,
             newest: None,
             observations: [Observation::default(); OBSERVATIONS],
             observation_count: 0,
@@ -368,6 +374,18 @@ impl JitterBuffer {
         }
         deviations[..count].sort_unstable();
         let percentile = deviations[(count * 95).div_ceil(100) - 1];
+        // Keep the normal lookahead for FEC during startup and after loss.
+        // Once settled at the minimum, a little scheduling noise around
+        // 1 ms should not insert and then discard a whole codec frame.
+        let settled = self.target == self.minimum
+            && count >= MIN_STABLE_OBSERVATIONS
+            && self
+                .last_loss
+                .is_none_or(|at| now.saturating_sub(at) > WINDOW);
+        if percentile < ENTER_MINIMUM || (settled && percentile < LEAVE_MINIMUM) {
+            self.target = self.minimum;
+            return;
+        }
         let milliseconds = (self.minimum + percentile).min(self.maximum).as_millis();
         let frame_ms = self.frame.as_millis();
         let rounded = milliseconds.div_ceil(frame_ms) * frame_ms;
@@ -474,7 +492,9 @@ impl JitterBuffer {
             return Playout::Wait;
         }
         let mut discarded = self.catch_up(now);
-        if discarded.is_none() && self.silent && self.target > self.applied {
+        // Custom bounds need not be frame-aligned. A partial step would
+        // overshoot the target and reverse direction on the next release.
+        if discarded.is_none() && self.silent && self.target >= self.applied + self.frame {
             self.applied += self.frame;
             self.deadline = self.deadline.saturating_add(self.frame);
             self.stats.expanded += 1;
@@ -486,7 +506,7 @@ impl JitterBuffer {
         }
         if discarded.is_none()
             && self.silent
-            && self.target < self.applied
+            && self.applied >= self.target + self.frame
             && self.queue.len() >= 2
             && Some(self.queue[0].header.seq) == self.expected
             && self.queue[1].header.seq == self.queue[0].header.seq.wrapping_add(1)
@@ -514,6 +534,7 @@ impl JitterBuffer {
             Playout::Packet { packet, discarded }
         } else {
             self.stats.lost += 1;
+            self.last_loss = Some(now);
             let following = self.queue.first().cloned();
             let missing = following
                 .as_ref()

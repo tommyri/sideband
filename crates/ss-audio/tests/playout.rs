@@ -176,6 +176,111 @@ fn adaptation_waits_for_silence_and_bounds_delay() {
     assert!(jitter.target_delay() <= ms(200));
 }
 
+// In-order arrivals on a 10 ms render clock. Silence lets every buffer
+// adjustment take effect. Encode even the packets that the network drops.
+fn play_silence(packets: u16, arrival: impl Fn(u16) -> Option<Duration>) -> TrackReceiver {
+    let mut track = TrackReceiver::new(VoiceProfile::Voice).unwrap();
+    let mut encoder = Encoder::new(VoiceProfile::Voice).unwrap();
+    let mut next_render = ms(0);
+    for seq in 0..packets {
+        let payload = encoder.encode(&[0.0; 960]).unwrap();
+        let Some(at) = arrival(seq) else { continue };
+        while next_render < at {
+            track.render(next_render);
+            next_render += ms(10);
+        }
+        track.push(header(seq), payload, at).unwrap();
+    }
+    track
+}
+
+#[test]
+fn small_arrival_variations_do_not_keep_retiming_playout() {
+    // Move the two-second percentile across 1 ms in both directions.
+    let track = play_silence(500, |seq| {
+        let early = if seq % 2 == 0 {
+            0
+        } else if seq % 200 < 100 {
+            800
+        } else {
+            1_200
+        };
+        Some(Duration::from_micros(u64::from(seq) * 20_000 - early))
+    });
+    let stats = track.stats();
+    assert_eq!(stats.jitter.expanded, 0, "{stats:?}");
+    assert_eq!(stats.jitter.contracted, 1);
+    assert_eq!(track.applied_delay(), ms(20));
+    assert_eq!(stats.jitter.lost, 0);
+    assert_eq!(stats.plc, 0);
+}
+
+#[test]
+fn clean_path_hysteresis_still_grows_and_recovers_after_jitter() {
+    let payload = packet();
+    let mut jitter = JitterBuffer::new(VoiceProfile::Voice);
+    let mut seq = 0;
+    // The same 2 ms deviation should hold whichever side we came from.
+    for (deviation, expected) in [(0, 20), (2, 20), (12, 40), (2, 40), (0, 20)] {
+        for _ in 0..110 {
+            let now = ms(u64::from(seq) * 20);
+            let early = if seq % 2 == 0 { 0 } else { deviation };
+            let arrival = now.checked_sub(ms(early)).unwrap();
+            jitter.push(header(seq), &payload, arrival).unwrap();
+            jitter.set_decoded_silence(true);
+            let _ = jitter.pop_for_playout(now);
+            seq += 1;
+        }
+        assert_eq!(jitter.target_delay(), ms(expected));
+        assert_eq!(jitter.applied_delay(), ms(expected));
+    }
+    assert_eq!(jitter.stats().lost, 0);
+    assert_eq!(jitter.stats().expanded, 1);
+    assert_eq!(jitter.stats().contracted, 2);
+}
+
+#[test]
+fn early_variation_keeps_lookahead_for_the_next_packet() {
+    // The first interval is perfect, then packet 2 runs 2 ms late. Drop
+    // packet 4. Packet 5 arrives at 102 ms, just past a 20 ms buffer.
+    let track = play_silence(8, |seq| {
+        let late = if matches!(seq, 2 | 5) { 2 } else { 0 };
+        (seq != 4).then_some(ms(u64::from(seq) * 20 + late))
+    });
+    assert_eq!(track.stats().fec_attempts, 1);
+    assert_eq!(track.stats().plc, 0);
+}
+
+#[test]
+fn recent_loss_restores_lookahead_on_a_previously_clean_path() {
+    // Packet 26 can recover 25 even with the minimum delay. Then a
+    // 2 ms variation makes packet 35 too late to recover 34 at 20 ms.
+    let track = play_silence(40, |seq| {
+        let late = if seq > 26 && seq % 2 == 1 { 2 } else { 0 };
+        (!matches!(seq, 25 | 34)).then_some(ms(u64::from(seq) * 20 + late))
+    });
+    let stats = track.stats();
+    assert_eq!(stats.jitter.lost, 2);
+    assert_eq!(stats.fec_attempts, 2);
+    assert_eq!(track.applied_delay(), ms(40));
+}
+
+#[test]
+fn a_partial_frame_of_headroom_cannot_trigger_a_full_frame_adjustment() {
+    let payload = packet();
+    let mut jitter = JitterBuffer::new(VoiceProfile::Voice);
+    jitter.set_bounds(ms(20), ms(30));
+    for seq in 0..10 {
+        let now = ms(u64::from(seq) * 20);
+        jitter.push(header(seq), &payload, now).unwrap();
+        jitter.set_decoded_silence(true);
+        let _ = jitter.pop_for_playout(now);
+        assert_eq!(jitter.applied_delay(), ms(30));
+    }
+    assert_eq!(jitter.stats().expanded, 0);
+    assert_eq!(jitter.stats().contracted, 0);
+}
+
 #[test]
 fn stale_jitter_observations_expire_and_queue_is_bounded() {
     let packet = packet();

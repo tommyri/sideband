@@ -309,7 +309,16 @@ several missing slots before release; those slots are then committed together.
 
 T-015 bounds each track to 64 queued packets and estimates the 95th percentile
 from up to 200 forward inter-arrival deviations in a rolling two-second window.
-The estimate adds a 20 ms margin and rounds up to the profile frame duration.
+The estimate adds the configured minimum (20 ms by default) and rounds up to
+the profile frame duration. Below 1 ms of deviation the target drops to the
+minimum. With at least 20 observations and no missing slots in the last
+two seconds, a target already at the minimum stays there until the deviation
+reaches 3 ms. This keeps small timing changes from inserting and removing
+entire frames. During startup and after loss, the receiver still responds
+at 1 ms to keep the next packet available for recovery. Inside a burst the
+receiver only takes whole steps that fit between the applied delay and the
+target, even if the configured bounds fall between frames.
+
 A new burst reanchors playout; a whole-frame capture-clock gap can identify a
 boundary when flags are lost. When the worker stalls (30–200 ms; a longer
 stall drops the queue as an underrun), releases run a frame or more behind
@@ -342,7 +351,7 @@ TeamSpeak, the profile table changes.
 |---|---|---|
 | Encoder frame | 20 ms | 10 ms |
 | Device period, both ends | about 10 ms each | about 10 ms each |
-| Jitter target, clean path | 40 ms | 40 ms |
+| Jitter target, clean path | 40 ms initially, 20 ms minimum | 40 ms initially, 20 ms minimum |
 | Encode and decode | under 1 ms each | under 1 ms each |
 | Network | one way | one way |
 
