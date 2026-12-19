@@ -1,9 +1,10 @@
 import { HeadphoneOff, MicOff, ShieldOff, VolumeX } from 'lucide-react'
 import { MemberActions } from './MemberActions'
 import { ParticipantAvatar } from './ParticipantAvatar'
+import { ParticipantCard } from './ParticipantCard'
 import { WatchStream } from '../stream/StreamControls'
 import { useStreams } from '../stream/store'
-import { memo, useId } from 'react'
+import { memo, useId, useState } from 'react'
 import type { MemberView } from '../../lib/generated/MemberView'
 import type { ParticipantView } from '../../lib/generated/ParticipantView'
 import { useVoiceStore } from '../voice/store'
@@ -43,6 +44,7 @@ export const MemberRow = memo(function MemberRow({
       ? memberDrag(server, member, participant, ownUserId, seat)
       : null
   const tooltip = useId()
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const talking =
     speaking && !participant?.muted && !participant?.deafened && !participant?.serverMuted
   const name = member.displayName || member.username
@@ -108,10 +110,10 @@ export const MemberRow = memo(function MemberRow({
       draggable={!!drag}
       onDragStart={(event) => {
         if (!drag) return
+        setAnchor(null)
         event.dataTransfer.setData(MEMBER_DRAG_TYPE, JSON.stringify({ server, user: member.id }))
         event.dataTransfer.effectAllowed = 'move'
-        // The whole row would carry its hover card into the drag image.
-        // The image is a raised copy of the row; the class lasts one frame.
+        // Keep Watch out of the drag image. The class lasts one frame.
         const button = event.currentTarget.querySelector('.live-member-button')
         if (button) {
           const box = button.getBoundingClientRect()
@@ -137,14 +139,22 @@ export const MemberRow = memo(function MemberRow({
         <button
           className="live-member-button"
           aria-haspopup="dialog"
-          aria-describedby={tooltip}
+          aria-describedby={anchor ? tooltip : undefined}
+          onMouseEnter={(event) => {
+            if (!event.currentTarget.closest('[data-dragging]')) setAnchor(event.currentTarget)
+          }}
+          onMouseLeave={() => setAnchor(null)}
+          onFocus={(event) => setAnchor(event.currentTarget)}
+          onBlur={() => setAnchor(null)}
           onClick={(event) => {
             event.currentTarget.focus()
+            setAnchor(null)
             onMenu(member.id)
           }}
           onContextMenu={(event) => {
             event.preventDefault()
             event.currentTarget.focus()
+            setAnchor(null)
             onMenu(member.id)
           }}
         >
@@ -154,18 +164,14 @@ export const MemberRow = memo(function MemberRow({
       {share && (
         <WatchStream key={`${server}:${share.track}`} server={server} share={share} name={name} />
       )}
-      {!inChatRoster && (
-        <span className="member-hover-card" role="tooltip" id={tooltip}>
-          <strong>{member.displayName || member.username}</strong> @{member.username}
-          <br />
-          {member.roleName} · {member.presence}
-          {member.activity && (
-            <>
-              <br />
-              {member.activity}
-            </>
-          )}
-        </span>
+      {anchor && !dragging && (
+        <ParticipantCard
+          id={tooltip}
+          member={member}
+          anchor={anchor}
+          presence={presence}
+          dismiss={() => setAnchor(null)}
+        />
       )}
     </div>
   )

@@ -50,21 +50,6 @@ import { serverName as displayName } from '../../lib/serverName'
 import { ServerHome } from '../onboarding/ServerHome'
 import { ServerNotices } from '../onboarding/ServerNotices'
 
-function visibleChannels(channels: ChannelView[], collapsed: Set<string>) {
-  const byId = new Map(channels.map((c) => [c.id, c]))
-  return channels.flatMap((channel) => {
-    let parent = channel.parentId
-    let depth = 0
-    const seen = new Set([channel.id])
-    while (parent && byId.has(parent) && !seen.has(parent)) {
-      if (collapsed.has(parent)) return []
-      seen.add(parent)
-      depth++
-      parent = byId.get(parent)?.parentId ?? null
-    }
-    return [{ channel, depth }]
-  })
-}
 export function ChannelWorkspace({ server }: { server: string }) {
   useStreamPolling(server)
   const view = useVoiceStore((s) => s.views[server])
@@ -314,17 +299,31 @@ export function ChannelWorkspace({ server }: { server: string }) {
         <ServerHome />
       </section>
     )
+  const canCreate = view?.canManageChannels || view?.canCreateChannels
+  function manageRoom(room: ChannelView, opener: HTMLButtonElement) {
+    if (connected && user && room.canManageRoom) setRoomSettings({ user, room, opener })
+  }
   const serverHeader = (
     <header>
       <h2>
         <ActionMenu
           ref={navigationButton}
           className="server-menu-trigger"
+          menuClassName="server-channel-menu"
           label={`Server menu for ${label ?? 'server'}`}
           actions={[
             { label: 'Rename…', onSelect: () => setRenameOpen(true) },
             { label: 'Default profile…', onSelect: () => setDefaultOpen(true) },
             { label: 'Server details', onSelect: () => setDetails(true) },
+            {
+              label: 'Create channel',
+              hidden: !canCreate,
+              divider: true,
+              disabled: !connected,
+              onSelect: () => {
+                if (navigationButton.current) startCreation(navigationButton.current)
+              },
+            },
             // Emoji is a page in Settings → Server administration only.
             ...adminTools(view)
               .filter(({ tool }) => tool !== 'emoji')
@@ -387,7 +386,6 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const chosenMember = view.members.find((m) => m.id === menu && !m.deleted)
   const voiceRoom = current?.kind === 3 ? current : undefined
   const showJoin = voiceRoom && activeRoom !== voiceRoom.id
-  const canCreate = view.canManageChannels || view.canCreateChannels
   const managedRoom = view.channels.find((room) => room.id === roomSettings?.room.id)
   const parent = creation?.category
   const liveParent =
@@ -450,11 +448,16 @@ export function ChannelWorkspace({ server }: { server: string }) {
               setRoomSettings(null)
               requestAnimationFrame(() => {
                 const row = document.getElementById(`room-row-${room.id}`)
-                const target =
-                  opener.isConnected && !opener.disabled
-                    ? opener
-                    : (row ?? navigationButton.current)
-                target?.focus()
+                for (const target of [
+                  opener,
+                  row,
+                  navigationButton.current,
+                  channelsButton.current,
+                ]) {
+                  if (!target?.isConnected || target.closest('[inert]')) continue
+                  target.focus()
+                  if (document.activeElement === target) break
+                }
               })
             }}
           />
@@ -536,7 +539,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           }}
         >
           {serverHeader}
-          <div className="live-channel-scroll">
+          <div className="live-channel-scroll" data-menu-boundary="">
             <button
               className={`live-channel welcome-link ${!chatChannel ? 'selected' : ''}`}
               aria-current={!chatChannel ? 'page' : undefined}
@@ -544,28 +547,15 @@ export function ChannelWorkspace({ server }: { server: string }) {
             >
               <House size={18} aria-hidden="true" /> Welcome
             </button>
-            {canCreate && (
-              <button
-                className="button secondary channel-list-create"
-                disabled={!connected}
-                aria-haspopup="dialog"
-                onClick={(event) => startCreation(event.currentTarget)}
-              >
-                <Plus size={16} aria-hidden="true" /> Create channel
-              </button>
-            )}
-            {visibleChannels(view.channels, collapsed).map(({ channel, depth }, index, list) => {
-              const sectionStart =
-                !depth &&
-                !channel.parentId &&
-                channel.kind !== 1 &&
-                list[index - 1]?.channel.kind !== channel.kind
+            {/* The native view supplies the visible tree in server order.
+                Categories are top-level and cannot contain other categories. */}
+            {view.channels.map((channel) => {
+              if (channel.parentId && collapsed.has(channel.parentId)) return null
               const participants = participantsByRoom.get(channel.id) ?? []
               const verdict = liveDrag ? dropVerdict(liveDrag, channel, connected) : null
               return (
                 <div
                   key={channel.id}
-                  style={{ paddingLeft: Math.min(depth, 5) * 12 }}
                   className={
                     verdict
                       ? verdict.allowed
@@ -588,11 +578,6 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     void dropMember(liveDrag, channel)
                   }}
                 >
-                  {sectionStart && (
-                    <h3 className="channel-group">
-                      {channel.kind === 3 ? 'Voice rooms' : 'Text channels'}
-                    </h3>
-                  )}
                   {channel.kind === 1 ? (
                     <div className="channel-category-row">
                       <button
@@ -607,7 +592,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                           })
                         }
                       >
-                        {collapsed.has(channel.id) ? '▸' : '▾'} {channel.name}
+                        <ChevronDown size={16} aria-hidden="true" /> {channel.name}
                       </button>
                       {canCreate && (
                         <button
@@ -634,25 +619,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
                         compact={compact}
                         occupants={participants.length}
                         open={() => openDestination(channel.id)}
+                        manage={(opener) => manageRoom(channel, opener)}
                       />
-                      {channel.canManageRoom && (
-                        <button
-                          className="channel-category-create"
-                          aria-label={`Room settings for ${channel.name}`}
-                          title={`Room settings for ${channel.name}`}
-                          aria-haspopup="dialog"
-                          disabled={!connected}
-                          onClick={(event) =>
-                            setRoomSettings({
-                              user: view.ownUserId,
-                              room: channel,
-                              opener: event.currentTarget,
-                            })
-                          }
-                        >
-                          <SlidersHorizontal size={18} aria-hidden="true" />
-                        </button>
-                      )}
                     </div>
                   )}
                   {verdict &&
@@ -760,7 +728,20 @@ export function ChannelWorkspace({ server }: { server: string }) {
               connected={connected}
               roomChat={inRoom}
               unread={Math.max(current?.mentions ?? 0, current?.unread ? 1 : 0)}
-            />
+            >
+              {current?.canManageRoom && !currentDm && (
+                <button
+                  className="workspace-panel-toggle"
+                  aria-label={`Room settings for ${current.name}`}
+                  title={`Room settings for ${current.name}`}
+                  aria-haspopup="dialog"
+                  disabled={!connected}
+                  onClick={(event) => manageRoom(current, event.currentTarget)}
+                >
+                  <SlidersHorizontal size={18} aria-hidden="true" />
+                </button>
+              )}
+            </PanelButtons>
           </header>
           {dmWarning && <p role="alert">{dmWarning}</p>}
           <ConnectionBanner

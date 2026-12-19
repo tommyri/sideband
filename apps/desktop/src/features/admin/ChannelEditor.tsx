@@ -7,18 +7,20 @@ import { channelKind, validFields } from './channels'
 import { errorText } from '../chat/api'
 export function ChannelEditor({
   original,
+  category = false,
   snapshot,
   busy,
   save,
   cancel,
 }: {
   original: AdminChannel | null
+  category?: boolean
   snapshot: ChannelAdminSnapshot
   busy: boolean
   save: (action: ChannelAdminAction) => Promise<void>
   cancel: () => void
 }) {
-  const [kind, setKind] = useState(original?.kind ?? 2)
+  const [kind, setKind] = useState(original?.kind ?? (category ? 1 : 2))
   const [parent, setParent] = useState('')
   const [fields, setFields] = useState<ChannelFields>({
     name: original?.name ?? '',
@@ -56,9 +58,10 @@ export function ChannelEditor({
       setError(errorText(e))
     }
   }
+  const title = original ? `Edit ${original.name}` : kind === 1 ? 'New category' : 'New channel'
   return (
-    <section className="channel-editor" aria-label={original ? 'Edit channel' : 'New channel'}>
-      <h3>{original ? `Edit ${original.name}` : 'New channel'}</h3>
+    <section className="channel-editor" aria-label={title}>
+      <h3>{title}</h3>
       {stale && (
         <p role="alert">
           This channel changed or was removed on the server. Cancel and reopen the editor to load
@@ -202,7 +205,7 @@ export function ChannelEditor({
         {error && <p role="alert">{error}</p>}
         <div className="channel-tools">
           <button className="button primary" disabled={busy || stale}>
-            {original ? 'Save changes' : 'Create channel'}
+            {original ? 'Save changes' : kind === 1 ? 'Create category' : 'Create channel'}
           </button>
           <button type="button" className="button secondary" disabled={busy} onClick={cancel}>
             Cancel

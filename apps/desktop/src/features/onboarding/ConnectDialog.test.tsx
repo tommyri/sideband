@@ -132,10 +132,16 @@ describe('onboarding', () => {
       expect(screen.getByText('friends.example')).toBeVisible()
       expect(screen.getByText(/Voice port 5781.*HTTPS port 8443/)).toBeVisible()
       expect(screen.queryByText(code)).toBeNull()
-      const find = screen.getByRole('button', { name: 'Find server' })
-      expect(find).toHaveFocus()
+      const review = screen.getByRole('button', { name: 'Join server' })
+      expect(review).toHaveTextContent(/^Join server$/)
+      expect(review).toHaveFocus()
+      expect(
+        screen.getByText(
+          /Sideband will check this server\. You’ll choose a profile before joining\./,
+        ),
+      ).toBeVisible()
       expect(probeServer).not.toHaveBeenCalled()
-      fireEvent.click(find)
+      fireEvent.click(review)
       expect(probeServer).toHaveBeenCalledExactlyOnceWith(address, metadata.fingerprint)
       expect(await screen.findByText('Matches your invitation')).toBeVisible()
       expect(screen.getByText('Invitation code included')).toBeVisible()
@@ -171,7 +177,7 @@ describe('onboarding', () => {
     })
     const consume = vi.fn()
     const { rerender } = render(<ConnectDialog incoming={delivery(link)} consume={consume} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Find server' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Join server' }))
     await act(async () => rerender(<ConnectDialog incoming={delivery(link)} consume={consume} />))
     rerender(<ConnectDialog incoming={{ kind: 'invalid', value: null }} consume={consume} />)
     expect(screen.queryByText('Keep current')).toBeNull()
@@ -193,7 +199,7 @@ describe('onboarding', () => {
       trusted: true,
       publicCertificate: true,
     })
-    fireEvent.click(screen.getByText('Find server'))
+    fireEvent.click(screen.getByText('Join server'))
     expect(await screen.findByText('Verified domain')).toBeVisible()
     expect(probeServer).toHaveBeenLastCalledWith(
       { host: 'studio.example', port: 443, httpsPort: 443 },
@@ -209,7 +215,7 @@ describe('onboarding', () => {
     vi.mocked(probeServer).mockRejectedValueOnce({ code: failure })
     await open()
     paste(link)
-    fireEvent.click(screen.getByText('Find server'))
+    fireEvent.click(screen.getByText('Join server'))
     expect(await screen.findByText(title)).toBeVisible()
     expect(screen.queryByText('Trust and continue')).toBeNull()
     fireEvent.click(screen.getByText('Back'))
@@ -753,7 +759,7 @@ describe('onboarding', () => {
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
     await open()
     paste(link)
-    fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Join server' }))
     fireEvent.click(await screen.findByRole('button', { name: 'I already have a profile' }))
     fireEvent.click(screen.getByRole('button', { name: 'Restore from backup' }))
     await screen.findByText(/friends.example:5781 · Invitation ready/)
@@ -947,7 +953,7 @@ async function firstProfile() {
   vi.mocked(getLocalProfile).mockResolvedValue(null)
   vi.mocked(probeServer).mockResolvedValue({ ...metadata, trusted: true })
   fireEvent.paste(await open(), { clipboardData: { getData: () => link } })
-  fireEvent.click(screen.getByRole('button', { name: 'Find server' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Join server' }))
   const name = await screen.findByLabelText('Profile name')
   return {
     name,
@@ -983,7 +989,7 @@ it('keeps independent names and the edited code through Back, dropping them on C
   expect(screen.queryByLabelText('Invite code')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(screen.getByText('friends.example')).toBeVisible()
-  fireEvent.click(screen.getByText('Find server'))
+  fireEvent.click(screen.getByText('Join server'))
   expect(await screen.findByLabelText('Username on Friends')).toHaveValue('night.owl')
   expect(screen.getByLabelText('Profile name')).toHaveValue('海 · Åse')
   fireEvent.click(screen.getByText('Edit'))
@@ -1307,13 +1313,13 @@ it('offers link and restore instead of creating a new profile when enrollment is
     registrationMode: 'closed',
   })
   fireEvent.paste(await open(), { clipboardData: { getData: () => link } })
-  fireEvent.click(screen.getByText('Find server'))
+  fireEvent.click(screen.getByText('Join server'))
   expect(await screen.findByText('Link this computer')).toHaveFocus()
   expect(screen.getByText('Restore from backup')).toBeEnabled()
   expect(screen.queryByLabelText('Profile name')).toBeNull()
   expect(screen.queryByText('Join with profile')).toBeNull()
   fireEvent.click(screen.getByText('Back'))
-  expect(screen.getByText('Find server')).toHaveFocus()
+  expect(screen.getByText('Join server')).toHaveFocus()
   expect(createLocalProfile).not.toHaveBeenCalled()
   expect(connect).not.toHaveBeenCalled()
 })
@@ -1393,7 +1399,7 @@ describe('connection troubleshooting', () => {
         detail: secret,
       })
       fireEvent.paste(await open(), { clipboardData: { getData: () => link } })
-      fireEvent.click(button('Find server'))
+      fireEvent.click(button('Join server'))
       expect(await screen.findByRole('alert')).toHaveTextContent(title)
       expect(screen.queryByText(secret)).toBeNull()
       const action = reason === 'server_9' ? 'Back' : 'Try again'
@@ -1417,7 +1423,7 @@ describe('connection troubleshooting', () => {
       escape()
       expect(button('Summary for host')).toHaveFocus()
       escape()
-      expect(button('Find server')).toHaveFocus()
+      expect(button('Join server')).toHaveFocus()
       expect(screen.getByText('friends.example')).toBeVisible()
       expect(invoke).toHaveBeenCalledOnce()
       expect(probeServer).toHaveBeenCalledExactlyOnceWith(address, metadata.fingerprint)

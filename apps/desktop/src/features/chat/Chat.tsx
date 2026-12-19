@@ -188,8 +188,14 @@ export function Chat({
       const anchor = position?.current
       const index = anchor ? view.messages.findIndex((m) => m.id === anchor.id) : -1
       if (index >= 0 && anchor) {
-        virtual.scrollToIndex(index, { align: 'start' })
-        if (anchor.offset) virtual.scrollBy(anchor.offset)
+        // Let the list measure the surrounding rows before applying the
+        // saved offset. An immediate scrollBy cancels index correction.
+        virtual.scrollToIndex(index, {
+          align: 'start',
+          onSettled: (reached) => {
+            if (reached && anchor.offset) virtual.scrollBy(anchor.offset)
+          },
+        })
         setBottom(false)
       } else virtual.scrollToEnd()
     }

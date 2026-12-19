@@ -265,3 +265,26 @@
 .timeout-dialog footer .primary {
   min-width: 131px;
 }
+
+.room-channel-row .live-channel[aria-expanded='true'] {
+  background: var(--panel-hover);
+}
+.action-menu.room-context-menu {
+  width: 203px;
+  border-radius: 12px;
+  padding: 7px;
+}
+.action-menu.room-context-menu .menu-heading {
+  padding: 2px 8px 8px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  text-transform: none;
+}
+.room-context-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  border-radius: 8px;
+  font-size: 14px;
+}

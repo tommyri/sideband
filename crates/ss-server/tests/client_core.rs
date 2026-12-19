@@ -1443,6 +1443,78 @@ async fn after_a_restart_a_reused_track_id_plays_as_its_new_speaker() {
 }
 
 #[tokio::test]
+async fn mixed_channel_moves_reach_a_live_guest_and_survive_sign_in() {
+    use v1::ChannelKind::{Category, Text, Voice};
+
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let mut events = guest.subscribe();
+    let general = named(&guest.state().read(), "General", Category);
+    let create = async |name: &str, kind: v1::ChannelKind, parent: Option<Id>, position| {
+        owner
+            .create_channel(v1::CreateChannel {
+                name: name.into(),
+                kind: kind.into(),
+                parent_id: parent.map(wire),
+                position,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+    };
+    let weekend = create("Weekend", Category, None, 1).await;
+    let maps = create("maps", Text, Some(weekend), 0).await;
+    let room = create("Backstage", Voice, Some(weekend), 1).await;
+    let music = create("music", Text, None, 2).await;
+    until(&guest, &mut events, |s| s.channels.contains_key(&music)).await;
+
+    let relocate = async |channel, parent: Option<Id>, position| {
+        owner
+            .move_channel(v1::MoveChannel {
+                channel_id: wire(channel),
+                parent_id: parent.map(wire),
+                position,
+            })
+            .await
+            .unwrap();
+    };
+    let siblings = |state: &State, parent: Option<Id>| {
+        let parent = parent.map(wire);
+        let mut rows: Vec<_> = state
+            .channels
+            .iter()
+            .filter(|(_, c)| c.parent_id == parent)
+            .map(|(&id, c)| (c.position, id))
+            .collect();
+        rows.sort_unstable();
+        rows
+    };
+    relocate(music, Some(weekend), 0).await;
+    until(&guest, &mut events, |s| {
+        siblings(s, Some(weekend)) == [(0, music), (1, maps), (2, room)]
+    })
+    .await;
+
+    relocate(music, Some(weekend), 2).await;
+    relocate(weekend, None, 0).await;
+    let reordered = |s: &State| {
+        siblings(s, None) == [(0, weekend), (1, general)]
+            && siblings(s, Some(weekend)) == [(0, maps), (1, room), (2, music)]
+    };
+    until(&guest, &mut events, reordered).await;
+    guest.close().await;
+    let fresh = Client::connect(
+        world.address.clone(),
+        common::credentials(&world.address, "guest", ""),
+        world.pins.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(reordered(&fresh.state().read()));
+}
+
+#[tokio::test]
 async fn permission_changes_refresh_existing_and_newly_visible_channels() {
     let world = World::new().await;
     let owner = world.owner().await;

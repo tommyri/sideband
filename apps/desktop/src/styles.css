@@ -1181,13 +1181,6 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
 }
-.channel-group {
-  margin: 14px 8px 4px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  text-transform: uppercase;
-}
 .live-channels > header {
   padding: 6px 8px 10px;
   border-bottom: 1px solid var(--border);
@@ -1568,29 +1561,6 @@ textarea:focus-visible {
 }
 .member-presence.do-not-disturb {
   background: var(--coral);
-}
-.member-hover-card {
-  display: none;
-  position: absolute;
-  z-index: 10;
-  left: 8px;
-  top: 100%;
-  padding: 12px;
-  width: 210px;
-  background: var(--panel-raised);
-  border: 1px solid var(--border);
-  box-shadow: 0 8px 24px #0007;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
-.live-member:hover .member-hover-card,
-.live-member:focus-within .member-hover-card {
-  display: block;
-}
-/* The card would cover the rooms while a row is dragged (#113). */
-.live-channels[data-dragging] .live-member .member-hover-card {
-  display: none;
 }
 .member-menu[open] {
   display: flex;

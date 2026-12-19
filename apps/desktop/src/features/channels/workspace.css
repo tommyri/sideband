@@ -52,17 +52,46 @@
   border-radius: 8px;
   flex: none;
 }
+.live-workspace .live-channel-scroll {
+  padding-block: 6px;
+  row-gap: 2px;
+}
 .live-workspace .live-channel {
   padding: 6px 10px;
   line-height: 20px;
   color: var(--secondary);
+  font-weight: 500;
+}
+.live-workspace .live-channel:is(.selected, :has(.unread-marker)) {
+  color: var(--text);
+}
+.live-channel .unread-marker {
+  margin-left: auto;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mint);
 }
 .live-workspace .live-channel .room-speaker,
 .live-workspace .live-channel:has(.room-speaker) small {
   color: inherit;
 }
-.live-workspace .live-channel.in-voice {
+.live-workspace .room-channel-row .live-channel.in-voice {
   color: var(--mint);
+}
+.action-menu.server-channel-menu {
+  min-width: min(238px, calc(100vw - 16px));
+  border-radius: 12px;
+  padding: 8px;
+}
+.action-menu.server-channel-menu button {
+  font-size: 14px;
+  min-height: 38px;
+  border-radius: 8px;
+}
+.action-menu.server-channel-menu button:last-child {
+  color: var(--alert);
 }
 .live-channel.selected.in-voice {
   background: var(--voice-tint);
@@ -348,6 +377,12 @@
   }
   .live-workspace.has-chat > .live-channel-main {
     grid-column: 1;
+  }
+  .live-workspace .live-channel {
+    min-height: 32px;
+  }
+  .live-workspace .live-channel-scroll {
+    padding-block: 4px;
   }
   .app-workspace:has(> .has-chat:not([data-channels-open])) > .server-rail,
   .has-chat:not([data-channels-open]) > .live-channels {

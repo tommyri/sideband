@@ -213,12 +213,28 @@ describe('live channels and voice', () => {
     expect(state().selected.server).toBe('')
   })
 
+  it('lets a creator start the first channel from the server menu without full management', async () => {
+    const view = { ...fixture(), channels: [], canCreateChannels: true, canManageChannels: false }
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: { server: view }, active: null })
+    render(<ChannelWorkspace server="server" />)
+    const trigger = screen.getByRole('button', { name: 'Server menu for Friends' })
+    expect(screen.queryByRole('button', { name: 'Create channel' })).toBeNull()
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('menuitem', { name: 'Manage channels' })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create channel' }))
+    const form = screen.getByRole('dialog', { name: 'Create channel' })
+    expect(within(form).getByText('In Friends')).toBeVisible()
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    expect(trigger).toHaveFocus()
+    await act(async () => {})
+  })
   it('retains the form after rejection and selects the acknowledged room when its event arrives', async () => {
     const view = { ...fixture(), canManageChannels: true }
     vi.mocked(getServerView).mockResolvedValue(view)
     render(<ChannelWorkspace server="server" />)
     const add = await screen.findByRole('button', { name: 'Create channel in Social' })
-    fireEvent.click(screen.getByRole('button', { name: /▾ Social/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Social' }))
     fireEvent.click(add)
     const form = screen.getByRole('dialog', { name: 'Create channel' })
     const name = within(form).getByLabelText('Name')
@@ -260,10 +276,7 @@ describe('live channels and voice', () => {
     await act(async () => refreshVoice('server'))
     expect(useVoiceStore.getState().selected.server).toBe('new-room')
     expect(screen.getByRole('heading', { name: 'Studio', level: 1 })).toHaveFocus()
-    expect(screen.getByRole('button', { name: /▾ Social/ })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
+    expect(screen.getByRole('button', { name: 'Social' })).toHaveAttribute('aria-expanded', 'true')
     expect(useVoiceStore.getState().active).toEqual(active)
     expect(joinVoice).not.toHaveBeenCalled()
   })
@@ -666,6 +679,7 @@ describe('live channels and voice', () => {
     const trigger = screen.getByRole('button', { name: 'Server menu for Friends' })
     fireEvent.keyDown(trigger, { key: 'ArrowUp' })
     expect(screen.queryByRole('menuitem', { name: 'Server settings' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Create channel' })).toBeNull()
     const end = screen.getByRole('menuitem', { name: 'Disconnect from server' })
     expect(end).toHaveFocus()
     fireEvent.click(end)
@@ -693,6 +707,7 @@ describe('live channels and voice', () => {
       })),
     )
     expect(screen.getByRole('menuitem', { name: 'Audit log' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Create channel' })).toBeDisabled()
     expect(screen.queryByRole('menuitem', { name: /audio|personal settings/i })).toBeNull()
     const details = screen.getByRole('menuitem', { name: 'Server details' })
     fireEvent.keyDown(details, { key: 'End' })
@@ -723,6 +738,58 @@ describe('live channels and voice', () => {
     fireEvent.click(screen.getByRole('button', { name: /Social/ }))
     expect(screen.queryByRole('button', { name: 'Show Studio' })).not.toBeInTheDocument()
     await waitFor(() => expect(getServerView).toHaveBeenCalled())
+  })
+  it('keeps server order when mixed channels move into and out of a collapsed category', async () => {
+    const view = fixture()
+    const category = { ...channel, id: 'category', name: 'Social', kind: 1, parentId: null }
+    const text = (name: string, parentId: string | null = null) => ({
+      ...channel,
+      id: name,
+      name,
+      kind: 2,
+      parentId,
+    })
+    const lounge = { ...channel, id: 'lounge', name: 'Lounge', parentId: null }
+    const news = text('news')
+    const games = text('games')
+    const plans = text('plans', category.id)
+    view.channels = [news, lounge, games, category, plans, channel, text('photos', category.id)]
+    vi.mocked(getServerView).mockResolvedValue(view)
+    useVoiceStore.setState({ views: { server: view } })
+    render(<ChannelWorkspace server="server" />)
+    const tree = within(screen.getByRole('complementary', { name: 'Channel tree' }))
+    const order = () =>
+      tree
+        .getAllByRole('button', { name: /^(Open .* chat|Open text channel .*|Show Studio)$/ })
+        .map((button) => button.getAttribute('aria-label'))
+    const top = ['Open text channel news', 'Open Lounge chat', 'Open text channel games']
+    const social = ['Open text channel plans', 'Show Studio', 'Open text channel photos']
+    expect(tree.queryByText(/^(Text channels|Voice rooms)$/)).toBeNull()
+    expect(order()).toEqual([...top, ...social])
+    const toggle = tree.getByRole('button', { name: /Social/ })
+    fireEvent.click(toggle)
+    expect(order()).toEqual(top)
+    expect(tree.queryByText('@real_account')).toBeNull()
+
+    // Swap the voice rooms and revoke access to photos while Social is collapsed.
+    vi.mocked(getServerView).mockResolvedValue({
+      ...view,
+      channels: [
+        news,
+        { ...channel, parentId: null },
+        games,
+        category,
+        plans,
+        { ...lounge, parentId: category.id },
+      ],
+    })
+    await act(() => refreshVoice('server'))
+    const moved = ['Open text channel news', 'Show Studio', 'Open text channel games']
+    expect(order()).toEqual(moved)
+    expect(tree.getByText('@real_account')).toBeVisible()
+    fireEvent.click(toggle)
+    expect(order()).toEqual([...moved, 'Open text channel plans', 'Open Lounge chat'])
+    expect(joinVoice).not.toHaveBeenCalled()
   })
   it('restores the panel and draft for this visit and keeps the draft on a fresh join', async () => {
     const view = fixture()

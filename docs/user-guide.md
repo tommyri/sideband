@@ -46,8 +46,9 @@ or refreshed the invitation page, reopen the original link from your host.
    or copy the link or whole message from chat. Paste it into
    **Server address or invitation** on first launch or in **Add server**.
 2. Check the address and ports. Only continue if you trust the person who
-   sent the invitation. Choose **Find server** to contact that server from
-   the app. Opening a link pauses automatic connection for this launch.
+   sent the invitation. Choose **Join server** to check the server’s identity.
+   You’ll choose a profile before using the invitation. Opening a link
+   pauses automatic connection for this launch.
    **Cancel** returns to what you were doing. If a second invitation arrives,
    **Keep current** or Escape keeps the first one.
 3. **Matches your invitation** means Sideband checked the server against the
@@ -61,10 +62,11 @@ or refreshed the invitation page, reopen the original link from your host.
    If you already use Sideband, choose **I already have a profile** to link
    another computer or [restore a backup](#use-a-sideband-profile-on-mac-or-windows).
    With several profiles, choose the one you want to use here.
-5. Choose **Join with profile**. If the invitation included a code, Sideband
-   has it ready. Use **Edit** to check or replace it. On **Welcome**, you
-   can open a conversation, [check your headset](#check-your-headset) or
-   join voice whenever you’re ready. Nothing starts automatically.
+5. If the invitation included a code, Sideband has it ready. Use **Edit**
+   to check or replace it. Choose **Join with profile** to send the code
+   and join. On **Welcome**, you can open a conversation,
+   [check your headset](#check-your-headset) or join voice whenever you’re
+   ready. Nothing starts automatically.
 
 If someone has that username, choose another and try again. If the code
 expires or the server rejects it, ask the host for a fresh invitation.
@@ -928,7 +930,7 @@ Without a mouse, select the person and use **Move to** in their menu.
 
 ### Create a channel from the list
 
-With **Create channels** or **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select **Create channel** for a top-level channel, or the **+** beside a category to create one inside it. Enter a name and choose **Text** or **Voice**. On servers with private rooms, **Access** defaults to **Open**. Choose **Invite only** to create a private room, then select **Create**.
+With **Create channels** or **Manage channels**, open **Channels** in a compact window or use the channel list in the sidebar. Select the server name above Channels and choose **Create channel** for a top-level channel, including the first channel on an empty server. Use the **+** beside a category to create one inside it. Enter a name and choose **Text** or **Voice**. On servers with private rooms, **Access** defaults to **Open**. Choose **Invite only** to create a private room, then select **Create**.
 
 For an invite-only room, open **Room settings → Access**, choose an existing
 server member, then select **Invite to room**. The locked room appears
@@ -939,7 +941,17 @@ from voice if they are in that room. Room admins and server administrators alrea
 
 Creating either kind of channel opens its chat. Creating a voice room leaves your voice connection unchanged. Select **Join voice** to enter the new room. These channels stay on the server and are available to members with access. Ordinary members start without either permission. A server admin can enable **Create channels** for a role under **Roles and permissions**.
 
-Select the sliders beside a room you manage to open **Room settings**. You can rename it, change its topic and adjust voice settings. In **Access**, select a role and choose **Inherit**, **Allow** or **Deny** for that room. To delete the room, select **Delete room…** and type its name.
+### Organize channels and categories
+
+With **Manage channels**, select the server name above Channels and choose **Manage channels → New category**. Give it a name and choose **Create category**. You can mix text and voice channels in any order. Select a category in Channels to collapse or expand it.
+
+In **Manage channels**, drag the six-dot handle beside a channel. A line shows where it will land. Drop on a highlighted category to put the channel inside, or drag to a top-level line to move it out. Dragging a category moves all its channels together. Release to save or press **Escape** to cancel.
+
+For keyboard access or an exact position, choose **Move**. Select a category or **Root (no category)** and enter the position, starting at 1. Hidden channels count toward positions.
+
+### Manage a room
+
+Open a channel you manage and select the sliders next to **Members**. To keep reading your current conversation, right-click another channel or focus its row and press **Shift+F10**, then choose **Room settings**. Both paths leave voice connected. You can rename it, change its topic and adjust voice settings. In **Access**, select a role and choose **Inherit**, **Allow** or **Deny** for that room. To delete the room, select **Delete room…** and type its name.
 
 Creating a room makes you one of its admins. Server-wide channel managers can open **Room admins** to appoint or remove a member, even when the creator is offline. They also manage categories and move rooms. After upgrading an existing server, managers can appoint admins to existing rooms. Existing roles keep their permissions.
 
@@ -966,7 +978,7 @@ back their own reactions. The timeout ends automatically, even if the server res
 
 ### Set slow mode
 
-Open **Room settings** beside a text channel or voice room. Choose **Slow
+Open **Room settings** for a text channel or voice room. Choose **Slow
 mode**, set the wait between a member’s posts and select **Save changes**.
 Choose **Off** to remove it. Members with **Manage messages** are exempt.
 

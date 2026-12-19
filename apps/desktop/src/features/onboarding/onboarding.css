@@ -419,7 +419,13 @@
 .join-content[data-invitation] {
   padding-top: 54px;
 }
-.join-content[data-invitation] .join-intro,
+.join-content[data-invitation] .join-intro {
+  max-width: 452px;
+  margin-block: 7px 14px;
+}
+.join-content[data-invitation] .join-destination {
+  min-height: 124px;
+}
 .join-content[data-first-trust] .join-intro {
   max-width: 420px;
   margin-top: 17px;
@@ -537,7 +543,7 @@
     padding-top: calc((100dvh - 600px) / 2 + 32px);
   }
   .join-server[data-first] .join-content[data-invitation] {
-    padding-top: calc((100dvh - 600px) / 2 + 54px);
+    padding-top: calc((100dvh - 600px) / 2 + 40px);
   }
   .join-server[data-first][data-auth] .join-content {
     padding-top: calc((100dvh - 600px) / 2 + 16px);

@@ -742,7 +742,7 @@ function Onboarding({
       description: server
         ? address
         : reviewing
-          ? 'Only continue if someone you trust sent you this invitation. Find server checks the address below.'
+          ? 'Only continue if someone you trust sent you this invitation. Sideband will check this server. You’ll choose a profile before joining.'
           : verified
             ? `${probe?.name} is verified.${localProfile && (choices?.profiles.length ?? 0) <= 1 ? ` Continue as ${localProfile}.` : ''}`
             : 'Paste an invitation, a link or a server address.',
@@ -752,7 +752,9 @@ function Onboarding({
           ? 'Try again'
           : verified
             ? 'Continue'
-            : 'Find server',
+            : reviewing
+              ? 'Join server'
+              : 'Find server',
     },
     trust: {
       title: 'Trust this server?',

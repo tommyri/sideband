@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { listenForAppLinks } from './app-links'
+import { parseInvitationLink } from './invitation-link'
 
 const { listen, current } = vi.hoisted(() => ({ listen: vi.fn(), current: vi.fn() }))
 vi.mock('@tauri-apps/api/event', () => ({ listen }))
@@ -9,6 +10,45 @@ const invite = 'sideband://join?address=games.example#p.Qj5aBXoMRZ0rjx2-D4_Gww'
 const pair = 'sideband://pair?relay=relay.example#ABCD'
 
 beforeEach(() => vi.resetAllMocks())
+
+it('matches pasted HTTPS after an OS root slash on cold and running launches', async () => {
+  const code = 'Qj5aBXoMRZ0rjx2-D4_Gww'
+  const canonical = `sideband://join?address=games.example%3A9987&https=8443#p.${code}`
+  const delivered = canonical.replace('join?', 'join/?')
+  const expected = {
+    kind: 'invite',
+    value: canonical,
+    invitation: parseInvitationLink(`https://games.example:8443/join#9987:${code}`),
+  }
+  listen.mockResolvedValue(vi.fn())
+  current.mockResolvedValue(delivered)
+  const received = vi.fn()
+  await listenForAppLinks(received)
+  expect(received).toHaveBeenCalledExactlyOnceWith(expected)
+  listen.mock.calls[0]![1]({ payload: [delivered] })
+  expect(received).toHaveBeenNthCalledWith(2, expected)
+  expect(() => parseInvitationLink(delivered)).toThrow(/incomplete or invalid/)
+})
+
+it('still rejects non-root paths and malformed data without returning the launch URL', async () => {
+  listen.mockResolvedValue(vi.fn())
+  current.mockResolvedValue(null)
+  const received = vi.fn()
+  await listenForAppLinks(received)
+  const root = invite.replace('join?', 'join/?')
+  const invalid = [
+    root.replace('/?', '//?'),
+    root.replace('/?', '/other/?'),
+    root.replace('/?', '/other/../?'),
+    root.replace('#', '&address=other.example#'),
+    root.replace('games.example', 'games%2Eexample'),
+    root.replace('#', '%23'),
+    root.split('#')[0],
+    root.slice(0, -1),
+  ]
+  listen.mock.calls[0]![1]({ payload: invalid })
+  expect(received.mock.calls).toEqual(invalid.map(() => [{ kind: 'invalid', value: null }]))
+})
 
 it('does not replay stale startup data after a second launch', async () => {
   const stop = vi.fn()

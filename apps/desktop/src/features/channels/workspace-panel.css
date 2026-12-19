@@ -285,21 +285,38 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   left: 0;
 }
 .live-channels .live-member {
-  margin-block-start: 1px;
-  padding-inline-start: 12px;
+  margin-inline-start: 14px;
+  margin-block-start: 8px;
+  border-radius: 8px;
+}
+.live-channels .live-member + .live-member {
+  margin-block-start: 2px;
+}
+.live-channels .live-member:last-child {
+  margin-bottom: 2px;
+}
+.live-channels .live-member:has(.live-member-button:is(:hover, :focus-visible)) {
+  background: var(--panel-hover);
+}
+.live-channels .live-member:has(.live-member-button:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.live-channels .live-member .live-member-button:focus-visible {
+  outline: none;
 }
 .live-channels .live-member .live-member-button {
-  padding: 4px 6px;
-  min-height: 31px;
+  padding: 5px 8px;
+  min-height: 34px;
   gap: 8px;
   color: var(--secondary);
   border-radius: 8px;
   cursor: pointer;
 }
 .live-channels .live-member .live-avatar {
-  width: 23px;
-  height: 23px;
-  flex-basis: 23px;
+  width: 24px;
+  height: 24px;
+  flex-basis: 24px;
   border: none;
   font-size: 10px;
 }
@@ -318,7 +335,51 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
   color: var(--muted);
 }
 .live-channels .live-member .stream-watch {
-  margin-right: 4px;
+  margin-right: 10px;
+}
+.member-hover-card:not([hidden]) {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: center;
+  position: fixed;
+  z-index: 12;
+  padding: 11px 13px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 1px 4px 0 rgb(3 5 9 / 24%);
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.member-hover-card strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.member-card-details {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+  padding-top: 7px;
+}
+.member-card-avatar {
+  position: relative;
+  height: 34px;
+}
+.member-card-avatar .member-presence {
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 11px;
+  height: 11px;
+  border: 1px solid var(--panel-raised);
+}
+.member-card-avatar .member-presence.online {
+  background: var(--mint);
 }
 .action-menu.member-actions {
   width: min(278px, 100vw - 24px);

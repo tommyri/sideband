@@ -39,7 +39,8 @@ export function PanelButtons({
   roomChat,
   unread = 0,
   drawer = false,
-}: Controls & { roomChat: boolean; unread?: number; drawer?: boolean }) {
+  children,
+}: Controls & { roomChat: boolean; unread?: number; drawer?: boolean; children?: ReactNode }) {
   return (
     <div className="workspace-panel-buttons" data-drawer={drawer || undefined}>
       {names.map((kind) => {
@@ -71,6 +72,7 @@ export function PanelButtons({
           </button>
         )
       })}
+      {children}
     </div>
   )
 }

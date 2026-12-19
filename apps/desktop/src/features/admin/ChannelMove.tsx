@@ -19,7 +19,7 @@ export function ChannelMove({
   const [error, setError] = useState('')
   const unavailable = !channels.some((c) => c.id === channel.id)
   return (
-    <section className="channel-editor" aria-label="Move channel">
+    <section className="channel-editor channel-move" aria-label="Move channel">
       <h3>Move {channel.name}</h3>
       {unavailable && <p role="alert">This channel is no longer available.</p>}
       <form
@@ -74,9 +74,7 @@ export function ChannelMove({
               value={position}
               onChange={(e) => setPosition(Number(e.target.value))}
             />
-            <small>
-              1 is first. Larger than the list places it last; hidden channels also count.
-            </small>
+            <small>1 is first. Hidden channels also count.</small>
           </label>
         </fieldset>
         {error && <p role="alert">{error}</p>}

@@ -20,7 +20,10 @@ function parseLink(value: string): AppLink | undefined {
   }
   if (!/^sideband:\/\/join(?:[/?#]|$)/.test(value)) return
   try {
-    return { kind: 'invite', value, invitation: parseInvitationLink(value) }
+    // URI handlers can serialize an empty path as "/". Strip only that
+    // root slash on launch, before strict validation and deduplication.
+    const link = value.replace(/^sideband:\/\/join\/\?/, 'sideband://join?')
+    return { kind: 'invite', value: link, invitation: parseInvitationLink(link) }
   } catch {
     return { kind: 'invalid', value: null }
   }

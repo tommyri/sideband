@@ -19,7 +19,7 @@ const policy =
   "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; " +
   `script-src ${hash('script')}; style-src ${hash('style')}`
 
-async function invitationPage(browser, options, install = false) {
+export async function invitationPage(browser, options, install = false) {
   const context = await browser.newContext(options)
   const page = await context.newPage()
   page.setDefaultTimeout(3000)

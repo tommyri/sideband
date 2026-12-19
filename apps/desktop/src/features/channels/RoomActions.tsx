@@ -1,4 +1,6 @@
-import { Hash, LockKeyhole, Headphones, Volume2 } from 'lucide-react'
+import { useRef } from 'react'
+import { ActionMenu } from '../../components/ActionMenu'
+import { Hash, LockKeyhole, Headphones, Volume2, SlidersHorizontal } from 'lucide-react'
 import type { ChannelView } from '../../lib/generated/ChannelView'
 import { joinVoice } from '../voice/api'
 import { useMicrophoneGuidance } from '../voice/microphone'
@@ -24,12 +26,14 @@ export function ChannelActions({
   busy,
   open,
   compact,
+  manage,
 }: RoomProps & {
   selected: boolean
   occupants: number
   joined: boolean
   busy: boolean
   compact: boolean
+  manage: (opener: HTMLButtonElement) => void
   open: () => void
 }) {
   const voice = channel.kind === 3
@@ -40,38 +44,75 @@ export function ChannelActions({
       : voice
         ? 'Open ' + channel.name + ' chat'
         : 'Open text channel ' + channel.name) + (channel.inviteOnly ? ' (invite only)' : '')
-  return (
-    <button
-      id={'room-row-' + channel.id}
-      className={'live-channel' + (joined ? ' in-voice' : '') + (selected ? ' selected' : '')}
-      aria-label={label}
-      title={canJoin && !compact ? label + ' · Double-click to join voice' : label}
-      aria-current={selected ? 'page' : undefined}
-      aria-describedby={voice ? 'occupancy-' + channel.id : undefined}
-      onClick={open}
-      onDoubleClick={canJoin && !compact ? () => join(server, channel) : undefined}
-    >
+  const opener = useRef<HTMLButtonElement>(null)
+  const id = 'room-row-' + channel.id
+  const className = 'live-channel' + (joined ? ' in-voice' : '') + (selected ? ' selected' : '')
+  const title = canJoin && !compact ? label + ' · Double-click to join voice' : label
+  const trigger = {
+    'aria-current': selected ? ('page' as const) : undefined,
+    'aria-describedby': voice ? 'occupancy-' + channel.id : undefined,
+    onDoubleClick: canJoin && !compact ? () => join(server, channel) : undefined,
+  }
+  const content = (
+    <>
       {voice ? <Volume2 size={18} className="room-speaker" /> : <Hash size={18} />}
       <span className="channel-name">{channel.name}</span>
       {channel.inviteOnly && <LockKeyhole size={15} aria-hidden="true" />}
-      {channel.unread && (
-        <span className="unread-marker" aria-label="Unread messages">
-          ●
-        </span>
-      )}
+      {channel.unread && <span className="unread-marker" aria-label="Unread messages" />}
       {channel.mentions > 0 && (
         <span className="unread-count" aria-label={channel.mentions + ' mentions'}>
           {channel.mentions}
         </span>
       )}
       {voice && (
-        <small id={'occupancy-' + channel.id}>
+        <small
+          className={!occupants && channel.userLimit == null ? 'sr-only' : undefined}
+          id={'occupancy-' + channel.id}
+        >
           {occupants}
           {channel.userLimit != null ? '/' + channel.userLimit : ''}{' '}
           <span className="sr-only">in voice</span>
         </small>
       )}
-    </button>
+    </>
+  )
+  if (!connected || !channel.canManageRoom) {
+    return (
+      <button
+        id={id}
+        className={className}
+        aria-label={label}
+        title={title}
+        {...trigger}
+        onClick={open}
+      >
+        {content}
+      </button>
+    )
+  }
+  return (
+    <ActionMenu
+      ref={opener}
+      triggerId={id}
+      triggerProps={trigger}
+      className={className}
+      menuClassName="room-context-menu"
+      title={title}
+      label={label}
+      onActivate={open}
+      actions={[
+        {
+          label: 'Room settings',
+          group: channel.name,
+          icon: <SlidersHorizontal size={18} aria-hidden="true" />,
+          onSelect: () => {
+            if (opener.current) manage(opener.current)
+          },
+        },
+      ]}
+    >
+      {content}
+    </ActionMenu>
   )
 }
 

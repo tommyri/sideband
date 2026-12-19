@@ -14,7 +14,7 @@ replacement of an existing development version.
 
 These are internal test builds, not stable releases. T-018's voice comparison
 is still a release gate. On first launch, open or paste a private invitation.
-Review the address and choose **Find server**. Check for **Matches your
+Review the address and choose **Join server**. Check for **Matches your
 invitation** or **Verified domain**. If the identity changes, stay
 disconnected and contact your host. Name a profile or choose **I already have a
 profile** to link a computer or restore a backup. Verify the username and

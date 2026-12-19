@@ -78,6 +78,10 @@ is implemented locally. Follow the [approved walkthrough](../design/replay/works
 and run the [installed workspace checks](../alpha-test-checklist.md#workspace-redesign-on-an-installed-build)
 with a friend on Windows first. Record results on the linked tickets.
 
+The [invitation and Channels follow-up](notes/invitations-channels.md) is
+implemented locally, including drag and drop in Manage channels. Verify
+**Open Sideband** in Brave on Windows before closing the handoff issue.
+
 [T-196](tasks/T-196-screen-share-audio.md)
 covers window and full-screen sound on Windows and macOS. Start hardware
 checks on a Windows gaming PC with the [window](tasks/T-196-screen-share-audio.md#checking-windows-window-audio)

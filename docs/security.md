@@ -58,9 +58,9 @@ existing identity semantics without hostname or expiry revalidation.
 
 - **Private invitations.** A connected host shares the complete trusted
   leaf fingerprint together with the code in a link fragment. The desktop
-  validates the destination locally. **Find server** checks QUIC and HTTPS
+  validates the destination locally. **Join server** checks QUIC and HTTPS
   against the expected identity without saving a new pin. A new private
-  certificate must qualify for self-signed first use. On explicit Join,
+  certificate must qualify for self-signed first use. On **Join with profile**,
   the client checks both transports again. The credential exchange requires
   the same policy in memory. Only an authenticated Welcome commits the new
   policy to the device, with an atomic check against the previous policy.

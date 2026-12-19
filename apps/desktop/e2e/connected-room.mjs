@@ -503,6 +503,15 @@ export function connectRoom(options) {
         }
         case 'get_posting_status':
           return { timeoutUntil: null, slowModeUntil: null, serverTime: Date.now(), reason: '' }
+        case 'channel_admin_snapshot': {
+          const positions = new Map()
+          const rows = channels.map((c) => {
+            const position = positions.get(c.parentId) ?? 0
+            positions.set(c.parentId, position + 1)
+            return { ...c, topic: '', profile: 1, bitrate: null, position }
+          })
+          return { channels: rows.filter((c) => !hidden.has(c.id)), profiles: [] }
+        }
         case 'room_settings_snapshot': {
           const room = channels.find((room) => room.id === args.channel)
           if (!room?.canManageRoom) throw new Error('You no longer manage this room.')
@@ -528,6 +537,32 @@ export function connectRoom(options) {
         case 'channel_admin_action': {
           const { channel: id, kind, user, appointed, fields } = args.action
           const index = channels.findIndex((room) => room.id === id)
+          if (permissions.canManageChannels && kind === 'create') {
+            channels.push({
+              ...channel,
+              id: 'new-category',
+              name: fields.name,
+              kind: args.action.channelKind,
+            })
+            changed()
+            return
+          }
+          if (permissions.canManageChannels && kind === 'move') {
+            const { parentId, position } = args.action
+            const [moved] = channels.splice(index, 1)
+            moved.parentId = parentId
+            const siblings = channels.filter((c) => c.parentId === parentId)
+            siblings.splice(position, 0, moved)
+            const roots = parentId === null ? siblings : channels.filter((c) => c.parentId === null)
+            const reordered = roots.flatMap((c) => [
+              c,
+              ...(c.id === parentId ? siblings : channels.filter((r) => r.parentId === c.id)),
+            ])
+            channels.splice(0, channels.length, ...reordered)
+            ;(window.channelMoves ??= []).push(args.action)
+            changed()
+            return
+          }
           if (!channels[index]?.canManageRoom) throw new Error('Permission denied.')
           if (kind === 'setInvitation') {
             const next = new Set(roomInvites.get(id))

@@ -86,11 +86,12 @@ invite private; it makes the first account an administrator.
 **Connect.** On Windows or macOS, install the desktop app from
 [GitHub Releases](https://github.com/tommyri/sideband/releases)
 ([installation and checksums](docs/testing-app.md#install-and-identify)).
-Paste your invitation or enter `host:port` (for the local server above,
-`127.0.0.1:4433` and HTTPS port `8443` under **Advanced connection options**).
-Choose **Find server**. A private invitation carries the server identity.
-If you entered the address alone, check **Security details** against your
-server log before choosing **Trust and continue** for a self-signed server.
+Open or paste your invitation. Confirm the address and choose **Join server**
+to check the server identity. This leaves the invitation unused.
+If you only have an address, enter `host:port` (for the local server above,
+`127.0.0.1:4433` and HTTPS port `8443` under **Advanced connection options**)
+and choose **Find server**. For a self-signed server, check **Security details**
+against your server log before choosing **Trust and continue**.
 Name a profile or choose **I already have
 a profile** to link another device or restore a backup. Check your username
 and invite code, then choose **Join with profile**. On **Welcome**, open a

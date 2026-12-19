@@ -1,4 +1,13 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import {
+  Fragment,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+  type ComponentProps,
+} from 'react'
 import { createPortal } from 'react-dom'
 
 interface MenuAction {
@@ -29,6 +38,7 @@ function enabledItems(menu: HTMLElement) {
 export function ActionMenu({
   label,
   triggerId,
+  triggerProps,
   labelFromContents,
   menuClassName,
   onContextAction,
@@ -43,6 +53,10 @@ export function ActionMenu({
 }: {
   label: string
   triggerId?: string
+  triggerProps?: Pick<
+    ComponentProps<'button'>,
+    'aria-current' | 'aria-describedby' | 'onDoubleClick'
+  >
   /** Preserve the accessible name of a rich trigger such as a member row. */
   labelFromContents?: boolean
   menuClassName?: string
@@ -75,12 +89,15 @@ export function ActionMenu({
       const { offsetWidth: width, offsetHeight: height } = menu
       // A context menu opens beside its trigger; a menu button opens below it.
       const below = rect.bottom + 4
-      const top = contextMenu
-        ? rect.top
-        : below + height <= window.innerHeight - 8
-          ? below
-          : rect.top - 4 - height
-      const left = contextMenu ? rect.right + 6 : rect.left
+      const bounds = contextMenu && anchor.closest('[data-menu-boundary]')?.getBoundingClientRect()
+      const top = bounds
+        ? Math.min(rect.top - height / 2 + rect.height / 2, bounds.bottom - height - 8)
+        : contextMenu
+          ? rect.top
+          : below + height <= window.innerHeight - 8
+            ? below
+            : rect.top - 4 - height
+      const left = bounds ? rect.right - 22 : contextMenu ? rect.right + 6 : rect.left
       menu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`
       menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`
     }
@@ -111,6 +128,7 @@ export function ActionMenu({
   return (
     <>
       <button
+        {...triggerProps}
         ref={ref}
         id={triggerId}
         type="button"

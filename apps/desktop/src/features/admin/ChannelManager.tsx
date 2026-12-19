@@ -1,16 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AdminChannel } from '../../lib/generated/AdminChannel'
 import type { ChannelAdminSnapshot } from '../../lib/generated/ChannelAdminSnapshot'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { errorText, onChatEvent } from '../chat/api'
 import { refreshVoice } from '../voice/store'
-import { channelAction, channelKind, channelSnapshot } from './channels'
+import { channelAction, channelSnapshot } from './channels'
 import { ChannelEditor } from './ChannelEditor'
 import { ChannelMove } from './ChannelMove'
+import { ChannelManagerTable, type ChannelChoice, type ChannelDrag } from './ChannelManagerTable'
 import './admin.css'
+import './channel-manager.css'
 type Props = { server: string; view: ServerView; connected: boolean; close: () => void }
-type Mode = { kind: 'create' } | { kind: 'edit' | 'move' | 'delete'; channel: AdminChannel }
+type Mode = { kind: 'create'; category: boolean } | ChannelChoice
+
+function successNotice(action: ChannelAdminAction, data: ChannelAdminSnapshot | null) {
+  if (action.kind === 'delete') return 'Channel deleted.'
+  if (action.kind === 'create')
+    return action.channelKind === 1 ? 'Category created.' : 'Channel created.'
+  if (action.kind === 'move') {
+    const moved = data?.channels.find((c) => c.id === action.channel)
+    return moved?.kind === 1 ? 'Category moved.' : 'Channel moved.'
+  }
+  return 'Channel settings saved.'
+}
+
 export function ChannelManager(props: Props) {
   return (
     <ChannelPanel
@@ -30,10 +43,12 @@ function ChannelPanel({ server, view, connected, close }: Props) {
   const [notice, setNotice] = useState('')
   const [mode, setMode] = useState<Mode | null>(null)
   const [confirmation, setConfirmation] = useState('')
+  const [drag, setDrag] = useState<ChannelDrag | null>(null)
   const permitted = connected && view.canManageChannels
   const load = useCallback(async () => {
     if (!permitted) return
     const revision = ++generation.current
+    setDrag(null)
     setLoading(true)
     try {
       const next = await channelSnapshot(server)
@@ -85,22 +100,16 @@ function ChannelPanel({ server, view, connected, close }: Props) {
       if (!alive.current) return
       setMode(null)
       setConfirmation('')
-      setNotice(
-        action.kind === 'delete'
-          ? 'Channel deleted.'
-          : action.kind === 'create'
-            ? 'Channel created.'
-            : action.kind === 'move'
-              ? 'Channel moved.'
-              : 'Channel settings saved.',
-      )
+      setNotice(successNotice(action, data))
       await refreshVoice(server)
       if (alive.current) await load()
     } catch (e) {
-      if (alive.current)
+      if (alive.current) {
         setError(
           `${errorText(e)} If the connection was interrupted, refresh the list before retrying.`,
         )
+        if (action.kind === 'move') await load()
+      }
     } finally {
       if (alive.current) setBusy(false)
     }
@@ -111,15 +120,28 @@ function ChannelPanel({ server, view, connected, close }: Props) {
     setError('')
     setNotice('')
   }
+  const disabled = !permitted || busy || loading || !!mode || !!drag
+  const status = drag
+    ? drag.drop
+      ? `Move ${drag.source.name} ${drag.drop.edge} ${drag.drop.target.name}  ·  Esc to cancel`
+      : `Move ${drag.source.name}  ·  Esc to cancel`
+    : notice
   return (
     <dialog
       ref={dialog}
-      className="admin-dialog"
+      className="admin-dialog channel-manager"
       aria-labelledby="channels-admin-title"
+      onKeyDown={(e) => {
+        if (drag && e.key === 'Escape') {
+          e.preventDefault()
+          setDrag(null)
+        }
+      }}
       onCancel={(e) => {
         e.preventDefault()
         if (!busy) {
-          if (mode) setMode(null)
+          if (drag) setDrag(null)
+          else if (mode) setMode(null)
           else close()
         }
       }}
@@ -130,25 +152,33 @@ function ChannelPanel({ server, view, connected, close }: Props) {
           Close
         </button>
       </header>
-      <p>
-        Organize categories, text and voice channels. Only channels visible to your account are
-        listed.
+      <p className="channel-manager-status" role="status" data-active={!!status}>
+        {status ||
+          (mode
+            ? 'Only channels visible to your account are listed.'
+            : 'Drag a handle or choose Move. Only channels you can see are listed.')}
       </p>
       {!connected && <p role="status">Reconnect to manage channels.</p>}
       {!view.canManageChannels && <p role="alert">Manage channels permission is required.</p>}
       {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
       <div className="channel-tools">
         <button
           className="button primary"
-          disabled={!permitted || busy || !data || mode !== null}
-          onClick={() => choose({ kind: 'create' })}
+          disabled={disabled || !data}
+          onClick={() => choose({ kind: 'create', category: false })}
         >
           New channel
         </button>
         <button
           className="button secondary"
-          disabled={!permitted || busy || loading}
+          disabled={disabled || !data}
+          onClick={() => choose({ kind: 'create', category: true })}
+        >
+          New category
+        </button>
+        <button
+          className="button secondary"
+          disabled={disabled}
           onClick={() => {
             setError('')
             void load()
@@ -157,12 +187,13 @@ function ChannelPanel({ server, view, connected, close }: Props) {
           Refresh
         </button>
       </div>
-      {loading && <p role="status">Loading channels…</p>}
+      {loading && !data && <p role="status">Loading channels…</p>}
       {data && permitted && (
         <>
           {mode?.kind === 'create' && (
             <ChannelEditor
               key="create"
+              category={mode.category}
               original={null}
               snapshot={data}
               busy={busy}
@@ -229,113 +260,17 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               </button>
             </section>
           )}
-          <div className="invite-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Channel</th>
-                  <th>Type / settings</th>
-                  <th>Order</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.channels.map((channel) => {
-                  const siblings = data.channels
-                    .filter((c) => c.parentId === channel.parentId)
-                    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
-                  const index = siblings.findIndex((c) => c.id === channel.id)
-                  const disabled = busy || loading || mode !== null
-                  const profile = data.profiles.find((p) => p.id === channel.profile)
-                  return (
-                    <tr key={channel.id}>
-                      <td>
-                        {channel.name}
-                        <small>
-                          {channel.parentId
-                            ? (data.channels.find((c) => c.id === channel.parentId)?.name ??
-                              'Unavailable category')
-                            : 'Root'}
-                        </small>
-                        {channel.topic && <small>{channel.topic}</small>}
-                      </td>
-                      <td>
-                        {channelKind(channel.kind)}
-                        {channel.kind === 3 && (
-                          <small>
-                            {profile?.name ?? 'Unknown profile'} ·{' '}
-                            {(channel.bitrate ?? profile?.defaultBitrate ?? 0) / 1000} kb/s ·{' '}
-                            {channel.userLimit || 'Unlimited'} users
-                          </small>
-                        )}
-                      </td>
-                      <td>
-                        {channel.position + 1}
-                        <div className="channel-tools">
-                          <button
-                            className="button secondary"
-                            aria-label={`Move ${channel.name} up`}
-                            disabled={disabled || index === 0}
-                            onClick={() =>
-                              void mutate({
-                                kind: 'move',
-                                channel: channel.id,
-                                parentId: channel.parentId,
-                                position: siblings[index - 1]!.position,
-                              })
-                            }
-                          >
-                            ↑
-                          </button>
-                          <button
-                            className="button secondary"
-                            aria-label={`Move ${channel.name} down`}
-                            disabled={disabled || index === siblings.length - 1}
-                            onClick={() =>
-                              void mutate({
-                                kind: 'move',
-                                channel: channel.id,
-                                parentId: channel.parentId,
-                                position: siblings[index + 1]!.position,
-                              })
-                            }
-                          >
-                            ↓
-                          </button>
-                        </div>
-                      </td>
-                      <td>
-                        <div className="channel-tools">
-                          <button
-                            className="button secondary"
-                            disabled={disabled}
-                            onClick={() => choose({ kind: 'edit', channel })}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            className="button secondary"
-                            disabled={disabled}
-                            onClick={() => choose({ kind: 'move', channel })}
-                          >
-                            Move
-                          </button>
-                          <button
-                            className="button secondary"
-                            disabled={disabled}
-                            onClick={() => choose({ kind: 'delete', channel })}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          {!loading && data.channels.length === 0 && (
+          {(!mode || mode.kind === 'delete') && (
+            <ChannelManagerTable
+              channels={data.channels}
+              disabled={busy || loading || !!mode}
+              drag={drag}
+              setDrag={setDrag}
+              choose={choose}
+              move={mutate}
+            />
+          )}
+          {!mode && !loading && data.channels.length === 0 && (
             <p>No channels to display. Create a category, text or voice channel to get started.</p>
           )}
         </>

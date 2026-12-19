@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ChannelManager } from './ChannelManager'
 import { validFields } from './channels'
+import { channelDrop } from './channelDrop'
 import { invokeBridge } from '../../lib/tauri'
 import { receiveChatEvent } from '../chat/api'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -145,22 +146,38 @@ it('prevents nested categories and keeps form contents after a save denial', asy
     }),
   })
 })
-it('moves to the root and reorders siblings using their server positions', async () => {
+it('creates a top-level category directly with the selected type', async () => {
   mount()
   await screen.findByText('Lounge')
-  fireEvent.click(screen.getByRole('button', { name: 'Move Lounge up' }))
-  await screen.findByText('Channel moved.')
+  fireEvent.click(screen.getByRole('button', { name: 'New category' }))
+  expect(screen.getByLabelText('Type')).toHaveValue('1')
+  expect(screen.queryByLabelText('Category')).toBeNull()
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Weekend' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create category' }))
+  await screen.findByText('Category created.')
   expect(invokeBridge).toHaveBeenCalledWith('channel_admin_action', {
     serverId: 'server',
-    action: { kind: 'move', channel: 'voice', parentId: 'category', position: 0 },
+    action: expect.objectContaining({
+      kind: 'create',
+      channelKind: 1,
+      parentId: null,
+      fields: expect.objectContaining({ name: 'Weekend' }),
+    }),
   })
+})
+
+it('keeps the keyboard Move dialog for entering the exact destination and position', async () => {
+  mount()
+  await screen.findByText('Lounge')
+  expect(screen.queryByRole('button', { name: 'Move Lounge up' })).toBeNull()
   fireEvent.click(within(row('Lounge')).getByRole('button', { name: 'Move' }))
   fireEvent.change(screen.getByLabelText('Category'), { target: { value: '' } })
+  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '8' } })
   fireEvent.click(screen.getByRole('button', { name: 'Move channel' }))
   await waitFor(() =>
     expect(invokeBridge).toHaveBeenCalledWith('channel_admin_action', {
       serverId: 'server',
-      action: { kind: 'move', channel: 'voice', parentId: null, position: 0 },
+      action: { kind: 'move', channel: 'voice', parentId: null, position: 7 },
     }),
   )
 })
@@ -214,4 +231,112 @@ it('does not load without permission and discards drafts when disconnected', asy
   result.rerender(<ChannelManager server="server" view={view} connected={false} close={() => {}} />)
   expect(screen.queryByDisplayValue('draft')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'New channel' })).toBeDisabled()
+})
+
+const weekend = { ...category, id: 'weekend', name: 'Weekend', position: 4 }
+const grouped = { ...snapshot, channels: [...snapshot.channels, weekend] }
+const actionCalls = () =>
+  vi.mocked(invokeBridge).mock.calls.filter(([name]) => name === 'channel_admin_action')
+function drag(name: string) {
+  const dataTransfer = { setData: vi.fn() }
+  const handle = screen.getByTitle('Drag ' + name)
+  fireEvent.dragStart(handle, { dataTransfer })
+  return { dataTransfer }
+}
+
+it('uses server positions for large moves over hidden siblings and avoids duplicate moves', () => {
+  const last = { ...voice, position: 7 }
+  const middle = { ...text, id: 'middle', position: 3 }
+  const channels = [category, text, middle, last, weekend]
+  expect(channelDrop(channels, text, last, 0.9)?.action.position).toBe(7)
+  expect(channelDrop(channels, text, last, 0.1)?.action.position).toBe(6)
+  expect(channelDrop(channels, last, text, 0.1)?.action.position).toBe(0)
+  expect(channelDrop(channels, last, text, 0.9)?.action.position).toBe(1)
+  expect(channelDrop(channels, last, weekend, 0.1)?.action).toMatchObject({
+    parentId: null,
+    position: 4,
+  })
+  expect(channelDrop(channels, last, weekend, 0.9)?.action).toMatchObject({
+    parentId: null,
+    position: 5,
+  })
+  expect(channelDrop(channels, category, last, 0.8)).toBeNull()
+  expect(channelDrop(channels, weekend, text, 0.8)).toBeNull()
+  expect(channelDrop(channels, text, text, 0.8)).toBeNull()
+  expect(channelDrop(snapshot.channels, text, voice, 0.1)).toBeNull()
+  expect(channelDrop(channels, text, middle, 0.1)).toBeNull()
+  expect(channelDrop(channels, last, middle, 0.9)).toBeNull()
+})
+
+it('drops a channel in an empty category in one move and leaves server order on rejection', async () => {
+  vi.mocked(invokeBridge)
+    .mockResolvedValueOnce(grouped)
+    .mockRejectedValueOnce({ message: 'Move denied' })
+    .mockResolvedValueOnce(grouped)
+  mount()
+  await screen.findByText('Weekend')
+  const event = drag('Lounge')
+  fireEvent.dragOver(row('Weekend'), event)
+  expect(row('Weekend')).toHaveAttribute('data-drop', 'into')
+  expect(screen.getByRole('status')).toHaveTextContent('Move Lounge into Weekend')
+  expect(actionCalls()).toHaveLength(0)
+  fireEvent.drop(row('Weekend'), event)
+  await screen.findByText(/Move denied/)
+  expect(actionCalls()).toEqual([
+    [
+      'channel_admin_action',
+      {
+        serverId: 'server',
+        action: { kind: 'move', channel: 'voice', parentId: 'weekend', position: 0 },
+      },
+    ],
+  ])
+  expect(within(row('Lounge')).getByText('General')).toBeInTheDocument()
+})
+
+it('moves a category past an entire group without targeting a child or nesting categories', async () => {
+  const extra = { ...text, id: 'extra', name: 'Extra', parentId: null, position: 2 }
+  vi.mocked(invokeBridge).mockResolvedValueOnce({
+    ...snapshot,
+    channels: [...snapshot.channels, extra, weekend],
+  })
+  mount()
+  await screen.findByText('Weekend')
+  const event = drag('Weekend')
+  fireEvent.dragOver(row('chat'), event)
+  expect(row('chat')).not.toHaveAttribute('data-drop')
+  fireEvent.dragOver(row('Category'), event)
+  expect(row('Lounge')).toHaveAttribute('data-drop', 'after')
+  fireEvent.drop(row('Category'), event)
+  await screen.findByText('Category moved.')
+  expect(actionCalls()).toEqual([
+    [
+      'channel_admin_action',
+      {
+        serverId: 'server',
+        action: { kind: 'move', channel: 'weekend', parentId: null, position: 1 },
+      },
+    ],
+  ])
+})
+
+it('cancels a drag on Escape, an external drop, or a snapshot change without closing the manager', async () => {
+  vi.mocked(invokeBridge).mockResolvedValueOnce(grouped)
+  const close = vi.fn()
+  render(<ChannelManager server="server" view={view} connected close={close} />)
+  await screen.findByText('Weekend')
+  const event = drag('Lounge')
+  fireEvent.dragOver(row('Weekend'), event)
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  expect(row('Weekend')).not.toHaveAttribute('data-drop')
+  fireEvent.drop(row('Weekend'), event)
+  drag('General')
+  expect(row('Lounge')).toHaveAttribute('data-moving', 'true')
+  act(() =>
+    receiveChatEvent({ serverId: 'server', occurredAtMs: 0, event: { kind: 'channelsChanged' } }),
+  )
+  await waitFor(() => expect(screen.queryByText('Weekend')).toBeNull())
+  fireEvent.drop(row('Category'), event)
+  expect(actionCalls()).toHaveLength(0)
+  expect(close).not.toHaveBeenCalled()
 })

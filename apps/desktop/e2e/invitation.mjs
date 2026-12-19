@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
+import { invitationPage } from './web-invitation.mjs'
 
 const code = 'Qj5aBXoMRZ0rjx2-D4_Gww'
 const bytes = Buffer.concat([Buffer.from(code, 'base64url'), Buffer.alloc(32, 0xab)])
@@ -16,7 +17,7 @@ const capture = async (page, name) => {
     })
   }
 }
-async function setup(page, url, initial, preferred = false) {
+async function setup(page, url, initial, { preferred = false, selfSigned = true } = {}) {
   await page.addInitScript(connectRoom, {
     roomName: 'Green Room',
     serverName: 'Night Shift',
@@ -25,7 +26,7 @@ async function setup(page, url, initial, preferred = false) {
     savedProfile: preferred,
     profileName: preferred ? 'Jules' : null,
     startInVoice: false,
-    selfSigned: true,
+    selfSigned,
     registrationMode: 'invite',
   })
   await page.addInitScript(
@@ -53,11 +54,65 @@ async function setup(page, url, initial, preferred = false) {
   await page.goto(url)
 }
 
+export async function checkWebHandoff(page, url) {
+  const viewport = page.viewportSize()
+  const running = viewport.width === 760
+  const host = 'nightshift.example'
+  const target = running
+    ? { host, port: 9987, httpsPort: 8443 }
+    : { host, port: 443, httpsPort: 443 }
+  const origin = running ? `https://${host}:8443` : `https://${host}`
+  const { page: landing } = await invitationPage(page.context().browser(), { viewport })
+  let launch
+  try {
+    await landing.goto(origin + '/join#' + (running ? '9987:' : '') + code)
+    // Intercept only the external application launch. The server page generates
+    // the actual URL and still requires an explicit click.
+    await landing.evaluate(() => {
+      window.openSideband = (link) => (window.launched = link)
+    })
+    await button(landing, 'Open Sideband').click()
+    launch = await landing.evaluate(() => window.launched)
+  } finally {
+    await landing.context().close()
+  }
+  // Some URI serializers supply a root path for a bare authority.
+  const delivered = launch.replace('://join?', '://join/?')
+  await setup(page, url, running ? null : delivered, { selfSigned: false })
+  if (running) {
+    await page.getByLabel('Server address or invitation').waitFor()
+    await page.evaluate((link) => window.openAppLink(link), delivered)
+  }
+  await page.getByText('Invitation code included').waitFor()
+  await page.getByText(host, { exact: true }).waitFor()
+  await page.getByText(`Voice port ${target.port} · HTTPS port ${target.httpsPort}`).waitFor()
+  assert.equal(await page.evaluate(() => window.probeRequest), undefined)
+  await capture(page, 'web-review')
+  await button(page, 'Join server').click()
+  await page.getByText('Verified domain').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.probeRequest), target)
+  assert.equal(await page.evaluate(() => window.probeIdentity), 'public')
+  await page.getByLabel('Profile name').fill('Tommy')
+  await page.getByLabel('Username on Night Shift').fill('nightowl')
+  assert.equal(await page.evaluate(() => window.signInRequest), undefined)
+  await button(page, 'Join with profile').click()
+  await button(page, 'Open #general').waitFor()
+  const request = await page.evaluate(() => window.signInRequest)
+  assert.deepEqual({ host: request.host, port: request.port, httpsPort: request.httpsPort }, target)
+  assert.equal(request.invitationIdentity, 'public')
+  assert.equal(request.inviteCode, code)
+  assert.equal(await page.evaluate(() => window.trustWrites), 0)
+}
+
 export async function checkInvitation(page, url) {
   await setup(page, url, direct)
-  const find = button(page, 'Find server')
+  const review = button(page, 'Join server')
   await page.getByText('Invitation code included').waitFor()
-  assert.ok(await find.evaluate((el) => el === document.activeElement))
+  assert.ok(await review.evaluate((el) => el === document.activeElement))
+  assert.equal(await review.innerText(), 'Join server')
+  await page
+    .getByText('Sideband will check this server. You’ll choose a profile before joining.')
+    .waitFor()
   await capture(page, 'direct')
   assert.equal(await page.evaluate(() => window.probeRequest), undefined)
   await page.evaluate((link) => window.openAppLink(link), direct)
@@ -71,7 +126,7 @@ export async function checkInvitation(page, url) {
   // replacement. Keep the compact keyboard path and desktop pointer path.
   const keyboard = page.viewportSize().width === 760
   const activate = (control) => (keyboard ? control.press('Enter') : control.click())
-  await activate(find)
+  await activate(review)
   await page.getByText('Matches your invitation').waitFor()
   await capture(page, 'matched')
   const name = page.getByLabel('Profile name')
@@ -139,7 +194,7 @@ export async function checkProfileRetry(page, url) {
     }
   })
   await page.getByText('Invitation code included').waitFor()
-  await button(page, 'Find server').click()
+  await button(page, 'Join server').click()
   await page.getByLabel('Profile name').fill('Tommy')
   const username = page.getByLabel('Username on Night Shift')
   const invite = page.getByLabel('Invite code')
@@ -187,6 +242,8 @@ export async function checkAddress(page, url) {
   await setup(page, url, null)
   const field = page.getByLabel('Server address or invitation')
   await field.fill('nightshift.example')
+  assert.ok(await button(page, 'Find server').isEnabled())
+  await capture(page, 'manual-address')
   await field.press('Enter')
   await page.getByText('Trust this server?').waitFor()
   await capture(page, 'trust')
@@ -202,11 +259,11 @@ export async function checkAddress(page, url) {
   assert.equal(await page.evaluate(() => window.signInRequest), undefined)
 }
 export async function checkStartupLink(page, url) {
-  await setup(page, url, direct, true)
+  await setup(page, url, direct, { preferred: true })
   await page.getByText('Invitation code included').waitFor()
   assert.equal(await page.evaluate(() => window.signInRequest), undefined)
   await page.evaluate(() => (window.failProbe = 'invitation_mismatch'))
-  await button(page, 'Find server').click()
+  await button(page, 'Join server').click()
   await page.getByText('The server doesn’t match your invite').waitFor()
   await capture(page, 'mismatch')
   await button(page, 'Back').click()
@@ -279,7 +336,7 @@ export async function checkConnectionHelp(page, url) {
   const retry = button(page, 'Try again')
   const preview = page.getByLabel('Host summary')
   const focused = (control) => control.evaluate((el) => el === document.activeElement)
-  await button(page, 'Find server').click()
+  await button(page, 'Join server').click()
   await page.getByRole('alert').filter({ hasText: 'We couldn’t load the server details' }).waitFor()
   await capture(page, 'connection-details')
   assert.ok(await focused(retry))

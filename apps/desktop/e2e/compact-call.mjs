@@ -1,3 +1,4 @@
+import { checkOrganization } from './organization.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
 import assert from 'node:assert/strict'
@@ -7,6 +8,7 @@ import { preview } from 'vite'
 import { connectRoom } from './connected-room.mjs'
 import {
   checkInvitation,
+  checkWebHandoff,
   checkConnectionHelp,
   checkProfileRetry,
   checkAddress,
@@ -46,8 +48,20 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test(`Organize channels by dragging at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkOrganization(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      member,
+      openGeneral,
+    )
+  })
   for (const check of [
     checkInvitation,
+    checkWebHandoff,
     checkConnectionHelp,
     checkProfileRetry,
     checkAddress,
@@ -1518,7 +1532,7 @@ test('start with the invitation and keep the verified server during profile link
     data.setData('text/plain', 'https://fridaygames.example/join#Qj5aBXoMRZ0rjx2-D4_Gww')
     field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }))
   })
-  await dialog.getByRole('button', { name: 'Find server' }).press('Enter')
+  await dialog.getByRole('button', { name: 'Join server' }).press('Enter')
   const name = dialog.getByRole('textbox', { name: 'Profile name' })
   await name.waitFor()
   assert.ok(await name.evaluate((el) => el === document.activeElement))
@@ -2097,7 +2111,7 @@ for (const selfSigned of [true, false]) {
     assert.ok(!(await form.innerText()).includes('/download/'))
     await form.getByText(/Voice port 443.*HTTPS port 8443/).waitFor()
     assert.equal(await guest.evaluate(() => window.probeRequest), undefined)
-    await form.getByRole('button', { name: 'Find server' }).click()
+    await form.getByRole('button', { name: 'Join server' }).click()
     const profileName = form.getByLabel('Profile name')
     await profileName.waitFor()
     assert.deepEqual(await guest.evaluate(() => window.probeRequest), endpoint)
@@ -2347,11 +2361,14 @@ for (const [width, height] of [
       if (width === 760) await button('Channels').click()
     }
     await list()
-    const root = button('Create channel')
+    const root = button('Server menu for Night Shift')
     const category = button('Create channel in Social')
-    await assertReachable(root)
+    assert.equal(await button('Create channel').count(), 0)
     await assertReachable(category)
     await root.press('Enter')
+    const top = page.getByRole('menuitem', { name: 'Create channel' })
+    await assertReachable(top)
+    await top.press('Enter')
     const dialog = page.getByRole('dialog', { name: 'Create channel' })
     const field = dialog.getByLabel('Name', { exact: true })
     await dialog.getByText('In Night Shift').waitFor()
@@ -2362,6 +2379,7 @@ for (const [width, height] of [
     await page.getByRole('dialog', { name: 'New conversation' }).waitFor()
     await page.keyboard.press('Escape')
     await root.click()
+    await top.click()
     await field.fill('set-notes')
     await assertReachable(dialog.getByRole('button', { name: 'Create', exact: true }))
     await field.press('Enter')
@@ -2369,7 +2387,7 @@ for (const [width, height] of [
     await text.waitFor()
     assert.equal(await text.evaluate((el) => el === document.activeElement), true)
     await list()
-    const toggle = page.getByRole('button', { name: /▾ Social/i })
+    const toggle = page.getByRole('button', { name: 'Social', exact: true })
     await toggle.click()
     assert.equal(await button('Open text channel set-notes').isVisible(), true)
     await category.click()
@@ -2582,10 +2600,13 @@ for (const [width, height] of [
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
     if (width === 760) await button('Channels').click()
-    const opener = button('Room settings for Green Room')
-    await assertReachable(button('Create channel'))
-    assert.equal(await button('Room settings for general').count(), 0)
-    await opener.click()
+    const opener = page.locator('#room-row-voice')
+    const item = page.getByRole('menuitem', { name: 'Room settings' })
+    await page.locator('#room-row-general').click({ button: 'right' })
+    assert.equal(await item.count(), 0)
+    await opener.click({ button: 'right' })
+    await assertReachable(item)
+    await item.click()
     const dialog = page.getByRole('dialog', { name: 'Room settings', exact: true })
     await dialog.getByText('Green Room · Night Shift').waitFor()
     await assertReachable(button('Save changes'))
@@ -2593,7 +2614,8 @@ for (const [width, height] of [
     await button('Access').click()
     await dialog.getByRole('combobox', { name: 'Speak', exact: true }).selectOption('deny')
     await button('Save access').click()
-    await opener.click()
+    await opener.press('Shift+F10')
+    await item.press('Enter')
     await button('Access').click()
     assert.equal(
       await dialog.getByRole('combobox', { name: 'Speak', exact: true }).inputValue(),
@@ -2602,7 +2624,8 @@ for (const [width, height] of [
     await dialog.getByRole('button', { name: 'Settings', exact: true }).click()
     await dialog.getByLabel('Topic').fill('Field recording')
     await button('Save changes').click()
-    await opener.click()
+    await opener.press('Shift+F10')
+    await item.press('Enter')
     assert.equal(await dialog.getByLabel('Topic').inputValue(), 'Field recording')
     await button('Delete room…').click()
     const confirmation = dialog.getByLabel('Type the room name to confirm deletion.')
@@ -2641,6 +2664,7 @@ test('a manager appoints and removes a room admin and a revoked editor returns t
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
   const button = (name) => page.getByRole('button', { name, exact: true })
+  await openGeneral(page)
   const opener = button('Room settings for general')
   await opener.click()
   const dialog = page.getByRole('dialog', { name: 'Room settings', exact: true })
@@ -2692,7 +2716,8 @@ for (const [width, height] of [
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
     const button = (name) => page.getByRole('button', { name, exact: true })
     if (width === 760) await button('Channels').click()
-    await button('Create channel').click()
+    await button('Server menu for Night Shift').click()
+    await page.getByRole('menuitem', { name: 'Create channel' }).click()
     const create = page.getByRole('dialog', { name: 'Create channel' })
     assert.equal(await create.getByRole('radio', { name: 'Open', exact: true }).isChecked(), true)
     await create.getByLabel('Name', { exact: true }).fill('Green Room')
@@ -2702,8 +2727,7 @@ for (const [width, height] of [
     await button('Create').click()
     await button('Join voice').waitFor()
     assert.equal(await button('Leave voice').count(), 0)
-    if (width === 760) await button('Channels').click()
-    await button('Open Green Room chat (invite only)').waitFor()
+    if (width > 900) await button('Open Green Room chat (invite only)').waitFor()
     await button('Room settings for Green Room').click()
     await button('Access').click()
     const settings = page.getByRole('dialog', { name: 'Room settings' })
@@ -3695,7 +3719,7 @@ test('drag members between voice rooms: drop states, a refused move and your own
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
   const tree = page.locator('#channel-tree')
-  const row = (username) => tree.locator('.live-member', { hasText: `@${username}` })
+  const row = (username) => tree.locator('.live-member', { hasText: username })
   const room = (id) => page.locator(`#room-row-${id}`).locator('xpath=../..')
   await row('mina').waitFor()
   assert.equal(await row('mina').getAttribute('draggable'), 'true')
@@ -3731,7 +3755,7 @@ test('drag members between voice rooms: drop states, a refused move and your own
       ['mina', 'move', 'lounge'],
     ],
   )
-  await room('lounge').locator('.live-member', { hasText: '@mina' }).waitFor()
+  await room('lounge').locator('.live-member', { hasText: 'Mina' }).waitFor()
 
   await drag('jules', 'locked')
   assert.match(await room('locked').getAttribute('class'), /drop-blocked/)
@@ -3740,7 +3764,7 @@ test('drag members between voice rooms: drop states, a refused move and your own
   await page.locator('#room-row-lounge').hover({ position: { x: 70, y: 12 } })
   await page.mouse.up()
   await page.waitForFunction(() => window.rejoinRequest?.channelId === 'lounge')
-  await room('lounge').locator('.live-member', { hasText: '@jules' }).waitFor()
+  await room('lounge').locator('.live-member', { hasText: 'Jules' }).waitFor()
   assert.equal(await page.evaluate(() => window.memberActions.length), 2, 'Joining is not a move')
 })
 

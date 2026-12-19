@@ -434,9 +434,6 @@
 .has-share .stream-watch:focus-visible {
   outline: 2px solid var(--focus);
 }
-.has-share:has(.stream-watch:is(:hover, :focus)) .member-hover-card {
-  display: none;
-}
 .stream-error {
   grid-column: 1 / -1;
   padding-inline: 8px;

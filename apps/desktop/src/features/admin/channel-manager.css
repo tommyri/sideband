@@ -1,0 +1,264 @@
+.channel-manager[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(876px, calc(100% - 32px));
+  max-width: none;
+  height: min(708px, calc(100% - 32px));
+  max-height: none;
+  padding: 19px 23px 16px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  container-type: inline-size;
+}
+.channel-manager::backdrop {
+  background: rgb(5 8 12 / 62%);
+}
+.channel-manager h2 {
+  font-size: 24px;
+  font-weight: 675;
+  line-height: 32px;
+}
+.channel-manager h3 {
+  font-size: 19px;
+  font-weight: 550;
+  line-height: 26px;
+}
+.channel-manager .button {
+  font-weight: 500;
+}
+.channel-manager .button.secondary {
+  color: var(--text);
+}
+.channel-manager header .button {
+  min-width: 79px;
+}
+.channel-manager-status {
+  margin: 12px 0 0;
+  color: var(--secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  flex: none;
+}
+.channel-manager-status[data-active='true'] {
+  color: var(--mint);
+}
+.channel-manager > .channel-tools {
+  margin: 21px 0 24px;
+  gap: 11px;
+}
+.channel-manager > .channel-tools .button {
+  min-width: 92px;
+}
+.channel-manager > .channel-tools .button:first-child {
+  min-width: 135px;
+}
+.channel-manager > .channel-tools .button:nth-child(2) {
+  min-width: 142px;
+}
+
+.channel-table {
+  overflow: auto;
+  min-height: 120px;
+  overscroll-behavior: contain;
+}
+.channel-table table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: inherit;
+}
+.channel-table th,
+.channel-table td {
+  padding: 0;
+  border: 0;
+  vertical-align: middle;
+}
+.channel-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  height: 41px;
+}
+.channel-table th:first-child {
+  padding-left: 44px;
+}
+.channel-table th:nth-child(2) {
+  width: 16%;
+}
+.channel-table th:nth-child(3) {
+  width: 22%;
+}
+.channel-table th:last-child {
+  width: 224px;
+}
+.channel-table td {
+  border-top: 1px solid var(--border);
+  height: 59px;
+}
+.channel-table td:nth-child(2) {
+  color: var(--secondary);
+}
+.channel-table .channel-tools {
+  flex-wrap: nowrap;
+  margin: 0;
+}
+.channel-table .button {
+  min-height: 34px;
+  flex: 1 0 auto;
+}
+.channel-identity {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding-right: 8px;
+  overflow-wrap: anywhere;
+}
+.channel-identity small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.channel-table [data-child='true'] .channel-identity {
+  padding-left: 24px;
+}
+.channel-grip {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  color: var(--muted);
+  user-select: none;
+}
+.channel-grip[draggable='true'] {
+  cursor: grab;
+}
+.channel-grip svg,
+.channel-table[data-dragging='true'] button {
+  pointer-events: none;
+}
+.channel-table [data-moving='true'] {
+  opacity: 0.52;
+  background: var(--panel-hover);
+}
+.channel-table [data-drop='into'] {
+  color: var(--mint);
+  background: var(--voice-tint);
+  outline: 1px solid var(--mint);
+  outline-offset: -1px;
+  border-radius: 8px;
+}
+.channel-table [data-drop='into'] .channel-grip {
+  color: inherit;
+}
+.channel-table [data-drop] {
+  position: relative;
+}
+.channel-table [data-drop='before'] td:first-child::after,
+.channel-table [data-drop='after'] td:first-child::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: -4px 0 auto 0;
+  height: 9px;
+  background:
+    radial-gradient(circle at 5px, var(--mint) 4px, transparent 5px),
+    linear-gradient(var(--mint), var(--mint)) 5px center / 100% 3px no-repeat;
+}
+.channel-table [data-drop='after'] td:first-child::after {
+  top: auto;
+  bottom: -3px;
+}
+.channel-table tr:first-child[data-drop='before'] td:first-child::after {
+  top: 0;
+}
+.channel-table tr:last-child[data-drop='after'] td:first-child::after {
+  bottom: 0;
+}
+.channel-table [data-indent='true'] td:first-child::after {
+  left: 24px;
+}
+.channel-manager .channel-editor {
+  margin: 1px 0 0;
+  padding: 19px 19px 21px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.channel-manager .channel-editor fieldset {
+  margin: 0;
+  padding: 19px 0 38px;
+  gap: 22px 16px;
+  align-items: start;
+  min-width: 0;
+}
+.channel-manager .channel-move fieldset {
+  padding-bottom: 62px;
+}
+.channel-manager .channel-move small {
+  margin-top: 7px;
+}
+.channel-manager .channel-editor label {
+  gap: 5px;
+  min-width: 0;
+  color: var(--secondary);
+  align-content: start;
+}
+.channel-manager .channel-editor :is(input:not([type='checkbox']), select, textarea) {
+  min-height: 40px;
+  min-width: 0;
+  font: inherit;
+  color: var(--text);
+  border-radius: 8px;
+}
+.channel-manager .channel-editor textarea {
+  height: 68px;
+}
+.channel-manager .channel-editor small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.channel-manager .channel-editor .channel-tools {
+  margin: 0;
+  gap: 10px;
+}
+.channel-manager .channel-editor .button {
+  min-width: 96px;
+}
+.channel-manager .channel-editor .button.primary {
+  min-width: 155px;
+}
+@container (max-width: 735px) {
+  .channel-table th {
+    height: 29px;
+  }
+  .channel-table td {
+    height: 44px;
+  }
+  .channel-table .channel-identity small {
+    display: none;
+  }
+  .channel-table th:nth-child(3) {
+    width: 16%;
+  }
+}
+@container (max-width: 590px) {
+  .channel-table th:nth-child(2) {
+    width: 72px;
+  }
+  .channel-table th:nth-child(3) {
+    width: 62px;
+  }
+  .channel-table th:last-child {
+    width: 171px;
+  }
+  .channel-table .button {
+    padding-inline: 5px;
+  }
+}
