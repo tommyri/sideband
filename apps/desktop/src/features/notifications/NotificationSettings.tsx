@@ -120,7 +120,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
           {server && (
             <>
               <h3>{label ?? 'Selected server'}</h3>
-              <label>
+              <label className="notification-mute">
                 <input
                   type="checkbox"
                   checked={draft.mutedServers.includes(server)}
@@ -131,7 +131,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
                         : draft.mutedServers.filter((id) => id !== server),
                     })
                   }
-                />{' '}
+                />
                 Mute this server
               </label>
               <p>

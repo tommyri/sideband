@@ -3,14 +3,14 @@
   width: min(920px, calc(100vw - 40px));
   max-height: calc(100vh - 40px);
   overflow: auto;
-  padding: 24px;
+  padding: var(--space-6);
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 12px;
 }
 .admin-dialog::backdrop {
-  background: #000a;
+  background: rgb(5 8 12 / 68%);
 }
 .admin-dialog header,
 .invite-list-tools {
@@ -19,34 +19,95 @@
   align-items: center;
   gap: 16px;
 }
-.admin-dialog h2,
-.admin-dialog h3 {
+.admin-dialog > header:not(.invitation-bar) > h2 {
   margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
 }
-.invite-create {
+.admin-dialog > header > .button {
+  min-width: 78px;
+}
+.admin-dialog > header + p:where(:not([role])) {
+  color: var(--secondary);
+  margin-top: var(--space-4);
+}
+.admin-dialog :where(h3) {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.invites-dialog:not(:has(.invitation-result)) {
+  min-height: min(420px, calc(100vh - 40px));
+}
+.invites-dialog > .invite-server {
+  color: var(--mint);
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  margin-block: var(--space-2);
+}
+.invite-server + p:not([role]) {
+  color: var(--secondary);
+  min-height: 3em;
+}
+.invite-create,
+.invite-code,
+.member-manager form.channel-tools {
   display: flex;
-  gap: 12px;
+  gap: var(--space-2) var(--space-3);
   flex-wrap: wrap;
   align-items: end;
-  margin: 20px 0;
+  margin: var(--space-5) 0 var(--space-6);
 }
-.invite-create label {
+:is(.invite-create, .invite-code, .member-manager form.channel-tools) label {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+:is(.invite-create, .invite-code, .member-manager form.channel-tools, .audit-filters) label,
+.server-settings-fields > label,
+.server-icon-row label {
   display: grid;
-  gap: 6px;
-  flex: 1;
-  min-width: 150px;
+  gap: var(--space-1);
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 20px;
+}
+:is(.invite-create, .invite-code, .member-manager form.channel-tools, .server-icon-row) > .button {
+  min-height: var(--field-height);
+}
+.invite-create > .button,
+.server-icon-row > .button {
+  min-width: 128px;
 }
 .invite-create small {
   flex-basis: 100%;
   color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
 }
-.admin-dialog input,
+.invite-list-tools {
+  margin-block: var(--space-6) var(--space-4);
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-6);
+}
+.invite-list-tools .button {
+  min-width: 92px;
+}
+.invite-list-tools + p:not([role]) {
+  color: var(--secondary);
+}
+.admin-dialog input:not(:where([type='checkbox'], [type='radio'], [type='color'])),
 .admin-dialog select {
   background: var(--bg);
-  color: inherit;
+  color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 9px;
+  border-radius: 8px;
+  padding-inline: 10px;
+  font-size: 14px;
+  line-height: 20px;
+  height: var(--field-height);
   min-width: 0;
 }
 .invites-dialog:has(.invitation-result) {
@@ -235,12 +296,11 @@
 .audit-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 20px 0;
+  gap: var(--space-3);
+  margin: var(--space-5) 0;
 }
 .audit-filters label {
-  display: grid;
-  gap: 6px;
+  min-width: 0;
 }
 .audit-tools {
   grid-column: 1 / -1;
@@ -339,25 +399,60 @@
   list-style: none;
   padding: 0;
   display: grid;
-  gap: 0.65rem;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  font-size: 14px;
+  line-height: 20px;
 }
 .role-list li {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-2);
   flex-wrap: wrap;
-  padding: 0.85rem;
+  padding: 15px 13px;
   border: 1px solid var(--border);
-  border-radius: 0.6rem;
-}
-.role-list li > strong {
+  border-radius: 10px;
   overflow-wrap: anywhere;
 }
+.role-list li > strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
 .role-list li > small {
+  font-size: 13px;
   color: var(--secondary);
 }
+ol.role-list strong {
+  min-width: 126px;
+}
 .role-list .channel-tools {
-  margin-left: auto;
+  display: grid;
+  width: min(378px, 100%);
+  grid-template-columns: minmax(0, 126px) 36px 36px minmax(0, 156px);
+  margin: 0 0 0 auto;
+}
+.role-list .button {
+  padding-inline: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+.role-list .button[aria-label] {
+  padding-inline: 0;
+}
+@media (max-width: 720px) {
+  ol.role-list strong {
+    min-width: 0;
+  }
+  .role-list .role-position {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 .role-swatch {
   width: 0.75rem;
@@ -403,20 +498,32 @@
 .role-dialog form > fieldset > button {
   margin: 0.5rem 0.5rem 0.5rem 0;
 }
+.server-settings {
+  scroll-padding-top: 80px;
+}
+.server-settings > header {
+  position: sticky;
+  top: calc(-1 * var(--space-6));
+  z-index: 1;
+  margin: calc(-1 * var(--space-6));
+  margin-bottom: 0;
+  padding: var(--space-5) var(--space-6);
+  background: var(--panel);
+}
 .server-settings > button,
 .server-settings > p {
   margin: 1rem 0;
 }
 .server-settings-fields {
   display: grid;
-  gap: 1.25rem;
+  min-width: 0;
+  gap: var(--space-4);
   border: 0;
-  padding: 1rem 0;
+  padding: var(--space-4) 0;
 }
-.server-settings-fields > label,
-.server-icon-row label {
-  display: grid;
-  gap: 0.5rem;
+.server-settings-fields small {
+  font-size: 13px;
+  line-height: 20px;
 }
 .server-settings-fields small,
 .server-identity {
@@ -431,30 +538,50 @@
   resize: vertical;
 }
 .server-icon-row {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin-top: 0.75rem;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-3);
 }
 .server-icon-row label {
-  flex: 1;
-  min-width: 180px;
+  min-width: 0;
+}
+.server-icon-row small {
+  grid-column: 2 / -1;
 }
 .server-icon-row input {
-  max-width: 100%;
   width: 100%;
+  padding-block: var(--space-2);
 }
-.server-public-icon {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-top: 0.75rem;
+.server-settings-fields .server-public-icon {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  align-items: start;
+  gap: var(--space-1) var(--space-2);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+}
+.server-icon-row + .server-public-icon {
+  margin-top: var(--space-4);
+}
+.server-public-icon input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.server-public-icon small {
+  grid-column: 2;
+  color: var(--secondary);
+}
+.server-public-icon + label {
+  margin-top: var(--space-2);
 }
 .server-icon-preview,
 .server-icon-placeholder {
-  width: 80px;
-  height: 80px;
+  width: 64px;
+  height: 64px;
   object-fit: contain;
   border-radius: 12px;
   background: var(--bg);
@@ -474,8 +601,42 @@
   overflow-wrap: anywhere;
 }
 
-.member-manager {
-  max-width: 1100px;
+.member-manager > .channel-tools {
+  margin-block: var(--space-4);
+}
+.member-manager > div.channel-tools .button {
+  min-width: 88px;
+}
+.member-manager > div.channel-tools .button[aria-pressed] {
+  min-width: 104px;
+}
+.member-manager > div.channel-tools .button[aria-pressed='true'] {
+  border-color: var(--mint);
+}
+.member-manager form.channel-tools {
+  margin-block: var(--space-4) var(--space-2);
+}
+.member-manager form.channel-tools .button {
+  min-width: 94px;
+}
+.member-manager form.channel-tools + p:not([role]) {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.member-manager td .channel-tools {
+  flex-direction: column;
+  margin: 0;
+}
+.member-manager th {
+  font-weight: 500;
+  color: var(--secondary);
+}
+.member-manager td:last-child {
+  width: 96px;
+}
+.member-manager td .channel-tools .button {
+  min-width: 76px;
 }
 .member-manager td {
   vertical-align: top;
@@ -498,14 +659,6 @@
   margin-block: 0.8rem;
 }
 
-.member-manager .channel-tools {
-  align-items: end;
-}
-.member-manager .channel-tools label {
-  display: grid;
-  gap: 6px;
-  flex: 1;
-}
 .member-manager textarea {
   background: var(--bg);
   color: inherit;
@@ -516,18 +669,44 @@
 }
 
 .role-dialog {
-  width: min(720px, calc(100vw - 40px));
-}
-.role-dialog > header h2 {
-  font-size: 24px;
-  line-height: 32px;
-  font-weight: 700;
-}
-.role-dialog > header .button {
-  min-width: 80px;
+  width: min(834px, calc(100vw - 40px));
+  max-height: calc(100vh - 32px);
+  overflow-wrap: anywhere;
+  scroll-padding: var(--space-2);
 }
 .role-dialog > nav {
-  margin-block: 22px 18px;
+  margin-block: var(--space-6) var(--space-4);
+}
+.role-dialog > nav .button {
+  padding-inline: var(--space-4);
+}
+.role-dialog > nav .button:last-child {
+  margin-left: var(--space-1);
+}
+.role-dialog > p:not([role]),
+.role-delete > p {
+  color: var(--secondary);
+}
+.role-create {
+  min-width: 122px;
+  margin-top: var(--space-4);
+}
+.role-delete {
+  margin-top: var(--space-6);
+}
+.role-delete > p {
+  margin: var(--space-2) 0 var(--space-4);
+}
+.role-delete .button {
+  padding-inline: var(--space-5);
+}
+.role-delete > label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--secondary);
 }
 .role-dialog > nav .button[aria-pressed='true'],
 .role-start-options input:checked + span {
@@ -603,7 +782,7 @@
 }
 .role-fields > label input:not([type]) {
   width: min(245px, 100%);
-  height: 38px;
+  height: var(--field-height);
 }
 .role-fields > fieldset legend {
   font-size: 19px;
@@ -620,5 +799,5 @@
   opacity: 1;
 }
 .role-editor-actions {
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }

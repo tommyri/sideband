@@ -1,0 +1,40 @@
+# Desktop fields and spacing
+
+[Field alignment #173](https://github.com/tommyri/sideband/issues/173) and [spacing #179](https://github.com/tommyri/sideband/issues/179) are implemented locally. The spacing pass also covers the [Welcome emoji picker #164](https://github.com/tommyri/sideband/issues/164), [resizable greeting #165](https://github.com/tommyri/sideband/issues/165) and [Create role spacing #177](https://github.com/tommyri/sideband/issues/177). Keep the current workflows, permissions, published content and message density. Server administration navigation and role defaults are separate decisions.
+
+## Baseline at beca5e4
+
+Chromium loaded the desktop build with the local test bridge and fixture data. The checks used 1440 × 900 and 760 × 600 at normal size, plus 1152 × 720 and 608 × 480 logical pixels to simulate 125%. These checks cover web layout. Installed webviews, system controls and native video still need separate checks.
+
+| Screen | Observation | Planned response |
+| --- | --- | --- |
+| Join and profile | Name and username already match at 42 px. At 608 × 480 the lower actions scroll below the viewport, including with the username error visible. | Keep the actions in view and scroll the form. Check Tab from an invalid name through invitation editing. |
+| Member Welcome and navigation | Open #general, Open Channels and the headset check clear the compact dock. The active room and focused participant have separate highlights after #176. | Keep the floating card and the existing row density. Check a long name and edge placement. |
+| Chat, replies and Members | Reply and More appear together. A two-line draft, Send and the dock fit at 608 × 480. Members scrolls separately with the name and Watch on one row. | Preserve the composer tools, counters and action sizes. Keep keyboard focus visible. |
+| Voice and screen sharing | With seven people and two available shares the toolbar clears the dock. Opening room chat beside a simulated picture keeps the picture, composer and voice controls separate. | Retain these layouts. Check native video bounds on a Windows machine. |
+| Search | The new panel already has a 42 px search box and toggle and six aligned 40 px filter controls. The old dialog from the report has been replaced. | Test the current filters with keyboard focus, dates and wrapping. Reflect the measured alignment in FigCraft. |
+| Manage channels | Category and Position are now 40 px with matching edges. There is still 62 px of padding below the hint and the editor runs past the bottom of the smallest window. | Keep the hint below Position and reduce the gap before Move channel. Test a wrapped error. |
+| Invite a friend, webhooks and moderation | Invite uses a 44 px number input, a 42 px select and a 36 px action on one line. Webhooks shares the form rules. Moderation pairs 44 px search with a 36 px button. | Align the controls and keep actions beside their fields when space permits. Keep table scrolling local to the table. |
+| Server settings | Name is 44 px and Registration is 42 px. The file chooser and Remove icon differ in height. The profile sync checkbox sits centered on a line by itself. | Match adjacent controls and keep checkboxes beside their labels. Check the wrapped description separately. |
+| Roles and permissions | No gap on either side of Create role. Its focus ring crosses the first role. Delete confirmation text and its field also touch. | Separate instructions, action and list. Check wrapped buttons and the disabled confirmation. |
+| Welcome editor | The editor styles reach into the picker, forcing 98 × 42 px tabs into 32 px slots and adding a second input border. At 125% on compact, tab words split and Personalize paints over the greeting. | Scope the editor rules, wrap tool groups, leave the picker independent and keep Preview and Publish visible. |
+| Personal settings | Device selects are 34 px and talking mode 36 px. The notification mute row has only 1–2 px around it. Profile fields and actions already share 36 px and an 8 px gap. | Match dense rows and separate the mute label from its explanation. Recheck Display, shortcuts and Help with keyboard focus. |
+| Other dialogs | Several admin headings render as 16 px body text. The 24 px Roles and Manage channels titles already lead their dialogs. Audit log can scroll within its own table. | Align the heading hierarchy and preserve local scrolling. Verify Sync after loading and Updates with installed build details. |
+
+## Implementation and verification
+
+The maintainer approved the [61 frames and two interaction plans](../../design/replay/desktop-consistency.md). The replay moved all eight sections to the six themed pages and removed the temporary page. All 328 prototype links were checked after promotion. Every frame is reachable from the size chooser and has a return path. Start at **Design system → Fields and spacing**. The [design guide](../../../DESIGN.md#fields-and-spacing) records the shared sizes, gaps and exceptions. Earlier flows remain available for context.
+
+| Area | Result | Regression coverage |
+| --- | --- | --- |
+| Field alignment (#173) | Added shared 36, 40 and 42 px sizes. Invite controls now all measure 40 px. Search keeps its 42 px query row and 40 px filters. Invalid dates reopen the filters and focus Before. Move keeps Position help and validation below the fields. Aligned member search, server icon actions and the profile sync checkbox. | [Search, Move and administration](../../../apps/desktop/e2e/field-alignment.mjs) |
+| Spacing (#179) | Profile fields scroll independently above the actions, including with an invalid username. Audio selectors now measure 36 px. Server mute has 8 px above and below it. Existing chat, participant and voice controls retain their density. | [Profile setup](../../../apps/desktop/e2e/invitation.mjs) and [Settings](../../../apps/desktop/e2e/settings-spacing.mjs) |
+| Roles (#177) | Create role has 16 px on each side vertically. Role rows have 12 px gaps. The deletion warning, typed confirmation and actions are separated. Keyboard and drag moves still send the selected role and destination. | [Long and protected names, focus, reordering and deletion](../../../apps/desktop/e2e/settings-spacing.mjs) |
+| Welcome picker (#164) | Scoped editor styles keep the picker’s own search field and 32 px categories intact. Formatting groups wrap at compact widths. Escape and insertion return focus to the greeting. | [Picker search, category navigation, Recent and insertion](../../../apps/desktop/e2e/welcome-page.mjs) |
+| Greeting (#165) | The writing area starts at 120 px. Drag vertically for a custom height or use Expand and Collapse to switch between 120 and 240 px (216 px on a narrow editor). Preview preserves selection and paragraphs. The footer stays visible while scrolling to the cover. Published content and alt text requirements are unchanged. | [Long drafts, resizing and Preview](../../../apps/desktop/e2e/welcome-page.mjs) |
+
+All 815 desktop unit tests and 137 browser scenarios passed. Type checking, lint, formatting and the production build passed. Run `pnpm run check` and `pnpm run test:compact` from `apps/desktop`. Compare the running app to the frames at the four logical sizes above. The Chromium checks use a simulated desktop bridge. Separate offscreen macOS WKWebView measurements of the built app at all four sizes confirmed the 42/40 px search rows, 40 px Invite and Move controls, 16 px gaps around Create role, both greeting heights, the 40 px alt text field, footer visibility, eight 32 px category buttons without overflow and focus returning after emoji insertion.
+
+## Remaining device checks
+
+Keep #173 open for the installed Windows and Linux comparisons. Start with Windows WebView2, then Linux WebKitGTK, and repeat in the packaged macOS app. Use 1440 × 900 and 760 × 600 at 100% and 125% with real system controls. Check native dropdown arrows, date pickers and file inputs, visible Tab focus, and that scrolling leaves the primary actions reachable. The fixture cannot verify OS zoom or native screen-share surfaces.

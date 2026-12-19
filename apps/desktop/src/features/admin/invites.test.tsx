@@ -230,7 +230,8 @@ it('paginates from the oldest id and clears metadata when access is lost', async
   expect(screen.getAllByRole('row')).toHaveLength(52)
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   await screen.findByText('Access removed')
-  expect(screen.getAllByRole('row')).toHaveLength(1)
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.queryByText('00000001')).not.toBeInTheDocument()
 })
 it.each(['link', 'invitation'])(
   'selects the exact %s when clipboard access fails',

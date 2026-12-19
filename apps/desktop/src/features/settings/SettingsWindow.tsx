@@ -10,7 +10,6 @@ import {
   Cloud,
   Shield,
   UserRound,
-  X,
 } from 'lucide-react'
 import { useProfileEdits } from '../profile/useProfileEdits'
 import { SettingsLeaveGuard } from './SettingsLeaveGuard'
@@ -206,12 +205,12 @@ function WindowContents({
           {section === 'startup' ? 'Personal settings' : 'Settings'}
         </h1>
         <button
-          className="settings-close"
+          className="button secondary settings-close"
           disabled={locked || profileEdits.busy}
           aria-label="Close settings"
           onClick={close}
         >
-          <X size={20} />
+          Close
         </button>
       </header>
       <div className="settings-layout">

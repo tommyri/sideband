@@ -14,7 +14,7 @@ import './search.css'
 
 type SearchState =
   | { phase: 'idle' | 'loading' | 'stale' }
-  | { phase: 'failed'; message: string }
+  | { phase: 'failed' | 'invalid'; message: string }
   | { phase: 'ready'; rows: SearchResult[]; words: string; selected?: string }
 
 export function SearchPanel({
@@ -31,6 +31,7 @@ export function SearchPanel({
   const time = useTime()
   const generation = useRef(0)
   const words = useRef<HTMLInputElement>(null)
+  const beforeDate = useRef<HTMLInputElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const position = useRef(0)
   const focusResult = useRef(false)
@@ -101,6 +102,8 @@ export function SearchPanel({
     if (!active) focusResult.current = false
   }, [active])
   useLayoutEffect(() => {
+    // An invalid query can also be submitted with the filters collapsed.
+    if (active && state.phase === 'invalid') beforeDate.current?.focus()
     if (!focusResult.current || state.phase === 'loading') return
     focusResult.current = false
     if (!active || state.phase !== 'ready' || !scroll.current) return
@@ -123,11 +126,15 @@ export function SearchPanel({
 
   async function search() {
     if (!q.trim() || busy) return
+    if (after && before && after >= before) {
+      setFilters(true)
+      setState({ phase: 'invalid', message: 'After must be earlier than before.' })
+      return
+    }
     focusResult.current = true
     const revision = ++generation.current
     setState({ phase: 'loading' })
     try {
-      if (after && before && after >= before) throw new Error('After must be earlier than before.')
       const result = await searchMessages(server, {
         q,
         channel: channel || null,
@@ -163,7 +170,7 @@ export function SearchPanel({
       <form
         onChange={() => {
           // The next edit supersedes a request still in flight.
-          if (busy) {
+          if (busy || state.phase === 'invalid') {
             generation.current++
             setState({ phase: 'idle' })
           }
@@ -236,7 +243,13 @@ export function SearchPanel({
           </label>
           <label>
             Before (UTC)
-            <input type="date" value={before} onChange={(e) => setBefore(e.target.value)} />
+            <input
+              ref={beforeDate}
+              type="date"
+              aria-invalid={state.phase === 'invalid' || undefined}
+              value={before}
+              onChange={(e) => setBefore(e.target.value)}
+            />
           </label>
           <label>
             Contains
@@ -252,7 +265,7 @@ export function SearchPanel({
           </button>
         </div>
       </form>
-      {state.phase === 'failed' ? (
+      {state.phase === 'failed' || state.phase === 'invalid' ? (
         <p role="alert">{state.message}</p>
       ) : (
         <p

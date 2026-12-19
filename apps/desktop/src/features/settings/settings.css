@@ -23,31 +23,21 @@
 .settings-titlebar {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-.settings-titlebar {
+  gap: var(--space-3);
   flex: none;
   justify-content: space-between;
-  min-height: 54px;
-  padding: 8px 10px 8px 20px;
+  min-height: 76px;
+  padding: var(--space-2) var(--space-6);
   border-bottom: 1px solid var(--border);
 }
 .settings-titlebar h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 650;
-  line-height: 28px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
 }
 .settings-close {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--secondary);
-  cursor: pointer;
+  min-width: 78px;
 }
 .settings-layout {
   flex: 1;
@@ -253,14 +243,14 @@
 .settings-field,
 .profile-editor label {
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
   font-weight: 600;
   font-size: 14px;
 }
 .settings-field select,
 .settings-picker select,
 .profile-editor input:not([type='file']) {
-  min-height: 36px;
+  min-height: var(--field-compact-height);
   padding: 6px 10px;
   font: inherit;
   background: var(--bg);
@@ -497,6 +487,9 @@
   flex: none;
 }
 @media (max-width: 650px) {
+  .settings-titlebar {
+    min-height: 60px;
+  }
   .settings-layout {
     display: flex;
     flex-direction: column;

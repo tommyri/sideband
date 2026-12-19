@@ -104,6 +104,55 @@ export async function checkWebHandoff(page, url) {
   assert.equal(await page.evaluate(() => window.trustWrites), 0)
 }
 
+async function checkProfileActions(page, username, join) {
+  const actions = [join, button(page, 'I already have a profile'), button(page, 'Back')]
+  const bounds = () => Promise.all(actions.map((action) => action.boundingBox()))
+  const viewport = page.viewportSize()
+  const checkRow = async () => {
+    const row = await bounds()
+    assert.equal((await username.boundingBox()).height, 42)
+    for (const [index, box] of row.entries()) {
+      assert.equal(box.height, 42)
+      assert.equal(box.y, row[0].y)
+      assert.ok(box.y + box.height <= page.viewportSize().height)
+      if (index) assert.equal(box.x - row[index - 1].x - row[index - 1].width, 8)
+    }
+    return row
+  }
+  await checkRow()
+  if (viewport.width !== 760) return
+  // 760 × 600 in the webview at 125% interface size.
+  await page.setViewportSize({ width: 608, height: 480 })
+  const row = await checkRow()
+  const inForm = (control) =>
+    control.evaluate((el) => {
+      const scroll = el.closest('.join-scroll').getBoundingClientRect()
+      const rect = el.getBoundingClientRect()
+      return rect.top >= scroll.top && rect.bottom <= scroll.bottom
+    })
+  const remember = page.getByRole('checkbox', { name: 'Remember this profile for Night Shift' })
+  assert.ok(!(await inForm(remember)))
+  await capture(page, 'confirm')
+  await username.fill('night owl')
+  const alert = page.getByRole('alert').filter({ hasText: 'Usernames can’t contain spaces.' })
+  await alert.waitFor()
+  assert.ok(await inForm(alert))
+  assert.ok(await join.isDisabled())
+  await capture(page, 'validation-live')
+  await username.fill('nightowl')
+  await page.keyboard.press('Tab')
+  assert.ok(await inForm(button(page, 'Edit')))
+  await page.keyboard.press('Tab')
+  assert.ok(await remember.evaluate((el) => el === document.activeElement))
+  assert.ok(await inForm(remember))
+  assert.deepEqual(await bounds(), row)
+  await capture(page, 'scrolled')
+  await page.keyboard.press('Tab')
+  assert.ok(await join.evaluate((el) => el === document.activeElement))
+  assert.equal(await username.inputValue(), 'nightowl')
+  await page.setViewportSize(viewport)
+}
+
 export async function checkInvitation(page, url) {
   await setup(page, url, direct)
   const review = button(page, 'Join server')
@@ -143,9 +192,7 @@ export async function checkInvitation(page, url) {
   assert.equal(await page.getByLabel('Invite code').count(), 0)
   await username.fill('nightowl')
   assert.ok(await join.isEnabled())
-  assert.ok(
-    await button(page, 'Back').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
-  )
+  await checkProfileActions(page, username, join)
   await capture(page, 'confirm')
   assert.equal(await page.evaluate(() => window.trustWrites), 0)
   assert.equal(await page.evaluate(() => window.signInRequest), undefined)

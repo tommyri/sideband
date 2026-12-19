@@ -144,7 +144,8 @@ it('paginates metadata and clears it after access loss', async () => {
   expect(screen.getAllByRole('row')).toHaveLength(52)
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
   await screen.findByText('Access removed')
-  expect(screen.getAllByRole('row')).toHaveLength(1)
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.queryByText('Builds')).not.toBeInTheDocument()
 })
 it('never requests metadata without permission and rejects unavailable channels', async () => {
   const result = render(

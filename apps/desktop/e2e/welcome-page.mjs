@@ -74,6 +74,116 @@ function installWelcome(coverImage) {
   }
 }
 
+async function checkWelcomeControls(page, dialog) {
+  const small = page.viewportSize().width === 608
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const greeting = dialog.getByLabel('Greeting', { exact: true })
+  const height = () => greeting.evaluate((el) => el.offsetHeight)
+  const selection = () => greeting.evaluate((el) => [el.selectionStart, el.selectionEnd])
+  // Exercise both ends of a long draft before testing formatting and resizing.
+  await greeting.fill('')
+  await page.keyboard.insertText('One more track.\n\n'.repeat(40))
+  await greeting.press('End')
+  await page.keyboard.type('Final track')
+  const caretVisible = (atEnd) =>
+    greeting.evaluate(async (el, end) => {
+      await new Promise(requestAnimationFrame)
+      const css = getComputedStyle(el)
+      // Text can be fully visible while the browser scrolls the padding and leading away.
+      const leading = (parseFloat(css.lineHeight) - parseFloat(css.fontSize)) / 2
+      if (!end) return el.selectionEnd === 0 && el.scrollTop <= parseFloat(css.paddingTop) + leading
+      const bottom = el.scrollHeight - parseFloat(css.paddingBottom) - leading
+      return (
+        el.selectionStart === el.value.length &&
+        el.scrollTop > 0 &&
+        el.scrollTop + el.clientHeight >= bottom
+      )
+    }, atEnd)
+  assert.ok(await caretVisible(true))
+  await greeting.selectText()
+  await greeting.press('ArrowLeft')
+  assert.ok(await caretVisible(false))
+  const draft = 'Good evening!\n\nBring a rough mix or just listen in.'
+  await greeting.fill(draft)
+  assert.ok(await greeting.evaluate((el) => el.scrollHeight <= el.clientHeight))
+  await greeting.evaluate((el) => el.setSelectionRange(5, 12))
+  assert.equal(await height(), 120)
+  assert.ok(await dialog.getByRole('tablist').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  assert.equal(await dialog.getByRole('toolbar').evaluate((el) => el.offsetHeight), small ? 76 : 40)
+
+  await button('Expand').press('Enter')
+  assert.equal(await height(), small ? 216 : 240)
+  assert.ok(
+    await button('Collapse').evaluate(
+      (el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
+    ),
+  )
+  const footer = dialog.locator(':scope > footer')
+  const pinned = await footer.boundingBox()
+  await dialog.getByLabel('Alt text').scrollIntoViewIfNeeded()
+  assert.deepEqual(await footer.boundingBox(), pinned)
+  assert.ok(pinned.y + pinned.height <= page.viewportSize().height)
+  await button('Preview').click()
+  await page.locator('.welcome-preview').getByText('Bring a rough mix or just listen in.').waitFor()
+  await button('Back to editor').click()
+  assert.equal(await greeting.inputValue(), draft)
+  assert.deepEqual(await selection(), [5, 12])
+  await button('Collapse').press('Space')
+  assert.equal(await height(), 120)
+
+  const grip = dialog.locator('.greeting-grip')
+  await grip.scrollIntoViewIfNeeded()
+  const { x, y } = await grip.boundingBox()
+  await page.mouse.move(x + 12, y + 12)
+  await page.mouse.down()
+  await page.mouse.move(x + 12, y + 62, { steps: 4 })
+  await page.mouse.up()
+  assert.equal(await height(), 170)
+  assert.deepEqual(await selection(), [5, 12])
+  await button('Collapse').click()
+
+  await button('Emoji').click()
+  const picker = page.locator('.welcome-emoji .emoji-picker')
+  const search = picker.getByLabel('Search emoji')
+  assert.ok(
+    await search.evaluate(
+      (el) =>
+        document.activeElement === el &&
+        getComputedStyle(el).outlineStyle === 'none' &&
+        el.offsetHeight <= el.parentElement.clientHeight,
+    ),
+  )
+  const tabs = picker.getByRole('tab')
+  assert.equal(await tabs.count(), small ? 9 : 8) // Recent appears after the first insertion.
+  assert.ok(
+    await tabs.evaluateAll((items) =>
+      items.every(
+        (el) =>
+          el.offsetTop === items[0].offsetTop &&
+          el.offsetWidth === 32 &&
+          el.parentElement.scrollWidth <= el.parentElement.clientWidth,
+      ),
+    ),
+  )
+  await tabs.first().press('ArrowRight')
+  assert.ok(await tabs.nth(1).evaluate((el) => el === document.activeElement))
+  await tabs.nth(1).press('Enter')
+  assert.equal(await tabs.nth(1).getAttribute('aria-selected'), 'true')
+  await search.fill('smile')
+  await picker.getByRole('button', { name: 'Clear search' }).click()
+  await search.press('Escape')
+  await picker.waitFor({ state: 'detached' })
+  assert.ok(await greeting.evaluate((el) => document.activeElement === el))
+  assert.deepEqual(await selection(), [5, 12])
+
+  await button('Emoji').click()
+  await picker.locator('.emoji-cell').first().click()
+  await picker.waitFor({ state: 'detached' })
+  assert.equal(await greeting.inputValue(), draft.replace('evening', '😀'))
+  assert.deepEqual(await selection(), [7, 7])
+  assert.ok(await greeting.evaluate((el) => document.activeElement === el))
+}
+
 export async function checkWelcomePage(t, browser, viewport, url) {
   const compact = viewport.width === 760
   const page = await browser.newPage({
@@ -136,6 +246,12 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   const greeting = dialog.locator('textarea')
   await greeting.waitFor()
   const original = await greeting.inputValue()
+  await checkWelcomeControls(page, dialog)
+  if (compact) {
+    await page.setViewportSize({ width: 608, height: 480 })
+    await checkWelcomeControls(page, dialog)
+    await page.setViewportSize(viewport)
+  }
   await greeting.fill('abc')
   await greeting.selectText()
   await button('Bold').press('Enter')

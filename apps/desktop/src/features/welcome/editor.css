@@ -44,6 +44,7 @@ dialog.welcome-dialog {
   background-color: var(--panel-hover);
 }
 .welcome-dialog p:not(:where(.welcome-content *, .server-welcome *)),
+.welcome-field-label > span,
 .welcome-dialog label span,
 .welcome-row span,
 .welcome-add span {
@@ -56,7 +57,7 @@ dialog.welcome-dialog {
   color: var(--alert);
   font-weight: 600;
 }
-.welcome-dialog input:not([type='file'], [type='radio']),
+.welcome-dialog input:not([type='file'], [type='radio'], :where(.welcome-emoji *)),
 .welcome-dialog select,
 .welcome-dialog textarea {
   display: block;
@@ -66,9 +67,9 @@ dialog.welcome-dialog {
   font-weight: 400;
   border: 1px solid var(--border);
   border-radius: 8px;
-  margin-top: 6px;
-  padding: 10px 12px;
-  min-height: 42px;
+  margin-top: var(--space-1);
+  padding: 8px 12px;
+  min-height: var(--field-height);
   font-size: 13px;
   line-height: 20px;
 }
@@ -76,12 +77,12 @@ dialog.welcome-dialog {
   min-height: 76px;
   resize: vertical;
 }
-.welcome-dialog :is(button, input, textarea, select):focus-visible,
+.welcome-dialog :is(button, input, textarea, select):not(:where(.welcome-emoji *)):focus-visible,
 .welcome-format:focus-within {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-.welcome-dialog footer,
+.welcome-dialog > footer,
 .welcome-dialog > header,
 .welcome-row,
 .accent-choices,
@@ -90,12 +91,12 @@ dialog.welcome-dialog {
   align-items: center;
   gap: 12px;
 }
-.welcome-dialog footer {
+.welcome-dialog > footer {
   margin-top: auto;
   justify-content: flex-end;
   flex: none;
 }
-.welcome-dialog footer > :nth-last-child(3) {
+.welcome-dialog > footer > :nth-last-child(3) {
   margin-right: auto;
 }
 .welcome-editor > footer,
@@ -104,11 +105,19 @@ dialog.welcome-dialog {
   border-top: 1px solid var(--border);
 }
 .welcome-dialog.welcome-editor {
-  height: min(560px, calc(100vh - 40px));
-  padding-top: 19px;
-  gap: 12px;
+  width: min(824px, calc(100vw - 40px));
+  height: min(620px, calc(100vh - 40px));
+  padding-block: 17px 19px;
+  gap: var(--space-2);
+}
+@media (max-height: 520px) {
+  .welcome-dialog.welcome-editor {
+    max-height: calc(100vh - 24px);
+    height: calc(100vh - 24px);
+  }
 }
 .welcome-editor > header {
+  margin-bottom: 6px;
   justify-content: space-between;
   align-items: flex-start;
 }
@@ -132,29 +141,35 @@ dialog.welcome-dialog {
   color: var(--secondary);
   border-radius: 8px;
 }
-.welcome-editor [role='tablist'] {
-  display: flex;
-  gap: 10px;
+.welcome-editor > [role='tablist'] {
+  display: grid;
+  grid-template-columns: 158px 144px 106px 84px;
+  gap: var(--space-2);
   border-bottom: 1px solid var(--border);
 }
-.welcome-editor [role='tab'] {
+.welcome-editor > [role='tablist'] > [role='tab'] {
   border-radius: 8px 8px 0 0;
-  min-width: 98px;
+  white-space: nowrap;
   height: 42px;
-  padding: 0 17px;
   color: var(--secondary);
   border-bottom: 2px solid transparent;
 }
-.welcome-editor [role='tab'][aria-selected='true'] {
+.welcome-editor > [role='tablist'] > [role='tab'][aria-selected='true'] {
   color: var(--mint);
   background: var(--panel-raised);
   border-color: var(--mint);
+}
+.welcome-editor > footer {
+  gap: var(--space-2);
 }
 .welcome-editor > footer .primary {
   min-width: 120px;
 }
 .welcome-editor > footer .secondary {
-  min-width: 106px;
+  min-width: 104px;
+}
+.welcome-editor > footer button:first-child {
+  min-width: 152px;
 }
 .welcome-body {
   min-height: 0;
@@ -169,7 +184,7 @@ dialog.welcome-dialog {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  padding: 2px 0 6px;
+  padding: 3px 0 6px;
 }
 .welcome-body > fieldset:has(.welcome-order) {
   gap: 4px;
@@ -181,24 +196,42 @@ dialog.welcome-dialog {
   margin-top: 6px;
 }
 .welcome-body .welcome-field + strong {
-  margin-top: 4px;
+  margin-top: var(--space-2);
 }
-.welcome-field > label {
+.welcome-field-label {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+.welcome-field-label label {
+  margin-right: auto;
+}
+.welcome-field-label .button {
+  width: 84px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  white-space: nowrap;
 }
 .welcome-format {
-  margin-top: 5px;
+  position: relative;
+  container-type: inline-size;
+  margin-top: var(--space-1);
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--border);
   background: var(--voice-canvas);
 }
-.welcome-format [role='toolbar'] {
+.welcome-format [role='toolbar'],
+.welcome-insert-tools {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 3px 6px;
+  white-space: nowrap;
+}
+.welcome-format [role='toolbar'] {
+  flex-wrap: wrap;
+  padding: 2px 6px 3px;
   background: var(--panel-raised);
   border-bottom: 1px solid var(--border);
 }
@@ -207,6 +240,7 @@ dialog.welcome-dialog {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  flex: none;
   min-width: 34px;
   height: 34px;
   padding: 0 7px;
@@ -222,6 +256,14 @@ dialog.welcome-dialog {
   background: var(--border);
   margin: 0 6px;
 }
+@container (max-width: 622px) {
+  .welcome-insert-tools {
+    flex-basis: 100%;
+  }
+  .welcome-insert-tools i:first-child {
+    display: none;
+  }
+}
 .welcome-format .personal-tool span {
   color: var(--mint);
 }
@@ -234,6 +276,41 @@ dialog.welcome-dialog {
   height: 52px;
   padding: 7px 12px;
 }
+.welcome-format:has(.greeting-grip) textarea {
+  padding-right: var(--space-6);
+}
+@container (max-width: 622px) {
+  .welcome-format textarea:has(+ .greeting-grip) {
+    max-height: 216px;
+  }
+}
+.greeting-grip {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  touch-action: none;
+  cursor: ns-resize;
+  user-select: none;
+}
+.greeting-grip::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  color: var(--secondary);
+  background: currentColor;
+  box-shadow:
+    -4px 0,
+    -8px 0,
+    0 -4px,
+    0 -8px,
+    -4px -4px;
+}
 .welcome-body label + .welcome-field textarea {
   height: 76px;
 }
@@ -241,7 +318,14 @@ dialog.welcome-dialog {
   height: 180px;
 }
 .cover-tools {
-  gap: 20px;
+  gap: var(--space-4);
+}
+.cover-tools img + div button {
+  min-width: 148px;
+}
+.cover-tools img + div button + button {
+  min-width: 98px;
+  margin-left: var(--space-2);
 }
 .cover-tools img {
   width: 232px;
@@ -382,6 +466,17 @@ dialog.welcome-dialog {
 .welcome-dialog.welcome-emoji {
   width: fit-content;
   padding: 0;
+  border: 0;
+}
+.welcome-emoji .emoji-picker {
+  grid-template-rows: 48px 49px minmax(0, 1fr) 40px;
+}
+.welcome-emoji .emoji-search input:focus-visible {
+  outline: none;
+}
+.welcome-emoji .emoji-tabs {
+  justify-content: space-between;
+  padding-inline: 15px;
 }
 .welcome-dialog.welcome-preview {
   width: 100vw;

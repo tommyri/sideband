@@ -252,7 +252,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
       {permitted && (
         <>
           {!loading && rows.length === 0 && !error && <p>No webhooks to display.</p>}
-          <div className="invite-table-wrap">
+          <div className="invite-table-wrap" hidden={!rows.length}>
             <table>
               <thead>
                 <tr>

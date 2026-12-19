@@ -56,6 +56,15 @@
   --rose-tint: #432a30;
   --bg: var(--voice-canvas);
   --subtle: var(--muted);
+  --field-compact-height: 36px;
+  --field-height: 40px;
+  --field-prominent-height: 42px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
   color: var(--text);
   background: var(--bg);
   font-synthesis: none;
@@ -110,6 +119,7 @@ button {
 
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

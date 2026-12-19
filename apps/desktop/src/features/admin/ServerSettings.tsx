@@ -246,15 +246,13 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
                   Choose icon
                   <input
                     type="file"
+                    aria-describedby="server-icon-help"
                     accept="image/png,image/jpeg,image/webp"
                     onChange={(e) => {
                       void chooseIcon(e.target.files?.[0])
                       e.target.value = ''
                     }}
                   />
-                  <small>
-                    PNG, JPEG or WebP. Up to 2 MiB and 4096 × 4096 pixels. Applied when you save.
-                  </small>
                 </label>
                 <button
                   type="button"
@@ -267,6 +265,9 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
                 >
                   Remove icon
                 </button>
+                <small id="server-icon-help">
+                  PNG, JPEG or WebP. Up to 2 MiB and 4096 × 4096 pixels. Applied when you save.
+                </small>
               </div>
               <label className="server-public-icon">
                 <input

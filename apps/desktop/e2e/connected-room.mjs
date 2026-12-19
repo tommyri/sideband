@@ -29,6 +29,7 @@ export function connectRoom(options) {
     roomChat = true,
     roomId = 'voice',
     permissions = {},
+    adminRoles = [],
     port = 443,
     httpsPort = port,
     serverName = firstJoin ? 'Friday Games' : 'Night Shift',
@@ -526,6 +527,10 @@ export function connectRoom(options) {
         case 'role_overrides':
           return roomRules.get(args.channel) ?? []
         case 'role_admin_action':
+          if (args.action.kind === 'move') {
+            window.lastRoleMove = args.action
+            return
+          }
           roomRules.set(args.action.channel, [
             { roleId: args.action.role, allow: args.action.allow, deny: args.action.deny },
           ])
@@ -585,12 +590,12 @@ export function connectRoom(options) {
         }
         case 'role_admin_snapshot':
           return {
-            roles: [],
+            roles: adminRoles,
             members: [],
             manageRoles: !!permissions.canManageRoles,
             manageChannels: !!permissions.canManageChannels,
             supportsV2: true,
-            createPosition: null,
+            createPosition: adminRoles.length || null,
           }
         case 'get_moderation_page':
           return { members: [], bans: [], nextCursor: null, canBan: false }

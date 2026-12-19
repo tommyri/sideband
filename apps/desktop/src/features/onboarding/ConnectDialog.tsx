@@ -774,6 +774,21 @@ function Onboarding({
           : 'Join with profile',
     },
   }[step]
+  const profileSetup = showForm && registering && step === 'profile' && !failure
+  const submitButton = (
+    <button
+      className="join-primary"
+      type="submit"
+      disabled={
+        checking ||
+        pending ||
+        (showIdentity && invalidJoin) ||
+        (step === 'address' && !address.trim())
+      }
+    >
+      {checking ? 'Checking server…' : pending ? 'Please wait…' : action}
+    </button>
+  )
   return (
     <dialog
       ref={dialog}
@@ -873,6 +888,7 @@ function Onboarding({
       />
       <form
         ref={form}
+        className={profileSetup ? 'join-profile-setup' : undefined}
         onSubmit={submit}
         noValidate
         onChange={(e) => {
@@ -1219,20 +1235,10 @@ function Onboarding({
               !recovering &&
               !unsupported &&
               !existingProfile &&
+              !profileSetup &&
               !(step === 'address' && server && !error) && (
                 <div className="join-actions">
-                  <button
-                    className="join-primary"
-                    type="submit"
-                    disabled={
-                      checking ||
-                      pending ||
-                      (showIdentity && invalidJoin) ||
-                      (step === 'address' && !address.trim())
-                    }
-                  >
-                    {checking ? 'Checking server…' : pending ? 'Please wait…' : action}
-                  </button>
+                  {submitButton}
                   {(firstTrust || reviewing) && (
                     <button
                       className="join-secondary"
@@ -1241,16 +1247,6 @@ function Onboarding({
                       onClick={reviewing ? cancelInvitation : goBack}
                     >
                       Cancel
-                    </button>
-                  )}
-                  {step === 'profile' && (
-                    <button
-                      type="button"
-                      className="join-secondary"
-                      disabled={pending}
-                      onClick={() => setHaveProfile(true)}
-                    >
-                      I already have a profile
                     </button>
                   )}
                 </div>
@@ -1284,6 +1280,7 @@ function Onboarding({
               !failure &&
               !reviewing &&
               !firstTrust &&
+              !profileSetup &&
               (!server || (selected && choices && choices.profiles.length > 1)) &&
               !(picking && alternative) &&
               !recovering &&
@@ -1308,6 +1305,22 @@ function Onboarding({
               ))}
           </div>
         </div>
+        {profileSetup && (
+          <div className="join-actions">
+            {submitButton}
+            <button
+              type="button"
+              className="join-secondary"
+              disabled={pending}
+              onClick={() => setHaveProfile(true)}
+            >
+              I already have a profile
+            </button>
+            <button type="button" className="join-secondary" disabled={pending} onClick={goBack}>
+              Back
+            </button>
+          </div>
+        )}
       </form>
     </dialog>
   )

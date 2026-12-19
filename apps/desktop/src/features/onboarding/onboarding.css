@@ -136,7 +136,7 @@
 }
 .join-field input {
   width: 100%;
-  height: 42px;
+  height: var(--field-prominent-height);
   margin: 5px 0 0;
   padding: 0 12px;
   color: var(--text);
@@ -201,7 +201,7 @@
 }
 .join-primary {
   min-width: 200px;
-  min-height: 42px;
+  min-height: var(--field-prominent-height);
   padding: 8px 16px;
   border-radius: 8px;
   color: var(--on-coral);
@@ -334,7 +334,7 @@
 .join-server[data-setup] .join-content {
   padding-bottom: 6px;
 }
-.join-server[data-setup] .join-primary:disabled {
+.join-server[data-setup] .join-content .join-primary:disabled {
   background: var(--panel-raised);
   color: var(--muted);
   opacity: 1;
@@ -350,10 +350,10 @@
   margin-block: 0 32px;
 }
 .join-server[data-setup] .join-field:not(.join-code) input {
-  margin-top: 6px;
+  margin-top: var(--space-1);
 }
 .join-server[data-setup] .join-field + .join-field:not(.join-code) {
-  margin-top: 14px;
+  margin-top: var(--space-4);
 }
 .join-server[data-setup] .join-content > .join-error {
   margin: 4px 0 12px;
@@ -362,7 +362,7 @@
   display: flex;
   gap: 12px;
   align-items: center;
-  min-height: 42px;
+  min-height: var(--field-prominent-height);
 }
 .join-code p,
 .join-code input {
@@ -467,7 +467,7 @@
   margin-top: 12px;
 }
 .join-server .join-secondary {
-  min-height: 42px;
+  min-height: var(--field-prominent-height);
   min-width: 108px;
   padding: 8px 18px;
   background: var(--panel-raised);
@@ -547,5 +547,75 @@
   }
   .join-server[data-first][data-auth] .join-content {
     padding-top: calc((100dvh - 600px) / 2 + 16px);
+  }
+}
+
+/* Keep the profile actions outside the scrolling fields. Tab order follows
+   the form even when the invitation and remember option need scrolling. */
+.join-server .join-profile-setup {
+  margin-block: auto;
+}
+.join-profile-setup .join-scroll {
+  scroll-padding-block: var(--space-2);
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: var(--muted) var(--border);
+  scrollbar-width: thin;
+}
+.join-server[data-setup] .join-profile-setup .join-content {
+  padding-block: var(--space-4);
+}
+.join-profile-setup .server-preview {
+  margin-bottom: var(--space-3);
+}
+.join-server[data-setup] .join-profile-setup h2 {
+  margin-bottom: var(--space-4);
+}
+.join-profile-setup .join-code {
+  gap: var(--space-2);
+  min-height: var(--field-compact-height);
+}
+.join-profile-setup .join-code p {
+  width: 172px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.join-profile-setup .join-code button {
+  min-width: 60px;
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+.join-profile-setup .join-code input + button {
+  min-height: var(--field-prominent-height);
+}
+.join-server[data-setup] .join-profile-setup .join-remember {
+  margin-top: var(--space-4);
+}
+.join-server[data-setup] .join-profile-setup .remember-profile {
+  margin-block: var(--space-4) 0;
+}
+.join-server .join-profile-setup .join-actions {
+  display: grid;
+  grid-template-columns: 180fr 210fr 72fr;
+  gap: var(--space-2);
+  width: min(478px, calc(100% - 48px));
+  margin: 0 auto;
+  flex: none;
+  padding-bottom: var(--space-6);
+}
+.join-server .join-profile-setup .join-actions button {
+  min-width: 0;
+  padding-inline: var(--space-2);
+}
+@media (max-height: 579px) {
+  .join-profile-setup .join-scroll {
+    margin-block: var(--space-4);
+  }
+  .join-server[data-setup] .join-profile-setup .join-content {
+    padding-block: 0 var(--space-2);
+  }
+  .join-server .join-profile-setup .join-actions {
+    padding-block: 17px var(--space-5);
+    border-top: 1px solid var(--border);
   }
 }

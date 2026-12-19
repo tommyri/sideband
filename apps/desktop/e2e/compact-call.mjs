@@ -1,4 +1,6 @@
 import { checkOrganization } from './organization.mjs'
+import { checkFieldAlignment } from './field-alignment.mjs'
+import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
 import assert from 'node:assert/strict'
@@ -48,6 +50,26 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test(`Settings and Roles spacing at ${viewport.width}px and 125% size`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkSettingsSpacing(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      assertReachable,
+    )
+  })
+  test(`Search and Move field alignment at ${viewport.width}px and 125% size`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkFieldAlignment(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      assertReachable,
+    )
+  })
   test(`Organize channels by dragging at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())

@@ -18,14 +18,16 @@ export function ChannelMove({
   const [position, setPosition] = useState(channel.position + 1)
   const [error, setError] = useState('')
   const unavailable = !channels.some((c) => c.id === channel.id)
+  const invalidPosition = !Number.isInteger(position) || position < 1 || position > 2147483647
   return (
     <section className="channel-editor channel-move" aria-label="Move channel">
       <h3>Move {channel.name}</h3>
       {unavailable && <p role="alert">This channel is no longer available.</p>}
       <form
+        noValidate
         onSubmit={(e) => {
           e.preventDefault()
-          if (!Number.isInteger(position) || position < 1 || position > 2147483647) {
+          if (invalidPosition) {
             setError('Position must be a positive whole number.')
             return
           }
@@ -52,6 +54,7 @@ export function ChannelMove({
               onChange={(e) => {
                 setParent(e.target.value)
                 setPosition(1)
+                setError('')
               }}
             >
               <option value="">Root (no category)</option>
@@ -71,8 +74,12 @@ export function ChannelMove({
               min={1}
               max={2147483647}
               step={1}
+              aria-invalid={!!error && invalidPosition}
               value={position}
-              onChange={(e) => setPosition(Number(e.target.value))}
+              onChange={(e) => {
+                setPosition(Number(e.target.value))
+                setError('')
+              }}
             />
             <small>1 is first. Hidden channels also count.</small>
           </label>

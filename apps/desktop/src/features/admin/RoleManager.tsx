@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
@@ -172,6 +173,7 @@ function RolePanel({ server, view, connected, close }: Props) {
           )}
           {mode?.kind === 'delete' && (
             <form
+              className="role-delete"
               onSubmit={(e) => {
                 e.preventDefault()
                 if (confirmation === mode.role.name)
@@ -183,34 +185,37 @@ function RolePanel({ server, view, connected, close }: Props) {
               <label>
                 Type the role name to confirm
                 <input
+                  autoFocus
                   value={confirmation}
                   disabled={busy}
                   onChange={(e) => setConfirmation(e.target.value)}
                 />
               </label>
-              <button
-                className="button primary danger"
-                disabled={
-                  busy ||
-                  loading ||
-                  confirmation !== mode.role.name ||
-                  !data.manageRoles ||
-                  !data.roles.find((r) => r.id === mode.role.id)?.editable
-                }
-              >
-                Delete role permanently
-              </button>
-              <button
-                type="button"
-                className="button secondary"
-                disabled={busy}
-                onClick={() => {
-                  setMode(null)
-                  setConfirmation('')
-                }}
-              >
-                Cancel
-              </button>
+              <div className="role-editor-actions">
+                <button
+                  className="button primary danger"
+                  disabled={
+                    busy ||
+                    loading ||
+                    confirmation !== mode.role.name ||
+                    !data.manageRoles ||
+                    !data.roles.find((r) => r.id === mode.role.id)?.editable
+                  }
+                >
+                  Delete role permanently
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setMode(null)
+                    setConfirmation('')
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           )}
           {!mode && tab === 'roles' && (
@@ -223,7 +228,7 @@ function RolePanel({ server, view, connected, close }: Props) {
                 <p>Update the server to enable reordering and clearing role colors.</p>
               )}
               <button
-                className="button primary"
+                className="button primary role-create"
                 disabled={busy || loading || !data.manageRoles || data.createPosition === null}
                 onClick={() => setMode({ kind: 'edit', role: null })}
               >
@@ -257,17 +262,19 @@ function RolePanel({ server, view, connected, close }: Props) {
                       setDragged('')
                     }}
                   >
-                    <span
-                      className="role-swatch"
-                      style={{
-                        backgroundColor:
-                          r.color === null
-                            ? 'currentColor'
-                            : `#${r.color.toString(16).padStart(6, '0')}`,
-                      }}
-                    />
-                    <strong>{r.name}</strong>
-                    <small>
+                    <strong>
+                      <span
+                        className="role-swatch"
+                        style={{
+                          backgroundColor:
+                            r.color === null
+                              ? 'currentColor'
+                              : `#${r.color.toString(16).padStart(6, '0')}`,
+                        }}
+                      />
+                      {r.name}
+                    </strong>
+                    <small className={r.editable || r.isDefault ? 'role-position' : undefined}>
                       {r.isDefault
                         ? 'Everyone'
                         : !r.editable
@@ -301,7 +308,7 @@ function RolePanel({ server, view, connected, close }: Props) {
                           })
                         }
                       >
-                        ↑
+                        <ChevronUp aria-hidden size={18} />
                       </button>
                       <button
                         className="button secondary"
@@ -323,7 +330,7 @@ function RolePanel({ server, view, connected, close }: Props) {
                           })
                         }
                       >
-                        ↓
+                        <ChevronDown aria-hidden size={18} />
                       </button>
                       <button
                         className="button secondary"

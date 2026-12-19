@@ -15,24 +15,14 @@
 .channel-manager::backdrop {
   background: rgb(5 8 12 / 62%);
 }
-.channel-manager h2 {
-  font-size: 24px;
-  font-weight: 675;
-  line-height: 32px;
-}
-.channel-manager h3 {
-  font-size: 19px;
-  font-weight: 550;
-  line-height: 26px;
+.channel-manager:has(.channel-move) {
+  height: min(600px, calc(100% - 32px));
 }
 .channel-manager .button {
   font-weight: 500;
 }
 .channel-manager .button.secondary {
   color: var(--text);
-}
-.channel-manager header .button {
-  min-width: 79px;
 }
 .channel-manager-status {
   margin: 12px 0 0;
@@ -46,8 +36,8 @@
   color: var(--mint);
 }
 .channel-manager > .channel-tools {
-  margin: 21px 0 24px;
-  gap: 11px;
+  margin: var(--space-4) 0 var(--space-6);
+  gap: var(--space-2);
 }
 .channel-manager > .channel-tools .button {
   min-width: 92px;
@@ -198,19 +188,24 @@
   min-width: 0;
 }
 .channel-manager .channel-move fieldset {
-  padding-bottom: 62px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 208px), 1fr));
+  padding-block: var(--space-4);
 }
-.channel-manager .channel-move small {
-  margin-top: 7px;
+.channel-manager .channel-move [role='alert'] {
+  color: var(--alert);
+  margin: 0 0 var(--space-4);
+}
+.channel-manager .channel-move input[aria-invalid='true'] {
+  border-color: var(--alert);
 }
 .channel-manager .channel-editor label {
-  gap: 5px;
+  gap: var(--space-1);
   min-width: 0;
   color: var(--secondary);
   align-content: start;
 }
 .channel-manager .channel-editor :is(input:not([type='checkbox']), select, textarea) {
-  min-height: 40px;
+  min-height: var(--field-height);
   min-width: 0;
   font: inherit;
   color: var(--text);
@@ -226,13 +221,16 @@
 }
 .channel-manager .channel-editor .channel-tools {
   margin: 0;
-  gap: 10px;
+  gap: var(--space-2);
 }
 .channel-manager .channel-editor .button {
   min-width: 96px;
 }
 .channel-manager .channel-editor .button.primary {
   min-width: 155px;
+}
+.channel-manager .channel-move .button.primary {
+  min-width: 146px;
 }
 @container (max-width: 735px) {
   .channel-table th {

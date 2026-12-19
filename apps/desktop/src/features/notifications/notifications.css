@@ -121,8 +121,25 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+.notification-body fieldset > h3 {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.notification-mute {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+.notification-mute input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--mint);
+}
 .notification-channel {
-  margin-top: 16px;
+  margin-top: var(--space-4);
 }
 .notification-channel span {
   overflow-wrap: anywhere;
@@ -133,8 +150,9 @@
   font-size: 11px;
 }
 .notification-channel select {
-  min-width: 170px;
-  padding: 8px;
+  min-width: 184px;
+  height: var(--field-compact-height);
+  padding: 0 10px;
   background: var(--voice-canvas);
   color: inherit;
   border: 1px solid var(--border);

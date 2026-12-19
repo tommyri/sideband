@@ -391,7 +391,7 @@ export function AudioSettings({
                     />
                   </label>
                 ))}
-                <label className="talking-mode-field">
+                <label>
                   Talking mode
                   <select
                     ref={talkingMode}

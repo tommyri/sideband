@@ -169,10 +169,7 @@ export function InviteManager({
         </header>
       ) : (
         <header>
-          <div>
-            <p className="eyebrow">{serverName(server)}</p>
-            <h2 id="invites-title">{!view.canCreateInvites ? 'Invites' : 'Invite a friend'}</h2>
-          </div>
+          <h2 id="invites-title">{!view.canCreateInvites ? 'Invites' : 'Invite a friend'}</h2>
           <button className="button secondary" disabled={busy} onClick={close}>
             Close
           </button>
@@ -191,6 +188,7 @@ export function InviteManager({
         />
       ) : (
         <>
+          <p className="invite-server">{serverName(server)}</p>
           {!connected && <p role="status">Reconnect to manage invites.</p>}
           <p>
             {view.canManageInvites ? 'All server invites' : 'Your invites'} · Codes are shown once
@@ -251,7 +249,7 @@ export function InviteManager({
           </div>
           {loading && <p role="status">Loading invites…</p>}
           {!loading && rows.length === 0 && <p>No invites to display.</p>}
-          <div className="invite-table-wrap">
+          <div className="invite-table-wrap" hidden={!rows.length}>
             <table>
               <thead>
                 <tr>

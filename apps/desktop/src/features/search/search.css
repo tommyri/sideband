@@ -26,8 +26,8 @@
 }
 .search-query {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 42px;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) var(--field-prominent-height);
+  gap: var(--space-2);
 }
 .search-words,
 .search-filters input,
@@ -36,9 +36,9 @@
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
-  height: 42px;
 }
 .search-words {
+  height: var(--field-prominent-height);
   display: flex;
   align-items: center;
 }
@@ -68,7 +68,7 @@
   outline: none;
 }
 .search-options {
-  height: 42px;
+  height: var(--field-prominent-height);
   background: var(--panel-raised);
   color: var(--text);
 }
@@ -84,13 +84,13 @@
 .search-filters:not([hidden]) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
-  margin-top: 12px;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
   align-items: end;
 }
 .search-filters label {
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .search-filters input,
@@ -99,7 +99,7 @@
   min-width: 0;
   width: 100%;
   padding-inline: 8px;
-  height: 40px;
+  height: var(--field-height);
 }
 @container (max-width: 348px) {
   .search-filters:not([hidden]) {
@@ -177,8 +177,7 @@
   border-radius: 2px;
 }
 
-.workspace-search > p[data-centered],
-.workspace-search > p[role='alert'] {
+.workspace-search > p[data-centered] {
   margin: 48px auto 20px;
   font-size: 14px;
   text-align: center;

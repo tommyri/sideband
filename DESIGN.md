@@ -35,6 +35,7 @@ spacing:
   space-2: "8px"
   space-3: "12px"
   space-4: "16px"
+  space-5: "20px"
   space-6: "24px"
   space-8: "32px"
   space-12: "48px"
@@ -42,6 +43,8 @@ rounded:
   control: "8px"
   panel: "12px"
 components:
+  standard-field: { height: "40px", rounded: "{rounded.control}", typography: "{typography.control}" }
+  dense-field: { height: "36px", rounded: "{rounded.control}", typography: "{typography.control}" }
   desktop-action: { height: "36px", rounded: "{rounded.control}", typography: "{typography.control}" }
   settings-row: { inset: "{spacing.space-4}", rounded: "{rounded.control}", typography: "{typography.control}" }
   action-group: { gap: "{spacing.space-2}", typography: "{typography.control}" }
@@ -94,6 +97,12 @@ The [channel list](docs/design/replay/invitations-channels.md) follows server or
 
 At **760 × 600**, Channels opens a drawer with the account dock. Keep a slim call bar below the conversation when the drawer is closed. Keep Send, mute, deafen, leave, pause and stop reachable. A compact panel slides in over the conversation. [When watching](docs/design/workspace-compact-preview.png), fit the picture beside the panel even at 125% interface size. Never save these temporary widths over desktop preferences.
 
+### Fields and spacing
+
+Follow the [size examples](docs/design/field-sizes-preview.png) and [interaction plan](docs/design/replay/desktop-consistency.md). Use 40 px for single-line forms, 36 px for dense settings and 42 px for onboarding and the main search row. Match an adjacent action to its field. Align labels and field edges across a row. Keep hints and errors below the control they describe. Multiline editors, checkboxes, color inputs, ranges, emoji and custom tools have their own dimensions.
+
+Leave 4 px between label and field, 8 px between related actions, 12–16 px between groups and 24 px between sections. In Roles, leave 16 px on both sides of **Create role** and 12 px between rows. Keep the focus outline clear when text wraps. In compact profile setup, scroll the fields and keep the actions in view.
+
 ## Shapes
 
 Use the control radius on buttons, fields and selected rows. Use the panel radius on the composer and settings sheets. Circular initials identify people, while server tiles use rounded squares. Standard desktop actions are 36 px high, composer icon tools occupy 40 × 40 px, and onboarding fields and actions are 42 px high.
@@ -121,7 +130,7 @@ Members **join voice** in a **voice room**. Use **In voice** for the connected s
 | Pattern | Behavior to preserve |
 |---|---|
 | Server welcome | Fresh connections [focus Welcome](docs/design/invitation-welcome-preview.png). Show **Open #general** once when the text channel is visible. Keep channel and DM selection empty. Use [server identity and navigation guidance](docs/design/server-welcome-preview.png) until a server publishes its [own Welcome](docs/design/welcome-custom-preview.png). Keep the selected accent inside Welcome. Resolve names and event times for the reader. Shortcuts open chat without changing audio. |
-| Welcome page editor | **Manage server** opens the [editor](docs/design/welcome-editor-preview.png) under Server administration. [Layout](docs/design/welcome-layout-preview.png) can move the introduction as a unit. Preview uses the member layout with links and shortcuts inactive. Review simultaneous changes per section. **Apply choices** updates the draft. **Publish** makes it live. [T-152 states](docs/plan/tasks/T-152-customize-server-welcome.md#figcraft-review) |
+| Welcome page editor | **Manage server** opens the [editor](docs/design/greeting-editor-preview.png) under Server administration. Greeting starts at 120 px below the toolbar. Drag its corner vertically or use **Expand** and **Collapse**. Keep the tabs on one line, wrap formatting tools in groups and scroll the form above Preview and Publish. The standard emoji picker keeps its own controls and returns focus to the greeting. [Layout](docs/design/welcome-layout-preview.png) can move the introduction as a unit. Preview uses the member layout with links and shortcuts inactive. Review simultaneous changes per section. **Apply choices** updates the draft. **Publish** makes it live. [T-152 states](docs/plan/tasks/T-152-customize-server-welcome.md#figcraft-review) |
 | Channel and voice rows | Use a hash for text and a speaker with a count for voice. One click reads chat or returns to the active room. Join from the header or double-click an unjoined room in the persistent desktop list. A fresh join shows people with chat closed. |
 | Composer and message actions | Start with one line, keep Attach and Send available, and disclose formatting on demand. **Reply** is directly accessible on hover or keyboard focus. **More** holds secondary actions. Enter sends, Shift+Enter inserts a line, and a failed send retains the draft. |
 | Attachments and link previews | Set files and link previews in a card with an Edge border on every side, the control radius and no accent. A link preview shows its site in Muted, its title as a Mint underlined link, and its description in Secondary. A left rule marks a quotation. Rose tint with Alert marks an error or recovery state, so neither belongs on a preview. |

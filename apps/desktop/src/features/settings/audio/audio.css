@@ -243,35 +243,15 @@
   }
 }
 
-.settings-content:has(.personal-audio) > h2 {
-  margin-bottom: 13px;
-}
 .personal-audio .audio-basics {
-  gap: 7px;
+  gap: var(--space-4);
 }
 .audio-basics label {
-  gap: 2px;
+  gap: var(--space-1);
   color: var(--secondary);
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 400;
 }
 .audio-basics select {
-  height: 34px;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-}
-.audio-basics .talking-mode-field {
-  gap: 6px;
-  margin-top: 5px;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--text);
-}
-.talking-mode-field select {
-  height: 36px;
+  height: var(--field-compact-height);
 }
 .audio-mode-panel {
   display: grid;

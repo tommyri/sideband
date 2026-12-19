@@ -77,21 +77,29 @@ function LinkForm({
   )
 }
 
+const defaultHeight = 120
+const expandedHeight = 240
+
 export function MarkdownField({
   name,
   value,
   onChange,
   server,
   placeholder,
+  resizable = false,
 }: {
   name: string
   value: string
   onChange: (v: string) => void
   server: string
   placeholder?: string
+  resizable?: boolean
 }) {
   const id = useId()
   const ref = useRef<HTMLTextAreaElement>(null)
+  const [height, setHeight] = useState(defaultHeight)
+  const expanded = height > defaultHeight
+  const dragOrigin = useRef(0)
   const selection = useRef<[number, number] | null>(null)
   useLayoutEffect(() => {
     if (!selection.current || !ref.current) return
@@ -144,13 +152,29 @@ export function MarkdownField({
         .join('\n'),
     )
   }
+  function closeEmoji() {
+    const input = ref.current!
+    selection.current = [input.selectionStart, input.selectionEnd]
+    setPopup(null)
+  }
   const tick = '`'
   return (
     <div className="welcome-field">
-      <label htmlFor={id}>
-        {name}
+      <div className="welcome-field-label">
+        <label htmlFor={id}>{name}</label>
         <span aria-hidden="true">Markdown</span>
-      </label>
+        {resizable && (
+          <button
+            type="button"
+            className="button secondary"
+            aria-controls={id}
+            aria-expanded={expanded}
+            onClick={() => setHeight(expanded ? defaultHeight : expandedHeight)}
+          >
+            {expanded ? 'Collapse' : 'Expand'}
+          </button>
+        )}
+      </div>
       <div className="welcome-format">
         <div
           role="toolbar"
@@ -192,39 +216,48 @@ export function MarkdownField({
               setPopup('link')
             }}
           />
-          <i />
-          <Tool label="Emoji" icon={<Smile />} onClick={() => setPopup('emoji')} />
-          <ActionMenu
-            label="More formatting"
-            className="more-tool"
-            actions={[
-              {
-                label: 'Code block',
-                onSelect: () =>
-                  change((s) => '\n' + tick.repeat(3) + '\n' + s + '\n' + tick.repeat(3) + '\n', 5),
-              },
-              { label: 'Divider', onSelect: () => insert('\n\n---\n\n') },
-            ]}
-          >
-            <Ellipsis />
-          </ActionMenu>
-          <i />
-          <ActionMenu
-            label="Personalize"
-            className="personal-tool"
-            actions={[
-              { label: 'Member username     {{username}}', onSelect: () => insert('{{username}}') },
-              {
-                label: 'Server name     {{server_name}}',
-                onSelect: () => insert('{{server_name}}'),
-              },
-            ]}
-          >
-            <span>{'{ }'}</span> Personalize <ChevronDown size={14} />
-          </ActionMenu>
+          <span className="welcome-insert-tools">
+            <i />
+            <Tool label="Emoji" icon={<Smile />} onClick={() => setPopup('emoji')} />
+            <ActionMenu
+              label="More formatting"
+              className="more-tool"
+              actions={[
+                {
+                  label: 'Code block',
+                  onSelect: () =>
+                    change(
+                      (s) => '\n' + tick.repeat(3) + '\n' + s + '\n' + tick.repeat(3) + '\n',
+                      5,
+                    ),
+                },
+                { label: 'Divider', onSelect: () => insert('\n\n---\n\n') },
+              ]}
+            >
+              <Ellipsis />
+            </ActionMenu>
+            <i />
+            <ActionMenu
+              label="Personalize"
+              className="personal-tool"
+              actions={[
+                {
+                  label: 'Member username     {{username}}',
+                  onSelect: () => insert('{{username}}'),
+                },
+                {
+                  label: 'Server name     {{server_name}}',
+                  onSelect: () => insert('{{server_name}}'),
+                },
+              ]}
+            >
+              <span>{'{ }'}</span> Personalize <ChevronDown size={14} />
+            </ActionMenu>
+          </span>
         </div>
         <textarea
           id={id}
+          style={resizable ? { height } : undefined}
           ref={ref}
           value={value}
           placeholder={placeholder}
@@ -242,17 +275,40 @@ export function MarkdownField({
             }
           }}
         />
+        {resizable && (
+          <span
+            aria-hidden="true"
+            className="greeting-grip"
+            onPointerDown={(event) => {
+              const input = ref.current
+              if (!input || event.button !== 0 || !event.isPrimary || input.matches(':disabled'))
+                return
+              event.preventDefault()
+              dragOrigin.current = event.clientY - input.offsetHeight
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerMove={(event) => {
+              if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+              setHeight(
+                Math.min(
+                  expandedHeight,
+                  Math.max(defaultHeight, event.clientY - dragOrigin.current),
+                ),
+              )
+            }}
+          />
+        )}
       </div>
       {popup === 'link' && (
         <LinkForm initial={linkText} cancel={() => setPopup(null)} insert={insert} />
       )}
       {popup === 'emoji' && (
-        <Dialog title="Emoji" kind="welcome-emoji" close={() => setPopup(null)}>
+        <Dialog title="Emoji" kind="welcome-emoji" close={closeEmoji}>
           <EmojiPicker
             server={server}
             standardOnly
             onChoose={(c) => insert(c.text)}
-            onClose={() => setPopup(null)}
+            onClose={closeEmoji}
           />
         </Dialog>
       )}

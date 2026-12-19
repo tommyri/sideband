@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import { connectRoom } from './connected-room.mjs'
+import { openDock } from './dock.mjs'
+
+async function gap(first, second, expected) {
+  const a = await first.boundingBox()
+  const b = await second.boundingBox()
+  assert.equal(b.y - a.y - a.height, expected, `Gap between ${first} and ${second}`)
+}
+
+export async function checkSettingsSpacing(page, url, assertReachable) {
+  const { width, height } = page.viewportSize()
+  const long = 'LongUnbrokenRoleName'.repeat(3)
+  const adminRoles = ['Editor', 'Helper', long, '@everyone'].map((name, i) => ({
+    id: name,
+    name,
+    position: 3 - i,
+    editable: name !== long,
+    isDefault: name === '@everyone',
+    permissions: '0',
+    color: null,
+  }))
+  await page.addInitScript(connectRoom, {
+    roomName: 'Green Room',
+    permissions: { canManageRoles: true },
+    adminRoles,
+  })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  async function openSection(name) {
+    const picker = settings.getByRole('combobox', { name: 'Settings section' })
+    if (await picker.isVisible()) await picker.selectOption({ label: name })
+    else await settings.getByRole('button', { name, exact: true }).click()
+  }
+
+  for (const zoom of [1, 1.25]) {
+    await page.setViewportSize({ width: width / zoom, height: height / zoom })
+    await page.goto(url)
+    await (await openDock(page)).click()
+    await settings.waitFor()
+    await openSection('Audio')
+    const audio = settings.locator('.audio-basics select')
+    await audio.first().waitFor()
+    const heights = await audio.evaluateAll((fields) => fields.map((el) => el.offsetHeight))
+    assert.deepEqual(heights, [36, 36, 36])
+    await gap(audio.first(), settings.locator('.audio-basics label').nth(1), 16)
+    await openSection('Notifications')
+    const mute = settings.getByText('Mute this server', { exact: true })
+    await mute.scrollIntoViewIfNeeded()
+    await gap(settings.getByRole('heading', { name: 'Night Shift' }), mute, 8)
+    await gap(mute, settings.getByText(/^Channels default/), 8)
+    assert.equal(
+      (await settings.getByLabel('Notifications for Green Room').boundingBox()).height,
+      36,
+    )
+    await openSection('Server administration')
+    await settings.getByRole('button', { name: 'Roles and permissions', exact: true }).click()
+    const roles = page.getByRole('dialog', { name: 'Roles and permissions' })
+    const create = button('Create role')
+    await create.waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    await roles.getByRole('button', { name: 'Refresh' }).press('Tab')
+    assert.ok(await create.evaluate((el) => el.matches(':focus-visible')))
+    await assertReachable(create)
+    const rows = roles.getByRole('listitem')
+    await gap(roles.getByText(/^Highest role first/), create, 16)
+    await gap(create, rows.first(), 16)
+    await gap(rows.first(), rows.nth(1), 12)
+    assert.ok(await button('Delete ' + long).isDisabled())
+    assert.ok(await button('Delete @everyone').isDisabled())
+    assert.equal((await button('Edit @everyone').boundingBox()).height, 36)
+    assert.ok(await roles.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await button('Move Helper up').press('Enter')
+    await roles.getByText('Permissions saved.').waitFor()
+    assert.equal(await page.evaluate(() => window.lastRoleMove.before), 'Editor')
+    await rows.first().dragTo(rows.nth(1))
+    await page.waitForFunction(() => window.lastRoleMove.before === 'Helper')
+    await button('Delete Editor').click()
+    const confirm = roles.getByLabel('Type the role name to confirm')
+    assert.ok(await confirm.evaluate((el) => el === document.activeElement))
+    await assertReachable(confirm)
+    await gap(roles.getByText(/^This removes all/), roles.locator('.role-delete label'), 16)
+    await gap(confirm, button('Delete role permanently'), 16)
+    assert.ok(await button('Delete role permanently').isDisabled())
+    await roles.getByRole('button', { name: 'Cancel' }).click()
+    await create.waitFor()
+  }
+}

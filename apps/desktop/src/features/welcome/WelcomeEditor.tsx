@@ -301,6 +301,7 @@ export function WelcomeEditor({ server, view, close }: Props) {
               <>
                 <MarkdownField
                   name="Greeting"
+                  resizable
                   server={server.id}
                   value={page.greeting}
                   onChange={(greeting) => change({ greeting })}
