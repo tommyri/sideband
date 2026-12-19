@@ -11,7 +11,6 @@ export const sections = {
   startup: 'Startup',
   updates: 'Updates and build',
   help: 'Help',
-  admin: 'Server administration',
 } as const
 
 export type SettingsSection = keyof typeof sections

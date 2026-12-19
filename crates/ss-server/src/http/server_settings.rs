@@ -1,7 +1,7 @@
 //! Manager-only server profile with optimistic concurrency and audited updates.
 use super::audit::{AuditState, caller};
 use crate::{
-    auth::Auth,
+    auth::{Auth, server_password},
     db::{self, settings},
     events::EventBus,
     perms::PermissionService,
@@ -61,16 +61,23 @@ struct ServerProfile {
     public_icon: bool,
     profile_sync: bool,
     registration_mode: String,
+    server_password_required: bool,
+    #[serde(skip_serializing)]
+    server_password: Option<String>,
     revision: String,
 }
 impl ServerProfile {
-    fn fields(&self) -> [(&'static str, &str); 6] {
+    fn fields(&self) -> [(&'static str, &str); 7] {
         let flag = |value| if value { "true" } else { "false" };
         [
             ("name", &self.name),
             ("description", &self.description),
             ("iconId", self.icon_id.as_deref().unwrap_or("")),
             ("registrationMode", &self.registration_mode),
+            (
+                "serverPasswordRequired",
+                flag(self.server_password_required),
+            ),
             ("publicIcon", flag(self.public_icon)),
             ("profileSync", flag(self.profile_sync)),
         ]
@@ -139,6 +146,11 @@ async fn profile(conn: &mut sqlx::SqliteConnection) -> Result<ServerProfile, Fai
             .map_err(internal)?,
         public_icon: value(conn, settings::PUBLIC_ICON, "false").await? == "true",
         registration_mode: value(conn, settings::REGISTRATION_MODE, "invite").await?,
+        server_password_required: settings::get(conn, settings::SERVER_PASSWORD)
+            .await
+            .map_err(internal)?
+            .is_some(),
+        server_password: None,
         revision: value(conn, settings::PROFILE_REVISION, "0").await?,
     })
 }
@@ -205,24 +217,29 @@ async fn update(
     headers: HeaderMap,
     Json(mut input): Json<ServerProfile>,
 ) -> Result<Json<Snapshot>, Failure> {
+    let password = input.server_password.take().map(zeroize::Zeroizing::new);
     let user = manager(&state, &headers).await?;
-    input.name = crate::text::name(&input.name, 100)
-        .map_err(|_| invalid("Name must be 1 to 100 visible characters"))?;
-    if input.description.chars().count() > 2048 {
-        return Err(invalid("Description must be at most 2048 characters"));
-    }
-    if !matches!(input.registration_mode.as_str(), "invite" | "closed") {
-        return Err(invalid("Choose invite-only or closed registration"));
-    }
+    let replacement = validate_profile(&mut input, password).await?;
     let mut guard = state.access.perms.pool().write().await;
     let mut tx = guard.begin().await.map_err(internal)?;
     require_manager(&state, user)?;
-    let current = profile(&mut tx).await?;
+    let mut current = profile(&mut tx).await?;
     if current.revision != input.revision {
         return Err(Failure(
             StatusCode::CONFLICT,
             "Settings changed. Reload before saving.",
         ));
+    }
+    if let Some(hash) = &replacement {
+        settings::set(&mut tx, settings::SERVER_PASSWORD, hash)
+            .await
+            .map_err(internal)?;
+    } else if input.server_password_required && !current.server_password_required {
+        return Err(invalid("Set a server password before requiring it"));
+    } else if current.server_password_required && !input.server_password_required {
+        settings::delete(&mut tx, settings::SERVER_PASSWORD)
+            .await
+            .map_err(internal)?;
     }
     if let Some(icon) = &input.icon_id {
         validate_icon(&mut tx, user, icon, current.icon_id.as_deref()).await?;
@@ -259,6 +276,8 @@ async fn update(
             target_id: None,
             details: json!({
                 "registrationMode": input.registration_mode,
+                "serverPasswordRequired": input.server_password_required,
+                "serverPasswordChanged": replacement.is_some() || input.server_password_required != current.server_password_required,
                 "iconChanged": input.icon_id != current.icon_id,
                 "publicIcon": input.public_icon,
                 "profileSync": input.profile_sync,
@@ -268,6 +287,11 @@ async fn update(
     )
     .await
     .map_err(internal)?;
+    // Replacing an existing verifier changes the editor even though the public
+    // boolean remains true. Do not put secrets or hashes in field history.
+    if replacement.is_some() {
+        current.server_password_required = false;
+    }
     settings::record_edits(&mut tx, &revision, current.fields(), input.fields())
         .await
         .map_err(internal)?;
@@ -350,4 +374,43 @@ async fn upload_icon(
         .await
         .map_err(|_| invalid("Icon upload failed; check the file and upload quota"))?;
     Ok(Json(json!({"iconId":file.id.to_string()})))
+}
+
+/// Hash outside the database writer. Changes to settings or permissions
+/// during validation are checked again in the save transaction.
+async fn validate_profile(
+    input: &mut ServerProfile,
+    password: Option<zeroize::Zeroizing<String>>,
+) -> Result<Option<String>, Failure> {
+    input.name = crate::text::name(&input.name, 100)
+        .map_err(|_| invalid("Name must be 1 to 100 visible characters"))?;
+    if input.description.chars().count() > 2048 {
+        return Err(invalid("Description must be at most 2048 characters"));
+    }
+    if !matches!(
+        input.registration_mode.as_str(),
+        "invite" | "open" | "closed"
+    ) {
+        return Err(invalid("Choose invite-only, open or closed registration"));
+    }
+    if input.server_password_required && input.registration_mode != "open" {
+        return Err(invalid("Only Open registration supports a server password"));
+    }
+    let Some(password) = password else {
+        return Ok(None);
+    };
+    if !input.server_password_required || !server_password::valid(&password) {
+        return Err(invalid(
+            "Choose a nonblank server password of at most 256 bytes",
+        ));
+    }
+    server_password::hash(password)
+        .await
+        .map(Some)
+        .map_err(|error| match error {
+            crate::auth::Error::RateLimited { .. } => {
+                Failure(StatusCode::TOO_MANY_REQUESTS, "Try again later")
+            }
+            other => internal(other),
+        })
 }

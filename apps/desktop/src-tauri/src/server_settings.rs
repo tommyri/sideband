@@ -65,6 +65,7 @@ pub struct ServerSettingsFields {
     public_icon: bool,
     profile_sync: bool,
     registration_mode: String,
+    server_password_required: bool,
     revision: String,
 }
 #[derive(Serialize, TS)]
@@ -92,6 +93,8 @@ impl From<ServerSettingsFields> for ServerSettings {
             public_icon: v.public_icon,
             profile_sync: v.profile_sync,
             registration_mode: v.registration_mode,
+            server_password_required: v.server_password_required,
+            server_password: None,
             revision: v.revision,
         }
     }
@@ -163,6 +166,7 @@ async fn project(
             public_icon: settings.public_icon,
             profile_sync: settings.profile_sync,
             registration_mode: settings.registration_mode,
+            server_password_required: settings.server_password_required,
             revision: settings.revision,
         },
         version,
@@ -176,7 +180,7 @@ async fn project(
 async fn load(
     state: &AppState,
     server_id: &str,
-    fields: Option<ServerSettingsFields>,
+    fields: Option<ServerSettings>,
 ) -> Result<ServerSettingsView, ApiError> {
     let server = parse_server_id(server_id)?;
     let fingerprint = state
@@ -200,7 +204,7 @@ async fn load(
         )
     };
     let snapshot = match fields {
-        Some(fields) => session.save_server_settings(&fields.into()).await,
+        Some(fields) => session.save_server_settings(&fields).await,
         None => session.server_settings().await,
     }
     .map_err(settings_error)?;
@@ -218,8 +222,13 @@ pub async fn save_server_settings(
     state: State<'_, AppState>,
     server_id: String,
     fields: ServerSettingsFields,
+    server_password: Option<String>,
 ) -> Result<ServerSettingsView, ApiError> {
-    load(&state, &server_id, Some(fields)).await
+    let settings = ServerSettings {
+        server_password,
+        ..fields.into()
+    };
+    load(&state, &server_id, Some(settings)).await
 }
 #[tauri::command]
 pub async fn upload_server_icon(

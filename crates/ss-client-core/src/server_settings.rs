@@ -2,7 +2,7 @@
 use crate::{Client, Error, http::read_bounded};
 use serde::{Deserialize, Serialize};
 /// Editable server profile. Revision is an opaque optimistic concurrency token.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettings {
     /// Display name.
@@ -15,8 +15,13 @@ pub struct ServerSettings {
     pub public_icon: bool,
     /// Member-only encrypted profile relay opt-in.
     pub profile_sync: bool,
-    /// `invite` or `closed`.
+    /// `invite`, `open` or `closed`.
     pub registration_mode: String,
+    /// Optional and only available under Open registration.
+    pub server_password_required: bool,
+    /// Write-only replacement. Leave unset to retain the current password when enabled.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub server_password: Option<String>,
     /// Token returned by the last read.
     pub revision: String,
 }

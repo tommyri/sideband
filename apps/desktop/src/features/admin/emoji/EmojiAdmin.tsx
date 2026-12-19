@@ -1,3 +1,4 @@
+import { useAdminEdits } from '../../settings/adminSection'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { errorText } from '../../../lib/errors'
@@ -29,13 +30,14 @@ export function EmojiAdmin({
 }: {
   server: ServerSummary
   view: ServerView
-  back: () => void
+  back?: () => void
 }) {
   const { addedOn } = useTime()
   const { emoji, retry } = useManagedEmojiSet(server.id)
   const name = serverName(server)
   const [page, setPage] = useState<'emoji' | 'limits'>('emoji')
   const [pending, setPending] = useState<Pending | null>(null)
+  useAdminEdits(false, !!pending?.busy, false, page === 'emoji')
   // Removed here and not yet gone from the set: the set changes only when
   // its `ss://emoji` event arrives.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set())
@@ -107,18 +109,22 @@ export function EmojiAdmin({
 
   return (
     <div className="emoji-admin" ref={root}>
-      <button
-        type="button"
-        className="emoji-admin-back"
-        aria-label="Back to Server administration"
-        onClick={back}
-      >
-        <ChevronLeft size={16} aria-hidden="true" />
-        Server administration
-      </button>
-      <h2 className="settings-page-title" tabIndex={-1}>
-        Emoji
-      </h2>
+      {back && (
+        <>
+          <button
+            type="button"
+            className="emoji-admin-back"
+            aria-label="Back to Server administration"
+            onClick={back}
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+            Server administration
+          </button>
+          <h2 className="settings-page-title" tabIndex={-1}>
+            Emoji
+          </h2>
+        </>
+      )}
       <p className="emoji-admin-description">
         All custom emoji on {name}. Members with Create emoji add them from the emoji picker; only
         members with Manage emoji see this page.

@@ -6,5 +6,13 @@ export const serverSettings = (serverId: string) =>
   invokeBridge<ServerSettingsView>('get_server_settings', { serverId })
 export const uploadServerIcon = (serverId: string, data: string) =>
   invokeBridge<string>('upload_server_icon', { serverId, data })
-export const saveServerSettings = (serverId: string, fields: ServerSettingsFields) =>
-  invokeBridge<ServerSettingsView>('save_server_settings', { serverId, fields })
+export const saveServerSettings = (
+  serverId: string,
+  fields: ServerSettingsFields,
+  serverPassword?: string,
+) =>
+  invokeBridge<ServerSettingsView>('save_server_settings', {
+    serverId,
+    fields,
+    ...(serverPassword !== undefined && { serverPassword }),
+  })

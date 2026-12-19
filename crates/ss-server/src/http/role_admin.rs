@@ -5,7 +5,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::HeaderMap,
-    routing::get,
+    routing::{get, post},
 };
 use serde_json::{Value, json};
 use ss_core::{ChannelKind, Id, Permissions};
@@ -13,6 +13,7 @@ use std::sync::Arc;
 /// Read overrides without exposing hidden channels or direct conversations.
 pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
     Router::new()
+        .route("/api/v1/members/{member_id}/role-access", post(preview))
         .route("/api/v1/channels/{channel_id}/overrides", get(read))
         .route("/api/v1/channels/{channel_id}/admins", get(admins))
         .route(
@@ -116,5 +117,55 @@ async fn room_access(
         .ok_or(HttpError::Forbidden)?;
     Ok(Json(
         json!({ "invited": invited.iter().map(ToString::to_string).collect::<Vec<_>>(), "administrators": administrators.iter().map(ToString::to_string).collect::<Vec<_>>() }),
+    ))
+}
+
+/// Compute effective access without publishing the underlying overrides.
+async fn preview(
+    State(state): State<AuditState>,
+    Path(member): Path<String>,
+    headers: HeaderMap,
+    Json(roles): Json<Vec<String>>,
+) -> Result<Json<Value>, HttpError> {
+    let actor = caller(&state, &headers).await?;
+    if !state.perms.holds(actor, None, Permissions::MANAGE_ROLES) {
+        return Err(HttpError::Forbidden);
+    }
+    if roles.len() > crate::limits::MAX_ROLES {
+        return Err(HttpError::BadRequest("too many roles"));
+    }
+    let member = member
+        .parse::<Id>()
+        .map_err(|_| HttpError::BadRequest("invalid member"))?;
+    let ids = roles
+        .iter()
+        .map(|role| {
+            role.parse::<Id>()
+                .map_err(|_| HttpError::BadRequest("invalid role"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut conn = state
+        .perms
+        .pool()
+        .read()
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    if db::users::get(&mut conn, member)
+        .await
+        .map_err(|_| HttpError::Internal)?
+        .is_none()
+    {
+        return Err(HttpError::Forbidden);
+    }
+    let (server, rooms) = state
+        .perms
+        .preview_roles(actor, member, ids)
+        .map_err(|_| HttpError::Forbidden)?;
+    let channels = rooms
+        .into_iter()
+        .map(|(id, mask)| (id.to_string(), json!(mask.bits().to_string())))
+        .collect::<serde_json::Map<_, _>>();
+    Ok(Json(
+        json!({"server":server.bits().to_string(), "channels": channels}),
     ))
 }

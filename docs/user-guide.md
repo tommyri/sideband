@@ -827,22 +827,54 @@ updates itself.
 
 ## For administrators
 
-Open **Settings → Server administration** or select the server name above the channel list to open its menu. Your permissions on that server determine which tools appear.
+Choose **Server administration** from the menu above Channels or from Settings.
+Both open the same window for the selected server. On a small screen use
+the section name at the top to switch tools. Your permissions determine which
+tools appear. Switch sections to keep working on a draft. Each section saves
+independently. Saving settings or granting a role leaves Welcome unpublished.
+Closing the window with unsaved edits asks before discarding them. Finish
+your edits before disconnecting.
 
 | Menu action | Needs | What you do there |
 |---|---|---|
 | **Invites** | Create invites; Manage server to see and revoke everyone's | Create invites with a use limit and expiry; revoke them |
 | **Members** | Kick members or Ban members | Search members, kick, ban for a time or permanently, unban |
 | **Roles and permissions** | Manage roles or Manage channels | Create, edit, reorder and delete roles; assign roles to members; set per-channel overrides |
-| **Emoji** | Manage emoji | See every custom emoji on the server, remove any of them and change the emoji limits. Only in Settings |
+| **Emoji** | Manage emoji | See every custom emoji on the server, remove any of them and change the emoji limits |
 | **Manage channels** | Manage channels | Create, edit, move and delete channels and categories |
-| **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, registration (invite only or closed) and, on servers with reactions, the **Reactions** limits: different emoji per message and reactions per member, each up to the maximum the operator sets |
+| **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, [registration](#who-can-join) and, on servers with reactions, the **Reactions** limits: different emoji per message and reactions per member, each up to the maximum the operator sets |
 | **Welcome page** | Manage server | Customize the [page members see when they connect](#customize-welcome) |
+| **Storage** | Manage server | Review uploads and configure cleanup and retention |
 | **Webhooks** | Manage server | Incoming webhooks that let another service post into a channel |
 | **Audit log** | View audit log | Filtered history of administrative actions |
 
 Moderation of a person in voice (server mute, move to another channel,
 disconnect, ban) is also in that member's menu.
+
+### Who can join
+
+Open **Server administration → Server settings → Registration**.
+
+- **Invite only** is the default. A new member needs a valid invitation.
+- **Open** lets anyone with the address join. Leave **Require a server password**
+  unchecked for password-free access. Select **Save settings** and confirm.
+  An invitation link still helps a friend find and verify the server. Joining
+  this way doesn’t use up an invitation or bypass a password.
+- **Closed** prevents new memberships, even with a valid invitation.
+
+To restrict Open access, check **Require a server password**, set a shared
+password and save. Share it privately with members. Everyone still signs in
+with their own profile. People already connected stay connected when you
+change the password. They’ll need the current password next time they connect.
+Removing the password or switching away from protected Open lets existing
+members reconnect with their profiles alone. Review the confirmation carefully.
+
+When joining, verify the destination before entering a server password.
+**Remember password** starts off. If selected, the system credential store
+keeps it for this profile and server on this computer. If it stops working,
+automatic retries pause. Ask the host for the new password and choose **Update
+and reconnect**, or **Forget password**. You can also forget it from **Manage
+saved server**. Forgetting keeps your membership and profile.
 
 ### Customize Welcome
 
@@ -850,7 +882,11 @@ Open **Settings → Server administration → Welcome page**.
 You can leave any section empty.
 
 - **Greeting and cover** sets the introduction. Add a PNG, JPEG or WebP
-  up to 2 MiB and 4096 × 4096 pixels. Describe the image in **Alt text**.
+  up to 2 MiB and 4096 × 4096 pixels. Drop one file onto the cover area or
+  use the file picker. Replacing a cover clears its previous description.
+  Use **Alt text (optional)** to describe meaningful details. Leave it blank
+  for a decorative image that screen readers should skip. Preview the draft
+  before choosing **Publish**.
 - **Announcement** features one update, credited to the last person who
   edited it. Clear both title and message to remove it.
 - **Shortcuts** links to chats. Members see only chats they can open.
@@ -957,11 +993,18 @@ Creating a room makes you one of its admins. Server-wide channel managers can op
 
 ### Give someone a Moderator role
 
-In **Settings → Server administration → Roles and permissions**, select **Create role → Moderator**. This fills in the name and selects **Kick members**. Kicking disconnects a lower-ranked member who can join again. You can rename the role or change its permissions before selecting **Save role**.
+Open **Settings → Server administration → Roles and permissions**. On a new server, choose **Review** beside **Mod**. Nobody gets this role automatically.
 
-Open **Member roles**, choose **Assign roles** beside the person, check **Moderator**, and select **Save assignments**. Their existing roles still apply. In chat, open **Members** to find them under their highest role, even when they are offline. Select their name to see their other roles.
+On an existing server, an administrator can select **Create Mod**, review its powers and confirm. This leaves existing roles and assignments alone. If a role named Mod already exists, inspect its current permissions before assigning it. For a narrower role, **Create role → Moderator** still starts with only **Kick members**.
 
-Choose **Ban members** separately to prevent someone from returning. **Manage channels** applies across the server. To have someone look after a single room, appoint them in that room’s settings.
+1. Open **Member roles** and choose **Assign roles** beside the person.
+2. Check **Mod**. Choose **Check access** to review how their roles and channel overrides work together in the channels you can see. Return to the member to keep editing.
+3. Select **Save assignments**, then **Check access** again to verify the result. In chat, **Members** groups people by their highest role, even offline.
+4. To revoke the role, clear **Mod** and save again. Their other roles still apply.
+
+The standard Mod can kick, time out and mute lower-ranked members. Someone who was kicked can return. A Mod can move peers and lower-ranked members between visible voice rooms, even past Connect and capacity limits. The person being moved must be able to see the destination. In channels where **Manage messages** applies, a Mod can delete other people’s messages and skip slow mode.
+
+Mod adds no ban, private room bypass or server management powers. To let someone look after just one room, appoint them in that room’s settings.
 
 ### Time out a member
 
@@ -987,7 +1030,9 @@ drafting. When the wait ends, select **Send** or press Enter to post.
 
 ### How roles work
 
-- Every member has the **@everyone** role. By default it can view channels,
+- Every member gets the automatic role, named **User** on new servers.
+  Existing servers may call it **@everyone** or another name. The **@everyone**
+  mention remains separate. By default, members can view channels,
   send messages, attach files, join voice, speak, share video, create invites,
   change their own nickname, add custom emoji and react to messages.
 - The first account on a server gets the seeded **Admin** role, which holds
@@ -999,7 +1044,7 @@ drafting. When the wait ends, select **Send** or press Enter to post.
   Moving is the exception: you can move members whose highest role is at your
   own level, too.
 - **Channel overrides** allow or deny a permission for a role in one channel,
-  for example a private channel that @everyone cannot view.
+  for example a channel hidden from the automatic role.
 - Several permissions depend on others: speaking needs Connect and View
   channel; attaching files needs Send messages. The role editor explains each
   permission.

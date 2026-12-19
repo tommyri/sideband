@@ -88,7 +88,7 @@
 .startup-connection .saved-server-connection {
   padding-top: 32px;
 }
-.startup-connection .saved-server-connection h2 {
+.startup-connection .saved-server-connection > h2 {
   margin-bottom: 12px;
 }
 .startup-connection .saved-server-actions {

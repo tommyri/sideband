@@ -554,3 +554,39 @@ async fn removing_the_lost_mac_applies_now_and_on_an_unreachable_server_after_it
     .await;
     assert!(refused.is_err(), "Tape Loop now refuses the Mac");
 }
+
+#[tokio::test]
+async fn protected_relay_uses_live_member_grant_and_pauses_after_disconnect() {
+    let world = LoopbackRelay::new().await;
+    let pair = Pair::on(&world).await;
+    let id = world.address.id().unwrap();
+    let pc = &pair.pc;
+    let client = sign_in(&world, pc, &pair.vault, SignIn::SavedMembership).await;
+    let mut settings = client.server_settings().await.unwrap().settings;
+    settings.registration_mode = "open".into();
+    let probe = || onboarding::probe(world.target.clone(), pc.pins.clone());
+    let mut settings = client
+        .save_server_settings(&settings)
+        .await
+        .unwrap()
+        .settings;
+    let opened = probe().await.unwrap();
+    assert_eq!(opened.registration_mode, "open");
+    assert!(!opened.server_password_required);
+    settings.server_password_required = true;
+    settings.server_password = Some("local test only".into());
+    client.save_server_settings(&settings).await.unwrap();
+    assert!(probe().await.unwrap().server_password_required);
+    pc.clients().insert(client).unwrap();
+
+    let profile = record(&pc.profile_path).unwrap().unwrap().profile;
+    let (_, key) = &pair.relay[1];
+    let live = relay_session(pc, &profile, &id).unwrap().unwrap();
+    assert!(live.read(key).await.unwrap().is_some());
+
+    let client = pc.clients().remove(&id).unwrap();
+    crate::state::close(client).await;
+    let saved = relay_session(pc, &profile, &id).unwrap().unwrap();
+    let rejected = saved.read(key).await.err().expect("requires a live grant");
+    assert_eq!(relay_failure(rejected).code, "relay_sign_in");
+}

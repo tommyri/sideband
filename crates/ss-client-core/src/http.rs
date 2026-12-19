@@ -14,7 +14,7 @@ impl Client {
             return Err(Error::Disconnected);
         }
         let session = self.auth.read().clone().ok_or(Error::Disconnected)?;
-        HttpSession::verified(&self.address, session.trust, session.token)
+        HttpSession::verified(&self.address, session.trust, session.http_token)
     }
 }
 impl HttpSession {

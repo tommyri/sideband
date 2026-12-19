@@ -1,3 +1,4 @@
+import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
 import { useEffect, useRef, useState } from 'react'
 import type { ModerationPage } from '../../lib/generated/ModerationPage'
@@ -15,7 +16,6 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
     const ms = value === null ? NaN : Number(value)
     return Number.isFinite(new Date(ms).getTime()) ? dateTime.format(ms) : 'Unavailable'
   }
-  const dialog = useRef<HTMLDialogElement>(null)
   const alive = useRef(false)
   const generation = useRef(0)
   const [page, setPage] = useState<ModerationPage | null>(null)
@@ -36,13 +36,8 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
   const before = cursors[cursors.length - 1]
   useEffect(() => {
     alive.current = true
-    const previous = document.activeElement as HTMLElement | null
-    const element = dialog.current
-    element?.showModal()
     return () => {
       alive.current = false
-      element?.close()
-      previous?.focus()
     }
   }, [])
   useEffect(() => {
@@ -116,21 +111,13 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
   }
   const blocked = loading || busy || !allowed
   return (
-    <dialog
+    <AdminSurface
+      title="Members & moderation"
       className="admin-dialog member-manager"
-      ref={dialog}
-      aria-labelledby="member-manager-title"
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!busy) close()
-      }}
+      close={close}
+      busy={busy}
+      dirty={!!target && !!(reason || confirmation)}
     >
-      <header>
-        <h2 id="member-manager-title">Members &amp; moderation</h2>
-        <button className="button secondary" onClick={close} disabled={busy}>
-          Close
-        </button>
-      </header>
       {!allowed ? (
         <p role="alert">Connect with moderator permissions to manage members.</p>
       ) : (
@@ -416,6 +403,6 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
           )}
         </>
       )}
-    </dialog>
+    </AdminSurface>
   )
 }

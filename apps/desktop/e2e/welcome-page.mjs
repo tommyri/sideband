@@ -1,3 +1,5 @@
+import { liveSettings } from './live-settings.mjs'
+import { chooseTool } from './administration.mjs'
 import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -109,16 +111,19 @@ async function checkWelcomeControls(page, dialog) {
   await greeting.evaluate((el) => el.setSelectionRange(5, 12))
   assert.equal(await height(), 120)
   assert.ok(await dialog.getByRole('tablist').evaluate((el) => el.scrollWidth <= el.clientWidth))
-  assert.equal(await dialog.getByRole('toolbar').evaluate((el) => el.offsetHeight), small ? 76 : 40)
+  assert.equal(
+    await dialog.getByRole('toolbar').evaluate((el) => el.offsetHeight),
+    page.viewportSize().width < 972 ? 76 : 40,
+  )
 
   await button('Expand').press('Enter')
-  assert.equal(await height(), small ? 216 : 240)
+  assert.equal(await height(), page.viewportSize().width < 972 ? 216 : 240)
   assert.ok(
     await button('Collapse').evaluate(
       (el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
     ),
   )
-  const footer = dialog.locator(':scope > footer')
+  const footer = dialog.locator('.welcome-editor > footer')
   const pinned = await footer.boundingBox()
   await dialog.getByLabel('Alt text').scrollIntoViewIfNeeded()
   assert.deepEqual(await footer.boundingBox(), pinned)
@@ -211,6 +216,7 @@ export async function checkWelcomePage(t, browser, viewport, url) {
     ? readFileSync(process.env.WELCOME_COVER).toString('base64')
     : 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
   await page.addInitScript(installWelcome, 'data:image/png;base64,' + cover)
+  await page.addInitScript(liveSettings)
   await page.goto(url)
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const member = page.locator('.welcome-content').first()
@@ -241,11 +247,14 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   assert.equal(await startup.isChecked(), true)
   await (await openDock(page)).click()
   await button('Server administration').click()
-  await button('Welcome page').click()
+  await chooseTool(page, 'Welcome page')
   const dialog = page.getByRole('dialog', { name: 'Welcome page', exact: true })
-  const greeting = dialog.locator('textarea')
+  const greeting = dialog.locator('.welcome-editor textarea')
   await greeting.waitFor()
   const original = await greeting.inputValue()
+  const originalCover = await page.evaluate(() => window.welcomeRequest().page.cover)
+  const alt = dialog.getByLabel('Alt text')
+  assert.equal(await alt.inputValue(), originalCover.alt)
   await checkWelcomeControls(page, dialog)
   if (compact) {
     await page.setViewportSize({ width: 608, height: 480 })
@@ -291,9 +300,14 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   await page.keyboard.type('Tonight')
   assert.match(await greeting.inputValue(), /\*\*Tonight\*\*$/)
   await dialog.getByRole('tab', { name: 'Layout' }).click()
-  assert.ok(
-    await dialog.locator('.welcome-body').evaluate((el) => el.scrollHeight <= el.clientHeight),
-  )
+  const layout = dialog.locator('.welcome-body')
+  assert.ok(await layout.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  if (compact) {
+    const footer = dialog.locator('.welcome-editor > footer')
+    const pinned = await footer.boundingBox()
+    await button('Edit Resources').scrollIntoViewIfNeeded()
+    assert.deepEqual(await footer.boundingBox(), pinned)
+  } else assert.ok(await layout.evaluate((el) => el.scrollHeight <= el.clientHeight))
   await capture('layout')
   for (const color of ['Mint', 'Sand', 'Lilac', 'Sky']) {
     await button(color).click()
@@ -323,6 +337,7 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   await button('Preview').click()
   const preview = page.getByRole('dialog', { name: 'Preview' })
   await preview.getByText('Tonight').waitFor()
+  assert.equal(await preview.locator('.welcome-cover').getAttribute('alt'), originalCover.alt)
   assert.ok(await button('Green Room chat', preview).isDisabled())
   assert.ok(await button('Open #general', preview).isDisabled())
   assert.equal(await preview.locator('.welcome-startup').count(), 0)
@@ -352,6 +367,8 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   await button('Publish').click()
   await member.getByText('Tonight').waitFor()
   const saved = await page.evaluate(() => window.welcomeRequest().page)
+  assert.deepEqual(saved.cover, originalCover)
+  assert.equal(await member.locator('.welcome-cover').getAttribute('alt'), originalCover.alt)
   assert.equal(saved.accent, 'sky')
   assert.equal(saved.order[0], 'event')
   // An admin deletes the event while another has its editor open.
@@ -391,7 +408,7 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   await page.waitForFunction(
     () => document.querySelector('.welcome-editor textarea')?.value === 'Clean refresh',
   )
-  const image = dialog.locator('input[type=file]')
+  const image = dialog.locator('.welcome-editor input[type=file]')
   await image.setInputFiles({
     name: 'large.png',
     mimeType: 'image/png',
@@ -399,19 +416,61 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   })
   await dialog.getByText(/This image is too large/).waitFor()
   assert.equal(await greeting.inputValue(), 'Clean refresh')
-  await image.setInputFiles({
-    name: 'lake.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(cover, 'base64'),
-  })
-  const alt = dialog.getByLabel('Alt text')
+  const zone = dialog.locator('.cover-drop')
+  const drop = async (count, event = 'drop') => {
+    await zone.evaluate(
+      (el, { data, count, event }) => {
+        const dataTransfer = new DataTransfer()
+        for (let i = 0; i < count; i++) {
+          const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+          dataTransfer.items.add(new File([bytes], 'lake.png', { type: 'image/png' }))
+        }
+        el.dispatchEvent(new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer }))
+      },
+      { data: cover, count, event },
+    )
+  }
+  await drop(1, 'dragover')
+  await zone.getByText('Drop to add').waitFor()
+  await drop(1, 'dragleave')
+  await zone.getByText('Drop an image here').waitFor()
+  await drop(1)
   await alt.waitFor()
-  await button('Publish').click()
-  await dialog.getByText(/Add alt text/).waitFor()
+  assert.equal(await alt.inputValue(), '')
+  await alt.fill('   ')
+  await button('Preview').click()
+  assert.equal(await preview.locator('.welcome-cover').getAttribute('alt'), '')
+  await button('Back to editor').click()
+  await alt.fill('First image')
+  await drop(2)
+  await dialog.getByText(/Drop one image/).waitFor()
+  assert.equal(await alt.inputValue(), 'First image')
+  await drop(1, 'dragover')
+  await zone.getByText('Drop to replace').waitFor()
+  await drop(1)
   await page.waitForFunction(
-    () => document.activeElement?.placeholder === 'Describe what the image shows',
+    () =>
+      document.querySelector('.welcome-editor input[placeholder="Describe what the image shows"]')
+        ?.value === '',
   )
   await alt.fill('Evening at the lake')
+  const tooWide = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 4097
+    canvas.height = 1
+    return canvas.toDataURL().split(',')[1]
+  })
+  await image.setInputFiles({
+    name: 'wide.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(tooWide, 'base64'),
+  })
+  await dialog.getByText(/4096 by 4096/).waitFor()
+  assert.equal(await alt.inputValue(), 'Evening at the lake')
+  assert.equal(
+    await dialog.locator('.cover-tools img').getAttribute('src'),
+    'data:image/png;base64,' + cover,
+  )
   await page.evaluate(() => {
     const { invoke } = window.__TAURI_INTERNALS__
     window.__TAURI_INTERNALS__.invoke = (command, args) => {

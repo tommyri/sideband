@@ -12,7 +12,45 @@ pub struct ChannelOverride {
     /// Explicit denials.
     pub deny: String,
 }
+/// Effective role permissions. Channel keys are limited to rooms visible to the manager.
+#[derive(Deserialize, Serialize)]
+pub struct RoleAccess {
+    /// Decimal server mask, including the automatic baseline.
+    pub server: String,
+    /// Decimal masks by room id. A hidden room has no access.
+    pub channels: std::collections::HashMap<String, String>,
+}
+
 impl Client {
+    /// Resolve a draft assignment without mutating it.
+    pub async fn role_access(
+        &self,
+        member: ss_core::Id,
+        roles: &[String],
+    ) -> Result<RoleAccess, Error> {
+        let session = self.http_session()?;
+        let url = session
+            .base
+            .join(&format!("api/v1/members/{member}/role-access"))
+            .map_err(|_| Error::Protocol("invalid origin"))?;
+        let response = session
+            .http
+            .post(url)
+            .bearer_auth(&session.token)
+            .timeout(std::time::Duration::from_secs(10))
+            .header("content-type", "application/json")
+            .body(serde_json::to_vec(roles)?)
+            .send()
+            .await?;
+        let access: RoleAccess =
+            serde_json::from_slice(&read_bounded(response, 1024 * 1024).await?)?;
+        for mask in std::iter::once(&access.server).chain(access.channels.values()) {
+            mask.parse::<u64>()
+                .map_err(|_| Error::Protocol("invalid permissions"))?;
+        }
+        Ok(access)
+    }
+
     async fn room_resource(&self, channel: ss_core::Id, resource: &str) -> Result<Vec<u8>, Error> {
         let session = self.http_session()?;
         let url = session

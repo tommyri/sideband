@@ -22,6 +22,7 @@ mod loopback_relay;
 pub(crate) mod pairing;
 pub(crate) mod relay;
 pub(crate) mod selection;
+pub(crate) mod server_password;
 mod vault;
 
 pub(crate) use ss_client_core::profile::roster;

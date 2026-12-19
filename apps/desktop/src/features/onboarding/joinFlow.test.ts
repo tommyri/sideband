@@ -5,6 +5,7 @@ const target = { host: 'friends.example', port: 5781, httpsPort: 8443 }
 const probe = {
   name: 'Friends',
   registrationMode: 'invite',
+  serverPasswordRequired: false,
   trusted: true,
   publicCertificate: true,
   previousFingerprint: null,

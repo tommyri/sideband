@@ -81,6 +81,13 @@ impl Permissions {
     /// Seeded `Admin` role. The first user (the owner) receives this role.
     pub const ADMIN: Self = Self::ADMINISTRATOR;
 
+    /// Mod adds these grants to the automatic User role on new servers.
+    pub const MODERATOR: Self = Self::KICK_MEMBERS
+        .union(Self::TIMEOUT_MEMBERS)
+        .union(Self::MANAGE_MESSAGES)
+        .union(Self::MUTE_MEMBERS)
+        .union(Self::MOVE_MEMBERS);
+
     /// What a member of a direct or group DM may do.
     ///
     /// `VIEW_CHANNEL`, `SEND_MESSAGES`, `ATTACH_FILES`, and `ADD_REACTIONS`.

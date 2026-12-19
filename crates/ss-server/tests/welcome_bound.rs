@@ -85,7 +85,7 @@ impl Topics {
 struct Guild {
     strings: Strings,
     members: usize,
-    /// Roles besides `@everyone` and Admin.
+    /// Roles besides User, Mod and Admin.
     roles: usize,
     /// Of those roles, how many each member holds.
     held: usize,
@@ -408,7 +408,7 @@ async fn the_stated_welcome_examples_fit_one_frame() {
     let typical = welcome_len(Guild {
         strings: Strings::Typical,
         members: 8_000,
-        roles: limits::MAX_ROLES - 2,
+        roles: limits::MAX_ROLES - 3,
         held: 2,
         channels: 200,
         topics: Topics::Absent,
@@ -430,7 +430,7 @@ async fn a_welcome_at_the_channel_and_role_caps_leaves_member_headroom() {
     let guild = Guild {
         strings: Strings::Longest,
         members: HEADROOM_MEMBERS,
-        roles: limits::MAX_ROLES - 2,
+        roles: limits::MAX_ROLES - 3,
         held: 5,
         // The seeded category is the last channel the cap allows.
         channels: limits::MAX_CHANNELS - 1,

@@ -10,9 +10,18 @@ use std::collections::BTreeMap;
 /// host can use a file or OS keychain. Implementations must serialize writes.
 /// Certificate persistence uses the separate `ss_net::pins::PinStore` trait.
 pub trait Storage: Send + Sync + 'static {
+    /// Called only on a verified connection after a server password challenge.
+    /// Return a typed value for the initial attempt, or an opted-in saved value.
+    fn server_password(
+        &self,
+        _server: &ServerId,
+        _reconnect: bool,
+    ) -> Result<Option<String>, Error> {
+        Ok(None)
+    }
     /// Previously saved session, if any.
     fn session(&self, server: &ServerId) -> Result<Option<String>, Error>;
-    /// Save/replace the token from Welcome (also valid for HTTP bearer auth).
+    /// Save the token from Welcome. A connection grant stays in memory only.
     fn save_session(&self, server: &ServerId, token: &str) -> Result<(), Error>;
     /// Most recently connected server.
     fn last_server(&self) -> Result<Option<ServerAddr>, Error>;

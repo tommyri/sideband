@@ -37,6 +37,7 @@ type Event =
   | { type: 'profileRead'; name: string | null }
   | { type: 'blocked'; failure: unknown }
   | { type: 'profileReady'; name: string; choices?: ProfileChoices }
+  | { type: 'policy'; probe: ServerProbe }
   | { type: 'found'; destination: Destination }
   | { type: 'approved' }
   | { type: 'refresh'; choices: ProfileChoices }
@@ -123,6 +124,8 @@ function transition(state: JoinState, event: Event): Partial<JoinState> {
         ),
       }
     }
+    case 'policy':
+      return state.destination ? { destination: { ...state.destination, probe: event.probe } } : {}
     case 'found':
       return destinationStep(state, event.destination)
     case 'approved': {

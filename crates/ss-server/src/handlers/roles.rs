@@ -149,17 +149,28 @@ impl Roles {
         let name = role_name(&command.name)?;
         let permissions = bits(command.permissions)?;
         let position = i64::from(command.position);
-        self.ensure_position(actor, position)?;
-        self.ensure_admin_bits(actor, permissions)?;
-        self.ensure_grantable(actor, Permissions::empty(), permissions)?;
         let role = {
             let mut guard = self.perms.pool().write().await;
+            self.require(actor, Permissions::MANAGE_ROLES)?;
+            self.ensure_position(actor, position)?;
+            self.ensure_admin_bits(actor, permissions)?;
+            self.ensure_grantable(actor, Permissions::empty(), permissions)?;
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
             // Counted under the writer, so concurrent creates cannot pass it.
-            if roles::list(&mut tx).await?.len() >= limits::MAX_ROLES {
+            let existing = roles::list(&mut tx).await?;
+            if existing.len() >= limits::MAX_ROLES {
                 return Err(Error::Forbidden(
                     "the server already has the maximum number of roles",
                 ));
+            }
+            // Two admins can preview Create Mod at once. A role with this name
+            // may also be a customized role with entirely different grants.
+            if name.eq_ignore_ascii_case("Mod")
+                && existing
+                    .iter()
+                    .any(|r| r.name.trim().eq_ignore_ascii_case("Mod"))
+            {
+                return Err(Error::Conflict("a role named Mod already exists"));
             }
             let role = roles::insert(
                 &mut tx,
@@ -376,11 +387,12 @@ impl Roles {
         self.require(actor, Permissions::MANAGE_ROLES)?;
         let target = required_id(&command.user_id)?;
         let desired = unique_ids(&command.role_ids)?;
-        if !self.perms.can_act_on(actor, target) {
-            return Err(Error::Forbidden("cannot act on that member"));
-        }
         let stored = {
             let mut guard = self.perms.pool().write().await;
+            self.require(actor, Permissions::MANAGE_ROLES)?;
+            if !self.perms.can_act_on(actor, target) {
+                return Err(Error::Forbidden("cannot act on that member"));
+            }
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
             if users::get(&mut tx, target).await?.is_none() {
                 return Err(Error::NotFound("user not found"));

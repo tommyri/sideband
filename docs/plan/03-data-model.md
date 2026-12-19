@@ -61,6 +61,7 @@ bot_tokens       (id PK, bot_id FK users, token_hash UNIQUE /*SHA-256 hex*/,
                   /*NULL: operator CLI*/, created_at, revoked_at NULL)
                   -- 0008 (T-080): at most one live token per bot
 server_settings  (key PK, value TEXT)  -- name, description, icon, registration_mode,
+                                         -- server_password (optional Argon2id verifier on Open),
                                          -- owner_invite until the first account,
                                          -- emoji_max_bytes, emoji_max_frames,
                                          -- emoji_max_count, emoji_adds_per_window,
@@ -138,7 +139,7 @@ soft-deleting a message removes it from the index, and `ss-server
 reindex-search` rebuilds it.
 
 Caps the handlers enforce, counted in the write transaction: at most 250
-roles, `@everyone` and Admin included (`limits::MAX_ROLES`, T-109); at most
+roles, the automatic baseline and seeded roles included (`limits::MAX_ROLES`, T-109); at most
 500 live guild channels, categories included, and 65,536 UTF-8 bytes of
 topic across them (`limits::MAX_CHANNELS`, `limits::CHANNEL_TOPIC_BYTES`,
 T-112). DMs and soft-deleted channels do not count. A database already past
@@ -189,7 +190,15 @@ Authorization, deadline changes and the audit record share a transaction.
 
 `channel_admins(channel_id, user_id)` records explicit room administrators. Creating a text or voice room and assigning its human creator share a transaction. Managers can revoke that grant independently of the historical `created_by` field. Upgrading leaves existing rooms and role grants intact.
 
-Default `@everyone` role: `VIEW_CHANNEL | SEND_MESSAGES | ATTACH_FILES |
+Fresh databases initialize **User** (the implicit `EVERYONE_ROLE_ID`) at
+position 0, **Mod** at 1 and **Admin** at 2 after migrations. Only Mod gets a
+generated ID. Its initial grants are `KICK_MEMBERS | TIMEOUT_MEMBERS |
+MANAGE_MESSAGES | MUTE_MEMBERS | MOVE_MEMBERS`. Nobody holds Mod until
+assigned. Reopening a database does not reapply this setup. Existing servers
+keep their current names, ranks and grants. The `@everyone` mention remains
+independent of the automatic role’s display name.
+
+Default automatic role permissions include `VIEW_CHANNEL | SEND_MESSAGES | ATTACH_FILES |
 CONNECT | SPEAK | STREAM | CREATE_INVITES | CHANGE_NICKNAME | CREATE_EMOJI |
 ADD_REACTIONS`. Migration 0018 adds `ADD_REACTIONS` to every existing
 `@everyone`; a channel override can still deny it. Migration 0017 adds `CREATE_EMOJI` to an existing `@everyone` only when it

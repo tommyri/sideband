@@ -5,6 +5,7 @@ export function liveSettings() {
     name: 'Night Shift',
     description: 'A place for friends',
     registrationMode: 'invite',
+    serverPasswordRequired: false,
     iconId: null,
     publicIcon: false,
     profileSync: false,

@@ -478,6 +478,7 @@ async fn welcome_survives_restart_and_only_the_active_cover_survives_cleanup() {
     assert_eq!(unchanged.page, first.page);
     assert!(unchanged.cover_filename.is_some());
     page.cover = Some(upload().await);
+    page.cover.as_mut().unwrap().alt = "  \t ".into();
     let saved = access
         .welcome_page(Some(&Update::Publish {
             revision: first.revision,
@@ -485,6 +486,8 @@ async fn welcome_survives_restart_and_only_the_active_cover_survives_cleanup() {
         }))
         .await
         .unwrap();
+    page.cover.as_mut().unwrap().alt.clear();
+    assert_eq!(saved.page.cover, page.cover);
     assert_eq!(expire_uploads(&world).await, 1);
     owner.close().await;
     task.abort();

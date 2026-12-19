@@ -123,6 +123,16 @@ const mountPage = (back = vi.fn()) => {
 const n = (value: number) => new Intl.NumberFormat().format(value)
 const loaded = () => screen.findByText(`3 of ${n(1000)} emoji`)
 
+function openAdministration(grants = view) {
+  useAppStore.setState({ servers: [summary], selectedServerId: 'a' })
+  useVoiceStore.setState({ views: { a: grants } })
+  openSettings('display')
+  render(<SettingsWindow />)
+  const trigger = screen.getByRole('button', { name: 'Server administration' })
+  trigger.focus()
+  fireEvent.click(trigger)
+}
+
 describe('Server administration entry', () => {
   it('lists Emoji only with Manage emoji', () => {
     expect(adminTools(view).map((t) => t.label)).toContain('Emoji')
@@ -131,43 +141,88 @@ describe('Server administration entry', () => {
     )
   })
 
-  it('opens the Emoji page in Settings and returns focus to its row', async () => {
-    useAppStore.setState({ servers: [summary], selectedServerId: 'a' })
-    useVoiceStore.setState({ views: { a: view } })
-    openSettings('admin')
-    render(<SettingsWindow />)
+  it('opens Emoji from Settings and returns to the administration trigger', async () => {
+    openAdministration()
     const row = screen.getByRole('button', { name: 'Emoji' })
     expect(row).toHaveAccessibleDescription('Remove custom emoji and change emoji limits.')
     fireEvent.click(row)
     expect(screen.getByRole('heading', { name: 'Emoji', level: 2 })).toHaveFocus()
-    expect(screen.queryByRole('heading', { name: 'Server administration' })).toBeNull()
     await loaded()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Server administration' }))
-    expect(screen.getByRole('heading', { name: 'Server administration' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Emoji' })).toHaveFocus()
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Emoji' })).getByRole('button', { name: 'Close' }),
+    )
+    expect(screen.getByRole('button', { name: 'Server administration' })).toHaveFocus()
   })
 
   it('hides the Emoji row without Manage emoji', () => {
-    useAppStore.setState({ servers: [summary], selectedServerId: 'a' })
-    useVoiceStore.setState({ views: { a: { ...view, canManageEmoji: undefined } } })
-    openSettings('admin')
-    render(<SettingsWindow />)
-    expect(screen.getByRole('button', { name: 'Roles and permissions' })).toBeInTheDocument()
+    openAdministration({ ...view, canManageEmoji: false })
+    expect(screen.getByRole('heading', { name: 'Roles and permissions' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Emoji' })).toBeNull()
   })
 })
 
 describe('Losing Manage emoji', () => {
+  it('preserves a suspended draft until permission is lost, then destroys it', async () => {
+    openAdministration()
+    const select = (name: string) =>
+      fireEvent.click(
+        within(screen.getByRole('navigation', { name: 'Administration sections' })).getByRole(
+          'button',
+          { name },
+        ),
+      )
+    select('Emoji')
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Limits' }))
+    fireEvent.change(screen.getByLabelText('Image size'), { target: { value: '256' } })
+    select('Roles and permissions')
+    select('Emoji')
+    expect(await screen.findByLabelText('Image size')).toHaveValue('256')
+    select('Roles and permissions')
+    act(() => useVoiceStore.setState({ views: { a: { ...view, canManageEmoji: false } } }))
+    expect(screen.queryByLabelText('Image size')).toBeNull()
+    act(() => useVoiceStore.setState({ views: { a: view } }))
+    select('Emoji')
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Limits' }))
+    expect(screen.getByLabelText('Image size')).toHaveValue('128')
+    expect(invokeBridge).not.toHaveBeenCalledWith('set_emoji_limits', expect.anything())
+  })
+  it('closes on profile change or loss of all permissions', async () => {
+    openAdministration({ ...view, canManageRoles: false })
+    await loaded()
+    act(() => useVoiceStore.setState({ views: { a: { ...view, ownUserId: 'owen' } } }))
+    expect(screen.queryByRole('navigation', { name: 'Administration sections' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Server administration' }))
+    act(() =>
+      useVoiceStore.setState({
+        views: { a: { ...view, ownUserId: 'owen', canManageRoles: false, canManageEmoji: false } },
+      }),
+    )
+    expect(screen.queryByRole('navigation', { name: 'Administration sections' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Server administration' })).toBeNull()
+  })
+  it('clears disconnected data and revalidates the selected section on return', async () => {
+    openAdministration({ ...view, canManageRoles: false })
+    await loaded()
+    act(() =>
+      useAppStore.setState({
+        servers: [{ ...summary, status: { kind: 'reconnecting', attempt: 1, delayMs: 2000 } }],
+      }),
+    )
+    expect(screen.getByText('Reconnect to manage this server.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Remove :tapeloop:' })).toBeNull()
+    act(() => useAppStore.setState({ servers: [summary] }))
+    await loaded()
+  })
+
   it('returns to the list, moves focus to its heading and does not reopen the page', async () => {
-    useAppStore.setState({ servers: [summary], selectedServerId: 'a' })
-    useVoiceStore.setState({ views: { a: view } })
-    openSettings('admin')
-    render(<SettingsWindow />)
+    openAdministration()
     fireEvent.click(screen.getByRole('button', { name: 'Emoji' }))
     await loaded()
     screen.getByRole('button', { name: 'Remove :tapeloop:' }).focus()
     act(() => useVoiceStore.setState({ views: { a: { ...view, canManageEmoji: undefined } } }))
-    expect(screen.getByRole('heading', { name: 'Server administration' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: 'Roles and permissions' })).toHaveFocus()
     expect(screen.queryByRole('button', { name: 'Emoji' })).toBeNull()
     act(() => useVoiceStore.setState({ views: { a: view } }))
     expect(screen.getByRole('button', { name: 'Emoji' })).toBeInTheDocument()

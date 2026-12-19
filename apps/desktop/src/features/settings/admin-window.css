@@ -1,0 +1,311 @@
+.admin-window,
+.admin-discard {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: auto;
+  max-width: none;
+  max-height: none;
+}
+.admin-window::backdrop {
+  background: var(--bg);
+}
+.admin-window {
+  width: min(948px, 100vw - 24px);
+  height: min(596px, 100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+  grid-template: 71px minmax(0, 1fr) / 234px minmax(0, 1fr);
+}
+.admin-window[open] {
+  display: grid;
+}
+.admin-title {
+  display: grid;
+  grid-column: 1/-1;
+  align-items: center;
+  grid-template-columns: 234px 1fr auto;
+  border-bottom: 1px solid var(--border);
+  padding: 0 22px;
+}
+.admin-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.admin-identity .server-preview-mark {
+  width: 36px;
+  height: 36px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+.admin-identity div {
+  min-width: 0;
+  padding-right: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.admin-identity strong {
+  color: var(--text);
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.admin-title h2 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+  margin: 0 0 0 3px;
+}
+.admin-title h2:focus-visible {
+  border-radius: 6px;
+  outline-offset: 2px;
+}
+.admin-title h2 button {
+  display: none;
+}
+.admin-title .button.secondary {
+  color: var(--text);
+  font-weight: 600;
+}
+.admin-title > button {
+  min-width: 76px;
+}
+.admin-window > nav {
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 18px 13px;
+  overflow: auto;
+}
+.admin-window > nav > button:not(.button) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: start;
+  color: var(--secondary);
+  border-radius: 8px;
+  min-height: 40px;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.admin-window > nav > button:enabled:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+.admin-window > nav > button[aria-current] {
+  background: var(--voice-tint);
+  color: var(--mint);
+}
+.admin-window > nav > button[data-dirty='true']::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+  flex: none;
+}
+.admin-body {
+  min-height: 0;
+  min-width: 0;
+  margin: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.admin-window .admin-body > .admin-panel {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+}
+.admin-body .admin-panel:is(.welcome-editor, .storage-panel, .channel-manager) {
+  display: flex;
+  flex-direction: column;
+}
+.admin-body .channel-manager {
+  container-type: inline-size;
+}
+.admin-body .channel-manager-status,
+.admin-body .role-dialog > nav {
+  margin-top: 0;
+}
+.admin-body .invitation-result {
+  margin: 0 auto;
+  width: 100%;
+}
+.admin-body > .emoji-admin {
+  height: 100%;
+  overflow: auto;
+}
+.admin-body .settings-page-title {
+  font-weight: 600;
+  font-size: 19px;
+  line-height: 26px;
+  margin-block: 12px;
+}
+.admin-body .storage-footer {
+  min-height: 62px;
+}
+.admin-window .admin-panel:has(:focus-visible) {
+  scroll-padding: 6px;
+}
+.admin-window .admin-panel :focus-visible:not(:is(dialog, section, [tabindex='-1'])) {
+  outline-offset: -2px;
+}
+.admin-discard {
+  width: min(484px, 100vw - 32px);
+  padding: 24px;
+}
+.admin-discard::backdrop {
+  background: rgb(5 8 12 / 68%);
+}
+.admin-discard h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.admin-discard p {
+  margin: 16px 0 32px;
+  color: var(--secondary);
+  line-height: 24px;
+}
+.admin-discard > div {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.admin-discard .button {
+  min-width: 100px;
+}
+.admin-discard .button.primary {
+  min-width: 200px;
+}
+@media (max-width: 971px) {
+  .admin-window {
+    width: min(608px, 100vw - 16px);
+    height: min(430px, 100dvh - 16px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-title {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 242px) auto;
+    gap: 20px;
+  }
+  .admin-title h2 {
+    margin: 0;
+  }
+  .admin-title h2 > span {
+    display: none;
+  }
+  .admin-title h2 button {
+    display: flex;
+    justify-content: center;
+    position: relative;
+    width: 100%;
+    font-size: 14px;
+    line-height: 20px;
+    padding-inline: 24px;
+  }
+  .admin-title h2 button svg {
+    position: absolute;
+    right: 12px;
+  }
+  .admin-body {
+    margin-top: 8px;
+  }
+  .admin-window > nav,
+  .admin-window[data-picker='true'] > .admin-body {
+    display: none;
+  }
+  .admin-window[data-picker='true'] > nav {
+    display: grid;
+    grid-template: repeat(5, 40px) minmax(36px, 1fr) / 1fr 1fr;
+    grid-auto-flow: column;
+    gap: 6px 8px;
+    border: 0;
+    padding: 22px 24px 24px;
+  }
+  .admin-window > nav > :nth-child(n + 6):not(.button) {
+    grid-column: 2;
+  }
+  .admin-window > nav .button {
+    grid-column: 2;
+    grid-row: 6;
+    place-self: end;
+    min-width: 104px;
+  }
+}
+@media (min-width: 972px) {
+  .admin-window > nav > .button {
+    display: none;
+  }
+}
+.admin-window .admin-panel.server-settings {
+  scroll-padding-block: 8px 72px;
+}
+@media (max-width: 971px) {
+  .admin-window .invitation-result h2 {
+    font-size: 22px;
+    line-height: 28px;
+    margin-bottom: 4px;
+  }
+  .admin-window .invitation-preview {
+    min-height: 0;
+    margin-top: 12px;
+    padding: 10px 14px;
+  }
+  .admin-window .invitation-preview details {
+    margin-top: 10px;
+    padding-top: 4px;
+  }
+  .admin-window .invitation-preview summary,
+  .admin-window .invitation-expiry {
+    padding-block: 6px;
+  }
+  .admin-window .invitation-actions {
+    margin-block: 12px 8px;
+  }
+  .admin-window .channel-manager:has(.channel-move) > .channel-tools {
+    margin-block: 8px;
+  }
+  .admin-window .channel-manager .channel-move {
+    padding-block: 12px;
+  }
+  .admin-window .channel-manager .channel-move fieldset {
+    padding-block: 10px;
+  }
+  .admin-window .channel-manager .channel-move [role='alert'] {
+    margin-bottom: 8px;
+  }
+}
+
+.admin-window .invitation-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel);
+  padding-block: 6px;
+}
+.admin-window .invitation-preview textarea {
+  scroll-margin-bottom: 56px;
+}

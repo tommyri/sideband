@@ -1,3 +1,4 @@
+import { chooseTool } from './administration.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 import { liveSettings } from './live-settings.mjs'
@@ -28,7 +29,8 @@ export async function checkFieldAlignment(page, url, assertReachable) {
   await page.addInitScript(liveSettings)
   const open = async (name) => {
     await button('Server menu for Night Shift').click()
-    await page.getByRole('menuitem', { name, exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Server administration', exact: true }).click()
+    await chooseTool(page, name)
   }
   // Native webview zoom reduces the available logical viewport.
   for (const scale of [1, 1.25]) {
@@ -66,7 +68,7 @@ export async function checkFieldAlignment(page, url, assertReachable) {
     await checkRow(page.getByLabel('Expires after'), button('Create invite'))
     await page.keyboard.press('Escape')
     await open('Members')
-    const members = page.getByRole('dialog', { name: 'Members & moderation' })
+    const members = page.getByRole('dialog', { name: 'Members', exact: true })
     await checkRow(
       members.getByLabel('Search members'),
       members.getByRole('button', { name: 'Search' }),

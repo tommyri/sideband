@@ -3059,6 +3059,102 @@ async fn assert_webhook_metadata(world: &World, url: &reqwest::Url) {
 }
 
 #[tokio::test]
+async fn default_roles_preview_mod_with_live_overrides_and_explicit_assignment() {
+    let mut world = World::new().await;
+    let (port, task) = https(&world, false).await;
+    world.address.https_port = port;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let member = own_id(&guest);
+    let channel = named(&owner.state().read(), "general", v1::ChannelKind::Text);
+    let moderator = {
+        let store = owner.state();
+        let state = store.read();
+        assert_eq!(state.roles.len(), 3);
+        assert_eq!(state.roles[&db::EVERYONE_ROLE_ID].name, "User");
+        state
+            .roles
+            .iter()
+            .find(|(_, r)| r.name == "Mod")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    let private = owner
+        .create_private_channel(v1::CreateChannel {
+            name: "Staff".into(),
+            kind: v1::ChannelKind::Text.into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let assigned = [moderator.to_string()];
+    assert!(guest.role_access(member, &assigned).await.is_err());
+    let preview = owner.role_access(member, &assigned).await.unwrap();
+    let combined = Permissions::EVERYONE | Permissions::MODERATOR;
+    assert_eq!(preview.server, combined.bits().to_string());
+    assert_eq!(preview.channels[&channel.to_string()], preview.server);
+    assert_eq!(preview.channels[&private.to_string()], "0");
+    assert_eq!(
+        guest.state().read().permissions(channel),
+        Some(Permissions::EVERYONE)
+    );
+    owner
+        .set_channel_override(v1::SetChannelOverride {
+            channel_id: wire(channel),
+            role_id: wire(moderator),
+            allow: 0,
+            deny: Permissions::VIEW_CHANNEL.bits(),
+        })
+        .await
+        .unwrap();
+    let blocked = owner.role_access(member, &assigned).await.unwrap();
+    assert_eq!(blocked.channels[&channel.to_string()], "0");
+    assert_eq!(
+        owner.role_access(member, &[]).await.unwrap().channels[&channel.to_string()],
+        Permissions::EVERYONE.bits().to_string()
+    );
+    owner
+        .set_user_roles(v1::SetUserRoles {
+            user_id: wire(member),
+            role_ids: vec![wire(moderator)],
+        })
+        .await
+        .unwrap();
+    assert!(
+        guest
+            .set_user_roles(v1::SetUserRoles {
+                user_id: wire(member),
+                role_ids: vec![wire(db::ADMIN_ROLE_ID)],
+            })
+            .await
+            .is_err()
+    );
+    owner
+        .set_user_roles(v1::SetUserRoles {
+            user_id: wire(member),
+            role_ids: vec![],
+        })
+        .await
+        .unwrap();
+    owner
+        .delete_role(v1::DeleteRole {
+            role_id: wire(moderator),
+        })
+        .await
+        .unwrap();
+    let create = v1::CreateRole {
+        name: "Mod".into(),
+        color: None,
+        permissions: Permissions::MODERATOR.bits(),
+        position: 1,
+    };
+    let (one, two) = tokio::join!(owner.create_role(create.clone()), owner.create_role(create));
+    assert_ne!(one.is_ok(), two.is_ok());
+    task.abort();
+}
+
+#[tokio::test]
 async fn channel_override_reads_require_visible_guild_channels_and_management() {
     use axum::{
         body::Body,
@@ -3245,6 +3341,8 @@ async fn public_logo_is_scoped_to_the_current_opted_in_icon() {
 
 #[path = "client_core/live_settings.rs"]
 mod live_settings;
+#[path = "client_core/server_access.rs"]
+mod server_access;
 
 #[tokio::test]
 async fn server_settings_are_authorized_atomic_audited_and_pin_checked() {
@@ -3275,7 +3373,7 @@ async fn server_settings_are_authorized_atomic_audited_and_pin_checked() {
         matches!(owner.save_server_settings(&original).await,Err(Error::Server{code, message, ..}) if code == i32::from(v1::ErrorCode::Conflict) && message.contains("Reload"))
     );
     let mut bad = saved.settings.clone();
-    bad.registration_mode = "open".into();
+    bad.registration_mode = "unknown".into();
     assert!(owner.save_server_settings(&bad).await.is_err());
     bad = saved.settings.clone();
     bad.name = " ".into();
@@ -3390,7 +3488,7 @@ async fn moderation_admin_reads_are_scoped_and_mutations_remain_authoritative() 
     let other = page.members.iter().find(|m| m.username == "guest").unwrap();
     assert!(other.can_kick && other.can_ban);
     assert!(other.last_session_at.is_some());
-    assert!(other.roles.iter().any(|role| role == "@everyone"));
+    assert!(other.roles.iter().any(|role| role == "User"));
     assert_eq!(
         owner
             .moderation_page(false, None, "%")

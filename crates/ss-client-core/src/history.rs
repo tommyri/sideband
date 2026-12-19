@@ -53,7 +53,7 @@ impl Client {
         let page = fetch_page(
             &self.address,
             session.trust,
-            &session.token,
+            &session.http_token,
             channel,
             before,
             after,

@@ -28,6 +28,10 @@ keys and the username the user chose. It receives neither root.
 
 1. Read the server's advertised capabilities and complete certificate
    verification. A client may offer the profile flow for `profileSignIn`.
+   `registrationMode` determines whether a new profile needs an invitation.
+   Open accepts an address alone and ignores ordinary invitation codes.
+   `serverPasswordRequired` is separately controlled by the administrator
+   and defaults to false on Open servers.
 2. On the verified QUIC connection, export 32 bytes of TLS keying material
    with label `EXPORTER-Sideband-profile-v1` and an empty context. The device
    signs the domain-separated login transcript containing the exporter and
@@ -36,13 +40,23 @@ keys and the username the user chose. It receives neither root.
    give the exact byte order and prefixes.
 3. Send `Hello.profile` with the device proof. For first enrollment include
    `register` with the chosen username, invite code where required, and
-   membership signature. The server applies its ordinary registration and
-   invite rules. It commits the user, membership, first device and session
-   together. A rejected attempt leaves the invitation available.
+   membership signature. A protected server asks for the shared password
+   in a [second exchange](../plan/02-protocol.md#11-session-tokens) on the
+   same verified connection. This also applies to recovery, returning devices
+   and session resume. An unprotected connection never needs a password
+   lookup or submission. The server applies the current registration policy
+   and commits the user, membership, first device and session together.
+   A rejected attempt leaves the invitation available.
 4. On return, the server looks up the same membership and active device.
    It uses the existing user and issues a session without spending another
    invite. A captured device proof cannot be reused on another TLS connection.
    The usual saved-session and ban checks apply.
+
+A remembered password belongs to this profile and server on this device.
+Profile transfers, backups and relay copies exclude it. On protected
+servers a saved bearer alone cannot perform profile sync or device removal.
+These requests use the grant from the active matching membership. While
+disconnected, sync requires sign-in and pending removals stay queued.
 
 ## Device removal
 

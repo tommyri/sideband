@@ -1,0 +1,178 @@
+.role-options,
+.role-actions,
+.role-info > div,
+.role-member-heading,
+.role-footer,
+.role-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.role-options {
+  flex-wrap: wrap;
+}
+.role-options .button {
+  min-width: 116px;
+}
+.role-options small {
+  margin-left: 4px;
+}
+.role-dialog small,
+.role-assignment label span,
+.role-assignment > p,
+.role-review p,
+.role-review dd {
+  color: var(--secondary);
+}
+.role-dialog small {
+  font-size: 13px;
+  line-height: 20px;
+}
+.role-dialog [role='status'] {
+  color: var(--mint);
+}
+ol.role-list {
+  margin-bottom: 0;
+}
+ol.role-list li {
+  flex-wrap: nowrap;
+  min-height: 88px;
+  padding: 11px 15px;
+}
+.role-info {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.role-info strong {
+  min-width: 108px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.role-actions {
+  flex-wrap: wrap;
+  justify-content: end;
+}
+.role-actions .button:not(.role-extra) {
+  order: 1;
+}
+.role-actions .button {
+  width: 80px;
+}
+.role-actions button:has(svg) {
+  width: 36px;
+}
+@media (hover: hover) {
+  .role-list li:not(:hover, :focus-within) .role-extra {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.role-review,
+.role-assignment {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.role-review h3,
+.role-assignment h3 {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+  margin: 0;
+}
+.role-review p,
+.role-assignment p {
+  margin: 6px 0 0;
+}
+.role-review dl {
+  margin: 32px 0 0;
+}
+.role-review dl > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 110px) 1fr;
+  gap: 10px;
+  border-top: 1px solid var(--border);
+  padding-block: 12px;
+  min-height: 68px;
+}
+.role-review dd {
+  margin: 0;
+}
+.role-member-heading,
+.role-check {
+  justify-content: space-between;
+}
+.role-member-heading .button {
+  min-width: 112px;
+}
+.role-check .button {
+  min-width: 144px;
+}
+.role-assignment fieldset {
+  display: grid;
+  gap: 4px;
+  margin: 18px 0 24px;
+  min-width: 0;
+  border: none;
+  padding: 0;
+}
+.role-assignment fieldset label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 18px 82px minmax(0, 1fr);
+  gap: 10px;
+  min-height: 56px;
+}
+.role-assignment input[type='checkbox'] {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--mint);
+}
+.role-assignment label:has(:disabled) {
+  opacity: 0.76;
+}
+.role-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  justify-content: end;
+}
+.role-check {
+  margin-bottom: 12px;
+}
+.role-footer button:first-child {
+  min-width: 96px;
+}
+.role-footer button:last-child {
+  min-width: 168px;
+}
+@media (max-width: 971px) {
+  .role-dialog > nav {
+    margin-bottom: 12px;
+  }
+  ol.role-list {
+    margin-top: 12px;
+    gap: 8px;
+  }
+  ol.role-list li {
+    min-height: 68px;
+  }
+  .role-assignment fieldset {
+    margin: 2px 0 12px;
+  }
+  .role-assignment fieldset label {
+    min-height: 40px;
+  }
+  .role-review dl {
+    margin-top: 16px;
+  }
+  .role-review dl > div {
+    min-height: 52px;
+    padding-block: 6px;
+  }
+}

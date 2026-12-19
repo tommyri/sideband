@@ -40,6 +40,7 @@ const metadata = {
   name: 'Friends',
   hasPublicIcon: false,
   registrationMode: 'invite',
+  serverPasswordRequired: false,
   capabilities: ['profileSignIn'] as string[],
   fingerprint: 'ab'.repeat(32),
   previousFingerprint: null,
@@ -559,24 +560,109 @@ describe('onboarding', () => {
     expect(username).toBeValid()
     expect(connect).not.toHaveBeenCalled()
   })
-  it.each([
-    ['open', true],
-    ['closed', false],
-  ])('uses the registration policy advertised as %s', async (registrationMode, register) => {
+  it.each(['address', 'invitation link'])(
+    'joins an open server by %s without an invite code or server password',
+    async (entry) => {
+      vi.mocked(probeServer).mockResolvedValue({
+        ...metadata,
+        registrationMode: 'open',
+        trusted: true,
+      })
+      vi.mocked(connect).mockResolvedValueOnce({
+        serverId: 'friends.example:5781',
+        label: 'Friends',
+        status: { kind: 'connected' },
+      })
+      if (entry === 'address') {
+        await discover()
+      } else {
+        await open()
+        paste(link)
+        fireEvent.click(screen.getByRole('button', { name: 'Join server' }))
+        await screen.findByText('Matches your invitation')
+      }
+      expect(screen.queryByLabelText(/invite code|password/i)).toBeNull()
+      enterUsername('friend')
+      expect(connect).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
+      await waitFor(() => expect(useAppStore.getState().connectOpen).toBe(false))
+      expect(connect).toHaveBeenCalledExactlyOnceWith({
+        ...address,
+        ...(entry === 'address'
+          ? { httpsPort: address.port }
+          : { invitationIdentity: metadata.fingerprint }),
+        username: 'friend',
+        mode: 'profile',
+        inviteCode: '',
+      })
+    },
+  )
+  it('asks after verification, preserves the chosen profile and retries only on submit', async () => {
     vi.mocked(probeServer).mockResolvedValue({
       ...metadata,
-      registrationMode: String(registrationMode),
+      registrationMode: 'open',
+      trusted: true,
+      serverPasswordRequired: true,
+    })
+    vi.mocked(connect)
+      .mockRejectedValueOnce({ code: 'server_13' })
+      .mockResolvedValueOnce({
+        serverId: 'friends.example:5781',
+        label: 'Friends',
+        status: { kind: 'connected' },
+      })
+    await discover()
+    enterUsername('friend')
+    fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
+    const field = await screen.findByLabelText('Server password')
+    const form = within(field.closest('form')!)
+    expect(connect).not.toHaveBeenCalled()
+    expect(form.getByLabelText('Remember password')).not.toBeChecked()
+    const join = form.getByRole('button', { name: 'Join with profile' })
+    expect(join).toBeDisabled()
+    fireEvent.change(field, { target: { value: 'old' } })
+    fireEvent.click(join)
+    await screen.findByText(/Incorrect server password/)
+    expect(field).toHaveValue('')
+    expect(connect).toHaveBeenCalledTimes(1)
+    fireEvent.change(field, { target: { value: 'new' } })
+    fireEvent.click(form.getByLabelText('Remember password'))
+    fireEvent.click(join)
+    await waitFor(() =>
+      expect(connect).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          username: 'friend',
+          serverPassword: 'new',
+          rememberPassword: true,
+          inviteCode: '',
+        }),
+      ),
+    )
+    expect(createLocalProfile).not.toHaveBeenCalled()
+  })
+  it('keeps the username and asks again if Open becomes Invite only during setup', async () => {
+    vi.mocked(probeServer)
+      .mockResolvedValueOnce({ ...metadata, registrationMode: 'open', trusted: true })
+      .mockResolvedValueOnce({ ...metadata, trusted: true })
+    vi.mocked(connect).mockRejectedValueOnce({ code: 'server_4', message: 'invite is not valid' })
+    await discover()
+    enterUsername('friend')
+    fireEvent.click(screen.getByRole('button', { name: 'Join with profile' }))
+    await screen.findByText(/Server access changed/)
+    expect(screen.getByLabelText('Invite code')).toBeVisible()
+    expect(screen.getByDisplayValue('friend')).toBeVisible()
+    expect(connect).toHaveBeenCalledTimes(1)
+  })
+  it('offers only sign-in when registration is closed', async () => {
+    vi.mocked(probeServer).mockResolvedValue({
+      ...metadata,
+      registrationMode: 'closed',
       trusted: true,
     })
     await discover()
     expect(screen.queryByLabelText('Invite code')).toBeNull()
-    if (register) enterUsername('friend')
-    expect(
-      screen.getByRole('button', {
-        name: register ? 'Join with profile' : 'Sign in with profile',
-      }),
-    ).toBeEnabled()
-    if (!register) expect(screen.queryByLabelText(/^Username on /)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Sign in with profile' })).toBeEnabled()
+    expect(screen.queryByLabelText(/^Username on /)).toBeNull()
   })
   it('keeps the username and focuses the rejected invite', async () => {
     await trust()

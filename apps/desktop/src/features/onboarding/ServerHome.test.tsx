@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { invokeBridge } from '../../lib/tauri'
 import { ServerHome } from './ServerHome'
 import { useAppStore } from '../../store/app-store'
 import { subscribeToClientEvents } from '../../lib/events'
@@ -84,3 +85,54 @@ it('says why a connection failed', () => {
   render(<ServerHome />)
   expect(screen.getByRole('alert')).toHaveTextContent('session expired')
 })
+
+it.each(['update', 'forget'])(
+  'can %s a stale password for the interrupted membership independently of the default',
+  async (action) => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+    const failed = {
+      ...server('a', { kind: 'failed', message: 'Password rejected', passwordError: 13 }),
+      connectedProfileId: 'other',
+      profileUsername: 'default-user',
+      profileSelection: {
+        defaultId: 'primary',
+        revision: '1',
+        memberships: [
+          { profileId: 'primary', userId: '1', name: 'Mina' },
+          { profileId: 'other', userId: '2', name: 'Owen', passwordSaved: true },
+        ],
+      },
+    }
+    useAppStore.setState({ servers: [failed], selectedServerId: 'a', connectOpen: false })
+    vi.mocked(invokeBridge).mockClear()
+    render(<ServerHome />)
+    const password = screen.getByLabelText('Server password')
+    expect(password).toHaveValue('')
+    expect(screen.getByText(/Your saved password no longer works/)).toBeVisible()
+    expect(invokeBridge).not.toHaveBeenCalledWith('connect', expect.anything())
+    if (action === 'update') {
+      fireEvent.change(password, { target: { value: 'current' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Update and reconnect' }))
+      expect(invokeBridge).toHaveBeenCalledWith('connect', {
+        input: expect.objectContaining({
+          profileId: 'other',
+          serverPassword: 'current',
+          rememberPassword: true,
+        }),
+      })
+    } else {
+      fireEvent.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Forget password' }),
+      )
+      expect(invokeBridge).toHaveBeenCalledWith('forget_server_password', {
+        serverId: 'a',
+        profileId: 'other',
+      })
+    }
+  },
+)

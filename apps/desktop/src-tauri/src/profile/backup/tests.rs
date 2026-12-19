@@ -299,6 +299,8 @@ async fn a_refused_reconnect_cannot_persist_a_requested_default() {
     // Studio has no saved membership. The command refuses the reconnect
     // before opening the OS vault or contacting a server.
     let input = crate::types::ConnectInput {
+        server_password: None,
+        remember_password: None,
         invitation_identity: None,
         host: member.host,
         port: member.port,

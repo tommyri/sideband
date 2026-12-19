@@ -21,6 +21,7 @@ const labels: Record<string, string> = {
   publicIcon: 'Show logo before people join',
   profileSync: 'Offer profile sync to members',
   registrationMode: 'Registration',
+  serverPasswordRequired: 'Require a server password',
   emojiPerMessage: reactionLimitFields[0].label,
   perMember: reactionLimitFields[1].label,
 }
@@ -49,6 +50,8 @@ function value(key: string, item: Change<Key>['mine']) {
     return item.id ? 'Saved icon' : 'No icon'
   }
   if (key === 'registrationMode' && item === 'invite') return 'Invite only'
+  if (key === 'registrationMode' && item === 'open') return 'Open'
+  if (key === 'registrationMode' && item === 'protected') return 'Open with a server password'
   if (key === 'registrationMode' && item === 'closed') return 'Closed'
   return item || 'Empty'
 }

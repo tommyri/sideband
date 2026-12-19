@@ -94,6 +94,12 @@ export function comparison<K extends string>(
   return { field, finish }
 }
 
+// Mode and protection are a single admission decision. Combining another
+// admin's Closed mode with a local password would produce an invalid draft.
+function registration(fields: ServerSettingsFields) {
+  return fields.serverPasswordRequired ? 'protected' : fields.registrationMode
+}
+
 export function compareSettings(
   opening: ServerSettingsView,
   local: ServerSettingsFields,
@@ -103,7 +109,17 @@ export function compareSettings(
 ) {
   const base = opening.fields
   const next = latest.fields
-  const { field, finish } = comparison(next.revision, latest.fieldChanges, choices)
+  const editors = latest.fieldChanges
+    ?.filter(
+      (change) =>
+        change.field !== 'registrationMode' || base.registrationMode !== next.registrationMode,
+    )
+    .map((change) =>
+      change.field === 'serverPasswordRequired' && base.registrationMode === next.registrationMode
+        ? { ...change, field: 'registrationMode' }
+        : change,
+    )
+  const { field, finish } = comparison(next.revision, editors, choices)
   const name = field('name', base.name, local.name, next.name)
   const description = field('description', base.description, local.description, next.description)
   const original = { id: base.iconId, preview: opening.icon }
@@ -121,19 +137,23 @@ export function compareSettings(
       data: mine.preview.slice(mine.preview.indexOf(',') + 1),
     }
   }
+  const publicIcon = field('publicIcon', base.publicIcon, local.publicIcon, next.publicIcon)
+  const profileSync = field('profileSync', base.profileSync, local.profileSync, next.profileSync)
+  const mode = field(
+    'registrationMode',
+    registration(base),
+    registration(local),
+    registration(next),
+  )
   return finish({
     fields: {
       name,
       description,
       iconId: retained ? (retained.uploadedId ?? null) : icon.id,
-      publicIcon: field('publicIcon', base.publicIcon, local.publicIcon, next.publicIcon),
-      profileSync: field('profileSync', base.profileSync, local.profileSync, next.profileSync),
-      registrationMode: field(
-        'registrationMode',
-        base.registrationMode,
-        local.registrationMode,
-        next.registrationMode,
-      ),
+      publicIcon,
+      profileSync,
+      registrationMode: mode === 'protected' ? 'open' : mode,
+      serverPasswordRequired: mode === 'protected',
       revision: next.revision,
     },
     icon: retained,

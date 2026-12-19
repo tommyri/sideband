@@ -1,3 +1,6 @@
+import { checkServerAccess } from './server-access.mjs'
+import { checkRoleLevels } from './role-levels.mjs'
+import { chooseTool, checkAdministration } from './administration.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
 import { checkSettingsSpacing } from './settings-spacing.mjs'
@@ -50,6 +53,24 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test(`Open registration and optional server password at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkServerAccess(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`unified administration preserves section drafts at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkAdministration(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`Default role levels at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkRoleLevels(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
   test(`Settings and Roles spacing at ${viewport.width}px and 125% size`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
@@ -507,13 +528,13 @@ for (const viewport of [
     const button = (name) => page.getByRole('button', { name, exact: true })
     await (await openDock(page)).click()
     await button('Server administration').click()
-    await button('Server settings').click()
+    await chooseTool(page, 'Server settings')
     const dialog = page.getByRole('dialog', { name: 'Server settings', exact: true })
     const field = (name) => dialog.getByRole('textbox', { name, exact: true })
     const name = field('Server name')
     const emoji = field('Different emoji per message')
     const limit = field('Reactions per member')
-    const scroll = () => dialog.evaluate((el) => el.scrollTop)
+    const scroll = () => dialog.locator('.server-settings').evaluate((el) => el.scrollTop)
     const focused = (input) => input.evaluate((el) => document.activeElement === el)
     await name.focus()
     await emoji.waitFor()
@@ -524,7 +545,7 @@ for (const viewport of [
     assert.ok(await focused(name))
     await name.fill('My local draft')
     await emoji.click()
-    await dialog.evaluate((el) => {
+    await dialog.locator('.server-settings').evaluate((el) => {
       el.scrollTop = el.scrollHeight
     })
     const position = await scroll()
@@ -1487,10 +1508,12 @@ test('navigate settings by keyboard and return to the same draft with the origin
     if (canCreateInvites) {
       await page.keyboard.press('Tab')
       await page.keyboard.press('Enter')
-      await dialog.getByRole('heading', { name: 'Night Shift' }).waitFor()
-      assert.deepEqual(await dialog.locator('.admin-destinations strong').allTextContents(), [
-        'Invites',
-      ])
+      const window = await chooseTool(page, 'Invites')
+      assert.deepEqual(await window.locator('nav > button').allTextContents(), ['Invites'])
+      await page.keyboard.press('Escape')
+      await window.waitFor({ state: 'hidden' })
+      assert.equal(await current.textContent(), 'Help')
+      assert.ok(await admin.evaluate((el) => el === document.activeElement))
     }
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
@@ -1500,7 +1523,7 @@ test('navigate settings by keyboard and return to the same draft with the origin
   }
 })
 
-test('separate admin rows open the permitted tools for the selected server', async (t) => {
+test('compact administration keeps one window for the permitted tools and returns to Settings', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
@@ -1514,27 +1537,30 @@ test('separate admin rows open the permitted tools for the selected server', asy
   const admin = settings.getByRole('button', { name: 'Server administration', exact: true })
   assert.equal((await admin.boundingBox()).height, 36, 'The sidebar label fits on one line')
   await admin.click()
-  const rows = settings.locator('.admin-destinations')
-  assert.deepEqual(await rows.locator('strong').allTextContents(), [
-    'Invites',
-    'Members',
+  const window = await chooseTool(page, 'Roles and permissions')
+  const picker = window.locator('.admin-title [aria-expanded]')
+  await picker.press('Enter')
+  const rows = window.getByRole('navigation', { name: 'Administration sections' })
+  assert.deepEqual(await rows.getByRole('button').allTextContents(), [
     'Roles and permissions',
+    'Members',
+    'Invites',
     'Audit log',
+    'Cancel',
   ])
-  for (const [name, title] of [
-    ['Invites', 'Invite a friend'],
-    ['Members', 'Members & moderation'],
-    ['Roles and permissions', 'Roles and permissions'],
-    ['Audit log', 'Audit log'],
-  ]) {
-    const row = rows.getByRole('button', { name, exact: true })
-    await assertReachable(row)
-    await row.press('Enter')
-    await page.getByRole('dialog', { name: title, exact: true }).waitFor()
-    await page.keyboard.press('Escape')
-    await settings.getByRole('heading', { name: 'Night Shift' }).waitFor()
-    assert.ok(await row.evaluate((el) => el === document.activeElement))
+  assert.ok(await rows.locator('[aria-current]').evaluate((el) => el === document.activeElement))
+  await page.keyboard.press('Escape')
+  await rows.waitFor({ state: 'hidden' })
+  for (const name of ['Members', 'Invites', 'Audit log', 'Roles and permissions']) {
+    await chooseTool(page, name)
+    assert.equal(await window.locator('dialog[open]').count(), 0)
+    assert.ok(
+      await window.locator('.admin-title h2').evaluate((el) => el === document.activeElement),
+    )
   }
+  await page.keyboard.press('Escape')
+  await window.waitFor({ state: 'hidden' })
+  assert.ok(await admin.evaluate((el) => el === document.activeElement))
 })
 
 test('start with the invitation and keep the verified server during profile linking', async (t) => {
@@ -2029,7 +2055,7 @@ for (const selfSigned of [true, false]) {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.getByRole('button', { name: 'Channels', exact: true }).click()
     await page.getByRole('button', { name: 'Server menu for Night Shift' }).click()
-    await page.getByRole('menuitem', { name: 'Invites', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Invite a friend', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('button', { name: 'Create invite' }).click()
     const link = dialog.getByRole('button', { name: 'Copy link' })
@@ -4336,7 +4362,7 @@ test('reaction limits keep the frame’s type and spacing inside Server settings
   await (await openDock(page)).click()
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   await settings.getByRole('button', { name: 'Server administration', exact: true }).click()
-  await settings.getByRole('button', { name: 'Server settings', exact: true }).click()
+  await chooseTool(page, 'Server settings')
   const section = page.locator('section.reaction-limits')
   const first = page.getByLabel('Different emoji per message')
   await first.waitFor()

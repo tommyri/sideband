@@ -1,4 +1,4 @@
-import { AdminDialog } from '../settings/AdminTools'
+import { AdminWindow } from '../settings/AdminWindow'
 import { RetentionPrompt } from '../storage/RetentionPrompt'
 import { adminTools, type AdminTool } from '../settings/adminPermissions'
 import {
@@ -103,6 +103,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
       setDropRoom(null)
     }
   }, [drag])
+  const firstTool = adminTools(view)[0]?.tool
   const [adminTool, setAdminTool] = useState<AdminTool | null>(null)
   const [channelWidth, setChannelWidth] = useState(() => readPanelWidth('channels', 256, 220, 420))
   const [compact, setCompact] = useState(
@@ -324,14 +325,18 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 if (navigationButton.current) startCreation(navigationButton.current)
               },
             },
-            // Emoji is a page in Settings → Server administration only.
-            ...adminTools(view)
-              .filter(({ tool }) => tool !== 'emoji')
-              .map(({ tool, label }) => ({
-                label,
-                disabled: !connected,
-                onSelect: () => setAdminTool(tool),
-              })),
+            {
+              label: 'Invite a friend',
+              hidden: !view?.canCreateInvites,
+              disabled: !connected,
+              onSelect: () => setAdminTool('invites'),
+            },
+            {
+              label: 'Server administration',
+              hidden: !firstTool,
+              disabled: !connected,
+              onSelect: () => firstTool && setAdminTool(firstTool),
+            },
             {
               label: 'Disconnect from server',
               divider: true,
@@ -519,12 +524,14 @@ export function ChannelWorkspace({ server }: { server: string }) {
         {summary && connected && view.canManageServer && !adminTool && (
           <RetentionPrompt key={server + ':' + view.ownUserId} server={summary} view={view} />
         )}
-        <AdminDialog
-          tool={adminTool}
-          summary={summary}
-          view={view}
-          close={() => setAdminTool(null)}
-        />
+        {adminTool && summary && (
+          <AdminWindow
+            initial={adminTool}
+            summary={summary}
+            view={view}
+            close={() => setAdminTool(null)}
+          />
+        )}
         <aside
           className="live-channels"
           aria-label="Channel tree"

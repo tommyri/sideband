@@ -821,4 +821,29 @@ async fn debug_output_never_shows_tokens() {
     let text = format!("{owner:?}");
     assert!(!text.contains(&owner.resume_token), "{text}");
     assert!(text.contains("<redacted>"));
+    let mut hello = session_token(&owner.resume_token);
+    hello.server_password = "test-secret".to_owned();
+    let debug = format!("{hello:?}");
+    assert!(!debug.contains(&owner.resume_token));
+    assert!(!debug.contains("test-secret"));
+}
+
+#[tokio::test]
+async fn open_registration_cannot_claim_the_first_membership() {
+    let accounts = Accounts::new().await;
+    {
+        let mut db = accounts.pool.write().await;
+        db::settings::set(&mut db, db::settings::REGISTRATION_MODE, "open")
+            .await
+            .unwrap();
+    }
+    assert!(matches!(
+        accounts.attempt(&register("", "outsider"), 1).await,
+        Err(auth::Error::InvalidInvite)
+    ));
+    assert_eq!(user_count(&accounts).await, 0);
+    let owner = accounts.register(&accounts.code, "founder").await;
+    assert!(owner.permissions.contains(Permissions::ADMINISTRATOR));
+    let visitor = accounts.register("", "visitor").await;
+    assert!(!visitor.permissions.contains(Permissions::MANAGE_SERVER));
 }

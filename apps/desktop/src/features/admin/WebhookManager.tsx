@@ -1,3 +1,4 @@
+import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -18,7 +19,6 @@ export function WebhookManager(props: Props) {
 }
 function WebhookPanel({ server, view, connected, close }: Props) {
   const time = useTime()
-  const dialog = useRef<HTMLDialogElement>(null)
   const alive = useRef(false)
   const generation = useRef(0)
   const confirmation = useRef<HTMLButtonElement>(null)
@@ -63,13 +63,8 @@ function WebhookPanel({ server, view, connected, close }: Props) {
   )
   useEffect(() => {
     alive.current = true
-    const previous = document.activeElement as HTMLElement | null
-    const element = dialog.current
-    element?.showModal()
     return () => {
       alive.current = false
-      element?.close()
-      previous?.focus()
     }
   }, [])
   useEffect(() => {
@@ -150,21 +145,14 @@ function WebhookPanel({ server, view, connected, close }: Props) {
     }
   }
   return (
-    <dialog
+    <AdminSurface
+      secret={!!created}
+      title="Webhooks"
       className="admin-dialog"
-      ref={dialog}
-      aria-labelledby="webhooks-title"
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!busy) close()
-      }}
+      close={close}
+      busy={busy}
+      dirty={!!name}
     >
-      <header>
-        <h2 id="webhooks-title">Webhooks</h2>
-        <button className="button secondary" disabled={busy} onClick={close}>
-          Close
-        </button>
-      </header>
       <p>
         Let integrations post to a text channel. Anyone with the URL can post; keep it private. URLs
         are shown only once.
@@ -337,6 +325,6 @@ function WebhookPanel({ server, view, connected, close }: Props) {
           </button>
         </section>
       )}
-    </dialog>
+    </AdminSurface>
   )
 }

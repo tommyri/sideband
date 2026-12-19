@@ -128,6 +128,7 @@ pub(crate) async fn verify_invitation(
 struct Metadata {
     name: String,
     registration_mode: String,
+    server_password_required: bool,
     fingerprint: String,
     #[serde(default)]
     capabilities: Vec<String>,
@@ -376,6 +377,7 @@ async fn checked_probe(
         capabilities: recognized_capabilities(metadata.capabilities),
         has_public_icon: metadata.icon_url.as_deref() == Some(PUBLIC_ICON),
         registration_mode: metadata.registration_mode,
+        server_password_required: metadata.server_password_required,
         fingerprint: fingerprint.to_string(),
         previous_fingerprint: previous.map(|p| p.to_string()),
         trusted: matches!(check, Check::Invitation(_))
@@ -511,6 +513,7 @@ pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Res
     .ok_or_else(|| ApiError::new("invalid_server", "Unknown server."))?;
     let id = ServerId::new(&saved.host, saved.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
+    crate::profile::server_password::clear(&state, id.clone(), None).await?;
     let removed = state.clients().remove(&id);
     let tokens = state.storage.saved_sessions(&id);
     let address = ss_client_core::ServerAddr {
@@ -971,6 +974,8 @@ mod tests {
         // Even a saved-session sign-in must check the link before using a token.
         let id = ServerId::new(&input.host, input.port).unwrap();
         let request = crate::types::ConnectInput {
+            server_password: None,
+            remember_password: None,
             host: input.host,
             port: input.port,
             https_port: input.https_port,
@@ -994,7 +999,7 @@ mod tests {
     #[test]
     fn legacy_metadata_and_unknown_capabilities_are_compatible() {
         let mut value = serde_json::json!({
-            "name":"Friends", "fingerprint":"ab".repeat(32), "registrationMode":"invite", "version":"old"
+            "name":"Friends", "fingerprint":"ab".repeat(32), "registrationMode":"invite", "serverPasswordRequired":false, "version":"old"
         });
         let legacy: Metadata = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(legacy.capabilities, Vec::<String>::new());

@@ -92,12 +92,17 @@ pub(in crate::profile) fn available(id: Option<&str>) -> Result<(), ApiError> {
 impl Vault for System {
     fn put(&self, id: &str, secret: &[u8]) -> Result<(), ApiError> {
         let service = connect()?;
+        let password = id.starts_with(super::super::server_password::PREFIX);
         writable(&service)?
             .create_item(
-                "Sideband profile",
+                if password {
+                    "Sideband server password"
+                } else {
+                    "Sideband profile"
+                },
                 attributes(id),
                 secret,
-                false,
+                password,
                 "application/octet-stream",
             )
             .map_err(|e| failure(&e))?;
@@ -107,7 +112,7 @@ impl Vault for System {
     fn read(&self, id: &str) -> Result<Zeroizing<Vec<u8>>, ApiError> {
         let service = connect()?;
         let bytes = Zeroizing::new(find(&service, id)?.get_secret().map_err(|e| failure(&e))?);
-        if bytes.len() != 64 {
+        if !super::super::server_password::valid_length(id, bytes.len()) {
             return Err(super::super::storage_error("invalid profile key"));
         }
         Ok(bytes)

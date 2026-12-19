@@ -27,6 +27,9 @@ pub struct SavedServer {
 struct Data {
     servers: Vec<SavedServer>,
     sessions: BTreeMap<String, String>,
+    // Credential identifiers only. The values themselves are in the OS vault.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    password_items: BTreeMap<String, BTreeMap<String, String>>,
     last: Option<String>,
     #[serde(default)]
     volumes: BTreeMap<String, f32>,
@@ -110,6 +113,42 @@ impl DesktopStorage {
         preferences: ss_client_core::notifications::Preferences,
     ) -> Result<(), Error> {
         self.update(|data| data.notifications = preferences)
+    }
+
+    pub(crate) fn password_item(&self, server: &ServerId, slot: &str) -> Option<String> {
+        self.data()
+            .password_items
+            .get(server.as_str())?
+            .get(slot)
+            .cloned()
+    }
+    pub(crate) fn password_profiles(&self, server: &ServerId) -> Vec<String> {
+        self.data()
+            .password_items
+            .get(server.as_str())
+            .map(|items| items.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+    pub(crate) fn set_password_item(
+        &self,
+        server: &ServerId,
+        slot: &str,
+        item: Option<String>,
+    ) -> Result<(), Error> {
+        self.update(|data| {
+            let items = data
+                .password_items
+                .entry(server.as_str().into())
+                .or_default();
+            if let Some(item) = item {
+                items.insert(slot.into(), item);
+            } else {
+                items.remove(slot);
+                if items.is_empty() {
+                    data.password_items.remove(server.as_str());
+                }
+            }
+        })
     }
 
     pub fn saved_sessions(&self, id: &ServerId) -> Vec<String> {
@@ -268,6 +307,7 @@ impl Storage for DesktopStorage {
 /// The handshake stages the bearer in memory until the returned member ID has
 /// been checked. Only this client's reconnect worker sees the staged session.
 pub(crate) struct ProfileSession {
+    pub(crate) password: Option<crate::profile::server_password::Password>,
     base: Arc<DesktopStorage>,
     session: Mutex<(Option<String>, Option<String>)>,
 }
@@ -276,7 +316,24 @@ impl ProfileSession {
         Self {
             base,
             session: Mutex::new((None, None)),
+            password: None,
         }
+    }
+    pub async fn accept_password(
+        self: Arc<Self>,
+        server: &ServerId,
+    ) -> Result<(), crate::types::ApiError> {
+        let server = server.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(password) = &self.password {
+                password.accept(&self.base, &server)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| {
+            crate::types::ApiError::new("password_store", "Could not save the server password.")
+        })?
     }
     pub fn bind(&self, server: &ServerId, profile: &str, member: &str) -> Result<(), Error> {
         let mut session = lock(&self.session);
@@ -290,6 +347,12 @@ impl ProfileSession {
     }
 }
 impl Storage for ProfileSession {
+    fn server_password(&self, server: &ServerId, reconnect: bool) -> Result<Option<String>, Error> {
+        Ok(self
+            .password
+            .as_ref()
+            .and_then(|password| password.answer(&self.base, server, reconnect)))
+    }
     fn session(&self, _: &ServerId) -> Result<Option<String>, Error> {
         Ok(lock(&self.session).1.clone())
     }

@@ -1,3 +1,4 @@
+import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
 import { AudioLines, ChevronRight, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -29,7 +30,7 @@ export function InviteManager({
   close: () => void
 }) {
   const time = useTime()
-  const dialog = useRef<HTMLDialogElement>(null)
+  const createButton = useRef<HTMLButtonElement>(null)
   const [rows, setRows] = useState<InviteView[]>([])
   const [loading, setLoading] = useState(false)
   const [hasMore, setHasMore] = useState(false)
@@ -73,9 +74,6 @@ export function InviteManager({
   useEffect(() => {
     alive.current = true
     generation.current++
-    const previous = document.activeElement as HTMLElement | null
-    const element = dialog.current
-    element?.showModal()
     if (connected) refresh.current()
     const stop = onChatEvent(({ serverId, event }) => {
       if (
@@ -89,8 +87,6 @@ export function InviteManager({
       alive.current = false
       stop()
       clearInterval(timer)
-      element?.close()
-      previous?.focus()
     }
   }, [server.id, connected])
   const create = async () => {
@@ -112,6 +108,8 @@ export function InviteManager({
         expiresInHours: expiry ? Number(expiry) : null,
       })
       if (!alive.current) return
+      setUses('1')
+      setExpiry('24')
       setCreated(result)
       await load()
     } catch (e) {
@@ -148,42 +146,35 @@ export function InviteManager({
     }
   }
   return (
-    <dialog
-      ref={dialog}
+    <AdminSurface
+      secret={!!created}
+      dirty={!created && (uses !== '1' || expiry !== '24')}
       className="admin-dialog invites-dialog"
-      aria-labelledby="invites-title"
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!busy) close()
-      }}
+      title={created || !view.canCreateInvites ? 'Invites' : 'Invite a friend'}
+      busy={busy}
+      close={close}
+      header={
+        (created && (
+          <header className="invitation-bar">
+            <AudioLines aria-hidden size={22} />
+            <span>{serverName(server)}</span>
+            <ChevronRight aria-hidden size={18} />
+            <h2>Invites</h2>
+            <button type="button" aria-label="Close" disabled={busy} onClick={close}>
+              <X aria-hidden size={20} />
+            </button>
+          </header>
+        )) ||
+        undefined
+      }
     >
-      {created ? (
-        <header className="invitation-bar">
-          <AudioLines aria-hidden size={22} />
-          <span>{serverName(server)}</span>
-          <ChevronRight aria-hidden size={18} />
-          <h2 id="invites-title">Invites</h2>
-          <button type="button" aria-label="Close" disabled={busy} onClick={close}>
-            <X aria-hidden size={20} />
-          </button>
-        </header>
-      ) : (
-        <header>
-          <h2 id="invites-title">{!view.canCreateInvites ? 'Invites' : 'Invite a friend'}</h2>
-          <button className="button secondary" disabled={busy} onClick={close}>
-            Close
-          </button>
-        </header>
-      )}
       {created ? (
         <InvitationResult
           server={server}
           invite={created}
           done={() => {
             setCreated(null)
-            requestAnimationFrame(() =>
-              dialog.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus(),
-            )
+            requestAnimationFrame(() => createButton.current?.focus())
           }}
         />
       ) : (
@@ -226,7 +217,12 @@ export function InviteManager({
                   <option value="">Never</option>
                 </select>
               </label>
-              <button className="button primary" disabled={busy || !connected} type="submit">
+              <button
+                ref={createButton}
+                className="button primary"
+                disabled={busy || !connected}
+                type="submit"
+              >
                 Create invite
               </button>
               <small>Leave maximum uses blank for unlimited uses.</small>
@@ -335,6 +331,6 @@ export function InviteManager({
           )}
         </>
       )}
-    </dialog>
+    </AdminSurface>
   )
 }

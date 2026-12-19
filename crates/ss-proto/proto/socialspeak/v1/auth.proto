@@ -85,6 +85,9 @@ message Hello {
   }
   // Opt in to bounded initial state. Only Welcome.paging selects this mode.
   bool paged_welcome = 13;
+  // Only on the second Hello after SERVER_PASSWORD_REQUIRED. The first Hello
+  // supplies the profile or session credential, the second only this password.
+  string server_password = 14;
 }
 
 // Client keepalive. Sent about every 15 seconds while idle.

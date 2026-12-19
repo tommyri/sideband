@@ -128,7 +128,10 @@ impl Pool {
         .await?;
         migrator().run(&mut write).await?;
         if fresh {
-            retention::seed(&mut write).await?;
+            let mut tx = write.begin().await?;
+            retention::seed(&mut tx).await?;
+            roles::seed(&mut tx).await?;
+            tx.commit().await?;
         }
         emoji_upgrade::complete(&mut write).await?;
         if let Some(count) = sqlx::query_scalar::<_, String>(
@@ -360,7 +363,7 @@ mod tests {
                 .fetch_one(&mut *write)
                 .await
                 .unwrap();
-            assert_eq!(roles, 2);
+            assert_eq!(roles, 3);
         }
         let mut read = db.read().await.unwrap();
         assert_eq!(pragma_i64(&mut read, "PRAGMA foreign_keys").await, 1);
@@ -373,7 +376,7 @@ mod tests {
             .fetch_one(&mut *write)
             .await
             .unwrap();
-        assert_eq!(roles, 2);
+        assert_eq!(roles, 3);
         check(db.path()).await.unwrap();
     }
 

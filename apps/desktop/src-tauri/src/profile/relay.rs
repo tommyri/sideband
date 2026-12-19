@@ -67,7 +67,11 @@ fn unavailable() -> ApiError {
 
 // A joined server can be reconnected under another account. Check public session
 // state before advertising it or asking the OS to unlock profile keys.
-fn connected_member(state: &AppState, id: &ServerId, member: &Membership) -> Option<Arc<Client>> {
+pub(super) fn connected_member(
+    state: &AppState,
+    id: &ServerId,
+    member: &Membership,
+) -> Option<Arc<Client>> {
     let user_id = member.user_id.parse::<ss_core::Id>().ok()?;
     state.client(id).filter(|client| {
         let store = client.state();

@@ -15,6 +15,7 @@ const original: ServerSettingsView = {
     publicIcon: false,
     profileSync: false,
     registrationMode: 'invite',
+    serverPasswordRequired: false,
     revision: 'revision-1',
   },
   version: '0.1.0',
@@ -193,7 +194,8 @@ it('validates character counts and only supported registration policies', () => 
   expect(validServerSettings({ ...original.fields, description: 'x'.repeat(2049) })).toContain(
     'Description',
   )
-  expect(validServerSettings({ ...original.fields, registrationMode: 'open' })).toContain(
+  expect(validServerSettings({ ...original.fields, registrationMode: 'open' })).toBe('')
+  expect(validServerSettings({ ...original.fields, registrationMode: 'unknown' })).toContain(
     'registration',
   )
 })
@@ -319,4 +321,44 @@ it('discards editor state on disconnect and hides forms without permission', asy
   ui.rerender(<ServerSettings server="server" connected={false} permitted close={() => {}} />)
   expect(screen.queryByLabelText('Server name')).not.toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent('Connect with Manage server')
+})
+
+it('opens without a password by default and confirms the audience before saving', async () => {
+  mount()
+  fireEvent.change(await screen.findByRole('combobox', { name: /Registration/ }), {
+    target: { value: 'open' },
+  })
+  expect(screen.getByRole('checkbox', { name: /Require a server password/ })).not.toBeChecked()
+  expect(document.querySelector('input[type=password]')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+  expect(current.fields.registrationMode).toBe('invite')
+  fireEvent.click(screen.getByRole('button', { name: 'Open registration' }))
+  await waitFor(() => expect(current.fields.registrationMode).toBe('open'))
+  expect(current.fields.serverPasswordRequired).toBe(false)
+  expect(
+    vi.mocked(invokeBridge).mock.calls.find(([cmd]) => cmd === 'save_server_settings')?.[1],
+  ).not.toHaveProperty('serverPassword')
+})
+it('adds a write-only password, then confirms before removing it', async () => {
+  current.fields.registrationMode = 'open'
+  mount()
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Require a server password/ }))
+  const save = screen.getByRole('button', { name: 'Save settings' })
+  expect(save).toBeDisabled()
+  fireEvent.change(document.querySelector('input[type=password]')!, {
+    target: { value: 'example only' },
+  })
+  fireEvent.click(save)
+  await waitFor(() => expect(current.fields.serverPasswordRequired).toBe(true))
+  expect(current.fields).not.toHaveProperty('serverPassword')
+  expect(invokeBridge).toHaveBeenCalledWith(
+    'save_server_settings',
+    expect.objectContaining({ serverPassword: 'example only' }),
+  )
+  await waitFor(() => expect(document.querySelector('input[type=password]')).toBeNull())
+  fireEvent.click(screen.getByRole('checkbox', { name: /Require a server password/ }))
+  fireEvent.click(save)
+  expect(current.fields.serverPasswordRequired).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Remove password' }))
+  await waitFor(() => expect(current.fields.serverPasswordRequired).toBe(false))
 })

@@ -1,3 +1,4 @@
+import { useAdminEdits } from '../settings/adminSection'
 import { ChevronDown } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { errorText } from '../../lib/errors'
@@ -23,6 +24,7 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
   // A clean tab follows live updates. Keep the original revision with local
   // edits so a background refresh can never authorize a stale save.
   const [draft, setDraft] = useState<Draft | null>(null)
+  useAdminEdits(!!draft, busy)
   const fields: Draft = draft ?? {
     revision: policy.revision,
     forever: !policy.period,

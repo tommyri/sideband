@@ -86,6 +86,10 @@ implemented locally, including drag and drop in Manage channels. Verify
 form alignment and spacing audits, including Roles, the resizable Welcome greeting
 and the Welcome emoji picker.
 
+The approved [server setup work](notes/server-administration.md) is implemented locally.
+Installed Windows and macOS checks remain. It covers one administration window, Welcome cover images, starter
+roles, Open registration and an optional server password.
+
 [T-196](tasks/T-196-screen-share-audio.md)
 covers window and full-screen sound on Windows and macOS. Start hardware
 checks on a Windows gaming PC with the [window](tasks/T-196-screen-share-audio.md#checking-windows-window-audio)

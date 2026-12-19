@@ -16,6 +16,7 @@ export function connectRoom(options) {
     talkKey = 'Space',
     migratedOpen = false,
     registrationMode = 'open',
+    serverPasswordRequired = false,
     extraServers = 0,
     scopedViews = false,
     secondIdentity = null,
@@ -332,6 +333,7 @@ export function connectRoom(options) {
           return {
             name: server.label,
             registrationMode,
+            serverPasswordRequired,
             hasPublicIcon: false,
             capabilities: ['profileSignIn'],
             trusted: args.invitationIdentity

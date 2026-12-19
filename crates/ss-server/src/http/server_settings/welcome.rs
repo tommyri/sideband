@@ -151,7 +151,7 @@ fn validate(page: &Page) -> Result<(), Failure> {
         || page
             .cover
             .as_ref()
-            .is_some_and(|c| c.alt.trim().is_empty() || c.alt.chars().count() > 512)
+            .is_some_and(|c| c.alt.chars().count() > 512)
         || page.shortcuts.len() > MAX_SHORTCUTS
         || page.shortcuts.iter().collect::<BTreeSet<_>>().len() != page.shortcuts.len()
     {
@@ -316,8 +316,13 @@ async fn publish(
 ) -> Result<Json<Snapshot>, Failure> {
     let user = manager(&state, &headers).await?;
     let (revision, mut page, reset) = match update {
-        Update::Publish { revision, page } => {
+        Update::Publish { revision, mut page } => {
             validate(&page)?;
+            if let Some(cover) = &mut page.cover
+                && cover.alt.trim().is_empty()
+            {
+                cover.alt.clear();
+            }
             (revision, page, false)
         }
         Update::Reset { revision } => (revision, Page::default(), true),
@@ -415,6 +420,10 @@ mod tests {
             id: "image".into(),
             alt: "   ".into(),
         });
+        assert!(validate(&page).is_ok());
+        page.cover.as_mut().unwrap().alt = "ø".repeat(512);
+        assert!(validate(&page).is_ok());
+        page.cover.as_mut().unwrap().alt.push('x');
         assert!(validate(&page).is_err());
         page.cover = None;
         page.sections.insert(

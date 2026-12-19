@@ -1,3 +1,8 @@
+import {
+  passwordProblem,
+  type PasswordInput,
+  type PasswordProblem,
+} from '../onboarding/serverPassword'
 import { create } from 'zustand'
 import { disconnect } from '../../lib/api'
 import type { ApiError, ServerSummary } from '../../lib/bindings'
@@ -14,6 +19,7 @@ type Phase =
   | { kind: 'cancelled' | 'locked' }
   | { kind: 'trouble'; reason: Reason }
   | { kind: 'verify' | 'stopped'; reason: ServerStop }
+  | { kind: 'password'; problem: PasswordProblem }
   | { kind: 'failure'; message: string }
 
 export type Launch = {
@@ -27,8 +33,10 @@ export const useLaunch = create<{ started: boolean; current: Launch | null }>(()
   current: null,
 }))
 
-function failure(reason: unknown): Phase {
+function failure(reason: unknown, typed: boolean): Phase {
   const error = reason as Partial<ApiError> | null
+  const problem = passwordProblem(error?.code, typed)
+  if (problem) return { kind: 'password', problem }
   const stop = serverStop(error)
   if (stop) return { kind: 'verify', reason: stop }
   if (error?.code === 'profile_locked') return { kind: 'locked' }
@@ -40,7 +48,7 @@ function failure(reason: unknown): Phase {
 
 // The native command validates the same membership again under the sign-in
 // lock. A synced server default is deliberately irrelevant to this choice.
-export async function launch(server: ServerSummary) {
+export async function launch(server: ServerSummary, password?: PasswordInput) {
   const app = useAppStore.getState()
   const { preferred } = useStartupPreference.getState()
   if (
@@ -60,17 +68,21 @@ export async function launch(server: ServerSummary) {
   }
   useLaunch.setState({ current })
   try {
-    const result = await reconnect(server, {
-      profileId: preferred.profileId,
-      userId: preferred.userId,
-      attempt,
-    })
+    const result = await reconnect(
+      server,
+      {
+        profileId: preferred.profileId,
+        userId: preferred.userId,
+        attempt,
+      },
+      password,
+    )
     if (useLaunch.getState().current !== current) return
     app.applyReconnectResult(result)
     useLaunch.setState({ current: null })
   } catch (error) {
     if (useLaunch.getState().current === current)
-      useLaunch.setState({ current: { ...current, phase: failure(error) } })
+      useLaunch.setState({ current: { ...current, phase: failure(error, !!password) } })
   }
 }
 

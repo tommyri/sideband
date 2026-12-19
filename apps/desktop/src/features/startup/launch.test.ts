@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { approveFingerprint, connect, disconnect, getSnapshot } from '../../lib/api'
 import type { AppEvent, ConnectResult, ServerSummary } from '../../lib/bindings'
 import { refreshServers, useAppStore } from '../../store/app-store'
-import { openOnLaunch, stopLaunch, useLaunch, watchLaunch } from './launch'
+import { launch, openOnLaunch, stopLaunch, useLaunch, watchLaunch } from './launch'
 import { useStartupPreference } from './preference'
 
 vi.mock('../../lib/api', () => ({
@@ -178,6 +178,8 @@ it.each([
   ['client', 'trouble'],
   ['server_9', 'trouble'],
   ['server_7', 'failure'],
+  ['server_12', 'password'],
+  ['server_13', 'password'],
   ['membership_missing', 'failure'],
 ])('stops on %s without an implicit retry or identity change', async (code, kind) => {
   select(target)
@@ -216,4 +218,23 @@ it('reports unavailable device storage without claiming the choice was saved', (
   select(target)
   expect(useStartupPreference.getState().preferred).toBeNull()
   expect(useStartupPreference.getState().error).toMatch(/save the startup preference/)
+})
+
+it('pauses startup on a stale password and retries only the chosen membership', async () => {
+  select(target)
+  vi.mocked(connect).mockRejectedValueOnce({ code: 'server_13' })
+  openOnLaunch()
+  await vi.waitFor(() =>
+    expect(useLaunch.getState().current?.phase).toEqual({ kind: 'password', problem: 'stale' }),
+  )
+  expect(connect).toHaveBeenCalledTimes(1)
+  await launch(night, { serverPassword: 'replacement', rememberPassword: true })
+  expect(connect).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      profileId: target.profileId,
+      serverPassword: 'replacement',
+      rememberPassword: true,
+    }),
+  )
+  expect(useLaunch.getState().current).toBeNull()
 })

@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Bell,
   CircleQuestionMark,
-  ChevronRight,
   Download,
   Keyboard,
   Monitor,
@@ -37,13 +36,9 @@ import {
   useSettings,
   type SettingsSection,
 } from './navigation'
-import type { ServerSummary } from '../../lib/generated/ServerSummary'
-import type { ServerView } from '../../lib/generated/ServerView'
-import { AdminDialog } from './AdminTools'
-import { EmojiAdmin } from '../admin/emoji/EmojiAdmin'
-import { adminTools, type AdminTool } from './adminPermissions'
+import { AdminWindow } from './AdminWindow'
+import { adminTools } from './adminPermissions'
 import './settings.css'
-import { serverName } from '../../lib/serverName'
 
 function StartupIcon({ size }: { size: number }) {
   return <img src="/brand/sideband-mark.svg" width={size} height={size} alt="" />
@@ -59,7 +54,6 @@ const icons = {
   startup: StartupIcon,
   updates: Download,
   help: CircleQuestionMark,
-  admin: Shield,
 }
 
 function SyncPage() {
@@ -161,11 +155,11 @@ function WindowContents({
   const locked = installing || installingUpdate
   const server = useAppStore((s) => s.servers.find((v) => v.id === s.selectedServerId))
   const view = useVoiceStore((s) => (server ? s.views[server.id] : undefined))
-  const available = adminTools(view)
-  const allowed = (Object.keys(sections) as SettingsSection[]).filter(
-    (key) => key !== 'admin' || available.length > 0,
-  )
-  const section = route.section === 'admin' && !available.length ? 'profile' : route.section
+  const [admin, setAdmin] = useState(false)
+  if (admin && (!server || !view)) setAdmin(false)
+  const first = adminTools(view)[0]
+  const allowed = Object.keys(sections) as SettingsSection[]
+  const section = route.section
   useLayoutEffect(() => {
     const trigger = document.activeElement
     const element = dialog.current
@@ -190,188 +184,144 @@ function WindowContents({
     if (!locked) closeSettings()
   }
   return (
-    <dialog
-      ref={dialog}
-      className="settings-window"
-      aria-labelledby="settings-window-title"
-      onCancel={(event) => {
-        if (event.target !== event.currentTarget) return
-        event.preventDefault()
-        close()
-      }}
-    >
-      <header className="settings-titlebar">
-        <h1 id="settings-window-title">
-          {section === 'startup' ? 'Personal settings' : 'Settings'}
-        </h1>
-        <button
-          className="button secondary settings-close"
-          disabled={locked || profileEdits.busy}
-          aria-label="Close settings"
-          onClick={close}
-        >
-          Close
-        </button>
-      </header>
-      <div className="settings-layout">
-        <nav className="settings-navigation" aria-label="Settings sections">
-          {allowed.map((key) => {
-            const Icon = icons[key]
-            return (
-              <button
-                key={key}
-                className={key === 'admin' ? 'settings-admin-link' : undefined}
-                disabled={locked}
-                aria-description={
-                  key === 'updates' && availableUpdate
-                    ? 'Update available: ' + availableUpdate
-                    : undefined
-                }
-                aria-current={key === section ? 'page' : undefined}
-                onClick={() => openSettings(key)}
-              >
-                <Icon size={17} aria-hidden="true" />
-                {sections[key]}
-                {key === 'updates' && availableUpdate && (
-                  <span className="update-indicator" aria-hidden="true" />
-                )}
-              </button>
-            )
-          })}
-        </nav>
-        <label className="settings-picker">
-          Settings section
-          <select
-            aria-description={availableUpdate ? 'Update available: ' + availableUpdate : undefined}
-            value={section}
-            disabled={locked}
-            onChange={(e) => openSettings(e.target.value as SettingsSection)}
+    <>
+      <dialog
+        ref={dialog}
+        className="settings-window"
+        aria-hidden={admin || undefined}
+        aria-labelledby="settings-window-title"
+        onCancel={(event) => {
+          if (event.target !== event.currentTarget) return
+          event.preventDefault()
+          close()
+        }}
+      >
+        <header className="settings-titlebar">
+          <h1 id="settings-window-title">
+            {section === 'startup' ? 'Personal settings' : 'Settings'}
+          </h1>
+          <button
+            className="button secondary settings-close"
+            disabled={locked || profileEdits.busy}
+            aria-label="Close settings"
+            onClick={close}
           >
-            {allowed.map((key) => (
-              <option key={key} value={key}>
-                {sections[key]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="settings-content" key={section} ref={content}>
-          {section !== 'profile' && section !== 'sync' && section !== 'admin' && (
-            <h2 tabIndex={-1}>
-              {sections[section]}
-              {(section === 'display' || section === 'startup') && (
-                <span className="display-device">On this device</span>
+            Close
+          </button>
+        </header>
+        <div className="settings-layout">
+          <nav className="settings-navigation" aria-label="Settings sections">
+            {allowed.map((key) => {
+              const Icon = icons[key]
+              return (
+                <button
+                  key={key}
+                  disabled={locked}
+                  aria-description={
+                    key === 'updates' && availableUpdate
+                      ? 'Update available: ' + availableUpdate
+                      : undefined
+                  }
+                  aria-current={key === section ? 'page' : undefined}
+                  onClick={() => openSettings(key)}
+                >
+                  <Icon size={17} aria-hidden="true" />
+                  {sections[key]}
+                  {key === 'updates' && availableUpdate && (
+                    <span className="update-indicator" aria-hidden="true" />
+                  )}
+                </button>
+              )
+            })}
+            {first && (
+              <button
+                className="settings-admin-link"
+                disabled={locked || server?.status.kind !== 'connected'}
+                onClick={() => setAdmin(true)}
+              >
+                <Shield size={17} aria-hidden="true" /> Server administration
+              </button>
+            )}
+          </nav>
+          <label className="settings-picker">
+            Settings section
+            <select
+              aria-description={
+                availableUpdate ? 'Update available: ' + availableUpdate : undefined
+              }
+              value={section}
+              disabled={locked}
+              onChange={(e) =>
+                e.target.value === 'admin'
+                  ? setAdmin(true)
+                  : openSettings(e.target.value as SettingsSection)
+              }
+            >
+              {allowed.map((key) => (
+                <option key={key} value={key}>
+                  {sections[key]}
+                </option>
+              ))}
+              {first && (
+                <option value="admin" disabled={server?.status.kind !== 'connected'}>
+                  Server administration
+                </option>
               )}
-            </h2>
-          )}
-          {section === 'profile' && (
-            <ProfileSettings
-              embedded
-              title={
-                route.profileSection === 'device' && deviceName
-                  ? `Device profile · ${deviceName}`
-                  : sections.profile
-              }
-              edits={profileEdits}
-              focusName={route.focusProfileName}
-              key={visit}
-              initialSection={
-                route.profileSection === 'device' ? 'home' : (route.profileSection ?? 'home')
-              }
-              onInstalling={setInstalling}
-              close={close}
-            />
-          )}
-          {section === 'sync' && <SyncPage />}
-          {section === 'audio' && <AudioSettings close={close} initialFocus={route.audioFocus} />}
-          {section === 'shortcuts' && <ShortcutSettings close={close} />}
-          {section === 'notifications' && <NotificationSettings close={close} />}
-          {section === 'display' && <DisplaySettings />}
-          {section === 'startup' && <StartupSettings />}
-          {section === 'updates' && <UpdatesPanel />}
-          {section === 'help' && <HelpSettings guidedTests={guidedTests} />}
-          {section === 'admin' && server && view && (
-            <ServerAdministration
-              key={`${server.id}:${view.ownUserId}`}
-              server={server}
-              view={view}
-            />
-          )}
+            </select>
+          </label>
+          <div className="settings-content" key={section} ref={content}>
+            {section !== 'profile' && section !== 'sync' && (
+              <h2 tabIndex={-1}>
+                {sections[section]}
+                {(section === 'display' || section === 'startup') && (
+                  <span className="display-device">On this device</span>
+                )}
+              </h2>
+            )}
+            {section === 'profile' && (
+              <ProfileSettings
+                embedded
+                title={
+                  route.profileSection === 'device' && deviceName
+                    ? `Device profile · ${deviceName}`
+                    : sections.profile
+                }
+                edits={profileEdits}
+                focusName={route.focusProfileName}
+                key={visit}
+                initialSection={
+                  route.profileSection === 'device' ? 'home' : (route.profileSection ?? 'home')
+                }
+                onInstalling={setInstalling}
+                close={close}
+              />
+            )}
+            {section === 'sync' && <SyncPage />}
+            {section === 'audio' && <AudioSettings close={close} initialFocus={route.audioFocus} />}
+            {section === 'shortcuts' && <ShortcutSettings close={close} />}
+            {section === 'notifications' && <NotificationSettings close={close} />}
+            {section === 'display' && <DisplaySettings />}
+            {section === 'startup' && <StartupSettings />}
+            {section === 'updates' && <UpdatesPanel />}
+            {section === 'help' && <HelpSettings guidedTests={guidedTests} />}
+          </div>
         </div>
-      </div>
-      {(profileEdits.dirty || profileEdits.busy) && (
-        <SettingsLeaveGuard
-          kind="profile"
-          locked={profileEdits.busy}
-          onReturn={() => openSettings('profile', { focusProfileName: true })}
+        {(profileEdits.dirty || profileEdits.busy) && (
+          <SettingsLeaveGuard
+            kind="profile"
+            locked={profileEdits.busy}
+            onReturn={() => openSettings('profile', { focusProfileName: true })}
+          />
+        )}
+      </dialog>
+      {admin && server && view && (
+        <AdminWindow
+          initial={first?.tool ?? 'server'}
+          summary={server}
+          view={view}
+          close={() => setAdmin(false)}
         />
       )}
-    </dialog>
-  )
-}
-
-function ServerAdministration({ server, view }: { server: ServerSummary; view: ServerView }) {
-  const [tool, setTool] = useState<AdminTool | null>(null)
-  // Emoji is a page in place of this list, below the way back to it.
-  const [page, setPage] = useState<'emoji' | null>(null)
-  const emojiRow = useRef<HTMLButtonElement>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
-  const returning = useRef(false)
-  const wasNested = useRef(false)
-  const tools = adminTools(view)
-  const connected = server.status.kind === 'connected'
-  const emojiAllowed = tools.some((item) => item.tool === 'emoji')
-  // Manage emoji was lost while the page was open: back to the list, for good.
-  if (page === 'emoji' && !emojiAllowed) setPage(null)
-  const nested = page === 'emoji' && emojiAllowed
-  useLayoutEffect(() => {
-    // Back returns to the Emoji row; losing the page moves focus to the heading.
-    if (wasNested.current && !nested) (returning.current ? emojiRow : heading).current?.focus()
-    returning.current = false
-    wasNested.current = nested
-  }, [nested])
-  if (nested)
-    return (
-      <EmojiAdmin
-        server={server}
-        view={view}
-        back={() => {
-          returning.current = true
-          setPage(null)
-        }}
-      />
-    )
-  return (
-    <>
-      <h2 ref={heading} tabIndex={-1}>
-        {sections.admin}
-      </h2>
-      <section className="settings-page admin-settings">
-        <h3>{serverName(server)}</h3>
-        <p>
-          {connected
-            ? 'Manage this server with your current permissions.'
-            : 'Reconnect to manage this server.'}
-        </p>
-        <div className="admin-destinations">
-          {tools.map(({ tool, label, description }) => (
-            <button
-              key={tool}
-              ref={tool === 'emoji' ? emojiRow : undefined}
-              disabled={!connected}
-              onClick={() => (tool === 'emoji' ? setPage('emoji') : setTool(tool))}
-              aria-labelledby={`admin-${tool}-label`}
-              aria-describedby={`admin-${tool}-description`}
-            >
-              <span>
-                <strong id={`admin-${tool}-label`}>{label}</strong>
-                <small id={`admin-${tool}-description`}>{description}</small>
-              </span>
-              <ChevronRight size={17} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-      </section>
-      <AdminDialog tool={tool} summary={server} view={view} close={() => setTool(null)} />
     </>
   )
 }

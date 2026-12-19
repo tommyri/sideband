@@ -34,6 +34,55 @@ pub mod v1 {
     }
 }
 
+// Neither the profile credential nor the optional server password belongs in logs.
+impl std::fmt::Debug for v1::Hello {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hello")
+            .field("protocol_version", &self.protocol_version)
+            .field("paged_welcome", &self.paged_welcome)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Overwrites the credentials in a `Hello` once they have been checked, so
+/// the invite code and token bytes do not linger in freed memory.
+impl zeroize::Zeroize for v1::Hello {
+    fn zeroize(&mut self) {
+        self.server_password.zeroize();
+        match self.auth.as_mut() {
+            Some(v1::hello::Auth::Profile(profile)) => {
+                if let Some(register) = &mut profile.register {
+                    register.invite_code.zeroize();
+                }
+            }
+            Some(v1::hello::Auth::RecoverProfile(recover)) => {
+                if let Some(register) = recover
+                    .proof
+                    .as_mut()
+                    .and_then(|proof| proof.register.as_mut())
+                {
+                    register.invite_code.zeroize();
+                }
+            }
+            Some(
+                v1::hello::Auth::SessionToken(token)
+                | v1::hello::Auth::ResumeToken(token)
+                | v1::hello::Auth::BotToken(token),
+            ) => {
+                token.zeroize();
+            }
+            None => {}
+        }
+    }
+}
+impl zeroize::Zeroize for v1::ClientEnvelope {
+    fn zeroize(&mut self) {
+        if let Some(v1::client_envelope::Msg::Hello(hello)) = &mut self.msg {
+            hello.zeroize();
+        }
+    }
+}
+
 mod envelope;
 pub mod frame;
 pub mod profile;

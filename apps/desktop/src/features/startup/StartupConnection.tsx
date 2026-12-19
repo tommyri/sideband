@@ -1,3 +1,4 @@
+import { ServerPasswordDialog } from '../onboarding/ServerPasswordDialog'
 import { useEffect, useState } from 'react'
 import type { ServerSummary } from '../../lib/bindings'
 import { serverName } from '../../lib/serverName'
@@ -5,7 +6,7 @@ import { useAppStore } from '../../store/app-store'
 import { ConnectionStopped } from '../onboarding/ServerChecks'
 import { ConnectionHelp } from '../onboarding/ConnectionHelp'
 import { launch, stopLaunch, useLaunch, type Launch } from './launch'
-import { useStartupPreference } from './preference'
+import { membership, useStartupPreference } from './preference'
 import '../onboarding/onboarding.css'
 import './startup.css'
 
@@ -27,6 +28,8 @@ function connectionCopy(server: string, { name, phase }: Launch) {
         hint: 'You can connect manually now. Sideband will try again next time you start it.',
         action: `Connect as ${name}`,
       }
+    case 'password':
+      return { status: 'Server password required' }
     case 'trouble':
       return { status: 'Auto-connect failed' }
     case 'locked':
@@ -82,6 +85,19 @@ export function StartupConnection({ server, current }: Props) {
     window.addEventListener('keydown', cancel)
     return () => window.removeEventListener('keydown', cancel)
   }, [phase.kind])
+  if (phase.kind === 'password')
+    return (
+      <ServerPasswordDialog
+        server={name}
+        target={server}
+        profile={current.name}
+        username={membership(server, current.target)?.username}
+        saved={{ serverId: server.id, profileId: current.target.profileId }}
+        problem={phase.problem}
+        submit={(input) => void launch(server, input)}
+        back={() => stopLaunch()}
+      />
+    )
   function proceed() {
     switch (phase.kind) {
       case 'connecting':

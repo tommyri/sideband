@@ -20,7 +20,15 @@ probes the QUIC certificate and reads `GET /api/v1/server` before sending creden
    verifier.
 2. Client opens **one bidirectional stream**: the *control stream*. All control
    messages flow here, both directions, for the life of the connection.
-3. The client sends `Hello` first. On success the server sends `Welcome`.
+3. The client sends `Hello` first, always without a server password.
+   When required, the server sends `Error` `SERVER_PASSWORD_REQUIRED` (12)
+   before authenticating a human. On that same verified connection the client
+   can answer once with a fresh request ID and a second `Hello` containing
+   only `protocol_version` and `server_password`. The first credential stays
+   fixed. Missing or wrong passwords stop sign-in. A wrong password returns
+   `SERVER_PASSWORD_INVALID` (13). This challenge also applies to recovery,
+   session login and resume. Bots keep their own authentication.
+   On success the server sends `Welcome`.
    On failure it sends `Error` and closes. The reply comes first. Events
    received during sign-in follow the `Welcome`. A kick, ban
    or revoked session that lands before the `Welcome` is written refuses
@@ -41,8 +49,15 @@ probes the QUIC certificate and reads `GET /api/v1/server` before sending creden
 
 `Welcome.resume_token` is the session token itself: 32 random bytes,
 base64url. It is the credential for `Hello.session_token` and
-`Hello.resume_token` (the server treats both the same) and the HTTPS bearer
-(section 6). There is no separate short-lived resume token. The short-lived
+`Hello.resume_token` (the server treats both the same).
+A connected member uses `<token>.<grant>` as the HTTPS bearer (section 6).
+The grant is 32 bytes from the live QUIC TLS exporter with label
+`EXPORTER-Sideband-HTTP-grant-v1` and empty context, encoded as unpadded
+base64url. Never persist it. When protection is enabled, the server checks
+the grant against this exact session and a still-connected QUIC transport.
+Enabling or rotating a password keeps live grants valid. Without protection
+a saved session token alone also works, including for background requests.
+There is no separate short-lived resume token. The short-lived
 part of a resume is the 60-second voice-seat lease the server keys by this
 token after a dropped connection (T-060). Only the voice seat survives.
 Immediately remove published video, its app audio and all subscriptions.
@@ -90,6 +105,7 @@ A client resumes with `Hello{resume_token}`. The server's answer to that
 | `Error` code | Client |
 |---|---|
 | `UNAUTHENTICATED`, `BANNED`, `FORBIDDEN`, `PROTOCOL_VERSION` | Final: stop and ask the user (log in again, banned, upgrade) |
+| `SERVER_PASSWORD_REQUIRED`, `SERVER_PASSWORD_INVALID` | Stop if the challenge cannot be answered or the password was rejected. Ask the member to try again. |
 | `RATE_LIMITED` | Wait `retry_after_ms`, plus up to a quarter more, then try again |
 | anything else (`INTERNAL`, …) | Try again after the backoff |
 
@@ -161,7 +177,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 
 | Message | Fields | Purpose |
 |---|---|---|
-| `Hello` | `protocol_version`, `client_name`, `client_version`, `os`, `oneof auth { session_token, resume_token, bot_token, ProfileAuth, RecoverProfile }`, `paged_welcome` | Must be first. Tags 7 and 8 (password login and registration) are reserved. `bot_token` (tag 9) signs in a bot. `profile` (tag 10) carries a [profile device proof](../protocol/profile-identity.md). `recover_profile` (tag 12) authorizes a replacement device with an offline backup grant. `paged_welcome` (tag 13) offers [paged sign-in](#paged-sign-in). |
+| `Hello` | `protocol_version`, `client_name`, `client_version`, `os`, `oneof auth { session_token, resume_token, bot_token, ProfileAuth, RecoverProfile }`, `paged_welcome`, `server_password` | Must be first. Tag 14 only answers a password challenge. Tags 7 and 8 (password login and registration) are reserved. `bot_token` (tag 9) signs in a bot. `profile` (tag 10) carries a [profile device proof](../protocol/profile-identity.md). `recover_profile` (tag 12) authorizes a replacement device with an offline backup grant. `paged_welcome` (tag 13) offers [paged sign-in](#paged-sign-in). |
 | `Ping` | `sent_at` | Keepalive / RTT |
 | `JoinVoice` | `channel_id`, `self_mute`, `self_deaf` | Join or switch voice channel |
 | `LeaveVoice` | — | |
@@ -598,7 +614,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/join` | Public invitation page on ACME or operator-supplied TLS. The invitation stays in the tab for explicit opening or copying. |
-| GET | `/api/v1/server` | Public identity, cert fingerprint, registration mode, capabilities, optional iconUrl |
+| GET | `/api/v1/server` | Public identity, cert fingerprint, registration mode, `serverPasswordRequired`, capabilities, optional iconUrl |
 | GET | `/api/v1/me/profile-devices` | Active devices on the profile session's own membership: key, client name, enrollment time, current |
 | POST | `/api/v1/me/profile-devices/remove` | Remove another device of the membership by key, end its sessions and cancel outstanding recovery grants; repeating it for a revoked key changes nothing |
 | GET / PUT | `/api/v1/server/settings` | MANAGE_SERVER profile: name, description, iconId, publicIcon, profileSync, registrationMode, revision and optional change and fieldChanges metadata in replies. Stale PUT returns 409 |
@@ -623,6 +639,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the active server icon and Welcome cover to signed-in members. Never a custom emoji image (`404`) |
 | POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |
 | GET | `/api/v1/emoji/images/{attachment_id}` | A custom emoji's image, to a member bearer or a `Bot` token; no signed links, no anonymous access |
+| POST | `/api/v1/members/{member_id}/role-access` | A role manager previews a JSON array of proposed role IDs without assigning them. The server includes the automatic role and returns decimal-string permission masks for `server` and `channels` keyed by ID. Only text and voice channels visible to the manager are included. A zero mask means the member cannot see that channel. |
 | GET | `/api/v1/channels/{channel_id}/overrides` | A server channel manager or room administrator with VIEW_CHANNEL can read role overrides. Each row contains `roleId`, `allow` and `deny`. |
 | GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
@@ -677,7 +694,7 @@ A history page is at most 1 MiB: when the messages asked
 for would not fit, the server returns the ones nearest the cursor (the
 newest for a page without one, the target's neighbours for `around`), at
 least one, and sets the header `x-sideband-partial-page: 1`. A client then
-does not take a short page for the end of the channel. The client sends the Welcome token as the HTTPS bearer
+does not take a short page for the end of the channel. The client sends the connected HTTPS bearer (section 1.1)
 and verifies the certificate with the trust policy of the authenticated QUIC
 session (section 1): the same leaf pin for a self-signed server, hostname and
 CA chain for a public certificate. "Pinned HTTPS" below means this. It is the same session
@@ -1325,16 +1342,25 @@ them against the latest revision.
 
 ### Server settings
 
-Settings GET returns `name`, `description`, nullable `iconId`, `publicIcon`, `profileSync`, `registrationMode`,
+Settings GET returns `name`, `description`, nullable `iconId`, `publicIcon`, `profileSync`, `registrationMode`, `serverPasswordRequired`,
 opaque `revision`, nullable `iconFilename`, `iconMime`, `change` and [`fieldChanges`](#live-settings). PUT sends the editable fields and the revision from the last read.
 Both `publicIcon` and `profileSync` default to false. PUT requires both
 choices. Updates are atomic and audited. Names are 1–100 visible characters, descriptions at most 2048.
 Icons are PNG/JPEG/WebP, at most 2 MiB and 4096×4096 pixels. A new icon must be an
 unattached upload owned by the caller. A null iconId clears the icon.
 
-Registration modes are `invite` and `closed`; closed stops new accounts without
-invalidating sessions or invites. Password login and session resumption remain
-available. Both settings routes and uploads use session bearer authentication.
+Registration defaults to `invite`, which consumes one use on successful
+enrollment. On an `open` server a new member can enroll by address and an
+invitation code is ignored. Only the private owner code can claim an empty
+server. The `closed` mode blocks all enrollment. Returning members may sign
+in under every mode.
+
+Only Open permits `serverPasswordRequired: true`. It defaults to false.
+When enabling protection, PUT must supply a nonblank `serverPassword`
+of at most 256 UTF-8 bytes. While enabled, omit it to keep the password
+or supply a new value to replace it. Setting the flag to false removes the
+verifier. The password and verifier never appear in responses or events.
+Settings routes and uploads use the bearer rules in section 1.1.
 
 Member moderation pages use `{members, bans, nextCursor, canBan}`; only the requested
 collection is populated. Cursors are exclusive ULIDs, newest first. Timestamps are

@@ -20,6 +20,7 @@ prost.workspace = true
 serde = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
+zeroize.workspace = true
 
 [build-dependencies]
 pbjson-build = { workspace = true, optional = true }

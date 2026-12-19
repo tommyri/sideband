@@ -1,5 +1,15 @@
+import { AdminSection } from '../settings/adminSection'
 import { X } from 'lucide-react'
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useContext,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { serverName } from '../../lib/serverName'
@@ -14,6 +24,7 @@ const tabs = ['overview', 'files', 'retention'] as const
 type Props = { server: ServerSummary; view: ServerView; initial?: Overview; close: () => void }
 
 export function StorageDialog({ server, view, initial, close }: Props) {
+  const embedded = !!useContext(AdminSection)
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const request = useRef(0)
@@ -51,6 +62,7 @@ export function StorageDialog({ server, view, initial, close }: Props) {
   )
 
   useLayoutEffect(() => {
+    if (embedded) return
     const element = dialog.current!
     const opener = document.activeElement
     element.showModal()
@@ -59,7 +71,7 @@ export function StorageDialog({ server, view, initial, close }: Props) {
       element.close()
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
     }
-  }, [])
+  }, [embedded])
 
   // When channel access changes, discard the previous rows and any review
   // naming a file in them. Keep the unsaved retention draft.
@@ -77,7 +89,7 @@ export function StorageDialog({ server, view, initial, close }: Props) {
 
   const confirmReview = (options: Confirmation) =>
     new Promise<boolean>((answer) => {
-      if (!dialog.current?.open || resolve.current) return answer(false)
+      if ((!embedded && !dialog.current?.open) || resolve.current) return answer(false)
       resolve.current = (approved) => {
         resolve.current = null
         setReview(undefined)
@@ -100,27 +112,8 @@ export function StorageDialog({ server, view, initial, close }: Props) {
     close,
     confirmReview,
   }
-  return (
-    <dialog
-      ref={dialog}
-      className="storage-panel"
-      aria-labelledby={id}
-      onCancel={(event) => {
-        if (event.currentTarget !== event.target) return
-        event.preventDefault()
-        close()
-      }}
-    >
-      <header>
-        <h2 id={id}>Storage</h2>
-        <button type="button" className="icon-button" aria-label="Close Storage" onClick={close}>
-          <X size={20} />
-        </button>
-        <div className="storage-caption">
-          <span>{serverName(server)}</span>
-          <strong role="status">{notice}</strong>
-        </div>
-      </header>
+  const body = (
+    <>
       <div role="tablist" aria-label="Storage">
         {tabs.map((key, index) => (
           <button
@@ -172,6 +165,41 @@ export function StorageDialog({ server, view, initial, close }: Props) {
         {overview && <Retention {...props} overview={overview} />}
       </div>
       {review && <ImpactReview options={review} answer={(ok) => resolve.current?.(ok)} />}
+    </>
+  )
+  if (embedded)
+    return (
+      <section className="admin-panel storage-panel" aria-label="Storage">
+        {notice && (
+          <div className="storage-caption">
+            <strong role="status">{notice}</strong>
+          </div>
+        )}
+        {body}
+      </section>
+    )
+  return (
+    <dialog
+      ref={dialog}
+      className="storage-panel"
+      aria-labelledby={id}
+      onCancel={(event) => {
+        if (event.currentTarget !== event.target) return
+        event.preventDefault()
+        close()
+      }}
+    >
+      <header>
+        <h2 id={id}>Storage</h2>
+        <button type="button" className="icon-button" aria-label="Close Storage" onClick={close}>
+          <X size={20} />
+        </button>
+        <div className="storage-caption">
+          <span>{serverName(server)}</span>
+          <strong role="status">{notice}</strong>
+        </div>
+      </header>
+      {body}
     </dialog>
   )
 }

@@ -139,6 +139,8 @@ pub async fn offers_profile_sync(conn: &mut SqliteConnection) -> Result<bool, Er
 
 /// Seeded registration policy key.
 pub const REGISTRATION_MODE: &str = "registration_mode";
+/// Argon2id verifier. This private row exists only on protected Open servers.
+pub(crate) const SERVER_PASSWORD: &str = "server_password";
 /// Invite-only registration.
 pub const REGISTRATION_INVITE: &str = "invite";
 
@@ -253,6 +255,46 @@ mod tests {
         take,
     };
     use crate::db::testing;
+
+    #[test]
+    fn icons_and_welcome_covers_require_a_standalone_raster_within_limits() {
+        let mut image = crate::db::Attachment {
+            id: testing::id(1),
+            uploader_id: testing::id(2),
+            message_id: None,
+            filename: "cover.png".into(),
+            mime: "image/png".into(),
+            size: 2 * 1024 * 1024,
+            sha256: [0; 32],
+            width: Some(4096),
+            height: Some(4096),
+            storage_path: "files/cover.png".into(),
+            created_at: 0.into(),
+        };
+        for mime in ["image/png", "image/jpeg", "image/webp"] {
+            image.mime = mime.into();
+            assert!(super::valid_icon(&image));
+        }
+        image.mime = "image/gif".into();
+        assert!(!super::valid_icon(&image));
+        image.mime = "image/png".into();
+        for size in [0, 2 * 1024 * 1024 + 1] {
+            image.size = size;
+            assert!(!super::valid_icon(&image));
+        }
+        image.size = 1;
+        for dimension in [None, Some(0), Some(4097)] {
+            image.width = dimension;
+            assert!(!super::valid_icon(&image));
+            image.width = Some(1);
+            image.height = dimension;
+            assert!(!super::valid_icon(&image));
+            image.height = Some(1);
+        }
+        assert!(super::valid_icon(&image));
+        image.message_id = Some(testing::id(3));
+        assert!(!super::valid_icon(&image));
+    }
 
     #[tokio::test]
     async fn seeds_and_updates() {

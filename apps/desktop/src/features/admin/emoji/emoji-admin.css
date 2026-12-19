@@ -1,4 +1,4 @@
-/* Server administration → Emoji and Emoji limits (#78), inside the Settings sheet. */
+/* Server administration → Emoji and Emoji limits (#78), inside the administration window. */
 .emoji-admin {
   display: flex;
   flex-direction: column;
@@ -25,9 +25,6 @@
 }
 .emoji-admin-back:hover {
   color: var(--text);
-}
-.settings-content .emoji-admin .settings-page-title {
-  margin-bottom: 12px;
 }
 .emoji-admin-description {
   margin: 0 0 16px;

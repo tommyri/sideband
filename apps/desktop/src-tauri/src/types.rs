@@ -16,10 +16,13 @@ pub enum ConnectionStatus {
     },
     Failed {
         message: String,
+        #[serde(rename = "passwordError", skip_serializing_if = "Option::is_none")]
+        #[ts(rename = "passwordError", optional)]
+        password_error: Option<u32>,
     },
 }
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct ConnectInput {
@@ -29,6 +32,10 @@ pub struct ConnectInput {
     pub username: String,
     pub mode: String,
     pub invite_code: String,
+    #[ts(optional)]
+    pub server_password: Option<String>,
+    #[ts(optional)]
+    pub remember_password: Option<bool>,
     #[ts(optional)]
     pub invitation_identity: Option<String>,
     #[ts(optional)]
@@ -91,6 +98,9 @@ pub struct ServerSummary {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile_selection: Option<ServerProfileSelection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub connected_profile_id: Option<String>,
     pub unread: u32,
     pub status: ConnectionStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,6 +142,12 @@ impl ServerAppearance {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct SavedMembership {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub password_saved: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub username: Option<String>,
     pub profile_id: String,
     pub user_id: String,
     pub name: String,
@@ -158,11 +174,16 @@ pub struct ProbeInput {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent public metadata and local trust flags on the bridge."
+)]
 pub struct ServerProbe {
     pub name: String,
     pub capabilities: Vec<String>,
     pub has_public_icon: bool,
     pub registration_mode: String,
+    pub server_password_required: bool,
     pub fingerprint: String,
     pub previous_fingerprint: Option<String>,
     pub trusted: bool,

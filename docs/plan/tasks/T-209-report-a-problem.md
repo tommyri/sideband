@@ -59,7 +59,7 @@ the existing behavior before adding the new flow.
 
 | Existing feature | Reuse and constraints |
 |---|---|
-| [Help menu](../../../apps/desktop/src/features/help/HelpMenu.tsx) | Help already opens guided voice tests. A quick report should leave any test and any call running. |
+| [Help in Settings](../../../apps/desktop/src/features/help/HelpSettings.tsx) | Help already opens guided voice tests. A quick report should leave any test and any call running. |
 | [Live diagnostics](T-160-live-diagnostics.md) | The [Diagnostics window](../../../apps/desktop/src/features/diagnostics/DiagnosticsPanel.tsx) already freezes a report for review. Its live workspace resets when the connection changes. Keep a pending report independent of that reset. |
 | [Snapshot](../../../apps/desktop/src/features/diagnostics/model.ts) | Up to a minute of samples is available while Diagnostics is open. A newly opened window may only have a single sample. Show gaps and unavailable values honestly. |
 | [Guided reports](T-076-guided-voice-testing.md) | [Report preparation](../../../apps/desktop/src/features/testing/report.ts) supports a separate diagnostics run, versioned JSON and redaction. The [native ZIP writer](../../../apps/desktop/src-tauri/src/testing.rs) already accepts four standard files. Diagnostics currently leaves `notes.txt` empty. |

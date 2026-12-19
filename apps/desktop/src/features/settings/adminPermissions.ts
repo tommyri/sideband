@@ -2,37 +2,6 @@ import type { ServerView } from '../../lib/generated/ServerView'
 
 const destinations = [
   {
-    tool: 'invites',
-    label: 'Invites',
-    description: 'Create invitations for new members.',
-    permissions: ['canCreateInvites', 'canManageInvites'],
-  },
-  {
-    tool: 'members',
-    label: 'Members',
-    description: 'Review members and take moderation actions.',
-    permissions: ['canModerateMembers'],
-  },
-  {
-    tool: 'roles',
-    label: 'Roles and permissions',
-    description: 'Choose which tools each role can use.',
-    permissions: ['canManageRoles', 'canManageChannels'],
-  },
-  {
-    // A page inside Settings, not a dialog: see `ServerAdministration`.
-    tool: 'emoji',
-    label: 'Emoji',
-    description: 'Remove custom emoji and change emoji limits.',
-    permissions: ['canManageEmoji'],
-  },
-  {
-    tool: 'channels',
-    label: 'Manage channels',
-    description: 'Organize channels and categories.',
-    permissions: ['canManageChannels'],
-  },
-  {
     tool: 'server',
     label: 'Server settings',
     description: 'Edit server details and registration.',
@@ -43,6 +12,36 @@ const destinations = [
     label: 'Welcome page',
     description: 'Edit what members see when they connect.',
     permissions: ['canManageServer'],
+  },
+  {
+    tool: 'roles',
+    label: 'Roles and permissions',
+    description: 'Choose which tools each role can use.',
+    permissions: ['canManageRoles', 'canManageChannels'],
+  },
+  {
+    tool: 'channels',
+    label: 'Manage channels',
+    description: 'Organize channels and categories.',
+    permissions: ['canManageChannels'],
+  },
+  {
+    tool: 'members',
+    label: 'Members',
+    description: 'Review members and take moderation actions.',
+    permissions: ['canModerateMembers'],
+  },
+  {
+    tool: 'invites',
+    label: 'Invites',
+    description: 'Create invitations for new members.',
+    permissions: ['canCreateInvites', 'canManageInvites'],
+  },
+  {
+    tool: 'emoji',
+    label: 'Emoji',
+    description: 'Remove custom emoji and change emoji limits.',
+    permissions: ['canManageEmoji'],
   },
   {
     tool: 'storage',

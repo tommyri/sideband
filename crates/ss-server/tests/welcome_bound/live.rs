@@ -54,7 +54,7 @@ impl Live {
         Self::open(Guild {
             strings: Strings::Longest,
             members: 998,
-            roles: limits::MAX_ROLES - 2,
+            roles: limits::MAX_ROLES - 3,
             held,
             channels: limits::MAX_CHANNELS - 1,
             topics: Topics::Spread(limits::CHANNEL_TOPIC_BYTES),

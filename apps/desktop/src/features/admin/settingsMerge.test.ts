@@ -12,6 +12,7 @@ const opening: ServerSettingsView = {
     publicIcon: false,
     profileSync: true,
     registrationMode: 'invite',
+    serverPasswordRequired: false,
     revision: 'a',
   },
   version: '1',
@@ -150,4 +151,20 @@ it('preserves invalid raw text for validation and combines equivalent numbers', 
   ])
   const mine = review.choose('perMember', 'mine')
   expect(compareLimits(limits, local, newer, mine).merged?.drafts).toEqual({ perMember: '4x ' })
+})
+
+it('keeps registration and protection together when two administrators disagree', () => {
+  const first = { ...opening, fields: { ...opening.fields, registrationMode: 'open' } }
+  const protect = { ...first.fields, serverPasswordRequired: true }
+  const remote = {
+    ...first,
+    fields: { ...first.fields, registrationMode: 'closed', revision: 'c' },
+  }
+  const review = compareSettings(first, protect, null, remote)
+  expect(review.merged).toBeNull()
+  const choose = (side: 'mine' | 'server') =>
+    compareSettings(first, protect, null, remote, review.choose('registrationMode', side)).merged
+      ?.fields
+  expect(choose('mine')).toEqual({ ...protect, revision: 'c' })
+  expect(choose('server')).toEqual(remote.fields)
 })

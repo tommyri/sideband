@@ -226,6 +226,8 @@ impl MediaLink {
 #[derive(Clone)]
 pub(crate) struct AuthSession {
     pub token: String,
+    /// Ephemeral bearer for this live transport. Never persist it.
+    pub http_token: String,
     pub trust: ss_net::pins::TrustPolicy,
     /// `token` is a bot token, not a session token.
     pub bot: bool,
@@ -290,7 +292,8 @@ impl Client {
             Credentials::Bot(token) => Handshake::Ready(v1::hello::Auth::BotToken(token)),
             Credentials::Profile(keys) => Handshake::Profile(keys),
         };
-        let (live, welcome) = establish(&address, pins.clone(), credential).await?;
+        let (live, welcome) =
+            establish(&address, pins.clone(), credential, &storage, false).await?;
         if let Some(member) = expected_member
             && welcome
                 .user
@@ -308,6 +311,7 @@ impl Client {
         }
         let auth = Arc::new(RwLock::new(Some(AuthSession {
             bot,
+            http_token: live.http_token(&welcome.resume_token)?,
             token: welcome.resume_token,
             trust: live
                 .connection
@@ -473,6 +477,12 @@ impl Drop for Live {
     }
 }
 impl Live {
+    fn http_token(&self, session: &str) -> Result<String, Error> {
+        let grant = ss_net::http_grant(self.connection.quic())
+            .ok_or(Error::Protocol("missing HTTP connection grant"))?;
+        Ok(format!("{session}.{grant}"))
+    }
+
     fn control(&self) -> &ClientControl {
         self.control
             .as_ref()
@@ -489,6 +499,8 @@ async fn establish(
     address: &ServerAddr,
     pins: Arc<dyn PinStore>,
     handshake: Handshake,
+    storage: &Arc<dyn Storage>,
+    reconnect: bool,
 ) -> Result<(Live, v1::Welcome), Error> {
     timeout(DEADLINE, async {
         let connection = ss_net::client::connect(&address.host, address.port, pins).await?;
@@ -513,7 +525,7 @@ async fn establish(
         live.control = Some(control);
         live.incoming = incoming;
         let paged_welcome = !matches!(auth, v1::hello::Auth::BotToken(_));
-        let response = live
+        let mut response = live
             .control()
             .request(Msg::Hello(v1::Hello {
                 protocol_version: ss_proto::PROTOCOL_VERSION,
@@ -522,8 +534,18 @@ async fn establish(
                 os: std::env::consts::OS.into(),
                 auth: Some(auth),
                 paged_welcome,
+                server_password: String::new(),
             }))
             .await?;
+        // A bot never answers a member challenge. Only consult the credential
+        // store after the verified peer has actually required a password.
+        if paged_welcome
+            && let Some(Event::Error(error)) = &response.msg
+            && error.code == i32::from(v1::ErrorCode::ServerPasswordRequired)
+            && let Some(answer) = password_answer(address, storage, reconnect).await?
+        {
+            response = live.control().request(answer).await?;
+        }
         match response.msg {
             Some(Event::Welcome(welcome)) if !welcome.resume_token.is_empty() => {
                 if !paged_welcome && welcome.paging.is_some() {
@@ -540,6 +562,26 @@ async fn establish(
     .await
     .map_err(|_| Error::Timeout)?
 }
+
+async fn password_answer(
+    address: &ServerAddr,
+    storage: &Arc<dyn Storage>,
+    reconnect: bool,
+) -> Result<Option<Msg>, Error> {
+    let storage = Arc::clone(storage);
+    let server = address.id()?;
+    let password = tokio::task::spawn_blocking(move || storage.server_password(&server, reconnect))
+        .await
+        .map_err(|_| Error::Storage("could not check server password".into()))??;
+    Ok(password.map(|server_password| {
+        Msg::Hello(v1::Hello {
+            protocol_version: ss_proto::PROTOCOL_VERSION,
+            server_password,
+            ..Default::default()
+        })
+    }))
+}
+
 async fn persist(
     storage: &Arc<dyn Storage>,
     address: &ServerAddr,
@@ -701,7 +743,7 @@ impl Runner {
                     return;
                 }
                 Err(ref error) if terminal(error) => {
-                    self.status(ConnectionState::Failed(error.to_string()));
+                    self.status(ConnectionState::Failed(error.into()));
                     return;
                 }
                 Err(_) => {}
@@ -745,6 +787,8 @@ impl Runner {
                     } else {
                         v1::hello::Auth::ResumeToken(token.clone())
                     }),
+                    &self.storage,
+                    true,
                 ),
                 commands,
                 &mut self.pending,
@@ -758,7 +802,7 @@ impl Runner {
                         .await
                     {
                         Ok(trust) => {
-                            let resync = self.reopened(&welcome, trust, floors);
+                            let resync = self.reopened(trust, floors);
                             return Some((next, resync));
                         }
                         Err(error) => {
@@ -771,7 +815,7 @@ impl Runner {
                 Err(error) => error,
             };
             if terminal(&error) {
-                self.status(ConnectionState::Failed(error.to_string()));
+                self.status(ConnectionState::Failed((&error).into()));
                 return None;
             }
             stated = match error {
@@ -810,6 +854,7 @@ impl Runner {
             .trust_policy()
             .ok_or(Error::Protocol("missing verified trust"))?;
         *self.auth.write() = Some(AuthSession {
+            http_token: next.http_token(&welcome.resume_token)?,
             token: welcome.resume_token.clone(),
             trust,
             bot,
@@ -839,7 +884,6 @@ impl Runner {
     /// Start fetching messages missed while offline, alongside live events and audio.
     fn reopened(
         &self,
-        welcome: &v1::Welcome,
         trust: ss_net::pins::TrustPolicy,
         floors: Vec<(ss_core::Id, ss_core::Id)>,
     ) -> Option<Resync> {
@@ -850,7 +894,7 @@ impl Runner {
         Resync::start(
             &self.address,
             trust,
-            &welcome.resume_token,
+            &self.auth.read().as_ref()?.http_token,
             self.store.read().generation,
             floors,
             self.events.clone(),
@@ -1361,6 +1405,8 @@ fn terminal(error: &Error) -> bool {
             Ok(v1::ErrorCode::Unauthenticated
                 | v1::ErrorCode::Banned
                 | v1::ErrorCode::Forbidden
+                | v1::ErrorCode::ServerPasswordRequired
+                | v1::ErrorCode::ServerPasswordInvalid
                 | v1::ErrorCode::ProtocolVersion)
         );
     }

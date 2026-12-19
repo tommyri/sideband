@@ -18,6 +18,7 @@ const settings: ServerSettingsView = {
     publicIcon: false,
     profileSync: false,
     registrationMode: 'invite',
+    serverPasswordRequired: false,
     revision: 'revision-1',
   },
   version: '0.1.0',

@@ -40,6 +40,7 @@ const SWEEP_EVERY: Duration = Duration::from_secs(30);
 const PRUNE_EVERY: Duration = Duration::from_hours(1);
 
 struct Live {
+    grant: Option<String>,
     session: Id,
     kicks: mpsc::Sender<Kick>,
     quic: quinn::Connection,
@@ -95,6 +96,7 @@ impl Sessions {
         self.live.lock().insert(
             conn,
             Live {
+                grant: ss_net::http_grant(&quic),
                 session,
                 kicks,
                 quic,
@@ -104,6 +106,15 @@ impl Sessions {
             sessions: Arc::clone(self),
             conn,
         }
+    }
+
+    /// Authorization is specific to this session and this live QUIC connection.
+    pub(super) fn permits_http(&self, session: Id, grant: &str) -> bool {
+        self.live.lock().values().any(|live| {
+            live.session == session
+                && live.grant.as_deref() == Some(grant)
+                && live.quic.close_reason().is_none()
+        })
     }
 
     /// Connections currently attached to `session`.

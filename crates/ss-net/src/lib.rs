@@ -16,6 +16,16 @@ pub mod tls;
 pub use connection::{Connection, ConnectionStats};
 pub use error::Error;
 
+/// Ephemeral HTTPS grant for this exact QUIC connection. Never persist it
+/// with the session token. It expires when the control connection closes.
+pub fn http_grant(quic: &quinn::Connection) -> Option<String> {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    let mut grant = [0; 32];
+    quic.export_keying_material(&mut grant, b"EXPORTER-Sideband-HTTP-grant-v1", &[])
+        .ok()?;
+    Some(URL_SAFE_NO_PAD.encode(grant))
+}
+
 /// Negotiated application protocol, shared by every endpoint.
 pub const ALPN: &[u8] = b"socialspeak/1";
 /// Default server UDP port.

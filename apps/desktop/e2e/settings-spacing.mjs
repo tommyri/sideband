@@ -54,7 +54,6 @@ export async function checkSettingsSpacing(page, url, assertReachable) {
       36,
     )
     await openSection('Server administration')
-    await settings.getByRole('button', { name: 'Roles and permissions', exact: true }).click()
     const roles = page.getByRole('dialog', { name: 'Roles and permissions' })
     const create = button('Create role')
     await create.waitFor()
@@ -63,9 +62,14 @@ export async function checkSettingsSpacing(page, url, assertReachable) {
     assert.ok(await create.evaluate((el) => el.matches(':focus-visible')))
     await assertReachable(create)
     const rows = roles.getByRole('listitem')
-    await gap(roles.getByText(/^Highest role first/), create, 16)
-    await gap(create, rows.first(), 16)
-    await gap(rows.first(), rows.nth(1), 12)
+    const compact = width / zoom <= 971
+    await gap(
+      roles.getByRole('navigation', { name: 'Permission settings' }),
+      create,
+      compact ? 12 : 16,
+    )
+    await gap(create, rows.first(), compact ? 12 : 16)
+    await gap(rows.first(), rows.nth(1), compact ? 8 : 12)
     assert.ok(await button('Delete ' + long).isDisabled())
     assert.ok(await button('Delete @everyone').isDisabled())
     assert.equal((await button('Edit @everyone').boundingBox()).height, 36)
@@ -75,6 +79,7 @@ export async function checkSettingsSpacing(page, url, assertReachable) {
     assert.equal(await page.evaluate(() => window.lastRoleMove.before), 'Editor')
     await rows.first().dragTo(rows.nth(1))
     await page.waitForFunction(() => window.lastRoleMove.before === 'Helper')
+    await rows.first().hover()
     await button('Delete Editor').click()
     const confirm = roles.getByLabel('Type the role name to confirm')
     assert.ok(await confirm.evaluate((el) => el === document.activeElement))

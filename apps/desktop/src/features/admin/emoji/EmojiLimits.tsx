@@ -1,3 +1,4 @@
+import { useAdminEdits } from '../../settings/adminSection'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { errorText } from '../../../lib/errors'
@@ -50,6 +51,7 @@ export function EmojiLimits({
   const edited = limitFields.filter(
     (field) => drafts[field.key] !== undefined && drafts[field.key] !== fieldValue(field, shown),
   )
+  useAdminEdits(edited.length > 0, busy)
   /** Forget the edits that were sent (or matched), so those fields follow the server. */
   const settle = (sent: Drafts) => {
     const keys = Object.keys(sent) as LimitKey[]

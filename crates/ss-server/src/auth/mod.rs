@@ -7,6 +7,7 @@
 mod limiter;
 mod live;
 mod profile;
+pub(crate) mod server_password;
 mod token;
 
 pub use live::{CLOSE_SIGNED_OUT, Sessions, list_sessions, revoke_sessions};
@@ -54,6 +55,18 @@ const SEEN_EVERY_MS: i64 = 60 * 1000;
 /// A failure a `Hello` handler can turn into a control-stream error.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// The verified client must answer a password challenge.
+    #[error("server password required")]
+    ServerPasswordRequired,
+    /// A password was supplied but did not match.
+    #[error("server password incorrect")]
+    ServerPasswordInvalid,
+    /// Admission settings changed while checking the connection.
+    #[error("server access changed, check the server again")]
+    ConflictPolicy,
+    /// A worker or stored verifier failed.
+    #[error("cannot check server password")]
+    PasswordService,
     /// The token is unknown, revoked or expired, or its account is gone.
     #[error("sign-in is no longer valid")]
     Unauthenticated,
@@ -105,12 +118,16 @@ impl Error {
             Self::Unauthenticated | Self::InvalidProfile | Self::Disabled => {
                 ErrorCode::Unauthenticated
             }
+            Self::ServerPasswordRequired => ErrorCode::ServerPasswordRequired,
+            Self::ServerPasswordInvalid => ErrorCode::ServerPasswordInvalid,
             Self::Banned { .. } => ErrorCode::Banned,
             Self::RateLimited { .. } => ErrorCode::RateLimited,
             Self::InvalidInvite | Self::Invalid(_) => ErrorCode::Invalid,
-            Self::Conflict => ErrorCode::Conflict,
+            Self::Conflict | Self::ConflictPolicy => ErrorCode::Conflict,
             Self::NotFound => ErrorCode::NotFound,
-            Self::OwnerExists | Self::Database(_) | Self::Random => ErrorCode::Internal,
+            Self::OwnerExists | Self::Database(_) | Self::Random | Self::PasswordService => {
+                ErrorCode::Internal
+            }
         }
     }
 
@@ -167,14 +184,44 @@ impl std::fmt::Debug for Authenticated {
 pub struct Auth {
     pool: Arc<db::Pool>,
     limiter: limiter::SignInLimiter,
+    pub(crate) sessions: Arc<Sessions>,
+}
+
+enum Access<'a> {
+    Connection(server_password::Admission),
+    Http(&'a str),
+}
+
+impl Access<'_> {
+    async fn check(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        live: &Sessions,
+        session: Id,
+    ) -> Result<(), Error> {
+        match self {
+            Self::Connection(verified) => verified.recheck(conn).await,
+            Self::Http(grant) => {
+                if settings::get(conn, settings::SERVER_PASSWORD)
+                    .await?
+                    .is_some()
+                    && !live.permits_http(session, grant)
+                {
+                    return Err(Error::Unauthenticated);
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 impl Auth {
     /// Limiter state starts empty. `pool` is shared with the rest of the server.
     pub fn new(pool: Arc<db::Pool>) -> Self {
         Self {
-            pool,
             limiter: limiter::SignInLimiter::new(),
+            sessions: Arc::new(Sessions::new(Arc::clone(&pool))),
+            pool,
         }
     }
 
@@ -184,7 +231,9 @@ impl Auth {
     pub async fn hello(&self, hello: &v1::Hello) -> Result<Authenticated, Error> {
         match hello.auth.as_ref() {
             Some(v1::hello::Auth::SessionToken(token) | v1::hello::Auth::ResumeToken(token)) => {
-                self.resume(token).await
+                let admission =
+                    server_password::Admission::verify(&self.pool, &hello.server_password).await?;
+                self.resume(token, Access::Connection(admission)).await
             }
             Some(v1::hello::Auth::BotToken(token)) => self.authenticate_bot(token).await,
             Some(v1::hello::Auth::Profile(_) | v1::hello::Auth::RecoverProfile(_)) => {
@@ -222,7 +271,8 @@ impl Auth {
     /// Resolves a bearer session token and slides its expiry, at most once a
     /// minute.
     pub async fn authenticate_bearer(&self, token: &str) -> Result<Authenticated, Error> {
-        self.resume(token).await
+        let (token, grant) = token.split_once('.').unwrap_or((token, ""));
+        self.resume(token, Access::Http(grant)).await
     }
 
     /// Whether bot token row `token` is still live for `bot`, and the bot may
@@ -257,19 +307,18 @@ impl Auth {
             .map_err(|retry_after| Error::RateLimited { retry_after })
     }
 
-    async fn resume(&self, token: &str) -> Result<Authenticated, Error> {
+    async fn resume(&self, token: &str, access: Access<'_>) -> Result<Authenticated, Error> {
         if token.is_empty() || token.len() > 512 {
             return Err(Error::Unauthenticated);
         }
         let digest = token::hash(token);
         // Look the token up on a read connection first. An unknown token must
         // not queue behind (or hold up) the single SQLite writer.
-        let found = {
+        let session = {
             let mut conn = self.pool.read().await?;
-            sessions::get_by_token_hash(&mut conn, &digest).await?
-        };
-        let Some(session) = found else {
-            return Err(Error::Unauthenticated);
+            sessions::get_by_token_hash(&mut conn, &digest)
+                .await?
+                .ok_or(Error::Unauthenticated)?
         };
         let now = Timestamp::now();
         if !session_alive(&session, now) {
@@ -285,6 +334,7 @@ impl Auth {
             let mut conn = self.pool.read().await?;
             let user = load_person(&mut conn, session.user_id).await?;
             let permissions = permissions_for(&mut conn, user.id).await?;
+            access.check(&mut conn, &self.sessions, session.id).await?;
             return Ok(Authenticated {
                 user,
                 resume_token: token.to_owned(),
@@ -295,6 +345,7 @@ impl Auth {
         }
         let mut conn = self.pool.write().await;
         let user = load_person(&mut conn, session.user_id).await?;
+        access.check(&mut conn, &self.sessions, session.id).await?;
         // A revoke may have run between the read and this write.
         sessions::slide(&mut conn, session.id, now, expiry(session.created_at, now))
             .await
@@ -317,11 +368,10 @@ impl Auth {
 async fn insert_member(
     conn: &mut sqlx::SqliteConnection,
     username: &str,
-    kind: InviteKind,
     invite_code: &str,
 ) -> Result<db::User, Error> {
+    let owner = admit_member(conn, invite_code).await?;
     ensure_distinct(conn, username).await?;
-    let owner = claim_invite(conn, kind, invite_code).await?;
     let user = users::insert(
         conn,
         NewUser {
@@ -429,69 +479,35 @@ pub(crate) fn hash_token(token: &str) -> String {
     token::hash(token)
 }
 
-enum InviteKind {
-    Owner,
-    Regular(Id),
-}
-
-async fn claim_invite(
-    conn: &mut sqlx::SqliteConnection,
-    kind: InviteKind,
-    code: &str,
-) -> Result<bool, Error> {
-    if settings::get(conn, settings::REGISTRATION_MODE)
+/// Called inside the enrollment transaction. An invalid name or failed device
+/// enrollment rolls back any invitation consumption. Returns ownership only
+/// for the private first-member code, including on a previously Open server.
+async fn admit_member(conn: &mut sqlx::SqliteConnection, code: &str) -> Result<bool, Error> {
+    let mode = settings::get(conn, settings::REGISTRATION_MODE).await?;
+    let mode = mode
+        .as_ref()
+        .map_or("invite", |setting| setting.value.as_str());
+    if !matches!(mode, "invite" | "open") {
+        return Err(Error::InvalidInvite);
+    }
+    if users::count_members(conn).await? == 0 {
+        return if !code.is_empty() && settings::take(conn, OWNER_INVITE, code).await? {
+            Ok(true)
+        } else {
+            Err(Error::InvalidInvite)
+        };
+    }
+    // An invitation link on Open is only an address shortcut.
+    if mode == "open" {
+        return Ok(false);
+    }
+    let invite = invites::get_by_code(conn, code)
         .await?
-        .is_some_and(|s| s.value == "closed")
-    {
+        .ok_or(Error::InvalidInvite)?;
+    if !invites::consume(conn, invite.id, Timestamp::now()).await? {
         return Err(Error::InvalidInvite);
     }
-    match kind {
-        InviteKind::Owner => claim_owner(conn, code).await,
-        InviteKind::Regular(id) => {
-            if invites::consume(conn, id, Timestamp::now()).await? {
-                Ok(false)
-            } else {
-                Err(Error::InvalidInvite)
-            }
-        }
-    }
-}
-
-async fn claim_owner(conn: &mut sqlx::SqliteConnection, code: &str) -> Result<bool, Error> {
-    if users::count_members(conn).await? > 0 || !settings::take(conn, OWNER_INVITE, code).await? {
-        return Err(Error::InvalidInvite);
-    }
-    Ok(true)
-}
-
-async fn classify(
-    conn: &mut sqlx::SqliteConnection,
-    code: &str,
-    now: Timestamp,
-) -> Result<InviteKind, Error> {
-    if settings::get(conn, settings::REGISTRATION_MODE)
-        .await?
-        .is_some_and(|s| s.value == "closed")
-    {
-        return Err(Error::InvalidInvite);
-    }
-    if code.is_empty() {
-        return Err(Error::InvalidInvite);
-    }
-    if let Some(setting) = settings::get(conn, OWNER_INVITE).await?
-        && setting.value == code
-    {
-        return Ok(InviteKind::Owner);
-    }
-    let Some(invite) = invites::get_by_code(conn, code).await? else {
-        return Err(Error::InvalidInvite);
-    };
-    let expired = invite.expires_at.is_some_and(|expires| expires <= now);
-    let exhausted = invite.max_uses.is_some_and(|max| invite.uses >= max);
-    if invite.revoked_at.is_some() || expired || exhausted {
-        return Err(Error::InvalidInvite);
-    }
-    Ok(InviteKind::Regular(invite.id))
+    Ok(false)
 }
 
 async fn load_active(conn: &mut sqlx::SqliteConnection, user_id: Id) -> Result<db::User, Error> {

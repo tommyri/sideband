@@ -422,10 +422,10 @@ async fn write_requests(
             close_if_open(&sender.connection, 2, b"request ids exhausted");
             break;
         };
-        let envelope = ClientEnvelope {
+        let envelope = zeroize::Zeroizing::new(ClientEnvelope {
             request_id: id,
             msg: Some(command.message),
-        };
+        });
         let len = envelope.encoded_len();
         if len > frame::MAX_FRAME_LEN {
             if let Some(reply) = command.reply {

@@ -1,3 +1,4 @@
+import { AdminSurface } from '../settings/AdminSurface'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChannelAdminSnapshot } from '../../lib/generated/ChannelAdminSnapshot'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
@@ -33,7 +34,6 @@ export function ChannelManager(props: Props) {
   )
 }
 function ChannelPanel({ server, view, connected, close }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const alive = useRef(false)
   const generation = useRef(0)
   const [data, setData] = useState<ChannelAdminSnapshot | null>(null)
@@ -64,13 +64,8 @@ function ChannelPanel({ server, view, connected, close }: Props) {
   }, [server, permitted])
   useEffect(() => {
     alive.current = true
-    const previous = document.activeElement as HTMLElement | null
-    const element = dialog.current
-    element?.showModal()
     return () => {
       alive.current = false
-      element?.close()
-      previous?.focus()
     }
   }, [])
   useEffect(() => {
@@ -127,31 +122,14 @@ function ChannelPanel({ server, view, connected, close }: Props) {
       : `Move ${drag.source.name}  ·  Esc to cancel`
     : notice
   return (
-    <dialog
-      ref={dialog}
+    <AdminSurface
+      title="Manage channels"
       className="admin-dialog channel-manager"
-      aria-labelledby="channels-admin-title"
-      onKeyDown={(e) => {
-        if (drag && e.key === 'Escape') {
-          e.preventDefault()
-          setDrag(null)
-        }
-      }}
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!busy) {
-          if (drag) setDrag(null)
-          else if (mode) setMode(null)
-          else close()
-        }
-      }}
+      close={close}
+      busy={busy}
+      dirty={!!mode}
+      onEscape={drag ? () => setDrag(null) : undefined}
     >
-      <header>
-        <h2 id="channels-admin-title">Manage channels</h2>
-        <button className="button secondary" disabled={busy} onClick={close}>
-          Close
-        </button>
-      </header>
       <p className="channel-manager-status" role="status" data-active={!!status}>
         {status ||
           (mode
@@ -275,6 +253,6 @@ function ChannelPanel({ server, view, connected, close }: Props) {
           )}
         </>
       )}
-    </dialog>
+    </AdminSurface>
   )
 }

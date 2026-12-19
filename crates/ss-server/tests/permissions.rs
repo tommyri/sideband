@@ -159,7 +159,7 @@ const COMMANDS: &[CommandCase] = &[
         name: "manager cannot create a role at their own position",
         actor: Who::Manager,
         action: Action::Create {
-            position: 3,
+            position: 4,
             permissions: 0,
         },
         expect: Outcome::Denied,
@@ -198,7 +198,7 @@ const COMMANDS: &[CommandCase] = &[
             role: RoleRef::Helper,
             name: None,
             permissions: None,
-            position: Some(3),
+            position: Some(4),
         },
         expect: Outcome::Denied,
     },
@@ -770,9 +770,9 @@ async fn world() -> World {
         let member = insert_user(&mut conn, "member").await;
         let senior = insert_user(&mut conn, "senior").await;
         let manage = Permissions::MANAGE_ROLES.union(Permissions::MANAGE_CHANNELS);
-        let helper = insert_role(&mut conn, "helper", Permissions::empty(), 2).await;
-        let manager_role = insert_role(&mut conn, "manager", manage, 3).await;
-        let senior_role = insert_role(&mut conn, "senior", Permissions::empty(), 4).await;
+        let helper = insert_role(&mut conn, "helper", Permissions::empty(), 3).await;
+        let manager_role = insert_role(&mut conn, "manager", manage, 4).await;
+        let senior_role = insert_role(&mut conn, "senior", Permissions::empty(), 5).await;
         roles::assign(&mut conn, admin, ADMIN_ROLE_ID)
             .await
             .unwrap();
@@ -1105,12 +1105,12 @@ async fn deleting_a_role_compacts_positions_and_clears_grants() {
         Vec::new()
     );
     assert_eq!(position(&mut conn, EVERYONE_ROLE_ID).await, 0);
-    assert_eq!(position(&mut conn, ADMIN_ROLE_ID).await, 1);
-    assert_eq!(position(&mut conn, world.manager_role).await, 2);
-    assert_eq!(position(&mut conn, world.senior_role).await, 3);
+    assert_eq!(position(&mut conn, ADMIN_ROLE_ID).await, 2);
+    assert_eq!(position(&mut conn, world.manager_role).await, 3);
+    assert_eq!(position(&mut conn, world.senior_role).await, 4);
     drop(conn);
-    assert_eq!(world.perms.highest_role_position(world.manager), 2);
-    assert_eq!(world.perms.highest_role_position(world.senior), 3);
+    assert_eq!(world.perms.highest_role_position(world.manager), 3);
+    assert_eq!(world.perms.highest_role_position(world.senior), 4);
 }
 
 #[tokio::test]
@@ -1139,8 +1139,8 @@ async fn create_role_keeps_the_requested_position_and_color() {
     assert!(!role.is_default);
     assert!(matches!(reply.ack, ack::Result::Role(_)));
     let mut conn = world.pool.write().await;
-    assert_eq!(position(&mut conn, ADMIN_ROLE_ID).await, 1);
-    assert_eq!(position(&mut conn, world.manager_role).await, 3);
+    assert_eq!(position(&mut conn, ADMIN_ROLE_ID).await, 2);
+    assert_eq!(position(&mut conn, world.manager_role).await, 4);
 }
 
 /// Every `Welcome` carries every role, so their number is capped

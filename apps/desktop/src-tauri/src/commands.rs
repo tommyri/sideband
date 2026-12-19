@@ -89,7 +89,8 @@ pub(crate) fn status(state: &ConnectionState) -> ConnectionStatus {
             delay_ms: delay.as_millis().try_into().unwrap_or(u64::MAX),
         },
         ConnectionState::Failed(message) => ConnectionStatus::Failed {
-            message: message.clone(),
+            message: message.to_string(),
+            password_error: state.server_password_error(),
         },
     }
 }
@@ -311,11 +312,19 @@ pub(crate) async fn connect_client(
         }
         _ => return Err(ApiError::new("invalid", "Unknown authentication mode.")),
     };
-    let scoped = is_profile.then(|| {
-        std::sync::Arc::new(crate::persistence::ProfileSession::new(
-            state.storage.clone(),
-        ))
-    });
+    let scoped = if is_profile {
+        let mut session = crate::persistence::ProfileSession::new(state.storage.clone());
+        session.password = Some(crate::profile::server_password::Password::new(
+            &path,
+            profile_id,
+            &key,
+            input.server_password,
+            input.remember_password.unwrap_or(false),
+        )?);
+        Some(std::sync::Arc::new(session))
+    } else {
+        None
+    };
     let store: std::sync::Arc<dyn ss_client_core::storage::Storage> = match &scoped {
         Some(s) => s.clone(),
         None => state.storage.clone(),
@@ -334,6 +343,7 @@ pub(crate) async fn connect_client(
             let (owner, user) = crate::profile::catalog::remember_at(&path, &client).await?;
             state.profile_sync.nudge();
             scoped.bind(&key, &owner, &user).map_err(api_error)?;
+            scoped.accept_password(&key).await?;
             if let Some(change) = remember {
                 crate::profile::selection::record_success(&state.profile_path, change)?;
             }
@@ -628,6 +638,11 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                         .into_iter()
                         .filter_map(|p| {
                             Some(crate::types::SavedMembership {
+                                password_saved: state
+                                    .storage
+                                    .password_item(&server, &p.id)
+                                    .map(|_| true),
+                                username: p.username,
                                 profile_id: p.id,
                                 user_id: p.user_id?,
                                 name: p.name,
@@ -662,6 +677,7 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                 https_port: saved.https_port,
                 profile_username: default_name.or(profile_username),
                 profile_selection: selection,
+                connected_profile_id: clients.session(&server).and_then(|s| s.profile_id.clone()),
                 unread: view.as_ref().map_or(0, |v| {
                     ss_client_core::unread::unread_conversations(v)
                         .try_into()

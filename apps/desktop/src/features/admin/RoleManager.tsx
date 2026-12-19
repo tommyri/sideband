@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
@@ -7,15 +7,19 @@ import type { AdminRole } from '../../lib/generated/AdminRole'
 import type { RoleMember } from '../../lib/generated/RoleMember'
 import { errorText, onChatEvent } from '../chat/api'
 import { refreshVoice } from '../voice/store'
-import { roleSnapshot, roleAction } from './roles'
+import { roleSnapshot, roleAction, modMask, roleDescription } from './roles'
 import { RoleEditor } from './RoleEditor'
 import { MemberRoles } from './MemberRoles'
 import { ChannelOverrides } from './ChannelOverrides'
+import { AdminSurface } from '../settings/AdminSurface'
+import { ModReview } from './RoleAccess'
 import './admin.css'
+import './role-levels.css'
 type Props = { server: string; view: ServerView; connected: boolean; close: () => void }
 type Mode =
   | { kind: 'edit'; role: AdminRole | null }
-  | { kind: 'assign'; member: RoleMember }
+  | { kind: 'assign'; member: RoleMember; baseline: AdminRole[]; saved?: boolean; dirty?: boolean }
+  | { kind: 'mod'; create: boolean }
   | { kind: 'delete'; role: AdminRole }
 export function RoleManager(props: Props) {
   return (
@@ -26,7 +30,6 @@ export function RoleManager(props: Props) {
   )
 }
 function RolePanel({ server, view, connected, close }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const alive = useRef(false)
   const generation = useRef(0)
   const [data, setData] = useState<RoleSnapshot | null>(null)
@@ -59,13 +62,8 @@ function RolePanel({ server, view, connected, close }: Props) {
   }, [server, permitted])
   useEffect(() => {
     alive.current = true
-    const previous = document.activeElement as HTMLElement | null
-    const element = dialog.current
-    element?.showModal()
     return () => {
       alive.current = false
-      element?.close()
-      previous?.focus()
     }
   }, [])
   useEffect(() => {
@@ -93,10 +91,23 @@ function RolePanel({ server, view, connected, close }: Props) {
     try {
       await roleAction(server, action)
       if (!alive.current) return
-      setMode(null)
+      if (action.kind === 'assign' && mode?.kind === 'assign') {
+        setMode({
+          ...mode,
+          member: { ...mode.member, roleIds: action.roles },
+          saved: true,
+          dirty: false,
+        })
+      } else setMode(null)
       setConfirmation('')
       setSaved((n) => n + 1)
-      setNotice('Permissions saved.')
+      setNotice(
+        mode?.kind === 'mod'
+          ? 'Mod created. No members assigned.'
+          : action.kind === 'assign'
+            ? ''
+            : 'Permissions saved.',
+      )
       await refreshVoice(server)
       if (alive.current) await load()
     } catch (e) {
@@ -105,50 +116,76 @@ function RolePanel({ server, view, connected, close }: Props) {
       if (alive.current) setBusy(false)
     }
   }
+  const namedMod = data?.roles.find((role) => role.name.trim().toLowerCase() === 'mod')
+  const canCreateMod = data?.administrator && !namedMod && data.createPosition !== null
+  const counts = new Map<string, number>()
+  for (const member of data?.members ?? [])
+    for (const id of member.roleIds) counts.set(id, (counts.get(id) ?? 0) + 1)
+  function showTab(next: string) {
+    setTab(next)
+    setNotice('')
+    setMode(null)
+  }
+  const review = mode?.kind === 'mod' || mode?.kind === 'assign'
   return (
-    <dialog
-      ref={dialog}
+    <AdminSurface
+      title="Roles and permissions"
       className="admin-dialog role-dialog"
-      aria-labelledby="roles-title"
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!busy) close()
-      }}
+      close={close}
+      busy={busy}
+      dirty={
+        mode?.kind === 'assign'
+          ? mode.dirty
+          : mode?.kind === 'edit' || (mode?.kind === 'delete' && confirmation !== '')
+      }
     >
-      <header>
-        <h2 id="roles-title">Roles and permissions</h2>
-        <button className="button secondary" disabled={busy} onClick={close}>
-          Close
-        </button>
-      </header>
       {!permitted && (
         <p role="alert">Connect to the server with Manage roles or Manage channels permission.</p>
       )}
       {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      <nav className="channel-tools" aria-label="Permission settings">
-        {['roles', 'members', 'overrides'].map((t) => (
+      {notice && (mode || tab !== 'roles') && <p role="status">{notice}</p>}
+      {!review && (
+        <nav className="channel-tools" aria-label="Permission settings">
+          {['roles', 'members', 'overrides'].map((t) => (
+            <button
+              key={t}
+              className="button secondary"
+              disabled={busy || !!mode}
+              aria-pressed={tab === t}
+              onClick={() => showTab(t)}
+            >
+              {t === 'roles' ? 'Roles' : t === 'members' ? 'Member roles' : 'Channel overrides'}
+            </button>
+          ))}
           <button
-            key={t}
             className="button secondary"
-            disabled={busy || !!mode}
-            aria-pressed={tab === t}
-            onClick={() => setTab(t)}
+            disabled={busy || !permitted || loading || !!mode}
+            onClick={() => void load()}
           >
-            {t === 'roles' ? 'Roles' : t === 'members' ? 'Member roles' : 'Channel overrides'}
+            Refresh
           </button>
-        ))}
-        <button
-          className="button secondary"
-          disabled={busy || !permitted || loading || !!mode}
-          onClick={() => void load()}
-        >
-          Refresh
-        </button>
-      </nav>
+        </nav>
+      )}
       {loading && <p role="status">Refreshing permissions…</p>}
       {permitted && data && (
         <>
+          {mode?.kind === 'mod' && (
+            <ModReview
+              create={mode.create}
+              disabled={
+                busy || loading || (mode.create ? !canCreateMod : namedMod?.permissions !== modMask)
+              }
+              cancel={() => setMode(null)}
+              apply={() =>
+                mode.create
+                  ? void mutate({
+                      kind: 'create',
+                      fields: { name: 'Mod', color: null, permissions: modMask },
+                    })
+                  : showTab('members')
+              }
+            />
+          )}
           {mode?.kind === 'edit' && (
             <RoleEditor
               key={mode.role?.id ?? 'new'}
@@ -162,7 +199,13 @@ function RolePanel({ server, view, connected, close }: Props) {
           )}
           {mode?.kind === 'assign' && (
             <MemberRoles
-              key={mode.member.id}
+              key={mode.member.id + saved}
+              saved={!!mode.saved}
+              updateDirty={(dirty) => setMode({ ...mode, dirty })}
+              server={server}
+              baseline={mode.baseline}
+              channels={view.channels}
+              all={() => showTab('roles')}
               original={mode.member}
               data={data}
               own={view.ownUserId}
@@ -220,130 +263,173 @@ function RolePanel({ server, view, connected, close }: Props) {
           )}
           {!mode && tab === 'roles' && (
             <>
-              <p>
-                Highest role first. Drag an editable role onto another to place it above that role,
-                or use Move up and Move down. Protected roles are above your authority.
-              </p>
-              {!data.supportsV2 && (
-                <p>Update the server to enable reordering and clearing role colors.</p>
-              )}
-              <button
-                className="button primary role-create"
-                disabled={busy || loading || !data.manageRoles || data.createPosition === null}
-                onClick={() => setMode({ kind: 'edit', role: null })}
-              >
-                Create role
-              </button>
-              <ol className="role-list">
-                {data.roles.map((r, index) => (
-                  <li
-                    key={r.id}
-                    draggable={
-                      !busy && !loading && data.manageRoles && data.supportsV2 && r.editable
-                    }
-                    onDragStart={(e) => {
-                      setDragged(r.id)
-                      e.dataTransfer.setData('text/plain', r.id)
-                    }}
-                    onDragEnd={() => setDragged('')}
-                    onDragOver={(e) => {
-                      if (r.editable && dragged !== r.id) e.preventDefault()
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      if (
-                        data.manageRoles &&
-                        data.supportsV2 &&
-                        r.editable &&
-                        data.roles.find((v) => v.id === dragged)?.editable &&
-                        dragged !== r.id
-                      )
-                        void mutate({ kind: 'move', role: dragged, before: r.id })
-                      setDragged('')
-                    }}
+              <div className="role-options">
+                <button
+                  className="button secondary"
+                  disabled={busy || loading || !data.manageRoles || data.createPosition === null}
+                  onClick={() => setMode({ kind: 'edit', role: null })}
+                >
+                  Create role
+                </button>
+                {canCreateMod && (
+                  <button
+                    className="button primary"
+                    disabled={busy || loading}
+                    onClick={() => setMode({ kind: 'mod', create: true })}
                   >
-                    <strong>
-                      <span
-                        className="role-swatch"
-                        style={{
-                          backgroundColor:
-                            r.color === null
-                              ? 'currentColor'
-                              : `#${r.color.toString(16).padStart(6, '0')}`,
-                        }}
-                      />
-                      {r.name}
-                    </strong>
-                    <small className={r.editable || r.isDefault ? 'role-position' : undefined}>
-                      {r.isDefault
-                        ? 'Everyone'
-                        : !r.editable
-                          ? 'Protected'
-                          : `Position ${r.position}`}
+                    Create Mod
+                  </button>
+                )}
+                {notice ? (
+                  <small role="status">{notice}</small>
+                ) : (
+                  !canCreateMod && (
+                    <small>
+                      {namedMod && namedMod.permissions !== modMask
+                        ? 'A role named Mod already exists. Review it before editing.'
+                        : 'Highest role first'}
                     </small>
-                    <div className="channel-tools">
-                      <button
-                        className="button secondary"
-                        disabled={busy || loading || !data.manageRoles || !r.editable}
-                        onClick={() => setMode({ kind: 'edit', role: r })}
-                      >
-                        Edit {r.name}
-                      </button>
-                      <button
-                        className="button secondary"
-                        aria-label={`Move ${r.name} up`}
-                        disabled={
-                          busy ||
-                          loading ||
-                          !data.manageRoles ||
-                          !data.supportsV2 ||
-                          !r.editable ||
-                          !data.roles[index - 1]?.editable
-                        }
-                        onClick={() =>
-                          void mutate({
-                            kind: 'move',
-                            role: r.id,
-                            before: data.roles[index - 1]!.id,
-                          })
-                        }
-                      >
-                        <ChevronUp aria-hidden size={18} />
-                      </button>
-                      <button
-                        className="button secondary"
-                        aria-label={`Move ${r.name} down`}
-                        disabled={
-                          busy ||
-                          loading ||
-                          !data.manageRoles ||
-                          !data.supportsV2 ||
-                          !r.editable ||
-                          !data.roles[index + 1]?.editable ||
-                          (index + 2 < data.roles.length && !data.roles[index + 2]?.editable)
-                        }
-                        onClick={() =>
-                          void mutate({
-                            kind: 'move',
-                            role: r.id,
-                            before: data.roles[index + 2]?.id ?? null,
-                          })
-                        }
-                      >
-                        <ChevronDown aria-hidden size={18} />
-                      </button>
-                      <button
-                        className="button secondary"
-                        disabled={
-                          busy || loading || !data.manageRoles || !r.editable || r.isDefault
-                        }
-                        onClick={() => setMode({ kind: 'delete', role: r })}
-                      >
-                        Delete {r.name}
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                  )
+                )}
+              </div>
+              <ol className="role-list">
+                {data.roles.map((r, index) => {
+                  const count = counts.get(r.id) ?? 0
+                  const mod = namedMod?.id === r.id && r.permissions === modMask
+                  const canEdit = !busy && !loading && data.manageRoles && r.editable
+                  return (
+                    <li
+                      key={r.id}
+                      draggable={
+                        !busy && !loading && data.manageRoles && data.supportsV2 && r.editable
+                      }
+                      onDragStart={(e) => {
+                        setDragged(r.id)
+                        e.dataTransfer.setData('text/plain', r.id)
+                      }}
+                      onDragEnd={() => setDragged('')}
+                      onDragOver={(e) => {
+                        if (r.editable && dragged !== r.id) e.preventDefault()
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault()
+                        if (
+                          data.manageRoles &&
+                          data.supportsV2 &&
+                          r.editable &&
+                          data.roles.find((v) => v.id === dragged)?.editable &&
+                          dragged !== r.id
+                        )
+                          void mutate({ kind: 'move', role: dragged, before: r.id })
+                        setDragged('')
+                      }}
+                    >
+                      <div className="role-info">
+                        <div>
+                          <strong>
+                            {r.color !== null && (
+                              <span
+                                className="role-swatch"
+                                style={{
+                                  backgroundColor: '#' + r.color.toString(16).padStart(6, '0'),
+                                }}
+                              />
+                            )}
+                            {r.name}
+                          </strong>
+                          <small>
+                            {r.isDefault
+                              ? 'Automatic'
+                              : !r.editable
+                                ? 'Protected'
+                                : count === 0
+                                  ? 'Unassigned'
+                                  : count === 1
+                                    ? '1 member'
+                                    : count + ' members'}
+                          </small>
+                        </div>
+                        <small>
+                          {mod
+                            ? 'Moderates chat and voice. Can kick members.'
+                            : roleDescription(r.permissions)}
+                        </small>
+                      </div>
+                      <div className="role-actions">
+                        {mod && (
+                          <button
+                            className="button secondary"
+                            aria-label="Review Mod"
+                            disabled={busy || loading}
+                            onClick={() => setMode({ kind: 'mod', create: false })}
+                          >
+                            Review
+                          </button>
+                        )}
+                        <button
+                          className={'button secondary' + (mod ? ' role-extra' : '')}
+                          aria-label={'Edit ' + r.name}
+                          disabled={!canEdit}
+                          onClick={() => setMode({ kind: 'edit', role: r })}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="button secondary role-extra"
+                          aria-label={`Move ${r.name} up`}
+                          disabled={
+                            busy ||
+                            loading ||
+                            !data.manageRoles ||
+                            !data.supportsV2 ||
+                            !r.editable ||
+                            !data.roles[index - 1]?.editable
+                          }
+                          onClick={() =>
+                            void mutate({
+                              kind: 'move',
+                              role: r.id,
+                              before: data.roles[index - 1]!.id,
+                            })
+                          }
+                        >
+                          <ChevronUp aria-hidden size={18} />
+                        </button>
+                        <button
+                          className="button secondary role-extra"
+                          aria-label={`Move ${r.name} down`}
+                          disabled={
+                            busy ||
+                            loading ||
+                            !data.manageRoles ||
+                            !data.supportsV2 ||
+                            !r.editable ||
+                            !data.roles[index + 1]?.editable ||
+                            (index + 2 < data.roles.length && !data.roles[index + 2]?.editable)
+                          }
+                          onClick={() =>
+                            void mutate({
+                              kind: 'move',
+                              role: r.id,
+                              before: data.roles[index + 2]?.id ?? null,
+                            })
+                          }
+                        >
+                          <ChevronDown aria-hidden size={18} />
+                        </button>
+                        <button
+                          className="button secondary role-extra"
+                          aria-label={'Delete ' + r.name}
+                          title={'Delete ' + r.name}
+                          disabled={!canEdit || r.isDefault}
+                          onClick={() => setMode({ kind: 'delete', role: r })}
+                        >
+                          <Trash2 aria-hidden size={16} />
+                        </button>
+                      </div>
+                    </li>
+                  )
+                })}
               </ol>
             </>
           )}
@@ -368,7 +454,7 @@ function RolePanel({ server, view, connected, close }: Props) {
                       <button
                         className="button secondary"
                         disabled={busy || loading || !m.editable}
-                        onClick={() => setMode({ kind: 'assign', member: m })}
+                        onClick={() => setMode({ kind: 'assign', member: m, baseline: data.roles })}
                       >
                         Assign roles to {m.name}
                       </button>
@@ -393,6 +479,6 @@ function RolePanel({ server, view, connected, close }: Props) {
             ))}
         </>
       )}
-    </dialog>
+    </AdminSurface>
   )
 }

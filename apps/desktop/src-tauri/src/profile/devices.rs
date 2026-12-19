@@ -20,7 +20,7 @@ use crate::{
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
-use ss_client_core::{ConnectionState, ServerAddr, profile::devices::ProfileDevices};
+use ss_client_core::{ServerAddr, profile::devices::ProfileDevices};
 use ss_net::pins::{PinStore, ServerId};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -298,17 +298,14 @@ fn order(rec: &Record, path: &Path, pending: &Queue) -> Vec<String> {
 }
 
 fn access(state: &AppState, rec: &Record, server: &ServerId) -> Option<ProfileDevices> {
-    if let Some(client) = state.client(server)
-        && client.state().read().connection == ConnectionState::Connected
-        && let Ok(access) = client.profile_device_access()
-    {
-        return Some(access);
-    }
     let member = rec
         .profile
         .memberships
         .iter()
         .find(|m| m.server_id().ok().as_ref() == Some(server))?;
+    if let Some(client) = relay::connected_member(state, server, member) {
+        return client.profile_device_access().ok();
+    }
     let token = state
         .storage
         .profile_session(server, &rec.profile.key_id, &member.user_id)?;

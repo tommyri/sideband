@@ -27,7 +27,50 @@ pub enum ConnectionState {
     /// with their nonce while voice membership and pending acknowledgements settle.
     Restoring,
     /// Authentication, certificate approval, or a protocol failure needs the host.
-    Failed(String),
+    Failed(ConnectionFailure),
+}
+
+/// A terminal failure and any machine-readable reason supplied by the server.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct ConnectionFailure {
+    message: String,
+    code: Option<v1::ErrorCode>,
+}
+
+impl From<&crate::Error> for ConnectionFailure {
+    fn from(error: &crate::Error) -> Self {
+        Self {
+            message: error.to_string(),
+            code: match error {
+                crate::Error::Server { code, .. } => v1::ErrorCode::try_from(*code).ok(),
+                _ => None,
+            },
+        }
+    }
+}
+
+impl From<&str> for ConnectionFailure {
+    fn from(message: &str) -> Self {
+        Self {
+            message: message.into(),
+            code: None,
+        }
+    }
+}
+
+impl ConnectionState {
+    /// A password challenge that paused automatic reconnect until explicit action.
+    pub fn server_password_error(&self) -> Option<u32> {
+        let Self::Failed(failure) = self else {
+            return None;
+        };
+        match failure.code? {
+            reason @ (v1::ErrorCode::ServerPasswordRequired
+            | v1::ErrorCode::ServerPasswordInvalid) => Some(reason as u32),
+            _ => None,
+        }
+    }
 }
 
 /// Subscribe before reading the state snapshot. On broadcast lag, read the

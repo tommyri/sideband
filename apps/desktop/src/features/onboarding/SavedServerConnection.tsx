@@ -1,3 +1,5 @@
+import { ServerPasswordDialog } from './ServerPasswordDialog'
+import { passwordProblem, type PasswordInput, type PasswordProblem } from './serverPassword'
 import { useEffect, useRef, useState } from 'react'
 import type { ApiError, ServerSummary } from '../../lib/bindings'
 import { useAppStore } from '../../store/app-store'
@@ -22,6 +24,13 @@ export function SavedServerConnection({
   const servers = useAppStore((s) => s.servers)
   const target = servers.find((s) => s.id === preferred?.serverId)
   const member = target && preferred && membership(target, preferred)
+  const interrupted = server.status.kind === 'failed' ? server.status.passwordError : undefined
+  const resumeProfile = interrupted ? server.connectedProfileId : undefined
+  const profileId = resumeProfile ?? server.profileSelection?.defaultId ?? 'primary'
+  const profile = server.profileSelection?.memberships.find((m) => m.profileId === profileId)
+  const [problem, setProblem] = useState<PasswordProblem | undefined>(() =>
+    passwordProblem('server_' + interrupted),
+  )
   const connecting = useRef(false)
   const [stopped, setStopped] = useState<ServerStop>()
   const firstAction = useRef<HTMLButtonElement>(null)
@@ -39,7 +48,7 @@ export function SavedServerConnection({
   function signInOptions() {
     useAppStore.getState().setConnectOpen(true, server)
   }
-  async function enter() {
+  async function enter(password?: PasswordInput) {
     if (connecting.current) return
     connecting.current = true
     setPending(true)
@@ -47,16 +56,19 @@ export function SavedServerConnection({
     setError('')
     const { profileUsername } = server
     try {
-      if (server.profileSelection && !server.profileSelection.defaultId) {
+      if (!resumeProfile && server.profileSelection && !server.profileSelection.defaultId) {
         useAppStore.getState().setConnectOpen(true, server, false, 'pick')
         return
       }
-      const result = await reconnect(server)
+      const result = await reconnect(server, undefined, password, resumeProfile)
       useAppStore.getState().applyReconnectResult(result)
     } catch (e) {
       const app = useAppStore.getState()
       if (!connecting.current || app.selectedServerId !== server.id || app.connectOpen) return
       const failure = e as Partial<ApiError> | null
+      const challenge = passwordProblem(failure?.code, !!password)
+      setProblem(challenge)
+      if (challenge) return
       const intent = recoveryIntent(failure?.code)
       const reason = serverStop(failure)
       const problem = connectionReason(failure?.code)
@@ -100,6 +112,19 @@ export function SavedServerConnection({
     )
   return (
     <section className="saved-server-connection" aria-label="Connect to saved server">
+      {problem && (
+        <ServerPasswordDialog
+          server={serverName(server)}
+          target={server}
+          profile={profile?.name ?? profileName ?? server.profileUsername ?? 'Your profile'}
+          username={profile?.username}
+          saved={{ serverId: server.id, profileId }}
+          problem={problem}
+          pending={pending}
+          submit={(input) => void enter(input)}
+          back={() => setProblem(undefined)}
+        />
+      )}
       {stopped && (
         <ConnectionStopped
           reason={stopped}
@@ -122,11 +147,13 @@ export function SavedServerConnection({
         >
           {pending
             ? 'Connecting…'
-            : server.profileSelection && !server.profileSelection.defaultId
-              ? 'Connect'
-              : server.profileUsername
-                ? `Connect as ${profileName ?? server.profileUsername}`
-                : 'Connect to server'}
+            : resumeProfile && profile
+              ? `Connect as ${profile.name}`
+              : server.profileSelection && !server.profileSelection.defaultId
+                ? 'Connect'
+                : server.profileUsername
+                  ? `Connect as ${profileName ?? server.profileUsername}`
+                  : 'Connect to server'}
         </button>
         {preferred && (
           <button className="button secondary" onClick={() => select(null)}>

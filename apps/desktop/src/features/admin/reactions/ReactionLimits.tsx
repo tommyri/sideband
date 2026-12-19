@@ -21,12 +21,15 @@ export function ReactionLimits({
   server,
   disabled,
   onDirty,
+  onSaving,
 }: {
   server: string
   /** The surrounding dialog is busy or asking to discard. */
   disabled: boolean
   /** Whether there are unsaved edits, for the dialog's discard question. */
   onDirty: (dirty: boolean) => void
+  /** Keep the section mounted until the native write settles. */
+  onSaving?: (busy: boolean) => void
 }) {
   const inputs = useRef<Partial<Record<ReactionLimitKey, HTMLInputElement | null>>>({})
   const mounted = useRef(false)
@@ -117,6 +120,7 @@ export function ReactionLimits({
     const sent: Drafts = { ...drafts }
     setOutcome(null)
     setBusy(true)
+    onSaving?.(true)
     try {
       const input = limitUpdate(server, view, sent)
       if (input) {
@@ -136,6 +140,7 @@ export function ReactionLimits({
       })
       if (conflict) refresh()
     } finally {
+      onSaving?.(false)
       if (mounted.current) setBusy(false)
     }
   }

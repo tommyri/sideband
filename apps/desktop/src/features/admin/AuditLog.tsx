@@ -1,3 +1,4 @@
+import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -18,7 +19,6 @@ export function AuditLog({
   close: () => void
 }) {
   const time = useTime()
-  const dialog = useRef<HTMLDialogElement>(null)
   const generation = useRef(0)
   const [rows, setRows] = useState<AuditEntryView[]>([])
   const [loading, setLoading] = useState(false)
@@ -59,15 +59,6 @@ export function AuditLog({
     [server, permitted, filters],
   )
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    const element = dialog.current
-    element?.showModal()
-    return () => {
-      element?.close()
-      previous?.focus()
-    }
-  }, [])
-  useEffect(() => {
     const requests = generation
     // Synchronize the page with the remote server when its query or connection changes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -100,21 +91,7 @@ export function AuditLog({
     setFilters({ ...emptyFilters })
   }
   return (
-    <dialog
-      className="admin-dialog audit-dialog"
-      ref={dialog}
-      aria-labelledby="audit-title"
-      onCancel={(event) => {
-        event.preventDefault()
-        close()
-      }}
-    >
-      <header>
-        <h2 id="audit-title">Audit log</h2>
-        <button className="button secondary" onClick={close}>
-          Close
-        </button>
-      </header>
+    <AdminSurface title="Audit log" className="admin-dialog audit-dialog" close={close}>
       <p>Review server activity. Filters match exactly; dates use your local time.</p>
       {!connected && <p role="status">Reconnect to view the audit log.</p>}
       {!view.canViewAuditLog && (
@@ -242,6 +219,6 @@ export function AuditLog({
           )}
         </>
       )}
-    </dialog>
+    </AdminSurface>
   )
 }

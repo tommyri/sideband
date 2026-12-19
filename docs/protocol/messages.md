@@ -86,6 +86,7 @@ First message on the control stream.
 | `profile` | 10 | [`ProfileAuth`](#profileauth) | `oneof auth` | Connection-bound, server-scoped profile credential. |
 | `recover_profile` | 12 | [`RecoverProfile`](#recoverprofile) | `oneof auth` | Enroll a replacement for an existing profile membership. |
 | `paged_welcome` | 13 | `bool` |  | Opt in to bounded initial state. Only Welcome.paging selects this mode. |
+| `server_password` | 14 | `string` |  | Only on the second Hello after SERVER_PASSWORD_REQUIRED. The first Hello supplies the profile or session credential, the second only this password. |
 
 Reserved: `7, 8`; `"login", "register"`.
 
@@ -594,6 +595,8 @@ Named codes match docs/plan/02-protocol.md section 3.
 | `ERROR_CODE_PROTOCOL_VERSION` | 9 |  |
 | `ERROR_CODE_MESSAGE_REACTION_LIMIT` | 10 | `AddReaction`: the emoji is new to a message that already has the most different emoji the server allows. |
 | `ERROR_CODE_MEMBER_REACTION_LIMIT` | 11 | `AddReaction`: the member already has the most reactions the server allows on that message. |
+| `ERROR_CODE_SERVER_PASSWORD_REQUIRED` | 12 | Reply with a password-only Hello on the same verified control stream. |
+| `ERROR_CODE_SERVER_PASSWORD_INVALID` | 13 | Stop automatic retries until the member supplies a new server password. |
 
 ### `UserKind`
 

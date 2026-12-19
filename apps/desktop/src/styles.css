@@ -1092,7 +1092,7 @@ textarea:focus-visible {
   padding-top: 24px;
   margin-block: 24px 32px;
 }
-.saved-server-connection h2 {
+.saved-server-connection > h2 {
   margin-bottom: 8px;
   font-size: 18px;
   font-weight: 600;
@@ -1104,7 +1104,7 @@ textarea:focus-visible {
   flex-wrap: wrap;
   margin-block: 20px 12px;
 }
-.saved-server-connection [role='alert'] {
+.saved-server-connection > [role='alert'] {
   color: var(--text);
 }
 .server-home p {

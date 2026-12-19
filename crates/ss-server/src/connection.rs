@@ -99,7 +99,7 @@ impl AuthedContext {
 /// Accept loop that authenticates `Hello` before dispatching.
 pub struct Server {
     pool: Arc<crate::db::Pool>,
-    auth: Auth,
+    auth: Arc<Auth>,
     sessions: Arc<auth::Sessions>,
     perms: Arc<PermissionService>,
     roles: Roles,
@@ -160,11 +160,12 @@ impl Server {
             messages.previews(),
             bus.clone(),
         ));
-        let sessions = Arc::new(auth::Sessions::new(Arc::clone(&pool)));
+        let auth = Arc::new(Auth::new(Arc::clone(&pool)));
+        let sessions = Arc::clone(&auth.sessions);
         let bots = Arc::new(Bots::new(Arc::clone(&perms), Arc::clone(&sessions)));
         Ok(Self {
             pool: Arc::clone(&pool),
-            auth: Auth::new(Arc::clone(&pool)),
+            auth,
             bots: Arc::clone(&bots),
             sessions,
             roles: Roles::new(Arc::clone(&perms)),
@@ -234,7 +235,7 @@ impl Server {
     /// History, uploads, audit, incoming webhooks, and the bot API. `run`
     /// binds this.
     pub fn public_routes(self: &Arc<Self>) -> axum::Router {
-        let auth = Arc::new(Auth::new(Arc::clone(&self.pool)));
+        let auth = Arc::clone(&self.auth);
         let perms = Arc::clone(&self.perms);
         // Attachment and emoji uploads share the upload rate and transfers.
         let uploads = crate::http::attachments::Shared::new(&self.files);
@@ -404,16 +405,7 @@ impl Server {
         let mut stream = timeout(OPEN_TIMEOUT, connection.accept_control())
             .await
             .map_err(|_| Error::Timeout)??;
-        let envelope = timeout(OPEN_TIMEOUT, stream.recv())
-            .await
-            .map_err(|_| Error::Timeout)??;
-        let request_id = envelope.request_id;
-        let Some(Msg::Hello(mut hello)) = envelope.msg else {
-            return reject(&connection, &mut stream, &hello_failure(request_id)).await;
-        };
-        if let Some(refusal) = hello_refusal(request_id, &hello) {
-            return reject(&connection, &mut stream, &refusal).await;
-        }
+        let (request_id, mut hello) = self.receive_hello(&connection, &mut stream, peer).await?;
         let authed = match self
             .authenticate(&mut hello, connection.quic(), peer, request_id)
             .await
@@ -510,7 +502,38 @@ impl Server {
         conn
     }
 
-    /// Spends the per-address Hello quota, checks the credentials, and wipes
+    async fn receive_hello(
+        &self,
+        connection: &Connection,
+        stream: &mut ServerStream,
+        peer: IpAddr,
+    ) -> Result<(u32, zeroize::Zeroizing<v1::Hello>), Error> {
+        let envelope = timeout(OPEN_TIMEOUT, stream.recv())
+            .await
+            .map_err(|_| Error::Timeout)??;
+        let mut request_id = envelope.request_id;
+        let Some(Msg::Hello(hello)) = envelope.msg else {
+            return reject(connection, stream, &hello_failure(request_id)).await;
+        };
+        let mut hello = zeroize::Zeroizing::new(hello);
+        if let Some(refusal) = hello_refusal(request_id, &hello) {
+            return reject(connection, stream, &refusal).await;
+        }
+        if let Err(wait) = self.hellos.check(&limits::peer_key(peer)) {
+            return reject(
+                connection,
+                stream,
+                &v1::ServerEnvelope::rate_limited(request_id, "too many connection attempts", wait),
+            )
+            .await;
+        }
+        if !matches!(hello.auth, Some(v1::hello::Auth::BotToken(_))) {
+            request_id = password_challenge(&self.pool, stream, &mut hello, request_id).await?;
+        }
+        Ok((request_id, hello))
+    }
+
+    /// Checks the credentials and wipes
     /// them from `hello`. `Err` is the frame to send before closing.
     async fn authenticate(
         &self,
@@ -519,14 +542,6 @@ impl Server {
         peer: IpAddr,
         request_id: u32,
     ) -> Result<auth::Authenticated, Box<v1::ServerEnvelope>> {
-        if let Err(wait) = self.hellos.check(&limits::peer_key(peer)) {
-            scrub(hello);
-            return Err(Box::new(v1::ServerEnvelope::rate_limited(
-                request_id,
-                "too many connection attempts",
-                wait,
-            )));
-        }
         let profile = match &hello.auth {
             Some(v1::hello::Auth::Profile(auth)) => Some(auth),
             Some(v1::hello::Auth::RecoverProfile(recover)) => recover.proof.as_deref(),
@@ -547,7 +562,7 @@ impl Server {
         } else {
             self.auth.hello(hello).await.map(|user| (user, false))
         };
-        scrub(hello);
+        zeroize::Zeroize::zeroize(hello);
         if let Ok((authed, registered)) = &outcome
             && (*registered || (authed.bot && self.bots.first_sign_in(authed.user.id)))
         {
@@ -1807,34 +1822,51 @@ fn error_envelope(
     }
 }
 
-/// Overwrites the credentials in a `Hello` once they have been checked, so
-/// the invite code and token bytes do not linger in freed memory.
-fn scrub(hello: &mut v1::Hello) {
-    use zeroize::Zeroize;
-    match hello.auth.as_mut() {
-        Some(v1::hello::Auth::Profile(profile)) => {
-            if let Some(register) = &mut profile.register {
-                register.invite_code.zeroize();
-            }
-        }
-        Some(v1::hello::Auth::RecoverProfile(recover)) => {
-            if let Some(register) = recover
-                .proof
-                .as_mut()
-                .and_then(|proof| proof.register.as_mut())
-            {
-                register.invite_code.zeroize();
-            }
-        }
-        Some(
-            v1::hello::Auth::SessionToken(token)
-            | v1::hello::Auth::ResumeToken(token)
-            | v1::hello::Auth::BotToken(token),
-        ) => {
-            token.zeroize();
-        }
-        None => {}
+/// Ask for a password only after TLS and only when required. The first
+/// Hello's identity stays fixed. No accounts are touched during this exchange.
+async fn password_challenge(
+    pool: &crate::db::Pool,
+    stream: &mut ServerStream,
+    hello: &mut v1::Hello,
+    id: u32,
+) -> Result<u32, Error> {
+    use crate::db::settings;
+    if !hello.server_password.is_empty() {
+        return Err(Error::Protocol);
     }
+    let required = {
+        let mut conn = pool.read().await.map_err(|_| Error::Protocol)?;
+        settings::get(&mut conn, settings::SERVER_PASSWORD)
+            .await
+            .map_err(|_| Error::Protocol)?
+            .is_some()
+    };
+    if !required {
+        return Ok(id);
+    }
+    let error = auth::Error::ServerPasswordRequired;
+    stream
+        .send(&v1::ServerEnvelope::error(
+            id,
+            error.code(),
+            error.wire_message(),
+        ))
+        .await?;
+    let response = timeout(OPEN_TIMEOUT, stream.recv())
+        .await
+        .map_err(|_| Error::Timeout)??;
+    let Some(Msg::Hello(reply)) = response.msg else {
+        return Err(Error::Protocol);
+    };
+    let mut reply = zeroize::Zeroizing::new(reply);
+    if response.request_id <= id
+        || hello_refusal(response.request_id, &reply).is_some()
+        || reply.auth.is_some()
+    {
+        return Err(Error::Protocol);
+    }
+    hello.server_password = std::mem::take(&mut reply.server_password);
+    Ok(response.request_id)
 }
 
 fn unsupported(request_id: u32) -> v1::ServerEnvelope {

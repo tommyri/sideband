@@ -1,3 +1,4 @@
+import { chooseTool } from './administration.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
 
@@ -51,7 +52,8 @@ export async function checkOrganization(page, url, member, openGeneral) {
   const server = button('Server menu for Night Shift')
   await server.click()
   await capture('menu')
-  await page.getByRole('menuitem', { name: 'Manage channels' }).click()
+  await page.getByRole('menuitem', { name: 'Server administration' }).click()
+  await chooseTool(page, 'Manage channels')
   const modal = page.getByRole('dialog', { name: 'Manage channels' })
   const grip = (name) => modal.getByTitle('Drag ' + name, { exact: true })
   const row = (name) =>

@@ -340,6 +340,42 @@ pub(super) struct Endpoint {
     pub(super) link: Result<(RelayAccess, Arc<RelayKey>), RelayReach>,
 }
 
+// A protected relay requires the grant from the matching live connection.
+// A standalone saved bearer works only where the server still permits it.
+fn relay_session(
+    state: &AppState,
+    profile: &ss_client_core::profile::ProfileState,
+    id: &ServerId,
+) -> Result<Option<RelayAccess>, ApiError> {
+    let Some(member) = profile
+        .memberships
+        .iter()
+        .find(|m| m.server_id().ok().as_ref() == Some(id))
+    else {
+        return Ok(None);
+    };
+    if let Some(client) = super::connected_member(state, id, member) {
+        return client.relay_access().map(Some).map_err(api_error);
+    }
+    let Some(token) = state
+        .storage
+        .profile_session(id, &profile.key_id, &member.user_id)
+    else {
+        return Ok(None);
+    };
+    let Some(policy) = state.pins.policy(id).map_err(storage_error)? else {
+        return Ok(None);
+    };
+    let address = ServerAddr {
+        host: member.host.clone(),
+        port: member.port,
+        https_port: member.https_port,
+    };
+    RelayAccess::new(&address, policy, token)
+        .map(Some)
+        .map_err(api_error)
+}
+
 async fn endpoints(state: &AppState, path: &Path) -> Result<Vec<Endpoint>, ApiError> {
     let Some(rec) = record(path)? else {
         return Ok(Vec::new());
@@ -350,36 +386,14 @@ async fn endpoints(state: &AppState, path: &Path) -> Result<Vec<Endpoint>, ApiEr
     let mut endpoints = Vec::new();
     for relay in choice.servers() {
         let id = parse_server_id(&relay.id)?;
-        let session = rec
-            .profile
-            .memberships
-            .iter()
-            .find(|m| m.server_id().ok().as_ref() == Some(&id))
-            .and_then(|member| {
-                let token =
-                    state
-                        .storage
-                        .profile_session(&id, &rec.profile.key_id, &member.user_id)?;
-                Some((member, token))
-            });
-        let link = match (session, state.pins.policy(&id).map_err(storage_error)?) {
-            (Some((member, token)), Some(policy)) => {
-                match state.relay_keys.get(rec.profile.key_id.clone(), id).await {
-                    Ok(Some(key)) => {
-                        let address = ServerAddr {
-                            host: member.host.clone(),
-                            port: member.port,
-                            https_port: member.https_port,
-                        };
-                        let access =
-                            RelayAccess::new(&address, policy, token).map_err(api_error)?;
-                        Ok((access, key))
-                    }
-                    // The credential store is locked. Try again on the next poll.
-                    _ => Err(RelayReach::Available),
-                }
-            }
-            _ => Err(RelayReach::SignIn),
+        let access = relay_session(state, &rec.profile, &id)?;
+        let link = match access {
+            Some(access) => match state.relay_keys.get(rec.profile.key_id.clone(), id).await {
+                Ok(Some(key)) => Ok((access, key)),
+                // The credential store is locked. Try again on the next poll.
+                _ => Err(RelayReach::Available),
+            },
+            None => Err(RelayReach::SignIn),
         };
         endpoints.push(Endpoint { id: relay.id, link });
     }

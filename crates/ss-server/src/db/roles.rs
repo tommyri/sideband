@@ -1,8 +1,8 @@
 //! `roles` and `user_roles` rows.
 //!
 //! [`EVERYONE_ROLE_ID`] and [`ADMIN_ROLE_ID`] are the rows seeded by the
-//! initial migration. `@everyone` is the default role at position 0. `Admin`
-//! carries [`ss_core::Permissions::ADMINISTRATOR`] at position 1.
+//! initial migration. Fresh databases keep both ids and insert an unassigned Mod
+//! between the automatic baseline (User) and Admin.
 
 use sqlx::SqliteConnection;
 use ss_core::{Id, Permissions, Timestamp};
@@ -19,6 +19,31 @@ pub const EVERYONE_ROLE_ID: Id = Id::from_bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 
 /// Seeded `Admin` role.
 pub const ADMIN_ROLE_ID: Id = Id::from_bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]);
+
+/// Called once, only in the new database initialization transaction.
+/// Upgrades must not change any existing server's names, ranks or grants.
+pub(super) async fn seed(conn: &mut SqliteConnection) -> Result<(), Error> {
+    sqlx::query("UPDATE roles SET name = 'User' WHERE id = ?")
+        .bind(EVERYONE_ROLE_ID)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("UPDATE roles SET position = 2 WHERE id = ?")
+        .bind(ADMIN_ROLE_ID)
+        .execute(&mut *conn)
+        .await?;
+    insert(
+        conn,
+        NewRole {
+            id: Id::generate(),
+            name: "Mod".into(),
+            color: None,
+            permissions: Permissions::MODERATOR,
+            position: 1,
+        },
+    )
+    .await?;
+    Ok(())
+}
 
 /// Fields stored on insert. `is_default` is false. The repository sets `created_at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,10 +246,80 @@ mod tests {
     use ss_core::Permissions;
 
     use super::{
-        ADMIN_ROLE_ID, EVERYONE_ROLE_ID, NewRole, RoleUpdate, assign, delete, get, insert,
-        roles_for_user, unassign, update,
+        ADMIN_ROLE_ID, EVERYONE_ROLE_ID, NewRole, RoleUpdate, assign, delete, get, grants, insert,
+        list, roles_for_user, unassign, update,
     };
     use crate::db::testing;
+
+    #[tokio::test]
+    async fn reopening_preserves_renamed_defaults_and_removed_mod() {
+        let db = testing::pool().await;
+        let mut conn = db.write().await;
+        let seeded = list(&mut conn).await.unwrap();
+        delete(&mut conn, seeded[1].id).await.unwrap();
+        sqlx::query("UPDATE roles SET name = 'Community', position = 5 WHERE id = ?")
+            .bind(EVERYONE_ROLE_ID)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        let existing = list(&mut conn).await.unwrap();
+        drop(conn);
+        let reopened = crate::db::Pool::open(db.path()).await.unwrap();
+        assert_eq!(list(&mut *reopened.write().await).await.unwrap(), existing);
+    }
+
+    #[tokio::test]
+    async fn reopening_preserves_custom_mod_user_and_private_channel_access() {
+        use crate::db::channels;
+        let db = testing::pool().await;
+        let mut conn = db.write().await;
+        let member = testing::user(&mut conn, 1).await;
+        let room = testing::text_channel(&mut conn, 2, member.id).await;
+        channels::mark_private(&mut conn, room.id).await.unwrap();
+        let rows = list(&mut conn).await.unwrap();
+        delete(&mut conn, rows[1].id).await.unwrap();
+        sqlx::query("UPDATE roles SET name = 'Residents', permissions = 512 WHERE id = ?")
+            .bind(EVERYONE_ROLE_ID)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        for (name, rank) in [("Mod", 7), ("User", 11)] {
+            let role = insert(
+                &mut conn,
+                NewRole {
+                    id: testing::id(rank),
+                    name: name.into(),
+                    color: Some(0x0012_3456),
+                    permissions: Permissions::KICK_MEMBERS,
+                    position: i64::from(rank),
+                },
+            )
+            .await
+            .unwrap();
+            assign(&mut conn, member.id, role.id).await.unwrap();
+            channels::set_override(
+                &mut conn,
+                room.id,
+                role.id,
+                Permissions::empty(),
+                Permissions::SEND_MESSAGES,
+            )
+            .await
+            .unwrap();
+        }
+        let existing = list(&mut conn).await.unwrap();
+        let assigned = grants(&mut conn).await.unwrap();
+        let overrides = channels::overrides(&mut conn, room.id).await.unwrap();
+        drop(conn);
+        let reopened = crate::db::Pool::open(db.path()).await.unwrap();
+        let mut conn = reopened.write().await;
+        assert_eq!(list(&mut conn).await.unwrap(), existing);
+        assert_eq!(grants(&mut conn).await.unwrap(), assigned);
+        assert_eq!(
+            channels::overrides(&mut conn, room.id).await.unwrap(),
+            overrides
+        );
+    }
 
     #[tokio::test]
     async fn seeds_match_core_and_grants_round_trip() {
@@ -237,14 +332,21 @@ mod tests {
         assert_eq!(everyone.position, 0);
         assert!(!admin.is_default);
         assert_eq!(admin.permissions, Permissions::ADMIN);
-        assert_eq!(admin.position, 1);
+        assert_eq!(admin.position, 2);
+        assert_eq!(everyone.name, "User");
+        let rows = list(&mut conn).await.unwrap();
+        assert_eq!(rows[1].name, "Mod");
+        assert_eq!(rows[1].position, 1);
+        assert_eq!(rows[1].permissions.bits(), 8_389_040);
+        assert!(!rows[1].is_default);
+        assert_eq!(grants(&mut conn).await.unwrap(), []);
 
         let user = testing::user(&mut conn, 1).await;
         let custom = insert(
             &mut conn,
             NewRole {
                 id: testing::id(3),
-                name: "Mod".into(),
+                name: "Audio".into(),
                 color: Some(0x0033_6699),
                 permissions: Permissions::MUTE_MEMBERS,
                 position: 2,

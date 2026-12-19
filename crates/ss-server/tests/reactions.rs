@@ -1641,6 +1641,7 @@ async fn settings_edits_reach_bots_without_private_fields() {
                         "name": "New name",
                         "description": "managers only",
                         "registrationMode": "invite",
+                        "serverPasswordRequired": false,
                         "publicIcon": false,
                         "profileSync": false,
                         "revision": "0",

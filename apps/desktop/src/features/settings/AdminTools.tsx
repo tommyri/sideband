@@ -10,32 +10,34 @@ import { InviteManager } from '../admin/InviteManager'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 
-import { adminTools, type AdminTool } from './adminPermissions'
-export function AdminDialog({
+import type { AdminTool } from './adminPermissions'
+import { EmojiAdmin } from '../admin/emoji/EmojiAdmin'
+
+export function AdminToolBody({
   tool,
   summary,
   view,
   close,
 }: {
-  tool: AdminTool | null
-  summary?: ServerSummary
+  tool: AdminTool
+  summary: ServerSummary
   view: ServerView
   close: () => void
 }) {
-  if (!summary || !tool || !adminTools(view).some((item) => item.tool === tool)) return null
   const server = summary.id
   const connected = summary.status.kind === 'connected'
   return (
     <>
       {tool === 'invites' && (
         <InviteManager
-          key={`${server}:${view.ownUserId}`}
+          key={`${server}:${view.ownUserId}:${view.canManageInvites}:${view.canCreateInvites}`}
           server={summary}
           view={view}
           connected={connected}
           close={close}
         />
       )}
+      {tool === 'emoji' && <EmojiAdmin server={summary} view={view} />}
       {tool === 'members' && (
         <MemberManager
           key={`${server}:${view.ownUserId}`}

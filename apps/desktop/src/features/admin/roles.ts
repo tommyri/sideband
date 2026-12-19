@@ -6,6 +6,9 @@ export const roleSnapshot = (serverId: string) =>
   invokeBridge<RoleSnapshot>('role_admin_snapshot', { serverId })
 export const roleAction = (serverId: string, action: RoleAction) =>
   invokeBridge<void>('role_admin_action', { serverId, action })
+export type Access = { server: string; channels: Record<string, string> }
+export const roleAccess = (serverId: string, member: string, roles: string[]) =>
+  invokeBridge<Access>('role_access', { serverId, member, roles })
 export const roleOverrides = (serverId: string, channel: string) =>
   invokeBridge<Override[]>('role_overrides', { serverId, channel })
 // Each row's index is its permission bit (`crates/ss-core/src/permissions.rs`).
@@ -18,7 +21,7 @@ export const permissions = [
   ['Kick members', 'Moderation', 'Disconnect lower-ranked members. They can join again.'],
   ['Ban members', 'Moderation', 'Keep lower-ranked members from returning to the server.'],
   ['Mute members', 'Moderation', 'Server-mute lower-ranked members.'],
-  ['Move members', 'Moderation', 'Move lower-ranked members between voice channels.'],
+  ['Move members', 'Moderation', 'Move peers and lower ranks past Connect and room limits.'],
   ['View channel', 'Text and voice', 'See this channel.'],
   ['Send messages', 'Text and voice', 'Post messages; also requires View channel.'],
   [
@@ -54,4 +57,18 @@ export function setOverride(value: Override, bit: number, mode: string): Overrid
     allow: toggle(value.allow, bit, mode === 'allow'),
     deny: toggle(value.deny, bit, mode === 'deny'),
   }
+}
+
+// Keep in sync with ss_core::Permissions::MODERATOR.
+export const modMask = [4, 5, 7, 8, 23].reduce((mask, bit) => toggle(mask, bit, true), '0')
+export function roleDescription(mask: string) {
+  if (has(mask, 0)) return 'Full server access, including private channels.'
+  if (mask === modMask) return 'Kick, time out, mute, move and manage messages.'
+  if (mask === '5631488') return 'Chat, upload, react, join voice, share screens and invite.'
+  return (
+    permissions
+      .filter((_, bit) => has(mask, bit))
+      .map(([name]) => name)
+      .join(', ') || 'No additional permissions.'
+  )
 }

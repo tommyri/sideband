@@ -8,8 +8,8 @@ use ss_core::{Id, Timestamp};
 use ss_proto::{profile, v1};
 
 use super::{
-    Auth, Authenticated, Error, classify, db, device_name, insert_member, issue_session,
-    load_person, users, validate_username,
+    Auth, Authenticated, Error, db, device_name, insert_member, issue_session, load_person, users,
+    validate_username,
 };
 
 impl Auth {
@@ -26,6 +26,8 @@ impl Auth {
         binding: &[u8; 32],
     ) -> Result<(Authenticated, bool), Error> {
         self.limit(peer)?;
+        let admission =
+            super::server_password::Admission::verify(&self.pool, &hello.server_password).await?;
         if auth.membership_key.len() != 32
             || auth.device_key.len() != 32
             || auth.device_key == auth.membership_key
@@ -47,6 +49,7 @@ impl Auth {
         let name = device_name(hello);
         let mut guard = self.pool.write().await;
         let mut tx = guard.begin().await.map_err(db::Error::from)?;
+        admission.recheck(&mut tx).await?;
         let recovery = match &hello.auth {
             Some(v1::hello::Auth::RecoverProfile(recover)) => Some(recover),
             _ => None,
@@ -141,8 +144,7 @@ async fn enroll(
     device_name: &str,
 ) -> Result<(db::User, Id), Error> {
     validate_username(&register.username)?;
-    let kind = classify(conn, &register.invite_code, Timestamp::now()).await?;
-    let user = insert_member(conn, &register.username, kind, &register.invite_code).await?;
+    let user = insert_member(conn, &register.username, &register.invite_code).await?;
     sqlx::query("INSERT INTO profile_memberships (membership_key, user_id) VALUES (?, ?)")
         .bind(auth.membership_key.as_ref())
         .bind(user.id)

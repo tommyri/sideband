@@ -468,6 +468,51 @@ impl PermissionService {
             })
             .collect()
     }
+
+    /// Preview proposed assignments against a single live snapshot. Include
+    /// only guild rooms visible to the role manager, even for an Admin preview.
+    pub(crate) fn preview_roles(
+        &self,
+        actor: Id,
+        user: Id,
+        mut ids: Vec<Id>,
+    ) -> Result<(Permissions, HashMap<Id, Permissions>), AccessError> {
+        let snapshot = self.cache.load();
+        if !snapshot
+            .server_permissions(actor)
+            .contains(Permissions::MANAGE_ROLES)
+            || ids.iter().any(|id| !snapshot.roles.contains_key(id))
+        {
+            return Err(AccessError::Forbidden);
+        }
+        snapshot.order_roles(&mut ids);
+        let server = snapshot.resolve_server(user, &ids);
+        let rooms = snapshot
+            .channels
+            .iter()
+            .filter(|(_, view)| matches!(view.kind, ChannelKind::Text | ChannelKind::Voice))
+            .filter(|(id, _)| {
+                snapshot
+                    .channel_permissions(actor, **id)
+                    .is_ok_and(|held| held.contains(Permissions::VIEW_CHANNEL))
+            })
+            .map(|(id, view)| {
+                let held = snapshot
+                    .resolve_channel(user, view, &ids)
+                    .unwrap_or(Permissions::empty());
+                // Hidden rooms confer no actions, regardless of the other bits.
+                (
+                    *id,
+                    if held.contains(Permissions::VIEW_CHANNEL) {
+                        held
+                    } else {
+                        Permissions::empty()
+                    },
+                )
+            })
+            .collect();
+        Ok((server, rooms))
+    }
 }
 
 impl Snapshot {
@@ -487,6 +532,11 @@ impl Snapshot {
 
     fn role_ids(&self, user: Id) -> Vec<Id> {
         let mut ids = self.grants.get(&user).cloned().unwrap_or_default();
+        self.order_roles(&mut ids);
+        ids
+    }
+
+    fn order_roles(&self, ids: &mut Vec<Id>) {
         if !ids.contains(&EVERYONE_ROLE_ID) {
             ids.push(EVERYONE_ROLE_ID);
         }
@@ -495,13 +545,17 @@ impl Snapshot {
             let position = self.roles.get(id).map_or(0, |role| role.position);
             (position, *id)
         });
-        ids
+        ids.dedup();
     }
 
     fn server_permissions(&self, user: Id) -> Permissions {
+        self.resolve_server(user, &self.role_ids(user))
+    }
+
+    fn resolve_server(&self, user: Id, ids: &[Id]) -> Permissions {
         let mut base = Permissions::empty();
-        for id in self.role_ids(user) {
-            if let Some(role) = self.roles.get(&id) {
+        for id in ids {
+            if let Some(role) = self.roles.get(id) {
                 base = base.union(role.permissions);
             }
         }
@@ -543,16 +597,26 @@ impl Snapshot {
 
     fn channel_permissions(&self, user: Id, channel: Id) -> Result<Permissions, AccessError> {
         let view = self.channels.get(&channel).ok_or(AccessError::NotFound)?;
+        self.resolve_channel(user, view, &self.role_ids(user))
+    }
+
+    fn resolve_channel(
+        &self,
+        user: Id,
+        view: &ChannelView,
+        ids: &[Id],
+    ) -> Result<Permissions, AccessError> {
         if view
             .invited
             .as_ref()
             .is_some_and(|invited| !invited.contains(&user))
             && !view.admins.contains(&user)
-            && !self.is_administrator(user)
+            && !self
+                .resolve_server(user, ids)
+                .contains(Permissions::ADMINISTRATOR)
         {
             return Err(AccessError::NotFound);
         }
-        let ids = self.role_ids(user);
         let role_permissions = ids
             .iter()
             .filter_map(|id| self.roles.get(id).map(|role| role.permissions));

@@ -339,15 +339,15 @@ async fn typical_eight_thousand_members_and_dense_role_grants_are_bounded() {
     for guild in [
         Guild {
             members: 7998,
-            roles: limits::MAX_ROLES - 2,
+            roles: limits::MAX_ROLES - 3,
             held: 2,
             channels: 200,
             ..small(0)
         },
         Guild {
             members: 260,
-            roles: limits::MAX_ROLES - 2,
-            held: limits::MAX_ROLES - 2,
+            roles: limits::MAX_ROLES - 3,
+            held: limits::MAX_ROLES - 3,
             ..small(0)
         },
     ] {

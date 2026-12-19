@@ -1,3 +1,4 @@
+import { forgetServerPassword } from './serverPassword'
 import { useState } from 'react'
 import type { AudioSettingsFocus } from '../settings/audio/AudioSettings'
 import { openSettings } from '../settings/navigation'
@@ -20,6 +21,7 @@ export function ServerHome() {
   const selection = server?.profileSelection
   const profile = selection?.memberships.find((m) => m.profileId === selection.defaultId)
   const offline = server?.status.kind === 'disconnected' || server?.status.kind === 'failed'
+  const [forgot, setForgot] = useState<string>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [defaultServer, setDefaultServer] = useState<string | null>(null)
@@ -139,6 +141,28 @@ export function ServerHome() {
           </details>
           <details className="server-management">
             <summary>Manage saved server</summary>
+            {selection?.memberships
+              .filter((m) => m.passwordSaved)
+              .map((m) => (
+                <section key={m.profileId}>
+                  <h3>Server password</h3>
+                  <p>Saved for {m.name} on this computer.</p>
+                  <p>Forgetting it keeps your profile and membership.</p>
+                  <button
+                    className="button secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      void change(async () => {
+                        await forgetServerPassword(server.id, m.profileId)
+                        setForgot(server.id)
+                      })
+                    }
+                  >
+                    Forget password
+                  </button>
+                </section>
+              ))}
+            {forgot === server.id && <p role="status">Password forgotten on this computer.</p>}
             <div className="dialog-actions">
               {servers.length > 1 && (
                 <>

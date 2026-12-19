@@ -373,6 +373,7 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
             client_version: sample.text2.clone(),
             os: sample.text.clone(),
             auth: hello_auth(sample),
+            server_password: sample.text.clone(),
             paged_welcome: sample.flag,
         }),
         2 => client_envelope::Msg::Ping(Ping {

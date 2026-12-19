@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
-import { Hash, MessageCircle, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Hash, MessageCircle } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { errorText } from '../chat/api'
 import { useSettingsUpdates, settingsConflict } from '../admin/useSettingsUpdates'
 import { uploadServerIcon } from '../admin/serverSettingsApi'
+import { AdminSurface } from '../settings/AdminSurface'
 import { Dialog } from './Dialog'
 import { MarkdownField } from './MarkdownField'
 import { Layout } from './Layout'
@@ -100,6 +101,28 @@ export function WelcomeEditor({ server, view, close }: Props) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [sectionOpen, setSectionOpen] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const dropZone = useRef<HTMLDivElement>(null)
+  // The editor owns file drops while visible, including its backdrop and nested dialogs.
+  useEffect(() => {
+    function guard(event: DragEvent) {
+      if (!event.dataTransfer?.types.includes('Files')) return
+      event.preventDefault()
+      if (event.type === 'drop' || !dropZone.current?.contains(event.target as Node)) {
+        setDragging(false)
+      }
+      if (!dropZone.current?.contains(event.target as Node)) {
+        event.dataTransfer.dropEffect = 'none'
+        event.stopPropagation()
+      }
+    }
+    window.addEventListener('dragover', guard, true)
+    window.addEventListener('drop', guard, true)
+    return () => {
+      window.removeEventListener('dragover', guard, true)
+      window.removeEventListener('drop', guard, true)
+    }
+  }, [])
   const image = useRef<HTMLInputElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const connected = server.status.kind === 'connected'
@@ -142,8 +165,6 @@ export function WelcomeEditor({ server, view, close }: Props) {
       requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(selector)?.focus())
       return false
     }
-    if (page.cover && !page.cover.alt.trim())
-      return invalid(0, 'label input', 'Add alt text for the cover image before publishing.')
     if (page.announcement && (!page.announcement.title.trim() || !page.announcement.body.trim()))
       return invalid(
         1,
@@ -153,7 +174,7 @@ export function WelcomeEditor({ server, view, close }: Props) {
     return true
   }
   async function choose(file?: File) {
-    if (!draft || !file || busy) return
+    if (!draft || !file || busy || !connected || popup) return
     if (
       !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
       !file.size ||
@@ -230,31 +251,13 @@ export function WelcomeEditor({ server, view, close }: Props) {
   const editAnnouncement = (title: string, content: string) =>
     change({ announcement: title || content ? { title, body: content } : null })
   return (
-    <Dialog
+    <AdminSurface
       title="Welcome page"
-      close={() => {
-        if (!busy) close()
-      }}
-      kind="welcome-editor"
+      className="welcome-dialog welcome-editor"
+      close={close}
+      busy={busy}
+      dirty={dirty}
     >
-      <header>
-        <div>
-          <h2>Welcome page</h2>
-          <p>
-            {server.label}
-            <span role="status">
-              {busy
-                ? 'Saving…'
-                : dirty
-                  ? 'Unpublished changes'
-                  : notice || (page && hasContent(page) ? 'Published' : '')}
-            </span>
-          </p>
-        </div>
-        <button aria-label="Close" disabled={busy} onClick={close}>
-          <X size={19} />
-        </button>
-      </header>
       <div
         role="tablist"
         aria-label="Welcome page sections"
@@ -320,9 +323,44 @@ export function WelcomeEditor({ server, view, close }: Props) {
                   }}
                 />
                 <div className="cover-tools">
-                  {page.cover && draft.coverImage && (
-                    <img src={draft.coverImage} alt={page.cover.alt} />
-                  )}
+                  <div
+                    className="cover-drop"
+                    ref={dropZone}
+                    data-dragging={dragging}
+                    onDragOver={(event) => {
+                      if (!event.dataTransfer.types.includes('Files') || busy || popup) return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      event.dataTransfer.dropEffect = 'copy'
+                      setDragging(true)
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={(event) => {
+                      if (!event.dataTransfer.types.includes('Files')) return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      setDragging(false)
+                      if (busy || popup) return
+                      if (event.dataTransfer.files.length !== 1) {
+                        setError('Drop one image at a time. Your cover is unchanged.')
+                        return
+                      }
+                      void choose(event.dataTransfer.files[0])
+                    }}
+                  >
+                    {page.cover && draft.coverImage && (
+                      <img
+                        draggable={false}
+                        src={draft.coverImage}
+                        alt={page.cover.alt.trim() ? page.cover.alt : ''}
+                      />
+                    )}
+                    {dragging ? (
+                      <span>{page.cover ? 'Drop to replace' : 'Drop to add'}</span>
+                    ) : (
+                      !page.cover && <span>Drop an image here</span>
+                    )}
+                  </div>
                   <div>
                     <button className="button secondary" onClick={() => image.current?.click()}>
                       {page.cover ? 'Replace image' : 'Choose image'}
@@ -340,8 +378,9 @@ export function WelcomeEditor({ server, view, close }: Props) {
                 </div>
                 {page.cover && (
                   <label>
-                    Alt text
+                    Alt text (optional)
                     <input
+                      aria-describedby="cover-description-help"
                       placeholder="Describe what the image shows"
                       maxLength={512}
                       value={page.cover.alt}
@@ -350,6 +389,11 @@ export function WelcomeEditor({ server, view, close }: Props) {
                       }
                     />
                   </label>
+                )}
+                {page.cover && (
+                  <p id="cover-description-help">
+                    Describe anything people need to know that isn’t in the greeting.
+                  </p>
                 )}
               </>
             )}
@@ -414,6 +458,9 @@ export function WelcomeEditor({ server, view, close }: Props) {
         />
       )}
       <footer>
+        <span role="status">
+          {busy ? 'Saving…' : notice || (dirty ? 'Unpublished changes' : '')}
+        </span>
         {opening && hasContent(opening.page) ? (
           <button
             className="button secondary"
@@ -475,6 +522,6 @@ export function WelcomeEditor({ server, view, close }: Props) {
           </footer>
         </Dialog>
       )}
-    </Dialog>
+    </AdminSurface>
   )
 }

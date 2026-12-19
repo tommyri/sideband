@@ -1,3 +1,4 @@
+import { chooseTool } from './administration.mjs'
 import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
@@ -142,7 +143,7 @@ export async function checkLightSurfaces(page, url, openGeneral, withCustomEmoji
   await page.keyboard.press('Escape')
   await (await openDock(page)).click()
   await button(page, 'Server administration').click()
-  await button(page.getByRole('dialog', { name: 'Settings', exact: true }), 'Emoji').click()
+  await chooseTool(page, 'Emoji')
   await button(page, 'Remove :tapeloop:').click()
   await checkSurface(remove)
   await button(page, 'Keep emoji').click()

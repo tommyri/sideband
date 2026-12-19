@@ -1,3 +1,5 @@
+import { ServerPasswordDialog } from './ServerPasswordDialog'
+import { passwordProblem, type PasswordInput, type PasswordProblem } from './serverPassword'
 import {
   useEffect,
   useEffectEvent,
@@ -227,6 +229,7 @@ function Onboarding({
   const [usernames, setUsernames] = useState<Record<string, string>>({})
   const profileId = selected?.id ?? 'primary'
   const [invite, setInvite] = useState('')
+  const [prompt, setPrompt] = useState<{ member?: ProfileChoice; problem: PasswordProblem }>()
   const [editingCode, setEditingCode] = useState(false)
   const retryConnection = useRef(useAppStore.getState().reconnectAfterTrust)
   const canRegister = probe?.registrationMode === 'invite' || probe?.registrationMode === 'open'
@@ -365,6 +368,7 @@ function Onboarding({
   }
   function editAddress(value: string, https = false) {
     flow.cancel()
+    setPrompt(undefined)
     setFailure(undefined)
     setRetryDomain(false)
     setError('')
@@ -501,6 +505,14 @@ function Onboarding({
         } else if (server.profileSelection) {
           refreshChoices(server, (choices) => {
             flow.send({ type: 'refresh', choices })
+            const problem = passwordProblem(failure?.code)
+            const member = choices.profiles.find(
+              (p) => p.id === server.profileSelection?.defaultId && p.username,
+            )
+            if (problem && member) {
+              setPrompt({ member, problem })
+              return
+            }
             const reason = recoveryIntent(failure?.code)
             if (reason && reason !== 'pick') flow.send({ type: 'recover', reason })
             else setError(friendlyError(e))
@@ -626,7 +638,7 @@ function Onboarding({
       },
     )
   }
-  function join(member?: ProfileChoice) {
+  function join(member?: ProfileChoice, password?: PasswordInput) {
     // The create → choices → connect sequence can finish before React
     // renders. Read the refreshed selection and revision synchronously.
     const current = flow.state.getState()
@@ -635,6 +647,10 @@ function Onboarding({
     const choices = current.destination?.choices
     if (!current.localProfile && !chosen) return
     const returning = !!member || returningProfile
+    if (probe.serverPasswordRequired && !returning && !password) {
+      setPrompt({ member, problem: 'required' })
+      return
+    }
     setFailure(undefined)
     setError('')
     void flow.run(
@@ -642,6 +658,7 @@ function Onboarding({
       () =>
         connect({
           ...target,
+          ...password,
           ...(invitation && { invitationIdentity: invitation.identity }),
           ...(chosen
             ? {
@@ -656,6 +673,12 @@ function Onboarding({
       (result) => add(result, target),
       (e) => {
         const failure = e as Partial<ApiError> | null
+        const problem = passwordProblem(failure?.code, !!password)
+        if (problem) {
+          setPrompt({ member, problem })
+          return
+        }
+        setPrompt(undefined)
         const reason = recoveryIntent(failure?.code)
         if (serverStop(e) || failure?.fingerprint) {
           stopOrReport(e)
@@ -667,6 +690,36 @@ function Onboarding({
           setError(friendlyError(e))
           flow.send({ type: 'remember', checked: false })
           refreshChoices(target, (list) => flow.send({ type: 'refresh', choices: list }))
+        } else if (
+          (!returning &&
+            !needsInvite &&
+            failure?.code === 'server_4' &&
+            /invite/i.test(failure.message ?? '')) ||
+          (failure?.code === 'server_6' && /access changed/i.test(failure.message ?? ''))
+        ) {
+          // The server owns the final enrollment decision. Refresh only the
+          // policy of this verified destination, never resubmit automatically.
+          void flow.run(
+            'discover',
+            () => probeServer(target, invitation?.identity),
+            (updated) => {
+              if (!updated.trusted || updated.fingerprint !== probe.fingerprint) {
+                setStopped({
+                  kind: 'changed',
+                  saved: probe.fingerprint,
+                  received: updated.fingerprint,
+                })
+                return
+              }
+              flow.send({ type: 'policy', probe: updated })
+              setError(
+                updated.registrationMode === 'closed'
+                  ? 'Registration is closed. Only existing members can sign in.'
+                  : 'Server access changed. Review the requirements and try again.',
+              )
+            },
+            stopOrReport,
+          )
         } else if (
           !returning &&
           needsInvite &&
@@ -727,10 +780,14 @@ function Onboarding({
     }
   }
 
+  const openHint =
+    probe?.registrationMode === 'open' && !probe.serverPasswordRequired
+      ? 'No invitation or server password needed.'
+      : ''
   const { title, description, action } = {
     profile: {
       title: `Join ${probe?.name}`,
-      description: existingProfile ? `Use your existing profile to join ${probe?.name}.` : '',
+      description: existingProfile ? `Use your existing profile to join ${probe?.name}.` : openHint,
       action: 'Join with profile',
     },
     address: {
@@ -766,7 +823,9 @@ function Onboarding({
       title: `${localProfile && returningProfile ? 'Sign in to' : 'Join'} ${probe?.name}`,
       description: unsupported
         ? 'This server can’t sign you in with a Sideband profile yet. Ask its host to update the server.'
-        : '',
+        : returningProfile
+          ? ''
+          : openHint,
       action: knownUsername
         ? `Connect as ${knownUsername}`
         : returningProfile
@@ -1322,6 +1381,30 @@ function Onboarding({
           </div>
         )}
       </form>
+      {prompt && probe && target && !replacement && (
+        <ServerPasswordDialog
+          server={probe.name}
+          target={target}
+          profile={prompt.member?.name ?? selected?.name ?? localProfile ?? profileName}
+          username={prompt.member?.username ?? knownUsername ?? username}
+          saved={
+            savedServer
+              ? {
+                  serverId: savedServer.id,
+                  profileId: prompt.member?.id ?? selected?.id ?? 'primary',
+                }
+              : undefined
+          }
+          problem={prompt.problem}
+          pending={pending}
+          submit={(input) => join(prompt.member, input)}
+          back={() => setPrompt(undefined)}
+          cancel={() => {
+            setPrompt(undefined)
+            cancelInvitation()
+          }}
+        />
+      )}
     </dialog>
   )
 }

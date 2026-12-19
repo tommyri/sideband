@@ -185,7 +185,14 @@ fn snapshot(state: &ss_client_core::State, room: Option<Id>) -> Result<RoleSnaps
             })
         })
         .collect::<Result<Vec<_>, ApiError>>()?;
-    roles.sort_by(|a, b| b.position.cmp(&a.position).then_with(|| b.id.cmp(&a.id)));
+    // An opt-in Mod on an older server may share position 1 with Admin.
+    roles.sort_by_cached_key(|role| {
+        std::cmp::Reverse((
+            role.position,
+            mask(&role.permissions).is_ok_and(|bits| bits & Permissions::ADMINISTRATOR.bits() != 0),
+            role.id.clone(),
+        ))
+    });
     let mut members = state
         .members
         .iter()
@@ -241,6 +248,23 @@ pub async fn role_admin_snapshot(
         .ok_or_else(|| invalid("Server is disconnected"))?;
     snapshot(&client.state().read(), None)
 }
+#[tauri::command]
+pub async fn role_access(
+    state: State<'_, AppState>,
+    server_id: String,
+    member: String,
+    roles: Vec<String>,
+) -> Result<ss_client_core::role_admin::RoleAccess, ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let client = state
+        .client(&server)
+        .ok_or_else(|| invalid("Server is disconnected"))?;
+    client
+        .role_access(parse(&member)?, &roles)
+        .await
+        .map_err(api_error)
+}
+
 #[tauri::command]
 pub async fn role_overrides(
     state: State<'_, AppState>,

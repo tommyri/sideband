@@ -197,6 +197,7 @@ it('requires permission to grant Kick and rechecks a draft when that permission 
   expect(invokeBridge).not.toHaveBeenCalledWith('role_admin_action', expect.anything())
 })
 it('assigns editable roles and keeps everyone implicit', async () => {
+  current.roles[0]!.permissions = '1036'
   mount()
   await ready()
   fireEvent.click(screen.getByRole('button', { name: 'Member roles' }))
@@ -205,8 +206,9 @@ it('assigns editable roles and keeps everyone implicit', async () => {
   expect(screen.getByRole('checkbox', { name: /everyone, always/ })).toBeChecked()
   expect(screen.getByRole('checkbox', { name: 'Manager (protected)' })).toBeDisabled()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Helper' }))
+  current.members[1]!.roleIds = ['helper']
   fireEvent.click(screen.getByRole('button', { name: 'Save assignments' }))
-  await screen.findByText('Permissions saved.')
+  await screen.findByText('Roles saved for Guest.')
   expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
     serverId: 'server',
     action: { kind: 'assign', member: 'guest', roles: ['helper'] },
@@ -346,4 +348,102 @@ it('offers Create emoji and Manage emoji under Server and Add reactions under Te
       },
     },
   })
+})
+
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const mod = { ...data.roles[1]!, id: 'mod', name: 'Mod', permissions: '8389040', position: 1 }
+it('previews the optional Mod grants and creates no assignments', async () => {
+  current.administrator = true
+  mount()
+  await ready()
+  press('Create Mod')
+  expect(screen.getByText(/Move peers or lower/)).toBeInTheDocument()
+  expect(screen.getByText(/No bans/)).toBeInTheDocument()
+  press('Cancel')
+  expect(invokeBridge).not.toHaveBeenCalledWith('role_admin_action', expect.anything())
+  press('Create Mod')
+  current.roles.splice(2, 0, mod)
+  press('Create Mod')
+  await screen.findByText('Mod created. No members assigned.')
+  expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
+    serverId: 'server',
+    action: { kind: 'create', fields: { name: 'Mod', permissions: '8389040', color: null } },
+  })
+  expect(screen.queryByRole('button', { name: 'Create Mod' })).toBeNull()
+})
+it('preserves a custom Mod added during review', async () => {
+  current.administrator = true
+  mount()
+  await ready()
+  press('Create Mod')
+  current.roles.splice(2, 0, { ...mod, name: 'MOD', permissions: '32' })
+  act(() =>
+    receiveChatEvent({ serverId: 'server', occurredAtMs: 1, event: { kind: 'membersChanged' } }),
+  )
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create Mod' })).toBeDisabled())
+  press('Cancel')
+  expect(screen.getByText(/A role named Mod already exists/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Review Mod' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Create Mod' })).toBeNull()
+  expect(invokeBridge).not.toHaveBeenCalledWith('role_admin_action', expect.anything())
+})
+it('checks proposed and saved access with channel overrides and retains unrelated grants on removal', async () => {
+  current.administrator = true
+  current.roles.splice(2, 0, mod)
+  current.members[1]!.roleIds = ['helper']
+  mount()
+  await ready()
+  press('Review Mod')
+  press('Member roles')
+  press('Assign roles to Guest')
+  const toggleMod = () => fireEvent.click(screen.getByRole('checkbox', { name: 'Mod' }))
+  toggleMod()
+  for (const saved of [false, true]) {
+    vi.mocked(invokeBridge).mockResolvedValueOnce({
+      server: '8390576',
+      channels: { chat: '0', hidden: '512' },
+    })
+    press('Check access')
+    expect(await screen.findByText(/Hidden by channel permissions/)).toBeVisible()
+    expect(screen.queryByText(/hidden/i, { selector: 'dt' })).toBeNull()
+    expect(invokeBridge).toHaveBeenCalledWith('role_access', {
+      serverId: 'server',
+      member: 'guest',
+      roles: ['helper', 'mod'],
+    })
+    press('Back to Guest')
+    if (!saved) {
+      current.members[1]!.roleIds = ['helper', 'mod']
+      press('Save assignments')
+      await screen.findByText('Roles saved for Guest.')
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Check access' })).toBeEnabled(),
+      )
+    }
+  }
+  toggleMod()
+  current.members[1]!.roleIds = ['helper']
+  press('Save assignments')
+  await screen.findByText('Roles saved for Guest.')
+  expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
+    serverId: 'server',
+    action: { kind: 'assign', member: 'guest', roles: ['helper'] },
+  })
+})
+it('blocks saving a changed grant and excludes unauthorized roles', async () => {
+  current.roles.splice(2, 0, mod)
+  current.roles[0]!.permissions = '1036'
+  mount()
+  await ready()
+  expect(screen.queryByRole('button', { name: 'Create Mod' })).toBeNull()
+  press('Member roles')
+  press('Assign roles to Guest')
+  expect(screen.getByRole('checkbox', { name: 'Mod (protected)' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Helper' }))
+  current.roles[1]!.permissions = '1'
+  act(() =>
+    receiveChatEvent({ serverId: 'server', occurredAtMs: 1, event: { kind: 'membersChanged' } }),
+  )
+  await screen.findByText(/Assignments changed/)
+  expect(screen.getByRole('button', { name: 'Save assignments' })).toBeDisabled()
 })

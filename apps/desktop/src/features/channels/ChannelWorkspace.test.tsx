@@ -695,9 +695,9 @@ describe('live channels and voice', () => {
     const trigger = screen.getByRole('button', { name: 'Server menu for Friends' })
     expect(screen.queryByText('Manage channels')).toBeNull()
     fireEvent.click(trigger)
-    expect(screen.getByRole('menuitem', { name: 'Manage channels' })).toBeEnabled()
-    expect(screen.getByRole('menuitem', { name: 'Roles and permissions' })).toBeEnabled()
-    expect(screen.queryByRole('menuitem', { name: 'Invites' })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: 'Server administration' })).toBeEnabled()
+    expect(screen.queryByRole('menuitem', { name: 'Roles and permissions' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Invite a friend' })).toBeNull()
     act(() =>
       useAppStore.setState((s) => ({
         servers: s.servers.map((item) => ({
@@ -706,7 +706,7 @@ describe('live channels and voice', () => {
         })),
       })),
     )
-    expect(screen.getByRole('menuitem', { name: 'Audit log' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Server administration' })).toBeDisabled()
     expect(screen.getByRole('menuitem', { name: 'Create channel' })).toBeDisabled()
     expect(screen.queryByRole('menuitem', { name: /audio|personal settings/i })).toBeNull()
     const details = screen.getByRole('menuitem', { name: 'Server details' })

@@ -134,9 +134,19 @@ in.
    your reverse proxy. Self-signed servers and edited addresses use direct
    Sideband links. Either kind can be pasted into the app. If the server is
    on your LAN, make sure the address is reachable from your friend’s computer.
-5. When everyone has joined, you can set registration to **closed** in
-   **Server settings**. Existing accounts, sessions and invites keep working;
-   new accounts cannot be created.
+5. Review **Server administration → Server settings → Registration**.
+   **Invite only** is the default. **Closed** blocks new memberships while
+   preserving existing accounts and unexpired invitations. Choose **Open**
+   and confirm **Save settings** to let anyone with the address join.
+   Ordinary invitation links work as address shortcuts on Open servers.
+
+   **Require a server password** is optional and starts off. If enabled,
+   give members the password separately. Keep a copy in a secure place for
+   administrators. Anyone reconnecting needs the current password, including
+   admins. Changing it leaves live connections in place. Profile sync and
+   pending device changes on a protected server need an active connection
+   for that membership. See [Who can join](user-guide.md#who-can-join)
+   and the [security model](security.md).
 
 Lost the owner invite before anyone registered?
 `ss-server invite create --owner` prints a new one; it fails once any account

@@ -1,3 +1,5 @@
+import { liveSettings } from './live-settings.mjs'
+import { chooseTool } from './administration.mjs'
 import { openDock } from './dock.mjs'
 import assert from 'node:assert/strict'
 import { connectRoom } from './connected-room.mjs'
@@ -120,11 +122,23 @@ export async function checkStorage(page, url) {
     extraRooms: [{ id: 'studio', kind: 2, name: 'studio' }],
   })
   await page.addInitScript(installStorage)
+  await page.addInitScript(liveSettings)
   await page.goto(url)
   const button = (name) => page.getByRole('button', { name, exact: true })
   const tab = (name) => page.getByRole('tab', { name, exact: true })
   const storage = page.getByRole('dialog', { name: 'Storage', exact: true })
   const review = page.locator('.storage-review')
+  const checkFileRange = async () => {
+    const visible = await storage.locator('.inventory-files').evaluate((list) => {
+      const bottom = list.getBoundingClientRect().bottom
+      return Array.from(list.querySelectorAll('.inventory-file')).filter((file) => {
+        const box = file.getBoundingClientRect()
+        return box.y + box.height / 2 <= bottom
+      }).length
+    })
+    assert.ok(visible >= 2)
+    await storage.getByText('1–' + visible + ' of 80 files').waitFor()
+  }
   const escape = () => page.keyboard.press('Escape')
   const focused = (element) => element.evaluate((el) => el === document.activeElement)
   await button('Keep forever').waitFor()
@@ -136,9 +150,9 @@ export async function checkStorage(page, url) {
   await page.reload()
   await (await openDock(page)).click()
   await button('Server administration').click()
-  await button('Storage').waitFor()
+  await page.locator('.admin-window').waitFor()
   await shot('entry')
-  await button('Storage').click()
+  await chooseTool(page, 'Storage')
   await storage.getByText('#studio').waitFor()
   await shot('overview')
   await storage.getByRole('button', { name: 'Members', exact: true }).click()
@@ -149,7 +163,7 @@ export async function checkStorage(page, url) {
   assert.equal(await focused(tab('Files')), true)
   const first = storage.getByRole('checkbox', { name: /Live set/ })
   await first.waitFor()
-  await storage.getByText('1–4 of 80 files').waitFor()
+  await checkFileRange()
   await shot('files')
   await first.focus()
   await page.keyboard.press('Space')
@@ -223,15 +237,16 @@ export async function checkStorage(page, url) {
   ])
   await button('Done').click()
   await storage.waitFor({ state: 'hidden' })
-  assert.equal(await focused(button('Storage')), true)
+  assert.equal(await focused(button('Server administration')), true)
+  await button('Server administration').click()
   await page.setViewportSize({ width: 608, height: 480 })
-  await button('Storage').click()
+  await chooseTool(page, 'Storage')
   await storage.getByText('#studio').waitFor()
   await page.evaluate(() => (document.documentElement.dataset.theme = 'light'))
   await shot('scaled')
   await button('View files').click()
   await first.waitFor()
-  await storage.getByText('1–3 of 80 files').waitFor()
+  await checkFileRange()
   await shot('scaled-files')
   await button('Clean up by rule').click()
   await scope.check()

@@ -47,6 +47,10 @@ async fn server_info(State(state): State<Arc<InfoState>>) -> Result<Response, St
     let mode = settings::get(&mut tx, settings::REGISTRATION_MODE)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let server_password_required = settings::get(&mut tx, settings::SERVER_PASSWORD)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .is_some();
     let fingerprint = (**state.fingerprint.load())
         .as_ref()
         .map(ToString::to_string)
@@ -74,6 +78,7 @@ async fn server_info(State(state): State<Arc<InfoState>>) -> Result<Response, St
         "capabilities": capabilities,
         "fingerprint": fingerprint,
         "registrationMode": registration,
+        "serverPasswordRequired": server_password_required,
     });
     if logo.is_some() {
         metadata["iconUrl"] = Value::from("/api/v1/server/icon");

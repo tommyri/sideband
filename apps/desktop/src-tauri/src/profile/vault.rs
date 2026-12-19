@@ -86,11 +86,17 @@ mod windows_store {
                 .map_err(|_| super::super::locked())?;
             unsafe {
                 let credential = &*ptr;
-                let data = if credential.CredentialBlobSize == 64
-                    && !credential.CredentialBlob.is_null()
+                let data = if super::super::server_password::valid_length(
+                    id,
+                    credential.CredentialBlobSize as usize,
+                ) && !credential.CredentialBlob.is_null()
                 {
                     Ok(Zeroizing::new(
-                        std::slice::from_raw_parts(credential.CredentialBlob, 64).to_vec(),
+                        std::slice::from_raw_parts(
+                            credential.CredentialBlob,
+                            credential.CredentialBlobSize as usize,
+                        )
+                        .to_vec(),
                     ))
                 } else {
                     Err(super::super::locked())

@@ -325,9 +325,9 @@ async fn request_router_correlates_out_of_order_replies_and_events() {
             .unwrap();
         peer_stream.send(&ack(first.request_id)).await.unwrap();
     };
-    within(async {
+    Box::pin(within(async {
         tokio::join!(requests, responses);
-    })
+    }))
     .await;
 }
 

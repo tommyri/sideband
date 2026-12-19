@@ -14,7 +14,8 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 | Asset | Where it lives | Why it matters |
 |---|---|---|
 | Profile keys | Client only, in the OS credential store. Server stores the public membership and device keys in `profile_memberships` and `profile_devices` | A device key signs in as the member until that device is revoked |
-| Session tokens | Client only. Server stores SHA-256 hex in `sessions.token_hash` | A token is a full sign-in, on QUIC and HTTPS, until it is unused for 90 days or 180 days after sign-in, whichever is first, or until the session is ended (section 4) |
+| Session tokens | Client only. Server stores SHA-256 hex in `sessions.token_hash` | On unprotected servers the token alone permits sign-in and HTTPS. See section 4 for protection, expiry and revocation. |
+| Optional Open server password | Server stores a salted Argon2id verifier in `server_settings.server_password`. A member may opt into device credential storage per server and profile. | Admission to a protected server requires this shared secret as well as the member’s credential. |
 | Owner bootstrap code | `server_settings.owner_invite` until the first registration | Grants `Admin` |
 | Invite codes | Client only. Server stores SHA-256 hex in `invites.code_hash` | Registration on an invite-only server |
 | Webhook tokens | Client only. SHA-256 hex in `webhooks.token_hash` | Posting into a channel as a bot |
@@ -97,13 +98,26 @@ Desktop profiles use OS-protected keys to sign in to each participating
 server. The [profile sign-in model](protocol/profile-identity.md) describes
 what the server learns, how it authorizes a device and how to revoke one.
 
-- **No passwords**: the server stores no password and no password hash.
-  Every human member signs in with an Ed25519 device key whose proof is bound
+- **Profile authentication** uses an Ed25519 device key. Its proof is bound
   to the connection's TLS exporter, so a captured `Hello` works on no other
   connection (tested). Password login, password registration and the
   `users.password_hash` column were removed; `Hello` tags 7 and 8 are
   reserved. An account without a profile cannot sign in: the operator
   removes it with `ss-server user delete` and the person joins again.
+- **Registration** defaults to Invite only. Open admits new profiles by
+  address and ignores ordinary invite codes. Closed blocks new memberships.
+  Only the private owner invite can claim an empty server. Bans and device
+  revocations still apply to existing members.
+- **Optional server password** defaults off, including on Open servers.
+  A member with Manage server can enable or rotate it in Open mode. The
+  server verifies it over QUIC after TLS on every human sign-in, recovery
+  and resume. A password never grants a role or identifies a member.
+  The server and any proxy terminating the admin HTTPS connection can see
+  the password when set. Use a distinct secret for each server. The database
+  contains a randomly salted Argon2id verifier. The server rechecks it before
+  admitting the connection. Settings responses, conflict history and audit
+  details contain no secret or verifier. Removing protection allows existing
+  members to return with their ordinary credentials under any mode.
 - **Usernames**: 3 to 32 of `a-z 0-9 _ .`. ASCII only, so NFC is the identity
   on every accepted name. A new name is refused when its confusable skeleton
   (`rn`→`m`, `vv`→`w`, `cl`→`d`, `0`→`o`, `1`/`i`→`l`, `_`→`.`) matches an
@@ -113,11 +127,15 @@ what the server learns, how it authorizes a device and how to revoke one.
   expires, and every token expires 180 days after the sign-in that issued it
   however often it is used. Each use moves expiry to the earlier of now +
   90 days and sign-in + 180 days, so a token presented every 89 days still
-  dies. `Welcome.resume_token` is this session token, and it is also the
-  HTTPS bearer. There is no separate short-lived resume token; the only
-  short-lived part of a resume is the 60-second voice-seat lease keyed by
-  the token (T-060). A presented token is looked up on a read connection
-  first so a flood of bogus bearer tokens never queues on the SQLite writer.
+  dies. `Welcome.resume_token` is this session token. For HTTPS a connected
+  client appends a [connection grant](plan/02-protocol.md#11-session-tokens).
+  On protected servers each request needs the matching session and a grant
+  from its live QUIC connection. A copied bearer can still be replayed while
+  that connection remains active. Enabling or rotating protection keeps
+  current connections and grants working. Disconnecting invalidates their
+  grants. The 60-second voice-seat lease gives no HTTPS access. The server
+  looks up tokens on a read connection to keep bogus bearer requests off the
+  SQLite writer.
 - **Ending sessions** (T-093): a token stops working when its `sessions` row
   is deleted. That happens on `Logout` (this session), `RevokeSession` (one
   of the caller's own sessions), `ss-server user sessions revoke --username U
@@ -181,9 +199,10 @@ what the server learns, how it authorizes a device and how to revoke one.
   created with mode 0600 before any byte is written. Signed downloads use
   their own pool of 16 open transfers per signer, so a leaked link cannot
   use up the uploader's own transfer slots.
-- **Zeroization** (`zeroize`): issued session tokens, the token and invite
-  code fields of every `Hello` once checked, and
-  the attachment signing key on drop. Tokens also exist in prost messages and
+- **Zeroization** (`zeroize`): issued session tokens, the token, server
+  password and invite code fields of the sign-in `Hello`, the server password
+  buffers used for hashing, and the attachment signing key on drop.
+  Tokens also exist in prost messages and
   the client; zeroization reduces lifetime in freed memory, it is not a
   guarantee.
 - **Never logged**: `Debug` for `auth::Authenticated` and `db::BotToken`
@@ -334,6 +353,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Handshake, control stream, `Hello` | connection | 10 s each | closed |
 | `Hello`, any credential | address | burst 30, then 1 per 2 s | `RATE_LIMITED` + retry, closed |
 | Profile sign-in, registration and recovery | address | burst 5, then 1 per 12 s | `RATE_LIMITED` + retry, closed |
+| Open server password | process | 2 concurrent hash or verification jobs, outside the database writer | `RATE_LIMITED` or HTTP 429 |
 | Invite brute force | — | 128-bit codes behind the two rows above | — |
 | Control commands except `Ping` | account | burst 100, then 20 per s | `RATE_LIMITED` + retry |
 | `SendMessage` | account | burst 5, then 1 per 5 s | `RATE_LIMITED` + retry |
@@ -358,10 +378,9 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Session `last_seen_at` write | session token | at most once per 60 s; a token Hello or HTTP request within that reads only | — |
 | Media datagrams | connection | header, track ownership, `SPEAK`, server mute validated; 1.5× the channel profile maximum over 1 s; full send buffers drop | excess dropped and counted; repeated excess gets `RATE_LIMITED` then close; never awaited |
 
-There is no per-username quota. A profile sign-in is a signature check, not
-a guess at a secret, so an attacker gains nothing by repeating it and cannot
-lock a member out by knowing their username. Existing sessions (token
-`Hello`) do not pay the profile sign-in quota.
+There is no per-username quota. A token `Hello` uses the general address
+quota. When protected, both token and profile sign-ins also use the shared
+password worker limit.
 
 The sign-in bucket is process-local. This is a small, self-hosted server
 whose restarts are controlled by its operator, not by an internet client.

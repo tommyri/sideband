@@ -134,7 +134,11 @@ export function WelcomeContent({
       return (
         <header key={id}>
           {page.cover && coverImage && (
-            <img className="welcome-cover" src={coverImage} alt={page.cover.alt} />
+            <img
+              className="welcome-cover"
+              src={coverImage}
+              alt={page.cover.alt.trim() ? page.cover.alt : ''}
+            />
           )}
           <h2>Welcome to {serverName(server)}</h2>
           {page.greeting && markdown(page.greeting)}
