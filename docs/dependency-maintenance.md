@@ -116,10 +116,16 @@ builds do not change.
 
 ## CI runner time
 
-All entry points remain manual. CI and desktop packaging call the same frontend
-workflow once on Linux, and wait for it before starting native builds. Every
-selected OS still compiles and tests the native desktop code; installer builds
-still compile their own platform-specific frontend assets.
+All entry points remain manual. Desktop releases run platform checks alongside
+Linux preflight after validating the build inputs. Packaging still waits for
+preflight and publication requires the complete build, including platform
+checks. The [fast Windows ZIP](testing-app.md#fast-windows-test-build) runs
+independently with focused checks and its own Rust cache.
+
+Windows runs the optional media checks alongside workspace tests on a second
+runner with a separate cache. This can duplicate dependency builds. Compare
+total runner time as well as elapsed time. Linux and macOS run the same
+media checks in their workspace jobs.
 
 The general CI job runs workspace tests/lints once (which already include the
 desktop crate), rather than repeating them through `just check-desktop`. Formatting

@@ -62,8 +62,10 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/preflight.yml
 
+  # Run unprivileged platform tests alongside preflight. Packaging still
+  # waits for preflight, and release publication requires all jobs.
   ci:
-    needs: preflight
+    needs: prepare
     uses: ./.github/workflows/check-platforms.yml
 
   build:

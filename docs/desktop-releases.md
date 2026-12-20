@@ -79,6 +79,20 @@ Windows packages remain unsigned and macOS packages ad-hoc signed.
 
 ## Comparing CI timings
 
+[0.1.4-alpha.4](https://github.com/tommyri/sideband/actions/runs/50547791910)
+took 39m 51s from dispatch to the final run update, with 110m 11s summed
+across jobs. The Windows installer was uploaded at 16m 53s. Windows CI
+took 33m 46s, including 10m 20s compiling workspace tests, about 4m 41s
+running them, 10m 27s on optional media checks and 3m 18s saving the cache.
+The 31s between Windows CI finishing and publication starting includes any
+scheduling delay. Record approval wait separately when available.
+
+For [fast Windows builds](testing-app.md#fast-windows-test-build), measure
+dispatch to ZIP upload, including queue time. Record cache misses separately
+from the median of three or more warm runs with small Rust edits. Cache
+saving after upload counts towards runner time, outside the download wait.
+Track both comparisons in [#212](https://github.com/tommyri/sideband/issues/212).
+
 The Windows x64 and Apple Silicon 0.1.1 release took
 25m 33s from dispatch to publication and about 88 summed runner-minutes. The
 Windows packaging and workspace CI jobs took 19m 08s and 18m 53s respectively.

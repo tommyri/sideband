@@ -68,44 +68,11 @@ jobs:
           bash scripts/test-linux-profile.sh
           dbus-run-session -- cargo test -p ss-input bind_activate_deactivate_session_loss_and_rebind -- --ignored --nocapture
           xvfb-run -a cargo test -p ss-input x11_native_key_mouse_capture_and_stop -- --ignored --nocapture
-      - name: Optional Opus DRED
-        run: cargo test -p ss-audio --features dred
-      - name: Optional Opus DRED lints
-        run: cargo clippy -p ss-audio --all-targets --features dred -- -D warnings
-      - name: Optional RNNoise VAD
-        run: cargo test -p ss-audio --features rnnoise
-      - name: Optional RNNoise VAD lints
-        run: cargo clippy -p ss-audio --all-targets --features rnnoise -- -D warnings
-      - name: Opus frame budget
-        if: inputs.benchmarks
-        run: cargo bench -p ss-audio --bench codec
-      - name: Optional AEC alone
-        run: cargo test -p ss-audio --features aec
-      - name: Optional AEC alone lints
-        run: cargo clippy -p ss-audio --all-targets --features aec -- -D warnings
-      - name: Optional processing chain (AEC, RNNoise, AGC)
-        run: cargo test -p ss-audio --all-features
-      - name: Optional processing chain lints
-        run: cargo clippy -p ss-audio --all-targets --all-features -- -D warnings
-      - name: Processing frame budget
-        if: inputs.benchmarks
-        run: cargo bench -p ss-audio --all-features --bench processing
-      - name: Optional screen-share pipeline
-        run: cargo test -p ss-client-core --features screen-share
-      - name: Optional screen-share lints
-        run: cargo clippy -p ss-client-core --all-targets --features screen-share -- -D warnings
-      - name: Wayland PipeWire capture build
-        if: runner.os == 'Linux'
-        run: cargo clippy -p ss-video --all-targets --features pipewire -- -D warnings
-      # Their native code is Linux-only; elsewhere the features add nothing.
-      # Compiled and linted only: no runner has a VA-API or NVENC device.
-      - name: VA-API and NVENC encoder build
-        if: runner.os == 'Linux'
-        run: cargo clippy -p ss-video --all-targets --features vaapi,nvidia -- -D warnings
-      - name: Video without default features
-        run: |
-          cargo test -p ss-video --no-default-features
-          cargo clippy -p ss-video --all-targets --no-default-features -- -D warnings
+      - name: Optional media checks
+        if: runner.os != 'Windows'
+        uses: ./.github/actions/check-media
+        with:
+          benchmarks: ${{ inputs.benchmarks }}
       - name: Plan index and protocol document
         if: runner.os == 'Linux'
         run: |
@@ -132,6 +99,27 @@ jobs:
         run: |
           bash scripts/check-deps.test.sh
           bash scripts/check-deps.sh
+
+  # On Windows this used to add over ten minutes after the workspace tests.
+  # A separate target cache keeps the two jobs from racing to save it.
+  windows-media:
+    name: Windows optional media checks
+    timeout-minutes: 60
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.99.1" # Keep aligned with rust-toolchain.toml.
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-media-x64
+      - uses: ./.github/actions/check-media
+        with:
+          benchmarks: ${{ inputs.benchmarks }}
 
   smoke:
     timeout-minutes: 45

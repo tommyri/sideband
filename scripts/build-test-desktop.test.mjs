@@ -421,6 +421,49 @@ function jobText(workflow, name) {
 }
 const withoutComments = (text) => text.split('\n').filter((line) => !/^\s*#/.test(line)).join('\n')
 
+test('the fast Windows ZIP is opt-in and cannot publish or use release credentials', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/test-desktop.yml', import.meta.url), 'utf8')
+  assert.match(workflow, /quick_windows:\n[^\n]*\n +type: boolean\n +default: false/)
+  for (const job of ['preflight', 'build']) {
+    assert.match(jobText(workflow, job), /if: \$\{\{ !inputs.quick_windows \}\}/)
+  }
+  const quick = withoutComments(jobText(workflow, 'windows-test'))
+  assert.match(quick, /if: github.event_name == 'workflow_dispatch' && inputs.quick_windows/)
+  assert.match(quick, /runs-on: windows-2025/)
+  assert.match(quick, /permissions:\n +contents: read/)
+  assert.doesNotMatch(quick, /needs:|environment:|secrets\.|: write|--updates|--debug|release-desktop|sideband-test-/)
+  assert.match(quick, /persist-credentials: false/)
+  const verify = quick.indexOf('checkUnbundledWindows(')
+  assert(verify > 0 && verify < quick.indexOf('uses: actions/upload-artifact@'))
+  assert.match(quick, /commit: process.env.GITHUB_SHA/)
+  assert.match(quick, /outputs.artifact-url/)
+  const command = quick.match(/run: node scripts\/build-test-desktop\.mjs (.+)/)[1]
+  const options = parseOptions(command.split(' '), windowsTarget, 'win32')
+  assert.equal(options.noBundle, true)
+  assert.equal(options.target, windowsTarget)
+  assert(!options.updates && !options.debug)
+})
+
+test('parallel release jobs retain the platform, media and preflight gates', async () => {
+  const [builds, platforms, media] = await Promise.all(
+    ['workflows/build-desktop-release.yml', 'workflows/check-platforms.yml', 'actions/check-media/action.yml']
+      .map(name => readFile(new URL('../.github/' + name, import.meta.url), 'utf8')),
+  )
+  for (const job of ['ci', 'preflight']) assert.match(jobText(builds, job), /needs: prepare/)
+  for (const job of ['build', 'server-build']) assert.match(jobText(builds, job), /needs: \[prepare, preflight\]/)
+  assert.match(jobText(platforms, 'check'), /if: runner.os != 'Windows'\n +uses: .\/.github\/actions\/check-media/)
+  const windows = jobText(platforms, 'windows-media')
+  assert.match(windows, /runs-on: windows-2025/)
+  assert.match(windows, /uses: .\/.github\/actions\/check-media/)
+  assert.doesNotMatch(windows, /needs:|continue-on-error:|if:/)
+  assert.doesNotMatch(builds + platforms + media, /continue-on-error:/)
+  for (const mode of ['--features dred', '--features rnnoise', '--features aec', '--all-features', '--features screen-share', '--no-default-features']) {
+    const commands = media.split('\n').filter(line => line.includes(mode))
+    assert(commands.some(line => line.includes('cargo test')), mode)
+    assert(commands.some(line => line.includes('cargo clippy')), mode)
+  }
+})
+
 test('desktop releases omit package tests only for targets in the same-run workspace test matrix', async () => {
   const [release, platforms, standalone, packaging] = await Promise.all(
     ['build-desktop-release', 'check-platforms', 'test-desktop', 'package-desktop'].map((name) =>

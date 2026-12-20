@@ -205,15 +205,37 @@ the server name and username before reconnecting.
 
 ## Download workflow artifacts
 
-After the repository has a GitHub remote and this workflow is pushed to its
-default branch, open Actions → Desktop test builds → Run workflow, selecting
-the branch to test. Download the artifact for your OS from the completed run.
-Packages are workflow artifacts retained for 30 days; this workflow never
-publishes a release itself. Direct manual test runs do not use production signing
-credentials; the release workflow can call it with signed updates enabled.
+Open **Actions → Desktop test builds → Run workflow** and select a trusted
+branch. Leave the fast Windows option unchecked for the usual installer
+builds. Download the artifact for your OS from the run. Downloads expire
+after seven days. Manual runs have no production signing credentials and
+publish no release, image or update feed.
 
 A successful build does not establish installed acceptance. Use the run records
 and platform build identity when reporting Windows/Linux installation results.
+
+### Fast Windows test build
+
+For a playback fix, select **Fast Windows x64 test ZIP only**. You can also
+run the workflow from a checkout of the trusted branch after pushing it.
+
+```sh
+gh workflow run test-desktop.yml --ref "$(git branch --show-current)" -f quick_windows=true
+```
+
+Confirm the run's commit matches `git rev-parse HEAD`. The single Windows
+job runs the stream and diagnostics frontend tests, builds an optimized
+test executable, and checks its architecture, build identity and checksum.
+It skips the full test matrix, installer and updater. Use regular packages
+when testing installation, signing or updates.
+
+Download the ZIP from the run summary. For a friend without repository
+access, send the unchanged ZIP privately and confirm the commit and
+**executable** SHA-256 from the summary over a trusted channel. Share the
+[tester instructions](windows-test.md), also in the ZIP as `README.md`.
+The executable uses the same local data as the installed app. Back up the
+profile and quit from the tray before switching builds. Use a server built
+from the same revision for protocol or server changes.
 
 ## Install and identify
 
