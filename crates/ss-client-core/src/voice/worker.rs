@@ -115,8 +115,13 @@ impl Shared {
     pub(super) fn set_speaking_allowed(&self, allowed: bool) {
         self.may_speak.store(allowed, Ordering::Relaxed);
         if !allowed {
-            *self.ptt.lock() = PttState::Idle;
+            self.release_ptt();
         }
+    }
+
+    // A forced release (e.g. listener suspension) must bypass the normal key-up delay.
+    fn release_ptt(&self) {
+        *self.ptt.lock() = PttState::Idle;
     }
 
     fn set_ptt(&self, pressed: bool, now: Instant) {
@@ -154,7 +159,7 @@ pub(super) struct WorkerHandle {
 
 impl WorkerHandle {
     pub fn release_ptt(&self) {
-        *self.shared.ptt.lock() = PttState::Idle;
+        self.shared.release_ptt();
     }
 
     pub fn set_ptt(&self, pressed: bool) {
@@ -1225,7 +1230,7 @@ impl Runtime {
             let _ = reply.send(Err(error));
             return;
         }
-        *self.shared.ptt.lock() = PttState::Idle;
+        self.shared.release_ptt();
         self.graph.configure(&config);
         self.config = config;
         let old_chain = std::mem::replace(&mut self.chain, chain);
@@ -2345,6 +2350,42 @@ mod tests {
                 }
                 sender.capture_once(now + QUANTUM);
                 open_gate(&sender.shared, &updates, SelfState::default());
+                sender.capture_once(now + QUANTUM * 2);
+                assert_bursts(
+                    &sender.graph.pop_outgoing(),
+                    480,
+                    &[Expected {
+                        start: 0,
+                        gated_end: 480,
+                    }],
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ptt_release_delay_ends_immediately_on_suspension_or_lost_speaking_rights() {
+        for lost_rights in [false, true] {
+            for still_held in [false, true] {
+                let mut sender = runtime(VoiceProfile::LowLatency, TalkGate::PushToTalk);
+                sender.config.release_delay = Duration::from_secs(2);
+                let now = Instant::now();
+                sender.capture.fill(0.1);
+                sender.shared.set_ptt(true, now);
+                sender.capture_once(now);
+                if !still_held {
+                    sender.shared.set_ptt(false, now + QUANTUM);
+                }
+                if lost_rights {
+                    sender.shared.set_speaking_allowed(false);
+                    sender.shared.set_ptt(true, now + QUANTUM);
+                    sender.shared.set_speaking_allowed(true);
+                } else {
+                    sender.shared.release_ptt();
+                }
+                // A delayed key-up cannot start a new tail after access returns.
+                sender.shared.set_ptt(false, now + QUANTUM);
+                sender.capture_once(now + QUANTUM);
                 sender.capture_once(now + QUANTUM * 2);
                 assert_bursts(
                     &sender.graph.pop_outgoing(),

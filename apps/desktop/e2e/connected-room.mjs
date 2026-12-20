@@ -49,7 +49,42 @@ export function connectRoom(options) {
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
     (profileName ? { name: profileName, photo: null } : null)
-  let audioPreferences = { version: 1, mode: talkingMode, binding: talkKey }
+  let audioPreferences = {
+    version: 1,
+    mode: talkingMode,
+    binding: options.legacyKey ?? '',
+    releaseMs: 150,
+  }
+  const binding = (key) => (key ? { trigger: { key } } : null)
+  let shortcuts = {
+    ptt: binding(talkKey),
+    mute: null,
+    deafen: null,
+    portal: false,
+    allowEvdev: false,
+  }
+  const snapshot = () =>
+    structuredClone({
+      preferences: shortcuts,
+      running: !!(shortcuts.ptt || shortcuts.mute || shortcuts.deafen || shortcuts.sharing),
+      labels: [shortcuts.ptt, shortcuts.mute, shortcuts.deafen].map(
+        (b) => b?.trigger.key ?? (b?.trigger.mouse ? 'Mouse 4' : 'Unassigned'),
+      ),
+      legacyPtt: audioPreferences.binding
+        ? { binding: binding(audioPreferences.binding), label: audioPreferences.binding }
+        : null,
+      mouse: true,
+      captureSupported: true,
+      suspended: false,
+      capturing: false,
+      events: [],
+      limitations: [],
+    })
+  let capture
+  window.finishCapture = (choice) => {
+    capture?.(choice)
+    capture = null
+  }
   let openMicrophoneRemoved = migratedOpen
   let inVoice = startInVoice
   let voiceRoom = roomId
@@ -647,13 +682,17 @@ export function connectRoom(options) {
         case 'screen_snapshot':
           return { canShare: true, tracks: [], share: null, watching: [] }
         case 'input_snapshot':
-          return {
-            preferences: { ptt: null, mute: null, deafen: null, portal: false, allowEvdev: false },
-            running: false,
-            labels: ['Unassigned', 'Unassigned', 'Unassigned'],
-            events: [],
-            limitations: [],
-          }
+          return snapshot()
+        case 'capture_shortcut':
+          return new Promise((resolve) => {
+            capture = resolve
+          })
+        case 'cancel_shortcut_capture':
+          window.finishCapture(null)
+          return
+        case 'save_shortcuts':
+          shortcuts = { ...args.preferences, ptt: shortcuts.ptt }
+          return snapshot()
         case 'acknowledge_voice_activation':
           openMicrophoneRemoved = false
           return
@@ -662,9 +701,17 @@ export function connectRoom(options) {
             preferences: audioPreferences,
             openMicrophoneRemoved,
             devices: [
+              {
+                id: 'speakers',
+                name: 'Test speakers',
+                input: false,
+                output: true,
+                inputChannels: 0,
+              },
               { id: 'mic', name: 'Test microphone', input: true, output: false, inputChannels: 1 },
             ],
             defaultInput: 'mic',
+            defaultOutput: 'speakers',
             apple: false,
             mouse: false,
             systemBinding: false,
@@ -677,7 +724,8 @@ export function connectRoom(options) {
         case 'save_audio':
           audioPreferences = args.preferences
           openMicrophoneRemoved = false
-          return
+          if (args.ptt) shortcuts.ptt = args.ptt.binding
+          return snapshot()
         case 'test_audio':
           window.compactCall.audioTests++
           return

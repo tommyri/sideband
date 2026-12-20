@@ -17,9 +17,9 @@ function label(binding: Binding) {
     .join(' + ')
 }
 
-function conflict(event: KeyboardEvent, keys: Preferences, ptt: string) {
+function conflict(event: KeyboardEvent, keys: Preferences, ptt?: Binding | null) {
   const { code } = event
-  if (code === ptt || keys.ptt?.trigger.key === code) return 'push-to-talk'
+  if (code === ptt?.trigger.key || keys.ptt?.trigger.key === code) return 'push-to-talk'
   if (keys.mute?.trigger.key === code) return 'mute'
   if (keys.deafen?.trigger.key === code) return 'deafen'
   if (event.ctrlKey && event.shiftKey && !event.altKey && code === 'KeyD') return 'Diagnostics'
@@ -33,7 +33,7 @@ function conflict(event: KeyboardEvent, keys: Preferences, ptt: string) {
   return null
 }
 
-export function SharingShortcut({ ptt }: { ptt: string }) {
+export function SharingShortcut({ ptt }: { ptt?: Binding | null }) {
   const snapshot = useShortcuts((s) => s.snapshot)
   const saved = snapshot?.preferences?.sharing
   const [draft, setDraft] = useState<Binding | null | undefined>()
@@ -75,8 +75,7 @@ export function SharingShortcut({ ptt }: { ptt: string }) {
     if (!snapshot || draft === undefined || busy) return
     setBusy(true)
     try {
-      const next = await saveShortcuts({ ...snapshot.preferences, sharing: draft })
-      useShortcuts.setState({ snapshot: next })
+      await saveShortcuts({ ...snapshot.preferences, sharing: draft })
       setDraft(undefined)
       setUpdated(true)
       setError('')

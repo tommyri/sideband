@@ -1,4 +1,4 @@
-"""Replay from 5404401. Publish share quality and retain the other follow-up drafts."""
+"""Replay from 5404401. Publish all approved sharing and voice flows."""
 
 import json
 import zipfile
@@ -49,11 +49,34 @@ def remove(it):
         del nodes[str(c["id"])]
 
 
+previous_frames = {}
 for root in doc["pages"][:]:
     if node(root)["name"] == TITLE:
-        assert root == doc["pages"][-1] and children(node(root))[0]["name"].endswith(
-            "#198, #200"
-        )
+        draft = node(root)
+        assert root == doc["pages"][-1]
+        # The first pass shipped quality separately. Reassemble that draft
+        # before replay so links from published flows keep their frame IDs.
+        if children(draft)[0]["name"].endswith("#199"):
+            for page_id in doc["pages"][:-1]:
+                parent = node(page_id)
+                for sec in children(parent):
+                    if sec["name"] not in {
+                        "Video checks · #198, #200",
+                        "Live quality · #200",
+                        "Share quality · #198, #200",
+                    }:
+                        continue
+                    parent["children"].remove(sec["id"])
+                    draft["children"].append(sec["id"])
+                    parent["flows"] = [
+                        f for f in parent["flows"] if f["start"] not in sec["children"]
+                    ]
+            assert len(children(draft)) == 9
+            previous_frames = {
+                f["name"]: f["id"] for sec in children(draft) for f in children(sec)
+            }
+        else:
+            assert children(draft)[0]["name"].endswith("#198, #200")
         threads = json.dumps(doc["comments"])
         assert all(str(i["id"]) not in threads for i in walk(node(root)))
         doc["pages"].remove(root)
@@ -886,6 +909,24 @@ def audio(sec, row, state, name, mode):
             paint(m, "Voice tint" if selected else "Panel")
             paint(children(m)[0], "Mint" if selected else "Secondary")
             wire(m, link("global" if m["name"] == "Global shortcuts" else "devices"))
+    if mode == "desktop":
+        # Match the compact theme. The desktop shell was drawn in light mode.
+        reference = node(337770)
+        parts = [a] + children(a)[:count]
+        samples = [reference] + children(reference)[:count]
+        for part, sample in zip(parts, samples, strict=True):
+            assert part["name"] == sample["name"]
+            if part["name"] in ("Audio", "Global shortcuts"):
+                continue  # already painted for this selection
+            pairs = (
+                [(part, sample)]
+                if part is a
+                else zip(walk(part), walk(sample), strict=True)
+            )
+            for actual, source in pairs:
+                for attr in ("fills", "strokes", "bound"):
+                    if attr in source:
+                        actual[attr] = deepcopy(source[attr])
     x, y = (18, 139) if small else (236, 94)
     width = W - x - (18 if small else 24)
     if small:
@@ -1289,15 +1330,10 @@ for it in walk(page):
     )
 assert len({f["name"] for f in frames.values()}) == len(frames)
 # Keep cross-page links, including Change source, on their original frame IDs.
-promote = {
-    "Video checks · #198, #200",
-    "Live quality · #200",
-    "Share quality · #198, #200",
-}
+if previous_frames:
+    assert previous_frames == {f["name"]: f["id"] for f in frames.values()}
 for sec in sections:
     theme, title = sec["name"].removeprefix("→ ").split(" · ", 1)
-    if title not in promote:
-        continue
     dest = pages[theme]
     assert all(c["name"] != title for c in children(dest)), (
         "Replay on the base workspace"
@@ -1308,7 +1344,7 @@ for sec in sections:
     sec.update(name=title, parent=dest["id"])
     place(sec, 0, bottom + 200)
 
-for theme in ("Chat and voice", "Interaction plan"):
+for theme in ("Chat and voice", "Settings", "Interaction plan"):
     dest = pages[theme]
     starts = [
         f for f in page["flows"] if node(f["start"])["parent"] in dest["children"]
@@ -1317,16 +1353,10 @@ for theme in ("Chat and voice", "Interaction plan"):
     for f in starts:
         f["description"] = f["description"].removeprefix("→ ")
     dest["flows"] = starts + dest.get("flows", [])
-top = 0
-for sec in children(page):
-    place(sec, 0, top)
-    top += sec["height"] + 128
-assert len(children(page)) == len(sections) - len(promote)
-for parent in (pages["Chat and voice"], pages["Interaction plan"], page):
-    for f in parent["flows"]:
-        if f["start"] in {v["id"] for v in frames.values()}:
-            assert node(f["start"])["parent"] in parent["children"]
-doc["current_page"] = pages["Chat and voice"]["id"]
+assert not page["children"] and not page["flows"]
+doc["pages"].remove(page["id"])
+remove(page)
+doc["current_page"] = pages["Settings"]["id"]
 
 result = BytesIO()
 with zipfile.ZipFile(result, "w") as target:
@@ -1337,7 +1367,7 @@ with zipfile.ZipFile(result, "w") as target:
 assert zipfile.ZipFile(result).testzip() is None
 assert sha256(FILE.read_bytes()).digest() == digest, "Workspace changed during replay"
 
-assert len(list(walk(page))) == len({n["id"] for n in walk(page)})
+assert all(node(sec["id"])["id"] in node(sec["parent"])["children"] for sec in sections)
 FILE.write_bytes(result.getvalue())
 print(page["id"], len(frames), len(links))
 for key in (
@@ -1357,11 +1387,9 @@ for key in (
 index = [
     "# Sharing and voice on Windows",
     "",
-    "Open [Sideband workspace](../Sideband%20workspace.figcraft) on **Chat and voice** for screen sharing and **Interaction plan** for Find a working quality. The remaining flows are on **"
-    + TITLE
-    + "**.",
+    "Open [Sideband workspace](../Sideband%20workspace.figcraft) on **Chat and voice** for screen sharing and **Settings** for voice setup. **Interaction plan** covers quality, recovery and voice setup.",
     "",
-    "Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the workspace at `5404401` or the unpromoted draft. The script moves the two quality sections and their interaction plan without changing their links.",
+    "Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the workspace at `5404401` or the partial promotion at `910eeb5`. The script checks the existing frame IDs before publishing the remaining sections.",
     "",
     "- In Couldn’t prepare, choose Try again. Click the checking message to simulate completion. Select Quality, try 720p or start at 1080p. In the live panel select 720p, click Applying to simulate failure and choose 720p again.",
     "- In Sharing Screen 1 choose Change source and Resume to simulate a failed switch. Try Resume Screen 1 or Stop sharing. Original disconnected shows the case where only a replacement or Stop is possible.",
@@ -1372,13 +1400,7 @@ index = [
 for sec in sections:
     index += (
         [
-            "## "
-            + (
-                node(sec["parent"])["name"] + " · "
-                if sec["parent"] != page["id"]
-                else ""
-            )
-            + sec["name"],
+            "## " + node(sec["parent"])["name"] + " · " + sec["name"],
             "",
         ]
         + ["- " + f["name"] for f in children(sec)]

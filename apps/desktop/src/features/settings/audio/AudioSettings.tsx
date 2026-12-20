@@ -1,15 +1,17 @@
-import { ChevronRight, Mic, Square } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { useAppStore } from '../../../store/app-store'
-import { TalkKey } from './TalkKey'
+import { usePushToTalk } from './usePushToTalk'
+import { PushToTalk } from './PushToTalk'
+import { signalFloor, useHeadsetTest } from './useHeadsetTest'
 import { DeviceSelect } from './DeviceSelect'
 import { HeadsetCheck } from './HeadsetCheck'
 import { dismissHeadsetCheck } from './headsetOffer'
-import { useTalkBinding, useMicrophoneGuidance } from '../../voice/microphone'
+import { useMicrophoneGuidance } from '../../voice/microphone'
 import { SharingShortcut } from './SharingShortcut'
 import { shortcutLabel } from '../../voice/shortcuts'
 import './audio.css'
 import { openDiagnostics } from '../../diagnostics/api'
-import { openSettings, requestSettingsLeave } from '../navigation'
+import { openSettings } from '../navigation'
 import { SettingsLeaveGuard } from '../SettingsLeaveGuard'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVoiceStore, refreshVoice } from '../../voice/store'
@@ -19,6 +21,7 @@ import {
   audioError as message,
   audioLevel,
   defaults,
+  deviceMissing,
   effectiveInput,
   environment,
   inputCount,
@@ -80,15 +83,29 @@ function InputChannel({
     </>
   )
 }
-function InputMeter({ testing, active }: { testing: boolean; active: boolean }) {
+function InputMeter({
+  testing,
+  active,
+  tip,
+  alert,
+}: {
+  testing: 'input' | 'output' | null
+  active: boolean
+  tip: string
+  alert: boolean
+}) {
+  const [heard, setHeard] = useState(false)
+  const inputTest = testing === 'input'
   const [level, setLevel] = useState(-96)
   useEffect(() => {
     let live = true
-    if (!active && !testing) return
+    if (!active && !inputTest) return
     const report = (value: number) => {
-      if (live) setLevel(value)
+      if (!live) return
+      setLevel(value)
+      if (inputTest && value > signalFloor) setHeard(true)
     }
-    const unlisten = testing ? onAudioLevel(report).catch(() => () => {}) : undefined
+    const unlisten = inputTest ? onAudioLevel(report).catch(() => () => {}) : undefined
     const timer = active
       ? setInterval(
           () =>
@@ -103,37 +120,45 @@ function InputMeter({ testing, active }: { testing: boolean; active: boolean }) 
       clearInterval(timer)
       void unlisten?.then((stop) => stop())
     }
-  }, [active, testing])
+  }, [active, inputTest])
   return (
-    <div className="audio-meter">
+    <>
       <meter
+        className="audio-meter"
         aria-label="Microphone input level"
         min={-96}
         max={0}
-        value={active || testing ? level : -96}
+        value={active || inputTest ? level : -96}
       />
-      <span>{active || testing ? `${Math.round(level)} dBFS` : 'Ready'}</span>
-    </div>
+      <p role="status" data-error={alert} data-active={!!testing}>
+        {heard && inputTest && !alert ? 'Good level. Only you can see this test.' : tip}
+      </p>
+    </>
   )
 }
+
 export type AudioSettingsFocus = 'microphone' | 'talkingMode' | 'binding'
 
 export function AudioSettings({
   close,
   initialFocus,
+  audioDevices,
 }: {
   close: () => void
   initialFocus?: AudioSettingsFocus
+  audioDevices?: Pick<AudioPreferences, 'input' | 'output'>
 }) {
   const microphone = useRef<HTMLSelectElement>(null)
   const keyButton = useRef<HTMLButtonElement>(null)
-  const talkingMode = useRef<HTMLSelectElement>(null)
+  const talkingMode = useRef<HTMLButtonElement>(null)
+  const talking = useRef<HTMLElement>(null)
   const refreshFocus = useRef<HTMLButtonElement | null>(null)
   const processing = useRef<HTMLDetailsElement>(null)
   const applyButton = useRef<HTMLButtonElement>(null)
   const restoreApplyFocus = useRef(false)
   const advancedButton = useRef<HTMLButtonElement>(null)
   const [advanced, setAdvanced] = useState(false)
+  const [atTop, setAtTop] = useState(!initialFocus || initialFocus === 'microphone')
   const [checkingHeadset, setCheckingHeadset] = useState(false)
   const [applying, setApplying] = useState(false)
   const [applyError, setApplyError] = useState('')
@@ -143,9 +168,6 @@ export function AudioSettings({
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const [testing, setTesting] = useState<'mic' | 'output' | 'calibrate' | null>(null)
-  const localTest = useRef<{ stopping: boolean } | null>(null)
-  const [capturing, setCapturing] = useState(false)
   const active = useVoiceStore((s) => s.active)
   const view = useVoiceStore((s) => (active ? s.views[active.serverId] : undefined))
   const stats = useVoiceStore((s) => (active ? s.stats[active.serverId] : undefined))
@@ -161,63 +183,94 @@ export function AudioSettings({
     surface: 'settings',
   })
   const saved = useAudioStore((s) => s.preferences)
-  const binding = useTalkBinding(draft.binding)
-  const globalSetup =
-    binding.kind === 'unavailable' || (env?.systemBinding && binding.kind === 'missing')
-  const keyNeeded =
-    draft.mode === 'ptt' && (binding.kind === 'missing' || binding.kind === 'unavailable')
-  const canApply =
-    !busy &&
-    !applying &&
-    !capturing &&
-    draft.jitterMin <= draft.jitterMax &&
-    (draft.mode !== 'ptt' ||
-      binding.kind === 'local' ||
-      binding.kind === 'global' ||
-      // Let a member replace a broken global shortcut in Advanced audio before removing it.
-      (advanced && binding.kind === 'unavailable' && !!draft.binding))
-  const modePending = !!env && draft.mode !== saved.mode
+
+  const ptt = usePushToTalk()
+  const { testing, start, stop, feedback, clear } = useHeadsetTest()
+  const ready = !!env
+  const calibrating = useRef(false)
+  const blocked = busy || applying || ptt.capturing
+  const modePending = saved.mode !== draft.mode
   const dirty =
-    !!env &&
-    (Object.keys(defaults) as (keyof AudioPreferences)[]).some((key) => saved[key] !== draft[key])
+    ready &&
+    (!!ptt.pending ||
+      (Object.keys(defaults) as (keyof AudioPreferences)[]).some(
+        (key) => draft[key] !== saved[key],
+      ))
+  const invalidDelay =
+    draft.mode === 'ptt' &&
+    !(draft.releaseMs >= 0 && draft.releaseMs <= 2000 && draft.releaseMs % 10 === 0)
+  const missingInput = !!env && deviceMissing(env, 'input', draft.input)
+  const missingOutput = !!env && deviceMissing(env, 'output', draft.output)
+  const denied = env?.microphone === 'Denied'
+  const canApply =
+    dirty &&
+    !blocked &&
+    !invalidDelay &&
+    draft.jitterMin <= draft.jitterMax &&
+    !(missingInput && draft.input) &&
+    !(missingOutput && draft.output) &&
+    (draft.mode !== 'ptt' || ptt.valid || (!modePending && !ptt.pending && !ptt.error))
   useEffect(() => {
     let live = true
-    void environment()
-      .then((e) => {
-        if (live) {
-          setEnv(e)
-          setDraft(e.preferences)
-          if (initialFocus === 'binding' && !e.systemBinding && e.preferences.mode === 'ptt')
-            setCapturing(true)
+    let timer: ReturnType<typeof setTimeout>
+    let first = true
+    async function load() {
+      try {
+        const next = await environment({ publish: first })
+        if (!live) return
+        setEnv(next)
+        if (first) {
+          setDraft(next.preferences)
+          setError('')
+          first = false
         }
-      })
-      .catch((e) => {
-        if (live) setError(message(e))
-      })
+      } catch (e) {
+        if (!live) return
+        if (first) setError(message(e))
+      }
+      timer = setTimeout(() => void load(), 3000)
+    }
+    void load()
     return () => {
       live = false
-      if (localTest.current) {
-        localTest.current = null
-        void stopAudioTest().catch(() => {})
-      }
+      clearTimeout(timer)
     }
-  }, [initialFocus])
-  const ready = env !== null
+  }, [])
+  // The headset dialog can hand off pending devices without remounting Audio.
+  const [handoff, setHandoff] = useState<typeof audioDevices>()
+  if (ready && handoff !== audioDevices) {
+    setHandoff(audioDevices)
+    if (audioDevices) setDraft((current) => ({ ...current, ...audioDevices }))
+  }
+  useEffect(() => {
+    if (testing && (active || (testing === 'input' ? missingInput : missingOutput)))
+      void stop()?.catch((e) => setError(message(e)))
+  }, [active, testing, missingInput, missingOutput, stop])
+  useEffect(() => {
+    return () => {
+      if (calibrating.current) void stopAudioTest().catch(() => {})
+    }
+  }, [])
+  function revealTalking() {
+    talking.current?.scrollIntoView?.({ block: 'start' })
+    setAtTop(false)
+  }
+  function goToTalking() {
+    talkingMode.current?.focus()
+    revealTalking()
+  }
   useLayoutEffect(() => {
     if (!initialFocus || !ready) return
     if (initialFocus === 'microphone' && microphone.current?.disabled) {
-      setAdvanced(true)
       if (processing.current) processing.current.open = true
-    } else {
-      const target =
-        initialFocus === 'microphone'
-          ? microphone.current
-          : initialFocus === 'binding'
-            ? keyButton.current
-            : talkingMode.current
-      target?.focus()
+      setAdvanced(true)
+    } else if (initialFocus === 'microphone') microphone.current?.focus()
+    else {
+      const target = initialFocus === 'binding' ? keyButton.current : null
+      ;(target ?? talkingMode.current)?.focus()
+      talking.current?.scrollIntoView?.({ block: 'start' })
     }
-  }, [initialFocus, ready])
+  }, [ready, initialFocus, audioDevices])
   useLayoutEffect(() => {
     if (advanced) {
       const target =
@@ -225,6 +278,8 @@ export function AudioSettings({
           ? appleProcessing.current
           : processing.current?.querySelector('summary')
       target?.focus()
+      if (target && target !== appleProcessing.current)
+        target.closest('.personal-audio-body')?.scrollTo?.(0, 0)
     }
   }, [advanced, initialFocus])
   useLayoutEffect(() => {
@@ -234,30 +289,34 @@ export function AudioSettings({
     target?.focus()
   }, [applying, applyError])
   useLayoutEffect(() => {
-    if (modePending && keyNeeded) keyButton.current?.focus()
-  }, [modePending, keyNeeded])
-  useLayoutEffect(() => {
     if (!busy && refreshFocus.current) {
       refreshFocus.current.focus()
       refreshFocus.current = null
     }
   }, [busy])
-  function showAdvanced() {
-    requestSettingsLeave(() => {
-      if (processing.current) processing.current.open = true
-      setCapturing(false)
-      setAdvanced(true)
-    })
+
+  function discard() {
+    if (testing) void stop()?.catch((e) => setError(message(e)))
+    ptt.reset()
+    setDraft(saved)
+    setError('')
+    setApplyError('')
+    setStatus('')
+    clear()
   }
   async function apply() {
     if (!canApply) return
     restoreApplyFocus.current = !advanced
     setApplying(true)
-    setApplyError('')
     setError('')
     setStatus('')
+    setApplyError('')
     try {
-      await save(draft)
+      await stop()
+      await save(draft, ptt.pending?.binding)
+      setDraft(useAudioStore.getState().preferences)
+      ptt.reset()
+      clear()
       setEnv((value) => value && { ...value, openMicrophoneRemoved: false })
       setStatus('Applied and saved.')
     } catch (e) {
@@ -284,47 +343,6 @@ export function AudioSettings({
       setBusy(false)
     }
   }
-  async function test(kind: 'mic' | 'output' | 'calibrate') {
-    if (active || busy || applying || localTest.current) return
-    const run = { stopping: false }
-    localTest.current = run
-    setTesting(kind)
-    setBusy(true)
-    setError('')
-    setStatus('')
-    try {
-      const threshold = await testAudio(draft, kind)
-      if (localTest.current !== run) return
-      if (kind === 'calibrate') change('threshold', Math.round(threshold))
-      setStatus(
-        kind === 'calibrate'
-          ? 'Calibration complete. Apply to save the new threshold.'
-          : 'Local audio test complete.',
-      )
-    } catch (e) {
-      if (localTest.current !== run) return
-      if (run.stopping && message(e) === 'Audio test stopped')
-        setStatus('Local audio test stopped.')
-      else setError(message(e))
-    } finally {
-      if (localTest.current === run) {
-        localTest.current = null
-        setTesting(null)
-        setBusy(false)
-      }
-    }
-  }
-  async function stopTest() {
-    const run = localTest.current
-    if (!run || run.stopping) return
-    run.stopping = true
-    try {
-      await stopAudioTest()
-    } catch (e) {
-      run.stopping = false
-      setError(message(e))
-    }
-  }
   function slider(key: keyof AudioPreferences, label: string, min: number, max: number, step = 1) {
     return (
       <label className="audio-control">
@@ -341,187 +359,220 @@ export function AudioSettings({
       </label>
     )
   }
-  const guidance =
-    env?.microphone === 'Denied'
-      ? 'Microphone access is off. Allow Sideband in your system’s privacy settings.'
-      : mic.needsKey && env?.systemBinding
-        ? 'Choose a push-to-talk shortcut in your system settings.'
-        : mic.guidance
-  const keyControl = (
-    <TalkKey
-      buttonRef={keyButton}
-      binding={draft.binding}
-      mouse={!!env?.mouse}
-      disabled={busy || applying || !!env?.systemBinding}
-      capturing={capturing}
-      onCapture={setCapturing}
-      onChange={(code) => change('binding', code)}
-    />
-  )
+
+  const deviceTip = active
+    ? 'Leave voice to run a local check.'
+    : missingInput || missingOutput
+      ? 'Headset disconnected. Choose another device.'
+      : testing === 'output'
+        ? 'Playing a test sound in your headphones.'
+        : testing === 'input'
+          ? 'Speak to check the level. Only you can see this test.'
+          : feedback.input?.text ||
+            feedback.output?.text ||
+            (denied
+              ? 'Microphone access is off. Allow Sideband in your system’s privacy settings.'
+              : 'Tests stay on this computer. Nothing is recorded.')
   return (
-    <section
-      className="personal-audio"
-      data-binding-capture={capturing}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && capturing) {
-          event.preventDefault()
-          event.stopPropagation()
-          setCapturing(false)
-        }
-      }}
-    >
-      <div className="personal-audio-body">
+    <section className="personal-audio">
+      <div
+        className="personal-audio-body"
+        onScroll={(e) => setAtTop(e.currentTarget.scrollTop === 0)}
+      >
+        <header>
+          <h2 tabIndex={-1}>{advanced ? 'Advanced audio' : 'Audio'}</h2>
+          {!active && env && (
+            <button
+              disabled={blocked || !!testing}
+              onClick={(e) => {
+                e.currentTarget.focus()
+                setCheckingHeadset(true)
+              }}
+            >
+              Check your headset
+            </button>
+          )}
+        </header>
         {!env ? (
           !error && <p role="status">Loading audio devices…</p>
         ) : (
           <>
             <div hidden={advanced}>
-              <fieldset className="audio-basics" disabled={busy || applying}>
-                <legend className="sr-only">Audio preferences</legend>
-                {(['input', 'output'] as const).map((key) => (
-                  <label key={key}>
-                    {key === 'input' ? 'Microphone' : 'Output device'}
-                    <DeviceSelect
-                      kind={key}
-                      env={env}
-                      selectRef={key === 'input' ? microphone : undefined}
-                      disabled={draft.apple}
-                      value={draft[key]}
-                      onChange={(value) => change(key, value)}
-                    />
-                  </label>
-                ))}
-                <label>
-                  Talking mode
-                  <select
-                    ref={talkingMode}
-                    aria-label="Talking mode"
-                    value={draft.mode}
-                    onChange={(e) => {
-                      setCapturing(false)
-                      change('mode', e.target.value)
-                    }}
-                  >
-                    <option value="ptt">Push-to-talk</option>
-                    <option value="vad">Voice activation</option>
-                  </select>
-                </label>
-              </fieldset>
-              <section className="audio-mode-panel" aria-label="Microphone mode">
-                <div aria-live="polite">
-                  <strong>
-                    <Mic size={18} aria-hidden="true" />
-                    Active now · {modeNames[saved.mode]}
-                  </strong>
-                  <p>{guidance}</p>
-                </div>
-                <div className="audio-mode-action">
-                  {applyError ? (
-                    <p role="alert">Couldn’t apply the change. {applyError}</p>
-                  ) : draft.mode === 'ptt' && keyNeeded && globalSetup ? (
-                    <>
-                      <p>
-                        {env.systemBinding
-                          ? 'Push-to-talk needs a key.'
-                          : 'Check your shortcut permissions.'}
-                      </p>
-                      <button ref={keyButton} onClick={() => openSettings('shortcuts')}>
-                        Global shortcuts
-                      </button>
-                    </>
-                  ) : draft.mode === 'ptt' &&
-                    (binding.kind === 'missing' || binding.kind === 'local') ? (
-                    <>
-                      {keyNeeded && !capturing && (
-                        <p>
-                          {modePending ? 'Push-to-talk needs a key.' : 'Your microphone is off.'}
-                        </p>
-                      )}
-                      {!advanced && keyControl}
-                    </>
-                  ) : modePending ? (
-                    <span>Selected · {modeNames[draft.mode]}</span>
-                  ) : env.openMicrophoneRemoved && !dirty ? (
-                    <>
-                      <p>Voice activation has replaced Open microphone.</p>
-                      <button
-                        disabled={busy}
-                        onClick={() =>
-                          void perform(async () => {
-                            await acknowledgeVoiceActivation()
-                            setEnv({ ...env, openMicrophoneRemoved: false })
-                            talkingMode.current?.focus()
-                          })
-                        }
-                      >
-                        Got it
-                      </button>
-                    </>
-                  ) : (
-                    <p>This mode is in use.</p>
-                  )}
-                  {dirty && !keyNeeded && !capturing && (
-                    <button
-                      ref={applyButton}
-                      className="button primary"
-                      disabled={!canApply}
-                      onClick={() => void apply()}
-                    >
-                      {applyError ? 'Retry' : 'Apply settings'}
-                    </button>
-                  )}
-                </div>
-              </section>
-              <section className="audio-check" aria-label="Headset check">
-                <div className="audio-check-summary">
-                  {active ? (
-                    <div>
-                      <strong>Check your headset</strong>
-                      <p>Leave voice to run a local check.</p>
-                    </div>
-                  ) : (
-                    <button
-                      className="button secondary"
-                      disabled={busy || applying || capturing}
-                      onClick={(event) => {
-                        event.currentTarget.focus()
-                        requestSettingsLeave(() => setCheckingHeadset(true))
-                      }}
-                    >
-                      Check your headset
-                    </button>
-                  )}
+              <section className="audio-devices">
+                <div className="audio-group-header">
+                  <h3>Devices</h3>
                   <button
-                    ref={advancedButton}
-                    className="button secondary"
-                    disabled={busy || applying}
-                    onClick={showAdvanced}
+                    className="audio-scroll"
+                    disabled={blocked || !!testing}
+                    onClick={goToTalking}
                   >
-                    Advanced audio
+                    Talking ↓
                   </button>
                 </div>
+                {(['input', 'output'] as const).map((kind) => {
+                  const input = kind === 'input'
+                  const running = testing === kind
+                  return (
+                    <div key={kind}>
+                      <div className="audio-device">
+                        <label>
+                          {input ? 'Microphone' : 'Output device'}
+                          <DeviceSelect
+                            env={env}
+                            kind={kind}
+                            selectRef={input ? microphone : undefined}
+                            disabled={blocked || draft.apple || !!testing}
+                            value={draft[kind]}
+                            onChange={(value) => {
+                              clear()
+                              change(kind, value)
+                            }}
+                          />
+                        </label>
+                        <button
+                          disabled={
+                            blocked ||
+                            !!active ||
+                            (!!testing && !running) ||
+                            (input ? missingInput || denied : missingOutput)
+                          }
+                          onClick={() => {
+                            if (running) void stop()?.catch((e) => setError(message(e)))
+                            else {
+                              clear()
+                              setStatus('')
+                              void start(kind, draft)
+                            }
+                          }}
+                        >
+                          {running
+                            ? input
+                              ? 'Stop test'
+                              : 'Playing…'
+                            : input
+                              ? 'Test microphone'
+                              : 'Play test sound'}
+                        </button>
+                      </div>
+                      {input && (
+                        <InputMeter
+                          key={testing}
+                          active={!!active}
+                          testing={testing}
+                          tip={deviceTip}
+                          alert={
+                            denied ||
+                            missingInput ||
+                            missingOutput ||
+                            !!feedback.input?.alert ||
+                            !!feedback.output?.alert
+                          }
+                        />
+                      )}
+                    </div>
+                  )
+                })}
               </section>
-              <details className="audio-disclosure audio-keys">
-                <summary>
-                  <ChevronRight size={16} /> Keyboard shortcuts
-                </summary>
-                <p>While Sideband is focused, outside text fields and dialogs.</p>
-                <dl>
-                  <dt>Mute</dt>
-                  <dd>{shortcutLabel('mute')}</dd>
-                  <dt>Deafen</dt>
-                  <dd>{shortcutLabel('deafen')}</dd>
-                  <dt>Previous channel</dt>
-                  <dd>{shortcutLabel('previous')}</dd>
-                  <dt>Next channel</dt>
-                  <dd>{shortcutLabel('next')}</dd>
-                </dl>
-                <SharingShortcut ptt={draft.binding} />
-              </details>
+              <section className="audio-talking" ref={talking}>
+                <div className="audio-group-header">
+                  <h3>Talking</h3>
+                  {draft.mode === 'ptt' && !ptt.previous && (
+                    <button
+                      className="audio-scroll"
+                      disabled={blocked || !!testing}
+                      onClick={() => {
+                        const field = talking.current?.querySelector('input')
+                        field?.focus()
+                        field?.closest('label')?.scrollIntoView?.({ block: 'start' })
+                      }}
+                    >
+                      Release delay ↓
+                    </button>
+                  )}
+                </div>
+                <div className="audio-modes" role="group" aria-label="Talking mode">
+                  {(['ptt', 'vad'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      ref={draft.mode === mode ? talkingMode : undefined}
+                      aria-pressed={draft.mode === mode}
+                      disabled={blocked || !!testing}
+                      onClick={() => {
+                        if (mode !== draft.mode) {
+                          ptt.reset()
+                          change('mode', mode)
+                          if (invalidDelay) change('releaseMs', saved.releaseMs)
+                        }
+                        revealTalking()
+                      }}
+                    >
+                      {modeNames[mode]}
+                    </button>
+                  ))}
+                  {atTop &&
+                    draft.mode === 'ptt' &&
+                    ptt.binding.kind === 'missing' &&
+                    !ptt.pending &&
+                    !ptt.error &&
+                    !ptt.system &&
+                    ptt.snapshot?.captureSupported && (
+                      <button
+                        className="audio-setup-link"
+                        aria-label="Set up key in Talking"
+                        disabled={blocked || !!testing}
+                        onClick={() => {
+                          keyButton.current?.focus()
+                          revealTalking()
+                        }}
+                      >
+                        Set up key
+                      </button>
+                    )}
+                </div>
+                {modePending && <p>Active now · {modeNames[saved.mode]}</p>}
+                {draft.mode === 'ptt' ? (
+                  <div>
+                    <PushToTalk
+                      ptt={ptt}
+                      activeMode={!modePending}
+                      button={keyButton}
+                      disabled={busy || applying || !!testing}
+                      release={draft.releaseMs}
+                      changeRelease={(value) => change('releaseMs', value)}
+                    />
+                  </div>
+                ) : (
+                  <div className="audio-activation">
+                    <strong>{modePending ? 'Speak to transmit' : 'Voice activation is on'}</strong>
+                    <p>
+                      {modePending
+                        ? 'When you apply, Sideband will send your voice when you speak. You can still mute your microphone.'
+                        : mic.guidance}
+                    </p>
+                    {env.openMicrophoneRemoved && !dirty && (
+                      <>
+                        <p>Voice activation has replaced Open microphone.</p>
+                        <button
+                          disabled={blocked}
+                          onClick={() =>
+                            void perform(async () => {
+                              await acknowledgeVoiceActivation()
+                              setEnv({ ...env, openMicrophoneRemoved: false })
+                              talkingMode.current?.focus()
+                            })
+                          }
+                        >
+                          Got it
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </section>
             </div>
             <details hidden={!advanced} ref={processing} className="audio-disclosure">
               <summary>
-                <ChevronRight size={16} /> Advanced processing
+                <ChevronRight size={16} /> Microphone processing
               </summary>
               <fieldset disabled={busy || applying}>
                 <legend className="sr-only">Microphone processing</legend>
@@ -590,11 +641,6 @@ export function AudioSettings({
                     'Software processing models are not included in this build.'}
                 </p>
               </fieldset>
-            </details>
-            <details hidden={!advanced} className="audio-disclosure">
-              <summary>
-                <ChevronRight size={16} /> More audio controls
-              </summary>
               <fieldset disabled={busy || applying}>
                 <legend>Device options</legend>
                 <InputChannel
@@ -622,87 +668,39 @@ export function AudioSettings({
                 >
                   Refresh devices
                 </button>
-
-                <button disabled={!!active} onClick={() => void test('output')}>
-                  Test output
-                </button>
-                {!active && (
-                  <>
-                    <p id="mic-check-hint">
-                      Use headphones. This 10-second check plays your mic back locally after a
-                      one-second delay.
-                    </p>
-                    <div className="audio-local-test">
-                      <button
-                        className="button secondary"
-                        aria-describedby="mic-check-hint"
-                        onClick={() => void test('mic')}
-                      >
-                        <Mic size={17} /> Check mic
-                      </button>
-                      <InputMeter
-                        active={false}
-                        testing={testing === 'mic' || testing === 'calibrate'}
-                      />
-                    </div>
-                  </>
-                )}
               </fieldset>
-              <fieldset disabled={busy || applying}>
-                <legend>Talking controls</legend>
-                {advanced && active && <InputMeter active testing={false} />}
-                <button
-                  onClick={(event) => {
-                    event.currentTarget.focus()
-                    openSettings('shortcuts')
-                  }}
-                >
-                  Global shortcuts
-                </button>
-                {draft.mode === 'ptt' && (
-                  <>
-                    {slider('releaseMs', 'Release delay (ms)', 0, 2000, 10)}
-                    {advanced && !env.systemBinding && keyControl}
-                    {draft.binding && binding.kind === 'global' && (
-                      <button disabled={capturing} onClick={() => change('binding', '')}>
-                        Clear in-app key
-                      </button>
-                    )}
-                    <p>
-                      In-app keys work while Sideband is focused, outside text fields and dialogs.
-                      Global shortcuts take priority when configured.
-                    </p>
-                    {env.systemBinding && (
-                      <p>
-                        Set the global binding in your system’s shortcut settings; this backend does
-                        not support key capture.
-                      </p>
-                    )}
-                    {env.permission && (
-                      <p>
-                        Global PTT requires {env.permission}. Use Global shortcuts to configure
-                        listening.
-                      </p>
-                    )}
-                    {env.limitations.map((s, i) => (
-                      <p key={i}>{s}</p>
-                    ))}
-                  </>
-                )}
-                {draft.mode === 'vad' && (
-                  <>
-                    {slider('threshold', 'Activation threshold (dBFS)', -96, 0)}
-                    {slider('hangoverMs', 'Quiet hangover (ms)', 0, 5000, 10)}
-                    <button disabled={!!active} onClick={() => void test('calibrate')}>
-                      Auto-calibrate · stay quiet for 2 seconds
-                    </button>
-                    <p>
-                      Calibration listens locally to background noise and sets the threshold 12 dB
-                      above its median. Leave voice first.
-                    </p>
-                  </>
-                )}
-              </fieldset>
+              {draft.mode === 'vad' && (
+                <fieldset disabled={busy || applying}>
+                  <legend>Talking controls</legend>
+                  {slider('threshold', 'Activation threshold (dBFS)', -96, 0)}
+                  {slider('hangoverMs', 'Quiet hangover (ms)', 0, 5000, 10)}
+                  <button
+                    disabled={!!active}
+                    onClick={() =>
+                      void perform(async () => {
+                        calibrating.current = true
+                        try {
+                          change('threshold', Math.round(await testAudio(draft, 'calibrate')))
+                        } finally {
+                          calibrating.current = false
+                        }
+                      }, 'Calibration complete. Apply to save the new threshold.')
+                    }
+                  >
+                    Auto-calibrate · stay quiet for 2 seconds
+                  </button>
+                  <p>
+                    Calibration listens locally to background noise and sets the threshold 12 dB
+                    above its median. Leave voice first.
+                  </p>
+                </fieldset>
+              )}
+            </details>
+            <details hidden={!advanced} className="audio-disclosure">
+              <summary>
+                <ChevronRight size={16} />
+                Network and playback
+              </summary>
               <fieldset disabled={busy || applying}>
                 <legend>Output</legend>
                 {slider('master', 'Master volume (%)', 0, 200)}
@@ -794,51 +792,104 @@ export function AudioSettings({
                 <button onClick={openDiagnostics}>Diagnostics · Ctrl+Shift+D</button>
               </fieldset>
             </details>
+
+            <div className="audio-links" data-advanced={advanced}>
+              {!advanced && (
+                <button
+                  ref={advancedButton}
+                  disabled={blocked || !!testing}
+                  onClick={() => setAdvanced(true)}
+                >
+                  Advanced audio
+                </button>
+              )}
+              <details className="audio-disclosure audio-keys">
+                <summary>
+                  <ChevronRight size={16} /> Keyboard shortcuts
+                </summary>
+                <p>While Sideband is focused, outside text fields and dialogs.</p>
+                <dl>
+                  <dt>Mute</dt>
+                  <dd>{shortcutLabel('mute')}</dd>
+                  <dt>Deafen</dt>
+                  <dd>{shortcutLabel('deafen')}</dd>
+                  <dt>Previous channel</dt>
+                  <dd>{shortcutLabel('previous')}</dd>
+                  <dt>Next channel</dt>
+                  <dd>{shortcutLabel('next')}</dd>
+                </dl>
+                <button onClick={() => openSettings('shortcuts')}>Global shortcuts</button>
+                <SharingShortcut ptt={ptt.pending?.binding} />
+              </details>
+
+              {!advanced && draft.mode === 'ptt' && (
+                <button
+                  className="audio-scroll"
+                  disabled={blocked || !!testing}
+                  onClick={goToTalking}
+                >
+                  ↑ Talking
+                </button>
+              )}
+              {advanced && (
+                <button
+                  disabled={busy || applying}
+                  onClick={() => {
+                    setAdvanced(false)
+                    requestAnimationFrame(() => advancedButton.current?.focus())
+                  }}
+                >
+                  Back to Audio
+                </button>
+              )}
+            </div>
           </>
         )}
-        {error && <p role="alert">{error}</p>}
-        {status && <p role="status">{status}</p>}
       </div>
-      {advanced && (
-        <footer>
-          {applyError && <p role="alert">Couldn’t apply the change. {applyError}</p>}
-          {testing && (
-            <button className="button secondary" onClick={() => void stopTest()}>
-              <Square size={14} /> Stop test
-            </button>
-          )}
-          <button
-            className="button secondary"
-            disabled={applying}
-            onClick={() => {
-              setCapturing(false)
-              setAdvanced(false)
-              requestAnimationFrame(() => advancedButton.current?.focus())
-            }}
-          >
-            Back to audio
-          </button>
-          {dirty ? (
-            <button className="button primary" disabled={!canApply} onClick={() => void apply()}>
-              {applyError ? 'Retry' : 'Apply settings'}
-            </button>
+      <footer>
+        <div>
+          {applyError || error ? (
+            <p role="alert">
+              {applyError
+                ? 'Changes failed · Previous settings still active. ' + applyError
+                : error}
+            </p>
+          ) : invalidDelay ? (
+            <p role="alert">Use 0–2,000 ms in steps of 10.</p>
+          ) : draft.jitterMin > draft.jitterMax ? (
+            <p role="alert">Minimum jitter must not exceed maximum.</p>
           ) : (
-            <button className="button primary" onClick={close}>
-              Done
-            </button>
+            <p role="status">{applying ? 'Applying…' : dirty ? 'Not applied' : status}</p>
           )}
-        </footer>
-      )}
-      {(modePending || applying || (ready && draft.binding !== saved.binding)) && (
+        </div>
+        <button
+          disabled={busy || applying}
+          onClick={() => {
+            if (dirty || ptt.capturing || ptt.error) discard()
+            else close()
+          }}
+        >
+          Cancel
+        </button>
+        <button
+          ref={applyButton}
+          className="primary"
+          disabled={!canApply}
+          onClick={() => void apply()}
+        >
+          {applyError ? 'Retry' : 'Apply'}
+        </button>
+      </footer>
+      {(dirty || applying || ptt.capturing) && (
         <SettingsLeaveGuard
           kind="microphone"
-          locked={applying}
-          onReturn={() => talkingMode.current?.focus()}
-          onDiscard={() => {
-            change('mode', saved.mode)
-            change('binding', saved.binding)
-            setCapturing(false)
-          }}
+          locked={applying || ptt.capturing}
+          onReturn={() =>
+            advanced
+              ? processing.current?.querySelector('summary')?.focus()
+              : talkingMode.current?.focus()
+          }
+          onDiscard={discard}
         />
       )}
       {checkingHeadset && (

@@ -59,14 +59,15 @@ export async function openPicker(page, images = []) {
       }
       if (command === 'start_screen_share') {
         window.startedShares.push(args)
-        if (args.preset === '1440p30') {
+        if (args.preset === '1440p30' || args.source === '0') {
           share = {
             server: args.serverId,
             channel: args.channelId,
-            id: 'first',
+            id:
+              window.startedShares.length === 1 ? 'first' : 'fresh-' + window.startedShares.length,
             sound: args.sound ? 'on' : 'off',
-            display: false,
-            source: 'Studio',
+            display: args.source === '0',
+            source: args.source === '0' ? 'Screen 1' : 'Studio',
             state: 'sharing',
             viewers: 2,
             renditions: 'low rendition ready',
@@ -100,6 +101,13 @@ export async function openPicker(page, images = []) {
           share.state = 'paused'
           share.sound = 'off'
         } else {
+          if (args.replacement?.source === '1') {
+            share.reason = window.lostOriginal ? 'closed' : 'failed'
+            throw new Error('Display capture failed')
+          }
+          if (share.reason === 'closed' && !args.replacement)
+            throw new Error('Display disconnected')
+          share.reason = null
           share.sound = (args.replacement?.sound ?? share.resumeSound) ? 'on' : 'off'
           share.state = 'sharing'
           if (args.replacement) {
@@ -279,8 +287,8 @@ export async function checkLiveQuality(page, url) {
   assert.equal(await button('Preview').count(), 0)
   assert.ok(await button('Resume').evaluate((el) => document.activeElement === el))
   await button('Share details for Studio, paused').click()
-  await page.getByText('Sound on resume').waitFor()
-  await button('Change source').click()
+  await panelPaused(page).getByText('Studio is paused').waitFor()
+  await panelPaused(page).getByRole('button', { name: 'Choose another source' }).click()
   await page.getByRole('radio', { name: /Studio/ }).click()
   assert.ok(await page.getByRole('switch', { name: 'Share sound' }).isChecked())
   await page.getByRole('radio', { name: /Notes/ }).click()
@@ -331,10 +339,82 @@ export async function checkLiveQuality(page, url) {
     await picker.getByRole('button', { name: 'Resume' }).click()
     await button('Share details for ' + to).waitFor()
     await button('Pause').waitFor()
+    if (to === 'Screen 1') await checkRecovery(page, false)
   }
   assert.equal(await page.evaluate(() => window.startedShares.length), 1)
   await button('Stop sharing').click()
-  await page.locator('.voice-dock').getByRole('button', { name: 'Share screen' }).waitFor()
+  const fresh = page.locator('.voice-dock').getByRole('button', { name: 'Share screen' })
+  await fresh.waitFor()
+  await startDisplay(page, fresh)
+  await checkRecovery(page, true)
+  await fresh.waitFor()
+  await startDisplay(page, fresh)
+  assert.equal(await page.evaluate(() => window.startedShares.length), 3)
+  await button('Stop sharing').click()
+  await fresh.waitFor()
+}
+
+function panelPaused(page) {
+  return page.getByRole('dialog', { name: 'Sharing paused' })
+}
+
+async function startDisplay(page, fresh) {
+  await fresh.click()
+  const picker = page.getByRole('dialog', { name: 'Choose what to share' })
+  const button = picker.getByRole('button', { name: 'Share', exact: true })
+  const display = picker.getByRole('radio', { name: /Screen 1/ })
+  await display.waitFor()
+  assert.ok(await button.isDisabled())
+  await display.click()
+  await button.click()
+  await page.getByRole('button', { name: 'Share details for Screen 1' }).waitFor()
+}
+
+async function checkRecovery(page, lost) {
+  await page.evaluate((value) => {
+    window.lostOriginal = value
+  }, lost)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('Share details for Screen 1').click()
+  await button('Change source').click()
+  const picker = page.getByRole('dialog', { name: 'Change source' })
+  await picker.getByRole('radio', { name: /Screen 2/ }).click()
+  assert.ok(!(await picker.getByRole('switch', { name: 'Share sound' }).isChecked()))
+  await picker.getByRole('button', { name: 'Resume' }).press('Enter')
+  const recovery = panelPaused(page)
+  await recovery.getByText(lost ? 'Screen 1 is unavailable' : 'Screen 2 couldn’t start').waitFor()
+  assert.ok(await recovery.evaluate((el) => el === document.activeElement))
+  assert.equal(await recovery.getByLabel('Quality').count(), 0)
+  const area = await recovery.boundingBox()
+  assert.ok(
+    area.y >= 0 &&
+      area.x >= 0 &&
+      area.x + area.width <= page.viewportSize().width &&
+      area.y + area.height <= page.viewportSize().height,
+  )
+  if (page.viewportSize().width <= 760) {
+    const dock = await page.locator('.voice-dock').boundingBox()
+    assert.ok(dock.y - area.y - area.height >= 12)
+  }
+  const buttons = await recovery
+    .getByRole('button')
+    .evaluateAll((xs) => xs.map((x) => x.getBoundingClientRect().toJSON()))
+  const last = buttons.at(-1)
+  assert.ok(last.y - buttons[0].bottom >= 8)
+  assert.ok(last.width === area.width - 32)
+  if (lost) {
+    assert.ok(await button('Resume').isDisabled())
+    assert.equal(await recovery.getByRole('button', { name: /Resume/ }).count(), 0)
+    await recovery.getByRole('button', { name: 'Stop sharing' }).click()
+  } else {
+    assert.ok(buttons[1].x - buttons[0].right >= 8)
+    await page.keyboard.press('Escape')
+    const details = button('Share details for Screen 1, paused')
+    assert.ok(await details.evaluate((el) => el === document.activeElement))
+    await details.press('Enter')
+    await button('Resume Screen 1').click()
+    await button('Pause').waitFor()
+  }
 }
 
 export async function checkPreparation(page, url) {

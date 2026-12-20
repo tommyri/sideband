@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { AudioPreferences } from './audio/store'
 import type { AudioSettingsFocus } from './audio/AudioSettings'
 
 export const sections = {
@@ -19,6 +20,7 @@ type Route = {
   focusProfileName?: boolean
   backupFromChat?: boolean
   audioFocus?: AudioSettingsFocus
+  audioDevices?: Pick<AudioPreferences, 'input' | 'output'>
   profileSection?: 'join' | 'pair' | 'backup' | 'device' | 'devices'
 }
 

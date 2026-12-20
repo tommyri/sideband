@@ -2,6 +2,7 @@ import { SharingShortcut } from '../audio/SharingShortcut'
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useSettings } from '../navigation'
 import { ShortcutSettings } from './ShortcutSettings'
 import { ShortcutGuard } from './ShortcutGuard'
 import { conflicts, empty, useShortcuts, type Snapshot } from './store'
@@ -37,14 +38,18 @@ afterEach(() => {
 })
 it('opening settings only reads capabilities and never starts or captures input', async () => {
   render(<ShortcutSettings close={() => {}} />)
-  await screen.findByRole('button', { name: 'Capture push-to-talk' })
+  await screen.findByText('Set up once in Audio.')
+  await waitFor(() => expect(screen.getByText('Open Audio')).toBeEnabled())
+  fireEvent.click(screen.getByText('Open Audio'))
+  expect(useSettings.getState().route).toEqual({ section: 'audio', audioFocus: 'binding' })
+  expect(screen.queryByText('Capture push-to-talk')).toBeNull()
   expect(invokeBridge).toHaveBeenCalledWith('input_snapshot')
   expect(invokeBridge).not.toHaveBeenCalledWith('capture_shortcut')
   expect(invokeBridge).not.toHaveBeenCalledWith('save_shortcuts', expect.anything())
 })
 it('captures a native binding into a draft and saves only on explicit action', async () => {
   render(<ShortcutSettings close={() => {}} />)
-  const capture = await screen.findByRole('button', { name: 'Capture toggle mute' })
+  const capture = await screen.findByRole('button', { name: 'Set shortcut for toggle mute' })
   const binding = { trigger: { key: 'KeyM' } }
   vi.mocked(invokeBridge).mockImplementation(async (command) =>
     command === 'capture_shortcut'
@@ -56,7 +61,7 @@ it('captures a native binding into a draft and saves only on explicit action', a
   fireEvent.click(capture)
   await screen.findByText('M')
   expect(invokeBridge).not.toHaveBeenCalledWith('save_shortcuts', expect.anything())
-  fireEvent.click(screen.getByRole('button', { name: 'Save shortcuts' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
   await waitFor(() =>
     expect(invokeBridge).toHaveBeenCalledWith('save_shortcuts', {
       preferences: { ...empty, mute: binding },
@@ -88,7 +93,7 @@ it('shows system-managed options rather than raw capture for a portal', async ()
 it('disables capture on an unavailable backend', async () => {
   vi.mocked(invokeBridge).mockResolvedValue({ ...snapshot, captureSupported: false, mouse: false })
   render(<ShortcutSettings close={() => {}} />)
-  expect(await screen.findByRole('button', { name: 'Capture push-to-talk' })).toBeDisabled()
+  expect(await screen.findByRole('button', { name: 'Set shortcut for toggle mute' })).toBeDisabled()
 })
 it('suspends for password focus and in-app binding capture, then resumes', async () => {
   render(
@@ -124,10 +129,10 @@ it('suspends for password focus and in-app binding capture, then resumes', async
   )
 })
 
-it('checks the local push-to-talk key, global actions and reserved keys before saving sharing', async () => {
+it('checks the pending push-to-talk key, global actions and reserved keys before saving sharing', async () => {
   const prefs = { ...empty, mute: { trigger: { key: 'KeyV' } } }
   useShortcuts.setState({ snapshot: { ...snapshot, preferences: prefs } })
-  render(<SharingShortcut ptt="Space" />)
+  render(<SharingShortcut ptt={{ trigger: { key: 'Space' } }} />)
   fireEvent.click(screen.getByText('Set shortcut'))
   fireEvent.keyDown(window, { code: 'Space', key: ' ' })
   expect(screen.getByRole('alert')).toHaveTextContent('push-to-talk')

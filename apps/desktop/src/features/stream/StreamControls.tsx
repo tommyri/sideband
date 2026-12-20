@@ -22,8 +22,15 @@ export function StreamControls({
   const [error, setError] = useState('')
   const share = view?.share
   const [switching, setSwitching] = useState<api.Share | null>(null)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [failed, setFailed] = useState<{ id: string; source: string } | null>(null)
   const pending = useRef<string | null>(null)
+  function reportFailure(id: string, source: string) {
+    const current = useStreams.getState().views[server]?.share
+    if (current?.id !== id || current.state !== 'paused') return
+    setFailed({ id, source })
+    setDetailsOpen(true)
+  }
   const stop = () => void api.stop().catch((e) => setError(api.message(e)))
   const paused = share?.state === 'paused'
   const running = paused || share?.state === 'sharing'
@@ -42,18 +49,21 @@ export function StreamControls({
     if (!share || !running || pending.current === share.id || switching || picker) return
     pending.current = share.id
     setError('')
-    setFailed(null)
     try {
       const next = paused && changeSource ? share : await api.privacy(share.id, !paused)
       if (next.state !== 'paused' && next.state !== 'sharing') return
       if (!replaceShare(share.id, next)) return
       if (changeSource && next.state === 'paused') setSwitching(next)
     } catch (e) {
-      if (useStreams.getState().views[server]?.share?.id === share.id) setError(api.message(e))
+      if (paused)
+        reportFailure(share.id, share.display ? share.source.split(' · ')[0]! : share.source)
+      else if (useStreams.getState().views[server]?.share?.id === share.id) setError(api.message(e))
     } finally {
       if (pending.current === share.id) pending.current = null
     }
   }
+  if (detailsOpen && !running) setDetailsOpen(false)
+  if (failed && (!paused || failed.id !== share?.id)) setFailed(null)
   if (switching && (!paused || switching.id !== share?.id)) setSwitching(null)
   useEffect(() => {
     function toggle(event: Event) {
@@ -84,7 +94,9 @@ export function StreamControls({
               stop={stop}
               toggle={() => void transition()}
               changeSource={() => void transition(true)}
-              failedSource={failed?.id === share.id ? failed.source : ''}
+              failedSource={failed?.source}
+              open={detailsOpen}
+              setOpen={setDetailsOpen}
             />
           ) : (
             <span role="status">
@@ -121,7 +133,7 @@ export function StreamControls({
           channel={channel}
           allowed={allowed}
           previous={switching}
-          failed={(source) => setFailed({ id: switching.id, source })}
+          failed={(source) => reportFailure(switching.id, source)}
           close={() => setSwitching((current) => (switching === current ? null : current))}
         />
       )}

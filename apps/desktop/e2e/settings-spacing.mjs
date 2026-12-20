@@ -39,11 +39,24 @@ export async function checkSettingsSpacing(page, url, assertReachable) {
     await (await openDock(page)).click()
     await settings.waitFor()
     await openSection('Audio')
-    const audio = settings.locator('.audio-basics select')
+    const audio = settings.locator('.audio-devices select')
     await audio.first().waitFor()
     const heights = await audio.evaluateAll((fields) => fields.map((el) => el.offsetHeight))
-    assert.deepEqual(heights, [36, 36, 36])
-    await gap(audio.first(), settings.locator('.audio-basics label').nth(1), 16)
+    assert.deepEqual(heights, [36, 36])
+    await gap(
+      settings.locator('.audio-devices p').first(),
+      settings.locator('.audio-devices label').nth(1),
+      16,
+    )
+    const shortcuts = settings.locator('summary', { hasText: 'Keyboard shortcuts' })
+    await shortcuts.hover()
+    await assertReachable(shortcuts)
+    const advanced = await button('Advanced audio').boundingBox()
+    const rect = await shortcuts.boundingBox()
+    assert.ok(rect.x - (advanced.x + advanced.width) >= 8)
+    await shortcuts.focus()
+    await assertReachable(shortcuts)
+    assert.ok(rect.y + rect.height < (await settings.locator('footer').boundingBox()).y)
     await openSection('Notifications')
     const mute = settings.getByText('Mute this server', { exact: true })
     await mute.scrollIntoViewIfNeeded()

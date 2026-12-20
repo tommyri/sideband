@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { listen } from '@tauri-apps/api/event'
+import { publishShortcuts, type Binding, type Snapshot } from '../shortcuts/store'
 import { invokeBridge } from '../../../lib/tauri'
 
 import type { AudioEnvironment } from '../../../lib/generated/AudioEnvironment'
@@ -109,10 +110,15 @@ export async function environment({ publish = true } = {}) {
   return { ...result, preferences }
 }
 export const acknowledgeVoiceActivation = () => invokeBridge<void>('acknowledge_voice_activation')
-export async function save(preferences: AudioPreferences) {
-  await invokeBridge('save_audio', { preferences })
+export async function save(preferences: AudioPreferences, ptt?: Binding | null) {
+  const next = ptt === undefined ? preferences : { ...preferences, binding: '' }
+  const snapshot = await invokeBridge<Snapshot>('save_audio', {
+    preferences: next,
+    ...(ptt !== undefined && { ptt: { binding: ptt } }),
+  })
   saveRevision++
-  useAudioStore.setState({ preferences, loaded: true })
+  if (ptt !== undefined) publishShortcuts(snapshot)
+  useAudioStore.setState({ preferences: next, loaded: true })
 }
 export const audioLevel = () => invokeBridge<number>('audio_level')
 export const testAudio = (preferences: AudioPreferences, kind: string) =>

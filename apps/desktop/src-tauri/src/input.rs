@@ -28,7 +28,25 @@ pub struct Preferences {
     allow_evdev: bool,
 }
 impl Preferences {
-    fn has_ptt(&self) -> bool {
+    fn with_ptt(&self, change: PttChange) -> Result<Self, ApiError> {
+        if self.portal {
+            return Err(error("Change your system shortcut in system settings."));
+        }
+        if let Some(binding) = change.binding
+            && reserved(binding)
+        {
+            return Err(error(
+                "That combination is reserved by Sideband. Choose a different shortcut.",
+            ));
+        }
+        let updated = Self {
+            ptt: change.binding,
+            ..self.clone()
+        };
+        updated.validate()?;
+        Ok(updated)
+    }
+    pub(crate) fn has_ptt(&self) -> bool {
         self.portal || self.ptt.is_some()
     }
     fn bindings(&self) -> Vec<Binding> {
@@ -45,29 +63,12 @@ impl Preferences {
     fn enabled(&self) -> bool {
         self.has_ptt() || self.mute.is_some() || self.deafen.is_some() || self.sharing.is_some()
     }
-    fn conflicts_with_local(&self, local: &str) -> bool {
-        self.sharing.is_some_and(
-            |b| matches!(b.trigger, ss_input::Trigger::Key(key) if format!("{key:?}")==local),
-        )
-    }
     fn validate(&self) -> Result<(), ApiError> {
         if let Some(binding) = self.sharing {
             let ss_input::Trigger::Key(key) = binding.trigger else {
                 return Err(error("Choose a keyboard shortcut."));
             };
-            let m = binding.modifiers;
-            if key.is_modifier()
-                || key == ss_input::Code::Escape
-                || ((m.ctrl || m.meta)
-                    && m.shift
-                    && matches!(
-                        key,
-                        ss_input::Code::KeyM
-                            | ss_input::Code::KeyD
-                            | ss_input::Code::ArrowUp
-                            | ss_input::Code::ArrowDown
-                    ))
-            {
+            if key.is_modifier() || reserved(binding) {
                 return Err(error("Choose a different shortcut."));
             }
         }
@@ -82,6 +83,52 @@ impl Preferences {
         Ok(())
     }
 }
+fn reserved(binding: Binding) -> bool {
+    use ss_input::{Code, Trigger};
+    let m = binding.modifiers;
+    matches!(binding.trigger, Trigger::Key(Code::Escape))
+        || ((m.ctrl || m.meta)
+            && m.shift
+            && matches!(
+                binding.trigger,
+                Trigger::Key(Code::KeyM | Code::KeyD | Code::ArrowUp | Code::ArrowDown)
+            ))
+}
+#[derive(Clone, Copy, Deserialize)]
+pub struct PttChange {
+    binding: Option<Binding>,
+}
+
+#[derive(Clone, Serialize)]
+struct LegacyPtt {
+    binding: Binding,
+    label: String,
+}
+
+fn legacy_ptt(preferences: &Preferences, code: &str) -> Option<LegacyPtt> {
+    if preferences.has_ptt() || code.is_empty() {
+        return None;
+    }
+    // The old DOM pointer button was zero-based with a different middle button.
+    let binding = match code {
+        "Mouse1" => Binding::mouse(ss_input::MouseButton::Middle),
+        "Mouse2" => Binding::mouse(ss_input::MouseButton::Right),
+        "Mouse3" => Binding::mouse(ss_input::MouseButton::Mouse4),
+        "Mouse4" => Binding::mouse(ss_input::MouseButton::Mouse5),
+        _ => {
+            let key: ss_input::Code = serde_json::from_value(code.into()).ok()?;
+            if key.is_modifier() || matches!(key, ss_input::Code::Escape | ss_input::Code::Tab) {
+                return None;
+            }
+            Binding::key(key)
+        }
+    };
+    Some(LegacyPtt {
+        binding,
+        label: binding.label(),
+    })
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[allow(
@@ -89,6 +136,7 @@ impl Preferences {
     reason = "independent flags serialized for the webview"
 )]
 pub struct Snapshot {
+    legacy_ptt: Option<LegacyPtt>,
     backend: String,
     preferences: Preferences,
     labels: Vec<String>,
@@ -106,6 +154,9 @@ pub struct Snapshot {
 }
 #[derive(Default)]
 struct Runtime {
+    // During Apply, snapshots still describe the committed key and no
+    // events from the newly staged listener may reach voice.
+    previous: Option<Preferences>,
     preferences: Preferences,
     backend: Option<Arc<Backend>>,
     handle: Option<Handle>,
@@ -143,11 +194,10 @@ pub struct InputManager {
     overflow: AtomicBool,
     inhibited: AtomicBool,
     capture_epoch: AtomicU64,
-    pub global_enabled: AtomicBool,
 }
 impl InputManager {
-    pub(crate) fn conflicts_with_sharing(&self, local: &str) -> bool {
-        self.lock().preferences.conflicts_with_local(local)
+    pub(crate) fn with_ptt(&self, change: PttChange) -> Result<Preferences, ApiError> {
+        self.lock().preferences.with_ptt(change)
     }
     pub(crate) fn has_global_ptt(&self) -> bool {
         let rt = self.lock();
@@ -211,9 +261,6 @@ fn start(app: &tauri::AppHandle, rt: &mut Runtime) -> Result<(), ApiError> {
     stop(rt);
     rt.error.clear();
     rt.backend = None;
-    app.state::<InputManager>()
-        .global_enabled
-        .store(rt.preferences.enabled(), Ordering::Release);
     if !rt.preferences.enabled() || rt.password || rt.capturing {
         return Ok(());
     }
@@ -307,18 +354,22 @@ pub fn recheck(app: &tauri::AppHandle) {
 fn snapshot(app: &tauri::AppHandle, rt: &mut Runtime) -> Snapshot {
     let backend = rt.backend.clone().unwrap_or_else(|| detect(app, rt));
     let caps = backend.capabilities();
+    let saved = rt.previous.as_ref().unwrap_or(&rt.preferences);
     Snapshot {
+        legacy_ptt: if saved.has_ptt() || caps.binding_set_by_system {
+            None
+        } else {
+            crate::audio::load(app)
+                .ok()
+                .and_then(|audio| legacy_ptt(saved, &audio.binding))
+        },
         backend: backend.name().to_owned(),
-        preferences: rt.preferences.clone(),
-        labels: [
-            rt.preferences.ptt,
-            rt.preferences.mute,
-            rt.preferences.deafen,
-        ]
-        .into_iter()
-        .map(|b| b.map_or_else(|| "Not bound".into(), |b| b.label()))
-        .collect(),
-        running: rt.handle.is_some(),
+        preferences: saved.clone(),
+        labels: [saved.ptt, saved.mute, saved.deafen]
+            .into_iter()
+            .map(|b| b.map_or_else(|| "Not bound".into(), |b| b.label()))
+            .collect(),
+        running: rt.handle.is_some() && rt.previous.is_none(),
         capturing: rt.capturing,
         suspended: rt.password,
         mouse: caps.mouse_buttons,
@@ -338,13 +389,19 @@ async fn release(app: &tauri::AppHandle) {
 }
 pub fn init(app: &tauri::AppHandle) {
     let (tx, rx) = tokio::sync::mpsc::channel(64);
+    // Load preferences before the first snapshot or save. Start the listener
+    // separately so driver setup never blocks window creation.
+    let mut runtime = Runtime::default();
+    match load_shortcuts(app) {
+        Ok(p) => runtime.preferences = p,
+        Err(e) => runtime.error = e.message,
+    }
     app.manage(InputManager {
-        runtime: Mutex::new(Runtime::default()),
+        runtime: Mutex::new(runtime),
         tx,
         overflow: AtomicBool::new(false),
         inhibited: AtomicBool::new(true),
         capture_epoch: AtomicU64::new(0),
-        global_enabled: AtomicBool::new(false),
     });
     let target = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -352,27 +409,11 @@ pub fn init(app: &tauri::AppHandle) {
         let _ = tauri::async_runtime::spawn_blocking(move || {
             let manager = startup.state::<InputManager>();
             let mut rt = manager.lock();
-            match startup
-                .store("shortcuts.json")
-                .map_err(error)
-                .and_then(|s| {
-                    s.get("preferences")
-                        .map(serde_json::from_value)
-                        .transpose()
-                        .map_err(error)
-                }) {
-                Ok(Some(p)) => {
-                    rt.preferences = p;
-                    if let Err(e) = rt
-                        .preferences
-                        .validate()
-                        .and_then(|()| start(&startup, &mut rt))
-                    {
-                        rt.error = e.message;
-                    }
-                }
-                Ok(None) => {}
-                Err(e) => rt.error = e.message,
+            if rt.generation == 0
+                && rt.preferences.enabled()
+                && let Err(e) = start(&startup, &mut rt)
+            {
+                rt.error = e.message;
             }
         })
         .await;
@@ -401,7 +442,7 @@ pub(crate) async fn apply_ptt(
     }
     match arming.key(session_identity(active), active.connected(), pressed) {
         PttAction::Release => active.release_ptt(),
-        PttAction::Set(open) => active.set_global_ptt(open),
+        PttAction::Set(open) => active.session.set_ptt(open),
     }
 }
 async fn drive(app: tauri::AppHandle, mut rx: tokio::sync::mpsc::Receiver<(u64, PttEvent)>) {
@@ -419,8 +460,12 @@ async fn drive(app: tauri::AppHandle, mut rx: tokio::sync::mpsc::Receiver<(u64, 
                 match event {
                     PttEvent::Pressed | PttEvent::Released => {
                         let state = app.state::<AppState>();
-                        let inhibited = || app.state::<InputManager>().inhibited.load(Ordering::Acquire);
-                        apply_ptt(&state, &mut arming, event == PttEvent::Pressed, || !inhibited()).await;
+                        // A capture or save can retire this listener while the voice lock is busy.
+                        apply_ptt(&state, &mut arming, event == PttEvent::Pressed, || {
+                            let manager = app.state::<InputManager>();
+                            let rt = manager.lock();
+                            !manager.inhibited.load(Ordering::Acquire) && rt.previous.is_none() && rt.generation == generation
+                        }).await;
                     }
                     PttEvent::ToggleSharing=>{
                         if let Some(id)=app.state::<crate::stream::Sharing>().shortcut_target(){
@@ -463,6 +508,7 @@ fn accept(app: &tauri::AppHandle, generation: u64, event: PttEvent) -> bool {
         && rt.generation == generation
         && rt.handle.is_some()
         && !rt.password
+        && rt.previous.is_none()
         && !rt.capturing;
     if allowed {
         record(&mut rt, event.to_string());
@@ -509,7 +555,10 @@ fn toggle_guarded(app: &tauri::AppHandle, deafen: bool, generation: Option<u64>)
         if let Some(generation) = generation {
             let manager = target.state::<InputManager>();
             let rt = manager.lock();
-            if manager.inhibited.load(Ordering::Acquire) || rt.generation != generation {
+            if manager.inhibited.load(Ordering::Acquire)
+                || rt.previous.is_some()
+                || rt.generation != generation
+            {
                 return;
             }
         }
@@ -532,70 +581,165 @@ pub async fn input_snapshot(app: tauri::AppHandle) -> Result<Snapshot, ApiError>
     .await
     .map_err(error)?
 }
+// Keep both preferences in one store so Audio can commit a key, mode,
+// devices and release delay in the same write. Read the old store only
+// until the first successful shortcut edit, including an explicit clear.
+fn load_shortcuts(app: &tauri::AppHandle) -> Result<Preferences, ApiError> {
+    let audio = app
+        .store_builder("audio.json")
+        .disable_auto_save()
+        .build()
+        .map_err(error)?;
+    let saved = match audio.get("shortcuts") {
+        Some(value) => Some(value),
+        None => app
+            .store("shortcuts.json")
+            .map_err(error)?
+            .get("preferences"),
+    };
+    let prefs: Preferences = saved
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(error)?
+        .unwrap_or_default();
+    prefs.validate()?;
+    Ok(prefs)
+}
+
+fn restore_listener(app: &tauri::AppHandle, rt: &mut Runtime) {
+    let Some(old) = rt.previous.take() else {
+        return;
+    };
+    rt.preferences = old;
+    if let Err(e) = start(app, rt) {
+        rt.error = e.message;
+    }
+}
+
+/// Called under AppState::operations. Keep events inhibited while a new
+/// binding, its audio settings and the active call are being committed.
+pub(crate) async fn apply(
+    app: &tauri::AppHandle,
+    shortcuts: Option<Preferences>,
+    audio: Option<(&crate::audio::AudioPreferences, ss_client_core::AudioConfig)>,
+) -> Result<Snapshot, ApiError> {
+    let store = app
+        .store_builder("audio.json")
+        .disable_auto_save()
+        .build()
+        .map_err(error)?;
+    let mut updates = Vec::new();
+    if let Some(ref prefs) = shortcuts {
+        updates.push(("shortcuts", serde_json::to_value(prefs).map_err(error)?));
+    }
+    if let Some((prefs, _)) = &audio {
+        updates.push(("preferences", serde_json::to_value(prefs).map_err(error)?));
+    }
+    let manager = app.state::<InputManager>();
+    if shortcuts.is_some() {
+        let mut rt = manager.lock();
+        if rt.capturing || rt.password {
+            return Err(error(
+                "Finish capture or leave private input before saving.",
+            ));
+        }
+        rt.previous = Some(rt.preferences.clone());
+    }
+    release(app).await;
+    if let Some(prefs) = shortcuts {
+        let target = app.clone();
+        let staged = tauri::async_runtime::spawn_blocking(move || {
+            let manager = target.state::<InputManager>();
+            let mut rt = manager.lock();
+            if rt.password {
+                return Err(error("Leave private input before saving."));
+            }
+            rt.preferences = prefs;
+            // Pause/resume also has a focused-window implementation. Preserve
+            // that option on systems with no native listener. PTT has none.
+            if let Err(e) = start(&target, &mut rt) {
+                if rt.preferences.has_ptt()
+                    || rt.preferences.mute.is_some()
+                    || rt.preferences.deafen.is_some()
+                {
+                    return Err(e);
+                }
+                rt.error = e.message;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(error)
+        .and_then(std::convert::identity);
+        if let Err(e) = staged {
+            restore_listener(app, &mut manager.lock());
+            return Err(e);
+        }
+    }
+    let prior = updates
+        .into_iter()
+        .map(|(name, value)| {
+            let old = store.get(name);
+            store.set(name, value);
+            (name, old)
+        })
+        .collect::<Vec<_>>();
+    let result = async {
+        store.save().map_err(error)?;
+        if let Some((_, config)) = audio {
+            let state = app.state::<AppState>();
+            let session = state
+                .voice
+                .lock()
+                .await
+                .as_ref()
+                .map(|v| Arc::clone(&v.session));
+            if let Some(session) = session {
+                session.configure(config).await.map_err(error)?;
+            }
+        }
+        Ok::<_, ApiError>(())
+    }
+    .await;
+    if let Err(e) = result {
+        for (key, value) in prior {
+            if let Some(value) = value {
+                store.set(key, value);
+            } else {
+                store.delete(key);
+            }
+        }
+        restore_listener(app, &mut manager.lock());
+        store.save().map_err(|save| {
+            error(format!(
+                "Audio update failed: {}. Restoring preferences failed: {save}",
+                e.message
+            ))
+        })?;
+        return Err(e);
+    }
+    let mut rt = manager.lock();
+    rt.previous = None;
+    Ok(snapshot(app, &mut rt))
+}
+
 #[tauri::command]
 pub async fn save_shortcuts(
     app: tauri::AppHandle,
-    preferences: Preferences,
+    mut preferences: Preferences,
 ) -> Result<Snapshot, ApiError> {
-    preferences.validate()?;
     let state = app.state::<AppState>();
     let _op = state.operations.lock().await;
-    if preferences.conflicts_with_local(&crate::audio::load(&app)?.binding) {
-        return Err(error("That key is used for push-to-talk."));
-    }
-    if !preferences.has_ptt()
-        && app.state::<InputManager>().lock().preferences.has_ptt()
-        && crate::audio::load(&app)?.needs_global_ptt()
-    {
+    let current = app.state::<InputManager>().lock().preferences.clone();
+    // The Global shortcuts editor cannot overwrite a later Audio edit.
+    preferences.ptt = current.ptt;
+    preferences.validate()?;
+    if !preferences.has_ptt() && current.has_ptt() && crate::audio::load(&app)?.needs_global_ptt() {
         return Err(error(
-            "Set an in-app key or choose Voice activation in Audio before removing your push-to-talk shortcut.",
+            "Choose Voice activation in Audio before removing your push-to-talk shortcut.",
         ));
     }
-    let app = app.clone();
-    app.state::<InputManager>()
-        .inhibited
-        .store(true, Ordering::Release);
-    release(&app).await;
-    tauri::async_runtime::spawn_blocking(move || {
-        let manager = app.state::<InputManager>();
-        let mut rt = manager.lock();
-        if rt.capturing {
-            return Err(error("Finish capture before saving"));
-        }
-        stop(&mut rt);
-        let persist = (|| -> Result<(), ApiError> {
-            let store = app
-                .store_builder("shortcuts.json")
-                .disable_auto_save()
-                .build()
-                .map_err(error)?;
-            let previous = store.get("preferences");
-            store.set(
-                "preferences",
-                serde_json::to_value(&preferences).map_err(error)?,
-            );
-            if let Err(e) = store.save() {
-                if let Some(previous) = previous {
-                    store.set("preferences", previous);
-                } else {
-                    store.delete("preferences");
-                }
-                return Err(error(e));
-            }
-            Ok(())
-        })();
-        if let Err(e) = persist {
-            rt.error.clone_from(&e.message);
-            return Err(e);
-        }
-        rt.preferences = preferences;
-        if let Err(e) = start(&app, &mut rt) {
-            rt.error = e.message;
-        }
-        Ok(snapshot(&app, &mut rt))
-    })
-    .await
-    .map_err(error)?
+    apply(&app, Some(preferences), None).await
 }
 #[tauri::command]
 pub async fn suspend_shortcuts(
@@ -658,7 +802,8 @@ pub async fn capture_shortcut(app: tauri::AppHandle) -> Result<serde_json::Value
                 manager.inhibited.store(rt.password||rt.capturing||rt.handle.is_none(),Ordering::Release);
                 return Err(error("Capture cancelled"));
             }
-            if rt.capturing || rt.password {
+            if rt.capturing || rt.password || rt.previous.is_some() {
+                manager.inhibited.store(rt.password || rt.capturing || rt.handle.is_none(),Ordering::Release);
                 return Err(error(
                     "Capture is unavailable while suspended or already capturing",
                 ));
@@ -750,6 +895,69 @@ pub async fn configure_system_shortcuts(app: tauri::AppHandle) -> Result<(), Api
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ss_input::{Code, MouseButton};
+
+    #[test]
+    fn old_focused_keys_are_only_suggestions_until_confirmed() {
+        let prefs = Preferences::default();
+        for (code, expected) in [
+            ("KeyV", Binding::key(Code::KeyV)),
+            ("Space", Binding::key(Code::Space)),
+            ("Mouse1", Binding::mouse(MouseButton::Middle)),
+            ("Mouse2", Binding::mouse(MouseButton::Right)),
+            ("Mouse3", Binding::mouse(MouseButton::Mouse4)),
+            ("Mouse4", Binding::mouse(MouseButton::Mouse5)),
+        ] {
+            let suggestion = legacy_ptt(&prefs, code).unwrap();
+            assert_eq!(suggestion.binding, expected);
+            assert_eq!(suggestion.label, expected.label());
+            assert!(!prefs.enabled());
+            let confirmed = prefs
+                .with_ptt(PttChange {
+                    binding: Some(suggestion.binding),
+                })
+                .unwrap();
+            assert_eq!(confirmed.bindings(), [expected]);
+            assert!(legacy_ptt(&confirmed, "KeyZ").is_none());
+        }
+        for code in ["", "Unidentified", "Tab", "Escape", "ControlLeft", "Mouse0"] {
+            assert!(legacy_ptt(&prefs, code).is_none());
+        }
+        let managed = Preferences {
+            portal: true,
+            ..prefs
+        };
+        assert!(legacy_ptt(&managed, "Space").is_none());
+        assert!(managed.with_ptt(PttChange { binding: None }).is_err());
+    }
+
+    #[test]
+    fn talk_key_edit_preserves_other_actions_and_rejects_conflicts() {
+        let prefs = Preferences {
+            ptt: Some(Binding::key(Code::KeyV)),
+            mute: Some(Binding::key(Code::F1)),
+            deafen: Some(Binding::key(Code::F2)),
+            sharing: Some(Binding::key(Code::F3)),
+            ..Preferences::default()
+        };
+        let change = |key| {
+            prefs.with_ptt(PttChange {
+                binding: Some(Binding::key(key)),
+            })
+        };
+        for key in [Code::F1, Code::F2, Code::F3, Code::Escape] {
+            assert!(change(key).is_err());
+        }
+        let reserved = serde_json::from_str(
+            r#"{"binding":{"trigger":{"key":"KeyD"},"modifiers":{"ctrl":true,"shift":true}}}"#,
+        )
+        .unwrap();
+        assert!(prefs.with_ptt(reserved).is_err());
+        let updated = change(Code::KeyT).unwrap();
+        assert_eq!(prefs.ptt, Some(Binding::key(Code::KeyV)));
+        assert_eq!(updated.ptt, Some(Binding::key(Code::KeyT)));
+        assert_eq!(updated.bindings()[1..], prefs.bindings()[1..]);
+    }
     #[test]
     fn defaults_do_not_enable_a_listener_and_trigger_conflicts_are_rejected() {
         let mut p = Preferences::default();

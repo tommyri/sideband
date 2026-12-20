@@ -656,11 +656,17 @@ it('confirms a new display silently and keeps the previous source private after 
   vi.mocked(api.privacy).mockRejectedValueOnce(new Error('unavailable'))
   render(<StreamControls server="server" channel="room" connected />)
   fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
-  fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Choose another source' }))
   fireEvent.click(await screen.findByRole('tab', { name: 'Screens' }))
   fireEvent.click(await screen.findByLabelText('Screen 1, External'))
   fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
-  expect(await screen.findByText(/Studio is still paused/)).toBeVisible()
+  const recovery = await screen.findByRole('dialog', { name: 'Sharing paused' })
+  expect(recovery).toHaveFocus()
+  expect(recovery).toHaveTextContent('Screen 1 couldn’t start')
+  expect(recovery).toHaveTextContent('Picture and sound are paused.')
+  expect(within(recovery).queryByLabelText('Quality')).toBeNull()
+  const resume = within(recovery).getByRole('button', { name: 'Resume Studio' })
+  expect(resume).toHaveAccessibleDescription('Resume with Studio sound.')
   expect(api.privacy).toHaveBeenCalledWith('current', false, {
     source: 'screen',
     sound: false,
@@ -671,7 +677,7 @@ it('confirms a new display silently and keeps the previous source private after 
   expect(localStorage.getItem('sideband.share.server')).toBeNull()
   const prior = useStreams.getState().views.server!.share!
   vi.mocked(api.privacy).mockResolvedValueOnce({ ...prior, id: 'resumed', state: 'sharing' })
-  fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  fireEvent.click(resume)
   expect(await screen.findByRole('button', { name: 'Pause' })).toBeEnabled()
   expect(api.privacy).toHaveBeenLastCalledWith('current', false)
   expect(screen.queryByText(/Studio is still paused/)).toBeNull()
@@ -687,13 +693,13 @@ it('keeps Stop available after repeat failures, then starts fresh without leavin
   render(<StreamControls server="server" channel="room" connected />)
   fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
   for (let attempt = 0; attempt < 2; attempt++) {
-    fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another source' }))
     fireEvent.click(await screen.findByRole('radio'))
     fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
-    expect(await screen.findByText(/Screen 1 is still paused/)).toBeVisible()
+    expect(await screen.findByText('Screen 2 couldn’t start')).toBeVisible()
     expect(api.start).not.toHaveBeenCalled()
   }
-  fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }))
   expect(api.stop).toHaveBeenCalledOnce()
   act(() => publish({ state: 'stopped' }))
   fireEvent.click(screen.getByRole('button', { name: 'Share screen' }))
@@ -702,6 +708,55 @@ it('keeps Stop available after repeat failures, then starts fresh without leavin
   await waitFor(() => expect(api.start).toHaveBeenCalledOnce())
   expect(api.privacy).toHaveBeenCalledTimes(2)
   expect(useVoiceStore.getState().active).toEqual(voice)
+})
+
+it('keeps failure available after dismissal and removes Resume when the original goes away', async () => {
+  publish({ state: 'paused', source: 'Screen 1', sound: 'off' })
+  vi.mocked(api.sources).mockResolvedValue([{ ...displays[0]!, label: 'Screen 2' }])
+  vi.mocked(api.privacy).mockRejectedValueOnce(new Error('start failed'))
+  render(<StreamControls server="server" channel="room" connected />)
+  const details = screen.getByRole('button', { name: /Share details/ })
+  fireEvent.click(details)
+  fireEvent.click(screen.getByRole('button', { name: 'Choose another source' }))
+  fireEvent.click(await screen.findByRole('radio'))
+  fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
+  const panel = await screen.findByRole('dialog', { name: 'Sharing paused' })
+  fireEvent.keyDown(panel, { key: 'Escape' })
+  expect(details).toHaveFocus()
+  expect(screen.getByText(/Screen 1 is still paused/)).toBeVisible()
+  fireEvent.click(details)
+  expect(screen.getByText('Screen 2 couldn’t start')).toBeVisible()
+  act(() => publish({ state: 'paused', reason: 'closed', source: 'Screen 1', sound: 'off' }))
+  const missing = within(screen.getByRole('dialog'))
+  expect(missing.getByText('Screen 1 is unavailable')).toBeVisible()
+  expect(missing.queryByRole('button', { name: /Resume/ })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Resume' })).toBeDisabled()
+  expect(missing.getByRole('button', { name: 'Stop sharing' })).toBeEnabled()
+  fireEvent.click(missing.getByRole('button', { name: 'Choose another source' }))
+  fireEvent.click(await screen.findByRole('radio'))
+  const prior = useStreams.getState().views.server!.share!
+  vi.mocked(api.privacy).mockResolvedValueOnce({
+    ...prior,
+    state: 'sharing',
+    source: 'Screen 2',
+    reason: null,
+    id: 'replacement',
+  })
+  fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
+  expect(await screen.findByRole('button', { name: 'Share details for Screen 2' })).toBeVisible()
+  expect(api.privacy).toHaveBeenCalledTimes(2)
+  expect(api.start).not.toHaveBeenCalled()
+})
+
+it('offers recovery again when explicitly resuming the original fails', async () => {
+  publish({ state: 'paused', source: 'Screen 1', sound: 'off' })
+  vi.mocked(api.privacy).mockRejectedValueOnce(new Error('private driver failure'))
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  const panel = await screen.findByRole('dialog', { name: 'Sharing paused' })
+  expect(panel).toHaveTextContent('Screen 1 couldn’t start')
+  expect(panel).not.toHaveTextContent('private driver failure')
+  expect(within(panel).getByRole('button', { name: 'Resume Screen 1' })).toBeEnabled()
 })
 
 it('cancels a pending switch before a delayed capture can publish', async () => {
@@ -726,7 +781,7 @@ it('cancels a pending switch before a delayed capture can publish', async () => 
   vi.mocked(api.cancelChange).mockImplementationOnce(async () => cancelled())
   render(<StreamControls server="server" channel="room" connected />)
   fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
-  fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Choose another source' }))
   fireEvent.click(await screen.findByLabelText('Notes, Example'))
   fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -748,7 +803,7 @@ it('ignores a switch reply after Stop and a fresh share on the same server', asy
   )
   render(<StreamControls server="server" channel="room" connected />)
   fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
-  fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Choose another source' }))
   fireEvent.click(await screen.findByRole('radio'))
   fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
   expect(api.privacy).toHaveBeenCalledOnce()

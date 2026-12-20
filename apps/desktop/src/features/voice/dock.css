@@ -184,6 +184,43 @@
 .voice-dock > .microphone-status {
   pointer-events: none;
 }
+.voice-key-prompt {
+  position: fixed;
+  inset: auto auto calc(var(--dock-height) + 4px) 18px;
+  margin: 0;
+  padding: 15px;
+  width: min(390px, 100vw - 32px);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.voice-key-prompt::backdrop {
+  background: transparent;
+}
+.voice-key-prompt h2 {
+  margin: 0;
+  font:
+    600 18px/24px Inter,
+    sans-serif;
+}
+.voice-key-prompt p {
+  margin: 10px 0 22px;
+  font:
+    500 14px/20px Inter,
+    sans-serif;
+  color: var(--secondary);
+}
+.voice-key-prompt > div {
+  display: flex;
+  gap: 10px;
+}
+.voice-key-prompt .button {
+  min-width: 100px;
+}
+.voice-key-prompt .primary {
+  min-width: 142px;
+}
 .voice-dock:has(> :is(.key-setup, .microphone-status)) .account-label small {
   visibility: hidden;
 }
@@ -323,6 +360,14 @@
   & .share-details {
     left: auto;
     right: 0;
+  }
+  & .share-details:not([data-live]) {
+    position: fixed;
+    right: 18px;
+    bottom: calc(var(--voice-bar-height) + 12px);
+  }
+  & .voice-key-prompt {
+    inset: auto 22px 66px auto;
   }
   & .voice-dock > :is(.microphone-status, .key-setup) {
     position: absolute;

@@ -324,17 +324,17 @@ toolbar, choose **More voice actions → Audio settings**.
 - **Push-to-talk** is the default. Hold your assigned key to speak.
   If you join without a key, you can listen straight away. Choose
   **Set up key**, press a key or a supported mouse button, then choose
-  **Apply settings**. **Later** or Escape keeps your microphone off.
+  **Apply**. **Later** or Escape keeps your microphone off.
   Choose **Set up key** in the dock whenever you’re ready.
 - **Voice activation** transmits when your microphone detects speech.
   If you previously used Open microphone, Sideband moves you to Voice
   activation. Audio explains this change once.
 
 The dock shows **Transmitting** when your microphone sends audio.
-To replace an in-app key, open **Audio**, select **In-app key**, press
-the new key and apply. Escape cancels recording. The in-app shortcut
-works while Sideband is focused, outside text fields and dialogs.
-Releasing the key or leaving the window stops in-app push-to-talk.
+The same shortcut works in Sideband and in games when the global
+listener is running. Choose a key you rarely type. Pressing it in another
+app can open your microphone while you’re in voice. See
+[Push-to-talk outside the app](#push-to-talk-outside-the-app).
 
 Mute and deafen apply in every mode. **Leave voice** in the dock stops
 audio and keeps you connected to the server. To disconnect, select the
@@ -390,8 +390,10 @@ Open **LIVE** or **PAUSED** → **Change source**. Sharing pauses before
 you see local previews. Choose a source, check sound and select
 **Resume**. Enabled sound carries over only to a window of the same
 running app. A different app or a screen starts silent. Cancel and
-Escape keep the original share paused. If that source has closed,
-choose another source or stop sharing. On Wayland, confirm the source
+Escape keep the original share paused. If switching fails, the picture
+and shared sound stay paused. Choose **Resume** for the original source,
+**Choose another source** or **Stop sharing**. If the original source is
+gone, you can still replace it or stop. On Wayland, confirm the source
 in the system picker again.
 
 To set a key for both actions, open **Settings → Audio → Keyboard
@@ -456,8 +458,9 @@ only your view of that share. With just one version, there’s no menu.
 ## Audio settings
 
 Choose your microphone, output device and talking mode in **Settings**.
-**Apply settings** saves changes and applies them even while you’re in voice.
-**Done** or Escape returns you to the conversation. **Cancel** discards unapplied changes.
+**Apply** saves changes and applies them even while you’re in voice.
+**Cancel** discards unapplied changes. **Advanced audio** and **Back to
+Audio** keep the same draft. Close or press Escape to return to your conversation.
 
 ### Check your headset
 
@@ -473,9 +476,9 @@ time. You can still open the check from Audio when you’re out of voice.
    Allow access if asked. Speak and watch the input level. Only this step
    starts the microphone in the check. It runs locally for up to ten seconds.
    Nothing is recorded or sent to a room. Select **Stop test** to end it early.
-3. If you see **Set up key** under Push-to-talk, select it and press the
-   key you want. The in-app key works while Sideband has focus. For a key
-   that works during a game, see **Settings → Global shortcuts**.
+3. **Set up key** takes your device choices to **Audio → Talking**.
+   Choose your shortcut and select **Apply** to save the devices and key
+   together. You can reopen **Check your headset** to verify them.
 4. **Apply** saves your changes. **Done** finishes if nothing changed.
    **Cancel** or Escape closes the check without saving. Joining voice
    still takes a separate action.
@@ -488,14 +491,13 @@ check that each of you can hear the other.
 ### Devices
 
 - **Microphone** and **Output device**: **System default** follows the
-  operating system's choice. Open **More audio controls** and choose **Refresh devices** after plugging something in.
+  operating system's choice. Open **Advanced audio → Microphone processing** and choose **Refresh devices** after plugging something in.
 - **Microphone input**: for audio interfaces with several inputs, pick the one
   your microphone is plugged into. **Average of all inputs** lowers a single
   microphone's level and adds the noise of the unused inputs.
-- **Advanced audio → More audio controls → Check mic** plays your raw
-  microphone back for 10 seconds after a one-second
-  delay. Use headphones. **Test output** plays a sound. Leave voice before
-  running these local tests. They send nothing to the server.
+- **Test microphone** shows your input level. **Play test sound** checks
+  the selected output. Leave voice before running these local tests.
+  Nothing is recorded or sent to the server.
 
 The microphone permission state is shown. If it is denied, allow Sideband in
 your system's privacy settings: on macOS **System Settings → Privacy &
@@ -504,11 +506,12 @@ Microphone** **(unverified)**.
 
 ### Transmission
 
-Open **More audio controls** for the settings specific to your talking mode.
+Use **Audio → Talking** for your shortcut and release delay. Choose
+**Advanced audio → Microphone processing** for voice activation tuning.
 
 | Setting | Mode | What it does | Default |
 |---|---|---|---|
-| **Release delay (ms)** | Push-to-talk | Keeps transmitting this long after you release the key, so the ends of words are not cut | 150 |
+| **Release delay (ms)** | Push-to-talk | Keeps the mic open for 0–2000 ms after key release to catch the ends of words. Set 0 for immediate release | 150 |
 | **Set up key** | Push-to-talk | Choose a key or supported mouse button in Audio. The label shows your choice after you apply. | none |
 | **Activation threshold (dBFS)** | Voice activation | Level above which you transmit | −40 |
 | **Quiet hangover (ms)** | Voice activation | How long transmission stays open after you go quiet | 300 |
@@ -516,7 +519,7 @@ Open **More audio controls** for the settings specific to your talking mode.
 
 ### Processing
 
-Expand **Advanced processing** to configure these options.
+Expand **Advanced audio → Microphone processing** to configure these options.
 
 All processing is **off by default**, because each stage adds delay or CPU
 work and none of it is needed with a good headset. The software stages share
@@ -535,7 +538,7 @@ How the processing chain is built and why it is opt-in:
 
 ### Output and advanced
 
-These options are in **More audio controls**.
+Open **Advanced audio → Network and playback**.
 
 - **Master volume** (0 to 200 %), **Cue volume** for join/leave and other
   sounds, and **Reduce other voices while speaking** (0 to 50 %).
@@ -554,24 +557,20 @@ These options are in **More audio controls**.
 
 ## Push-to-talk outside the app
 
-The in-app binding only works while Sideband is focused. For push-to-talk,
-mute and deafen while a game or another app is in front, open **Personal
-settings → Global shortcuts** and follow these steps.
+1. Open **Settings → Audio → Talking** and choose **Push-to-talk**.
+2. Choose **Set up key** or **Change key**, then press your key or a supported
+   mouse button. Escape cancels capture. If you used a global shortcut before,
+   Sideband keeps it. If you only used a key inside Sideband, review the
+   warning and choose whether to use it everywhere or pick another key.
+3. Set **Release delay** in 10 ms steps and choose **Apply**. Look for
+   **Listening** before trying it in a game. If the dock shows **Key unavailable**, check input
+   access. You can listen while your microphone stays off or select
+   **Voice activation**.
 
-1. **Capture push-to-talk** (or mute, or deafen), then press and release the
-   key or mouse button. Capture times out after 15 seconds; **Cancel capture**
-   stops it.
-2. **Save shortcuts.** Nothing listens until you save a binding. If two
-   actions share a trigger the app refuses to save.
-3. Check **Platform status**. It says whether the listener is running and
-   lists what this platform cannot do.
-
-A global push-to-talk shortcut takes priority over the in-app key while
-Push-to-talk is active. If the dock shows **Key unavailable**, open
-**Global shortcuts** and check the permissions. Before removing your
-last shortcut, assign an in-app key or switch to Voice activation.
-Typing in a password field or recording a shortcut suspends global
-listening and releases push-to-talk immediately.
+**Settings → Global shortcuts** shows the same key. **Open Audio** takes you
+back to its only editor. Set mute and deafen in Global shortcuts and select
+**Apply**. Each action needs its own trigger. Entering a password in Sideband
+or capturing a shortcut suspends listening and releases push-to-talk.
 
 **Recent input events** shows the last ten shortcut actions on this
 computer only, never typed text. After fixing a permission, choose **Retry
@@ -635,7 +634,7 @@ See **Settings → Audio → Keyboard shortcuts** for the built-in mute, deafen 
 | Ctrl/Cmd+Shift+Alt+D | In voice, outside text fields and dialogs | Toggle deafen |
 | Ctrl/Cmd+Shift+Up / Down | Outside text fields and dialogs | Previous or next channel |
 | Ctrl+Shift+D | Main window (Ctrl on macOS too) | Open or refocus Diagnostics |
-| Hold your assigned key or mouse button | In voice, outside text fields and dialogs for an in-app key | Push-to-talk |
+| Hold your assigned key or mouse button | In voice while the global listener is active, including in games | Push-to-talk |
 | Enter / Shift+Enter | Message box | Send / new line |
 | Ctrl/Cmd+B, I, E | Message box | Bold, italic, code |
 | Up | Empty message box | Edit your last message |

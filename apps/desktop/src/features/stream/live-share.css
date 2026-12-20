@@ -43,10 +43,10 @@
   z-index: 6;
   bottom: calc(100% + 12px);
   left: 0;
-  width: min(352px, 100vw - 16px);
+  width: min(404px, 100vw - 32px);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 0 15px;
+  padding: 15px;
   background: var(--panel);
   color: var(--secondary);
   font:
@@ -63,48 +63,22 @@
 .share-details:has(.quality-menu) {
   z-index: 8;
 }
-.share-details-heading {
-  display: grid;
-  gap: 8px;
-  height: 48px;
-  grid-template-columns: minmax(0, 1fr) auto 36px;
-  margin-right: -8px;
-  align-items: center;
-  border-bottom: 1px solid var(--border);
-}
-.share-details-heading small {
-  font-size: 12px;
-  margin-right: 14px;
-}
-.share-details-heading button {
-  background: var(--panel-raised);
-  border-radius: 8px;
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-}
-.share-details-settings {
-  display: grid;
-  grid-template-columns: 1fr 156px;
-  gap: 14px 8px;
-  align-items: center;
-  padding: 14px 0;
-}
 .share-details[data-live] {
   width: min(456px, 100vw - 32px);
-  padding: 15px;
 }
-.share-details[data-live] .share-details-heading {
+.share-details-heading {
+  display: grid;
+  align-items: center;
+  gap: 8px;
   grid-template-columns: minmax(0, 1fr) auto;
   height: 24px;
   border: 0;
   margin: 0 0 8px;
 }
-.share-details[data-live] .share-details-heading strong {
+.share-details-heading strong {
   font-size: 18px;
 }
-.share-details[data-live] .share-details-heading small {
+.share-details-heading small {
   margin: 0;
   color: var(--mint);
   font-size: 14px;
@@ -210,18 +184,50 @@
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.share-details .change-source {
-  padding-block: 12px;
-  border-top: 1px solid var(--border);
+.share-details .recovery-title {
+  display: block;
+  font-size: 18px;
+  line-height: 24px;
 }
-.share-details .change-source .button,
+.share-details p {
+  margin: 12px 2px 0;
+  white-space: normal;
+  font:
+    500 14px/20px Inter,
+    sans-serif;
+}
+.share-details .recovery-quality {
+  font-size: 13px;
+  font-weight: 400;
+}
+.recovery-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 8px;
+  margin-top: 14px;
+}
+.recovery-actions .button {
+  min-width: 0;
+  padding-inline: 6px;
+  gap: 4px;
+}
+.recovery-actions .button.secondary {
+  color: var(--text);
+}
+.recovery-actions .button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recovery-actions .button:last-child {
+  grid-column: 1 / -1;
+}
+.recovery-actions[data-unavailable] {
+  grid-template-columns: 200px 1fr;
+}
 .share-unavailable .button {
   width: 100%;
   padding-inline: 14px;
-}
-.share-details p {
-  margin: 12px 0 0;
-  line-height: 24px;
 }
 .share-unavailable {
   display: grid;

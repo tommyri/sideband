@@ -1,8 +1,8 @@
 # Sharing and voice on Windows
 
-Open [Sideband workspace](../Sideband%20workspace.figcraft) on **Chat and voice** for screen sharing and **Interaction plan** for Find a working quality. The remaining flows are on **Drafts · Sharing and voice (#198–202, #205)**.
+Open [Sideband workspace](../Sideband%20workspace.figcraft) on **Chat and voice** for screen sharing and **Settings** for voice setup. **Interaction plan** covers quality, recovery and voice setup.
 
-Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the workspace at `5404401` or the unpromoted draft. The script moves the two quality sections and their interaction plan without changing their links.
+Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the workspace at `5404401` or the partial promotion at `910eeb5`. The script checks the existing frame IDs before publishing the remaining sections.
 
 - In Couldn’t prepare, choose Try again. Click the checking message to simulate completion. Select Quality, try 720p or start at 1080p. In the live panel select 720p, click Applying to simulate failure and choose 720p again.
 - In Sharing Screen 1 choose Change source and Resume to simulate a failed switch. Try Resume Screen 1 or Stop sharing. Original disconnected shows the case where only a replacement or Stop is possible.
@@ -41,7 +41,7 @@ Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the wo
 - Sharing at 720p · desktop
 - Sharing at 720p · compact
 
-## → Chat and voice · Source recovery · #199
+## Chat and voice · Source recovery · #199
 
 - Choose Screen 2 · desktop
 - Choose Screen 2 · compact
@@ -54,7 +54,7 @@ Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the wo
 - Stopped · desktop
 - Stopped · compact
 
-## → Settings · Audio · #205
+## Settings · Audio · #205
 
 - Audio setup · desktop
 - Audio setup · compact
@@ -76,7 +76,7 @@ Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the wo
 - Global shortcut entry · compact
 - Global shortcut entry · 125%
 
-## → Settings · One shortcut · #201
+## Settings · One shortcut · #201
 
 - First join · desktop
 - First join · compact
@@ -117,7 +117,7 @@ Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the wo
 - System shortcuts · desktop
 - System shortcuts · compact
 
-## → Settings · Release delay · #202
+## Settings · Release delay · #202
 
 - 350 ms pending · desktop
 - 350 ms pending · compact
@@ -133,11 +133,11 @@ Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the wo
 
 - Find a working quality
 
-## → Interaction plan · Source recovery · #199
+## Interaction plan · Source recovery · #199
 
 - Recover a paused share
 
-## → Interaction plan · Voice setup · #201, #202, #205
+## Interaction plan · Voice setup · #201, #202, #205
 
 - One shortcut in every game
 - Devices and talking

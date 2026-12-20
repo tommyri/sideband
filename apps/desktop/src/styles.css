@@ -1942,20 +1942,41 @@ textarea:focus-visible {
   text-transform: none;
   letter-spacing: normal;
 }
+.shortcut-settings fieldset.shortcut-bindings {
+  padding: 0;
+  margin: 0 0 24px;
+  min-width: 0;
+  border: 0;
+}
 .shortcut-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(100px, 1fr) auto auto;
+  display: flex;
   align-items: center;
   gap: 8px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+}
+.shortcut-row > :first-child {
+  flex: 1;
+  min-width: 120px;
+  font-size: 14px;
+}
+.shortcut-row:first-of-type {
+  padding-top: 4px;
+}
+.shortcut-row button:last-child {
+  min-width: 142px;
+}
+.shortcut-settings .shortcut-row p {
+  margin: 8px 0 0;
+}
+.shortcut-bindings > p {
+  padding-top: 12px;
 }
 .shortcut-settings li {
   font-size: 13px;
   padding: 4px 0;
-}
-@media (max-width: 700px) {
-  .shortcut-row {
-    grid-template-columns: 1fr 1fr;
-  }
 }
 
 .testing-panel {
