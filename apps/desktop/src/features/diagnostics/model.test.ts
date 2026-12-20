@@ -1,6 +1,15 @@
 import { expect, it } from 'vitest'
 import { graphPaths, metrics, report, retain, type Sample } from './model'
 import { fixture } from './fixture'
+it('reports the last encoder check even when no share could start', () => {
+  const encoderChecks = [
+    { preset: '720p30', backend: 'hardware', result: 'timeout', elapsedMs: 2001 },
+    { preset: '720p30', backend: 'software', result: 'failed', elapsedMs: 15 },
+  ] satisfies Sample['snapshot']['encoderChecks']
+  const snapshot = { ...fixture, encoderChecks, sending: null }
+  const result = report({}, {}, [{ at: 0, snapshot }], 500)
+  expect(result.finalContext.latest?.encoderChecks).toEqual(encoderChecks)
+})
 it('bounds graphs by both time and sample count', () => {
   let samples: Sample[] = []
   for (let i = 0; i < 140; i++) samples = retain(samples, { at: i * 500, snapshot: fixture })

@@ -1,7 +1,9 @@
 //! Sender recommendations and live controls. No capture handles cross IPC.
 use super::{ApiError, Sharing, error, lock, native};
 use serde::Serialize;
-use ss_video::{EncoderConfig, Preset, PresetSupport, Size, Source, rate::RateReason};
+use ss_video::{
+    EncoderConfig, EncoderProbe, Preset, PresetSupport, ProbeResult, Size, Source, rate::RateReason,
+};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
@@ -28,34 +30,110 @@ pub(super) struct Advice {
     pub(super) available: Vec<&'static str>,
     recommended: Option<&'static str>,
     upload_bps: Option<u64>,
+    probes: Vec<Attempt>,
 }
 
 impl Advice {
-    pub(super) fn for_source(
-        source: &Source,
-        available: &[PresetSupport],
-        upload_bps: Option<u64>,
-    ) -> Self {
+    pub(super) fn for_source(source: &Source, probes: &Probes, upload_bps: Option<u64>) -> Self {
         let size = Size::new(source.width, source.height);
         Self {
-            available: available.iter().map(|p| name(p.preset)).collect(),
-            recommended: Preset::recommend(available, size, upload_bps).map(name),
+            available: probes.available.iter().map(|p| name(p.preset)).collect(),
+            recommended: Preset::recommend(&probes.available, size, upload_bps).map(name),
             upload_bps,
+            probes: probes.attempts.clone(),
         }
     }
 }
 
-pub(super) async fn probe() -> Result<Vec<PresetSupport>, ApiError> {
-    native(|| async {
-        let mut available = Vec::new();
-        for p in Preset::ALL {
-            if let Ok(Ok(support)) =
-                tokio::time::timeout(Duration::from_secs(2), EncoderConfig::new(p).probe()).await
-            {
-                available.push(support);
+/// No driver strings, filenames or source identifiers cross this boundary.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Attempt {
+    preset: &'static str,
+    backend: &'static str,
+    result: &'static str,
+    elapsed_ms: u32,
+}
+
+impl From<EncoderProbe> for Attempt {
+    fn from(probe: EncoderProbe) -> Self {
+        Self {
+            preset: name(probe.preset),
+            backend: if probe.hardware {
+                "hardware"
+            } else {
+                "software"
+            },
+            result: match probe.result {
+                ProbeResult::Supported => "supported",
+                ProbeResult::Unavailable => "unavailable",
+                ProbeResult::Timeout => "timeout",
+                ProbeResult::Failed => "failed",
+            },
+            elapsed_ms: u32::try_from(probe.elapsed.as_millis()).unwrap_or(u32::MAX),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Probes {
+    pub(super) available: Vec<PresetSupport>,
+    pub(super) attempts: Vec<Attempt>,
+}
+
+/// Session-local device capabilities only. Never cache sources, permissions,
+/// sound consent, connection measurements or a per-source recommendation.
+#[derive(Default)]
+pub(super) struct Capabilities(tokio::sync::Mutex<Option<(Instant, Probes)>>);
+
+impl Capabilities {
+    pub async fn check(
+        &self,
+        refresh: bool,
+        run: impl AsyncFnOnce() -> Result<Probes, ApiError>,
+    ) -> Result<(Instant, Probes), ApiError> {
+        // A reopened picker can arrive before its predecessor has finished.
+        // Serialize probes so they don't compete for hardware sessions.
+        let mut cache = self.0.lock().await;
+        if !refresh && let Some((at, probes)) = cache.as_ref() {
+            let ttl = if probes.available.len() == Preset::ALL.len() {
+                300
+            } else {
+                30
+            };
+            if at.elapsed() < Duration::from_secs(ttl) {
+                return Ok((*at, probes.clone()));
             }
         }
-        Ok(available)
+        *cache = None;
+        let probes = run().await?;
+        let at = Instant::now();
+        if !probes.available.is_empty() {
+            *cache = Some((at, probes.clone()));
+        }
+        Ok((at, probes))
+    }
+
+    pub fn invalidate(&self) {
+        // Never stall live capture on a new check already in progress.
+        if let Ok(mut cache) = self.0.try_lock() {
+            *cache = None;
+        }
+    }
+}
+
+pub(super) async fn probe() -> Result<Probes, ApiError> {
+    native(|| async {
+        let mut probes = Probes::default();
+        for preset in Preset::ALL {
+            if let Ok(support) = EncoderConfig::new(preset)
+                .probe(|attempt| probes.attempts.push(attempt.into()))
+                .await
+            {
+                probes.available.push(support);
+            }
+        }
+        Ok(probes)
     })
     .await
 }
@@ -69,6 +147,7 @@ pub(super) struct Change {
 pub async fn change_share_quality(
     state: tauri::State<'_, Sharing>,
     server_id: String,
+    id: String,
     preset: String,
 ) -> Result<(), ApiError> {
     let preset = parse(&preset)?;
@@ -81,6 +160,7 @@ pub async fn change_share_quality(
         let status = lock(&active.status);
         if status.transition.is_some()
             || status.state != "sharing"
+            || status.id != id
             || status.server != server_id
             || !status.quality.available.contains(&name(preset))
         {
@@ -177,6 +257,130 @@ impl Meter {
 mod tests {
     use super::*;
     use crate::stream::ShareView;
+
+    #[tokio::test]
+    async fn caches_working_presets_only_until_retry_expiry_or_failure() {
+        let cache = Capabilities::default();
+        let calls = std::cell::Cell::new(0);
+        let run = async || {
+            calls.set(calls.get() + 1);
+            let mut probes = Probes::default();
+            if calls.get() != 1 {
+                probes.available.push(PresetSupport {
+                    preset: Preset::Hd30,
+                    sustained_fps: None,
+                });
+            }
+            Ok(probes)
+        };
+        assert_eq!(cache.check(false, run).await.unwrap().1.available, []);
+        let (at, mut first) = cache.check(false, run).await.unwrap();
+        first.available[0].sustained_fps = Some(10);
+        let (cached_at, cached) = cache.check(false, run).await.unwrap();
+        assert_eq!(cached_at, at);
+        assert_eq!(cached.available[0].sustained_fps, None);
+        assert_eq!(calls.get(), 2);
+        cache.check(true, run).await.unwrap();
+        assert_eq!(calls.get(), 3);
+        cache.0.lock().await.as_mut().unwrap().0 -= Duration::from_secs(31);
+        cache.check(false, run).await.unwrap();
+        assert_eq!(calls.get(), 4);
+        cache.invalidate();
+        cache.check(false, run).await.unwrap();
+        assert_eq!(calls.get(), 5);
+    }
+
+    #[tokio::test]
+    async fn reopened_pickers_share_one_check_without_extending_its_lifetime() {
+        let cache = Capabilities::default();
+        let calls = std::cell::Cell::new(0);
+        let run = async || {
+            calls.set(calls.get() + 1);
+            tokio::task::yield_now().await;
+            Ok(Probes {
+                available: Preset::ALL
+                    .into_iter()
+                    .map(|preset| PresetSupport {
+                        preset,
+                        sustained_fps: None,
+                    })
+                    .collect(),
+                attempts: vec![],
+            })
+        };
+        let (first, second) = tokio::join!(cache.check(false, run), cache.check(false, run));
+        assert_eq!(first.unwrap().0, second.unwrap().0);
+        assert_eq!(calls.get(), 1);
+        cache.0.lock().await.as_mut().unwrap().0 -= Duration::from_secs(290);
+        cache.check(false, run).await.unwrap();
+        assert_eq!(calls.get(), 1);
+        cache.0.lock().await.as_mut().unwrap().0 -= Duration::from_secs(11);
+        cache.check(false, run).await.unwrap();
+        assert_eq!(calls.get(), 2);
+        assert!(
+            cache
+                .check(true, async || Err(error("failed")))
+                .await
+                .is_err()
+        );
+        cache.check(false, run).await.unwrap();
+        assert_eq!(calls.get(), 3);
+    }
+
+    #[test]
+    fn partial_support_keeps_only_usable_levels_and_redacts_probe_details() {
+        let source = Source {
+            id: "private handle".into(),
+            label: "private window".into(),
+            app: Some("private app".into()),
+            kind: ss_video::SourceKind::Window,
+            width: 1920,
+            height: 1080,
+        };
+        let attempt = |preset, hardware, result| {
+            Attempt::from(EncoderProbe {
+                preset,
+                hardware,
+                elapsed: Duration::from_millis(12),
+                result,
+            })
+        };
+        let mut probes = Probes {
+            attempts: vec![
+                attempt(Preset::Hd30, true, ProbeResult::Timeout),
+                attempt(Preset::Hd30, false, ProbeResult::Supported),
+                attempt(Preset::FullHd30, true, ProbeResult::Unavailable),
+                attempt(Preset::FullHd30, false, ProbeResult::Failed),
+                attempt(Preset::FullHd60, true, ProbeResult::Supported),
+            ],
+            available: [Preset::Hd30, Preset::FullHd60]
+                .map(|preset| PresetSupport {
+                    preset,
+                    sustained_fps: None,
+                })
+                .to_vec(),
+        };
+        let advice = Advice::for_source(&source, &probes, None);
+        assert_eq!(advice.available, ["720p30", "1080p60"]);
+        assert_eq!(advice.recommended, Some("720p30"));
+        let data = serde_json::to_value(advice).unwrap();
+        assert!(!data.to_string().contains("private"));
+        assert_eq!(
+            data["probes"][0],
+            serde_json::json!({"preset":"720p30","backend":"hardware","result":"timeout","elapsedMs":12})
+        );
+        assert_eq!(data["probes"][1]["backend"], "software");
+        assert_eq!(data["probes"][1]["result"], "supported");
+        assert_eq!(data["probes"][2]["result"], "unavailable");
+        assert_eq!(data["probes"][3]["result"], "failed");
+
+        probes.available.clear();
+        probes.attempts.retain(|probe| probe.result != "supported");
+        let unavailable = Advice::for_source(&source, &probes, None);
+        assert_eq!(unavailable.available, [] as [&str; 0]);
+        assert_eq!(unavailable.recommended, None);
+        assert_eq!(unavailable.probes.len(), 3);
+    }
 
     #[test]
     fn in_process_measurements_inform_future_picks_and_ignore_idle_content() {

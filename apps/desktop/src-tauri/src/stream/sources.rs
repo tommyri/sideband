@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct SourceView {
     pub(super) id: String,
     pub(super) sound: bool,
+    pub(super) reselected: bool,
     #[serde(rename = "keepSound")]
     pub(super) keep_sound: bool,
     pub(super) quality: super::quality::Advice,
@@ -105,6 +106,7 @@ fn choices(items: Vec<Source>, desktop: &Desktop) -> Choices {
         registry.insert(id.clone(), item);
         views.push(SourceView {
             sound: false,
+            reselected: false,
             keep_sound: false,
             quality: super::quality::Advice::default(),
             id,

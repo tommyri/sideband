@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { SourcePicker } from './SourcePicker'
 import { StreamControls, WatchStream } from './StreamControls'
@@ -22,6 +22,7 @@ vi.mock('./api', async (importOriginal) => ({
 const share = { track: 7, user: 'friend', channel: 'room' }
 const voice = { serverId: 'server', channelId: 'room', muted: false, deafened: false, ready: true }
 const quality: api.Advice = {
+  probes: [],
   available: ['720p30', '1080p30', '1080p60', '1440p30', '1440p60'],
   recommended: '1080p30',
   uploadBps: null,
@@ -152,7 +153,7 @@ it('gates Share screen and exposes aggregate viewer count and Stop', () => {
   expect(screen.getByRole('status')).toHaveTextContent('2 watching')
   expect(screen.getByText('30 FPS · 3.8 Mb/s')).toBeInTheDocument()
   vi.mocked(api.stop).mockResolvedValue()
-  fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stop sharing' }))
   expect(api.stop).toHaveBeenCalledOnce()
 })
 it.each([
@@ -180,7 +181,7 @@ it.each([
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss sound notice' }))
     expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(details)
-    expect(screen.getByText('Off')).toBeVisible()
+    expect(within(screen.getByRole('dialog')).getByText('Sound off')).toBeVisible()
     expect(api.stop).not.toHaveBeenCalled()
   },
 )
@@ -441,6 +442,136 @@ it('uses a supported alternative to a saved quality and explains why', async () 
   expect(screen.getByRole('menuitemradio', { checked: true })).toHaveTextContent('1080p · 30')
 })
 
+it('offers all working choices when none fits the recommended budget', async () => {
+  vi.mocked(api.sources).mockResolvedValueOnce([
+    {
+      ...displays[0]!,
+      quality: { ...quality, available: ['1080p30', '1440p30'], recommended: null },
+    },
+  ])
+  render(<SourcePicker server="server" channel="room" allowed close={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('radio'))
+  const control = screen.getByLabelText('Quality')
+  expect(control).toHaveTextContent('1080p · 30 FPS')
+  fireEvent.click(control)
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /1440p · 30/ }))
+  expect(control).toHaveTextContent('1440p · 30 FPS')
+  expect(screen.getByRole('button', { name: 'Share' })).toBeEnabled()
+})
+
+it('retries a failed check without sharing, offers help and uses the only working preset', async () => {
+  const unavailable = { ...displays[0]!, quality: { ...quality, recommended: null, available: [] } }
+  vi.mocked(api.sources)
+    .mockResolvedValueOnce([unavailable])
+    .mockResolvedValueOnce([{ ...unavailable, reselected: true, id: 'second' }])
+    .mockResolvedValueOnce([
+      {
+        ...unavailable,
+        reselected: true,
+        id: 'third',
+        quality: { ...quality, recommended: null, available: ['720p30'] },
+      },
+    ])
+  render(<SourcePicker server="server" channel="room" allowed close={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('radio'))
+  const share = screen.getByRole('button', { name: 'Share' })
+  expect(share).toBeDisabled()
+  expect(screen.getByText('Couldn’t prepare screen sharing.')).toBeVisible()
+  expect(screen.queryByText('Get help')).toBeNull()
+  fireEvent.click(screen.getByRole('switch'))
+  fireEvent.click(screen.getByText('Try again'))
+  expect(api.sources).toHaveBeenLastCalledWith('server', true, 'display:1')
+  expect(await screen.findByText('Get help')).toBeVisible()
+  expect(screen.getByRole('radio')).toBeChecked()
+  fireEvent.click(screen.getByText('Try again'))
+  expect(await screen.findByText(/only available quality/)).toBeVisible()
+  expect(api.sources).toHaveBeenLastCalledWith('server', true, 'second')
+  expect(screen.getByLabelText('Quality')).not.toHaveAttribute('aria-haspopup')
+  expect(screen.getByRole('switch')).not.toBeChecked()
+  expect(share).toBeEnabled()
+  expect(api.start).not.toHaveBeenCalled()
+  fireEvent.click(share)
+  await waitFor(() =>
+    expect(api.start).toHaveBeenCalledWith('server', 'room', 'third', '720p30', true, false),
+  )
+})
+
+it('does not restore a disappeared source by its label or start a different source', async () => {
+  vi.mocked(api.sources)
+    .mockResolvedValueOnce([{ ...displays[0]!, quality: { ...quality, available: [] } }])
+    .mockResolvedValueOnce(displays)
+  render(<SourcePicker server="server" channel="room" allowed close={vi.fn()} />)
+  fireEvent.click(await screen.findByRole('radio'))
+  fireEvent.click(screen.getByText('Try again'))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/no longer available/)
+  expect(screen.getByRole('radio')).not.toBeChecked()
+  expect(screen.getByRole('button', { name: 'Share' })).toBeDisabled()
+  expect(api.start).not.toHaveBeenCalled()
+})
+
+it('keeps the live quality on rejection and remembers only a successful retry', async () => {
+  publish({ quality: { ...quality, available: ['720p30', '1080p30'] } })
+  vi.mocked(api.change).mockRejectedValueOnce(new Error('encoder busy')).mockResolvedValueOnce()
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
+  const button = screen.getByLabelText('Quality')
+  fireEvent.click(button)
+  expect(screen.getByRole('menuitemradio', { name: /1440p · 60/ })).toBeDisabled()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /720p/ }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Couldn’t switch to 720p. You’re still sharing at 1080p.',
+  )
+  expect(button).toHaveTextContent('Quality')
+  expect(screen.getByText('1080p')).toBeVisible()
+  expect(localStorage.getItem('sideband.share.server')).toBeNull()
+  fireEvent.keyDown(button, { key: 'ArrowUp' })
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /720p/ }))
+  expect(await screen.findByText('720p')).toBeVisible()
+  expect(api.change).toHaveBeenLastCalledWith('server', 'current', '720p30')
+  expect(JSON.parse(localStorage.getItem('sideband.share.server')!)).toEqual({
+    preset: '720p30',
+    cursor: true,
+  })
+  expect(useStreams.getState().views.server?.share).toMatchObject({
+    viewers: 2,
+    state: 'sharing',
+    sound: 'on',
+  })
+})
+
+it('isolates pending quality requests and delayed replies across source changes', async () => {
+  publish()
+  let first!: () => void
+  let second!: () => void
+  vi.mocked(api.change)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        first = resolve
+      }),
+    )
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        second = resolve
+      }),
+    )
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
+  fireEvent.click(screen.getByLabelText('Quality'))
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /720p/ }))
+  expect(screen.getByText('Applying…')).toBeVisible()
+  act(() => publish({ id: 'paused', state: 'paused' }))
+  expect(screen.queryByLabelText('Quality')).toBeNull()
+  act(() => publish({ id: 'second', source: 'Screen 2' }))
+  fireEvent.click(screen.getByLabelText('Quality'))
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /1440p · 30/ }))
+  expect(api.change).toHaveBeenLastCalledWith('server', 'second', '1440p30')
+  await act(async () => first())
+  expect(screen.getByText('Applying…')).toBeVisible()
+  expect(localStorage.getItem('sideband.share.server')).toBeNull()
+  await act(async () => second())
+  expect(screen.getByText('1440p')).toBeVisible()
+})
+
 it('opens previews only after Pause, preserves an explicit opt-out and never resumes on cancel', async () => {
   publish({ source: 'Studio', display: false })
   const live = useStreams.getState().views.server!.share!
@@ -537,6 +668,40 @@ it('confirms a new display silently and keeps the previous source private after 
     preset: '1080p30',
   })
   expect(api.start).not.toHaveBeenCalled()
+  expect(localStorage.getItem('sideband.share.server')).toBeNull()
+  const prior = useStreams.getState().views.server!.share!
+  vi.mocked(api.privacy).mockResolvedValueOnce({ ...prior, id: 'resumed', state: 'sharing' })
+  fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+  expect(await screen.findByRole('button', { name: 'Pause' })).toBeEnabled()
+  expect(api.privacy).toHaveBeenLastCalledWith('current', false)
+  expect(screen.queryByText(/Studio is still paused/)).toBeNull()
+})
+
+it('keeps Stop available after repeat failures, then starts fresh without leaving voice', async () => {
+  publish({ state: 'paused', source: 'Screen 1', sound: 'off' })
+  vi.mocked(api.sources).mockResolvedValue([{ ...displays[0]!, label: 'Screen 2' }])
+  vi.mocked(api.privacy)
+    .mockRejectedValueOnce(new Error('source unavailable'))
+    .mockRejectedValueOnce(new Error('source unavailable'))
+  vi.mocked(api.stop).mockResolvedValue()
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
+  for (let attempt = 0; attempt < 2; attempt++) {
+    fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+    fireEvent.click(await screen.findByRole('radio'))
+    fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
+    expect(await screen.findByText(/Screen 1 is still paused/)).toBeVisible()
+    expect(api.start).not.toHaveBeenCalled()
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }))
+  expect(api.stop).toHaveBeenCalledOnce()
+  act(() => publish({ state: 'stopped' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Share screen' }))
+  fireEvent.click(await screen.findByRole('radio'))
+  fireEvent.click(screen.getByRole('button', { name: 'Share' }))
+  await waitFor(() => expect(api.start).toHaveBeenCalledOnce())
+  expect(api.privacy).toHaveBeenCalledTimes(2)
+  expect(useVoiceStore.getState().active).toEqual(voice)
 })
 
 it('cancels a pending switch before a delayed capture can publish', async () => {
@@ -569,6 +734,29 @@ it('cancels a pending switch before a delayed capture can publish', async () => 
   expect(api.cancelChange).toHaveBeenCalledWith('current')
   expect(screen.getByRole('button', { name: 'Resume' })).toBeEnabled()
   expect(screen.queryByText(/couldn’t start/)).toBeNull()
+})
+
+it('ignores a switch reply after Stop and a fresh share on the same server', async () => {
+  publish({ state: 'paused', source: 'Screen 2', sound: 'off' })
+  const prior = useStreams.getState().views.server!.share!
+  vi.mocked(api.sources).mockResolvedValueOnce(displays)
+  let complete!: (share: api.Share) => void
+  vi.mocked(api.privacy).mockReturnValueOnce(
+    new Promise((resolve) => {
+      complete = resolve
+    }),
+  )
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Change source' }))
+  fireEvent.click(await screen.findByRole('radio'))
+  fireEvent.click(screen.getByText('Resume', { selector: 'dialog button' }))
+  expect(api.privacy).toHaveBeenCalledOnce()
+  act(() => publish({ state: 'stopped' }))
+  act(() => publish({ id: 'fresh', source: 'Notes', preset: '720p30' }))
+  await act(async () => complete({ ...prior, state: 'sharing', source: 'Screen 1', id: 'late' }))
+  expect(screen.getByRole('button', { name: 'Share details for Notes' })).toBeEnabled()
+  expect(localStorage.getItem('sideband.share.server')).toBeNull()
 })
 
 it('hides message previews before the native worker starts and rolls back a failed start', async () => {

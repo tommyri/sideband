@@ -12,6 +12,7 @@ use std::{
 };
 
 use bytes::Bytes;
+use moq_video::encode::{Config, Kind};
 
 use crate::{Error, Preset, h264};
 
@@ -54,6 +55,68 @@ pub struct EncoderConfig {
     pub low_gop: Option<Duration>,
 }
 
+/// One encoder attempt, without driver messages or source metadata.
+#[derive(Clone, Copy, Debug)]
+pub struct EncoderProbe {
+    /// Resolution and frame rate checked.
+    pub preset: Preset,
+    /// True for a native hardware attempt, false for OpenH264.
+    pub hardware: bool,
+    /// Time spent probing this backend.
+    pub elapsed: Duration,
+    /// Whether the backend produced usable codec metadata.
+    pub result: ProbeResult,
+}
+
+/// Reason categories available without parsing vendor-specific error text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeResult {
+    /// The synthetic picture encoded successfully.
+    Supported,
+    /// The requested encoder could not open. It may be busy or missing.
+    Unavailable,
+    /// Startup exceeded the deadline.
+    Timeout,
+    /// The probe failed for another reason, e.g. unusable H.264 parameter sets.
+    Failed,
+}
+
+async fn startup<T: Send + 'static>(
+    isolate: bool,
+    work: impl Future<Output = Result<T, Error>> + Send + 'static,
+) -> Result<T, Error> {
+    let attempt = async move {
+        if isolate {
+            // A Media Foundation worker can block in GetEvent. Cancelling a
+            // moq-video Sink joins that worker, so keep even teardown off the
+            // caller's thread. Limit outstanding checks across picker refreshes.
+            static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+            let slot = SLOTS.acquire().await.expect("static semaphore stays open");
+            let runtime = tokio::runtime::Handle::current();
+            let (mut tx, rx) = tokio::sync::oneshot::channel();
+            std::thread::Builder::new()
+                .name("encoder-check".into())
+                .spawn(move || {
+                    let _slot = slot;
+                    runtime.block_on(async {
+                        tokio::select! {
+                            result = work => { let _ = tx.send(result); }
+                            () = tx.closed() => {}
+                        }
+                    });
+                })
+                .map_err(|_| moq_video::Error::CodecGone("encoder check unavailable".into()))?;
+            rx.await
+                .map_err(|_| moq_video::Error::CodecGone("encoder check stopped".into()))?
+        } else {
+            work.await
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(2), attempt)
+        .await
+        .unwrap_or(Err(Error::EncoderTimeout))
+}
+
 impl EncoderConfig {
     /// The full rendition of `preset`, with the low rendition when available.
     #[must_use]
@@ -66,23 +129,64 @@ impl EncoderConfig {
         }
     }
 
-    fn full_config(&self) -> Result<moq_video::encode::Config, Error> {
+    fn full_config(&self) -> Result<Config, Error> {
         let preset = self.preset;
         let rate = moq_video::Rate::new(preset.fps(), 1)?;
-        let mut config = moq_video::encode::Config::new(preset.width(), preset.height(), rate);
+        let mut config = Config::new(preset.width(), preset.height(), rate);
         config.bitrate = Some(moq_net::bandwidth::Rate::from_bps(preset.bitrate()));
-        // A 1440p software fallback can compete with the game and voice.
-        if self.hardware_only || preset.height() > 1080 {
-            config.kind = moq_video::encode::Kind::Hardware;
-        }
+        config.kind = Kind::Hardware;
         Ok(config)
+    }
+
+    // Auto only falls back when opening an encoder fails. Some drivers open
+    // successfully but fail to encode the test picture. Retry the *whole*
+    // operation, so the codec metadata and actual sink always use one tier.
+    async fn select<T: Send + 'static, F: Future<Output = Result<T, Error>> + Send + 'static>(
+        &self,
+        mut report: impl FnMut(EncoderProbe),
+        attempt: impl Fn(Config) -> F,
+    ) -> Result<T, Error> {
+        let mut config = self.full_config()?;
+        loop {
+            let hardware = config.kind == Kind::Hardware;
+            let start = Instant::now();
+            let outcome = startup(cfg!(windows) && hardware, attempt(config.clone())).await;
+            report(EncoderProbe {
+                preset: self.preset,
+                hardware,
+                elapsed: start.elapsed(),
+                result: match &outcome {
+                    Ok(_) => ProbeResult::Supported,
+                    Err(Error::EncoderTimeout) => ProbeResult::Timeout,
+                    Err(Error::Video(moq_video::Error::NoEncoder(_))) => ProbeResult::Unavailable,
+                    Err(_) => ProbeResult::Failed,
+                },
+            });
+            // Never trade away voice or game performance for 1440p in software.
+            if outcome.is_ok()
+                || !hardware
+                || !cfg!(feature = "software")
+                || self.hardware_only
+                || self.preset.height() > 1080
+            {
+                return outcome;
+            }
+            config.kind = Kind::Software;
+        }
     }
 
     /// Probe the same configuration that opening a share will use. The
     /// encoder processes one synthetic frame without accessing a screen.
     /// Run off the UI thread. This checks support, not sustained throughput.
-    pub async fn probe(&self) -> Result<crate::PresetSupport, Error> {
-        self.full_config()?.probe().await?;
+    pub async fn probe(
+        &self,
+        report: impl FnMut(EncoderProbe),
+    ) -> Result<crate::PresetSupport, Error> {
+        self.select(report, |config| async move {
+            config.probe().await?;
+            Ok(())
+        })
+        .await?;
         Ok(crate::PresetSupport {
             preset: self.preset,
             sustained_fps: None,
@@ -239,6 +343,22 @@ impl Replacement {
     }
 }
 
+// Media Foundation can retain its first access unit until another frame
+// arrives. A stationary source may not deliver one. Drain just this boundary,
+// keeping the encoder reusable and the IDR's original media timestamp.
+async fn staged_keyframe(
+    mut frames: Vec<EncodedFrame>,
+    drain: impl Future<Output = Result<Vec<moq_video::encode::Encoded>, moq_video::Error>>,
+) -> Result<Vec<EncodedFrame>, Error> {
+    if frames.is_empty() {
+        frames.extend(drain.await?.iter().map(|unit| encoded(0, unit)));
+    }
+    if frames.first().is_none_or(|f| !f.keyframe) {
+        return Err(Error::MissingKeyframe);
+    }
+    Ok(frames)
+}
+
 impl Encoders {
     /// Stage a change with an actual captured picture before switching any viewer.
     pub async fn validate(mut self, frame: crate::Frame) -> Result<Replacement, Error> {
@@ -251,10 +371,7 @@ impl Encoders {
 
     /// Stage an independently decodable first picture before resuming a private track.
     pub async fn verified(&mut self, frame: crate::Frame) -> Result<Vec<EncodedFrame>, Error> {
-        let frames = self.encode(frame).await?;
-        if frames.first().is_none_or(|f| !f.keyframe) {
-            return Err(Error::MissingKeyframe);
-        }
+        let frames = self.encode_frame(frame, true).await?;
         let codec = &self.renditions[0].codec;
         let first = &frames[0];
         let verify = |software| -> Result<(), Error> {
@@ -263,7 +380,7 @@ impl Encoders {
                 codec.description.clone(),
                 software,
             )?;
-            let pictures = decoder.decode(&first.payload, first.timestamp, true)?;
+            let pictures = decoder.decode_keyframe(&first.payload, first.timestamp)?;
             if !pictures.iter().any(|picture| picture.size() == self.size) {
                 return Err(Error::UndecodablePicture);
             }
@@ -295,9 +412,16 @@ impl Encoders {
     /// low rendition. Returns the renditions to announce, full first.
     pub async fn open(config: &EncoderConfig) -> Result<Self, Error> {
         let preset = config.preset;
-        let full_config = config.full_config()?;
-        let codec = full_config.probe().await?;
-        let full = moq_video::encode::Sink::open(&full_config).await?;
+        let (codec, full) = config
+            .select(
+                |_| {},
+                |settings| async move {
+                    let codec = settings.probe().await?;
+                    let full = moq_video::encode::Sink::open(&settings).await?;
+                    Ok((codec, full))
+                },
+            )
+            .await?;
         let mut renditions = vec![RenditionInfo {
             index: 0,
             width: preset.width(),
@@ -311,7 +435,7 @@ impl Encoders {
         }];
         let (low, state) = match config.low {
             LowRendition::Off => (None, LowState::Off),
-            LowRendition::Auto => match open_low(config.low_gop).await {
+            LowRendition::Auto => match startup(cfg!(windows), open_low(config.low_gop)).await {
                 Ok((low, info)) => {
                     renditions.push(info);
                     (Some(low), LowState::Idle)
@@ -330,7 +454,7 @@ impl Encoders {
                 ..EncoderStats::default()
             },
             full,
-            size: full_config.size(),
+            size: moq_video::Size::new(preset.width(), preset.height()),
             low,
             force_keyframe: false,
             waiting_for_first_keyframe: true,
@@ -383,6 +507,14 @@ impl Encoders {
 
     /// Encode one captured picture into every active rendition.
     pub async fn encode(&mut self, frame: moq_video::Frame) -> Result<Vec<EncodedFrame>, Error> {
+        self.encode_frame(frame, false).await
+    }
+
+    async fn encode_frame(
+        &mut self,
+        frame: moq_video::Frame,
+        staging: bool,
+    ) -> Result<Vec<EncodedFrame>, Error> {
         let began = Instant::now();
         let frame = Arc::new(frame);
         let micros = frame.timestamp.as_micros();
@@ -402,6 +534,9 @@ impl Encoders {
             .into_iter()
             .map(|unit| encoded(0, &unit))
             .collect();
+        if staging {
+            out = staged_keyframe(out, self.full.flush()).await?;
+        }
         if self.waiting_for_first_keyframe && !out.is_empty() {
             if !out.iter().any(|frame| frame.keyframe) {
                 return Err(Error::MissingKeyframe);
@@ -522,22 +657,110 @@ pub(crate) fn clock_48k(micros: u128) -> u32 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn quad_hd_requires_hardware_even_when_software_fallback_is_allowed() {
-        for preset in Preset::ALL {
-            let mut config = EncoderConfig::new(preset);
-            let full = config.full_config().unwrap();
-            assert_eq!((full.width, full.height), (preset.width(), preset.height()));
-            assert_eq!(
-                matches!(full.kind, moq_video::encode::Kind::Hardware),
-                preset.height() == 1440
-            );
-            config.hardware_only = true;
-            assert!(matches!(
-                config.full_config().unwrap().kind,
-                moq_video::encode::Kind::Hardware
-            ));
+    #[tokio::test]
+    async fn cancelling_a_windows_probe_keeps_driver_cleanup_off_the_callers_thread() {
+        struct Cleanup(std::sync::mpsc::Sender<std::thread::ThreadId>);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = self.0.send(std::thread::current().id());
+            }
         }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (ready, started) = tokio::sync::oneshot::channel();
+        let mut check = Box::pin(startup::<()>(true, async move {
+            let _cleanup = Cleanup(tx);
+            ready.send(()).unwrap();
+            std::future::pending().await
+        }));
+        tokio::select! {
+            result = &mut check => panic!("probe finished early: {result:?}"),
+            ready = started => ready.unwrap(),
+        }
+        drop(check);
+        let cleanup_thread = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_ne!(cleanup_thread, std::thread::current().id());
+    }
+
+    #[tokio::test]
+    async fn failed_probes_retry_only_eligible_presets_and_never_report_support() {
+        for preset in Preset::ALL {
+            for hardware_only in [true, false] {
+                let mut config = EncoderConfig::new(preset);
+                config.hardware_only = hardware_only;
+                let mut attempts = Vec::new();
+                let outcome: Result<(), _> = config
+                    .select(
+                        |probe| attempts.push((probe.hardware, probe.result)),
+                        |full| async move {
+                            assert_eq!(
+                                (full.width, full.height),
+                                (preset.width(), preset.height())
+                            );
+                            Err(moq_video::Error::NoEncoder("private driver text".into()).into())
+                        },
+                    )
+                    .await;
+                assert!(outcome.is_err());
+                let mut expected = vec![(true, ProbeResult::Unavailable)];
+                if cfg!(feature = "software") && !hardware_only && preset.height() <= 1080 {
+                    expected.push((false, ProbeResult::Unavailable));
+                }
+                assert_eq!(attempts, expected);
+            }
+        }
+    }
+
+    #[cfg(feature = "software")]
+    #[tokio::test]
+    async fn stalled_hardware_can_recover_with_a_real_software_keyframe() {
+        let mut reports = Vec::new();
+        let config = EncoderConfig::new(Preset::Hd30);
+        let codec = config
+            .select(
+                |probe| reports.push(probe.result),
+                |settings| async move {
+                    if settings.kind == Kind::Hardware {
+                        return std::future::pending().await;
+                    }
+                    assert_eq!(settings.kind, Kind::Software);
+                    Ok(settings.probe().await?)
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(reports, [ProbeResult::Timeout, ProbeResult::Supported]);
+        assert!(codec.codec.to_string().starts_with("avc"));
+    }
+
+    #[tokio::test]
+    async fn retry_is_fresh_and_hardware_success_never_opens_software() {
+        let config = EncoderConfig::new(Preset::Hd30);
+        let mut reports = Vec::new();
+        for healthy in [false, true] {
+            let selected = config
+                .select(
+                    |probe| reports.push(probe.result),
+                    |settings| async move {
+                        if !healthy && settings.kind == Kind::Hardware {
+                            return Err(Error::MissingKeyframe);
+                        }
+                        Ok(settings.kind)
+                    },
+                )
+                .await;
+            if healthy {
+                assert_eq!(selected.unwrap(), Kind::Hardware);
+            } else if cfg!(feature = "software") {
+                assert_eq!(selected.unwrap(), Kind::Software);
+            } else {
+                assert!(selected.is_err());
+            }
+        }
+        assert_eq!(reports[0], ProbeResult::Failed);
+        assert_eq!(
+            reports.len(),
+            if cfg!(feature = "software") { 3 } else { 2 }
+        );
     }
 
     #[tokio::test]
@@ -546,7 +769,7 @@ mod tests {
         for preset in [Preset::QuadHd30, Preset::QuadHd60] {
             let mut config = EncoderConfig::new(preset);
             config.low = LowRendition::Off;
-            config.probe().await.unwrap();
+            config.probe(|_| {}).await.unwrap();
             let mut encoders = Encoders::open(&config).await.unwrap();
             let mut first = Vec::new();
             for n in 0..3 {
@@ -663,6 +886,32 @@ mod tests {
         assert_eq!(clock_48k(20_000), 960);
         let wrapping = ((u128::from(u32::MAX) + 1) * 1_000).div_ceil(48);
         assert!(clock_48k(wrapping) < 48);
+    }
+
+    #[tokio::test]
+    async fn staging_drains_buffered_output_once_and_still_requires_an_idr() {
+        let unit = |nal: u8| {
+            moq_video::encode::Encoded::new(
+                Bytes::from(vec![0, 0, 0, 1, nal, 1]),
+                moq_net::Timestamp::from_millis(100).unwrap(),
+            )
+        };
+        for unusable in [vec![], vec![unit(0x41)]] {
+            assert!(matches!(
+                staged_keyframe(vec![], async { Ok(unusable) }).await,
+                Err(Error::MissingKeyframe)
+            ));
+        }
+        let delayed = staged_keyframe(vec![], async { Ok(vec![unit(0x65), unit(0x41)]) })
+            .await
+            .unwrap();
+        assert_eq!(delayed.len(), 2);
+        assert_eq!(delayed[0].timestamp, 4800);
+        assert!(delayed[0].keyframe && !delayed[1].keyframe);
+        let immediate = staged_keyframe(delayed.clone(), async { panic!("unexpected drain") })
+            .await
+            .unwrap();
+        assert_eq!(immediate, delayed);
     }
 
     fn pixels(n: u32, size: moq_video::Size) -> moq_video::I420 {

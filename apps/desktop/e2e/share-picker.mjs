@@ -38,7 +38,10 @@ export async function openPicker(page, images = []) {
           ['Notes', 'Episode outline'],
           ['Gallery', 'Midnight ridge'],
         ].map(([label, detail], i) => ({
-          quality,
+          quality: window.disableSharing
+            ? { available: [], recommended: null, uploadBps: null }
+            : quality,
+          reselected: args.retry === String(i),
           sound: true,
           keepSound: i === 2 && share?.resumeSound,
           id: String(i),
@@ -81,6 +84,8 @@ export async function openPicker(page, images = []) {
       if (command === 'screen_snapshot' && share)
         return structuredClone({ canShare: true, share, watching: [], tracks: [] })
       if (command === 'change_share_quality') {
+        if (!share || args.id !== share.id || share.state !== 'sharing')
+          throw new Error('Stale quality change')
         if (args.preset === '1440p60') throw new Error('Test encoder failure')
         share.preset = args.preset
         share.fps = 59
@@ -233,9 +238,30 @@ export async function checkLiveQuality(page, url) {
   await details.press('Enter')
   await page.getByText('30 FPS · 7.8 Mb/s').waitFor()
   await page.getByText('2 watching').waitFor()
+  const panel = page.getByRole('dialog', { name: 'Share details' })
+  const row = panel.locator('.share-actions')
+  const liveActions = await row.getByRole('button').evaluateAll((buttons) =>
+    buttons.map((b) => ({
+      ...b.getBoundingClientRect().toJSON(),
+      color: getComputedStyle(b).color,
+    })),
+  )
+  assert.equal(await quality.innerText(), 'Quality')
+  assert.equal(liveActions.length, 3)
+  for (const [i, r] of liveActions.entries()) {
+    assert.ok(
+      r.x >= 0 && r.right <= page.viewportSize().width && r.bottom <= page.viewportSize().height,
+      JSON.stringify(r),
+    )
+    assert.equal(r.color, liveActions[0].color)
+    assert.equal(r.height, 36)
+    assert.equal(r.y, liveActions[0].y)
+    assert.ok(Math.abs(r.width - liveActions[0].width) < 1)
+    if (i) assert.ok(r.left - liveActions[i - 1].right >= 8)
+  }
   await quality.click()
   await page.getByRole('menuitemradio', { name: /1440p · 60/ }).click()
-  await page.getByText(/Still sharing at 1440p/).waitFor()
+  await panel.getByText(/Couldn’t switch to 60 FPS. You’re still sharing at 30 FPS/).waitFor()
   const saved = () =>
     page.evaluate(
       () =>
@@ -244,6 +270,7 @@ export async function checkLiveQuality(page, url) {
     )
   assert.equal(await saved(), '1440p30')
   assert.ok(await quality.evaluate((el) => document.activeElement === el))
+  await page.keyboard.press('Escape')
   await button('Dismiss quality notice').click()
   await button('Dismiss quality notice').waitFor({ state: 'detached' })
   await button('Pause').press('Enter')
@@ -268,7 +295,7 @@ export async function checkLiveQuality(page, url) {
   await button('Stop sound').click()
   await button('Sound off').waitFor()
   await details.click()
-  await page.getByText('Off', { exact: true }).waitFor()
+  await panel.getByText('Sound off', { exact: true }).waitFor()
   await quality.click()
   await page.getByRole('menuitemradio', { name: /1080p · 60/ }).click()
   await page.getByText('Upload limited').waitFor()
@@ -308,4 +335,48 @@ export async function checkLiveQuality(page, url) {
   assert.equal(await page.evaluate(() => window.startedShares.length), 1)
   await button('Stop sharing').click()
   await page.locator('.voice-dock').getByRole('button', { name: 'Share screen' }).waitFor()
+}
+
+export async function checkPreparation(page, url) {
+  await openPicker(page)
+  await page.goto(url)
+  await page.evaluate(() => {
+    window.disableSharing = true
+  })
+  await page.locator('.voice-dock').getByRole('button', { name: 'Share screen' }).click()
+  const picker = page.getByRole('dialog', { name: 'Choose what to share' })
+  await picker.getByRole('radio', { name: /Built-in display/ }).click()
+  const retry = picker.getByRole('button', { name: 'Try again' })
+  await retry.hover()
+  await retry.click()
+  const help = picker.getByRole('button', { name: 'Get help' })
+  await help.waitFor()
+  await help.focus()
+  await page.keyboard.press('Shift+Tab')
+  assert.ok(await retry.evaluate((el) => el === document.activeElement))
+  await retry.hover()
+  const list = await picker.locator('#stream-choices').boundingBox()
+  const dimensions = await picker.getByText('3024 × 1964').boundingBox()
+  assert.ok(
+    dimensions.y + dimensions.height <= list.y + list.height,
+    'Screen dimensions should stay visible',
+  )
+  const r = await retry.boundingBox()
+  const h = await help.boundingBox()
+  const footer = await picker.locator('footer').boundingBox()
+  const actions = await picker.locator('.quality-field').boundingBox()
+  const hint = await picker.locator('.quality-hint').boundingBox()
+  assert.ok(r.y - footer.y >= 16)
+  assert.ok(actions.y - r.y - r.height >= 16)
+  assert.ok(h.x - r.x - r.width >= 8)
+  assert.ok(r.x - hint.x - hint.width >= 16)
+  assert.ok(footer.y + footer.height <= page.viewportSize().height)
+  await page.evaluate(() => {
+    window.disableSharing = false
+  })
+  await retry.press('Enter')
+  await retry.waitFor({ state: 'detached' })
+  assert.ok(await picker.getByRole('radio', { name: /Built-in display/ }).isChecked())
+  assert.ok(await picker.getByRole('button', { name: 'Share', exact: true }).isEnabled())
+  assert.equal(await page.evaluate(() => window.startedShares.length), 0)
 }

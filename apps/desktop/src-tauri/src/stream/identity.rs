@@ -65,7 +65,8 @@ fn display(id: &str) -> Option<usize> {
     use windows::{
         Win32::{
             Foundation::{LPARAM, RECT},
-            Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR},
+            Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO},
+            UI::WindowsAndMessaging::MONITORINFOF_PRIMARY,
         },
         core::BOOL,
     };
@@ -77,12 +78,12 @@ fn display(id: &str) -> Option<usize> {
     ) -> BOOL {
         // SAFETY: EnumDisplayMonitors invokes this synchronously with our vector.
         unsafe {
-            (*(data.0 as *mut Vec<usize>)).push(monitor.0 as usize);
+            (*(data.0 as *mut Vec<HMONITOR>)).push(monitor);
         }
         BOOL(1)
     }
     let index = id.strip_prefix("display:")?.parse::<usize>().ok()?;
-    let mut handles: Vec<usize> = Vec::new();
+    let mut handles: Vec<HMONITOR> = Vec::new();
     // SAFETY: the vector outlives all callbacks.
     unsafe {
         EnumDisplayMonitors(
@@ -94,7 +95,38 @@ fn display(id: &str) -> Option<usize> {
     }
     .ok()
     .ok()?;
-    handles.get(index).copied()
+    let mut monitors = Vec::with_capacity(handles.len());
+    for handle in handles {
+        let mut info = MONITORINFO {
+            cbSize: u32::try_from(size_of::<MONITORINFO>()).ok()?,
+            ..Default::default()
+        };
+        // SAFETY: handle was just enumerated and info is the declared size.
+        unsafe { GetMonitorInfoW(handle, &raw mut info) }
+            .ok()
+            .ok()?;
+        monitors.push((handle.0 as usize, info.dwFlags & MONITORINFOF_PRIMARY != 0));
+    }
+    capture_monitor(&mut monitors, index)
+}
+
+// moq-video's WGC backend puts the primary monitor first, preserving GDI
+// order for the rest. Comparing a raw GDI index can guard the wrong screen.
+#[cfg(any(target_os = "windows", test))]
+fn capture_monitor(monitors: &mut [(usize, bool)], index: usize) -> Option<usize> {
+    monitors.sort_by_key(|&(_, primary)| !primary);
+    monitors.get(index).map(|&(handle, _)| handle)
+}
+
+#[test]
+fn identity_tracks_the_screen_selected_by_wgc_after_monitor_changes() {
+    let mut initial = [(77, false), (88, false), (11, true)];
+    assert_eq!(capture_monitor(&mut initial, 0), Some(11));
+    assert_eq!(capture_monitor(&mut initial, 1), Some(77));
+    assert_eq!(capture_monitor(&mut initial, 2), Some(88));
+    let mut disconnected = [(88, false), (11, true)];
+    assert_ne!(capture_monitor(&mut disconnected, 1), Some(77));
+    assert_eq!(capture_monitor(&mut disconnected, 2), None);
 }
 #[cfg(target_os = "linux")]
 fn window(id: &str) -> Option<(Owner, bool)> {

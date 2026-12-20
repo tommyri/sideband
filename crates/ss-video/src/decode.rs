@@ -43,6 +43,19 @@ impl VideoDecoder {
         self.config.kind = Kind::Software;
         self.reset()
     }
+    /// Drain the disposable verification decoder if it buffers the only picture.
+    #[cfg(feature = "capture")]
+    pub(crate) fn decode_keyframe(
+        &mut self,
+        bytes: &Bytes,
+        timestamp: u32,
+    ) -> Result<Vec<Frame>, Error> {
+        let pictures = self.decode(bytes, timestamp, true)?;
+        if pictures.is_empty() {
+            return Ok(self.decoder.flush()?);
+        }
+        Ok(pictures)
+    }
     /// Decode a complete access unit; no transport or extra queue is hidden here.
     pub fn decode(
         &mut self,

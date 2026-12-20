@@ -27,7 +27,7 @@ import { checkBackupReminder } from './backup-reminder.mjs'
 import { checkDisplay, checkLightSurfaces } from './display.mjs'
 import { checkDiagnostics, checkProblemReport } from './diagnostics.mjs'
 import { setupViewer, checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
-import { checkPicker, checkLiveQuality } from './share-picker.mjs'
+import { checkPicker, checkLiveQuality, checkPreparation } from './share-picker.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
@@ -180,6 +180,19 @@ test('pop-out has an independent toolbar and hands the same share back', async (
   page.setDefaultTimeout(5000)
   await checkPopup(page, 'http://127.0.0.1:' + server.httpServer.address().port)
 })
+
+for (const viewport of [
+  { width: 608, height: 480 },
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(`Share picker recovery and focus spacing at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkPreparation(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+}
 
 test('Live share privacy controls stay reachable at 125% size', async (t) => {
   const page = await browser.newPage({ viewport: { width: 608, height: 480 } })

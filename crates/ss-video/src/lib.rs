@@ -21,8 +21,9 @@ pub use preset::{Preset, PresetSupport, SubscriberHint};
 pub use publisher::{Publisher, PublisherConfig};
 #[cfg(feature = "capture")]
 pub use renditions::{
-    CodecInfo, EncodedFrame, EncoderConfig, EncoderStats, Encoders, LOW_BITRATE, LOW_FPS, LOW_GOP,
-    LOW_HEIGHT, LOW_WIDTH, LowRendition, LowState, RenditionCounters, RenditionInfo, Replacement,
+    CodecInfo, EncodedFrame, EncoderConfig, EncoderProbe, EncoderStats, Encoders, LOW_BITRATE,
+    LOW_FPS, LOW_GOP, LOW_HEIGHT, LOW_WIDTH, LowRendition, LowState, ProbeResult,
+    RenditionCounters, RenditionInfo, Replacement,
 };
 #[cfg(feature = "capture")]
 pub use source::{Source, SourceKind, Thumbnail, list_sources, thumbnail};
@@ -36,6 +37,9 @@ pub enum Error {
     /// Native capture or encoding failed.
     #[error(transparent)]
     Video(#[from] moq_video::Error),
+    /// The encoder did not finish its startup check in time.
+    #[error("encoder startup timed out")]
+    EncoderTimeout,
     /// A frame-rate numerator or denominator is invalid.
     #[error(transparent)]
     Rate(#[from] moq_video::RateError),

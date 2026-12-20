@@ -204,7 +204,11 @@ impl ScreenShareSession {
             .await
             .map_err(|_| ScreenShareError::ChangeTimeout)??;
         self.drain_events()?;
-        let replacement = candidate.validate(frame).await?;
+        // A buffered encoder can stall while draining the first picture.
+        // Only the uncommitted candidate is discarded on timeout.
+        let replacement = tokio::time::timeout_at(deadline, candidate.validate(frame))
+            .await
+            .map_err(|_| ScreenShareError::ChangeTimeout)??;
         let info = replacement.renditions(self.publisher.encoders());
         let mut request = start_stream(&info[0].codec, &info);
         request.update_track_id = self.track;

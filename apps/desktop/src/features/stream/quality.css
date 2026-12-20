@@ -11,9 +11,8 @@
   gap: 10px;
 }
 .quality-hint {
-  width: 100%;
+  flex: 1;
   color: var(--secondary);
-  margin-bottom: 4px;
 }
 .quality-control {
   flex: none;

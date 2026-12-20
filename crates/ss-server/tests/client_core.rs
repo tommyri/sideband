@@ -1108,6 +1108,57 @@ async fn press_and_wait_for_speech(session: &VoiceSession, user: Id) {
     .expect("a fresh press should transmit");
 }
 
+#[tokio::test]
+async fn moderator_mute_stops_ptt_locally_until_a_fresh_press() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let user = own_id(&guest);
+    let voice = named(&guest.state().read(), "General", v1::ChannelKind::Voice);
+    let session = VoiceSession::start(
+        &guest,
+        voice,
+        AudioConfig {
+            gate: TalkGate::PushToTalk,
+            release_delay: Duration::from_secs(2),
+            ..tone()
+        },
+    )
+    .await
+    .unwrap();
+    let mut events = guest.subscribe();
+    press_and_wait_for_speech(&session, user).await;
+    session.set_ptt(false);
+    for muted in [true, false] {
+        owner
+            .server_mute_user(v1::ServerMuteUser {
+                user_id: wire(user),
+                muted,
+            })
+            .await
+            .unwrap();
+        until(&guest, &mut events, |state| {
+            state.voice_states[&session.connection()].server_mute == muted
+        })
+        .await;
+        if muted {
+            timeout(Duration::from_millis(500), async {
+                while session.speaking_users().contains(&user) {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("moderator mute must cut the release tail");
+            session.set_ptt(true);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!session.speaking_users().contains(&user));
+    session.set_ptt(false);
+    press_and_wait_for_speech(&session, user).await;
+    session.leave().await.unwrap();
+}
+
 /// A moderator moves a member. The call reports the move, and following it
 /// restarts the call muted in the destination with that channel's profile.
 #[tokio::test]

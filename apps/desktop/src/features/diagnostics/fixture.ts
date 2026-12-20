@@ -46,6 +46,7 @@ export const fixture: Snapshot = {
     speakers: [],
     processingStages: [],
   },
+  encoderChecks: [],
   sending: null,
   watching: [],
   storage: {

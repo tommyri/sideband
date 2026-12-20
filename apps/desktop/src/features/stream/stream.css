@@ -249,6 +249,7 @@
   padding: 16px 21px;
   margin: 0 -21px;
   flex-wrap: wrap;
+  row-gap: 16px;
 }
 .stream-picker footer label {
   margin-inline: 8px auto;
@@ -298,16 +299,28 @@
   overflow-wrap: anywhere;
   margin: 0;
 }
-.stream-picker:has(.share-sound-choice) footer {
-  padding-top: 8px;
-  gap: 10px;
+.quality-feedback {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
 }
-@media (max-height: 560px) {
+.quality-feedback .button {
+  flex: none;
+}
+.quality-hint[data-error] {
+  color: var(--alert);
+  margin-right: 8px;
+}
+@media (max-height: 620px) {
+  .stream-picker {
+    width: min(568px, calc(100vw - 40px));
+  }
   .stream-picker > p:not([role]) {
     display: none;
   }
   .stream-picker .stream-preview {
-    height: 80px;
+    height: clamp(52px, calc(100dvh - 428px), 80px);
   }
   .stream-picker .stream-tabs {
     margin-top: 0;

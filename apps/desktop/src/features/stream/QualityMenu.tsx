@@ -20,6 +20,8 @@ function Menu<T extends string>({
   choices,
   note,
   subtitle,
+  triggerText,
+  fixed,
   disabled,
   choose,
 }: {
@@ -29,6 +31,8 @@ function Menu<T extends string>({
   choices: Option<T>[]
   note: string
   subtitle?: ReactNode
+  triggerText?: string
+  fixed?: boolean
   disabled?: boolean
   choose: (next: T) => void
 }) {
@@ -47,13 +51,8 @@ function Menu<T extends string>({
     if (!open || !el || !button) return
     const position = () => {
       const rect = button.getBoundingClientRect()
-      const live = button.closest('.share-details')?.getBoundingClientRect()
-      const left = live?.left ?? (playback ? rect.right - el.offsetWidth : rect.left)
-      const top = live
-        ? live.bottom - el.offsetHeight
-        : playback
-          ? rect.bottom + 6
-          : rect.top - el.offsetHeight - 8
+      const left = playback ? rect.right - el.offsetWidth : rect.left
+      const top = playback ? rect.bottom + 6 : rect.top - el.offsetHeight - 8
       el.style.left = Math.max(8, Math.min(left, innerWidth - el.offsetWidth - 8)) + 'px'
       el.style.top = Math.max(8, Math.min(top, innerHeight - el.offsetHeight - 8)) + 'px'
     }
@@ -83,8 +82,8 @@ function Menu<T extends string>({
         type="button"
         className="quality-toggle"
         aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
+        aria-haspopup={fixed ? undefined : 'menu'}
+        aria-expanded={fixed ? undefined : open}
         aria-disabled={disabled || undefined}
         ref={trigger}
         title={selected?.label}
@@ -98,8 +97,8 @@ function Menu<T extends string>({
           }
         }}
       >
-        <span>{selected?.label ?? 'Recommended'}</span>
-        <ChevronDown size={16} />
+        <span>{triggerText ?? selected?.label ?? 'Recommended'}</span>
+        {!fixed && <ChevronDown size={16} />}
       </button>
       {open && (
         <div
@@ -181,12 +180,14 @@ export function ShareQuality({
   value,
   disabled,
   live,
+  preparing,
   choose,
 }: {
   quality?: api.Advice
   value: api.Preset | null
   disabled?: boolean
   live?: boolean
+  preparing?: boolean
   choose: (value: api.Preset) => void
 }) {
   const choices = presets.map(([preset, desc, mbps]) => {
@@ -202,9 +203,7 @@ export function ShareQuality({
     }
   })
   const note = choices.some((c) => c.disabled)
-    ? choices.every((c) => c.disabled === c.value.startsWith('1440'))
-      ? '1440p needs a supported hardware encoder.'
-      : 'Unavailable options need a supported encoder.'
+    ? 'Only available options can be selected.'
     : live
       ? 'Changing quality keeps your viewers connected.'
       : quality?.uploadBps
@@ -221,7 +220,19 @@ export function ShareQuality({
       choices={choices}
       note={note}
       value={value}
-      disabled={disabled || !quality?.available.length}
+      triggerText={
+        live
+          ? disabled
+            ? 'Applying…'
+            : 'Quality'
+          : preparing
+            ? 'Preparing…'
+            : quality && !quality.available.length
+              ? 'Unavailable'
+              : undefined
+      }
+      fixed={!live && (preparing || (quality?.available.length ?? 0) <= 1)}
+      disabled={disabled || !quality?.available.length || (!live && quality.available.length === 1)}
       choose={choose}
     />
   )

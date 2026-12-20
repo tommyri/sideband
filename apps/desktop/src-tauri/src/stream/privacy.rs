@@ -36,6 +36,7 @@ impl Selection {
         sound: bool,
     ) -> Result<Self, ApiError> {
         let choice = lock(&sharing.sources)
+            .choices
             .get(id)
             .cloned()
             .ok_or_else(|| error("Refresh the source list."))?;
@@ -182,7 +183,13 @@ impl Publisher {
             .record("Screen sharing started");
         let mut ready = started.take();
         loop {
-            selection.live(&mut lock(&self.status), &session);
+            {
+                let mut status = lock(&self.status);
+                if status.state == "stopping" {
+                    return Ok(());
+                }
+                selection.live(&mut status, &session);
+            }
             if let Some(reply) = ready.take() {
                 let _ = reply.send(Ok(()));
             }
@@ -232,7 +239,8 @@ impl Publisher {
                 }
                 status.id = Id::generate().to_string();
                 status.state = "paused".into();
-                status.transition = None;
+                // Only share_privacy clears its transition after the reply.
+                // Otherwise the old pause can clear a newer resume's cancel token.
             }
             while let Ok(change) = changes.try_recv() {
                 let _ = change.done.send(Err("Sharing paused.".into()));
@@ -272,10 +280,14 @@ impl Publisher {
             _ = selection.loss() => return Err("The source is unavailable.".into()),
             session = selection.audio.start(
                 self.handle.clone(), selection.config.clone(), resume, permitted,
-            ) => session.map_err(|e| e.to_string())?,
+            ) => session.inspect_err(|_| self.app.state::<Sharing>().capabilities.invalidate()).map_err(|e| e.to_string())?,
         };
         while session.stats().frames == 0 {
-            session.publish_next().await.map_err(|e| e.to_string())?;
+            session
+                .publish_next()
+                .await
+                .inspect_err(|_| self.app.state::<Sharing>().capabilities.invalidate())
+                .map_err(|e| e.to_string())?;
         }
         Ok(session)
     }
@@ -364,7 +376,7 @@ impl Publisher {
         loop {
             tokio::select! {
                 Some(change) = changes.recv() => {
-                    let result = session.change_quality(change.preset).await;
+                    let result = session.change_quality(change.preset).await.inspect_err(|_| sharing.capabilities.invalidate());
                     if matches!(result, Err(
                         ScreenShareError::Stream(_) | ScreenShareError::Reconnected |
                         ScreenShareError::Video(ss_video::Error::SourceEnded)

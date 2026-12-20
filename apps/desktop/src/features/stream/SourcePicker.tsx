@@ -4,6 +4,7 @@ import { replaceShare, startSharing } from './store'
 import * as api from './api'
 import './stream.css'
 
+import { openDiagnostics } from '../diagnostics/api'
 import { ShareQuality } from './QualityMenu'
 
 function SoundChoice({
@@ -187,7 +188,17 @@ export function SourcePicker({
     setConsent('')
   }
   const [permission, setPermission] = useState(false)
-  const [revision, setRevision] = useState(0)
+  const [request, setRequest] = useState<{ retry?: string } | null>(null)
+  const retrying = loading && !!request?.retry
+  const footer = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!loading && request?.retry && document.activeElement === document.body) {
+      const target = footer.current?.querySelector<HTMLButtonElement>(
+        'button:not(:disabled, [aria-disabled])',
+      )
+      target?.focus()
+    }
+  }, [loading, request])
   useEffect(() => {
     const node = dialog.current
     node?.showModal()
@@ -196,12 +207,20 @@ export function SourcePicker({
   useEffect(() => {
     let live = true
     void api
-      .sources(server)
+      .sources(server, !!request, request?.retry)
       .then((sources) => {
-        if (live) setItems(sources)
+        if (!live) return
+        setItems(sources)
+        if (request?.retry) {
+          const match = sources.find((item) => item.reselected)
+          select(match?.id ?? '')
+          if (!match) setError('That source is no longer available. Choose another one.')
+        }
       })
       .catch((e) => {
         if (!live) return
+        setItems([])
+        select('')
         if (e?.code === 'screen_recording') setPermission(true)
         else setError(api.message(e))
       })
@@ -211,7 +230,7 @@ export function SourcePicker({
     return () => {
       live = false
     }
-  }, [revision, server])
+  }, [request, server])
 
   const portal = items[0]?.kind === 'portal' ? items[0] : null
   const choices = useMemo(() => items.filter((s) => s.kind === tab), [items, tab])
@@ -238,38 +257,51 @@ export function SourcePicker({
         : tab === 'display'
           ? 'Resume with computer audio.'
           : 'Resume with ' + name + ' sound.'
-  const unavailable = !!(
-    source &&
-    options.preset &&
-    !source.quality.available.includes(options.preset)
-  )
-  const preset = (!unavailable && options.preset) || source?.quality.recommended || null
-  const hint = !source
-    ? 'Choose a source to see the recommended quality.'
-    : !source.quality.available.length
-      ? 'No supported encoder is available.'
-      : unavailable
-        ? 'Your saved quality is unavailable. Using the recommendation.'
-        : preset && preset === source.quality.recommended
-          ? preset.endsWith('60')
-            ? 'Recommended for smooth motion on your connection.'
-            : 'Recommended for this source and connection.'
-          : source.quality.recommended
-            ? 'Recommended on this connection · ' + api.caption(source.quality.recommended)
-            : 'Select an available quality.'
+  const available = source?.quality.available ?? []
+  const saved = options.preset
+  const suggestion = source?.quality.recommended
+  const recommended = suggestion && available.includes(suggestion) ? suggestion : null
+  const preset = !source
+    ? saved
+    : saved && available.includes(saved)
+      ? saved
+      : (recommended ?? available[0] ?? null)
+  const blocked = !!source && !available.length && !loading
+  const repeated = blocked && !!request?.retry
+  function qualityHint() {
+    if (loading) return 'Preparing screen sharing…'
+    if (repeated) return 'Screen sharing is unavailable right now.'
+    if (blocked) return 'Couldn’t prepare screen sharing.'
+    if (previous && !portal) return summary
+    if (!source) return 'Choose a source to see the recommended quality.'
+    if (available.length === 1 && preset)
+      return api.caption(preset) + ' is the only available quality.'
+    if (saved && saved !== preset)
+      return 'Your saved quality is unavailable. Choose another quality.'
+    if (preset && preset === recommended) {
+      return preset.endsWith('60')
+        ? 'Recommended for smooth motion on your connection.'
+        : 'Recommended for this source and connection.'
+    }
+    return recommended
+      ? 'Recommended on this connection · ' + api.caption(recommended)
+      : 'Select an available quality.'
+  }
   function changeTab(next: Tab) {
-    if (next === tab) return
+    if (loading || next === tab) return
     select('')
     setError('')
     setTab(next)
   }
-  function refresh() {
+  function refresh(retry?: string) {
     setLoading(true)
     setPermission(false)
     setError('')
-    select('')
-    setItems([])
-    setRevision((r) => r + 1)
+    if (!retry) {
+      select('')
+      setItems([])
+    }
+    setRequest({ retry })
   }
   async function share() {
     if (!allowed || !source || !preset || busy || loading) return
@@ -283,11 +315,10 @@ export function SourcePicker({
           cursor: options.cursor,
           sound,
         })
-        if (next.state !== 'sharing') {
+        if (next.state !== 'sharing' || !replaceShare(previous.id, next)) {
           close()
           return
         }
-        replaceShare(next)
       } else
         await startSharing(
           server,
@@ -311,7 +342,7 @@ export function SourcePicker({
     close()
   }
   const reload = (
-    <button className="button secondary" disabled={loading || busy} onClick={refresh}>
+    <button className="button secondary" disabled={loading || busy} onClick={() => refresh()}>
       Refresh
     </button>
   )
@@ -396,7 +427,7 @@ export function SourcePicker({
             role={portal ? undefined : 'tabpanel'}
             aria-labelledby={portal ? undefined : 'stream-tab-' + tab}
           >
-            {loading ? (
+            {loading && !retrying ? (
               <p role="status">Loading screens and windows…</p>
             ) : !portal && !choices.length ? (
               !error && (
@@ -407,7 +438,7 @@ export function SourcePicker({
               )
             ) : (
               <fieldset
-                disabled={busy || !allowed}
+                disabled={busy || loading || !allowed}
                 className="stream-sources"
                 data-kind={portal ? 'portal' : tab}
                 aria-label={portal ? 'Source' : tabs[tab]}
@@ -444,30 +475,44 @@ export function SourcePicker({
       )}
       {error && <p role="alert">{error}</p>}
       {!allowed && <p role="alert">Sharing is unavailable. Join voice with STREAM permission.</p>}
-      {!portal && !permission && !loading && choices.length > 0 && (
+      {!portal && !permission && choices.length > 0 && (
         <SoundChoice
           switching={(!!previous && !source) || (!!previous && soundAvailable)}
           available={soundAvailable}
           enabled={sound}
-          busy={busy}
+          busy={busy || loading}
           toggle={setSound}
           windowName={tab === 'window' ? (source?.label ?? null) : undefined}
         />
       )}
-      <footer>
-        <span
-          className="quality-hint"
-          data-audible={(previous && sound) || undefined}
-          aria-live="polite"
-        >
-          {previous && !portal ? summary : hint}
-        </span>
+      <footer ref={footer}>
+        <div className="quality-feedback">
+          <span
+            className="quality-hint"
+            data-audible={(previous && sound && !loading && !blocked) || undefined}
+            data-error={blocked || undefined}
+            aria-live="polite"
+          >
+            {qualityHint()}
+          </span>
+          {blocked && (
+            <button className="button secondary" onClick={() => refresh(selected)}>
+              Try again
+            </button>
+          )}
+          {repeated && (
+            <button className="button secondary" onClick={openDiagnostics}>
+              Get help
+            </button>
+          )}
+        </div>
         <div className="quality-field">
           Quality
           <ShareQuality
             quality={source?.quality}
             value={preset}
-            disabled={busy}
+            preparing={loading}
+            disabled={busy || loading}
             choose={(next) => setOptions({ ...options, preset: next })}
           />
         </div>

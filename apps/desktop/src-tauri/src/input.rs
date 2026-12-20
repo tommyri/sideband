@@ -122,6 +122,21 @@ struct Runtime {
     #[cfg(target_os = "linux")]
     portal_settings: ss_input::linux::portal::Settings,
 }
+impl Runtime {
+    /// Block listener restarts before awaiting the voice lock. A fast blur
+    /// may supersede the pending stop and must still restart the listener,
+    /// discarding key events queued while the password field was focused.
+    fn request_suspension(&mut self, suspended: bool, revision: u64) -> bool {
+        if revision <= self.suspension_revision {
+            return false;
+        }
+        self.suspension_revision = revision;
+        if suspended {
+            self.password = true;
+        }
+        self.password
+    }
+}
 pub struct InputManager {
     runtime: Mutex<Runtime>,
     tx: tokio::sync::mpsc::Sender<(u64, PttEvent)>,
@@ -591,10 +606,9 @@ pub async fn suspend_shortcuts(
     {
         let manager = app.state::<InputManager>();
         let mut rt = manager.lock();
-        if revision <= rt.suspension_revision {
+        if !rt.request_suspension(suspended, revision) {
             return Ok(());
         }
-        rt.suspension_revision = revision;
         if suspended {
             manager.inhibited.store(true, Ordering::Release);
         }
@@ -606,9 +620,6 @@ pub async fn suspend_shortcuts(
         let manager = app.state::<InputManager>();
         let mut rt = manager.lock();
         if revision != rt.suspension_revision {
-            return Ok(());
-        }
-        if rt.password == suspended {
             return Ok(());
         }
         rt.password = suspended;
@@ -762,6 +773,20 @@ mod tests {
         let generation = rt.generation;
         stop(&mut rt);
         assert_ne!(rt.generation, generation);
+    }
+    #[test]
+    fn rapid_password_blur_still_requires_a_listener_restart() {
+        let mut rt = Runtime::default();
+        assert!(!rt.request_suspension(false, 1), "initial page load");
+        assert!(rt.request_suspension(true, 2));
+        assert!(rt.password, "private input must block competing starts");
+        assert!(
+            rt.request_suspension(false, 3),
+            "blur before stop completes"
+        );
+        assert!(rt.password, "remain inhibited until the restart");
+        assert!(!rt.request_suspension(true, 2), "stale focus");
+        assert_eq!(rt.suspension_revision, 3);
     }
     #[test]
     fn regaining_focus_restarts_a_listener_that_waited_for_access_once_it_is_granted() {
