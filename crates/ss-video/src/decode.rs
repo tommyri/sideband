@@ -72,15 +72,23 @@ pub enum Timing {
 #[derive(Default)]
 pub struct Playout {
     anchor: Option<(u32, Instant)>,
+    late_since: Option<Instant>,
 }
 impl Playout {
-    /// Forget the old GOP's timing after reset/reconnect.
+    /// Maximum time to wait for the other track to catch up.
+    pub const SYNC_WINDOW: Duration = Duration::from_millis(60);
+
+    /// Forget a previous timeline after a stall or rendition change.
     pub fn reset(&mut self) {
-        self.anchor = None;
+        *self = Self::default();
     }
-    /// Keep skew within 60 ms; cap stale/no-audio timing rather than queue seconds.
+    /// Follow the audio clock while the viewer can still catch up.
     pub fn timing(&mut self, timestamp: u32, now: Instant, audio: Option<u32>) -> Timing {
-        let reference = audio.unwrap_or_else(|| {
+        let reference = if let Some(position) = audio {
+            // A subsequent mute or a stale audio clock needs a fresh video anchor.
+            self.anchor = None;
+            position
+        } else {
             let (stamp, at) = *self.anchor.get_or_insert((timestamp, now));
             stamp.wrapping_add(
                 u32::try_from(
@@ -88,20 +96,54 @@ impl Playout {
                 )
                 .expect("modulo u32"),
             )
-        });
-        match delta(timestamp, reference) {
-            n if n < -2880 => Timing::Drop,
-            n if n > 0 => Timing::Wait(
-                Duration::from_micros(u64::try_from(n).unwrap_or(0) * 1000 / 48)
-                    .min(Duration::from_millis(60)),
-            ),
-            _ => Timing::Present,
+        };
+        let skew = delta(timestamp, reference);
+        if skew < -2880 {
+            // 60 ms on the 48 kHz timeline
+            // Drop isolated late pictures. When *all* pictures arrive late,
+            // waiting can only increase their age. Let the viewer take the
+            // newest fresh one until the clocks converge again.
+            if audio.is_none() {
+                self.anchor = None;
+            }
+            let since = *self.late_since.get_or_insert(now);
+            return if now.duration_since(since) < Self::SYNC_WINDOW {
+                Timing::Drop
+            } else {
+                Timing::Present
+            };
+        }
+        self.late_since = None;
+        if skew > 0 {
+            Timing::Wait(
+                Duration::from_micros(u64::from(skew.unsigned_abs()) * 1000 / 48)
+                    .min(Self::SYNC_WINDOW),
+            )
+        } else {
+            Timing::Present
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn late_recovery_ends_when_audio_catches_up_and_mute_reanchors_video() {
+        let mut p = Playout::default();
+        let start = Instant::now();
+        let later = start + Duration::from_millis(80);
+        assert_eq!(p.timing(0, start, None), Timing::Present);
+        assert_eq!(p.timing(0, start, Some(4800)), Timing::Drop);
+        assert_eq!(p.timing(3840, later, Some(8640)), Timing::Present);
+        assert_eq!(p.timing(4800, later, Some(4800)), Timing::Present);
+        // After recovery, reject an isolated obsolete picture again.
+        assert_eq!(p.timing(4800, later, Some(9600)), Timing::Drop);
+        assert_eq!(p.timing(48_000, later, None), Timing::Present);
+        assert_eq!(
+            p.timing(49_920, later, None),
+            Timing::Wait(Duration::from_millis(40))
+        );
+    }
     #[test]
     fn scheduling_handles_wrap_lateness_audio_and_reset() {
         let now = Instant::now();

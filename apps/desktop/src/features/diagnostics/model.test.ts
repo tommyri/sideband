@@ -8,6 +8,43 @@ it('bounds graphs by both time and sample count', () => {
   samples = retain(samples, { at: 200000, snapshot: fixture })
   expect(samples).toHaveLength(1)
 })
+it('retains playback timing for all eight shares alongside a busy voice room', () => {
+  const watching = Array.from({ length: 8 }, (_, track) => ({
+    track,
+    state: 'playing',
+    backend: 'mediafoundation',
+    fps: 56,
+    bitrate: 8000000,
+    dropped: 3181,
+    decodeErrors: 0,
+    decoded: 4000,
+    scheduled: 819,
+    submitted: 818,
+    replaced: 3000,
+    lateDrops: 181,
+    firstPictureMs: 85,
+    inputSkewMs: 90,
+    inputRendition: 0,
+    quality: 'auto' as const,
+    rendition: 0,
+    skewMs: 30,
+    popped: false,
+  }))
+  const speakers = Array.from({ length: 16 }, (_, track) => ({
+    track,
+    jitterDelayMs: 40,
+    lost: 0,
+    plc: 0,
+    speaking: false,
+  }))
+  const voice = { ...fixture.voice!, speakers }
+  const snapshot = { ...fixture, watching, voice }
+  const result = report({}, {}, [{ at: 0, snapshot }], 500)
+  expect(result.events).toMatchObject([
+    { offsetMs: 0, data: { watching: watching.slice(0, 4), voice } },
+    { offsetMs: 0, data: { watching: watching.slice(4) } },
+  ])
+})
 it('breaks graphs at unavailable data and delayed polls', () => {
   const gap = { ...fixture, transport: null }
   const samples = [

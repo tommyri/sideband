@@ -95,6 +95,15 @@ export interface Snapshot {
     bitrate: number
     dropped: number
     decodeErrors: number
+    decoded: number
+    scheduled: number
+    submitted: number
+    replaced: number
+    lateDrops: number
+    firstPictureMs: number | null
+    inputSkewMs: number | null
+    inputRendition: number | null
+    quality: 'auto' | 'dataSaver' | 'preferFull'
     rendition: number
     skewMs: number | null
     popped: boolean
@@ -169,13 +178,17 @@ export function report(build: Json, context: Json, samples: Sample[], now = perf
       {
         transport: snapshot.transport,
         sending: snapshot.sending,
-        watching: snapshot.watching,
+        watching: snapshot.watching.slice(0, 4),
         voice: snapshot.voice
           ? { ...snapshot.voice, speakers: snapshot.voice.speakers.slice(0, 16) }
           : null,
       } as Json,
       at,
     )
+    // Up to eight shares plus voice counters can exceed the recorder's
+    // per-event limit. Keep the remaining players at the same timestamp.
+    if (snapshot.watching.length > 4)
+      r.add('diagnostics-viewers', { watching: snapshot.watching.slice(4) } as Json, at)
   }
   r.finish({
     latest: samples.at(-1)?.snapshot ?? null,

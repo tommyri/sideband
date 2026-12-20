@@ -10,7 +10,7 @@ use serde::Serialize;
 use ss_client_core::media::{PlaybackQuality, ShareMix, Step, Switcher, VideoSubscription};
 use ss_video::decode::{Playout, Timing, VideoDecoder, delta};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -34,12 +34,35 @@ pub struct ViewerStats {
     pub bitrate: f64,
     pub dropped: u64,
     pub decode_errors: u64,
+    pub decoded: u64,
+    pub scheduled: u64,
+    /// Distinct pictures submitted to a native surface. Physical display is not observable.
+    pub submitted: u64,
+    pub replaced: u64,
+    pub late_drops: u64,
+    pub input_rendition: Option<u8>,
+    /// Newest decoded picture minus mixed audio, before the scheduler runs.
+    pub input_skew_ms: Option<i32>,
+    /// From starting this playback route to the first scheduled picture.
+    pub first_picture_ms: Option<u64>,
     /// Rendition on screen: 0 full, 1 low.
     pub rendition: u8,
     pub height: u32,
     /// Estimated video minus mixed-audio time; hardware output latency is excluded.
     pub skew_ms: Option<i32>,
 }
+impl ViewerStats {
+    fn clear_picture(&mut self, state: &str) {
+        self.state = state.into();
+        self.height = 0;
+        self.fps = 0.;
+        self.bitrate = 0.;
+        self.skew_ms = None;
+        self.input_skew_ms = None;
+        self.input_rendition = None;
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Watching {
@@ -185,6 +208,10 @@ impl Viewers {
                     serde_json::json!({
                         "track":s.track,"state":s.state,"backend":s.backend,"fps":s.fps,
                         "bitrate":s.bitrate,"dropped":s.dropped,"decodeErrors":s.decode_errors,
+                        "decoded":s.decoded,"scheduled":s.scheduled,"submitted":s.submitted,"replaced":s.replaced,
+                        "lateDrops":s.late_drops,"inputSkewMs":s.input_skew_ms,
+                        "inputRendition":s.input_rendition,"quality":*lock(&view.quality),
+                        "firstPictureMs":s.first_picture_ms,
                         "rendition":s.rendition,"skewMs":s.skew_ms,
                         "popped":view.popped.load(Ordering::Acquire)
                     })
@@ -391,11 +418,23 @@ impl Decoders {
     }
 }
 
+// One 60 ms sync window at 60 FPS plus the picture due on the next tick.
+// Also bound memory for decoders that return many pictures at once.
+const MAX_PENDING: usize = 5;
+
+struct Pending {
+    picture: ss_video::Frame,
+    timestamp: u32,
+    decoded_at: Instant,
+}
+
 /// Decode and presentation state for one watched track.
 struct Playback {
     switcher: Switcher,
     picture: Option<ss_video::Frame>,
-    queued: Option<ss_video::Frame>,
+    awaiting_draw: bool,
+    queued: VecDeque<Pending>,
+    started: Instant,
     timing: Playout,
     last_frame: Instant,
     last_request: Option<Instant>,
@@ -417,7 +456,9 @@ impl Playback {
         Self {
             switcher: Switcher::default(),
             picture: None,
-            queued: None,
+            awaiting_draw: false,
+            queued: VecDeque::with_capacity(MAX_PENDING),
+            started: Instant::now(),
             timing: Playout::default(),
             last_frame: Instant::now(),
             last_request: None,
@@ -454,29 +495,23 @@ impl Playback {
             };
             if restart {
                 decoders.0[usize::from(rendition)] = None;
-                self.timing.reset();
-                self.queued = None;
+            }
+            // A routine keyframe resets the decoder, but the same live
+            // timeline continues. Rebuffering every GOP would cause a hitch.
+            if self.lost || self.rendition != rendition {
+                self.rendition = rendition;
+                self.reset_queue();
             }
             let decoder = decoders.get(subscription, rendition)?;
-            if self.rendition != rendition {
-                self.rendition = rendition;
-                self.timing.reset();
-            }
             let size = u32::try_from(frame.payload.len()).unwrap_or(u32::MAX);
             self.bytes = self.bytes.saturating_add(size);
             if let Ok(decoded) = decoder.decode(&frame.payload, frame.timestamp, frame.keyframe) {
                 for picture in decoded {
-                    // Catch-up frames of a switch are decoded only as references.
-                    if self.queued.is_some() && !burst {
-                        lock(stats).dropped += 1;
-                    }
-                    self.queued = Some(picture);
+                    self.enqueue(picture, Instant::now(), burst, stats);
                 }
-                self.last_frame = Instant::now();
-                self.lost = false;
             } else {
                 lock(stats).decode_errors += 1;
-                self.queued = None;
+                self.reset_queue();
                 self.lost = true;
                 decoder.recover().map_err(|e| e.to_string())?;
                 lock(stats).backend = decoder.backend().into();
@@ -485,37 +520,93 @@ impl Playback {
         Ok(())
     }
 
-    /// Present or drop the queued picture against the audio clock.
-    fn schedule(&mut self, subscription: &VideoSubscription, stats: &Mutex<ViewerStats>) {
-        if self.last_frame.elapsed() > Duration::from_secs(1) {
+    fn reset_queue(&mut self) {
+        self.queued.clear();
+        self.timing.reset();
+    }
+
+    fn enqueue(
+        &mut self,
+        picture: ss_video::Frame,
+        now: Instant,
+        burst: bool,
+        stats: &Mutex<ViewerStats>,
+    ) {
+        let mut stats = lock(stats);
+        stats.decoded += 1;
+        stats.input_rendition = Some(self.rendition);
+        if burst {
+            // During a lane switch only the last catch-up picture is for display.
+            self.queued.clear();
+        } else if self.queued.len() == MAX_PENDING {
+            self.queued.pop_front();
+            stats.replaced += 1;
+            stats.dropped += 1;
+        }
+        self.last_frame = now;
+        self.lost = false;
+        self.queued.push_back(Pending {
+            timestamp: ticks_48k(picture.timestamp.as_micros()),
+            picture,
+            decoded_at: now,
+        });
+    }
+
+    /// Show the newest due picture. Keep early pictures until their own
+    /// deadline, even as new ones arrive. Never replay a backlog on unmute.
+    fn schedule(&mut self, now: Instant, audio: Option<u32>, stats: &Mutex<ViewerStats>) {
+        if now.duration_since(self.last_frame) > Duration::from_secs(1) {
             self.reconnecting = true;
             self.picture = None;
-            self.queued = None;
+            self.awaiting_draw = false;
+            self.reset_queue();
         }
-        let Some(frame) = self.queued.as_ref() else {
+        let Some(latest) = self.queued.back() else {
             return;
         };
-        let timestamp = ticks_48k(frame.timestamp.as_micros());
-        let audio = subscription
-            .audio_clock()
-            .and_then(ss_client_core::media::AudioClock::now);
-        match self.timing.timing(timestamp, Instant::now(), audio) {
-            Timing::Present => {
+        let mut stats = lock(stats);
+        stats.input_skew_ms = audio.map(|a| delta(latest.timestamp, a) / 48);
+        let mut due = None;
+        while let Some(next) = self.queued.front() {
+            let age = now.duration_since(next.decoded_at);
+            // A blocked display thread must not play out old decoded frames.
+            let decision = if age > Duration::from_millis(250) {
+                Timing::Drop
+            } else {
+                self.timing.timing(next.timestamp, now, audio)
+            };
+            match decision {
+                Timing::Wait(_)
+                    if age < Playout::SYNC_WINDOW && self.queued.len() < MAX_PENDING =>
                 {
-                    let mut stats = lock(stats);
-                    stats.rendition = self.rendition;
-                    stats.height = frame.size().height;
-                    stats.skew_ms = audio.map(|a| delta(timestamp, a) / 48);
+                    break;
                 }
-                self.picture = self.queued.take();
-                self.frames = self.frames.saturating_add(1);
-                self.reconnecting = false;
+                Timing::Drop => {
+                    self.queued.pop_front();
+                    stats.late_drops += 1;
+                    stats.dropped += 1;
+                }
+                Timing::Present | Timing::Wait(_) => {
+                    if due.is_some() {
+                        stats.replaced += 1;
+                        stats.dropped += 1;
+                    }
+                    due = self.queued.pop_front();
+                }
             }
-            Timing::Drop => {
-                self.queued = None;
-                lock(stats).dropped += 1;
-            }
-            Timing::Wait(_) => {}
+        }
+        if let Some(next) = due {
+            stats.rendition = self.rendition;
+            stats.height = next.picture.size().height;
+            stats.skew_ms = audio.map(|a| delta(next.timestamp, a) / 48);
+            stats.scheduled += 1;
+            stats.first_picture_ms.get_or_insert_with(|| {
+                u64::try_from(now.duration_since(self.started).as_millis()).unwrap_or(u64::MAX)
+            });
+            self.picture = Some(next.picture);
+            self.awaiting_draw = true;
+            self.frames = self.frames.saturating_add(1);
+            self.reconnecting = false;
         }
     }
 
@@ -614,16 +705,12 @@ async fn run(
                 subscription.enable_share_sound();
             }
             let mut s = lock(stats);
-            s.state = if current == 0 {
+            s.clear_picture(if current == 0 {
                 "private"
             } else {
                 "connecting"
-            }
-            .into();
-            s.height = 0;
-            s.fps = 0.;
-            s.bitrate = 0.;
-            s.skew_ms = None;
+            });
+            s.first_picture_ms = None;
         }
         if let Some(group) = first.take().filter(|g| g.header.media.track_id == current) {
             playback.switcher.offer(group);
@@ -640,11 +727,7 @@ async fn run(
                     if paused {
                         playback = Playback::new();
                         subscription.pause().await.map_err(|e| e.to_string())?;
-                        let mut s = lock(stats);
-                        s.state = "paused".into();
-                        s.fps = 0.;
-                        s.bitrate = 0.;
-                        s.skew_ms = None;
+                        lock(stats).clear_picture("paused");
                     } else {
                         // The first group after a hidden interval must already have the new cap.
                         let tile = *viewer.tile.borrow();
@@ -662,10 +745,15 @@ async fn run(
             _ = tick.tick(), if !paused && current != 0 => {
                 if subscription.media_id() != current { continue; }
                 if !subscription.valid() { break; }
-                playback.schedule(&subscription, stats);
+                let audio = subscription.audio_clock().and_then(ss_client_core::media::AudioClock::now);
+                playback.schedule(Instant::now(), audio, stats);
                 let text = playback.overlay(stats, viewer.overlay.load(Ordering::Relaxed));
                 if let Some(gpu) = &mut gpu {
-                    gpu.draw(playback.picture.as_ref(), text.as_deref())?;
+                    let submitted = gpu.draw_timed(playback.picture.as_ref(), text.as_deref(), None)?;
+                    if submitted && playback.awaiting_draw {
+                        lock(stats).submitted += 1;
+                        playback.awaiting_draw = false;
+                    }
                 }
                 if playback.keyframe_due() {
                     let _ = tokio::time::timeout(
@@ -690,6 +778,98 @@ async fn run(
 mod tests {
     use super::*;
 
+    fn frame(stamp: u32) -> ss_video::Frame {
+        let pixels = moq_video::Surface::rgba(&[0; 16], ss_video::Size::new(2, 2)).unwrap();
+        let time = moq_net::Timestamp::from_micros(u64::from(stamp) * 1000 / 48).unwrap();
+        ss_video::Frame::new(pixels, time)
+    }
+
+    #[test]
+    fn sustained_skew_cannot_starve_picture_with_sound_or_after_deafen() {
+        for skew in [-90_i32, 90, 0] {
+            let mut playback = Playback::new();
+            let stats = Mutex::new(ViewerStats::default());
+            let start = Instant::now();
+            // Synthetic decoded pictures at 56 FPS. The actual display loop ticks every 8 ms.
+            for second in 0..4 {
+                let before = playback.frames;
+                for ms in (second * 1000..(second + 1) * 1000).step_by(8) {
+                    let now = start + Duration::from_millis(ms);
+                    let stamp = (u32::MAX - 24_000).wrapping_add(u32::try_from(ms * 48).unwrap());
+                    let audio = (second != 1).then(|| stamp.wrapping_add_signed(-skew * 48));
+                    if ms == 0 || ms * 56 / 1000 != (ms - 8) * 56 / 1000 {
+                        playback.enqueue(frame(stamp), now, false, &stats);
+                    }
+                    playback.schedule(now, audio, &stats);
+                }
+                let shown = playback.frames - before;
+                assert!(shown >= 48, "{skew} ms, second {second}: {shown} pictures");
+                assert!(!playback.reconnecting);
+                assert!(lock(&stats).first_picture_ms.unwrap() < 100);
+            }
+            let stats = lock(&stats);
+            assert_eq!(stats.decoded, 224);
+            assert_eq!(stats.scheduled, u64::from(playback.frames));
+            assert_eq!(stats.dropped, stats.late_drops + stats.replaced);
+            if skew == 0 {
+                assert_eq!(stats.dropped, 0);
+            }
+            if skew > 0 {
+                assert!(stats.skew_ms.unwrap().abs() <= 60);
+            }
+        }
+    }
+
+    #[test]
+    fn early_picture_survives_new_arrivals_until_audio_catches_up() {
+        let mut p = Playback::new();
+        let stats = Mutex::new(ViewerStats::default());
+        let start = Instant::now();
+        for i in 0..3_u32 {
+            let now = start + Duration::from_millis(u64::from(i) * 20);
+            p.enqueue(frame(1920 + i * 960), now, false, &stats);
+            p.schedule(now, Some(i * 960), &stats);
+        }
+        assert_eq!(p.frames, 1);
+        assert_eq!(p.queued.len(), 2);
+        assert_eq!(lock(&stats).skew_ms, Some(0));
+        assert_eq!(lock(&stats).input_skew_ms, Some(40));
+        assert_eq!(lock(&stats).dropped, 0);
+        // A rendition switch must never show a queued old picture.
+        p.reset_queue();
+        p.schedule(start + Duration::from_millis(80), Some(3840), &stats);
+        assert_eq!(p.frames, 1);
+    }
+
+    #[test]
+    fn pressure_catches_up_and_stalled_output_requests_a_keyframe() {
+        let mut p = Playback::new();
+        let stats = Mutex::new(ViewerStats::default());
+        let start = Instant::now();
+        for i in 0..20 {
+            p.enqueue(frame(i * 960), start, false, &stats);
+            assert!(p.queued.len() <= MAX_PENDING);
+        }
+        p.schedule(start, Some(19 * 960), &stats);
+        assert_eq!(p.frames, 1);
+        assert_eq!(lock(&stats).skew_ms, Some(0));
+        assert_eq!(lock(&stats).dropped, 19);
+        assert!(!p.keyframe_due());
+
+        p.enqueue(frame(20 * 960), start, false, &stats);
+        p.schedule(start + Duration::from_millis(300), None, &stats);
+        assert_eq!(p.frames, 1);
+        p.schedule(start + Duration::from_secs(2), None, &stats);
+        assert!(p.picture.is_none());
+        assert!(p.keyframe_due());
+        assert!(!p.keyframe_due());
+        let resumed = start + Duration::from_secs(3);
+        p.enqueue(frame(0), resumed, false, &stats);
+        p.schedule(resumed, None, &stats);
+        assert_eq!(p.frames, 2);
+        assert!(!p.reconnecting);
+    }
+
     #[test]
     fn watching_reuses_only_the_matching_server_and_track_until_close() {
         let viewers = Viewers::default();
@@ -707,6 +887,9 @@ mod tests {
         let rows = viewers.diagnostics("night");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["skewMs"], -13);
+        assert_eq!(rows[0]["quality"], "auto");
+        assert_eq!(rows[0]["decoded"], 0);
+        assert!(rows[0]["firstPictureMs"].is_null());
         assert_eq!(rows[0]["popped"], true);
         assert!(!rows[0].to_string().contains("night"));
         assert!(!rows[0].to_string().contains("viewer-a"));
