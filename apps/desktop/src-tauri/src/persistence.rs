@@ -6,7 +6,7 @@ use ss_net::pins::ServerId;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -39,6 +39,42 @@ struct Data {
     muted: BTreeMap<String, bool>,
 }
 
+impl Data {
+    /// Old keys were server/friend. Resolve them against the sessions that
+    /// existed at startup, before signing in could add a different listener.
+    /// Never guess when multiple profiles (or no sessions) match. The next
+    /// normal atomic write persists the migration.
+    fn scope_volumes(&mut self) {
+        let old = self
+            .volumes
+            .extract_if(.., |key, _| {
+                key.split_once('/')
+                    .is_some_and(|(_, user)| !user.contains('/'))
+            })
+            .collect::<Vec<_>>();
+        for (key, gain) in old {
+            let Some((server, user)) = key.split_once('/') else {
+                continue;
+            };
+            let prefix = format!("{server}/profile/");
+            let mut listeners = self
+                .sessions
+                .keys()
+                .filter(|k| k.as_str() == server || k.starts_with(&prefix));
+            if let (Some(listener), None) = (listeners.next(), listeners.next()) {
+                let scope = if listener == server {
+                    format!("{server}/saved")
+                } else {
+                    listener.clone()
+                };
+                self.volumes
+                    .entry(format!("{scope}/{user}"))
+                    .or_insert(gain);
+            }
+        }
+    }
+}
+
 /// Reads copy from memory and never wait for the disk. Writes are serialized
 /// by `writer`, which is held while the file is written and synced; `data` is
 /// held only to copy or replace the in-memory value. Write methods block, so
@@ -52,13 +88,14 @@ pub struct DesktopStorage {
 impl DesktopStorage {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref().to_path_buf();
-        let data = match std::fs::read(&path) {
+        let mut data = match std::fs::read(&path) {
             Ok(bytes) => {
                 serde_json::from_slice(&bytes).map_err(|e| Error::Storage(e.to_string()))?
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Data::default(),
             Err(e) => return Err(Error::Storage(e.to_string())),
         };
+        data.scope_volumes();
         Ok(Self {
             path,
             data: Mutex::new(data),
@@ -159,10 +196,11 @@ impl DesktopStorage {
             .collect()
     }
 
-    pub(crate) fn forget_profile(&self, slot: &str) -> Result<(), Error> {
-        let segment = format!("/profile/{slot}/");
+    pub(crate) fn forget_profile(&self, slot: &str, owner: &str) -> Result<(), Error> {
+        let segment = format!("/profile/{owner}/");
         self.update(|data| {
             data.sessions.retain(|key, _| !key.contains(&segment));
+            data.volumes.retain(|key, _| !key.contains(&segment));
             data.password_items.retain(|_, items| {
                 items.remove(slot);
                 !items.is_empty()
@@ -249,7 +287,7 @@ impl Storage for DesktopStorage {
         Ok(self
             .data()
             .volumes
-            .get(&format!("{}/{user}", server.as_str()))
+            .get(&format!("{}/saved/{user}", server.as_str()))
             .copied())
     }
     fn save_user_volume(
@@ -260,7 +298,7 @@ impl Storage for DesktopStorage {
     ) -> Result<(), Error> {
         self.update(|data| {
             data.volumes
-                .insert(format!("{}/{user}", server.as_str()), gain);
+                .insert(format!("{}/saved/{user}", server.as_str()), gain);
         })
     }
     fn user_muted(&self, server: &ServerId, user: ss_core::Id) -> Result<bool, Error> {
@@ -328,13 +366,16 @@ impl Storage for DesktopStorage {
 pub(crate) struct ProfileSession {
     pub(crate) password: Option<crate::profile::server_password::Password>,
     base: Arc<DesktopStorage>,
-    session: Mutex<(Option<String>, Option<String>)>,
+    // Roster and voice reads must never wait for a token write to finish.
+    bound: OnceLock<String>,
+    token: Mutex<Option<String>>,
 }
 impl ProfileSession {
     pub fn new(base: Arc<DesktopStorage>) -> Self {
         Self {
             base,
-            session: Mutex::new((None, None)),
+            bound: OnceLock::new(),
+            token: Mutex::new(None),
             password: None,
         }
     }
@@ -355,14 +396,24 @@ impl ProfileSession {
         })?
     }
     pub fn bind(&self, server: &ServerId, profile: &str, member: &str) -> Result<(), Error> {
-        let mut session = lock(&self.session);
+        let session = lock(&self.token);
+        if self.bound.get().is_some() {
+            return Err(Error::Disconnected);
+        }
         let key = format!("{}/profile/{profile}/{member}", server.as_str());
-        let token = session.1.as_ref().ok_or(Error::Disconnected)?;
+        let token = session.as_ref().ok_or(Error::Disconnected)?;
         self.base.update(|data| {
             data.sessions.insert(key.clone(), token.clone());
         })?;
-        session.0 = Some(key);
-        Ok(())
+        self.bound.set(key).map_err(|_| Error::Disconnected)
+    }
+    fn volume_key(&self, server: &ServerId, user: ss_core::Id) -> Result<String, Error> {
+        let listener = self
+            .bound
+            .get()
+            .filter(|k| k.split_once('/').is_some_and(|(s, _)| s == server.as_str()))
+            .ok_or(Error::Disconnected)?;
+        Ok(format!("{listener}/{user}"))
     }
 }
 impl Storage for ProfileSession {
@@ -373,16 +424,16 @@ impl Storage for ProfileSession {
             .and_then(|password| password.answer(&self.base, server, reconnect)))
     }
     fn session(&self, _: &ServerId) -> Result<Option<String>, Error> {
-        Ok(lock(&self.session).1.clone())
+        Ok(lock(&self.token).clone())
     }
     fn save_session(&self, _: &ServerId, token: &str) -> Result<(), Error> {
-        let mut session = lock(&self.session);
-        if let Some(key) = &session.0 {
+        let mut session = lock(&self.token);
+        if let Some(key) = self.bound.get() {
             self.base.update(|data| {
                 data.sessions.insert(key.clone(), token.into());
             })?;
         }
-        session.1 = Some(token.into());
+        *session = Some(token.into());
         Ok(())
     }
     fn last_server(&self) -> Result<Option<ServerAddr>, Error> {
@@ -392,10 +443,14 @@ impl Storage for ProfileSession {
         self.base.save_last_server(server)
     }
     fn user_volume(&self, s: &ServerId, u: ss_core::Id) -> Result<Option<f32>, Error> {
-        self.base.user_volume(s, u)
+        let key = self.volume_key(s, u)?;
+        Ok(self.base.data().volumes.get(&key).copied())
     }
     fn save_user_volume(&self, s: &ServerId, u: ss_core::Id, g: f32) -> Result<(), Error> {
-        self.base.save_user_volume(s, u, g)
+        let key = self.volume_key(s, u)?;
+        self.base.update(|data| {
+            data.volumes.insert(key, g);
+        })
     }
     fn user_muted(&self, s: &ServerId, u: ss_core::Id) -> Result<bool, Error> {
         self.base.user_muted(s, u)
@@ -408,6 +463,95 @@ impl Storage for ProfileSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ss_client_core::storage::PlaybackSettings;
+    use ss_core::Id;
+
+    fn bind(base: &Arc<DesktopStorage>, server: &ServerId, owner: &str) -> ProfileSession {
+        let listener = ProfileSession::new(base.clone());
+        listener.save_session(server, "token").unwrap();
+        listener.bind(server, owner, "local-member").unwrap();
+        listener
+    }
+
+    #[test]
+    fn a_saved_volume_belongs_to_one_device_profile_server_and_friend() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.json");
+        let open = || Arc::new(DesktopStorage::open(&path).unwrap());
+        let base = open();
+        let home = ServerId::new("localhost", 5781).unwrap();
+        let away = ServerId::new("localhost", 5782).unwrap();
+        let friend = Id::generate();
+        let first = bind(&base, &home, "first");
+        first.save_user_volume(&home, friend, 0.65).unwrap();
+        assert!(first.save_user_volume(&away, friend, 0.1).is_err());
+        let second = bind(&base, &home, "second");
+        assert_eq!(second.playback(&home, friend).unwrap(), (1.0, false));
+        second.save_user_volume(&home, friend, 1.5).unwrap();
+        let base = open();
+        let first = bind(&base, &home, "first");
+        assert_eq!(first.playback(&home, friend).unwrap(), (0.65, false));
+        assert_eq!(first.playback(&home, Id::generate()).unwrap(), (1.0, false));
+        let elsewhere = bind(&base, &away, "first");
+        assert_eq!(elsewhere.playback(&away, friend).unwrap(), (1.0, false));
+        base.forget_profile("primary", "first").unwrap();
+        let base = open();
+        assert_eq!(
+            bind(&base, &home, "first").playback(&home, friend).unwrap(),
+            (1.0, false)
+        );
+        assert_eq!(
+            bind(&base, &home, "second")
+                .playback(&home, friend)
+                .unwrap(),
+            (1.5, false)
+        );
+    }
+
+    #[test]
+    fn old_levels_migrate_only_for_one_known_listener_before_any_new_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.json");
+        let base = Arc::new(DesktopStorage::open(&path).unwrap());
+        let [one, two, mixed, missing, raw] =
+            [1, 2, 3, 4, 5].map(|p| ServerId::new("localhost", p).unwrap());
+        let friend = Id::generate();
+        bind(&base, &one, "first");
+        bind(&base, &two, "first");
+        bind(&base, &two, "second");
+        bind(&base, &mixed, "first");
+        base.save_session(&mixed, "saved").unwrap();
+        base.save_session(&raw, "saved").unwrap();
+        base.update(|data| {
+            for server in [&one, &two, &mixed, &missing, &raw] {
+                data.volumes
+                    .insert(format!("{}/{friend}", server.as_str()), 0.5);
+            }
+        })
+        .unwrap();
+        let base = Arc::new(DesktopStorage::open(&path).unwrap());
+        assert_eq!(base.user_volume(&raw, friend).unwrap(), Some(0.5));
+        assert_eq!(base.user_volume(&mixed, friend).unwrap(), None);
+        let level = |server, owner| {
+            bind(&base, server, owner)
+                .user_volume(server, friend)
+                .unwrap()
+        };
+        assert_eq!(level(&one, "second"), None);
+        assert_eq!(level(&one, "first"), Some(0.5));
+        assert_eq!(level(&two, "first"), None);
+        assert_eq!(level(&mixed, "first"), None);
+        assert_eq!(level(&missing, "first"), None);
+        base.forget_profile("secondary", "second").unwrap();
+        let base = Arc::new(DesktopStorage::open(&path).unwrap());
+        assert_eq!(
+            bind(&base, &two, "first")
+                .user_volume(&two, friend)
+                .unwrap(),
+            None
+        );
+    }
+
     #[test]
     fn a_panic_during_a_write_leaves_storage_usable_and_unchanged() {
         let dir = tempfile::tempdir().unwrap();

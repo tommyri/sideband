@@ -1,14 +1,19 @@
 //! Authenticated, visible guild channel permission overrides.
 use super::audit::{AuditState, HttpError, caller};
-use crate::{auth::Auth, db, perms::PermissionService};
+use crate::{
+    auth::Auth,
+    db,
+    perms::{DraftRule, PermissionService},
+};
 use axum::{
     Json, Router,
     extract::{Path, State},
     http::HeaderMap,
     routing::{get, post},
 };
-use serde_json::{Value, json};
-use ss_core::{ChannelKind, Id, Permissions};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use ss_core::{ChannelKind, Id, PermissionOverride, Permissions};
 use std::sync::Arc;
 /// Read overrides without exposing hidden channels or direct conversations.
 pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
@@ -120,17 +125,61 @@ async fn room_access(
     ))
 }
 
-/// Compute effective access without publishing the underlying overrides.
+#[derive(Deserialize)]
+struct AccessDraft {
+    roles: Vec<String>,
+    proposed: Option<ProposedOverride>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProposedOverride {
+    channel: String,
+    role_id: String,
+    allow: String,
+    deny: String,
+}
+
+impl ProposedOverride {
+    fn parse(self) -> Result<DraftRule, HttpError> {
+        let bits = |s: &str| {
+            s.parse::<u64>()
+                .ok()
+                .and_then(Permissions::from_bits)
+                .ok_or(HttpError::BadRequest("invalid permission mask"))
+        };
+        Ok(DraftRule {
+            channel: self
+                .channel
+                .parse()
+                .map_err(|_| HttpError::BadRequest("invalid channel"))?,
+            role: self
+                .role_id
+                .parse()
+                .map_err(|_| HttpError::BadRequest("invalid role"))?,
+            rule: PermissionOverride::new(bits(&self.allow)?, bits(&self.deny)?),
+        })
+    }
+}
+
+/// Explain a proposed assignment or one room exception without saving it.
 async fn preview(
     State(state): State<AuditState>,
     Path(member): Path<String>,
     headers: HeaderMap,
-    Json(roles): Json<Vec<String>>,
+    Json(draft): Json<AccessDraft>,
 ) -> Result<Json<Value>, HttpError> {
     let actor = caller(&state, &headers).await?;
-    if !state.perms.holds(actor, None, Permissions::MANAGE_ROLES) {
+    let AccessDraft { roles, proposed } = draft;
+    let needed = if proposed.is_some() {
+        Permissions::MANAGE_CHANNELS
+    } else {
+        Permissions::MANAGE_ROLES
+    };
+    if !state.perms.holds(actor, None, needed) {
         return Err(HttpError::Forbidden);
     }
+    let proposed = proposed.map(ProposedOverride::parse).transpose()?;
     if roles.len() > crate::limits::MAX_ROLES {
         return Err(HttpError::BadRequest("too many roles"));
     }
@@ -153,19 +202,50 @@ async fn preview(
     if db::users::get(&mut conn, member)
         .await
         .map_err(|_| HttpError::Internal)?
-        .is_none()
+        .is_none_or(|user| user.deleted_at.is_some())
     {
         return Err(HttpError::Forbidden);
     }
     let (server, rooms) = state
         .perms
-        .preview_roles(actor, member, ids)
+        .preview_roles(actor, member, ids, proposed)
         .map_err(|_| HttpError::Forbidden)?;
-    let channels = rooms
-        .into_iter()
-        .map(|(id, mask)| (id.to_string(), json!(mask.bits().to_string())))
-        .collect::<serde_json::Map<_, _>>();
-    Ok(Json(
-        json!({"server":server.bits().to_string(), "channels": channels}),
-    ))
+    let mut channels = Map::new();
+    let mut current = Map::new();
+    let mut reasons = Map::new();
+    for (id, room) in rooms {
+        let rules = room
+            .rules
+            .into_iter()
+            .map(|(role, rule)| {
+                json!({
+                    "roleId": role.to_string(),
+                    "allow": rule.allow.bits().to_string(),
+                    "deny": rule.deny.bits().to_string(),
+                })
+            })
+            .collect::<Vec<_>>();
+        channels.insert(
+            id.to_string(),
+            Value::String(room.proposed.bits().to_string()),
+        );
+        current.insert(
+            id.to_string(),
+            Value::String(room.current.bits().to_string()),
+        );
+        reasons.insert(
+            id.to_string(),
+            json!({
+                "inviteRequired": room.invite_required,
+                "administrator": server.contains(Permissions::ADMINISTRATOR),
+                "rules": rules,
+            }),
+        );
+    }
+    Ok(Json(json!({
+        "server": server.bits().to_string(),
+        "channels": channels,
+        "current": current,
+        "reasons": reasons,
+    })))
 }

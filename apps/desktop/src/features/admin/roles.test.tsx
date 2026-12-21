@@ -8,7 +8,7 @@ import { receiveChatEvent } from '../chat/api'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
-vi.mock('../voice/store', () => ({ refreshVoice: vi.fn(async () => {}) }))
+vi.mock('../voice/store', () => ({ refreshVoice: vi.fn(async () => {}), useVoiceStore: vi.fn() }))
 const data: RoleSnapshot = {
   administrator: false,
   manageRoles: true,
@@ -103,7 +103,8 @@ beforeEach(() => {
 afterEach(cleanup)
 const mount = () => render(<RoleManager server="server" view={view} connected close={() => {}} />)
 const ready = async () => {
-  await screen.findByText('Helper')
+  await screen.findByText('Guest')
+  press('Roles')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Create role' })).toBeEnabled())
 }
 it('keeps full-width masks and normalizes tri-state bits without losing other overrides', () => {
@@ -120,19 +121,22 @@ it('keeps full-width masks and normalizes tri-state bits without losing other ov
 it('protects hierarchy, default role deletion and administrator grants', async () => {
   mount()
   await ready()
-  expect(screen.getByRole('button', { name: 'Edit Manager' })).toBeDisabled()
+  press('Edit Manager')
+  expect(screen.getByText('You can’t edit this role')).toBeVisible()
+  press('Edit @everyone')
   expect(screen.getByRole('button', { name: 'Delete @everyone' })).toBeDisabled()
+  press('Edit Helper')
   expect(screen.getByRole('button', { name: 'Move Helper up' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: 'Edit Helper' }))
   expect(screen.getByRole('checkbox', { name: /^Administrator/ })).toBeDisabled()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Use default color' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Save role' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
   await screen.findByText('Permissions saved.')
   expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
     serverId: 'server',
     action: {
       kind: 'edit',
       role: 'helper',
+      expected: { name: 'Helper', color: 0x123456, permissions: '1024' },
       fields: { name: 'Helper', color: null, permissions: '1024' },
     },
   })
@@ -146,15 +150,16 @@ it('preserves drafts on server denial and blocks observed concurrent role edits'
     if (command === 'role_admin_action') throw new Error('Permission denied')
     return structuredClone(current)
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Save role' }))
-  await screen.findByText('Permission denied')
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText(/Permission denied/)
   expect(screen.getByLabelText('Name')).toHaveValue('Draft')
   current.roles[1]!.name = 'Changed remotely'
   act(() =>
     receiveChatEvent({ serverId: 'server', occurredAtMs: 1, event: { kind: 'membersChanged' } }),
   )
   await screen.findByText(/This role changed on the server/)
-  expect(screen.getByRole('button', { name: 'Save role' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Reload roles' })).toBeEnabled()
 })
 it('starts Moderator with Kick alone and preserves editable drafts until Save', async () => {
   current.administrator = true
@@ -201,34 +206,36 @@ it('assigns editable roles and keeps everyone implicit', async () => {
   current.roles[0]!.permissions = '1036'
   mount()
   await ready()
-  fireEvent.click(screen.getByRole('button', { name: 'Member roles' }))
-  expect(screen.getByRole('button', { name: 'Assign roles to Owner' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Members' }))
+  press('Assign roles to Owner')
+  expect(screen.getByText('Protected member')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Assign roles to Guest' }))
   expect(screen.getByRole('checkbox', { name: /everyone, always/ })).toBeChecked()
   expect(screen.getByRole('checkbox', { name: 'Manager (protected)' })).toBeDisabled()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Helper' }))
   current.members[1]!.roleIds = ['helper']
-  fireEvent.click(screen.getByRole('button', { name: 'Save assignments' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
   await screen.findByText('Roles saved for Guest.')
   expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
     serverId: 'server',
-    action: { kind: 'assign', member: 'guest', roles: ['helper'] },
+    action: { kind: 'assign', expected: [], member: 'guest', roles: ['helper'] },
   })
 })
 it('loads saved overrides and preserves unshown bits when saving', async () => {
   mount()
   await ready()
-  fireEvent.click(screen.getByRole('button', { name: 'Channel overrides' }))
-  fireEvent.change(screen.getByLabelText('Channel'), { target: { value: 'chat' } })
-  fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'helper' } })
-  await waitFor(() => expect(screen.getByLabelText('Send messages')).toHaveValue('deny'))
-  fireEvent.change(screen.getByLabelText('Send messages'), { target: { value: 'allow' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save overrides' }))
-  await screen.findByText('Permissions saved.')
+  press('Channels')
+  press('#chat')
+  const send = within(await screen.findByRole('group', { name: 'Send messages' }))
+  expect(send.getByRole('radio', { name: 'Deny' })).toBeChecked()
+  fireEvent.click(send.getByRole('radio', { name: 'Allow' }))
+  press('Save changes')
+  await screen.findByText(/Saved. Helper/)
   expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
     serverId: 'server',
     action: {
       kind: 'override',
+      expected: { allow: '1099511627776', deny: '1024' },
       channel: 'chat',
       role: 'helper',
       allow: '1099511628800',
@@ -243,16 +250,17 @@ it('never edits inherited defaults after a failed override read', async () => {
     if (command === 'role_overrides') throw new Error('Read denied')
     return structuredClone(current)
   })
-  fireEvent.click(screen.getByRole('button', { name: 'Channel overrides' }))
-  fireEvent.change(screen.getByLabelText('Channel'), { target: { value: 'chat' } })
-  fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'helper' } })
+  press('Channels')
+  press('#chat')
   await screen.findByText('Read denied')
-  expect(screen.getByRole('button', { name: 'Save overrides' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+  expect(screen.queryByRole('radio')).toBeNull()
 })
 it('requires typed deletion confirmation and sends atomic moves', async () => {
   mount()
   await ready()
-  fireEvent.click(screen.getByRole('button', { name: 'Move Helper down' }))
+  press('Edit Helper')
+  press('Move Helper down')
   await screen.findByText('Permissions saved.')
   expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
     serverId: 'server',
@@ -260,6 +268,7 @@ it('requires typed deletion confirmation and sends atomic moves', async () => {
   })
   await waitFor(() => expect(screen.getByRole('button', { name: 'Delete Helper' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Delete Helper' }))
+  expect(screen.getByLabelText('Type the role name to confirm')).toHaveFocus()
   expect(screen.getByRole('button', { name: 'Delete role permanently' })).toBeDisabled()
   fireEvent.change(screen.getByLabelText('Type the role name to confirm'), {
     target: { value: 'Helper' },
@@ -277,7 +286,7 @@ it('discards editors on disconnect and disables mutation entry points', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Edit Helper' }))
   rendered.rerender(<RoleManager server="server" view={view} connected={false} close={() => {}} />)
   expect(screen.queryByRole('button', { name: 'Save role' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+  expect(screen.getByRole('alert')).toHaveTextContent('Connect to the server')
 })
 it('saves Time out members independently of voice mute', async () => {
   current.administrator = true
@@ -358,7 +367,7 @@ it('previews the optional Mod grants and creates no assignments', async () => {
   mount()
   await ready()
   press('Create Mod')
-  expect(screen.getByText(/Move peers or lower/)).toBeInTheDocument()
+  expect(screen.getByText(/kick, time out, delete and pin/i)).toBeInTheDocument()
   expect(screen.getByText(/No bans/)).toBeInTheDocument()
   press('Cancel')
   expect(invokeBridge).not.toHaveBeenCalledWith('role_admin_action', expect.anything())
@@ -394,19 +403,26 @@ it('checks proposed and saved access with channel overrides and retains unrelate
   current.members[1]!.roleIds = ['helper']
   mount()
   await ready()
-  press('Review Mod')
-  press('Member roles')
+  press('Members')
   press('Assign roles to Guest')
   const toggleMod = () => fireEvent.click(screen.getByRole('checkbox', { name: 'Mod' }))
-  toggleMod()
   for (const saved of [false, true]) {
     vi.mocked(invokeBridge).mockResolvedValueOnce({
       server: '8390576',
       channels: { chat: '0', hidden: '512' },
+      current: { chat: '0' },
+      reasons: {
+        chat: {
+          administrator: false,
+          inviteRequired: false,
+          rules: [{ roleId: 'helper', allow: '0', deny: '512' }],
+        },
+      },
     })
+    if (!saved) toggleMod()
     press('Check access')
-    expect(await screen.findByText(/Hidden by channel permissions/)).toBeVisible()
-    expect(screen.queryByText(/hidden/i, { selector: 'dt' })).toBeNull()
+    expect(await screen.findByText(/Helper denies/)).toBeVisible()
+    expect(screen.queryByRole('option', { name: 'hidden' })).toBeNull()
     expect(invokeBridge).toHaveBeenCalledWith('role_access', {
       serverId: 'server',
       member: 'guest',
@@ -415,7 +431,7 @@ it('checks proposed and saved access with channel overrides and retains unrelate
     press('Back to Guest')
     if (!saved) {
       current.members[1]!.roleIds = ['helper', 'mod']
-      press('Save assignments')
+      press('Save changes')
       await screen.findByText('Roles saved for Guest.')
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Check access' })).toBeEnabled(),
@@ -424,11 +440,11 @@ it('checks proposed and saved access with channel overrides and retains unrelate
   }
   toggleMod()
   current.members[1]!.roleIds = ['helper']
-  press('Save assignments')
+  press('Save changes')
   await screen.findByText('Roles saved for Guest.')
   expect(invokeBridge).toHaveBeenCalledWith('role_admin_action', {
     serverId: 'server',
-    action: { kind: 'assign', member: 'guest', roles: ['helper'] },
+    action: { kind: 'assign', expected: ['helper', 'mod'], member: 'guest', roles: ['helper'] },
   })
 })
 it('blocks saving a changed grant and excludes unauthorized roles', async () => {
@@ -437,7 +453,7 @@ it('blocks saving a changed grant and excludes unauthorized roles', async () => 
   mount()
   await ready()
   expect(screen.queryByRole('button', { name: 'Create Mod' })).toBeNull()
-  press('Member roles')
+  press('Members')
   press('Assign roles to Guest')
   expect(screen.getByRole('checkbox', { name: 'Mod (protected)' })).toBeDisabled()
   fireEvent.click(screen.getByRole('checkbox', { name: 'Helper' }))
@@ -445,6 +461,208 @@ it('blocks saving a changed grant and excludes unauthorized roles', async () => 
   act(() =>
     receiveChatEvent({ serverId: 'server', occurredAtMs: 1, event: { kind: 'membersChanged' } }),
   )
-  await screen.findByText(/Assignments changed/)
-  expect(screen.getByRole('button', { name: 'Save assignments' })).toBeDisabled()
+  await screen.findByText(/Roles changed/)
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Reload roles' })).toBeEnabled()
+})
+
+it('starts with Members, searches usernames and protects a pending grant when switching targets', async () => {
+  current.administrator = true
+  current.members[1]!.name = 'Owen (@searider)'
+  mount()
+  const search = await screen.findByRole('searchbox', { name: 'Search members' })
+  fireEvent.change(search, { target: { value: '@sea' } })
+  expect(screen.queryByRole('button', { name: 'Assign roles to Owner' })).toBeNull()
+  press('Assign roles to Owen')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Helper' }))
+  press('Roles')
+  expect(screen.getByRole('dialog', { name: /Discard changes to Owen/ })).toBeVisible()
+  press('Keep editing')
+  expect(screen.getByRole('checkbox', { name: 'Helper' })).toBeChecked()
+  press('Channels')
+  press('Discard')
+  expect(screen.getByRole('searchbox', { name: 'Search channels' })).toHaveValue('')
+  expect(invokeBridge).not.toHaveBeenCalledWith('role_admin_action', expect.anything())
+})
+
+it('previews an exception for assigned members without writing and blocks a stale override', async () => {
+  current.members[1]!.roleIds = ['helper']
+  mount()
+  await ready()
+  press('Channels')
+  press('#chat')
+  const send = within(await screen.findByRole('group', { name: 'Send messages' }))
+  fireEvent.click(send.getByRole('radio', { name: 'Allow' }))
+  fireEvent.change(screen.getByLabelText('Role'), { target: { value: 'everyone' } })
+  press('Keep editing')
+  expect(screen.getByLabelText('Role')).toHaveValue('helper')
+  press('Check access')
+  expect(screen.queryByRole('button', { name: 'Check Owner' })).toBeNull()
+  vi.mocked(invokeBridge).mockResolvedValueOnce({
+    server: '1536',
+    channels: { chat: '1536' },
+    current: { chat: '512' },
+    reasons: {
+      chat: {
+        inviteRequired: false,
+        administrator: false,
+        rules: [
+          { roleId: 'everyone', allow: '0', deny: '1024' },
+          { roleId: 'helper', allow: '1024', deny: '0' },
+        ],
+      },
+    },
+  })
+  press('Check Guest')
+  expect(await screen.findByText('Can’t post → Can post')).toBeVisible()
+  expect(screen.getByText(/Helper allows .* It takes priority over @everyone/)).toBeVisible()
+  expect(invokeBridge).toHaveBeenCalledWith('role_access', {
+    serverId: 'server',
+    member: 'guest',
+    roles: ['helper'],
+    proposed: {
+      roleId: 'helper',
+      channel: 'chat',
+      allow: '1099511628800',
+      deny: '0',
+    },
+  })
+  press('Back to #chat')
+  vi.mocked(invokeBridge).mockResolvedValueOnce(structuredClone(current)).mockResolvedValueOnce([])
+  act(() =>
+    receiveChatEvent({ serverId: 'server', occurredAtMs: 1, event: { kind: 'channelsChanged' } }),
+  )
+  await screen.findByText(/Another admin changed #chat/)
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+  expect(
+    within(screen.getByRole('group', { name: 'Send messages' })).getByRole('radio', {
+      name: 'Allow',
+    }),
+  ).toBeChecked()
+  press('Reload exceptions')
+  press('Discard')
+  await screen.findByRole('button', { name: 'Done' })
+  expect(invokeBridge).not.toHaveBeenCalledWith('role_admin_action', expect.anything())
+})
+
+it('displays the invitation requirement instead of blaming the member’s roles', async () => {
+  current.administrator = true
+  const room = { ...view.channels[0]!, kind: 3, id: 'private', name: 'Briefing', inviteOnly: true }
+  render(
+    <RoleManager server="server" view={{ ...view, channels: [room] }} connected close={() => {}} />,
+  )
+  await screen.findByText('Guest')
+  press('Assign roles to Guest')
+  vi.mocked(invokeBridge).mockResolvedValueOnce({
+    server: '1536',
+    channels: { private: '0' },
+    current: { private: '0' },
+    reasons: { private: { inviteRequired: true, administrator: false, rules: [] } },
+  })
+  press('Check access')
+  expect(await screen.findByText('Guest needs an invitation')).toBeVisible()
+  expect(screen.getByText(/Room settings → Access/)).toBeVisible()
+  expect(screen.queryByText(/No role grants/)).toBeNull()
+})
+
+it('blocks a stale write refused by the server even before a fresh snapshot arrives', async () => {
+  current.administrator = true
+  mount()
+  await ready()
+  press('Edit Helper')
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Crew' } })
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'stale_role', message: 'Conflict' })
+  press('Save changes')
+  await screen.findByRole('button', { name: 'Reload roles' })
+  expect(screen.getByLabelText('Name')).toHaveValue('Crew')
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+  press('Reload roles')
+  press('Discard')
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Helper'))
+})
+
+it('keeps channel-only administration scoped to visible channels', async () => {
+  current.manageRoles = false
+  render(
+    <RoleManager
+      server="server"
+      view={{ ...view, canManageRoles: false }}
+      connected
+      close={() => {}}
+    />,
+  )
+  await screen.findByRole('searchbox', { name: 'Search channels' })
+  press('Members')
+  expect(screen.getByText('Manage roles permission is required.')).toBeVisible()
+  expect(screen.queryByText('Owner')).toBeNull()
+  press('Channels')
+  press('#chat')
+  await screen.findByRole('group', { name: 'View channel' })
+  expect(screen.queryByRole('group', { name: 'Connect' })).toBeNull()
+})
+
+it('returns to the selected member without losing the previous search or keyboard focus', async () => {
+  render(
+    <RoleManager
+      server="server"
+      view={{ ...view, canManageChannels: false }}
+      connected
+      close={() => {}}
+    />,
+  )
+  const search = await screen.findByRole('searchbox', { name: 'Search members' })
+  fireEvent.change(search, { target: { value: 'Gue' } })
+  const row = screen.getByRole('button', { name: 'Assign roles to Guest' })
+  fireEvent.click(row)
+  vi.mocked(invokeBridge).mockResolvedValueOnce({
+    server: '512',
+    channels: { chat: '512' },
+    current: { chat: '512' },
+    reasons: { chat: { inviteRequired: false, administrator: false, rules: [] } },
+  })
+  press('Check access')
+  expect(await screen.findByText('Can view')).toBeVisible()
+  expect(screen.getByLabelText('Channel')).toHaveFocus()
+  press('Back to Guest')
+  expect(screen.getByRole('button', { name: 'Check access' })).toHaveFocus()
+  press('Done')
+  expect(row).toHaveFocus()
+  expect(search).toHaveValue('Gue')
+})
+
+it('refreshes a clean selection and lets a failed assignment be retried without losing the draft', async () => {
+  current.administrator = true
+  mount()
+  await screen.findByText('Guest')
+  press('Assign roles to Guest')
+  current.members[1]!.roleIds = ['helper']
+  act(() =>
+    receiveChatEvent({ serverId: 'server', occurredAtMs: 1, event: { kind: 'membersChanged' } }),
+  )
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Helper' })).toBeChecked())
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Helper' }))
+  vi.mocked(invokeBridge).mockRejectedValueOnce(new Error('Network unavailable'))
+  press('Save changes')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Network unavailable')
+  expect(screen.getByRole('checkbox', { name: 'Helper' })).not.toBeChecked()
+  current.members[1]!.roleIds = []
+  press('Try again')
+  await screen.findByText('Roles saved for Guest.')
+  expect(
+    vi.mocked(invokeBridge).mock.calls.filter(([command]) => command === 'role_admin_action'),
+  ).toHaveLength(2)
+})
+
+it('removes inaccessible channel details immediately', async () => {
+  const app = mount()
+  await screen.findByText('Guest')
+  press('Channels')
+  press('#chat')
+  await screen.findByRole('group', { name: 'Send messages' })
+  app.rerender(
+    <RoleManager server="server" view={{ ...view, channels: [] }} connected close={() => {}} />,
+  )
+  expect(screen.queryByRole('group', { name: 'Send messages' })).toBeNull()
+  expect(screen.getByRole('alert')).toHaveTextContent('no longer available')
+  expect(screen.queryByText('#chat')).toBeNull()
 })

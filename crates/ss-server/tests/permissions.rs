@@ -994,6 +994,7 @@ async fn role_edits_show_up_on_the_next_check() {
         .update(
             world.admin,
             &v1::UpdateRole {
+                expected: None,
                 clear_color: false,
                 role_id: id_to_bytes(EVERYONE_ROLE_ID),
                 name: None,
@@ -1034,6 +1035,7 @@ async fn override_edits_show_up_on_the_next_check() {
         .set_channel_override(
             world.manager,
             &v1::SetChannelOverride {
+                expected: None,
                 channel_id: id_to_bytes(world.text),
                 role_id: id_to_bytes(EVERYONE_ROLE_ID),
                 allow: 0,
@@ -1075,6 +1077,7 @@ async fn deleting_a_role_compacts_positions_and_clears_grants() {
         .set_user_roles(
             world.manager,
             &v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(world.member),
                 role_ids: vec![id_to_bytes(world.helper)],
             },
@@ -1201,6 +1204,7 @@ async fn granting_a_role_cannot_hand_out_bits_the_actor_lacks() {
         .set_user_roles(
             world.manager,
             &v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(world.member),
                 role_ids: vec![id_to_bytes(world.helper)],
             },
@@ -1247,6 +1251,7 @@ async fn granting_a_role_cannot_hand_out_bits_the_actor_lacks() {
         .set_user_roles(
             world.manager,
             &v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(world.member),
                 role_ids: vec![id_to_bytes(world.helper)],
             },
@@ -1263,6 +1268,7 @@ async fn override_edits_keep_bits_the_actor_did_not_add() {
         .set_channel_override(
             world.admin,
             &v1::SetChannelOverride {
+                expected: None,
                 channel_id: id_to_bytes(world.text),
                 role_id: id_to_bytes(world.helper),
                 allow: BAN_BIT,
@@ -1276,6 +1282,7 @@ async fn override_edits_keep_bits_the_actor_did_not_add() {
         .set_channel_override(
             world.manager,
             &v1::SetChannelOverride {
+                expected: None,
                 channel_id: id_to_bytes(world.text),
                 role_id: id_to_bytes(world.helper),
                 allow: BAN_BIT,
@@ -1378,6 +1385,7 @@ async fn apply(
                 .update(
                     actor,
                     &v1::UpdateRole {
+                        expected: None,
                         clear_color: false,
                         role_id: id_to_bytes(world.role(role)),
                         name: name.map(str::to_owned),
@@ -1408,6 +1416,7 @@ async fn apply(
                 .set_user_roles(
                     actor,
                     &v1::SetUserRoles {
+                        expected: None,
                         user_id: id_to_bytes(world.user(target)),
                         role_ids: granted
                             .iter()
@@ -1429,6 +1438,7 @@ async fn apply(
                 .set_channel_override(
                     actor,
                     &v1::SetChannelOverride {
+                        expected: None,
                         channel_id: id_to_bytes(channel_id),
                         role_id: id_to_bytes(world.role(role)),
                         allow,

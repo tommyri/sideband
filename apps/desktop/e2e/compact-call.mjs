@@ -82,6 +82,119 @@ for (const viewport of [
     page.setDefaultTimeout(5000)
     await checkSyncServers(page, 'http://127.0.0.1:' + server.httpServer.address().port)
   })
+  test(`live voice volume in People and Members at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(3500)
+    await page.addInitScript(connectRoom, {
+      roomName: 'Green Room',
+      scopedViews: true,
+      members: [
+        member('jules', 'Jules'),
+        { ...member('owen', 'Owen'), volume: 80 },
+        { ...member('mina', 'Mina'), roleName: 'Admin', rolePosition: 2 },
+      ],
+      occupants: [{ userId: 'mina', channelId: 'voice' }],
+    })
+    await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+    await page.getByRole('button', { name: 'Return to Green Room', exact: true }).click()
+    const tile = page.locator('.tile-member', { hasText: 'Mina' })
+    await tile.click()
+    await page.getByRole('menuitem', { name: 'View profile' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Mina', exact: true })
+    const slider = dialog.getByRole('slider', { name: 'Playback volume' })
+    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    await slider.waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    if (process.env.VOLUME_SHOT)
+      await page.screenshot({ path: `${process.env.VOLUME_SHOT}-${viewport.width}.png` })
+    assert.equal(
+      await dialog.locator('.member-menu-body').evaluate((el) => el.scrollHeight - el.clientHeight),
+      0,
+    )
+    assert.equal(await dialog.getByText(/Move to|Move member|Apply volume/).count(), 0)
+    const track = await slider.boundingBox()
+    await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(track.x + 9 + (track.width - 18) * 0.325, track.y + track.height / 2, {
+      steps: 8,
+    })
+    await page.waitForFunction(() =>
+      window.memberActions.some((a) => a.action === 'previewVolume' && a.volume === 65),
+    )
+    assert.ok(
+      await page.evaluate(() =>
+        window.memberActions.every(
+          (a) => a.action === 'previewVolume' && a.playbackSession === 'test-call',
+        ),
+      ),
+    )
+    await page.mouse.up()
+    await page.waitForFunction(() => window.memberActions.at(-1)?.action === 'volume')
+    await slider.press('ArrowLeft')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    await page.waitForFunction(
+      () =>
+        window.memberActions.at(-1)?.action === 'volume' &&
+        window.memberActions.at(-1)?.volume === 60,
+    )
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.memberActions.filter((a) => a.action === 'volume').map((a) => a.volume),
+      ),
+      [65, 60],
+    )
+    await page.getByRole('button', { name: 'Members', exact: true }).click()
+    await page
+      .getByRole('complementary', { name: 'Members' })
+      .getByRole('button', { name: /Mina/ })
+      .first()
+      .click()
+    await page.getByRole('menuitem', { name: 'View profile' }).click()
+    assert.equal(await slider.inputValue(), '60')
+    await button('Mute for me').click()
+    await button('Unmute for me').waitFor()
+    await button('Reset to 100%').click()
+    await page.waitForFunction(
+      () =>
+        window.memberActions.at(-1)?.action === 'volume' &&
+        window.memberActions.at(-1)?.volume === 100,
+    )
+    assert.equal(await slider.inputValue(), '100')
+    assert.ok(await button('Unmute for me').isEnabled())
+    await button('Close member actions').click()
+    await page.getByRole('button', { name: 'Close members' }).click()
+    await (await openDock(page)).click()
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const sections = settings.getByRole('combobox', { name: 'Settings section' })
+    if (await sections.isVisible()) await sections.selectOption({ label: 'Audio' })
+    else await settings.getByRole('button', { name: 'Audio', exact: true }).click()
+    await settings.getByRole('button', { name: 'Advanced audio' }).click()
+    await settings.locator('summary', { hasText: 'Network and playback' }).click()
+    const owen = settings.getByRole('slider', { name: 'Volume for owen' })
+    assert.equal(await owen.inputValue(), '80')
+    await owen.press('ArrowLeft')
+    await page.waitForFunction(() =>
+      window.memberActions.some(
+        (a) => a.action === 'previewVolume' && a.userId === 'owen' && a.volume === 75,
+      ),
+    )
+    await settings.getByRole('button', { name: 'Reset all per-user volumes' }).click()
+    await page.waitForFunction(() =>
+      window.memberActions.some(
+        (a) => a.action === 'volume' && a.userId === 'owen' && a.volume === 100,
+      ),
+    )
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.memberActions
+          .filter((a) => a.userId === 'owen' && a.action === 'volume')
+          .map((a) => a.volume),
+      ),
+      [75, 100],
+    )
+  })
   test(`Default role levels at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
@@ -481,8 +594,8 @@ test('Sound switches save independently of previews, desktop alerts and channel 
   assert.deepEqual(errors, [])
 })
 
-async function startReply(t, options = roomName) {
-  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+async function startReply(t, options = roomName, viewport = { width: 760, height: 600 }) {
+  const page = await browser.newPage({ viewport })
   t.after(() => page.close())
   page.setDefaultTimeout(5000)
   await page.addInitScript(connectRoom, options)
@@ -1532,8 +1645,7 @@ test('choose a feed by keyboard while a check is in flight and keep the installe
 for (const width of [760, 1440]) {
   test(`update during voice and rejoin muted at ${width}px`, async (t) => {
     const viewport = { width, height: width === 760 ? 600 : 900 }
-    const { page, input } = await startReply(t, { roomName, profileName: 'Alex' })
-    await page.setViewportSize(viewport)
+    const { page, input } = await startReply(t, { roomName, profileName: 'Alex' }, viewport)
     await page.evaluate(() => {
       const bridge = window.__TAURI_INTERNALS__
       const invoke = bridge.invoke

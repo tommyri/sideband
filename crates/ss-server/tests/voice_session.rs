@@ -101,6 +101,7 @@ async fn join_without_connect_is_forbidden_and_an_admin_still_enters() {
         &mut admin_stream,
         2,
         Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: voice.clone(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,

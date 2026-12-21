@@ -151,7 +151,7 @@ fn finish(
         }
     }
     vault.remove(key)?;
-    storage.forget_profile(id).map_err(storage_error)?;
+    storage.forget_profile(id, key).map_err(storage_error)?;
     selection::forget(path, rec)?;
     match fs::remove_file(path.with_file_name("profile-relay.json")) {
         Ok(()) => (),

@@ -90,7 +90,7 @@ export function moveFailure(error: Partial<ApiError> | null, name: string, room:
 }
 
 /** Moves another member into `room`, showing the server's reason if it refuses. */
-export function moveMember(
+function moveMember(
   server: string,
   user: string,
   name: string,

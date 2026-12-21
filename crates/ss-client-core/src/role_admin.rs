@@ -12,6 +12,32 @@ pub struct ChannelOverride {
     /// Explicit denials.
     pub deny: String,
 }
+/// A draft change limited to a single channel. Preview never writes it.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposedOverride {
+    /// Channel ULID.
+    pub channel: String,
+    /// Role ULID.
+    pub role_id: String,
+    /// Explicit allowed permissions as decimal bits.
+    pub allow: String,
+    /// Explicit denied permissions as decimal bits.
+    pub deny: String,
+}
+
+/// Ordered evidence for effective room permissions.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccessReasons {
+    /// The room requires an individual invitation this member lacks.
+    pub invite_required: bool,
+    /// The member bypasses channel overrides.
+    pub administrator: bool,
+    /// Relevant explicit rules, lowest priority first.
+    pub rules: Vec<ChannelOverride>,
+}
+
 /// Effective role permissions. Channel keys are limited to rooms visible to the manager.
 #[derive(Deserialize, Serialize)]
 pub struct RoleAccess {
@@ -19,6 +45,10 @@ pub struct RoleAccess {
     pub server: String,
     /// Decimal masks by room id. A hidden room has no access.
     pub channels: std::collections::HashMap<String, String>,
+    /// Existing access in the same snapshot, before applying the draft.
+    pub current: std::collections::HashMap<String, String>,
+    /// Why each draft mask applies.
+    pub reasons: std::collections::HashMap<String, AccessReasons>,
 }
 
 impl Client {
@@ -27,6 +57,7 @@ impl Client {
         &self,
         member: ss_core::Id,
         roles: &[String],
+        proposed: Option<ProposedOverride>,
     ) -> Result<RoleAccess, Error> {
         let session = self.http_session()?;
         let url = session
@@ -39,12 +70,17 @@ impl Client {
             .bearer_auth(&session.token)
             .timeout(std::time::Duration::from_secs(10))
             .header("content-type", "application/json")
-            .body(serde_json::to_vec(roles)?)
+            .body(serde_json::to_vec(
+                &serde_json::json!({"roles":roles,"proposed":proposed}),
+            )?)
             .send()
             .await?;
         let access: RoleAccess =
             serde_json::from_slice(&read_bounded(response, 1024 * 1024).await?)?;
-        for mask in std::iter::once(&access.server).chain(access.channels.values()) {
+        for mask in std::iter::once(&access.server)
+            .chain(access.channels.values())
+            .chain(access.current.values())
+        {
             mask.parse::<u64>()
                 .map_err(|_| Error::Protocol("invalid permissions"))?;
         }

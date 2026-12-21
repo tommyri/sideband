@@ -1,10 +1,33 @@
 //! Host-owned persistence. Secrets never appear in Debug or client events.
 
-use crate::{Error, ServerAddr};
+use crate::{Client, Error, ServerAddr};
 use parking_lot::Mutex;
 use ss_core::Id;
 use ss_net::pins::ServerId;
 use std::collections::BTreeMap;
+
+/// The stored voice mix for one listener. A roster must use the same
+/// profile-bound storage as the call, without exposing its credentials.
+pub trait PlaybackSettings {
+    /// Return the confirmed gain and independent local mute. Never a preview.
+    fn playback(&self, server: &ServerId, user: Id) -> Result<(f32, bool), Error>;
+}
+
+impl<T: Storage + ?Sized> PlaybackSettings for T {
+    fn playback(&self, server: &ServerId, user: Id) -> Result<(f32, bool), Error> {
+        let gain = self
+            .user_volume(server, user)?
+            .unwrap_or(1.0)
+            .clamp(0.0, 2.0);
+        Ok((gain, self.user_muted(server, user)?))
+    }
+}
+
+impl PlaybackSettings for Client {
+    fn playback(&self, server: &ServerId, user: Id) -> Result<(f32, bool), Error> {
+        self.storage.playback(server, user)
+    }
+}
 
 /// Persist sessions and the last server. Calls run on blocking workers, so a
 /// host can use a file or OS keychain. Implementations must serialize writes.

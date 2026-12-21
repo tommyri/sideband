@@ -98,6 +98,7 @@ const channel = {
   mentions: 0,
 }
 const active = {
+  playbackSession: 'call',
   serverId: 'server',
   channelId: 'voice',
   muted: false,
@@ -369,6 +370,7 @@ describe('live channels and voice', () => {
     const actions = screen.getByRole('dialog', { name: member.displayName })
     vi.mocked(getServerView).mockResolvedValue({
       ...view,
+      participants: [],
       members: view.members.map((item) =>
         item.id === member.id
           ? {
@@ -1086,16 +1088,111 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('button', { name: 'Server mute' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Kick…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Ban…' })).toBeDisabled()
-    fireEvent.change(screen.getByRole('slider', { name: 'Playback volume' }), {
-      target: { value: '150' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Apply volume' }))
+    const slider = screen.getByRole('slider', { name: 'Playback volume' })
+    slider.setPointerCapture = vi.fn()
+    fireEvent.pointerDown(slider)
+    fireEvent.change(slider, { target: { value: '130' } })
+    fireEvent.change(slider, { target: { value: '150' } })
+    expect(memberAction).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'previewVolume', volume: 130, playbackSession: 'call' }),
+    )
+    expect(memberAction).toHaveBeenCalledTimes(1)
+    fireEvent.pointerUp(slider)
+    fireEvent.blur(slider)
     await waitFor(() =>
-      expect(memberAction).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: 'remote', action: 'volume', volume: 150 }),
+      expect(memberAction).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          userId: 'remote',
+          action: 'volume',
+          volume: 150,
+          playbackSession: 'call',
+        }),
+      ),
+    )
+    expect(memberAction).toHaveBeenCalledTimes(2)
+  })
+
+  const openLevel = () => {
+    fireEvent.click(screen.getAllByRole('button', { name: /@real_account/ })[0]!)
+    return screen.getByRole('slider', { name: 'Playback volume' })
+  }
+
+  it('coalesces keyboard input, then saves only the final level after a pause', async () => {
+    vi.useFakeTimers()
+    render(<ChannelWorkspace server="server" />)
+    const slider = openLevel()
+    for (const value of ['80', '65', '0']) {
+      fireEvent.change(slider, { target: { value } })
+      await act(() => vi.advanceTimersByTimeAsync(200))
+    }
+    expect(vi.mocked(memberAction).mock.calls.map(([c]) => c.action)).toEqual([
+      'previewVolume',
+      'previewVolume',
+      'previewVolume',
+    ])
+    await act(() => vi.advanceTimersByTimeAsync(151))
+    expect(memberAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: 'volume', volume: 0 }),
+    )
+    expect(screen.getByRole('button', { name: 'Mute for me' })).toBeEnabled()
+  })
+
+  it('keeps the last adjustment across Escape and immediately reopening the menu', async () => {
+    let release!: () => void
+    vi.mocked(memberAction).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    )
+    render(<ChannelWorkspace server="server" />)
+    fireEvent.change(openLevel(), { target: { value: '65' } })
+    fireEvent(screen.getByRole('dialog'), new Event('cancel'))
+    expect(openLevel()).toHaveValue('65')
+    expect(memberAction).toHaveBeenCalledTimes(1)
+    await act(async () => release())
+    expect(memberAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: 'volume', volume: 65 }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to 100%' }))
+    await waitFor(() =>
+      expect(memberAction).toHaveBeenLastCalledWith(
+        expect.objectContaining({ action: 'volume', volume: 100 }),
       ),
     )
   })
+
+  it('drops a queued adjustment after switching playback sessions', async () => {
+    let release!: () => void
+    vi.mocked(memberAction).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    )
+    render(<ChannelWorkspace server="server" />)
+    fireEvent.change(openLevel(), { target: { value: '65' } })
+    act(() => useVoiceStore.setState({ active: { ...active, playbackSession: 'another' } }))
+    await act(async () => release())
+    expect(memberAction).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('slider', { name: 'Playback volume' })).toHaveValue('100')
+  })
+
+  it.each([true, false])('reports rollback even if the menu was closed (%s)', async (closed) => {
+    vi.mocked(memberAction).mockResolvedValueOnce().mockRejectedValueOnce(new Error('disk full'))
+    render(<ChannelWorkspace server="server" />)
+    const slider = openLevel()
+    fireEvent.change(slider, { target: { value: '65' } })
+    if (closed) fireEvent.click(screen.getByRole('button', { name: 'Close member actions' }))
+    else fireEvent.blur(slider)
+    await act(async () => {})
+    if (closed) expect(useVoiceStore.getState().error).toContain('volume to 100%')
+    else {
+      expect(slider).toHaveValue('100')
+      expect(screen.getByText(/Couldn’t save. Restored/)).toHaveAttribute('role', 'alert')
+    }
+  })
+
   it('leaves push-to-talk to the native listener but still handles in-app mute', async () => {
     render(<VoiceDock />)
     expect(screen.queryByRole('button', { name: /hold/i })).toBeNull()
@@ -1445,38 +1542,16 @@ describe('dragging members between voice rooms (#113)', () => {
     ).toHaveAttribute('role', 'alert')
   })
 
-  it('keeps Move to in the member menu with the same rule and reasons', async () => {
-    dragView({ canMove: false })
+  it('keeps moderation in the menu and moving in Channels', async () => {
+    const view = dragView()
+    Object.assign(view.members[1]!, { canKick: true, canBan: true, canMute: true })
     render(<ChannelWorkspace server="server" />)
     await act(async () => {})
     fireEvent.click(tree().getByRole('button', { name: /@real_account/ }))
-    expect(screen.getByRole('button', { name: 'Move member' })).toHaveAttribute(
-      'title',
-      'Requires MOVE_MEMBERS and a role at or above theirs',
-    )
-    cleanup()
-    dragView()
-    vi.mocked(memberAction).mockRejectedValue({
-      code: 'server_4',
-      message: 'not in a voice channel',
-    })
-    render(
-      <>
-        <ChannelWorkspace server="server" />
-        <VoiceDock />
-      </>,
-    )
-    await act(async () => {})
-    fireEvent.click(tree().getByRole('button', { name: /@real_account/ }))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Move to channel' }), {
-      target: { value: 'backstage' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Move member' }))
-    expect(
-      await screen.findByText(
-        'Could not move Same nickname to Backstage. Same nickname is no longer in a voice room.',
-      ),
-    ).toHaveAttribute('role', 'alert')
+    expect(screen.queryByRole('combobox', { name: /Move to/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Move member' })).toBeNull()
+    for (const name of ['Kick…', 'Ban…', 'Server mute'])
+      expect(screen.getByRole('button', { name })).toBeEnabled()
   })
 })
 

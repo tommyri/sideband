@@ -520,6 +520,7 @@ async fn scopes_and_overrides_limit_a_bot_on_both_transports() {
     assert!(sent["messageId"].is_string(), "{sent}");
     owner
         .set_channel_override(v1::SetChannelOverride {
+            expected: None,
             channel_id: wire(channel),
             role_id: wire(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -545,6 +546,7 @@ async fn scopes_and_overrides_limit_a_bot_on_both_transports() {
     // Scopes cap roles too: the Admin role without the scope is not admin.
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(bot),
             role_ids: vec![wire(db::ADMIN_ROLE_ID)],
         })
@@ -625,6 +627,7 @@ async fn only_managers_create_bots_and_only_with_bits_they_hold() {
     let ada_id = id_from_bytes(&ada.state().read().own_user.as_ref().unwrap().id).unwrap();
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(ada_id),
             role_ids: vec![managers.id.clone()],
         })
@@ -726,6 +729,7 @@ async fn a_bot_cannot_join_voice() {
     let (bot, token) = create_bot(&owner, "deejay", Permissions::all()).await;
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(bot),
             role_ids: vec![wire(db::ADMIN_ROLE_ID)],
         })
@@ -763,6 +767,7 @@ async fn the_stream_never_shows_a_bot_a_channel_it_cannot_view() {
         .unwrap();
     owner
         .set_channel_override(v1::SetChannelOverride {
+            expected: None,
             channel_id: wire(secret),
             role_id: wire(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -799,6 +804,7 @@ async fn the_stream_never_shows_a_bot_a_channel_it_cannot_view() {
     // Granting view announces the channel before anything in it.
     owner
         .set_channel_override(v1::SetChannelOverride {
+            expected: None,
             channel_id: wire(secret),
             role_id: wire(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -1028,6 +1034,7 @@ async fn losing_a_role_hides_a_channel_from_the_stream_at_once() {
     ] {
         owner
             .set_channel_override(v1::SetChannelOverride {
+                expected: None,
                 channel_id: wire(lounge),
                 role_id: role,
                 allow,
@@ -1038,6 +1045,7 @@ async fn losing_a_role_hides_a_channel_from_the_stream_at_once() {
     }
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(bot),
             role_ids: vec![regulars.id.clone()],
         })
@@ -1055,6 +1063,7 @@ async fn losing_a_role_hides_a_channel_from_the_stream_at_once() {
 
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(bot),
             role_ids: Vec::new(),
         })

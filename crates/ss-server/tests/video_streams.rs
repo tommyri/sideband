@@ -407,6 +407,7 @@ async fn permission_revocation_stops_publication_and_active_groups() {
     assert!(reader.next_frame().await.unwrap().is_some());
     admin
         .call(Cmd::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: admin.channel(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -1289,6 +1290,7 @@ async fn app_audio_rejects_unannounced_forged_muted_revoked_and_stale_sources() 
     );
     let deny = |permission: Permissions| {
         Cmd::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: admin.channel(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,

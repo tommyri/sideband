@@ -410,13 +410,9 @@ function AccessForm({
         e.preventDefault()
         void run(async () => {
           const before = base(rule.roleId)
-          const latest = (await roleOverrides(server, channel)).find(
-            (row) => row.roleId === rule.roleId,
-          )
-          if ((latest?.allow ?? '0') !== before.allow || (latest?.deny ?? '0') !== before.deny)
-            throw new Error('Access changed. Reopen this section to load the latest rules.')
           await roleAction(server, {
             kind: 'override',
+            expected: { allow: before.allow, deny: before.deny },
             channel,
             role: rule.roleId,
             allow: rule.allow,

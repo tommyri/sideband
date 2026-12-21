@@ -123,6 +123,7 @@ async fn equal_roles_cannot_kick_and_a_kick_leaves_voice() {
             &mut ada,
             request_id,
             Msg::SetUserRoles(v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(member),
                 role_ids: vec![role.clone()],
             }),
@@ -243,6 +244,7 @@ async fn movers_reach_equal_roles_but_not_higher_ones_or_themselves() {
             &mut ada,
             request_id,
             Msg::SetUserRoles(v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(member),
                 role_ids: vec![role.clone()],
             }),
@@ -450,6 +452,7 @@ async fn move_respects_view_and_bypass_a_full_channel() {
         &mut ada,
         6,
         Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: pit.clone(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,

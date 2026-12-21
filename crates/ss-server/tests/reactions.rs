@@ -613,6 +613,7 @@ async fn adding_needs_add_reactions_and_the_message_in_view_and_removing_your_ow
     // An announcement channel: no sending for @everyone, but reacting.
     ada_session.set_everyone(everyone).await;
     let deny_send = Msg::SetChannelOverride(v1::SetChannelOverride {
+        expected: None,
         channel_id: id_to_bytes(general),
         role_id: id_to_bytes(EVERYONE_ROLE_ID),
         allow: Permissions::ADD_REACTIONS.bits(),
@@ -635,6 +636,7 @@ async fn adding_needs_add_reactions_and_the_message_in_view_and_removing_your_ow
     // A channel bea cannot see: the message is not found, either way.
     ada_session
         .ack(Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: id_to_bytes(general),
             role_id: id_to_bytes(EVERYONE_ROLE_ID),
             allow: 0,

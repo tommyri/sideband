@@ -403,6 +403,7 @@ async fn server_mute_follows_the_role_hierarchy() {
     };
     let grant = ada
         .call(Msg::SetUserRoles(v1::SetUserRoles {
+            expected: None,
             user_id: id_to_bytes(bea_id),
             role_ids: vec![role.id],
         }))

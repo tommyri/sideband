@@ -16,6 +16,9 @@ import { SettingsLeaveGuard } from '../SettingsLeaveGuard'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVoiceStore, refreshVoice } from '../../voice/store'
 import { memberAction } from '../../voice/api'
+import { flushMemberVolumes, useMemberVolume } from '../../voice/useMemberVolume'
+import type { ActiveVoiceView } from '../../../lib/generated/ActiveVoiceView'
+import type { MemberView } from '../../../lib/generated/MemberView'
 import {
   acknowledgeVoiceActivation,
   audioError as message,
@@ -40,6 +43,17 @@ const modeNames: Record<string, string> = {
   ptt: 'Push-to-talk',
   vad: 'Voice activation',
 }
+function SpeakerLevel({ call, member }: { call: ActiveVoiceView; member: MemberView }) {
+  const level = useMemberVolume(call, member)
+  return (
+    <label>
+      @{member.username} · {level.value}%
+      <input {...level.slider} aria-label={`Volume for ${member.username}`} />
+      {level.error && <span role="alert">{level.error}</span>}
+    </label>
+  )
+}
+
 function InputChannel({
   env,
   draft,
@@ -708,59 +722,33 @@ export function AudioSettings({
                 {slider('attenuation', 'Reduce other voices while speaking (%)', 0, 50)}
               </fieldset>
               {active && view && (
-                <fieldset disabled={busy || applying}>
+                <fieldset
+                  disabled={busy || applying || !active.ready || connection !== 'connected'}
+                >
                   <legend>People in this server</legend>
                   {view.members
                     .filter((m) => m.id !== view.ownUserId && !m.deleted)
                     .map((m) => (
-                      <label key={`${m.id}:${m.volume}`}>
-                        @{m.username} · {m.volume}%
-                        <input
-                          aria-label={`Volume for ${m.username}`}
-                          type="range"
-                          min="0"
-                          max="200"
-                          defaultValue={m.volume}
-                          onPointerUp={(e) => {
-                            const volume = Number(e.currentTarget.value)
-                            void perform(async () => {
-                              await memberAction({
-                                serverId: active.serverId,
-                                userId: m.id,
-                                action: 'volume',
-                                volume,
-                                enabled: null,
-                                channelId: null,
-                                reason: null,
-                              })
-                              await refreshVoice(active.serverId)
-                            })
-                          }}
-                          onKeyUp={(e) => {
-                            const volume = Number(e.currentTarget.value)
-                            void perform(async () => {
-                              await memberAction({
-                                serverId: active.serverId,
-                                userId: m.id,
-                                action: 'volume',
-                                volume,
-                                enabled: null,
-                                channelId: null,
-                                reason: null,
-                              })
-                              await refreshVoice(active.serverId)
-                            })
-                          }}
-                        />
-                      </label>
+                      <SpeakerLevel
+                        key={JSON.stringify([
+                          active.serverId,
+                          active.playbackSession,
+                          active.ready,
+                          m.id,
+                        ])}
+                        call={active}
+                        member={m}
+                      />
                     ))}
                   <button
                     onClick={() =>
                       void perform(async () => {
+                        await flushMemberVolumes()
                         for (const m of view.members)
-                          if (m.id !== view.ownUserId)
+                          if (m.id !== view.ownUserId && !m.deleted)
                             await memberAction({
                               serverId: active.serverId,
+                              playbackSession: active.playbackSession,
                               userId: m.id,
                               action: 'volume',
                               volume: 100,

@@ -4,6 +4,7 @@ mod cue;
 mod graph;
 mod host;
 mod membership;
+mod playback;
 mod worker;
 
 pub use cue::Cue;
@@ -32,7 +33,7 @@ use crate::{
     Client, ClientEvent, ConnectionState, Error, StateStore,
     connection::{Command, TransportStats},
     state::id,
-    storage::Storage,
+    storage::{PlaybackSettings, Storage},
 };
 
 use self::{
@@ -626,46 +627,6 @@ impl VoiceSession {
         )
     }
 
-    /// Persist and apply a remote user's 0–200% volume.
-    pub async fn set_user_volume(&self, user: Id, percent: u16) -> Result<(), Error> {
-        if percent > 200 {
-            return Err(Error::Voice(
-                "user volume must be within 0..=200".to_owned(),
-            ));
-        }
-        let gain = f32::from(percent) / 100.0;
-        let storage = self.storage.clone();
-        let server = self.server.clone();
-        let muted = tokio::task::spawn_blocking(move || {
-            storage.save_user_volume(&server, user, gain)?;
-            storage.user_muted(&server, user)
-        })
-        .await
-        .map_err(|error| Error::Storage(error.to_string()))??;
-        self.store.local_playback_changed();
-        if let Some(worker) = &self.worker {
-            let _ = worker.updates.try_send(Update::User { user, gain, muted });
-        }
-        Ok(())
-    }
-
-    /// Persist and apply a local-only mute for a remote user.
-    pub async fn set_user_muted(&self, user: Id, muted: bool) -> Result<(), Error> {
-        let storage = self.storage.clone();
-        let server = self.server.clone();
-        let gain = tokio::task::spawn_blocking(move || {
-            storage.save_user_muted(&server, user, muted)?;
-            Ok::<_, Error>(storage.user_volume(&server, user)?.unwrap_or(1.0))
-        })
-        .await
-        .map_err(|error| Error::Storage(error.to_string()))??;
-        self.store.local_playback_changed();
-        if let Some(worker) = &self.worker {
-            let _ = worker.updates.try_send(Update::User { user, gain, muted });
-        }
-        Ok(())
-    }
-
     /// Apply device preferences and the voice server’s mute in one worker update.
     pub fn set_sounds(&self, prefs: &crate::notifications::Preferences) {
         if let Some(worker) = &self.worker {
@@ -902,6 +863,7 @@ fn watch_speaking_rights(client: &Client, channel: Id, shared: Arc<Shared>) -> J
     let mut events = client.subscribe();
     let store = client.store.clone();
     shared.set_speaking_allowed(may_speak(&store.read(), channel));
+    let mut generation = store.read().views.cursor().generation;
     tokio::spawn(async move {
         loop {
             match events.recv().await {
@@ -912,7 +874,13 @@ fn watch_speaking_rights(client: &Client, channel: Id, shared: Arc<Shared>) -> J
                     | ClientEvent::Resynced,
                 )
                 | Err(broadcast::error::RecvError::Lagged(_)) => {
-                    shared.set_speaking_allowed(may_speak(&store.read(), channel));
+                    let state = store.read();
+                    shared.set_speaking_allowed(may_speak(&state, channel));
+                    let current = state.views.cursor().generation;
+                    if state.connection != ConnectionState::Connected || generation != current {
+                        shared.playback.clear_previews();
+                        generation = current;
+                    }
                 }
                 Ok(_) => {}
                 Err(broadcast::error::RecvError::Closed) => {
@@ -1049,16 +1017,7 @@ async fn load_tracks(
     let settings = tokio::task::spawn_blocking(move || {
         let mut settings = BTreeMap::new();
         for user in users {
-            settings.insert(
-                user,
-                (
-                    storage
-                        .user_volume(&server, user)?
-                        .unwrap_or(1.0)
-                        .clamp(0.0, 2.0),
-                    storage.user_muted(&server, user)?,
-                ),
-            );
+            settings.insert(user, storage.playback(&server, user)?);
         }
         Ok::<_, Error>(settings)
     })

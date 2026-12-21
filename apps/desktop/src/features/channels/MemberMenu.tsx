@@ -7,7 +7,7 @@ import type { MemberView } from '../../lib/generated/MemberView'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { memberAction, voiceControl } from '../voice/api'
 import { runVoice, useVoiceStore } from '../voice/store'
-import { moveMember } from './memberDrag'
+import { MemberVolume } from './MemberVolume'
 
 export function MemberMenu({
   server,
@@ -32,8 +32,7 @@ export function MemberMenu({
   const [dmError, setDmError] = useState('')
   const busy = pending || dmBusy || !connected
   const active = useVoiceStore((s) => s.active)
-  const [volume, setVolume] = useState(member.volume)
-  const [destination, setDestination] = useState('')
+  const call = active?.serverId === server ? active : null
   const [confirm, setConfirm] = useState<'kick' | 'ban' | null>(null)
   const [reason, setReason] = useState('')
   const [copied, setCopied] = useState(false)
@@ -59,18 +58,15 @@ export function MemberMenu({
       if (target?.isConnected) target.focus({ preventScroll: true })
     }
   }, [])
-  function act(
-    action: string,
-    options: { enabled?: boolean; volume?: number; channelId?: string; reason?: string } = {},
-  ) {
+  function act(action: string, options: { enabled?: boolean; reason?: string } = {}) {
     void runVoice(() =>
       memberAction({
         serverId: server,
         userId: member.id,
         action,
         enabled: options.enabled ?? null,
-        volume: options.volume ?? null,
-        channelId: options.channelId ?? null,
+        volume: null,
+        channelId: null,
         reason: options.reason ?? null,
       }),
     )
@@ -120,36 +116,39 @@ export function MemberMenu({
       </header>
       <div className="member-menu-body">
         <p className="member-role-summary">
-          {[member.roleName, ...(member.otherRoles ?? [])].join(', ')} · {member.presence}
+          {[member.roleName, ...(member.otherRoles ?? [])].join(', ')} ·{' '}
+          {!connected ? 'Disconnected' : inVoice ? 'In voice' : member.presence}
         </p>
         {member.activity && <p>{member.activity}</p>}
-        <button
-          className="button secondary"
-          onClick={() => {
-            void navigator.clipboard
-              .writeText(member.id)
-              .then(() => setCopied(true))
-              .catch(() => useVoiceStore.setState({ error: 'Could not copy the user ID.' }))
-          }}
-        >
-          {copied ? 'User ID copied' : 'Copy user ID'}
-        </button>
-        {!own && (
+        <div className={own ? undefined : 'field-row'}>
           <button
-            className="button primary"
-            disabled={busy || !canMessage}
+            className="button secondary"
             onClick={() => {
-              setDmBusy(true)
-              setDmError('')
-              void openDm(server, member.id)
-                .then(close)
-                .catch((e) => setDmError(errorText(e)))
-                .finally(() => setDmBusy(false))
+              void navigator.clipboard
+                .writeText(member.id)
+                .then(() => setCopied(true))
+                .catch(() => useVoiceStore.setState({ error: 'Could not copy the user ID.' }))
             }}
           >
-            {dmBusy ? 'Opening…' : 'Message'}
+            {copied ? 'User ID copied' : 'Copy user ID'}
           </button>
-        )}
+          {!own && (
+            <button
+              className="button secondary"
+              disabled={busy || !canMessage}
+              onClick={() => {
+                setDmBusy(true)
+                setDmError('')
+                void openDm(server, member.id)
+                  .then(close)
+                  .catch((e) => setDmError(errorText(e)))
+                  .finally(() => setDmBusy(false))
+              }}
+            >
+              {dmBusy ? 'Opening…' : 'Message'}
+            </button>
+          )}
+        </div>
         {dmError && <p role="alert">{dmError}</p>}
         {own ? (
           <div className="field-row">
@@ -170,33 +169,21 @@ export function MemberMenu({
           </div>
         ) : (
           <>
-            <label>
-              Playback volume: {volume}%
-              <input
-                aria-label="Playback volume"
-                type="range"
-                min="0"
-                max="200"
-                step="5"
-                value={volume}
-                disabled={busy || active?.serverId !== server}
-                onChange={(e) => setVolume(Number(e.target.value))}
-              />
-            </label>
-            <button
-              className="button secondary"
-              disabled={busy || active?.serverId !== server}
-              onClick={() => act('volume', { volume })}
-            >
-              Apply volume
-            </button>
-            <button
-              className="button secondary"
-              disabled={busy || active?.serverId !== server}
-              onClick={() => act('localMute', { enabled: !member.localMuted })}
-            >
-              {member.localMuted ? 'Unmute for me' : 'Mute for me'}
-            </button>
+            <MemberVolume
+              key={JSON.stringify([
+                server,
+                member.id,
+                view.ownUserId,
+                call?.channelId,
+                call?.playbackSession,
+                connected,
+                call?.ready,
+              ])}
+              call={connected ? call : null}
+              member={member}
+              connected={connected}
+              busy={busy}
+            />
             <button
               className="button secondary"
               disabled={busy || !member.canMute || !inVoice}
@@ -205,38 +192,14 @@ export function MemberMenu({
             >
               {serverMuted ? 'Remove server mute' : 'Server mute'}
             </button>
-            <label>
-              Move to
-              <select
-                aria-label="Move to channel"
-                value={destination}
-                disabled={busy || !member.canMove || !inVoice}
-                onChange={(e) => setDestination(e.target.value)}
-              >
-                <option value="">Choose voice channel</option>
-                {view.channels
-                  .filter((c) => c.kind === 3)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <button
-              className="button secondary"
-              disabled={busy || !member.canMove || !inVoice || !destination}
-              title={
-                !member.canMove ? 'Requires MOVE_MEMBERS and a role at or above theirs' : undefined
-              }
-              onClick={() => {
-                const room = view.channels.find((c) => c.id === destination)
-                if (room)
-                  void moveMember(server, member.id, member.displayName || member.username, room)
-              }}
-            >
-              Move member
-            </button>
+            {!member.canMute && inVoice && (
+              <p className="member-mute-reason">
+                {member.rolePosition >
+                (view.members.find((m) => m.id === view.ownUserId)?.rolePosition ?? Infinity)
+                  ? `${member.displayName || member.username} has a higher role than you.`
+                  : 'Server mute requires permission and a higher role.'}
+              </p>
+            )}
             {member.canTimeout && connected && (
               <MemberTimeout
                 server={server}

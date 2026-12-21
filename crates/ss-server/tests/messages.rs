@@ -115,6 +115,7 @@ async fn send_requires_permission_and_replies_stay_in_channel() {
         &mut admin_stream,
         2,
         Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: general.clone(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -356,6 +357,7 @@ async fn voice_room_chat_history_rechecks_view_access_on_each_request() {
         &mut owner,
         3,
         Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: room.clone(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -808,6 +810,7 @@ async fn gif_posts_reach_another_member_and_history_without_bypassing_permission
         &mut owner,
         8,
         Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: general.clone(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,

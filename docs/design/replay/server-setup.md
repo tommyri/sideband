@@ -8,7 +8,7 @@ Choose Registration → Open. Leave **Require a server password** unchecked, sel
 
 For the optional password path, enable **Require a server password**, select the field and save. Try changing or removing it. In **Use a server password**, select the field, Remember password and Join with profile. Try the rejected password and Forget password separately.
 
-In Roles, try Review → Member roles → Mod → Check access → Back to Mina → Save assignments. In Existing server try Create Mod. In Welcome, select the empty target twice, then Preview or Alt text. Select the image twice to replace it. While replacing, press M for a multiple-file error. Replace image after adding a description simulates an oversized file.
+For the current assignment and Create Mod flows, use [Roles and permissions](roles-volume.md). In Welcome, select the empty target twice, then Preview or Alt text. Select the image twice to replace it. While replacing, press M for a multiple-file error. Replace image after adding a description simulates an oversized file.
 
 The examples simulate edits, local files and account actions. No changes reach a server. Run `python3 -B docs/design/replay/server-setup.py` to replay on the workspace from f0c3881. The replay promotes the approved flows and stops if already promoted.
 
@@ -84,7 +84,7 @@ The examples simulate edits, local files and account actions. No changes reach a
 - Registration · Switch to Invite only? · compact
 - Registration · Close registration? · compact
 
-## Server administration → Default roles · #178
+## Server administration → Archive · Default roles · #178
 
 - Roles · New server · desktop
 - Roles · Mod scope · desktop

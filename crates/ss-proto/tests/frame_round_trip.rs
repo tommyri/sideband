@@ -482,6 +482,11 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
             position: code(sample.extra, 10_000),
         }),
         24 => client_envelope::Msg::UpdateRole(UpdateRole {
+            expected: sample.flag.then(|| ss_proto::v1::ExpectedRoleFields {
+                name: sample.text2.clone(),
+                color: Some(sample.extra),
+                permissions: sample.bits,
+            }),
             role_id: sample.blob.clone(),
             name: sample.flag.then(|| sample.text.clone()),
             color: sample.flag.then_some(sample.pick),
@@ -493,10 +498,17 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
             role_id: sample.blob.clone(),
         }),
         26 => client_envelope::Msg::SetUserRoles(SetUserRoles {
+            expected: sample.flag.then(|| ss_proto::v1::ExpectedAssignments {
+                role_ids: sample.blobs.clone(),
+            }),
             user_id: sample.blob.clone(),
             role_ids: sample.blobs.clone(),
         }),
         27 => client_envelope::Msg::SetChannelOverride(SetChannelOverride {
+            expected: sample.flag.then_some(ss_proto::v1::ExpectedOverride {
+                allow: sample.bits,
+                deny: u64::from(sample.pick),
+            }),
             channel_id: sample.blob.clone(),
             role_id: sample.blob2.clone(),
             allow: sample.bits,

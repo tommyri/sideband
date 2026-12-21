@@ -83,6 +83,7 @@ impl Session {
             panic!("expected role");
         };
         self.ack(Msg::SetUserRoles(v1::SetUserRoles {
+            expected: None,
             user_id: id_to_bytes(who),
             role_ids: vec![role.id.clone()],
         }))
@@ -261,6 +262,7 @@ async fn timeouts_require_a_higher_role_and_the_separate_permission_even_to_insp
     bea.refused(restrict(cyd.id, 0), ErrorCode::Conflict).await;
     owner
         .ack(Msg::SetUserRoles(v1::SetUserRoles {
+            expected: None,
             user_id: id_to_bytes(cyd.id),
             role_ids: vec![moderator],
         }))

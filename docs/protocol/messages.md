@@ -19,7 +19,7 @@ connection lifecycle, limits and REST are in the
 - [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
-- [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`SetChannelOverride`](#setchanneloverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
+- [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
 - [voice.proto](#voiceproto): [`TrackKind`](#trackkind), [`Codec`](#codec), [`VoiceState`](#voicestate), [`JoinVoice`](#joinvoice), [`LeaveVoice`](#leavevoice), [`SetVoiceState`](#setvoicestate), [`VoiceStateUpdated`](#voicestateupdated), [`Track`](#track), [`TrackAdded`](#trackadded), [`TrackRemoved`](#trackremoved), [`SubscribeTrack`](#subscribetrack), [`UnsubscribeTrack`](#unsubscribetrack), [`RequestKeyframe`](#requestkeyframe), [`SetPreferredQuality`](#setpreferredquality), [`StartStream`](#startstream), [`Rendition`](#rendition), [`PauseStream`](#pausestream), [`StopStream`](#stopstream), [`SubscriberHint`](#subscriberhint), [`SubscriberStats`](#subscriberstats), [`RenditionStats`](#renditionstats)
 
 ## auth.proto
@@ -1690,6 +1690,17 @@ Patch a role. Absent optional fields stay unchanged.
 | `permissions` | 4 | `uint64` | `optional` | New permission bitset. Absent means unchanged. |
 | `position` | 5 | `int32` | `optional` | New hierarchy position. Absent means unchanged. |
 | `clear_color` | 6 | `bool` |  | Clear color explicitly; takes precedence over color when true. |
+| `expected` | 7 | [`ExpectedRoleFields`](#expectedrolefields) |  | When present, reject an edit if these fields changed since the editor opened. |
+
+### `ExpectedRoleFields`
+
+Original editable fields. Position is managed by MoveRole.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `name` | 1 | `string` |  |  |
+| `color` | 2 | `uint32` | `optional` |  |
+| `permissions` | 3 | `uint64` |  |  |
 
 ### `MoveRole`
 
@@ -1716,6 +1727,15 @@ Replace the role set of a user.
 |---|---|---|---|---|
 | `user_id` | 1 | `bytes` |  | User to change. |
 | `role_ids` | 2 | `bytes` | `repeated` | Full set of role ids. Roles omitted here are removed. |
+| `expected` | 3 | [`ExpectedAssignments`](#expectedassignments) |  | When present, compare the saved assignments before replacing them. |
+
+### `ExpectedAssignments`
+
+A present, empty list means the member had only the automatic role.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `role_ids` | 1 | `bytes` | `repeated` |  |
 
 ### `SetChannelOverride`
 
@@ -1727,6 +1747,16 @@ Set the allow and deny masks of one role in one channel.
 | `role_id` | 2 | `bytes` |  | Role the override applies to. |
 | `allow` | 3 | `uint64` |  | Bits granted in this channel. |
 | `deny` | 4 | `uint64` |  | Bits revoked in this channel. |
+| `expected` | 5 | [`ExpectedOverride`](#expectedoverride) |  | When present, reject an edit if this rule changed since it was loaded. |
+
+### `ExpectedOverride`
+
+Original masks. A missing override has two zero masks.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `allow` | 1 | `uint64` |  |  |
+| `deny` | 2 | `uint64` |  |  |
 
 ### `RoleCreated`
 

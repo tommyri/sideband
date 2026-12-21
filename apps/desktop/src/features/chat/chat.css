@@ -28,9 +28,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.member-menu > header {
-  grid-template-columns: 38px minmax(0, 1fr) 32px;
-}
 .member-menu :is(h2, p) {
   overflow-wrap: anywhere;
 }

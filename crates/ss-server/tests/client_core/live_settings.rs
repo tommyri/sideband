@@ -15,6 +15,7 @@ async fn manager(world: &World, owner: &Client) -> Client {
         .unwrap();
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(own_id(&admin)),
             role_ids: vec![role.id],
         })
@@ -169,6 +170,7 @@ async fn limits_keep_separate_editors_and_hide_them_from_members_and_events() {
     assert_eq!(clamped.field_changes[0].field, "perMember");
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(own_id(&admin)),
             role_ids: vec![],
         })
@@ -231,6 +233,7 @@ async fn profile_and_public_icon_follow_saves_revocation_and_fresh_welcome() {
 
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(own_id(&admin)),
             role_ids: vec![],
         })
@@ -376,8 +379,8 @@ async fn welcome_publication_is_live_private_and_revision_checked() {
         .set_channel_override(v1::SetChannelOverride {
             channel_id: wire(chat),
             role_id: wire(db::EVERYONE_ROLE_ID),
-            allow: 0,
             deny: Permissions::VIEW_CHANNEL.bits(),
+            ..Default::default()
         })
         .await
         .unwrap();
@@ -555,6 +558,7 @@ async fn welcome_publish_and_reset_have_one_winner_and_require_current_permissio
     assert_eq!(b.welcome_page(None).await.unwrap().page, winner.page);
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(own_id(&admin)),
             role_ids: vec![],
         })

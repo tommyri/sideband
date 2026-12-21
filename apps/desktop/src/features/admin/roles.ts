@@ -6,9 +6,19 @@ export const roleSnapshot = (serverId: string) =>
   invokeBridge<RoleSnapshot>('role_admin_snapshot', { serverId })
 export const roleAction = (serverId: string, action: RoleAction) =>
   invokeBridge<void>('role_admin_action', { serverId, action })
-export type Access = { server: string; channels: Record<string, string> }
-export const roleAccess = (serverId: string, member: string, roles: string[]) =>
-  invokeBridge<Access>('role_access', { serverId, member, roles })
+export type Proposal = Override & { channel: string }
+export type Access = {
+  server: string
+  channels: Record<string, string>
+  current: Record<string, string>
+  reasons: Record<string, { inviteRequired: boolean; administrator: boolean; rules: Override[] }>
+}
+export const roleAccess = (
+  serverId: string,
+  member: string,
+  roles: string[],
+  proposed?: Proposal,
+) => invokeBridge<Access>('role_access', { serverId, member, roles, proposed })
 export const roleOverrides = (serverId: string, channel: string) =>
   invokeBridge<Override[]>('role_overrides', { serverId, channel })
 // Each row's index is its permission bit (`crates/ss-core/src/permissions.rs`).
@@ -17,8 +27,8 @@ export const permissions = [
   ['Manage server', 'Server', 'Manage server settings and webhooks.'],
   ['Manage channels', 'Server', 'Create, edit and delete channels across the server.'],
   ['Manage roles', 'Server', 'Edit and assign roles below your highest role.'],
-  ['Manage messages', 'Moderation', 'Moderate messages in this channel.'],
-  ['Kick members', 'Moderation', 'Disconnect lower-ranked members. They can join again.'],
+  ['Manage messages', 'Moderation', 'Delete and pin messages. Skip slow mode.'],
+  ['Kick members', 'Moderation', 'Remove a lower-ranked member from the server.'],
   ['Ban members', 'Moderation', 'Keep lower-ranked members from returning to the server.'],
   ['Mute members', 'Moderation', 'Server-mute lower-ranked members.'],
   ['Move members', 'Moderation', 'Move peers and lower ranks past Connect and room limits.'],
@@ -40,7 +50,7 @@ export const permissions = [
   ['Create emoji', 'Server', 'Add custom emoji and remove the ones you added.'],
   ['Manage emoji', 'Server', 'Remove any custom emoji and change emoji limits.'],
   ['Add reactions', 'Text and voice', 'React to messages; also requires View channel.'],
-  ['Time out members', 'Moderation', 'Temporarily limit posting for lower-ranked members.'],
+  ['Time out members', 'Moderation', 'Temporarily restrict posting for lower-ranked members.'],
 ] as const
 export const channelBits = [4, 9, 10, 11, 12, 13, 14, 15] as const
 export const has = (mask: string, bit: number) => (BigInt(mask) & (1n << BigInt(bit))) !== 0n
@@ -63,7 +73,7 @@ export function setOverride(value: Override, bit: number, mode: string): Overrid
 export const modMask = [4, 5, 7, 8, 23].reduce((mask, bit) => toggle(mask, bit, true), '0')
 export function roleDescription(mask: string) {
   if (has(mask, 0)) return 'Full server access, including private channels.'
-  if (mask === modMask) return 'Kick, time out, mute, move and manage messages.'
+  if (mask === modMask) return 'Moderate messages and voice. Can kick members.'
   if (mask === '5631488') return 'Chat, upload, react, join voice, share screens and invite.'
   return (
     permissions
@@ -71,4 +81,45 @@ export function roleDescription(mask: string) {
       .map(([name]) => name)
       .join(', ') || 'No additional permissions.'
   )
+}
+
+export function memberName(name: string) {
+  return name.replace(/ \(@[^)]+\)$/, '')
+}
+
+export const channelName = (channel: { kind: number; name: string }) =>
+  (channel.kind === 2 ? '#' : '') + channel.name
+export const channelType = (channel: { kind: number; inviteOnly?: boolean }) =>
+  channel.inviteOnly
+    ? 'Invite only'
+    : channel.kind === 2
+      ? 'Text channel'
+      : channel.kind === 3
+        ? 'Voice channel'
+        : 'Category'
+
+export function roleCount(count: number) {
+  return !count ? 'Unassigned' : count === 1 ? '1 member' : count + ' members'
+}
+
+export function heldPermissions(data: RoleSnapshot, own: string) {
+  const ids = data.members.find((member) => member.id === own)?.roleIds ?? []
+  return data.roles.reduce(
+    (mask, r) => (r.isDefault || ids.includes(r.id) ? mask | BigInt(r.permissions) : mask),
+    0n,
+  )
+}
+
+export type Editor = {
+  data: RoleSnapshot
+  busy: boolean
+  dirty: boolean
+  failed: string
+  conflict: boolean
+  notice: string
+  save: (action: RoleAction, message?: string) => Promise<void>
+  updateDirty: (dirty: boolean) => void
+  close: () => void
+  reset: () => void
+  reload: () => void
 }

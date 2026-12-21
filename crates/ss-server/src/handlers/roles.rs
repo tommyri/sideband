@@ -218,6 +218,7 @@ impl Roles {
         }
         let role = {
             let mut guard = self.perms.pool().write().await;
+            self.require(actor, Permissions::MANAGE_ROLES)?;
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
             let current = roles::get(&mut tx, id)
                 .await?
@@ -237,6 +238,15 @@ impl Roles {
             self.ensure_grantable(actor, current.permissions, permissions)?;
             if id == ADMIN_ROLE_ID && !permissions.contains(Permissions::ADMINISTRATOR) {
                 return Err(Error::Forbidden("the Admin role keeps administrator"));
+            }
+            if command.expected.as_ref().is_some_and(|expected| {
+                expected.name != current.name
+                    || expected.color.map(i64::from) != current.color
+                    || expected.permissions != current.permissions.bits()
+            }) {
+                return Err(Error::Conflict(
+                    "This role changed. Reload it before saving.",
+                ));
             }
             let role = roles::update(
                 &mut tx,
@@ -292,6 +302,7 @@ impl Roles {
             .map(required_id)
             .transpose()?;
         let mut guard = self.perms.pool().write().await;
+        self.require(actor, Permissions::MANAGE_ROLES)?;
         let mut tx = guard.begin().await.map_err(db::Error::from)?;
         let mut listed = roles::list(&mut tx).await?;
         // Normalization must not split equal ranks outside this actor's authority.
@@ -345,6 +356,7 @@ impl Roles {
         let id = required_id(&command.role_id)?;
         let (role, mut events) = {
             let mut guard = self.perms.pool().write().await;
+            self.require(actor, Permissions::MANAGE_ROLES)?;
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
             let role = roles::get(&mut tx, id)
                 .await?
@@ -394,11 +406,26 @@ impl Roles {
                 return Err(Error::Forbidden("cannot act on that member"));
             }
             let mut tx = guard.begin().await.map_err(db::Error::from)?;
-            if users::get(&mut tx, target).await?.is_none() {
+            if users::get(&mut tx, target)
+                .await?
+                .is_none_or(|user| user.deleted_at.is_some())
+            {
                 return Err(Error::NotFound("user not found"));
             }
             let current = roles::roles_for_user(&mut tx, target).await?;
             let current_ids: HashSet<Id> = current.iter().map(|role| role.id).collect();
+            if let Some(expected) = &command.expected {
+                // The default applies whether or not it has an explicit grant.
+                let baseline: HashSet<_> = unique_ids(&expected.role_ids)?.into_iter().collect();
+                if baseline
+                    .symmetric_difference(&current_ids)
+                    .any(|id| *id != EVERYONE_ROLE_ID)
+                {
+                    return Err(Error::Conflict(
+                        "This member’s roles changed. Reload them before saving.",
+                    ));
+                }
+            }
             let desired_set: HashSet<Id> = desired.iter().copied().collect();
             let changed: Vec<Id> = current_ids
                 .symmetric_difference(&desired_set)
@@ -497,6 +524,13 @@ impl Roles {
                 .map_or((Permissions::empty(), Permissions::empty()), |row| {
                     (row.allow, row.deny)
                 });
+            if command.expected.is_some_and(|expected| {
+                expected.allow != old_allow.bits() || expected.deny != old_deny.bits()
+            }) {
+                return Err(Error::Conflict(
+                    "This access rule changed. Reload it before saving.",
+                ));
+            }
             let mut granting = allow.difference(old_allow);
             if scoped {
                 let editable = if channel.kind == ss_core::ChannelKind::Voice {

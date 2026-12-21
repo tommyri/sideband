@@ -270,6 +270,7 @@ async fn closing_the_connection_after_commit_still_reloads_and_publishes() {
         .send(&v1::ClientEnvelope {
             request_id: 2,
             msg: Some(Msg::SetUserRoles(v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(pair.bea_id),
                 role_ids: vec![id_to_bytes(db::ADMIN_ROLE_ID)],
             })),
@@ -351,6 +352,7 @@ async fn concurrent_hello_and_set_user_roles_end_with_the_new_permissions() {
             &mut pair.ada,
             request,
             Msg::SetUserRoles(v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(pair.bea_id),
                 role_ids: vec![mods.clone()],
             }),
@@ -362,6 +364,7 @@ async fn concurrent_hello_and_set_user_roles_end_with_the_new_permissions() {
             &mut pair.ada,
             request,
             Msg::SetUserRoles(v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(pair.bea_id),
                 role_ids: Vec::new(),
             }),

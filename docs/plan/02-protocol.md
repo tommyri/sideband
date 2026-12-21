@@ -210,10 +210,10 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `UnbanUser` | `user_id` | |
 | `MoveUser` | `user_id`, `channel_id` | Moving to a different voice channel sets self-mute and preserves self-deafen. Requires `MOVE_MEMBERS` and a highest role at or above the target's. Only an administrator can move another administrator. Members cannot move themselves. |
 | `ServerMuteUser` | `user_id`, `muted` | |
-| `CreateRole` / `UpdateRole` / `DeleteRole` | `Role{name,color,permissions(u64),position}` | `UpdateRole.clear_color` explicitly removes color; omitted color otherwise retains it |
+| `CreateRole` / `UpdateRole` / `DeleteRole` | `Role{name,color,permissions(u64),position}` | `UpdateRole.clear_color` explicitly removes color; omitted color otherwise retains it. An edit can include the original name, color and permissions in `expected` |
 | `MoveRole` | `role_id`, optional `before_role_id` | Atomic highest-first reorder; absent target means bottom; requires MANAGE_ROLES and editable source/target |
-| `SetUserRoles` | `user_id`, `role_ids[]` | |
-| `SetChannelOverride` | `channel_id`, `role_id`, `allow(u64)`, `deny(u64)` | Roles/permissions UI reads saved masks before editing |
+| `SetUserRoles` | `user_id`, `role_ids[]` | `expected.role_ids` compares assignments as a set, ignoring the automatic role |
+| `SetChannelOverride` | `channel_id`, `role_id`, `allow(u64)`, `deny(u64)` | `expected` compares the original masks, both zero for an absent exception |
 | `UpdateProfile` | `display_name`, `avatar_attachment_id`, `avatar_revision` | Omit the avatar ID to keep the photo. Empty bytes remove it. A new photo must come from the caller’s dedicated photo upload. Both changes require a newer positive millisecond revision. Publish `MemberUpdated` only after commit. |
 | `SetPresence` | `status`, `activity` | Online, idle, or do-not-disturb. Offline is the last disconnect |
 | `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio`, `update_track_id`, `resume` / — | Requires voice membership and STREAM. One publication per connection. A nonzero update ID changes quality or resumes a paused screen (section 5). |
@@ -237,6 +237,10 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `GetConnectionStats` | — | Read the authenticated connection’s current server-to-client QUIC path counters (tag 62). The client cannot select another session. The desktop requests at most once per second while diagnostics is open. |
 | `GetReactionLimits` | — | The limits in force and the operator's ceilings; any signed-in member or bot. `Ack.reaction_limits` (tag 59) |
 | `SetReactionLimits` | `emoji_per_message?`, `per_member?`, `expected_revision` | `MANAGE_SERVER`. Each present limit from 1 to the operator's ceiling. Missing or stale revision returns `CONFLICT`. `Ack.reaction_limits` (tag 60) |
+
+The desktop sends `expected` with role edits, assignment changes and channel
+exceptions. The server compares the supplied values within the write transaction.
+A mismatch returns `CONFLICT` without saving or broadcasting changes.
 
 ### Server → Client
 
@@ -652,7 +656,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the active server icon and Welcome cover to signed-in members. Never a custom emoji image (`404`) |
 | POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |
 | GET | `/api/v1/emoji/images/{attachment_id}` | A custom emoji's image, to a member bearer or a `Bot` token; no signed links, no anonymous access |
-| POST | `/api/v1/members/{member_id}/role-access` | A role manager previews a JSON array of proposed role IDs without assigning them. The server includes the automatic role and returns decimal-string permission masks for `server` and `channels` keyed by ID. Only text and voice channels visible to the manager are included. A zero mask means the member cannot see that channel. |
+| POST | `/api/v1/members/{member_id}/role-access` | A role manager posts `{roles: [roleId, …]}` to preview an assignment. A channel manager adds `proposed: {channel, roleId, allow, deny}` to preview only that room against the saved roles. The server includes the automatic role. The reply contains `server` and three maps keyed by visible text or voice channel ID. `current` and `channels` give saved and proposed access, with zero for a hidden room. `reasons` reports `inviteRequired`, `administrator` and the highest allow and deny per displayed permission in ascending precedence. All masks are decimal strings. Previews never write. |
 | GET | `/api/v1/channels/{channel_id}/overrides` | A server channel manager or room administrator with VIEW_CHANNEL can read role overrides. Each row contains `roleId`, `allow` and `deny`. |
 | GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |

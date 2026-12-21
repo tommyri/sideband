@@ -472,6 +472,7 @@ export function connectRoom(options) {
                       stamp: stamp({ kind }),
                       serverId: server.id,
                       channelId: voiceRoom,
+                      playbackSession: 'test-call',
                       muted,
                       deafened,
                       ready,
@@ -551,6 +552,7 @@ export function connectRoom(options) {
                   stamp: stamp({ kind: 'call' }),
                   serverId: server.id,
                   channelId: voiceRoom,
+                  playbackSession: 'test-call',
                   muted,
                   deafened,
                   ready,
@@ -789,7 +791,20 @@ export function connectRoom(options) {
           return
         case 'member_action': {
           window.memberActions.push(args.input)
-          if (args.input.action !== 'move') return null
+          const { action, userId, volume, enabled } = args.input
+          if (action === 'volume' || action === 'localMute') {
+            window.replaceMembers(
+              members.map((m) =>
+                m.id !== userId
+                  ? m
+                  : action === 'volume'
+                    ? { ...m, volume }
+                    : { ...m, localMuted: enabled },
+              ),
+            )
+            return null
+          }
+          if (action !== 'move') return null
           if (refusal) {
             const message = refusal
             refusal = null

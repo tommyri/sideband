@@ -376,9 +376,20 @@ server name above the channel list and choose **Disconnect from server**.
 The latency in **Voice details** measures the network round trip.
 It excludes the time spent capturing and playing audio.
 
-Click or right-click a member for per-person volume, **Mute for me**,
-copying their user ID, and the moderation actions your role allows. Closing
-the window hides Sideband to the tray; choose **Quit** in the tray menu to
+To adjust one person’s voice, select their tile or name in **Members**
+and choose **View profile**, or right-click to open their controls.
+Drag **Playback volume** or use the arrow keys to hear the change as you
+adjust it. Sideband saves the last level when you release the slider,
+pause between key presses or close the dialog, even with Escape. If saving fails,
+the previous level returns.
+
+**Reset to 100%** changes only that person’s level. **Mute for me** stays
+separate, so you can adjust the level while muted. Neither control changes
+shared sound or what anyone else hears. Sideband remembers the volume for
+your profile, server and friend on this computer. If an older setting could
+belong to several profiles, each starts at 100%.
+
+Closing the window hides Sideband to the tray. Choose **Quit** in the tray menu to
 stop it. The tray menu also has **Mute microphone** and **Deafen**.
 
 ### Share a screen or window
@@ -577,8 +588,10 @@ Open **Advanced audio → Network and playback**.
 
 - **Master volume** (0 to 200 %), **Cue volume** for join/leave and other
   sounds, and **Reduce other voices while speaking** (0 to 50 %).
-- While in voice, open **People in this server** to adjust per-person
-  volume or **Reset all per-user volumes**.
+- While in voice, use **People in this server** to adjust a friend’s
+  volume. These sliders take effect and save automatically, just like the
+  slider in a member’s profile. **Reset all per-user volumes** returns
+  everyone on this server to 100% for the current profile on this computer.
 - **Minimum** and **Maximum jitter buffer** (20 to 200 ms): more buffering
   rides out an unsteady network at the cost of delay. Changes take effect at
   the next pause in speech. The channel's profile and current bitrate are
@@ -911,8 +924,9 @@ your edits before disconnecting.
 | **Webhooks** | Manage server | Incoming webhooks that let another service post into a channel |
 | **Audit log** | View audit log | Filtered history of administrative actions |
 
-Moderation of a person in voice (server mute, move to another channel,
-disconnect, ban) is also in that member's menu.
+Open a member’s profile for **Server mute**, **Kick** or **Ban**.
+To [move a member between voice rooms](#move-members-between-voice-rooms),
+drag them in Channels.
 
 ### Who can join
 
@@ -1025,7 +1039,6 @@ Rooms that take the drop are outlined, and the one under the pointer is
 highlighted; the room they are already in is dimmed. A move skips the room’s
 **Connect** permission and user limit, but the person must be able to see the
 room. If the server refuses, the reason appears at the bottom of the window.
-Without a mouse, select the person and use **Move to** in their menu.
 
 ### Create a channel from the list
 
@@ -1062,18 +1075,24 @@ Creating a room makes you one of its admins. Server-wide channel managers can op
 
 ### Give someone a Moderator role
 
-Open **Settings → Server administration → Roles and permissions**. On a new server, choose **Review** beside **Mod**. Nobody gets this role automatically.
+Open **Settings → Server administration → Roles and permissions**. Use **Members** to find a person, **Roles** to review what a role grants or **Channels** to make an exception for one channel. On a narrow screen, use the back button above the details to return to the list.
 
-On an existing server, an administrator can select **Create Mod**, review its powers and confirm. This leaves existing roles and assignments alone. If a role named Mod already exists, inspect its current permissions before assigning it. For a narrower role, **Create role → Moderator** still starts with only **Kick members**.
+On a new server, choose **Roles → Mod** to review the permissions. Nobody gets Mod automatically. On an existing server without Mod, an administrator can select **Create Mod**, review its powers and confirm. This leaves existing roles and assignments alone. For a narrower role, **Create role → Moderator** starts with only **Kick members**.
 
-1. Open **Member roles** and choose **Assign roles** beside the person.
-2. Check **Mod**. Choose **Check access** to review how their roles and channel overrides work together in the channels you can see. Return to the member to keep editing.
-3. Select **Save assignments**, then **Check access** again to verify the result. In chat, **Members** groups people by their highest role, even offline.
-4. To revoke the role, clear **Mod** and save again. Their other roles still apply.
+1. In **Members**, search for the person and select their name.
+2. Check **Mod**. Choose **Check access** and select a channel to see what would change and why. Only channels you can see appear here.
+3. Return to the member and select **Save changes**. Connected members receive the change without reconnecting. You can check access again to see the saved result.
+4. To revoke the role, clear **Mod** and save again. The person keeps their other roles, including the automatic role.
+
+If another admin changes the same assignment, Sideband keeps your edits visible. Review them before reloading the saved roles. Reloading discards your draft after confirmation.
 
 The standard Mod can kick, time out and mute lower-ranked members. Someone who was kicked can return. A Mod can move peers and lower-ranked members between visible voice rooms, even past Connect and capacity limits. The person being moved must be able to see the destination. In channels where **Manage messages** applies, a Mod can delete other people’s messages and skip slow mode.
 
 Mod adds no ban, private room bypass or server management powers. To let someone look after just one room, appoint them in that room’s settings.
+
+### Change access to one channel
+
+In **Channels**, choose the channel and a role. **Inherit** removes that role’s exception. **Allow** or **Deny** sets a rule here. When roles disagree, the highest applicable rule wins. Choose **Check access** and select a member to preview the result before **Save changes**. For an invite-only room, use **Room settings → Access** to invite the person separately.
 
 ### Time out a member
 

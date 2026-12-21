@@ -18,6 +18,7 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct ActiveVoice {
+    playback_id: Id,
     pub server: ServerId,
     pub session: Arc<VoiceSession>,
     /// The call's client state, readable without the client map lock.
@@ -28,6 +29,7 @@ pub struct ActiveVoice {
 impl ActiveVoice {
     fn new(server: ServerId, session: VoiceSession, client: &Client) -> Self {
         Self {
+            playback_id: Id::generate(),
             store: client.state(),
             muted: session.self_muted(),
             deafened: session.self_deafened(),
@@ -56,9 +58,16 @@ impl ActiveVoice {
             self.store.local_call_changed();
         }
     }
+    // Stable over roster refreshes. Even rejoining the same room on the
+    // same server must invalidate edits from a previous call or login.
+    fn playback_session(&self, state: &ss_client_core::State) -> String {
+        format!("{}-{}", self.playback_id, state.views.cursor().generation)
+    }
+
     fn view(&self) -> ActiveVoiceView {
         self.session
             .with_membership(|membership, state| ActiveVoiceView {
+                playback_session: self.playback_session(state),
                 stamp: crate::views::ViewStamp::snapshot(
                     &self.server,
                     &state.views,
@@ -157,7 +166,7 @@ pub async fn get_server_view(
     voice_view::snapshot(
         &session.client.state().read(),
         &server,
-        state.storage.as_ref(),
+        session.client.as_ref(),
         active,
         session.profile_id,
     )
@@ -189,7 +198,7 @@ pub async fn get_view_updates(
     voice_view::updates(
         &session.client.state().read(),
         &server,
-        state.storage.as_ref(),
+        session.client.as_ref(),
         active,
         session.profile_id,
         &keys,
@@ -364,44 +373,83 @@ pub async fn voice_control(
     }
 }
 
+async fn playback_action(
+    state: &AppState,
+    server: &ServerId,
+    user: Id,
+    input: &MemberAction,
+) -> Result<(), ApiError> {
+    let unavailable = || {
+        ApiError::new(
+            "disconnected",
+            "Join voice on this server to adjust playback.",
+        )
+    };
+    let voice = state.voice.lock().await;
+    let active = voice
+        .as_ref()
+        .filter(|v| &v.server == server)
+        .ok_or_else(unavailable)?;
+    active.session.with_membership(|membership, current| {
+        if membership != Membership::Seated
+            || input.playback_session.as_deref() != Some(&active.playback_session(current))
+        {
+            return Err(unavailable());
+        }
+        if !current.members.contains_key(&user) {
+            active.session.cancel_user_volume(user);
+            return Err(ApiError::new("invalid", "Unknown member."));
+        }
+        if input.action == "previewVolume" {
+            active
+                .session
+                .preview_user_volume(user, volume(&active.session, user, input)?)
+                .map_err(api_error)?;
+        }
+        Ok(())
+    })?;
+    if input.action == "previewVolume" {
+        return Ok(());
+    }
+    let session = active.session.clone();
+    drop(voice);
+    if input.action == "volume" {
+        session
+            .set_user_volume(user, volume(&session, user, input)?)
+            .await
+            .map_err(api_error)
+    } else {
+        let enabled = input
+            .enabled
+            .ok_or_else(|| ApiError::new("invalid", "Missing mute setting."))?;
+        session
+            .set_user_muted(user, enabled)
+            .await
+            .map_err(api_error)
+    }
+}
+
+fn volume(session: &VoiceSession, user: Id, input: &MemberAction) -> Result<u16, ApiError> {
+    input.volume.ok_or_else(|| {
+        session.cancel_user_volume(user);
+        ApiError::new("invalid", "Missing volume.")
+    })
+}
+
 #[tauri::command]
 pub async fn member_action(
     state: State<'_, AppState>,
     input: MemberAction,
 ) -> Result<(), ApiError> {
-    let _operation = state.operations.lock().await;
     let server = server_id(&input.server_id)?;
     let user = id(&input.user_id)?;
+    // A live slider need only wait for the call lock, never network or disk.
+    if input.action == "previewVolume" {
+        return playback_action(&state, &server, user, &input).await;
+    }
+    let _operation = state.operations.lock().await;
     if matches!(input.action.as_str(), "volume" | "localMute") {
-        let session = state
-            .voice
-            .lock()
-            .await
-            .as_ref()
-            .filter(|v| v.server == server)
-            .map(|v| v.session.clone())
-            .ok_or_else(|| {
-                ApiError::new(
-                    "disconnected",
-                    "Join voice on this server to adjust playback.",
-                )
-            })?;
-        return if input.action == "volume" {
-            session
-                .set_user_volume(
-                    user,
-                    input
-                        .volume
-                        .ok_or_else(|| ApiError::new("invalid", "Missing volume."))?,
-                )
-                .await
-                .map_err(api_error)
-        } else {
-            session
-                .set_user_muted(user, input.enabled.unwrap_or(false))
-                .await
-                .map_err(api_error)
-        };
+        return playback_action(&state, &server, user, &input).await;
     }
     let client = state.client(&server).ok_or_else(disconnected)?;
     let user_id = user.as_bytes().to_vec().into();
@@ -858,9 +906,45 @@ mod tests {
             })
             .await
             .unwrap();
-            active.session.set_user_volume(own, 150).await.unwrap();
-            active.session.set_user_muted(own, true).await.unwrap();
         }
+        let session = state
+            .voice
+            .lock()
+            .await
+            .as_ref()
+            .unwrap()
+            .view()
+            .playback_session;
+        let mut edit = MemberAction {
+            server_id: key.as_str().into(),
+            user_id: own.to_string(),
+            action: "previewVolume".into(),
+            channel_id: None,
+            enabled: None,
+            volume: Some(150),
+            reason: None,
+            playback_session: Some(session),
+        };
+        let store = state.client(&key).unwrap().state();
+        store.local_call_changed();
+        let revision = || {
+            store
+                .read()
+                .views
+                .revision(ss_client_core::state::views::View::Members)
+        };
+        let before = revision();
+        playback_action(&state, &key, own, &edit).await.unwrap();
+        assert_eq!(state.storage.user_volume(&key, own).unwrap(), None);
+        assert_eq!(revision(), before);
+        edit.action = "volume".into();
+        playback_action(&state, &key, own, &edit).await.unwrap();
+        assert!(revision() > before);
+        let saved = revision();
+        edit.action = "localMute".into();
+        edit.enabled = Some(true);
+        playback_action(&state, &key, own, &edit).await.unwrap();
+        assert!(revision() > saved);
         join_with_config(
             &state,
             key.as_str().into(),
@@ -874,6 +958,12 @@ mod tests {
             state.voice.lock().await.as_ref().unwrap().session.channel(),
             second
         );
+        edit.volume = Some(30);
+        edit.enabled = Some(false);
+        for action in ["previewVolume", "volume", "localMute"] {
+            edit.action = action.into();
+            assert!(playback_action(&state, &key, own, &edit).await.is_err());
+        }
         let rejoin = |user: Id| {
             Some(RejoinMember {
                 user_id: user.to_string(),

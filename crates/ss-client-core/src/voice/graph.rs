@@ -1,7 +1,7 @@
 //! Codec, jitter, and mixing graph owned by the voice worker.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     time::Duration,
 };
 
@@ -15,7 +15,7 @@ use ss_audio::{
 use ss_core::{Id, VoiceProfile};
 use ss_net::media::{self, DatagramHeader, TALK_END, TALK_START};
 
-use super::Cue;
+use super::{Cue, playback::Mix};
 
 const UNKNOWN_TTL: Duration = Duration::from_millis(500);
 /// Samples per channel in one 10 ms capture quantum.
@@ -67,6 +67,7 @@ struct Track {
     /// Frame size and channels `receiver` was built for.
     profile: VoiceProfile,
     receiver: TrackReceiver,
+    mix: Mix,
     gain: f32,
     muted: bool,
 }
@@ -185,6 +186,7 @@ impl VoiceGraph {
                     conn: spec.conn,
                     profile: self.profile,
                     receiver,
+                    mix: Mix::default(),
                     gain: spec.gain,
                     muted: spec.muted,
                 },
@@ -215,10 +217,15 @@ impl VoiceGraph {
         }
     }
 
-    pub fn set_user(&mut self, user: Id, gain: f32, muted: bool) {
-        for track in self.tracks.values_mut().filter(|track| track.user == user) {
-            track.gain = gain;
-            track.muted = muted;
+    #[cfg(test)]
+    pub fn track_mix(&self, id: u32) -> (f32, bool) {
+        let track = &self.tracks[&id];
+        track.mix.effective(track.gain, track.muted)
+    }
+
+    pub fn apply_playback(&mut self, mixes: &BTreeMap<Id, Mix>) {
+        for track in self.tracks.values_mut() {
+            track.mix = mixes.get(&track.user).copied().unwrap_or_default();
         }
     }
 
@@ -353,18 +360,17 @@ impl VoiceGraph {
         for (&id, track) in &mut self.tracks {
             let frame = *track.receiver.render(now);
             let speaking = track.receiver.speaking(now);
-            if !deaf && !track.muted {
+            let (gain, muted) = track.mix.effective(track.gain, track.muted);
+            if !deaf && !muted {
                 // A held talk key or a silent open mic alone is not speech.
-                conversation |=
-                    speaking && track.gain > 0.0 && frame.iter().any(|s| s.abs() > 0.003);
+                conversation |= speaking && gain > 0.0 && frame.iter().any(|s| s.abs() > 0.003);
                 let _ = self.mixer.add_track(
                     &frame,
-                    track.gain
-                        * if self.talking {
-                            1.0 - self.preferences.attenuation
-                        } else {
-                            1.0
-                        },
+                    gain * if self.talking {
+                        1.0 - self.preferences.attenuation
+                    } else {
+                        1.0
+                    },
                 );
             }
             snapshots.insert(
@@ -804,6 +810,32 @@ pub(super) mod tests {
             *clock += Duration::from_millis(10);
         }
         peak
+    }
+
+    #[test]
+    fn live_slider_changes_decoded_voice_and_rollback_restores_it() {
+        let profile = VoiceProfile::Voice;
+        let user = Id::generate();
+        let mut receiver = VoiceGraph::new(profile, 80_000).unwrap();
+        receiver.set_track_id(9);
+        receiver.sync_tracks(&[spec(1, user)], Duration::ZERO);
+        let mut sender = VoiceGraph::new(profile, 80_000).unwrap();
+        sender.set_track_id(1);
+        let mut clock = Duration::ZERO;
+        let playback = crate::voice::playback::Playback::default();
+        let mut peak = |receiver: &mut VoiceGraph| {
+            playback.refresh(receiver);
+            stream(&mut sender, receiver, 40, &mut clock)
+        };
+        let normal = peak(&mut receiver);
+        assert!(normal > 0.01);
+        playback.preview(user, 50).unwrap();
+        let half = peak(&mut receiver);
+        assert!((0.4..0.6).contains(&(half / normal)));
+        playback.preview(user, 0).unwrap();
+        assert!(peak(&mut receiver) < f32::EPSILON);
+        playback.clear_previews();
+        assert!(peak(&mut receiver) > normal * 0.8);
     }
 
     #[test]

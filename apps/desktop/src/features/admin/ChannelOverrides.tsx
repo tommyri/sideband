@@ -1,57 +1,161 @@
 import { useEffect, useState } from 'react'
+import type { AdminRole } from '../../lib/generated/AdminRole'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
-import type { RoleAction } from '../../lib/generated/RoleAction'
 import type { ChannelView } from '../../lib/generated/ChannelView'
-import { errorText, onChatEvent } from '../chat/api'
+import type { RoleMember } from '../../lib/generated/RoleMember'
+import { errorText } from '../chat/api'
 import {
   channelBits,
+  channelName,
+  channelType,
+  memberName,
   permissions,
   roleOverrides,
   overrideValue,
   setOverride,
+  type Editor,
   type Override,
+  type Proposal,
 } from './roles'
+import { RoleAccess } from './RoleAccess'
+import { useRoleAccess } from './useRoleAccess'
+import { Back, MemberAvatar, RoleFooter, RoleHeading, RoleSearch } from './RoleControls'
+
+type Read = { data: RoleSnapshot; rows?: Override[]; error?: string }
+type Draft = { original: Override; value: Proposal; role: AdminRole }
+const same = (a: Override, b: Override) => a.allow === b.allow && a.deny === b.deny
+
 export function ChannelOverrides({
   server,
-  channels,
-  data,
-  busy,
-  save,
+  channel,
+  editor,
+  roleId,
+  select,
+  avatars,
 }: {
   server: string
-  channels: ChannelView[]
-  data: RoleSnapshot
-  busy: boolean
-  save: (action: RoleAction) => Promise<void>
+  channel: ChannelView
+  editor: Editor
+  roleId: string
+  select: (id: string) => void
+  avatars: Map<string, string | undefined>
 }) {
-  const [channel, setChannel] = useState('')
-  const [role, setRole] = useState('')
-  const [revision, setRevision] = useState(0)
+  const { data, busy, dirty, updateDirty, save } = editor
+  const [read, setRead] = useState<Read>()
+  const [draft, setDraft] = useState<Draft>()
+  const [checking, setChecking] = useState<boolean>()
+  const role = data.roles.find((r) => r.id === roleId)
+  const name = channelName(channel)
+  useEffect(() => {
+    let active = true
+    roleOverrides(server, channel.id)
+      .then((rows) => {
+        if (active) setRead({ data, rows })
+      })
+      .catch((e) => {
+        if (active) setRead({ data, error: errorText(e) })
+      })
+    return () => {
+      active = false
+    }
+  }, [server, channel.id, data])
+  const current =
+    read?.rows && (read.rows.find((r) => r.roleId === roleId) ?? { roleId, allow: '0', deny: '0' })
+  const stale =
+    !!draft &&
+    (!role?.editable ||
+      !data.manageChannels ||
+      role.permissions !== draft.role.permissions ||
+      role.position !== draft.role.position ||
+      role.name !== draft.role.name ||
+      (!!current && !same(current, draft.original)))
+  const loading = read?.data !== data
+  const disabled =
+    busy ||
+    loading ||
+    !current ||
+    stale ||
+    editor.conflict ||
+    !role?.editable ||
+    !data.manageChannels
+  const value = draft?.value ?? current
+  function change(next: Override) {
+    if (!current || !role || disabled) return
+    const changed = !same(next, current)
+    setDraft(
+      changed ? { role, original: current, value: { ...next, channel: channel.id } } : undefined,
+    )
+    updateDirty(changed)
+  }
+  if (checking && draft && role && !stale && !editor.conflict) {
+    return (
+      <CheckMember
+        data={data}
+        channel={channel}
+        server={server}
+        proposed={draft.value}
+        avatars={avatars}
+        back={() => setChecking(false)}
+      />
+    )
+  }
+  const changes =
+    value &&
+    current &&
+    channelBits
+      .filter((bit) => overrideValue(value, bit) !== overrideValue(current, bit))
+      .map((bit) => {
+        const mode = overrideValue(value, bit)
+        return (
+          (mode === 'inherit' ? 'Remove exception for' : mode === 'allow' ? 'Allow' : 'Deny') +
+          ' “' +
+          permissions[bit][0] +
+          '”'
+        )
+      })
+  const bits = channelBits
+    .filter((bit) => channel.kind !== 2 || bit < 13)
+    .sort((a, b) => Number(a === 4) - Number(b === 4))
+  const summary = !role?.editable
+    ? 'Protected by your role level.'
+    : changes?.length
+      ? role.name + ' · ' + changes.join(', ') + ' in ' + name + '.'
+      : value && overrideValue(value, 9) === 'allow' && overrideValue(value, 10) === 'deny'
+        ? role.name + ' can see this channel but can’t post here.'
+        : 'Inherit leaves the permission unchanged for this role.'
   return (
-    <section>
-      <h3>Channel overrides</h3>
-      <p>
-        Inherit makes no change for this role. Overrides apply from lowest to highest role; higher
-        roles win. Administrators bypass overrides. Category overrides do not carry over to child
-        channels.
-      </p>
-      <label>
-        Channel
-        <select disabled={busy} value={channel} onChange={(e) => setChannel(e.target.value)}>
-          <option value="">Choose a channel</option>
-          {channels
-            .filter((c) => c.kind >= 1 && c.kind <= 3)
-            .map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-        </select>
-      </label>
-      <label>
-        Role
-        <select disabled={busy} value={role} onChange={(e) => setRole(e.target.value)}>
-          <option value="">Choose a role</option>
+    <form
+      className="role-detail"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (disabled || !draft || !role) return
+        const { allow, deny } = draft.original
+        void save(
+          {
+            kind: 'override',
+            channel: channel.id,
+            role: role.id,
+            allow: draft.value.allow,
+            deny: draft.value.deny,
+            expected: { allow, deny },
+          },
+          'Saved. ' + summary,
+        )
+      }}
+    >
+      <div className="role-scroll">
+        <RoleHeading title={name} detail={'Channel exceptions · ' + channelType(channel)} />
+        <select
+          aria-label="Role"
+          disabled={busy}
+          value={roleId}
+          onChange={(e) => select(e.target.value)}
+        >
+          {!role && (
+            <option value={roleId} disabled>
+              Choose a role
+            </option>
+          )}
           {data.roles.map((r) => (
             <option key={r.id} value={r.id}>
               {r.name}
@@ -59,119 +163,137 @@ export function ChannelOverrides({
             </option>
           ))}
         </select>
-      </label>
-      {channel && role && (
-        <OverrideEditor
-          key={`${channel}:${role}:${revision}`}
-          server={server}
-          channel={channel}
-          role={role}
-          enabled={
-            data.manageChannels &&
-            !!data.roles.find((r) => r.id === role)?.editable &&
-            channels.some((c) => c.id === channel)
-          }
-          busy={busy}
-          save={save}
-          reload={() => setRevision((v) => v + 1)}
-        />
-      )}
-    </section>
+        {loading ? (
+          <p role="status">Loading saved exceptions…</p>
+        ) : (
+          read?.error && (
+            <>
+              <p role="alert">{read.error}</p>
+              <button type="button" className="button secondary" onClick={editor.reload}>
+                Reload exceptions
+              </button>
+            </>
+          )
+        )}
+        {value && role && (
+          <>
+            {bits.map((bit) => (
+              <fieldset key={bit} className="role-exception" disabled={disabled}>
+                <legend>{permissions[bit][0]}</legend>
+                <div className="role-options">
+                  {['Inherit', 'Allow', 'Deny'].map((option) => (
+                    <label key={option}>
+                      <input
+                        type="radio"
+                        checked={overrideValue(value, bit) === option.toLowerCase()}
+                        name={'exception-' + bit}
+                        onChange={() => change(setOverride(value, bit, option.toLowerCase()))}
+                      />
+                      <span>{option}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+            <p>
+              Higher roles take priority. Administrators bypass exceptions. Category exceptions
+              don’t apply to child channels.
+            </p>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={disabled}
+              onClick={() => change(bits.reduce((v, bit) => setOverride(v, bit, 'inherit'), value))}
+            >
+              Reset shown permissions to inherit
+            </button>
+          </>
+        )}
+      </div>
+      <RoleFooter
+        editor={editor}
+        disabled={disabled}
+        stale={stale ? 'Another admin changed ' + name + '. Reload before saving.' : ''}
+        exceptions
+        returnFocus={checking === false}
+        check={
+          dirty && current && !disabled && channel.kind !== 1 ? () => setChecking(true) : undefined
+        }
+        summary={value && summary}
+      />
+    </form>
   )
 }
-function OverrideEditor({
+
+function CheckMember({
+  data,
   server,
+  proposed,
   channel,
-  role,
-  enabled,
-  busy,
-  save,
-  reload,
+  avatars,
+  back,
 }: {
+  data: RoleSnapshot
   server: string
-  channel: string
-  role: string
-  enabled: boolean
-  busy: boolean
-  save: (action: RoleAction) => Promise<void>
-  reload: () => void
+  proposed: Proposal
+  channel: ChannelView
+  avatars: Map<string, string | undefined>
+  back: () => void
 }) {
-  const [value, setValue] = useState<Override | null>(null)
-  const [error, setError] = useState('')
-  const [stale, setStale] = useState(false)
-  useEffect(() => {
-    let alive = true
-    void roleOverrides(server, channel)
-      .then((rows) => {
-        if (alive)
-          setValue(rows.find((r) => r.roleId === role) ?? { roleId: role, allow: '0', deny: '0' })
-      })
-      .catch((e) => {
-        if (alive) setError(errorText(e))
-      })
-    const stop = onChatEvent((e) => {
-      if (
-        e.serverId === server &&
-        ['channelsChanged', 'resynced', 'membersChanged'].includes(e.event.kind)
-      )
-        setStale(true)
-    })
-    return () => {
-      alive = false
-      stop()
-    }
-  }, [server, channel, role])
+  const [query, setQuery] = useState('')
+  const [id, setId] = useState('')
+  const role = data.roles.find((r) => r.id === proposed.roleId)!
+  const affected = (member: RoleMember) => role.isDefault || member.roleIds.includes(role.id)
+  const member = data.members.find((m) => m.id === id && affected(m))
+  const preview = useRoleAccess(server, data, member, member?.roleIds, proposed)
+  const selected = (m: RoleMember) =>
+    data.roles.filter((r) => r.isDefault || m.roleIds.includes(r.id))
+  if (member)
+    return (
+      <RoleAccess
+        {...preview}
+        server={server}
+        member={member}
+        avatar={avatars.get(member.id)}
+        selected={selected(member)}
+        channels={[channel]}
+        fixed={channel}
+        dirty
+        back={back}
+      />
+    )
+  const filtered = data.members.filter(
+    (m) => affected(m) && m.name.toLowerCase().includes(query.trim().toLowerCase()),
+  )
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (value && enabled && !stale && !busy)
-          void save({ kind: 'override', channel, role, allow: value.allow, deny: value.deny })
-      }}
-    >
-      {error && <p role="alert">{error}</p>}
-      {stale && <p role="alert">Permissions may have changed. Reload before saving.</p>}
-      {!value && !error && <p role="status">Loading saved overrides…</p>}
-      {(error || stale) && (
-        <button type="button" className="button secondary" disabled={busy} onClick={reload}>
-          Reload overrides
-        </button>
-      )}
-      {!enabled && <p>Your role cannot edit this override.</p>}
-      <fieldset disabled={busy || !enabled || !value || stale}>
-        {value &&
-          channelBits.map((bit) => (
-            <label className="override-choice" key={bit}>
-              <span>
-                {permissions[bit][0]}
-                <small>{permissions[bit][2]}</small>
-              </span>
-              <select
-                aria-label={permissions[bit][0]}
-                value={overrideValue(value, bit)}
-                onChange={(e) => setValue(setOverride(value, bit, e.target.value))}
-              >
-                <option value="inherit">Inherit</option>
-                <option value="allow">Allow</option>
-                <option value="deny">Deny</option>
-              </select>
-            </label>
-          ))}
-        <p>
-          Permissions not shown here are preserved. Use role permissions for server-wide actions.
-        </p>
-        <button
-          type="button"
-          className="button secondary"
-          onClick={() => {
-            if (value)
-              setValue(channelBits.reduce((v, bit) => setOverride(v, bit, 'inherit'), value))
-          }}
-        >
-          Reset shown permissions to inherit
-        </button>
-        <button className="button primary">Save overrides</button>
-      </fieldset>
-    </form>
+    <div className="role-detail">
+      <div className="role-scroll">
+        <RoleHeading
+          title={'Check access in ' + channelName(channel)}
+          detail={'Preview your changes for a member with ' + role.name + '.'}
+        />
+        <RoleSearch autoFocus label="Search members" query={query} change={setQuery} />
+        {filtered.map((m) => (
+          <button
+            className="role-row"
+            key={m.id}
+            aria-label={'Check ' + memberName(m.name)}
+            onClick={() => setId(m.id)}
+          >
+            <MemberAvatar member={m} avatar={avatars.get(m.id)} server={server} />
+            <span>
+              {m.name}
+              <small>
+                {selected(m)
+                  .map((r) => r.name)
+                  .join(' and ')}
+              </small>
+            </span>
+          </button>
+        ))}
+        {!filtered.length && <p>No matching members with {role.name}.</p>}
+      </div>
+      <Back onClick={back}>Back to {channelName(channel)}</Back>
+    </div>
   )
 }

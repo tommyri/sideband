@@ -82,6 +82,22 @@ struct RoleView {
     position: i64,
 }
 
+/// A single proposed exception. Channel managers preview against saved assignments.
+#[derive(Clone, Copy)]
+pub(crate) struct DraftRule {
+    pub channel: Id,
+    pub role: Id,
+    pub rule: PermissionOverride,
+}
+
+pub(crate) struct RoomPreview {
+    pub current: Permissions,
+    pub proposed: Permissions,
+    pub invite_required: bool,
+    pub rules: Vec<(Id, PermissionOverride)>,
+}
+
+#[derive(Clone)]
 struct ChannelView {
     invited: Option<HashSet<Id>>,
     admins: HashSet<Id>,
@@ -469,49 +485,116 @@ impl PermissionService {
             .collect()
     }
 
-    /// Preview proposed assignments against a single live snapshot. Include
-    /// only guild rooms visible to the role manager, even for an Admin preview.
+    /// Resolve both versions against one snapshot and filter by the actor's
+    /// actual visibility before considering any draft, even a grant of Admin.
     pub(crate) fn preview_roles(
         &self,
         actor: Id,
         user: Id,
         mut ids: Vec<Id>,
-    ) -> Result<(Permissions, HashMap<Id, Permissions>), AccessError> {
+        proposed: Option<DraftRule>,
+    ) -> Result<(Permissions, HashMap<Id, RoomPreview>), AccessError> {
         let snapshot = self.cache.load();
-        if !snapshot
-            .server_permissions(actor)
-            .contains(Permissions::MANAGE_ROLES)
-            || ids.iter().any(|id| !snapshot.roles.contains_key(id))
-        {
+        let authority = snapshot.server_permissions(actor);
+        let current = snapshot.role_ids(user);
+        if let Some(change) = proposed {
+            if !authority.contains(Permissions::MANAGE_CHANNELS)
+                || !snapshot.roles.contains_key(&change.role)
+            {
+                return Err(AccessError::Forbidden);
+            }
+            ids.clone_from(&current);
+        } else {
+            if !authority.contains(Permissions::MANAGE_ROLES)
+                || ids.iter().any(|id| !snapshot.roles.contains_key(id))
+            {
+                return Err(AccessError::Forbidden);
+            }
+            snapshot.order_roles(&mut ids);
+        }
+        let server = snapshot.resolve_server(user, &ids);
+        let mut rooms = HashMap::new();
+        for (id, view) in &snapshot.channels {
+            if proposed.is_some_and(|change| change.channel != *id)
+                || !matches!(view.kind, ChannelKind::Text | ChannelKind::Voice)
+                || !snapshot
+                    .channel_permissions(actor, *id)
+                    .is_ok_and(|held| held.contains(Permissions::VIEW_CHANNEL))
+            {
+                continue;
+            }
+            let before = snapshot.resolve_channel(user, view, &current);
+            let mut draft;
+            let room = if let Some(change) = proposed {
+                draft = view.as_ref().clone();
+                draft.overrides.insert(change.role, change.rule);
+                &draft
+            } else {
+                view.as_ref()
+            };
+            let after = snapshot.resolve_channel(user, room, &ids);
+            let invite_required = matches!(after, Err(AccessError::NotFound));
+            let rules = if invite_required || server.contains(Permissions::ADMINISTRATOR) {
+                Vec::new()
+            } else {
+                room.relevant_rules(&ids)
+            };
+            rooms.insert(
+                *id,
+                RoomPreview {
+                    current: visible_mask(before),
+                    proposed: visible_mask(after),
+                    invite_required,
+                    rules,
+                },
+            );
+        }
+        if proposed.is_some() && rooms.is_empty() {
             return Err(AccessError::Forbidden);
         }
-        snapshot.order_roles(&mut ids);
-        let server = snapshot.resolve_server(user, &ids);
-        let rooms = snapshot
-            .channels
-            .iter()
-            .filter(|(_, view)| matches!(view.kind, ChannelKind::Text | ChannelKind::Voice))
-            .filter(|(id, _)| {
-                snapshot
-                    .channel_permissions(actor, **id)
-                    .is_ok_and(|held| held.contains(Permissions::VIEW_CHANNEL))
-            })
-            .map(|(id, view)| {
-                let held = snapshot
-                    .resolve_channel(user, view, &ids)
-                    .unwrap_or(Permissions::empty());
-                // Hidden rooms confer no actions, regardless of the other bits.
-                (
-                    *id,
-                    if held.contains(Permissions::VIEW_CHANNEL) {
-                        held
-                    } else {
-                        Permissions::empty()
-                    },
-                )
-            })
-            .collect();
         Ok((server, rooms))
+    }
+}
+
+/// A room this member can't see confers no actions, regardless of other grants.
+fn visible_mask(result: Result<Permissions, AccessError>) -> Permissions {
+    result
+        .ok()
+        .filter(|held| held.contains(Permissions::VIEW_CHANNEL))
+        .unwrap_or(Permissions::empty())
+}
+
+impl ChannelView {
+    /// Keep the highest allow and deny per displayed capability. That is
+    /// enough to explain precedence and bounds the reply even for a member
+    /// with every role in every channel.
+    fn relevant_rules(&self, ids: &[Id]) -> Vec<(Id, PermissionOverride)> {
+        let displayed = Permissions::VIEW_CHANNEL
+            | Permissions::SEND_MESSAGES
+            | Permissions::ATTACH_FILES
+            | Permissions::MENTION_EVERYONE
+            | Permissions::ADD_REACTIONS
+            | Permissions::CONNECT
+            | Permissions::SPEAK
+            | Permissions::STREAM
+            | Permissions::MANAGE_MESSAGES;
+        let mut allows = displayed;
+        let mut denies = displayed;
+        let mut rules = Vec::new();
+        for id in ids.iter().rev() {
+            let Some(rule) = self.overrides.get(id) else {
+                continue;
+            };
+            let allow = rule.allow & allows;
+            let deny = rule.deny.difference(rule.allow) & denies;
+            if !(allow | deny).is_empty() {
+                rules.push((*id, PermissionOverride::new(allow, deny)));
+                allows.remove(allow);
+                denies.remove(deny);
+            }
+        }
+        rules.reverse();
+        rules
     }
 }
 

@@ -290,6 +290,7 @@ mod tests {
         assert!(role.validate_permission_bits().is_ok());
 
         let override_msg = SetChannelOverride {
+            expected: None,
             channel_id: Bytes::new(),
             role_id: Bytes::new(),
             allow: ADMIN_PERMISSIONS,

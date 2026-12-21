@@ -961,7 +961,7 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "post",
         "/api/v1/members/{member_id}/role-access",
         perms_and(
-            &["MANAGE_ROLES"],
+            &["MANAGE_ROLES", "MANAGE_CHANNELS"],
             &["caller(", "db::users::get(", "preview_roles("],
         ),
     ),
@@ -1155,6 +1155,7 @@ const OUTBOUND: &[(&str, &str, &[&str])] = &[
         &[
             "server_permissions(actor)",
             "Permissions::MANAGE_ROLES",
+            "Permissions::MANAGE_CHANNELS",
             "channel_permissions(actor,",
             "Permissions::VIEW_CHANNEL",
         ],

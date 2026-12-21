@@ -2,7 +2,7 @@
 
 Open [Sideband workspace](../Sideband%20workspace.figcraft) → **Design system** → **Fields and spacing · #173, #179** → **Fields and spacing**. Select a size beside any example. Escape returns here from each main screen.
 
-Select Search or Position to simulate validation. Open Delete Editor and cancel. In Welcome choose Emoji and then the first smile. Select the username in Profile to try an invalid value. At 125%, use the down arrow or scrollbar to see the lower part of the form.
+Select Search or Position to simulate validation. The Roles example now leads to the [current roles and permissions flow](roles-volume.md). In Welcome choose Emoji and then the first smile. Select the username in Profile to try an invalid value. At 125%, use the down arrow or scrollbar to see the lower part of the form.
 
 In **Welcome · Formatting**, drag the lower-right grip or select Expand. Use Collapse to return to 120 px. Try the scrollbar or Down arrow to reach the cover. At 125%, the first step after Expand shows the writing area and the second shows the cover. Use Up to return. The prototype simulates resizing between two heights. In the app a vertical drag adjusts the height continuously and Enter or Space activates the button. Keep text, selection and paragraph breaks when resizing. Preview and Publish stay visible.
 
@@ -48,7 +48,7 @@ The 125% examples represent 760 × 600. The desktop examples include both themes
 - Notifications · Server mute · compact
 - Notifications · Server mute · 125%
 
-## Server administration → Role spacing · #177, #179
+## Server administration → Archive · Role spacing · #177, #179
 
 - Roles · Create role focus · desktop
 - Roles · Create role focus · compact

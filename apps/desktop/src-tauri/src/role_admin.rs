@@ -66,6 +66,12 @@ pub struct RoleFields {
     permissions: String,
 }
 #[derive(Deserialize, TS)]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct ExpectedOverride {
+    allow: String,
+    deny: String,
+}
+#[derive(Deserialize, TS)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -77,6 +83,7 @@ pub enum RoleAction {
         fields: RoleFields,
     },
     Edit {
+        expected: RoleFields,
         role: String,
         fields: RoleFields,
     },
@@ -88,16 +95,29 @@ pub enum RoleAction {
         before: Option<String>,
     },
     Assign {
+        expected: Vec<String>,
         member: String,
         roles: Vec<String>,
     },
     Override {
+        expected: ExpectedOverride,
         channel: String,
         role: String,
         allow: String,
         deny: String,
     },
 }
+fn guarded_error(error: ss_client_core::Error) -> ApiError {
+    match error {
+        ss_client_core::Error::Server { code, message, .. }
+            if code == v1::ErrorCode::Conflict as i32 =>
+        {
+            ApiError::new("stale_role", message)
+        }
+        other => api_error(other),
+    }
+}
+
 fn invalid(message: &str) -> ApiError {
     ApiError::new("invalid_role", message)
 }
@@ -254,13 +274,14 @@ pub async fn role_access(
     server_id: String,
     member: String,
     roles: Vec<String>,
+    proposed: Option<ss_client_core::role_admin::ProposedOverride>,
 ) -> Result<ss_client_core::role_admin::RoleAccess, ApiError> {
     let server = parse_server_id(&server_id)?;
     let client = state
         .client(&server)
         .ok_or_else(|| invalid("Server is disconnected"))?;
     client
-        .role_access(parse(&member)?, &roles)
+        .role_access(parse(&member)?, &roles, proposed)
         .await
         .map_err(api_error)
 }
@@ -288,6 +309,38 @@ pub async fn role_admin_action(
 ) -> Result<(), ApiError> {
     perform(&state, &server_id, action).await
 }
+
+fn role_update(
+    policy: &RoleSnapshot,
+    role: &str,
+    input: &RoleFields,
+    expected: RoleFields,
+) -> Result<v1::UpdateRole, ApiError> {
+    let (name, color, permissions) = fields(input)?;
+    if color.is_none()
+        && !policy.supports_v2
+        && policy
+            .roles
+            .iter()
+            .any(|r| r.id == role && r.color.is_some())
+    {
+        return Err(invalid("Update the server to clear role colors"));
+    }
+    Ok(v1::UpdateRole {
+        expected: Some(v1::ExpectedRoleFields {
+            name: expected.name,
+            color: expected.color,
+            permissions: mask(&expected.permissions)?,
+        }),
+        role_id: wire(role)?,
+        name: Some(name),
+        color,
+        permissions: Some(permissions),
+        clear_color: color.is_none(),
+        position: None,
+    })
+}
+
 async fn perform(state: &AppState, server: &str, action: RoleAction) -> Result<(), ApiError> {
     let server = parse_server_id(server)?;
     let client = state
@@ -314,30 +367,14 @@ async fn perform(state: &AppState, server: &str, action: RoleAction) -> Result<(
                 .map_err(api_error)?;
         }
         RoleAction::Edit {
+            expected,
             role,
             fields: input,
         } => {
-            let (name, color, permissions) = fields(&input)?;
-            if color.is_none()
-                && !policy.supports_v2
-                && policy
-                    .roles
-                    .iter()
-                    .any(|r| r.id == role && r.color.is_some())
-            {
-                return Err(invalid("Update the server to clear role colors"));
-            }
             client
-                .update_role(v1::UpdateRole {
-                    role_id: wire(&role)?,
-                    name: Some(name),
-                    color,
-                    permissions: Some(permissions),
-                    clear_color: color.is_none(),
-                    position: None,
-                })
+                .update_role(role_update(&policy, &role, &input, expected)?)
                 .await
-                .map_err(api_error)?;
+                .map_err(guarded_error)?;
         }
         RoleAction::Delete { role } => client
             .delete_role(v1::DeleteRole {
@@ -357,27 +394,42 @@ async fn perform(state: &AppState, server: &str, action: RoleAction) -> Result<(
                 .await
                 .map_err(api_error)?;
         }
-        RoleAction::Assign { member, roles } => client
+        RoleAction::Assign {
+            member,
+            roles,
+            expected,
+        } => client
             .set_user_roles(v1::SetUserRoles {
+                expected: Some(v1::ExpectedAssignments {
+                    role_ids: expected
+                        .iter()
+                        .map(|id| wire(id))
+                        .collect::<Result<_, _>>()?,
+                }),
                 user_id: wire(&member)?,
                 role_ids: roles.iter().map(|id| wire(id)).collect::<Result<_, _>>()?,
             })
             .await
-            .map_err(api_error)?,
+            .map_err(guarded_error)?,
         RoleAction::Override {
+            expected,
             channel,
             role,
             allow,
             deny,
         } => client
             .set_channel_override(v1::SetChannelOverride {
+                expected: Some(v1::ExpectedOverride {
+                    allow: mask(&expected.allow)?,
+                    deny: mask(&expected.deny)?,
+                }),
                 channel_id: wire(&channel)?,
                 role_id: wire(&role)?,
                 allow: mask(&allow)?,
                 deny: mask(&deny)?,
             })
             .await
-            .map_err(api_error)?,
+            .map_err(guarded_error)?,
     }
     Ok(())
 }

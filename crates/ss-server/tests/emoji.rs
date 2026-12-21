@@ -1072,6 +1072,7 @@ async fn removing_your_own_needs_create_emoji_and_removing_any_needs_manage_emoj
     };
     ada_session
         .ack(Msg::SetUserRoles(v1::SetUserRoles {
+            expected: None,
             user_id: id_to_bytes(cara.id),
             role_ids: vec![role.id.clone()],
         }))

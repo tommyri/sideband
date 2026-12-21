@@ -13,6 +13,7 @@ use ss_client_core::{
 async fn deny(owner: &Client, room: Id, denied: Permissions) {
     owner
         .set_channel_override(v1::SetChannelOverride {
+            expected: None,
             channel_id: wire(room),
             role_id: wire(db::EVERYONE_ROLE_ID),
             deny: denied.bits(),

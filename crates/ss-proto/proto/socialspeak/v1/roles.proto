@@ -48,6 +48,15 @@ message UpdateRole {
   optional int32 position = 5;
   // Clear color explicitly; takes precedence over color when true.
   bool clear_color = 6;
+  // When present, reject an edit if these fields changed since the editor opened.
+  ExpectedRoleFields expected = 7;
+}
+
+// Original editable fields. Position is managed by MoveRole.
+message ExpectedRoleFields {
+  string name = 1;
+  optional uint32 color = 2;
+  uint64 permissions = 3;
 }
 
 // Move immediately before a role in highest-first order; absent means bottom.
@@ -68,6 +77,13 @@ message SetUserRoles {
   bytes user_id = 1;
   // Full set of role ids. Roles omitted here are removed.
   repeated bytes role_ids = 2;
+  // When present, compare the saved assignments before replacing them.
+  ExpectedAssignments expected = 3;
+}
+
+// A present, empty list means the member had only the automatic role.
+message ExpectedAssignments {
+  repeated bytes role_ids = 1;
 }
 
 // Set the allow and deny masks of one role in one channel.
@@ -80,6 +96,14 @@ message SetChannelOverride {
   uint64 allow = 3;
   // Bits revoked in this channel.
   uint64 deny = 4;
+  // When present, reject an edit if this rule changed since it was loaded.
+  ExpectedOverride expected = 5;
+}
+
+// Original masks. A missing override has two zero masks.
+message ExpectedOverride {
+  uint64 allow = 1;
+  uint64 deny = 2;
 }
 
 // A role was created.

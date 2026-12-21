@@ -19,7 +19,7 @@ use ss_audio::{
     processing::{Chain, EchoPath, MAX_RENDER_BATCH},
     vad::Vad,
 };
-use ss_core::{Id, VoiceProfile};
+use ss_core::VoiceProfile;
 
 use crate::{
     ClientEvent,
@@ -30,6 +30,7 @@ use super::{
     AudioConfig, AudioSource, Cue, DeviceBackend, TalkGate, VoiceDeviceState,
     graph::{GraphSnapshot, TrackSpec, VoiceGraph},
     host::{self, Duplex, DuplexConfig, Host, Hosts, Input, Output},
+    playback::Playback,
 };
 
 pub(super) enum Update {
@@ -40,11 +41,6 @@ pub(super) enum Update {
     Tracks {
         own: u32,
         remote: Vec<TrackSpec>,
-    },
-    User {
-        user: Id,
-        gain: f32,
-        muted: bool,
     },
     Cue(Cue),
     Preview(Cue),
@@ -97,6 +93,7 @@ impl PttState {
 }
 
 pub(super) struct Shared {
+    pub playback: Playback,
     pub stats: RwLock<WorkerStats>,
     ptt: Mutex<PttState>,
     may_speak: AtomicBool,
@@ -194,6 +191,7 @@ pub(super) async fn start(
     let (updates, update_rx) = mpsc::sync_channel(256);
     let (incoming, incoming_rx) = mpsc::sync_channel(1024);
     let shared = Arc::new(Shared {
+        playback: Playback::default(),
         stats: RwLock::new(WorkerStats::default()),
         ptt: Mutex::default(),
         may_speak: AtomicBool::new(false),
@@ -1138,8 +1136,8 @@ impl Runtime {
             Update::Tracks { own, remote } => {
                 self.graph.set_track_id(own);
                 self.graph.sync_tracks(&remote, self.epoch.elapsed());
+                self.shared.playback.invalidate();
             }
-            Update::User { user, gain, muted } => self.graph.set_user(user, gain, muted),
             Update::Preview(cue) => self.graph.preview(cue),
             Update::Cue(cue) => {
                 if self.shared.cue_mask.load(Ordering::Relaxed) & cue.bit() != 0 {
@@ -1363,6 +1361,7 @@ impl Runtime {
     }
 
     fn render_once(&mut self) {
+        self.shared.playback.refresh(&mut self.graph);
         let deaf = self.shared.deaf.load(Ordering::Relaxed);
         self.graph
             .restrict_cues(self.shared.cue_mask.load(Ordering::Relaxed));
@@ -1909,6 +1908,7 @@ fn push_playback(producer: &mut Producer<f32>, frame: &StereoFrame) -> bool {
 mod tests {
     use bytes::Bytes;
     use ss_audio::vad;
+    use ss_core::Id;
 
     use super::{
         super::graph::tests::{Expected, assert_bursts},
@@ -1932,6 +1932,7 @@ mod tests {
         let (_, update_rx) = mpsc::sync_channel(1);
         let (_, incoming_rx) = mpsc::sync_channel(1);
         let shared = Arc::new(Shared {
+            playback: Playback::default(),
             stats: RwLock::new(WorkerStats::default()),
             ptt: Mutex::default(),
             may_speak: AtomicBool::new(true),

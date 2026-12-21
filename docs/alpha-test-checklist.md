@@ -248,16 +248,30 @@ Run I1–I6 once the desktop alpha and VPS image both include [issue #64](https:
 
 ## Mac and Windows · set up a Moderator role
 
-Run MR1–MR6 for [default roles #178](https://github.com/tommyri/sideband/issues/178) and the [custom Moderator template #66](https://github.com/tommyri/sideband/issues/66). Use disposable servers and separate accounts for Admin, a prospective Mod, a peer and a lower-ranked member.
+Run MR1–MR8 for [roles and permissions #208](https://github.com/tommyri/sideband/issues/208), [default roles #178](https://github.com/tommyri/sideband/issues/178) and the [custom Moderator template #66](https://github.com/tommyri/sideband/issues/66). Use disposable servers and separate accounts for Admin, a prospective Mod, a peer and a lower-ranked member.
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| MR1 · Review defaults | Claim a new server and open **Roles and permissions**. Review Mod. Also inspect **Create role → Moderator**, then cancel. | Admin belongs to the first account. Mod is unassigned. User is automatic. The separate Moderator template still starts with Kick alone. |
-| MR2 · Assign | Give the prospective Mod a lower-ranked custom role. Check **Mod** under **Member roles**. Use **Check access** before and after **Save assignments**. Include a private room and an override denying Manage messages. | The review changes no grants. After saving, the member has both roles and the automatic baseline. The private room stays hidden and the denied permission is absent. |
+| MR1 · Review defaults | Claim a new server and open **Roles and permissions → Roles → Mod**. Also inspect **Create role → Moderator**, then cancel. | Admin belongs to the first account. Mod is unassigned. User is automatic. The separate Moderator template still starts with Kick alone. |
+| MR2 · Assign | Give the prospective Mod a lower-ranked custom role. Find them under **Members** and check **Mod**. Use **Check access** before and after **Save changes**. Include a private room and an override denying Manage messages. | The review changes no grants. After saving, the member has both roles and the automatic baseline. The private room stays hidden and the denied permission is absent. |
 | MR3 · Verify powers | From the second computer try kick, time out, voice mute, deleting another person’s message and sending twice during slow mode. Try a ban and self-promotion. | The five grants work for eligible targets and rooms. A kicked member can rejoin. Ban and self-promotion fail. |
 | MR4 · Check hierarchy | Give another member Mod. Move that peer to a visible full room, then try a hidden destination. Try to kick or mute the peer and move an Admin. | Only the visible peer move succeeds. The peer must also see the destination. |
 | MR5 · Revoke | Inspect the member’s group online and offline. Reconnect, remove Mod while connected and recheck after another reconnect. | The highest role determines the group. Moderation rights disappear. The other grant and automatic User remain. |
 | MR6 · Existing server | Upgrade a server with custom grants and overrides. Cancel **Create Mod**, then confirm it from two admins. Repeat on a server with an existing custom Mod and User. | Upgrade leaves all existing settings unchanged. Only one unassigned Mod is created on confirmation. A custom Mod blocks duplicate creation and retains its permissions. |
+| MR7 · Preview one channel | In **Channels**, choose a visible text channel and Mod, then allow Send messages. Check a member’s access before and after saving. Try Inherit and Deny. | The explanation identifies the decisive role. Only Save changes affects the connected member. Other channels keep their previous rules. |
+| MR8 · Concurrent edits | Change the same assignment or rule from two admin accounts. Save one, then try the other. Repeat with different targets. | The stale edit stays visible and cannot overwrite the newer change. Reload asks before discarding. Independent edits can save. |
+
+## Mac and Windows · adjust a friend’s voice
+
+For [live voice volume #193](https://github.com/tommyri/sideband/issues/193), have two friends talk while one shares sound. Repeat from a voice tile and from **Members** at 760 × 600 and desktop size.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| V1 · Live mix | Drag one voice rapidly from 100% to 65%. Use arrow keys, then Escape and reopen. | Only that voice changes locally. The other voice, shared sound and friends’ mixes stay unchanged. The final value survives closing. |
+| V2 · Mute and reset | Set 0%, then 65%. Mute for me, reset to 100%, then unmute. | Zero does not toggle mute. Reset leaves mute on. Unmuting restores 100%. |
+| V3 · Isolation | Set 65%. Switch rooms, reconnect and restart. Compare another listener profile and server. | The original mix returns only for that profile, server and friend on this computer. |
+| V4 · Recovery | Interrupt the connection while adjusting. In a disposable profile simulate a failed write and close the menu before the failure. | No delayed edit reaches the next call. A failed save restores the last level and reports the problem. |
+| V5 · Moderation | Compare an authorized moderator with a regular member. Drag a participant between rooms in Channels. | Server mute, Kick and Ban respect permission and rank. The member dialog has no move controls. Only permitted moves succeed. |
 
 ## Local profile recovery on an occupied Windows PC
 

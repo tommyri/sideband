@@ -1578,6 +1578,7 @@ async fn permission_changes_refresh_existing_and_newly_visible_channels() {
         .unwrap();
     until(&guest, &mut events, |s| s.messages.contains_key(&general)).await;
     let override_command = |deny: Permissions| v1::SetChannelOverride {
+        expected: None,
         channel_id: wire(general),
         role_id: wire(db::EVERYONE_ROLE_ID),
         allow: 0,
@@ -3140,18 +3141,20 @@ async fn default_roles_preview_mod_with_live_overrides_and_explicit_assignment()
         .await
         .unwrap();
     let assigned = [moderator.to_string()];
-    assert!(guest.role_access(member, &assigned).await.is_err());
-    let preview = owner.role_access(member, &assigned).await.unwrap();
+    assert!(guest.role_access(member, &assigned, None).await.is_err());
+    let preview = owner.role_access(member, &assigned, None).await.unwrap();
     let combined = Permissions::EVERYONE | Permissions::MODERATOR;
     assert_eq!(preview.server, combined.bits().to_string());
     assert_eq!(preview.channels[&channel.to_string()], preview.server);
     assert_eq!(preview.channels[&private.to_string()], "0");
+    assert!(preview.reasons[&private.to_string()].invite_required);
     assert_eq!(
         guest.state().read().permissions(channel),
         Some(Permissions::EVERYONE)
     );
     owner
         .set_channel_override(v1::SetChannelOverride {
+            expected: None,
             channel_id: wire(channel),
             role_id: wire(moderator),
             allow: 0,
@@ -3159,14 +3162,15 @@ async fn default_roles_preview_mod_with_live_overrides_and_explicit_assignment()
         })
         .await
         .unwrap();
-    let blocked = owner.role_access(member, &assigned).await.unwrap();
+    let blocked = owner.role_access(member, &assigned, None).await.unwrap();
     assert_eq!(blocked.channels[&channel.to_string()], "0");
     assert_eq!(
-        owner.role_access(member, &[]).await.unwrap().channels[&channel.to_string()],
+        owner.role_access(member, &[], None).await.unwrap().channels[&channel.to_string()],
         Permissions::EVERYONE.bits().to_string()
     );
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(member),
             role_ids: vec![wire(moderator)],
         })
@@ -3175,6 +3179,7 @@ async fn default_roles_preview_mod_with_live_overrides_and_explicit_assignment()
     assert!(
         guest
             .set_user_roles(v1::SetUserRoles {
+                expected: None,
                 user_id: wire(member),
                 role_ids: vec![wire(db::ADMIN_ROLE_ID)],
             })
@@ -3183,6 +3188,7 @@ async fn default_roles_preview_mod_with_live_overrides_and_explicit_assignment()
     );
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(member),
             role_ids: vec![],
         })
@@ -3221,6 +3227,7 @@ async fn channel_override_reads_require_visible_guild_channels_and_management() 
     assert!(guest.channel_overrides(channel).await.is_err());
     owner
         .set_channel_override(v1::SetChannelOverride {
+            expected: None,
             channel_id: wire(channel),
             role_id: wire(db::EVERYONE_ROLE_ID),
             allow: Permissions::ATTACH_FILES.bits(),
@@ -3246,6 +3253,7 @@ async fn channel_override_reads_require_visible_guild_channels_and_management() 
     assert!(guest.channel_overrides(channel).await.is_ok());
     owner
         .set_channel_override(v1::SetChannelOverride {
+            expected: None,
             channel_id: wire(channel),
             role_id: wire(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -3392,6 +3400,8 @@ async fn public_logo_is_scoped_to_the_current_opted_in_icon() {
 
 #[path = "client_core/live_settings.rs"]
 mod live_settings;
+#[path = "client_core/role_access.rs"]
+mod role_access;
 #[path = "client_core/server_access.rs"]
 mod server_access;
 
@@ -3767,6 +3777,7 @@ async fn search_https_scopes_permissions_and_private_messages() {
     let detached = guest.search_session().await.unwrap();
     owner
         .set_channel_override(v1::SetChannelOverride {
+            expected: None,
             channel_id: wire(channel),
             role_id: wire(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -3889,6 +3900,7 @@ async fn room_delegation_survives_sign_in_and_revokes_live() {
         channel_id: wire(room),
     };
     let access_rule = |room, deny: Permissions| v1::SetChannelOverride {
+        expected: None,
         channel_id: wire(room),
         role_id: wire(db::EVERYONE_ROLE_ID),
         allow: 0,
@@ -3905,6 +3917,7 @@ async fn room_delegation_survives_sign_in_and_revokes_live() {
         .unwrap();
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(own_id(&creator)),
             role_ids: vec![role.id],
         })
@@ -4057,6 +4070,7 @@ async fn private_rooms_grant_immediate_access_and_evict_live() {
         .unwrap();
     owner
         .set_user_roles(v1::SetUserRoles {
+            expected: None,
             user_id: wire(own_id(&creator)),
             role_ids: vec![role.id],
         })
@@ -4130,6 +4144,7 @@ async fn private_rooms_grant_immediate_access_and_evict_live() {
     assert_eq!(member.search_messages(&query).await.unwrap().len(), 1);
     // Admission preserves role overrides for actions inside a visible room.
     let send_rule = |deny| v1::SetChannelOverride {
+        expected: None,
         channel_id: wire(text),
         role_id: wire(db::EVERYONE_ROLE_ID),
         allow: 0,

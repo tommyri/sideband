@@ -7,7 +7,7 @@ use ss_client_core::{
     State,
     authority::{self, Authority},
     state::views::View,
-    storage::Storage,
+    storage::PlaybackSettings,
     unread,
 };
 use ss_core::{Id, Permissions};
@@ -92,6 +92,8 @@ pub struct ParticipantView {
 pub struct ActiveVoiceView {
     #[ts(as = "Option<crate::views::ViewStamp>", optional)]
     pub stamp: crate::views::ViewStamp,
+    #[ts(as = "Option<String>", optional)]
+    pub playback_session: String,
     pub ready: bool,
     pub server_id: String,
     pub channel_id: String,
@@ -190,6 +192,8 @@ pub struct MemberAction {
     pub enabled: Option<bool>,
     pub volume: Option<u16>,
     pub reason: Option<String>,
+    #[ts(optional)]
+    pub playback_session: Option<String>,
 }
 
 fn id(bytes: &[u8]) -> Result<Id, ApiError> {
@@ -269,7 +273,7 @@ fn visible_mentions(state: &State, key: Id) -> u32 {
 fn member_view(
     state: &State,
     server: &ServerId,
-    storage: &dyn Storage,
+    storage: &dyn PlaybackSettings,
     authority: &Authority,
     key: Id,
     member: &ss_client_core::v1::Member,
@@ -293,10 +297,9 @@ fn member_view(
         .collect();
     let rights = authority.rights_over(state, key);
     let presence = member.presence.as_ref();
-    let gain = storage
-        .user_volume(server, key)
-        .map_err(super::commands::api_error)?
-        .unwrap_or(1.0);
+    let (gain, local_muted) = storage
+        .playback(server, key)
+        .map_err(super::commands::api_error)?;
     Ok(MemberView {
         avatar_id: user
             .avatar_attachment_id
@@ -325,9 +328,7 @@ fn member_view(
         can_mute: rights.mute,
         can_move: rights.move_members,
         volume: percent(gain),
-        local_muted: storage
-            .user_muted(server, key)
-            .map_err(super::commands::api_error)?,
+        local_muted,
         bot: user.kind == i32::from(ss_client_core::v1::UserKind::Bot),
         deleted: user.deleted,
         can_timeout: rights.timeout,
@@ -345,7 +346,7 @@ fn channels(state: &State) -> Result<Vec<ChannelView>, ApiError> {
 fn members(
     state: &State,
     server: &ServerId,
-    storage: &dyn Storage,
+    storage: &dyn PlaybackSettings,
     authority: &Authority,
 ) -> Result<Vec<MemberView>, ApiError> {
     state
@@ -441,7 +442,7 @@ pub struct Updates {
 pub fn updates(
     state: &State,
     server: &ServerId,
-    storage: &dyn Storage,
+    storage: &dyn PlaybackSettings,
     active: Option<ActiveVoiceView>,
     profile_id: Option<String>,
     keys: &[ViewKey],
@@ -545,7 +546,7 @@ fn rights(state: &State, authority: &Authority) -> ServerRights {
 pub fn snapshot(
     state: &State,
     server: &ServerId,
-    storage: &dyn Storage,
+    storage: &dyn PlaybackSettings,
     active_voice: Option<ActiveVoiceView>,
     profile_id: Option<String>,
 ) -> Result<ServerView, ApiError> {

@@ -415,6 +415,7 @@ async fn pages_observe_changed_grants_and_room_access_without_replaying_mentions
         .await;
     sender
         .command(Cmd::SetUserRoles(v1::SetUserRoles {
+            expected: None,
             user_id: id_to_bytes(target),
             role_ids: vec![],
         }))

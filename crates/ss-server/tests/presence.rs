@@ -205,6 +205,7 @@ async fn hidden_channel_events_are_not_delivered() {
         &mut admin_stream,
         3,
         Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: secret.clone(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,

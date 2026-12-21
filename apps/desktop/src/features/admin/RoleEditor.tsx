@@ -1,13 +1,21 @@
 import { useState } from 'react'
 import type { AdminRole } from '../../lib/generated/AdminRole'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
-import type { RoleAction } from '../../lib/generated/RoleAction'
-import { has, permissions, toggle } from './roles'
+import {
+  has,
+  heldPermissions,
+  memberName,
+  permissions,
+  roleCount,
+  toggle,
+  type Editor,
+} from './roles'
+import { Back, RoleFooter, RoleHeading, RoleNote } from './RoleControls'
+
 type StartingPoint = 'Custom' | 'Moderator'
 type Draft = { name: string; color: string; mask: string }
 const kickBit = 5
 
-// Rows for permissions the server knows: an older server refuses unknown bits.
 function offered(bit: number, data: RoleSnapshot) {
   if (bit === 19) return !!data.supportsRoomAdmin
   if (bit === 20 || bit === 21) return !!data.supportsCustomEmoji
@@ -15,176 +23,281 @@ function offered(bit: number, data: RoleSnapshot) {
   return true
 }
 
+const fields = (role: AdminRole) => ({
+  name: role.name,
+  color: role.color,
+  permissions: role.permissions,
+})
+const defaults = (role?: AdminRole) => ({
+  name: role?.name ?? '',
+  color: role?.color == null ? '' : '#' + role.color.toString(16).padStart(6, '0'),
+  mask: role?.permissions ?? '0',
+})
+const groups = ['Moderation', 'Server', 'Text and voice']
+const order = [5, 23, 4, ...permissions.map((_, i) => i).filter((i) => ![5, 23, 4].includes(i))]
+
 export function RoleEditor({
-  original,
+  role,
   own,
-  data,
-  busy,
-  save,
-  cancel,
+  editor,
+  remove,
 }: {
-  original: AdminRole | null
+  role?: AdminRole
   own: string
-  data: RoleSnapshot
-  busy: boolean
-  save: (action: RoleAction) => Promise<void>
-  cancel: () => void
+  editor: Editor
+  remove: () => void
 }) {
-  const [startingPoint, setStartingPoint] = useState<StartingPoint>('Custom')
-  const [drafts, setDrafts] = useState<Record<StartingPoint, Draft>>({
-    Custom: {
-      name: original?.name ?? '',
-      color: original?.color == null ? '' : `#${original.color.toString(16).padStart(6, '0')}`,
-      mask: original?.permissions ?? '0',
-    },
-    Moderator: { name: 'Moderator', color: '', mask: toggle('0', kickBit, true) },
-  })
-  const { name, color, mask } = drafts[startingPoint]
-  function update(fields: Partial<Draft>) {
-    setDrafts((previous) => ({
-      ...previous,
-      [startingPoint]: { ...previous[startingPoint], ...fields },
-    }))
+  const { data, busy, dirty, updateDirty, save, close } = editor
+  const [original, setOriginal] = useState<AdminRole>()
+  const [starting, setStarting] = useState<StartingPoint>('Custom')
+  const [drafts, setDrafts] = useState<Partial<Record<StartingPoint, Draft>>>({})
+  const base = original ?? role
+  const initial = defaults(base)
+  const { name, color, mask } =
+    drafts[starting] ??
+    (starting === 'Moderator'
+      ? { name: 'Moderator', color: '', mask: toggle('0', kickBit, true) }
+      : initial)
+  function update(changes: Partial<Draft>) {
+    const next = { name, color, mask, ...changes }
+    const changed =
+      next.name !== initial.name || next.color !== initial.color || next.mask !== initial.mask
+    setOriginal(changed ? base : undefined)
+    setDrafts({ ...drafts, [starting]: changed ? next : undefined })
+    updateDirty(changed || !base)
   }
-  const assigned = data.members.find((m) => m.id === own)?.roleIds ?? []
-  const held = data.roles
-    .filter((r) => r.isDefault || assigned.includes(r.id))
-    .reduce((bits, r) => bits | BigInt(r.permissions), 0n)
-  const grantable = held | BigInt(original?.permissions ?? '0')
-  const canGrantKick = data.administrator || has(held.toString(), kickBit)
+  const held = heldPermissions(data, own)
+  const grantable = held | BigInt(initial.mask)
   const invalidGrant = !data.administrator && (BigInt(mask) & ~grantable) !== 0n
-  const current = data.roles.find((r) => r.id === original?.id)
   const stale =
-    !!original &&
-    (!current ||
-      ['name', 'color', 'permissions'].some(
-        (k) => current[k as keyof AdminRole] !== original[k as keyof AdminRole],
-      ))
+    original &&
+    (!role ||
+      role.name !== original.name ||
+      role.color !== original.color ||
+      role.permissions !== original.permissions ||
+      role.position !== original.position ||
+      !role.editable)
   const disabled =
     busy ||
     !data.manageRoles ||
-    (!!original && !current?.editable) ||
     stale ||
-    (!original && data.createPosition === null)
+    editor.conflict ||
+    (base ? !role?.editable : data.createPosition === null)
+  const members = base
+    ? data.members.filter((m) => base.isDefault || m.roleIds.includes(base.id))
+    : []
+  const changes = permissions.flatMap(([label], bit) =>
+    has(mask, bit) === has(initial.mask, bit)
+      ? []
+      : [
+          has(mask, bit)
+            ? 'Add ' + label + ' to ' + initial.name
+            : 'Remove ' + label + ' from ' + initial.name,
+        ],
+  )
+  if (name !== initial.name) changes.push('Rename to ' + name)
+  if (color !== initial.color) changes.push('Change role color')
+  const affected =
+    members.length === 1
+      ? memberName(members[0]!.name) + ' has this role.'
+      : members.length + ' members have this role.'
+  if (base && !base.editable && !dirty)
+    return (
+      <div className="role-detail">
+        <div className="role-scroll">
+          <RoleHeading title={base.name} detail="Protected role" />
+          <RoleNote title="You can’t edit this role">
+            You can only edit roles below your highest role. Ask a higher-ranked admin for help.
+          </RoleNote>
+        </div>
+        <Back onClick={close}>Back to roles</Back>
+      </div>
+    )
+  const identity = (
+    <div className="role-identity">
+      <label>
+        Name
+        <input
+          required
+          maxLength={100}
+          value={name}
+          onChange={(e) => update({ name: e.target.value })}
+        />
+      </label>
+      <label>
+        Role color
+        <input
+          type="color"
+          value={color || '#94a3b8'}
+          onChange={(e) => update({ color: e.target.value })}
+        />
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={!color}
+          disabled={!data.supportsV2 && !!base}
+          onChange={(e) => update({ color: e.target.checked ? '' : '#94a3b8' })}
+        />
+        Use default color
+      </label>
+    </div>
+  )
+  const index = data.roles.findIndex((r) => r.id === base?.id)
   return (
     <form
+      className="role-detail"
       onSubmit={(e) => {
         e.preventDefault()
-        if (disabled || invalidGrant || !name.trim()) return
-        const fields = {
+        if (disabled || invalidGrant || !name.trim() || (base && !dirty)) return
+        const value = {
           name: name.trim(),
           color: color ? parseInt(color.slice(1), 16) : null,
           permissions: mask,
         }
         void save(
-          original ? { kind: 'edit', role: original.id, fields } : { kind: 'create', fields },
+          base
+            ? { kind: 'edit', role: base.id, fields: value, expected: fields(base) }
+            : { kind: 'create', fields: value },
         )
       }}
     >
-      <h3>{original ? `Edit ${original.name}` : 'Create role'}</h3>
-      {stale && (
-        <p role="alert">This role changed on the server. Cancel and reopen it before saving.</p>
-      )}
-      <fieldset disabled={disabled} className="role-fields">
-        {!original && (
-          <div className="role-start">
-            <fieldset>
-              <legend>Starting point</legend>
-              <div className="role-start-options">
-                {(['Custom', 'Moderator'] as const).map((choice) => (
-                  <label key={choice}>
-                    <input
-                      type="radio"
-                      name="role-start"
-                      value={choice}
-                      checked={startingPoint === choice}
-                      disabled={choice === 'Moderator' && !canGrantKick}
-                      onChange={() => setStartingPoint(choice)}
-                    />
-                    <span>{choice}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <p>
-              {startingPoint === 'Moderator'
-                ? 'Starts with Kick members only. They can disconnect a lower-ranked member, who can join again.'
-                : 'Choose the permissions this role adds.'}
-            </p>
-            <p>
-              Ban members and Manage channels are separate permissions. To manage just one room,
-              appoint a room admin in its settings.
-            </p>
-          </div>
-        )}
-        <label>
-          Name
-          <input
-            required
-            maxLength={100}
-            value={name}
-            onChange={(e) => update({ name: e.target.value })}
-          />
-        </label>
-        <label>
-          Role color
-          <input
-            type="color"
-            value={color || '#94a3b8'}
-            onChange={(e) => update({ color: e.target.value })}
-          />
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={!color}
-            disabled={!data.supportsV2 && !!original}
-            onChange={(e) => update({ color: e.target.checked ? '' : '#94a3b8' })}
-          />
-          Use default color
-        </label>
-        {['Server', 'Moderation', 'Text and voice'].map((group) => (
-          <fieldset key={group}>
-            <legend>{group}</legend>
-            {permissions.map(
-              ([label, section, hint], bit) =>
-                section === group &&
-                offered(bit, data) && (
-                  <label className="permission-choice" key={label}>
+      <div className="role-scroll">
+        <RoleHeading
+          title={base?.name ?? 'Create role'}
+          detail={
+            base
+              ? 'Role permissions · ' + roleCount(members.length)
+              : 'Choose the permissions this role adds.'
+          }
+        />
+        <fieldset className="role-fields" disabled={disabled}>
+          {!base && (
+            <>
+              <fieldset>
+                <legend>Starting point</legend>
+                <div className="role-options">
+                  {(['Custom', 'Moderator'] as const).map((choice) => (
+                    <label key={choice}>
+                      <input
+                        type="radio"
+                        name="role-start"
+                        checked={choice === starting}
+                        disabled={
+                          choice === 'Moderator' &&
+                          !data.administrator &&
+                          !has(held.toString(), kickBit)
+                        }
+                        onChange={() => {
+                          setStarting(choice)
+                          updateDirty(true)
+                        }}
+                      />
+                      <span>{choice}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              {starting === 'Moderator' && (
+                <p>
+                  Starts with Kick members only. Banning members and managing channels are separate
+                  permissions.
+                </p>
+              )}
+              {identity}
+            </>
+          )}
+          {groups.map((group) => (
+            <fieldset key={group} className="role-choices" aria-label={group}>
+              {group !== 'Moderation' && <legend>{group}</legend>}
+              {order.map((bit) => {
+                const [label, section, hint] = permissions[bit]!
+                if (group !== section || !offered(bit, data)) return null
+                const locked =
+                  !data.administrator && !has(grantable.toString(), bit) && !has(mask, bit)
+                return (
+                  <label key={bit}>
                     <input
                       type="checkbox"
                       checked={has(mask, bit)}
-                      disabled={
-                        !data.administrator && !has(grantable.toString(), bit) && !has(mask, bit)
-                      }
+                      disabled={locked}
                       onChange={(e) => update({ mask: toggle(mask, bit, e.target.checked) })}
                     />
                     <span>
                       {label}
-                      <small>{hint}</small>
+                      <small>{locked ? 'You can’t grant permissions you don’t have.' : hint}</small>
                     </span>
                   </label>
-                ),
-            )}
-          </fieldset>
-        ))}
-        {has(mask, 0) && (
-          <p role="note">
-            Administrator grants unrestricted access, including access to every guild channel.
-          </p>
-        )}
-      </fieldset>
-      <div className="role-editor-actions">
-        <button
-          className="button primary"
-          disabled={disabled || invalidGrant || !name.trim() || [...name.trim()].length > 100}
-        >
-          Save role
-        </button>
-        <button type="button" className="button secondary" disabled={busy} onClick={cancel}>
-          Cancel
-        </button>
+                )
+              })}
+            </fieldset>
+          ))}
+          {base && (
+            <>
+              {identity}
+              {members.length > 0 && <p>Members · {members.map((m) => m.name).join(', ')}</p>}
+              <div className="role-actions">
+                <button
+                  type="button"
+                  className="button secondary"
+                  aria-label={'Move ' + base.name + ' up'}
+                  disabled={dirty || !data.supportsV2 || !data.roles[index - 1]?.editable}
+                  onClick={() =>
+                    void save({ kind: 'move', role: base.id, before: data.roles[index - 1]!.id })
+                  }
+                >
+                  Move up
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  aria-label={'Move ' + base.name + ' down'}
+                  disabled={
+                    dirty ||
+                    !data.supportsV2 ||
+                    !data.roles[index + 1]?.editable ||
+                    (index + 2 < data.roles.length && !data.roles[index + 2]?.editable)
+                  }
+                  onClick={() =>
+                    void save({
+                      kind: 'move',
+                      role: base.id,
+                      before: data.roles[index + 2]?.id ?? null,
+                    })
+                  }
+                >
+                  Move down
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  aria-label={'Delete ' + base.name}
+                  disabled={dirty || base.isDefault}
+                  onClick={remove}
+                >
+                  Delete role
+                </button>
+              </div>
+            </>
+          )}
+        </fieldset>
       </div>
+      <RoleFooter
+        editor={editor}
+        done="Back to roles"
+        create={!base}
+        disabled={disabled || invalidGrant || !name.trim()}
+        stale={stale ? 'This role changed on the server. Reload before saving.' : ''}
+        summary={
+          invalidGrant
+            ? 'You can’t grant permissions you don’t have.'
+            : !base
+              ? null
+              : dirty
+                ? changes.join('. ') + '. ' + affected
+                : 'Scroll for more permissions'
+        }
+      />
     </form>
   )
 }

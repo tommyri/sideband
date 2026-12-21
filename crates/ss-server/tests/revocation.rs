@@ -149,6 +149,7 @@ async fn evicted_when_everyone_is_denied(bit: Permissions) {
         &mut seats.ada,
         3,
         Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: seats.general.clone(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -207,6 +208,7 @@ async fn a_member_moved_in_without_connect_keeps_the_seat() {
         &mut seats.ada,
         4,
         Msg::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: stage.clone(),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,
@@ -362,6 +364,7 @@ async fn hidden_staff_channel() -> Hidden {
             &mut ada,
             request,
             Msg::SetUserRoles(v1::SetUserRoles {
+                expected: None,
                 user_id: id_to_bytes(user),
                 role_ids: vec![role.clone()],
             }),
@@ -382,6 +385,7 @@ async fn hidden_staff_channel() -> Hidden {
             &mut ada,
             request,
             Msg::SetChannelOverride(v1::SetChannelOverride {
+                expected: None,
                 channel_id: staff.clone(),
                 role_id: role,
                 allow,

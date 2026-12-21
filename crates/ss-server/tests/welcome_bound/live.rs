@@ -321,6 +321,7 @@ impl Publisher {
 
     async fn access(&mut self, visible: bool) {
         self.command(Cmd::SetChannelOverride(v1::SetChannelOverride {
+            expected: None,
             channel_id: id_to_bytes(self.room),
             role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
             allow: 0,

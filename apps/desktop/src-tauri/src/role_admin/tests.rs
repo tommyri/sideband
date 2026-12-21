@@ -140,6 +140,7 @@ async fn real_bridge_roles_assignments_reorder_clear_and_delete() {
         &world.owner,
         &world.key,
         RoleAction::Assign {
+            expected: vec![],
             member: guest.clone(),
             roles: vec![role.clone()],
         },
@@ -160,6 +161,7 @@ async fn real_bridge_roles_assignments_reorder_clear_and_delete() {
         &world.owner,
         &world.key,
         RoleAction::Edit {
+            expected: input("Helper"),
             role: role.clone(),
             fields: edited,
         },
@@ -172,6 +174,18 @@ async fn real_bridge_roles_assignments_reorder_clear_and_delete() {
             .is_some_and(|r| r.name == "Guide" && r.color.is_none())
     })
     .await;
+    let stale = perform(
+        &world.owner,
+        &world.key,
+        RoleAction::Edit {
+            expected: input("Helper"),
+            role: role.clone(),
+            fields: input("Assistant"),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(stale.code, "stale_role");
     perform(
         &world.owner,
         &world.key,
@@ -268,6 +282,7 @@ async fn the_server_validates_the_bits_the_shell_passes_through() {
         &world.owner,
         &world.key,
         RoleAction::Edit {
+            expected: input("Helper"),
             role,
             fields: edited,
         },
@@ -459,6 +474,7 @@ async fn new_moderator_can_kick_an_ordinary_member_but_cannot_ban_or_delete_chan
         &world.owner,
         &world.key,
         RoleAction::Assign {
+            expected: vec![],
             member: display(&moderator_id).unwrap(),
             roles: vec![display(&role).unwrap()],
         },
