@@ -500,7 +500,11 @@ pub async fn use_public_certificate(
 }
 
 #[tauri::command]
-pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Result<(), ApiError> {
+pub async fn remove_server(
+    state: State<'_, AppState>,
+    server_id: String,
+    local_only: Option<bool>,
+) -> Result<(), ApiError> {
     let _operation = state.operations.lock().await;
     crate::voice::stop(&state, Some(&server_id)).await?;
     let saved = crate::profile::catalog::server_list(
@@ -535,16 +539,19 @@ pub async fn remove_server(state: State<'_, AppState>, server_id: String) -> Res
         ));
     }
     while pending.join_next().await.is_some() {}
-    for (_, path) in crate::profile::selection::paths(&state.profile_path)? {
-        crate::profile::catalog::forget(&path, &id)?;
+    let local = local_only.unwrap_or(false);
+    if !local {
+        for (_, path) in crate::profile::selection::paths(&state.profile_path)? {
+            crate::profile::catalog::forget(&path, &id)?;
+        }
+        state.profile_sync.nudge();
     }
-    state.profile_sync.nudge();
     state.emoji.forget(&id).await;
     // Keep the certificate pin: removing a server must not erase protection
     // against an unexpected certificate when it is added again.
     state
         .storage
-        .write(move |storage| storage.remove(&server_id))
+        .write(move |storage| storage.forget_server(&server_id, local))
         .await
         .inspect(|()| state.directory_changed())
         .map_err(super::commands::api_error)
@@ -641,10 +648,37 @@ pub async fn reorder_servers(
     )?
     .into_iter()
     .map(|(s, _)| s)
+    .filter(|s| !state.storage.hidden(&s.id))
     .collect();
     state
         .storage
         .write(move |storage| storage.reorder(&server_ids, known))
+        .await
+        .inspect(|()| state.directory_changed())
+        .map_err(super::commands::api_error)
+}
+
+#[tauri::command]
+pub async fn rename_on_device(
+    state: State<'_, AppState>,
+    server_id: String,
+    name: Option<String>,
+) -> Result<(), ApiError> {
+    let name = crate::profile::selection::server_name(name.as_deref())?;
+    let _operation = state.operations.lock().await;
+    let id = super::commands::parse_server_id(&server_id)?;
+    let saved = state.storage.servers().iter().any(|s| s.id == server_id);
+    if state.storage.hidden(&server_id)
+        || (!saved
+            && !crate::profile::selection::memberships(&state.profile_path)?
+                .iter()
+                .any(|m| m.server_id().ok().as_ref() == Some(&id)))
+    {
+        return Err(ApiError::new("invalid_server", "Unknown server."));
+    }
+    state
+        .storage
+        .write(move |s| s.name_on_device(server_id, name))
         .await
         .inspect(|()| state.directory_changed())
         .map_err(super::commands::api_error)

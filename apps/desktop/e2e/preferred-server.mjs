@@ -60,7 +60,7 @@ export async function checkPreferredServer(page, url) {
       command,
     )
   await page.goto(url)
-  await page.getByText('Connect when you’re ready.').waitFor()
+  await page.getByRole('heading', { name: 'Your servers' }).waitFor()
   assert.deepEqual(await requests('connect'), [])
   await button('Settings').click()
   await button('Startup').click()
@@ -144,7 +144,7 @@ export async function checkPreferredServer(page, url) {
   }
   await startup.uncheck()
   await page.reload()
-  await page.getByText('Connect when you’re ready.').waitFor()
+  await page.getByRole('heading', { name: 'Your servers' }).waitFor()
   assert.deepEqual(await requests('connect'), [])
 }
 
@@ -171,6 +171,7 @@ export async function checkSavedRetry(page, url) {
   })
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.goto(url)
+  await button('Night Shift').click()
   await button('Connect as Tommy').click()
   await page.getByText('We couldn’t reconnect in time').waitFor()
   await button('Summary for host').click()

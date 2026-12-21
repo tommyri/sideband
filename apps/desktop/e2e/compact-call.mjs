@@ -1,3 +1,4 @@
+import { checkServerHome, checkEnrollment, checkHomeManagement } from './server-home.mjs'
 import { checkLocalProfiles } from './local-profiles.mjs'
 import { checkServerAccess } from './server-access.mjs'
 import { checkSyncServers } from './sync-servers.mjs'
@@ -1270,6 +1271,10 @@ test('connect to Welcome, read chat, and join from compact and wide Windows layo
       httpsPort: 8443,
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await page
+      .getByRole('navigation', { name: 'Servers' })
+      .getByRole('button', { name: 'Night Shift', exact: true })
+      .click()
     const connect = page.getByRole('button', { name: 'Connect as jules' })
     await assertReachable(connect)
     assert.equal(await page.getByLabel('Password', { exact: true }).count(), 0)
@@ -1341,6 +1346,10 @@ for (const firstJoin of [true, false]) {
       },
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await page
+      .getByRole('navigation', { name: 'Servers' })
+      .getByRole('button', { name: firstJoin ? 'Add server' : 'Friday Games', exact: true })
+      .click()
     const options = page.getByRole('button', { name: 'Sign-in options' })
     if (!firstJoin) await options.press('Enter')
     const dialog = page.getByRole('dialog')
@@ -1374,6 +1383,7 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
     registrationMode: 'invite',
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
   const dialog = page.getByRole('dialog')
   const address = dialog.getByLabel('Server address or invitation')
   const https = dialog.getByLabel('HTTPS port', { exact: false })
@@ -1428,6 +1438,10 @@ test('keyring failures explain how to retry without starting a new identity', as
     profileName: 'Jules',
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page
+    .getByRole('navigation', { name: 'Servers' })
+    .getByRole('button', { name: 'Friday Games', exact: true })
+    .click()
   const options = page.getByRole('button', { name: 'Sign-in options' })
   await options.waitFor()
   const dialog = page.getByRole('dialog')
@@ -1479,6 +1493,10 @@ test('saved server options confirm the sole profile and return focus at 760 × 6
   t.after(() => page.close())
   await page.addInitScript(connectRoom, { roomName, savedProfile: true, profileName: 'Jules' })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page
+    .getByRole('navigation', { name: 'Servers' })
+    .getByRole('button', { name: 'Night Shift', exact: true })
+    .click()
   const options = page.getByRole('button', { name: 'Sign-in options' })
   await options.focus()
   await page.keyboard.press('Enter')
@@ -1875,6 +1893,7 @@ test('start with the invitation and keep the verified server during profile link
   page.setDefaultTimeout(5000)
   await page.addInitScript(connectRoom, { roomName, firstJoin: true, registrationMode: 'invite' })
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
   const dialog = page.getByRole('dialog').first()
   await dialog.getByRole('heading', { name: 'Join a server' }).waitFor()
   const address = dialog.getByLabel('Server address or invitation')
@@ -2144,6 +2163,7 @@ test('restore from a verified address, then confirm the restored membership', as
     }
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+  await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
   await page.getByLabel('Server address or invitation').fill('games.example')
   await page.getByText('Advanced connection options').click()
   await page.getByLabel('HTTPS port').fill('8443')
@@ -2467,6 +2487,7 @@ for (const selfSigned of [true, false]) {
     })
     await guest.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await guest.goto(page.url())
+    await guest.getByRole('main').getByRole('button', { name: 'Add server' }).click()
     await guest.evaluate((text) => navigator.clipboard.writeText(text), clipboard)
     const form = guest.getByRole('dialog')
     await form.getByLabel('Server address or invitation').focus()
@@ -3167,6 +3188,7 @@ for (const viewport of [
       startInVoice: false,
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+    await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
     assert.equal(await page.title(), 'Sideband')
     const dialog = page.getByRole('dialog')
     const address = dialog.getByLabel('Server address or invitation')
@@ -3226,6 +3248,7 @@ for (const viewport of [
         secondaryProfile: { id: 'studio', name: 'Studio', username: 'desk.mix', photo: null },
       })
       await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+      await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
       const dialog = page.getByRole('dialog')
       await dialog.getByLabel('Server address or invitation').fill('fridaygames.example')
       await dialog.getByRole('button', { name: 'Find server' }).click()
@@ -3336,6 +3359,10 @@ test('choose a server profile, recover a declined membership and edit the next d
     }
   })
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await page
+    .getByRole('navigation', { name: 'Servers' })
+    .getByRole('button', { name: 'Friday Games', exact: true })
+    .click()
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('heading', { name: 'Choose a profile' }).waitFor()
@@ -4923,6 +4950,12 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test('Server Home layouts and account choices at ' + viewport.width + 'px', async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4000)
+    await checkServerHome(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
   test(
     'local profile management and equal recovery actions at ' + viewport.width + 'px',
     async (t) => {
@@ -4933,3 +4966,17 @@ for (const viewport of [
     },
   )
 }
+
+test('Server Home creates a separate profile and joins without switching', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(4000)
+  await checkEnrollment(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+})
+
+test('Server Home connects the sole member and keeps management local', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(4000)
+  await checkHomeManagement(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+})

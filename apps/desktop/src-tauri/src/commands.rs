@@ -379,7 +379,6 @@ pub(crate) async fn sign_in(
         Some(verified) => verified.clone(),
         None => state.pins.clone(),
     };
-    crate::voice::stop(state, Some(key.as_str())).await?;
     let request = Client::connect_with_storage(address, credentials, pins, store);
     let client = if let Some(startup) = startup {
         // Interrupt the network exchange, but never drop an in-progress catalog write.
@@ -457,13 +456,79 @@ pub async fn connect(
     app: AppHandle,
     state: State<'_, AppState>,
     input: ConnectInput,
+    membership_only: Option<bool>,
+    expected_user_id: Option<String>,
 ) -> Result<ConnectResult, ApiError> {
     let _operation = state.operations.lock().await;
+    let enroll = membership_only.unwrap_or(false);
+    if enroll || expected_user_id.is_some() {
+        let key = ServerId::new(&input.host, input.port)
+            .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
+        let choices = crate::profile::selection::read(&state.profile_path)?.choices(&key, false)?;
+        let chosen = choices
+            .profiles
+            .iter()
+            .find(|p| Some(&p.id) == input.profile_id.as_ref());
+        // A profile slot may have been removed or reused since confirmation.
+        if chosen.is_none_or(|p| p.user_id != expected_user_id)
+            || input.remember_revision.is_some()
+            || input.startup.is_some()
+            || (enroll && (input.mode != "profile" || expected_user_id.is_some()))
+            || (!enroll && input.mode != "linkedProfile")
+        {
+            return Err(ApiError::new(
+                "membership_changed",
+                "This account changed. Review the profiles and try again.",
+            ));
+        }
+    }
     let attempt = input.startup.as_ref().map(|s| s.attempt.clone());
     let (client, profile_id) = connect_client(&state, input).await?;
     let key = client.address().id().map_err(api_error)?;
+    if enroll {
+        // The verified membership was saved by connect_client. Do not publish
+        // this temporary client or disturb the session, voice or share in use.
+        let label =
+            public_server_name(&client.state()).unwrap_or_else(|| client.address().host.clone());
+        client.close().await;
+        state.directory_changed();
+        let status = state
+            .client(&key)
+            .map_or(ConnectionStatus::Disconnected, |c| {
+                status(&c.state().read().connection)
+            });
+        return Ok(ConnectResult {
+            server_id: key.as_str().to_owned(),
+            label,
+            status,
+        });
+    }
+    let preparation = async {
+        let label = prepare_session(&state, &client, &key).await?;
+        crate::voice::stop(&state, Some(key.as_str())).await?;
+        Ok(label)
+    }
+    .await;
+    match preparation {
+        Ok(label) => publish_session(app, &state, client, profile_id, attempt, key, label).await,
+        Err(error) => {
+            client.close().await;
+            Err(error)
+        }
+    }
+}
+
+// Only a fully authenticated session can replace the active client and its event streams.
+async fn publish_session(
+    app: AppHandle,
+    state: &AppState,
+    client: Client,
+    profile_id: Option<String>,
+    attempt: Option<String>,
+    key: ServerId,
+    label: String,
+) -> Result<ConnectResult, ApiError> {
     let server_id = key.as_str().to_owned();
-    let label = prepare_session(&state, &client, &key).await?;
     let mut receiver = client.subscribe();
     let mut saved_label = label.clone();
     let emoji_events = client.subscribe();
@@ -630,6 +695,7 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
     let clients = state.clients();
     let servers = saved
         .into_iter()
+        .filter(|(s, _)| !state.storage.hidden(&s.id))
         .map(|(saved, profile_username)| {
             let server = parse_server_id(&saved.id)?;
             let choices = index.choices(&server, false)?;
@@ -640,6 +706,8 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                 .and_then(|p| p.username.clone());
             let selection = (!choices.profiles.is_empty() || choices.unavailable).then_some(
                 crate::types::ServerProfileSelection {
+                    conflict: choices.conflict,
+                    unavailable: choices.unavailable,
                     memberships: choices
                         .profiles
                         .into_iter()
@@ -675,6 +743,7 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, Api
                     )
                 }),
                 name_syncs: index.names_sync(&server),
+                device_name: state.storage.device_name(&saved.id),
                 local_name,
                 id: saved.id,
                 label: appearance.as_ref().map_or(saved.label, |a| a.name.clone()),

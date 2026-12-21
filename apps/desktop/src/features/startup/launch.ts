@@ -132,10 +132,7 @@ export function openOnLaunch() {
   const app = useAppStore.getState()
   if (useLaunch.getState().started || app.connectOpen) return
   useLaunch.setState({ started: true })
-  if (!app.servers.length) {
-    app.setConnectOpen(true)
-    return
-  }
+  if (!app.servers.length) return
   const { preferred } = useStartupPreference.getState()
   if (!preferred || app.servers.some((s) => !['failed', 'disconnected'].includes(s.status.kind)))
     return

@@ -9,6 +9,7 @@ import { ServerRail } from './components/ServerRail'
 import { subscribeToClientEvents } from './lib/events'
 import { refreshServers, useAppStore } from './store/app-store'
 import { isTauri } from './lib/tauri'
+import { ServerDirectory } from './features/home/ServerDirectory'
 import { ServerHome } from './features/onboarding/ServerHome'
 import { openOnLaunch, stopLaunch, useLaunch, watchLaunch } from './features/startup/launch'
 import { StartupConnection } from './features/startup/StartupConnection'
@@ -25,6 +26,7 @@ import { ToastRegion } from './components/Toast'
 
 export default function App() {
   const server = useAppStore((state) => state.servers.find((s) => s.id === state.selectedServerId))
+  const hasServers = useAppStore((s) => !!s.servers.length)
   const startup = useLaunch((s) => s.current)
   const [links, setLinks] = useState<AppLink[]>([])
   const [startupError, setStartupError] = useState('')
@@ -85,7 +87,9 @@ export default function App() {
       )}
       <div className="app-workspace">
         <ServerRail />
-        {isTauri() ? (
+        {!server && (isTauri() || hasServers) ? (
+          <ServerDirectory />
+        ) : isTauri() ? (
           server && startup?.target.serverId === server.id ? (
             <StartupConnection server={server} current={startup} />
           ) : server && ['connected', 'reconnecting', 'restoring'].includes(server.status.kind) ? (

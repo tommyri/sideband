@@ -134,10 +134,16 @@ pub(super) fn import_path(
     if !primary_path.exists() {
         return Ok(primary_path.to_owned());
     }
-    Ok(primary(primary_path)
+    Ok(new_slot(primary_path).1)
+}
+
+pub(super) fn new_slot(path: &Path) -> (String, PathBuf) {
+    let id = ss_core::Id::generate().to_string();
+    let file = primary(path)
         .join("profile-slots")
-        .join(ss_core::Id::generate().to_string())
-        .join("profile.json"))
+        .join(&id)
+        .join("profile.json");
+    (id, file)
 }
 
 #[derive(Clone, Serialize, TS)]

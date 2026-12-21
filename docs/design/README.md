@@ -17,6 +17,8 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 | Editor page | Where to look |
 |---|---|
 | Settings → Release history · #169 | Start at **History · Updates · compact**. Expand [Release history](release-history-preview.png), then open [the installed release](release-notes-preview.png) or alpha.2. [Walkthrough and frame names](replay/release-history.md) |
+| Drafts · Profile switching (#60, #206) | Earlier exploration. **From invitation to switching** preserves the original Settings proposal. Use **Home · Your servers** for the approved per-server controls. [Walkthrough and frame names](replay/profile-switching.md) · [Replay](replay/profile-switching.py) |
+| Join a server → Server home · Saved servers · #60 | Present **Home · Your servers**. [Cards](server-home-cards-preview.png) open first. Switch to the [compact list](server-home-list-preview.png) or try a [small window](server-home-compact-preview.png). Review [first launch](server-home-first-preview.png), [manage a server](server-home-manage-preview.png) and [switch a live account](server-home-switch-preview.png) under **Chat and voice**. See [Home and profile choices](server-home-interaction-preview.png) in **Interaction plan** and **Compare server layouts** in **Walkthrough index**. [All frames](replay/server-home.md) · [Replay](replay/server-home.py) |
 | Settings → Live mic level · #205 | Start at **Mic level · Listening · compact** and press Enter to simulate [transmitting](audio-level-preview.png). Select the track to preview a different threshold. [Walkthrough and frame names](replay/live-mic.md) |
 | Settings → Voice activation · #205 | In [Sensitivity · Default · compact](audio-sensitivity-preview.png), click either end of the slider or press Right Arrow. Try **Apply** and **Cancel**. [Walkthrough, interaction plan and frame names](replay/voice-sensitivity.md) |
 | Settings and Chat and voice · Updates during voice · #169 | Start at **Update · Update available · compact**. Download while talking, then [choose when to restart](update-voice-preview.png). Press Enter on **Restarting** for the [rejoin offer](update-rejoin-preview.png). [Interaction plan and frame names](replay/voice-updates.md) |
@@ -210,6 +212,13 @@ Inspect the workspace and run just the exports for the frames that changed.
 ```sh
 workspace="docs/design/Sideband workspace.figcraft"
 figcraft-cli info "$workspace"
+figcraft-cli export "$workspace" --page 'Join a server' --node 'Cards · Home' -o docs/design/server-home-cards-preview.png
+figcraft-cli export "$workspace" --page 'Join a server' --node 'List · Home' -o docs/design/server-home-list-preview.png
+figcraft-cli export "$workspace" --page 'Join a server' --node 'Cards · Small window' -o docs/design/server-home-compact-preview.png
+figcraft-cli export "$workspace" --page 'Join a server' --node 'Cards · First launch' -o docs/design/server-home-first-preview.png
+figcraft-cli export "$workspace" --page 'Join a server' --node 'Cards · Manage · Home' -o docs/design/server-home-manage-preview.png
+figcraft-cli export "$workspace" --page 'Chat and voice' --node 'List · Switch · Studio next' -o docs/design/server-home-switch-preview.png
+figcraft-cli export "$workspace" --page 'Interaction plan' --node 'Home and profile choices' -o docs/design/server-home-interaction-preview.png
 figcraft-cli export "$workspace" --page 'Design system' --node 'Fields and spacing' -o docs/design/field-sizes-preview.png
 figcraft-cli export "$workspace" --page 'Server administration' --node 'Welcome · Formatting · 125%' -o docs/design/greeting-editor-preview.png
 figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Channels · Mixed order · desktop' -o docs/design/workspace-chat-preview.png

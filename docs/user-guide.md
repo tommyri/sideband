@@ -43,8 +43,8 @@ or refreshed the invitation page, reopen the original link from your host.
 
 1. Open the invitation your host sent privately. If it opens a web page,
    choose **Open Sideband**. If nothing opens, choose **Copy invitation**
-   or copy the link or whole message from chat. Paste it into
-   **Server address or invitation** on first launch or in **Add server**.
+   or copy the link or whole message from chat. Choose **Add server** on Home and paste it into
+   **Server address or invitation**.
 2. Check the address and ports. Only continue if you trust the person who
    sent the invitation. Choose **Join server** to check the server’s identity.
    You’ll choose a profile before using the invitation. Opening a link
@@ -87,13 +87,27 @@ If the server declines sign-in, check with the host before removing anything.
 Only if the host confirms the account was deleted should you choose **Remove
 server**, add it again and join with a new invitation as a new member.
 
-With manual startup, select the saved server. **Connect as** opens the
-remembered profile. **Connect** lets you confirm a single profile or choose
-between several. **Connect to server** uses a saved session. Each uses the
-saved voice and HTTPS ports. If a session expires, use **Sign-in options**
-to sign in with your profile. Closing the dialog returns to the selected
-server. While adding a server, **Back** lets you correct the address or HTTPS
-port you entered. While open, the app reconnects after a network drop.
+### Manage servers on Home
+
+Select the Sideband mark above the server icons to return to **Your servers**.
+Your connections and calls stay open. Sideband starts with **Server cards**
+and remembers your choice of cards or **Compact list** on this computer.
+
+- **Open** returns to a connected server. **Connect** uses your default
+  profile, or the only account you have there. Choose **Ask each time**
+  if you want to pick between accounts for each visit.
+- Change **Default profile** on a server to set the account for future
+  manual connections on paired devices. You stay signed in as the current
+  account. To change it now, select **Switch…** and confirm the username.
+  Switching ends any call or screen share on that server. Your drafts stay
+  with the original account. Other servers stay connected.
+- Use **⋯** to disconnect, rename or remove a server on this computer.
+  **Remove from this computer** keeps your accounts and paired devices.
+  To bring the server back, add it again and sign in.
+
+If a saved session expires, use **Sign-in options** to sign in with your
+profile. While adding a server, **Back** lets you correct the address or HTTPS
+port. Sideband reconnects after a network drop while the app is open.
 
 ### Connection help
 
@@ -139,7 +153,9 @@ for the measurements and guided tests.
 
 ### Choose what opens on launch
 
-By default, you choose when to connect. On a connected server’s **Welcome**
+By default, Sideband opens Home. Use **On startup → Change…** on Home to
+choose a server and account, or select **Show Home** to stop connecting
+automatically. On a connected server’s **Welcome**
 page, check **Connect to … when Sideband starts** to open that server’s
 Welcome page as the current profile the next time you launch Sideband.
 
@@ -176,7 +192,7 @@ Open **Settings → Profile and devices** to see the profiles on this computer. 
 
 **Already have a profile on Windows?** Keep it. On your Mac, choose **Manage → Link a device** for the profile you want to bring over. In **Profile and devices** on Windows, choose **Link this computer** or **Restore from backup**. Sideband checks whether that identity is already here, even if you gave two profiles the same name.
 
-If both profiles belong to a server, use **Choose** or **Change** beside that server. Check the username and confirm the profile for your next connection. You keep your current connection, call and draft.
+To create a separate profile, choose **Your profiles → Create profile** on Home or **Create profile** in **Profile and devices**. Give it a name and save its own backup. On Home, open the server’s **⋯ → Join with another profile…** and choose a username. An invitation-only server needs a fresh code. Joining adds the account without changing your live connection. Choose **Switch…** when you are ready to use it.
 
 **Remove from this computer** removes only the selected local profile. Disconnect its active servers first. Save a backup and keep the recovery words separately, especially if this is your last copy. Review the name and memberships, then type the exact profile name and choose **Remove locally**. Changes saved only here will be lost. Other computers, server accounts and stored sync copies are separate. To block a lost device, follow [Remove a lost computer](#remove-a-lost-computer).
 
@@ -186,7 +202,7 @@ If both profiles belong to a server, use **Choose** or **Change** beside that se
   before saving. Saving or verifying a copy may ask you to unlock your profile
   key. If no server offers sync, you can still make a recovery backup.
 - **Link a device** creates a five-minute invitation on your chosen sync server. Keep the trusted computer connected. Open the pairing link on the other computer, or choose **I already have a profile → Link this computer** after checking the server. Enter the sync server address and the one-time code. Give the computer a recognizable name. Compare the three words on both screens. If they match and you recognize the computer, select **Allow** on the trusted device, then **Finish linking** on the new one. If they differ, select **Deny request**. You can create a new code and try again. Open a server and sign in with your profile to use your existing membership. Microphone, push-to-talk and notifications stay local to each computer.
-- After linking, joining or removing a server on one computer updates your
+- After linking, joining a server or removing it from a synced profile updates your
   other computers through the sync server, even if they are never online at
   the same time. **Sync servers** shows **Waiting to sync** while this
   computer holds a change the sync server has not received. Keep the computer
@@ -283,7 +299,7 @@ conversation you already trust. Removing the server or opening a different
 invitation for that address won’t replace its saved identity.
 [How Sideband checks a server](security.md#3-tofu-what-it-protects-and-what-it-does-not)
 
-To give a server your own name, choose **Rename…** from the **⋯** menu on its
+For a name just on this computer, choose **⋯ → Rename on this computer…** on Home. Clear it to show the previous name. For a synced name, choose **Rename…** from the **⋯** menu on the server’s
 home page, or right-click its icon in the server rail (Shift+F10 or the Menu
 key also opens that menu). Only you see the name. It follows your profile to
 your paired computers and backups. For a saved server without a linked

@@ -212,6 +212,36 @@ fn remove(
     finish(&state.storage, &path, id, &rec, vault).map_err(|_| unfinished())
 }
 
+fn add_profile(
+    state: &AppState,
+    name: &str,
+    revision: &str,
+    vault: &impl Vault,
+) -> Result<String, ApiError> {
+    let current = list(state)?;
+    if current.revision != revision || current.profiles.is_empty() {
+        return Err(ApiError::new(
+            "profile_changed",
+            "Profiles changed. Review them and try again.",
+        ));
+    }
+    let (id, path) = selection::new_slot(&state.profile_path);
+    super::create(&path, name, vault)?;
+    state.directory_changed();
+    Ok(id)
+}
+
+// Keep first-join retries idempotent. Only this explicit action allocates another slot.
+#[tauri::command]
+pub async fn create_additional_profile(
+    state: State<'_, AppState>,
+    name: String,
+    revision: String,
+) -> Result<String, ApiError> {
+    let _operation = state.operations.lock().await;
+    add_profile(&state, &name, &revision, &vault::System)
+}
+
 #[tauri::command]
 pub async fn local_profiles(state: State<'_, AppState>) -> Result<LocalProfiles, ApiError> {
     let _operation = state.operations.lock().await;
@@ -242,6 +272,28 @@ mod tests {
     use super::*;
     use crate::profile::{backup, create, tests::MemoryVault};
     use ss_net::pins::ServerId;
+
+    #[test]
+    fn creating_a_second_profile_is_independent_and_cannot_replay() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::open(&dir.path().join("pc")).unwrap();
+        let vault = MemoryVault::default();
+        create(&state.profile_path, "Tommy", &vault).unwrap();
+        let before = list(&state).unwrap();
+        let primary = record(&state.profile_path).unwrap().unwrap().profile.key_id;
+        let slot = add_profile(&state, "Studio", &before.revision, &vault).unwrap();
+        let path = selection::path_for(&state.profile_path, &slot).unwrap();
+        let other = record(&path).unwrap().unwrap().profile;
+        assert_ne!(primary, other.key_id);
+        assert!(other.memberships.is_empty());
+        assert_eq!(other.name, "Studio");
+        assert!(add_profile(&state, "Studio", &before.revision, &vault).is_err());
+        assert_eq!(list(&state).unwrap().profiles.len(), 2);
+        assert_eq!(
+            record(&state.profile_path).unwrap().unwrap().profile.key_id,
+            primary
+        );
+    }
 
     #[test]
     fn identical_names_removal_scopes_credentials_and_preserves_the_other_installations() {

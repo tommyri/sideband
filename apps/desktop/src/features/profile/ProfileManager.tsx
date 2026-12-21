@@ -4,12 +4,10 @@ import type { LocalProfile } from '../../lib/generated/LocalProfile'
 import type { LocalProfiles } from '../../lib/generated/LocalProfiles'
 import { localProfiles, removeLocalProfile } from './managementApi'
 import { refreshServers, useAppStore } from '../../store/app-store'
-import { createLocalProfile } from '../onboarding/localProfile'
-import { setServerDefault } from '../onboarding/server-profile-api'
+import { createProfile } from './managementApi'
 import { friendlyError } from '../onboarding/validation'
 import { openSettings, requestSettingsLeave } from '../settings/navigation'
 import { useStartupPreference } from '../startup/preference'
-import { useVoiceStore } from '../voice/store'
 import { refreshProfileDetails } from './details'
 import { DeviceList } from './DeviceList'
 import { DevicePairing } from './pairing/DevicePairing'
@@ -28,15 +26,7 @@ const tasks = {
   backup: 'Manage backup',
 } as const
 type Page =
-  | keyof typeof tasks
-  | 'home'
-  | 'manage'
-  | 'join'
-  | 'restore'
-  | 'remove'
-  | 'create'
-  | 'choose'
-  | 'backupFirst'
+  keyof typeof tasks | 'home' | 'manage' | 'join' | 'restore' | 'remove' | 'create' | 'backupFirst'
 type Props = {
   initial?: Page
   profileId?: string
@@ -44,14 +34,6 @@ type Props = {
   edits: ProfileEdits
   focusName?: boolean
   onInstalling: (busy: boolean) => void
-}
-
-function accounts(profiles: LocalProfile[], serverId: string) {
-  return profiles.flatMap((profile) =>
-    profile.memberships
-      .filter((m) => m.serverId === serverId)
-      .map((m) => ({ profile, username: m.username })),
-  )
 }
 
 function summary(profile: LocalProfile) {
@@ -65,7 +47,6 @@ function ProfileRow({
   profile,
   detail,
   action,
-  selected,
   onClick,
   current,
   distinguish,
@@ -73,13 +54,12 @@ function ProfileRow({
   profile: LocalProfile
   detail: string
   action: string
-  selected?: boolean
   onClick: () => void
   current?: boolean
   distinguish: boolean
 }) {
   return (
-    <div className="local-row" data-selected={selected}>
+    <div className="local-row">
       <ProfileImage {...profile} />
       <div>
         <strong>
@@ -92,7 +72,6 @@ function ProfileRow({
         type="button"
         className="button secondary"
         aria-label={action + ' ' + profile.name + (distinguish ? ', ' + detail : '')}
-        aria-pressed={selected}
         onClick={onClick}
       >
         {action}
@@ -114,10 +93,7 @@ export function ProfileManager({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [typed, setTyped] = useState('')
-  const [choice, setChoice] = useState<{ id: string; name: string; revision: string }>()
-  const [picked, setPicked] = useState<LocalProfile>()
   const [refresh, setRefresh] = useState(0)
-  const servers = useAppStore((s) => s.servers)
   const active = useAppStore(
     (s) => s.servers.find((v) => v.id === s.selectedServerId)?.connectedProfileId,
   )
@@ -133,14 +109,6 @@ export function ProfileManager({
   const page = data && !profile && needsProfile ? 'home' : requestedPage
   const duplicateName = (p: LocalProfile) =>
     profiles.some((other) => other.id !== p.id && other.name === p.name)
-  const members = useVoiceStore((s) => choice && s.views[choice.id]?.members)
-  function accountDetail(id: string, username: string) {
-    const selection = servers.find((s) => s.id === choice?.id)?.profileSelection
-    const userId = selection?.memberships.find((m) => m.profileId === id)?.userId
-    const role = members?.find((m) => m.id === userId && !m.deleted)?.roleName
-    return '@' + username + (role ? ' · ' + role : '')
-  }
-  const multi = servers.filter((s) => s.profileSelection && accounts(profiles, s.id).length > 1)
   const reload = () => setRefresh((v) => v + 1)
   useEffect(() => {
     let live = true
@@ -166,7 +134,9 @@ export function ProfileManager({
       page === 'manage'
         ? el?.querySelector<HTMLElement>('[data-task="' + previous.current + '"]')
         : undefined
-    const input = page === 'remove' ? el?.querySelector<HTMLElement>('input') : undefined
+    const input = ['remove', 'create'].includes(page)
+      ? el?.querySelector<HTMLElement>('input')
+      : undefined
     const heading = el?.querySelector<HTMLElement>('h2')
     if (page !== 'edit') (restored ?? input ?? heading)?.focus()
     previous.current = page
@@ -174,7 +144,6 @@ export function ProfileManager({
   function go(next: Page) {
     setError('')
     setTyped('')
-    setPicked(undefined)
     setPage(next)
   }
   function changed() {
@@ -230,15 +199,6 @@ export function ProfileManager({
       installed()
     })
   }
-  function remember() {
-    if (!choice || !picked) return
-    void run(async () => {
-      await setServerDefault(choice.id, picked.id, choice.revision)
-      await refreshServers()
-      reload()
-      go('home')
-    })
-  }
   const intro = (
     <p>
       You can use a different profile on each server. Linking a profile keeps your other accounts
@@ -246,18 +206,16 @@ export function ProfileManager({
     </p>
   )
   const receive = (
-    <div className="local-actions" data-count={profiles.length ? 2 : 3}>
+    <div className="local-actions" data-count="3">
       <button className="button primary" onClick={() => go('join')}>
         Link this computer
       </button>
       <button className="button secondary" onClick={() => go('restore')}>
         Restore from backup
       </button>
-      {!profiles.length && (
-        <button className="button secondary" onClick={() => go('create')}>
-          Create profile
-        </button>
-      )}
+      <button className="button secondary" onClick={() => go('create')}>
+        Create profile
+      </button>
     </div>
   )
   const cancel = (
@@ -276,7 +234,7 @@ export function ProfileManager({
           className="profile-settings-content"
           ref={container}
           onKeyDown={(event) => {
-            if (event.key === 'Escape' && !busy && ['remove', 'choose', 'create'].includes(page)) {
+            if (event.key === 'Escape' && !busy && ['remove', 'create'].includes(page)) {
               event.preventDefault()
               event.stopPropagation()
               back()
@@ -320,37 +278,6 @@ export function ProfileManager({
                           }}
                         />
                       ))}
-                      {multi.map((s) => {
-                        const selection = s.profileSelection!
-                        const saved = selection.memberships.find(
-                          (m) => m.profileId === selection.defaultId,
-                        )
-                        return (
-                          <div key={s.id} className="local-row local-next">
-                            <div>
-                              <strong>{s.localName || s.label}</strong>
-                              <p>
-                                {saved
-                                  ? 'Next connection  ·  @' + saved.username
-                                  : 'Choose a profile for your next connection.'}
-                              </p>
-                            </div>
-                            <button
-                              className="button secondary"
-                              onClick={() => {
-                                setChoice({
-                                  id: s.id,
-                                  name: s.localName || s.label,
-                                  revision: selection.revision,
-                                })
-                                go('choose')
-                              }}
-                            >
-                              {saved ? 'Change' : 'Choose'}
-                            </button>
-                          </div>
-                        )
-                      })}
                     </div>
                     <footer>{receive}</footer>
                   </div>
@@ -367,7 +294,7 @@ export function ProfileManager({
                   onSubmit={(e) => {
                     e.preventDefault()
                     void run(async () => {
-                      await createLocalProfile(typed.trim())
+                      await createProfile(typed.trim(), data)
                       installed()
                     })
                   }}
@@ -390,38 +317,6 @@ export function ProfileManager({
                     </button>
                   </footer>
                 </form>
-              )}
-              {page === 'choose' && choice && (
-                <div className="local-page">
-                  <h2 tabIndex={-1}>Account for {choice.name}</h2>
-                  <p>
-                    {picked
-                      ? 'Your current connection stays as it is.'
-                      : 'Choose a profile for your next connection. Each account has its own permissions and history.'}
-                  </p>
-                  <div className="local-rows">
-                    {accounts(profiles, choice.id).map(({ profile: p, username }) => (
-                      <ProfileRow
-                        key={p.id}
-                        profile={p}
-                        distinguish={duplicateName(p)}
-                        detail={accountDetail(p.id, username)}
-                        selected={picked?.id === p.id}
-                        action={picked?.id === p.id ? 'Selected' : 'Choose'}
-                        onClick={() => setPicked(p)}
-                      />
-                    ))}
-                  </div>
-                  <p>You can change this later in Profile and devices.</p>
-                  <footer>
-                    {cancel}
-                    {picked && (
-                      <button className="button primary" disabled={busy} onClick={remember}>
-                        Use {picked.name}
-                      </button>
-                    )}
-                  </footer>
-                </div>
               )}
               {page === 'join' && (
                 <DevicePairing

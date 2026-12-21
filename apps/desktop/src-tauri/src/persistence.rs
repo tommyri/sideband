@@ -26,6 +26,11 @@ pub struct SavedServer {
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Data {
     servers: Vec<SavedServer>,
+    // A paired membership can outlive the local entry on Home.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    hidden_servers: std::collections::BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    device_names: BTreeMap<String, String>,
     sessions: BTreeMap<String, String>,
     // Credential identifiers only. The values themselves are in the OS vault.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -224,6 +229,24 @@ impl DesktopStorage {
             .cloned()
     }
 
+    pub fn hidden(&self, id: &str) -> bool {
+        self.data().hidden_servers.contains(id)
+    }
+
+    pub fn device_name(&self, id: &str) -> Option<String> {
+        self.data().device_names.get(id).cloned()
+    }
+
+    pub fn name_on_device(&self, id: String, name: Option<String>) -> Result<(), Error> {
+        self.update(|data| {
+            if let Some(name) = name {
+                data.device_names.insert(id, name);
+            } else {
+                data.device_names.remove(&id);
+            }
+        })
+    }
+
     pub fn servers(&self) -> Vec<SavedServer> {
         self.data().servers.clone()
     }
@@ -249,7 +272,15 @@ impl DesktopStorage {
     }
 
     pub fn remove(&self, id: &str) -> Result<(), Error> {
+        self.forget_server(id, false)
+    }
+
+    pub fn forget_server(&self, id: &str, keep_accounts: bool) -> Result<(), Error> {
         self.update(|data| {
+            if keep_accounts {
+                data.hidden_servers.insert(id.to_owned());
+            }
+            data.device_names.remove(id);
             data.servers.retain(|s| s.id != id);
             data.sessions.remove(id);
             data.sessions
@@ -344,6 +375,7 @@ impl Storage for DesktopStorage {
     fn save_last_server(&self, server: &ServerAddr) -> Result<(), Error> {
         let id = server.id()?.as_str().to_owned();
         self.update(|data| {
+            data.hidden_servers.remove(&id);
             if let Some(saved) = data.servers.iter_mut().find(|s| s.id == id) {
                 saved.https_port = server.https_port;
             } else {
@@ -644,6 +676,34 @@ mod tests {
                 .contains("local_name")
         );
     }
+    #[test]
+    fn home_changes_stay_on_this_device_until_rejoining() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.json");
+        let db = DesktopStorage::open(&path).unwrap();
+        let server = ServerAddr::new("localhost", 5781).unwrap();
+        let id = server.id().unwrap();
+        let key = id.as_str();
+        db.save_last_server(&server).unwrap();
+        db.save_session(&id, "token").unwrap();
+        db.rename(key, Some("Friday".into())).unwrap();
+        db.name_on_device(key.to_owned(), Some("Games".into()))
+            .unwrap();
+
+        let db = DesktopStorage::open(&path).unwrap();
+        assert_eq!(db.device_name(key).as_deref(), Some("Games"));
+        assert_eq!(db.servers()[0].local_name.as_deref(), Some("Friday"));
+        db.forget_server(key, true).unwrap();
+
+        let db = DesktopStorage::open(&path).unwrap();
+        assert!(db.hidden(key));
+        assert!(db.servers().is_empty());
+        assert!(db.device_name(key).is_none());
+        assert!(db.session(&id).unwrap().is_none());
+        db.save_last_server(&server).unwrap();
+        assert!(!DesktopStorage::open(&path).unwrap().hidden(key));
+    }
+
     #[test]
     fn reads_do_not_wait_for_a_write_in_progress() {
         let dir = tempfile::tempdir().unwrap();

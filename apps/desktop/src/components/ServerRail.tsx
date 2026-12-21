@@ -5,7 +5,7 @@ import { ActionMenu } from './ActionMenu'
 import { RenameServerDialog } from '../features/onboarding/RenameServerDialog'
 import { DefaultProfileDialog } from '../features/onboarding/ServerProfiles'
 import { serverName } from '../lib/serverName'
-import { useVoiceStore } from '../features/voice/store'
+import { stopLaunch } from '../features/startup/launch'
 import { ServerMark } from './ServerIdentity'
 
 export function ServerRail() {
@@ -18,24 +18,22 @@ export function ServerRail() {
   const [choosing, setChoosing] = useState<string | null>(null)
   const renamed = servers.find((s) => s.id === renaming)
   const chosen = servers.find((s) => s.id === choosing)
-  const connected = servers.find((s) => s.id === selected && s.status.kind === 'connected')
+  const home = !selected
   const mark = <img src="/brand/sideband-mark.svg" width={32} height={32} alt="" />
   return (
     <nav className="server-rail" aria-label="Servers">
-      {connected ? (
-        <button
-          className="brand-mark icon-button"
-          aria-label="Sideband"
-          title="Welcome"
-          onClick={() => useVoiceStore.getState().select(connected.id, '')}
-        >
-          {mark}
-        </button>
-      ) : (
-        <div className="brand-mark" aria-label="Sideband">
-          {mark}
-        </div>
-      )}
+      <button
+        className="brand-mark icon-button"
+        aria-label="Sideband"
+        aria-current={home ? 'page' : undefined}
+        title="Home"
+        onClick={() => {
+          stopLaunch()
+          select(null)
+        }}
+      >
+        {mark}
+      </button>
       <div className="rail-rule" />
       <div className="server-buttons">
         {servers.map((server) => (

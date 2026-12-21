@@ -10,10 +10,10 @@ interface AppStore {
   events: AppEvent[]
   debugOpen: boolean
   connectOpen: boolean
-  pickerIntent: 'pick' | 'declined' | 'missing' | null
+  pickerIntent: 'join' | 'pick' | 'declined' | 'missing' | null
   connectServer: ServerSummary | null
   reconnectAfterTrust: boolean
-  selectServer: (id: string) => void
+  selectServer: (id: string | null) => void
   addConnection: (
     result: ConnectResult,
     address: { host: string; port: number; httpsPort: number },
@@ -26,7 +26,7 @@ interface AppStore {
     open: boolean,
     server?: ServerSummary,
     reconnectAfterTrust?: boolean,
-    pickerIntent?: 'pick' | 'declined' | 'missing',
+    pickerIntent?: 'join' | 'pick' | 'declined' | 'missing',
   ) => void
 }
 
@@ -54,9 +54,13 @@ export function refreshServers(): Promise<void> {
     reconcileStartup(servers)
     useAppStore.setState((state) => ({
       servers,
+      // Home is a destination. A snapshot must never switch the user away from it.
       selectedServerId: servers.some((s) => s.id === state.selectedServerId)
         ? state.selectedServerId
-        : (servers[0]?.id ?? null),
+        : (!state.servers.length || state.selectedServerId !== null) &&
+            servers[0]?.status.kind === 'connected'
+          ? servers[0].id
+          : null,
     }))
   }
 }

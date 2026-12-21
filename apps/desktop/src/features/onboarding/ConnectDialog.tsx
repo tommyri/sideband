@@ -12,8 +12,8 @@ import { useStore } from 'zustand'
 import { accessFailure, createJoinFlow, recoveryIntent } from './joinFlow'
 import { ChevronRight } from 'lucide-react'
 import { approveFingerprint, connect, probeServer, enablePublicCertificate } from '../../lib/api'
-import type { ApiError, ProbeInput, ServerSummary } from '../../lib/bindings'
-import { useAppStore } from '../../store/app-store'
+import type { ApiError, ConnectInput, ProbeInput, ServerSummary } from '../../lib/bindings'
+import { refreshServers, useAppStore } from '../../store/app-store'
 import {
   accountErrors,
   friendlyError,
@@ -175,7 +175,9 @@ function Onboarding({
   const [httpsPort, setHttpsPort] = useState(
     server && server.httpsPort !== server.port ? String(server.httpsPort) : '',
   )
-  const [flow] = useState(() => createJoinFlow(server, useAppStore.getState().pickerIntent))
+  const [intent] = useState(() => useAppStore.getState().pickerIntent)
+  const enrolling = intent === 'join'
+  const [flow] = useState(() => createJoinFlow(server, intent === 'join' ? null : intent))
   const {
     step,
     operation,
@@ -259,7 +261,7 @@ function Onboarding({
     showIdentity && !existingProfile && !returningProfile && !picking && !recovering && !unsupported
   // An older backup can lack the membership record. An existing key may
   // still sign in without a code. A brand new profile never can.
-  const codeRequired = needsInvite && (step === 'profile' || !!invitation)
+  const codeRequired = needsInvite && (step === 'profile' || !!invitation || enrolling)
   const nameIssue = step === 'profile' ? profileNameIssue(profileName) : undefined
   const accountIssues = registering
     ? accountErrors(username, codeRequired, invite, probe?.name)
@@ -274,6 +276,7 @@ function Onboarding({
   // Known members connect from their rows. New profiles choose Remember
   // only at confirmation unless the mixed picker already offered it.
   const rememberInPicker =
+    !enrolling &&
     choices &&
     (choices.profiles.length > 1 || choices.conflict || picking) &&
     choices.profiles.some((p) => p.username)
@@ -476,7 +479,15 @@ function Onboarding({
     void flow.run(
       'choices',
       () => getServerProfiles(target),
-      done,
+      (list) => {
+        if (!enrolling) return done(list)
+        const available = list.profiles.filter((p) => !p.username)
+        if (!available.length) {
+          setError('Create or link another profile in Your profiles first.')
+          return
+        }
+        done({ ...list, profiles: available, unavailable: false, conflict: false, defaultId: null })
+      },
       (e) => setError(friendlyError(e)),
     )
   }
@@ -647,6 +658,17 @@ function Onboarding({
     const choices = current.destination?.choices
     if (!current.localProfile && !chosen) return
     const returning = !!member || returningProfile
+    const live =
+      savedServer && ['connected', 'reconnecting', 'restoring'].includes(savedServer.status.kind)
+    if (enrolling && (!chosen || chosen.username || !canRegister)) {
+      setError('This server isn’t accepting new accounts. Check with the server admin.')
+      return
+    }
+    if (live && returning && !enrolling) {
+      setError('You’re already connected. Use Switch on Home to change the active account.')
+      return
+    }
+    const keepSession = enrolling || !!live
     if (probe.serverPasswordRequired && !returning && !password) {
       setPrompt({ member, problem: 'required' })
       return
@@ -655,22 +677,30 @@ function Onboarding({
     setError('')
     void flow.run(
       'connect',
-      () =>
-        connect({
+      () => {
+        const input: ConnectInput = {
           ...target,
           ...password,
           ...(invitation && { invitationIdentity: invitation.identity }),
           ...(chosen
             ? {
                 profileId: chosen.id,
-                ...(current.remember && choices ? { rememberRevision: choices.revision } : {}),
+                ...(!keepSession && current.remember && choices
+                  ? { rememberRevision: choices.revision }
+                  : {}),
               }
             : {}),
           username: returning ? '' : username.trim(),
           mode: member || knownUsername ? 'linkedProfile' : 'profile',
           inviteCode: !returning && needsInvite ? invite.trim() : '',
-        }),
-      (result) => add(result, target),
+        }
+        return keepSession ? connect(input, { membershipOnly: true }) : connect(input)
+      },
+      (result) => {
+        if (!keepSession) return add(result, target)
+        close(false)
+        void refreshServers().catch(() => {})
+      },
       (e) => {
         const failure = e as Partial<ApiError> | null
         const problem = passwordProblem(failure?.code, !!password)
@@ -826,11 +856,14 @@ function Onboarding({
         : returningProfile
           ? ''
           : openHint,
-      action: knownUsername
-        ? `Connect as ${knownUsername}`
-        : returningProfile
-          ? 'Sign in with profile'
-          : 'Join with profile',
+      action:
+        enrolling && selected
+          ? 'Join as ' + selected.name
+          : knownUsername
+            ? `Connect as ${knownUsername}`
+            : returningProfile
+              ? 'Sign in with profile'
+              : 'Join with profile',
     },
   }[step]
   const profileSetup = showForm && registering && step === 'profile' && !failure
@@ -1256,6 +1289,7 @@ function Onboarding({
               (selected || (step === 'profile' && !existingProfile)) &&
               showIdentity &&
               !recovering &&
+              !enrolling &&
               !rememberInPicker && (
                 <label className="remember-profile">
                   <input

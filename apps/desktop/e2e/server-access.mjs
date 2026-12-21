@@ -59,6 +59,7 @@ export async function checkServerAccess(page, url) {
         serverPasswordRequired: protectedServer,
       })
       await guest.goto(url)
+      await guest.getByRole('main').getByRole('button', { name: 'Add server' }).click()
       const address = guest.getByLabel('Server address or invitation')
       await address.evaluate((field) => {
         const data = new DataTransfer()
@@ -125,6 +126,10 @@ export async function checkServerAccess(page, url) {
       }
     })
     await returning.goto(url)
+    await returning
+      .getByRole('navigation', { name: 'Servers' })
+      .getByRole('button', { name: 'Night Shift' })
+      .click()
     await returning.getByRole('button', { name: 'Connect as Mina' }).click()
     const prompt = returning.locator('.server-password-dialog')
     await prompt.getByText(/Reconnecting is paused/).waitFor()

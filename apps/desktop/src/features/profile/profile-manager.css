@@ -54,13 +54,6 @@
 .local-row {
   min-height: 72px;
 }
-.local-row[data-selected='true'] {
-  border-color: var(--mint);
-  background: var(--voice-tint);
-}
-.local-next {
-  margin-top: 6px;
-}
 .local-row p {
   margin-top: 3px;
 }

@@ -11,14 +11,17 @@ const LIMIT = 64
 /** Give a saved server the member's own name. An empty name uses the server's. */
 export function RenameServerDialog({
   server,
+  localOnly = !!server.deviceName,
   close,
 }: {
   server: ServerSummary
+  localOnly?: boolean
   close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const [name, setName] = useState(server.localName ?? '')
+  const savedName = localOnly ? server.deviceName : server.localName
+  const [name, setName] = useState(savedName ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -35,14 +38,14 @@ export function RenameServerDialog({
 
   async function save(value: string | null) {
     if (busy) return
-    if (value === (server.localName ?? null)) {
+    if (value === (savedName ?? null)) {
       close()
       return
     }
     setBusy(true)
     setError('')
     try {
-      await renameServer(server.id, value)
+      await renameServer(server.id, value, localOnly)
       await refreshServers()
       close()
     } catch (cause) {
@@ -73,7 +76,9 @@ export function RenameServerDialog({
       <form onSubmit={submit} aria-busy={busy}>
         <header>
           <div>
-            <h2 id="rename-server-title">Rename server</h2>
+            <h2 id="rename-server-title">
+              {localOnly ? 'Rename on this computer' : 'Rename server'}
+            </h2>
             <p>
               {server.label} · {server.host}:{server.port}
             </p>
@@ -95,7 +100,7 @@ export function RenameServerDialog({
             id="rename-server-name"
             autoComplete="off"
             maxLength={LIMIT}
-            placeholder={server.label}
+            placeholder={localOnly ? (server.localName ?? server.label) : server.label}
             value={name}
             disabled={busy}
             aria-describedby={error ? 'rename-server-help rename-server-error' : undefined}
@@ -105,9 +110,11 @@ export function RenameServerDialog({
             }}
           />
           <p id="rename-server-help">
-            {server.nameSyncs
-              ? 'Only you see this name. It syncs to your paired devices.'
-              : 'Only you see this name. It stays on this computer because you sign in to this server with a password.'}
+            {localOnly
+              ? 'Only you see this name on this computer.'
+              : server.nameSyncs
+                ? 'Only you see this name. It syncs to your paired devices.'
+                : 'Only you see this name. It stays on this computer because you sign in to this server with a password.'}
           </p>
           {error && (
             <p id="rename-server-error" role="alert">
@@ -116,14 +123,14 @@ export function RenameServerDialog({
           )}
         </div>
         <footer>
-          {server.localName && (
+          {savedName && (
             <button
               type="button"
               className="button secondary rename-server-reset"
               disabled={busy}
               onClick={() => void save(null)}
             >
-              Use server name
+              {localOnly && server.localName ? 'Use ' + server.localName : 'Use server name'}
             </button>
           )}
           <button type="button" className="button secondary" disabled={busy} onClick={close}>

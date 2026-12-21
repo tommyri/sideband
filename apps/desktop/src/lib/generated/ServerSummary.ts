@@ -16,4 +16,4 @@ localName?: string,
 /**
  * Whether the member's name follows a profile to paired devices.
  */
-nameSyncs?: boolean, host: string, port: number, httpsPort: number, profileUsername?: string, profileSelection?: ServerProfileSelection, connectedProfileId?: string, unread: number, status: ConnectionStatus, stamp?: ViewStamp, appearance?: ServerAppearance, };
+nameSyncs?: boolean, host: string, port: number, httpsPort: number, profileUsername?: string, profileSelection?: ServerProfileSelection, connectedProfileId?: string, unread: number, status: ConnectionStatus, stamp?: ViewStamp, appearance?: ServerAppearance, deviceName?: string, };

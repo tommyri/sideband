@@ -95,7 +95,7 @@ export function ServerHome() {
       ) : (
         <>
           <p>
-            {server.localName && `${server.label} · `}
+            {(server.deviceName || server.localName) && `${server.label} · `}
             {server.host}:{server.port}
             {profile && ` · ${profile.name}`}
           </p>

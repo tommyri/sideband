@@ -26,11 +26,14 @@ export async function getSnapshot(): Promise<AppSnapshot> {
   return invokeBridge<AppSnapshot>('get_snapshot')
 }
 
-export async function connect(input: ConnectInput): Promise<ConnectResult> {
+export async function connect(
+  input: ConnectInput,
+  options?: { membershipOnly?: boolean; expectedUserId?: string },
+): Promise<ConnectResult> {
   if (!isTauri()) {
     throw new Error('Open the installed desktop app to connect to a real server.')
   }
-  return invokeBridge<ConnectResult>('connect', { input })
+  return invokeBridge<ConnectResult>('connect', { input, ...options })
 }
 
 export async function approveFingerprint(input: ApproveFingerprintInput): Promise<void> {
@@ -46,8 +49,8 @@ export function getPublicServerIcon(input: ProbeInput): Promise<string> {
 export function enablePublicCertificate(input: ProbeInput): Promise<ServerProbe> {
   return invokeBridge('use_public_certificate', { input })
 }
-export async function removeServer(serverId: string): Promise<void> {
-  await invokeBridge('remove_server', { serverId })
+export async function removeServer(serverId: string, localOnly = false): Promise<void> {
+  await invokeBridge('remove_server', { serverId, ...(localOnly && { localOnly }) })
   // Removing a server also clears conversation identifiers saved by past builds.
   const prefix = `sideband.conversation.${encodeURIComponent(serverId)}/`
   try {
@@ -74,8 +77,12 @@ export function reorderServers(serverIds: string[]): Promise<void> {
 }
 
 /** Name a server for this member, or pass null to use the server's own name. */
-export function renameServer(serverId: string, name: string | null): Promise<void> {
-  return invokeBridge('rename_server', { serverId, name })
+export function renameServer(
+  serverId: string,
+  name: string | null,
+  localOnly = false,
+): Promise<void> {
+  return invokeBridge(localOnly ? 'rename_on_device' : 'rename_server', { serverId, name })
 }
 
 export async function disconnect(serverId: string, startupAttempt?: string): Promise<void> {

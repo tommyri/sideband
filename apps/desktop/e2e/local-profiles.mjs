@@ -44,6 +44,16 @@ export async function checkLocalProfiles(page, url) {
           .map((p) => ({ ...p, connected: [] }))
         return
       }
+      if (command === 'get_snapshot') {
+        const snapshot = await invoke(command, args)
+        snapshot.servers[0].profileSelection.memberships = profiles.map((p) => ({
+          profileId: p.id,
+          userId: p.id,
+          name: p.name,
+          username: p.memberships[0].username,
+        }))
+        return snapshot
+      }
       if (command === 'set_server_default') window.actions.push(args)
       return invoke(command, args)
     }
@@ -68,13 +78,21 @@ export async function checkLocalProfiles(page, url) {
   await button('Finish linking').click()
   await button('Manage Alex').waitFor()
   await shot('both')
-  await button('Choose').click()
-  await button('Choose Alex').click()
-  await button('Use Alex').click()
-  await button('Manage Alex').waitFor()
-  // Opening via the connected account must not pin later Manage actions to it.
+  assert.equal(await button('Choose').count(), 0)
   await page.keyboard.press('Escape')
   await settings.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Sideband', exact: true }).click()
+  await page.getByRole('button', { name: /Default profile for Night Shift/ }).click()
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Alex @alex/ })
+    .click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await page
+    .getByRole('article', { name: 'Night Shift' })
+    .getByRole('button', { name: 'Open', exact: true })
+    .click()
+  // Opening via the connected account must not pin later Manage actions to it.
   await openDock(page)
   await page.getByRole('button', { name: /^Open profile for / }).click()
   await page.getByRole('button', { name: 'Manage profile' }).click()

@@ -38,6 +38,7 @@ export async function checkBackupReminder(page, url) {
   })
   const button = (name) => page.getByRole('button', { name, exact: true })
   const join = async (create) => {
+    await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
     await page.getByLabel('Server address or invitation').fill('fridaygames.example')
     await button('Find server').click()
     if (create) await page.getByLabel('Profile name').fill('Jules')

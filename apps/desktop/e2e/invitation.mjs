@@ -52,6 +52,8 @@ async function setup(page, url, initial, { preferred = false, selfSigned = true 
     { initial, preferred },
   )
   await page.goto(url)
+  if (!initial && !preferred)
+    await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
 }
 
 export async function checkWebHandoff(page, url) {

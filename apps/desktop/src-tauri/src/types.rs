@@ -109,6 +109,10 @@ pub struct ServerSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub appearance: Option<ServerAppearance>,
+    // Home override on this computer, independent of a paired profile's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub device_name: Option<String>,
 }
 
 /// Public identity projected from the same read as the status stamp. The
@@ -157,6 +161,12 @@ pub struct SavedMembership {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/lib/generated/")]
 pub struct ServerProfileSelection {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub conflict: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub unavailable: bool,
     pub memberships: Vec<SavedMembership>,
     pub default_id: Option<String>,
     pub revision: String,

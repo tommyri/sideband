@@ -23,7 +23,7 @@ type Route = {
   backupFromChat?: boolean
   audioFocus?: AudioSettingsFocus
   audioDevices?: Pick<AudioPreferences, 'input' | 'output'>
-  profileSection?: 'join' | 'pair' | 'backup' | 'device' | 'devices'
+  profileSection?: 'restore' | 'join' | 'pair' | 'backup' | 'device' | 'devices'
 }
 
 export const useSettings = create<{ route: Route | null; visit: number }>(() => ({
