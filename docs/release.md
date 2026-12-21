@@ -21,10 +21,17 @@ approved the publication.
 | Provenance | `SHA256SUMS` per platform and a build provenance attestation for every asset | `SHA256SUMS` and attestations for the binaries and the image |
 
 After release preparation, the frontend checks and Rust dependency audit run in
-parallel. Both must pass before platform CI and packaging start. The workspace
-tests cover the desktop crate on Windows x64, macOS arm64 and Linux x64. An
-Intel Mac release runs the desktop tests on its Intel runner. Standalone desktop
-test builds run the desktop tests on every selected runner.
+one fail-fast matrix. Both must pass before platform CI and packaging start.
+A second fail-fast matrix groups the platform checks, desktop packages with
+their OS signing jobs, and server images selected for the release. A failure
+in either stage cancels queued and running siblings and blocks publication.
+Check the first failed job for the cause. When retrying the same revision,
+make sure every failed or canceled check runs again before approving publication.
+
+The workspace tests cover the desktop crate on Windows x64, macOS arm64 and
+Linux x64. An Intel Mac release runs the desktop tests on its Intel runner.
+Both Mac architectures share one notarization job when selected together.
+Standalone desktop test builds run the desktop tests on every selected runner.
 
 Every job that publishes or reads a release secret starts with a ref check and
 then asks the GitHub API whether its environment has the expected policy

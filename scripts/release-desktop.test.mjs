@@ -6,7 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { parseOptions, validateVersion } from './build-test-desktop.mjs'
 import {
-  desktopChanges, invitationDownload, prepareAssets, publishRelease, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
+  desktopChanges, invitationDownload, prepareAssets, publishRelease, releaseMatrix, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
 } from './release-desktop.mjs'
 
 const commit = 'a'.repeat(40)
@@ -116,6 +116,28 @@ test('selection schedules only requested operating systems and rejects empty sel
 })
 
 const workflow = name => readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8')
+
+test('release matrices schedule every required check exactly once, including the server for alphas', async () => {
+  const [checks, preflight, server] = await Promise.all(['check-platforms', 'preflight', 'release-server'].map(workflow))
+  function jobs(text) {
+    const names = [...text.split('\njobs:\n')[1].matchAll(/^  ([\w-]+):$/gm)].map(match => match[1])
+    for (const name of names) assert(text.includes(`  ${name}:\n    if: inputs.only == '' || inputs.only == '${name}'`))
+    return names
+  }
+  const required = jobs(checks)
+  assert.deepEqual(jobs(preflight), ['frontend', 'dependencies'])
+  const serverTasks = server.match(/task: \[([^\]]+)\]/)[1].split(', ')
+  assert.deepEqual(serverTasks, [...required, 'server'])
+  for (const alpha of [true, false]) {
+    const selected = selectPlatforms({ windows: true, macos: true, macos_intel: !alpha, linux: !alpha })
+    const { include } = releaseMatrix(selected, alpha)
+    assert.deepEqual(include.filter(row => !row.packages).map(row => row.task), alpha ? serverTasks : required)
+    const packages = include.filter(row => row.packages)
+    assert.deepEqual(packages.map(row => row.task), alpha
+      ? ['desktop-windows', 'desktop-macos'] : ['desktop-windows', 'desktop-macos', 'desktop-ubuntu'])
+    assert.deepEqual(packages.flatMap(row => JSON.parse(row.packages).include), selected.include)
+  }
+})
 
 // Exercise the defaults in the actual workflow inputs through the release selector.
 function releaseDefaults(inputs) {

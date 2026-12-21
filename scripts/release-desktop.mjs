@@ -30,6 +30,23 @@ export function selectPlatforms(selection) {
   return { include }
 }
 
+// Each independent check and OS package is a sibling in one fail-fast matrix.
+// Both Mac architectures must finish before the single notarization job runs.
+export function releaseMatrix(platforms, alpha) {
+  const include = ['check', 'windows-media', 'smoke', 'reconnect-chaos'].map(task => ({ task }))
+  if (alpha) include.push({ task: 'server' })
+  const packages = new Map()
+  for (const platform of platforms.include) {
+    const family = platform.os.split('-')[0]
+    if (!packages.has(family)) packages.set(family, [])
+    packages.get(family).push(platform)
+  }
+  for (const [family, targets] of packages) {
+    include.push({ task: `desktop-${family}`, packages: JSON.stringify({ include: targets }) })
+  }
+  return { include }
+}
+
 // One public URL for both artifacts. A missing site keeps the host-assisted
 // path. Never fall through to the site's generic (possibly newer) release.
 export function invitationDownload(env) {
@@ -316,7 +333,7 @@ async function main() {
         await readFile(path.join(root, 'crates/ss-server/Cargo.toml'), 'utf8'))
       if (server !== process.env.RELEASE_VERSION) throw new Error(`ss-server is ${server}; expected ${process.env.RELEASE_VERSION}`)
     }
-    const matrix = selectRelease(process.env)
+    const matrix = releaseMatrix(selectRelease(process.env), process.env.RELEASE_ALPHA === 'true')
     const install = invitationDownload(process.env)
     await appendFile(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\ninstall_url=${install}\n`)
     return

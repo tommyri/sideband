@@ -2,15 +2,22 @@ name: CI preflight
 
 on:
   workflow_call:
+    inputs:
+      only:
+        description: Release matrix entry. Standalone checks run both jobs.
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
   frontend:
+    if: inputs.only == '' || inputs.only == 'frontend'
     uses: ./.github/workflows/check-frontend.yml
 
   dependencies:
+    if: inputs.only == '' || inputs.only == 'dependencies'
     name: Rust dependency audit
     runs-on: ubuntu-24.04
     timeout-minutes: 10

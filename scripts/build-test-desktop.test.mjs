@@ -477,19 +477,45 @@ test('Windows maintenance restores the fast cache, compiles on a miss and never 
   }
 })
 
-test('parallel release jobs retain the platform, media and preflight gates', async () => {
-  const [builds, platforms, media] = await Promise.all(
-    ['workflows/build-desktop-release.yml', 'workflows/check-platforms.yml', 'actions/check-media/action.yml']
+test('release checks fail fast within preflight and across all builds without a write token', async () => {
+  const [desktop, server, tasks, preflight, platforms, packages, images] = await Promise.all(
+    ['build-desktop-release', 'release-server', 'release-task', 'preflight', 'check-platforms', 'package-desktop', 'package-server']
+      .map(name => readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
+  )
+  for (const [workflow, gate] of [[desktop, 'prepare'], [server, 'gate']]) {
+    const checks = jobText(workflow, 'preflight')
+    assert(checks.includes(`needs: ${gate}`))
+    assert.match(checks, /fail-fast: true\s+matrix:\s+check: \[frontend, dependencies\]/)
+    assert(checks.includes('only: ${{ matrix.check }}'))
+    const build = jobText(workflow, 'build')
+    assert(build.includes(`needs: [${gate}, preflight]`))
+    assert.match(build, /fail-fast: true/)
+    assert(build.includes('uses: ./.github/workflows/release-task.yml'))
+    assert(build.includes('task: ${{ matrix.task }}'))
+    assert.doesNotMatch(checks + build, /: write|continue-on-error:/)
+  }
+  assert.match(jobText(server, 'publish'), /needs: \[gate, build\]/)
+  assert(jobText(desktop, 'build').includes('fromJSON(needs.prepare.outputs.matrix)'))
+  assert(jobText(tasks, 'ci').includes('only: ${{ inputs.task }}'))
+  assert(jobText(tasks, 'build').includes('fail_fast: true'))
+  assert(jobText(tasks, 'server-build').includes("if: inputs.task == 'server'"))
+  assert(jobText(platforms, 'check').includes("fail-fast: ${{ inputs.only != '' }}"))
+  assert(jobText(packages, 'package').includes('fail-fast: ${{ inputs.fail_fast }}'))
+  assert.match(jobText(images, 'build'), /fail-fast: true/)
+  assert.doesNotMatch(tasks + platforms + preflight + packages + images, /: write|continue-on-error:/)
+})
+
+test('parallel release jobs retain the platform and media gates', async () => {
+  const [platforms, media] = await Promise.all(
+    ['workflows/check-platforms.yml', 'actions/check-media/action.yml']
       .map(name => readFile(new URL('../.github/' + name, import.meta.url), 'utf8')),
   )
-  for (const job of ['ci', 'preflight']) assert.match(jobText(builds, job), /needs: prepare/)
-  for (const job of ['build', 'server-build']) assert.match(jobText(builds, job), /needs: \[prepare, preflight\]/)
   assert.match(jobText(platforms, 'check'), /if: runner.os != 'Windows'\n +uses: .\/.github\/actions\/check-media/)
   const windows = jobText(platforms, 'windows-media')
   assert.match(windows, /runs-on: windows-2025/)
   assert.match(windows, /uses: .\/.github\/actions\/check-media/)
-  assert.doesNotMatch(windows, /needs:|continue-on-error:|if:/)
-  assert.doesNotMatch(builds + platforms + media, /continue-on-error:/)
+  assert.doesNotMatch(windows, /needs:|continue-on-error:/)
+  assert.doesNotMatch(platforms + media, /continue-on-error:/)
   for (const mode of ['--features dred', '--features rnnoise', '--features aec', '--all-features', '--features screen-share', '--no-default-features']) {
     const commands = media.split('\n').filter(line => line.includes(mode))
     assert(commands.some(line => line.includes('cargo test')), mode)
@@ -499,7 +525,7 @@ test('parallel release jobs retain the platform, media and preflight gates', asy
 
 test('desktop releases omit package tests only for targets in the same-run workspace test matrix', async () => {
   const [release, platforms, standalone, packaging] = await Promise.all(
-    ['build-desktop-release', 'check-platforms', 'test-desktop', 'package-desktop'].map((name) =>
+    ['release-task', 'check-platforms', 'test-desktop', 'package-desktop'].map((name) =>
       readFile(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8')),
   )
   const workspace = jobText(platforms, 'check')

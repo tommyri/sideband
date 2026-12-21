@@ -3,6 +3,10 @@ name: Platform checks
 on:
   workflow_call:
     inputs:
+      only:
+        description: Release matrix entry. Standalone CI runs every check and collects failures.
+        type: string
+        default: ''
       benchmarks:
         type: boolean
         default: false
@@ -17,11 +21,12 @@ env:
 
 jobs:
   check:
+    if: inputs.only == '' || inputs.only == 'check'
     timeout-minutes: 60
     name: check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
+      fail-fast: ${{ inputs.only != '' }}
       matrix:
         include:
           - os: ubuntu-24.04
@@ -53,9 +58,9 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo +nightly fmt --all -- --check
       - name: Workspace lints
-        run: cargo clippy --locked --keep-going --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked ${{ inputs.only == '' && '--keep-going' || '' }} --workspace --all-targets -- -D warnings
       - name: Workspace tests (includes desktop)
-        run: cargo test --locked --workspace --no-fail-fast
+        run: cargo test --locked --workspace ${{ inputs.only == '' && '--no-fail-fast' || '' }}
       - name: Profile recovery and device pairing with native credentials
         if: runner.os == 'Windows' || runner.os == 'macOS'
         run: |
@@ -103,6 +108,7 @@ jobs:
   # On Windows this used to add over ten minutes after the workspace tests.
   # A separate target cache keeps the two jobs from racing to save it.
   windows-media:
+    if: inputs.only == '' || inputs.only == 'windows-media'
     name: Windows optional media checks
     timeout-minutes: 60
     runs-on: windows-2025
@@ -122,6 +128,7 @@ jobs:
           benchmarks: ${{ inputs.benchmarks }}
 
   smoke:
+    if: inputs.only == '' || inputs.only == 'smoke'
     timeout-minutes: 45
     name: container smoke
     runs-on: ubuntu-24.04
@@ -140,6 +147,7 @@ jobs:
         run: bash deploy/smoke.sh
 
   reconnect-chaos:
+    if: inputs.only == '' || inputs.only == 'reconnect-chaos'
     timeout-minutes: 30
     name: reconnect chaos
     runs-on: ubuntu-24.04

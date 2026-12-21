@@ -62,22 +62,33 @@ jobs:
 
   preflight:
     needs: gate
+    strategy:
+      fail-fast: true
+      matrix:
+        check: [frontend, dependencies]
     uses: ./.github/workflows/preflight.yml
-
-  ci:
-    needs: preflight
-    uses: ./.github/workflows/check-platforms.yml
+    with:
+      only: ${{ matrix.check }}
 
   build:
+    name: ${{ matrix.task }}
     needs: [gate, preflight]
-    uses: ./.github/workflows/package-server.yml
+    strategy:
+      fail-fast: true
+      matrix:
+        task: [check, windows-media, smoke, reconnect-chaos, server]
+    uses: ./.github/workflows/release-task.yml
+    permissions:
+      contents: read
+      actions: read
     with:
+      task: ${{ matrix.task }}
       version: ${{ needs.gate.outputs.version }}
 
   publish:
     name: Publish image and release
     timeout-minutes: 20
-    needs: [gate, ci, build]
+    needs: [gate, build]
     runs-on: ubuntu-24.04
     environment: server-release
     permissions:

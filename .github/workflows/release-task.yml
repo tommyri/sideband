@@ -1,0 +1,54 @@
+name: Release checks and packaging
+on:
+  workflow_call:
+    inputs:
+      task:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      install_url:
+        type: string
+        default: ''
+      packages:
+        type: string
+        default: ''
+      updates:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Each call runs one independent part of the caller's fail-fast matrix.
+# A failure reaches the matrix without waiting for unrelated jobs to finish.
+jobs:
+  ci:
+    if: inputs.task != 'server' && inputs.packages == ''
+    uses: ./.github/workflows/check-platforms.yml
+    with:
+      only: ${{ inputs.task }}
+
+  build:
+    if: inputs.packages != ''
+    uses: ./.github/workflows/package-desktop.yml
+    # Only the OS signing jobs read their environment's protection policy.
+    permissions:
+      contents: read
+      actions: read
+    with:
+      fail_fast: true
+      workspace_test_targets: '["x86_64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'
+      matrix: ${{ inputs.packages }}
+      install_url: ${{ inputs.install_url }}
+      version: ${{ inputs.version }}
+      updates: ${{ inputs.updates }}
+      environment: ${{ inputs.updates && 'desktop-signing' || '' }}
+
+  server-build:
+    if: inputs.task == 'server'
+    uses: ./.github/workflows/package-server.yml
+    with:
+      version: ${{ inputs.version }}
+      install_url: ${{ inputs.install_url }}

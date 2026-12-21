@@ -3,6 +3,9 @@ name: Package desktop installers
 on:
   workflow_call:
     inputs:
+      fail_fast:
+        type: boolean
+        default: false
       install_url:
         description: Public revision-specific download route for a matched alpha
         type: string
@@ -43,7 +46,7 @@ jobs:
     permissions:
       contents: read
     strategy:
-      fail-fast: false
+      fail-fast: ${{ inputs.fail_fast }}
       matrix: ${{ fromJSON(inputs.matrix || '{"include":[{"os":"windows-2025","target":"x86_64-pc-windows-msvc"},{"os":"macos-15","target":"aarch64-apple-darwin"},{"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu"}]}') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

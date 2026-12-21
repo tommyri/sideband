@@ -60,35 +60,29 @@ jobs:
 
   preflight:
     needs: prepare
+    strategy:
+      fail-fast: true
+      matrix:
+        check: [frontend, dependencies]
     uses: ./.github/workflows/preflight.yml
+    with:
+      only: ${{ matrix.check }}
 
-  # Run unprivileged platform tests alongside preflight. Packaging still
-  # waits for preflight, and release publication requires all jobs.
-  ci:
-    needs: prepare
-    uses: ./.github/workflows/check-platforms.yml
-
+  # One fail-fast matrix spans platform checks, packaging and OS signing.
+  # Don't start expensive runners until both preflight checks have passed.
   build:
+    name: ${{ matrix.task }}
     needs: [prepare, preflight]
-    uses: ./.github/workflows/package-desktop.yml
-    # actions: read lets the signing jobs check their environment's protection.
+    strategy:
+      fail-fast: true
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    uses: ./.github/workflows/release-task.yml
     permissions:
       contents: read
       actions: read
     with:
-      workspace_test_targets: '["x86_64-unknown-linux-gnu","aarch64-apple-darwin","x86_64-pc-windows-msvc"]'
-      matrix: ${{ needs.prepare.outputs.matrix }}
+      task: ${{ matrix.task }}
+      packages: ${{ matrix.packages || '' }}
       install_url: ${{ needs.prepare.outputs.install_url }}
       version: ${{ inputs.version }}
       updates: ${{ inputs.updates }}
-      # OS code-signing and notarization credentials, if configured, for the
-      # macos-signing and windows-signing jobs only. No updater key.
-      environment: ${{ inputs.updates && 'desktop-signing' || '' }}
-
-  server-build:
-    if: inputs.alpha
-    needs: [prepare, preflight]
-    uses: ./.github/workflows/package-server.yml
-    with:
-      version: ${{ inputs.version }}
-      install_url: ${{ needs.prepare.outputs.install_url }}
