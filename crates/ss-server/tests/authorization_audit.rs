@@ -700,6 +700,12 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         perms_and(&["VIEW_CHANNEL"], &["caller(", "visible_channels("]),
     ),
     (
+        "http/search.rs",
+        "get",
+        "/api/v1/recent-channels",
+        perms_and(&["VIEW_CHANNEL"], &["caller(", "visible_channels("]),
+    ),
+    (
         "http/profile_devices.rs",
         "get",
         "/api/v1/me/profile-devices",

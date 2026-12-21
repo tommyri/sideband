@@ -92,7 +92,7 @@ struct ThumbnailQuery {
 }
 
 async fn thumbnail(
-    Query(ThumbnailQuery { slot }): Query<ThumbnailQuery>,
+    Query(query): Query<ThumbnailQuery>,
     State(state): State<HistoryState>,
     Path(message_id): Path<String>,
     headers: HeaderMap,
@@ -100,7 +100,7 @@ async fn thumbnail(
 ) -> Result<Response, HttpError> {
     let user = caller(&state, &headers).await?;
     let message = parse_id(&message_id)?;
-    let image = authorized_image(&state, user, message, &page, slot).await?;
+    let image = authorized_image(&state, user, message, &page, query.slot).await?;
     let jpeg = state
         .thumbnails
         .get(state.perms.pool(), &page, &image)
@@ -108,7 +108,7 @@ async fn thumbnail(
         .ok_or(HttpError::NotFound)?;
     // A fetch can outlive an edit, deletion, sign-out or visibility grant.
     if caller(&state, &headers).await? != user
-        || authorized_image(&state, user, message, &page, slot).await? != image
+        || authorized_image(&state, user, message, &page, query.slot).await? != image
     {
         return Err(HttpError::NotFound);
     }
