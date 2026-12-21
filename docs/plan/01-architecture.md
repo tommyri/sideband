@@ -235,6 +235,7 @@ Profile numbers, the processing chain, and the jitter target are in
   router.
 - Uploads: size limits, content sniffing, served with `Content-Disposition:
   attachment` for non-image types, never executed.
-- Link previews: fetched server-side with SSRF guards (deny private, loopback,
-  link-local, and multicast ranges after DNS resolution; 5 s timeout; 1 MiB cap;
-  no redirects into denied ranges).
+- The server fetches link metadata under a five-second deadline and a 1 MiB
+  cap per document. It checks host policy and public DNS answers at every
+  hop. Readers request static thumbnails through the authenticated server
+  with a message ID and page URL. See [preview limits](../security.md#9-link-previews-ssrf).

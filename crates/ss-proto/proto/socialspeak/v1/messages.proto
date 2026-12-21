@@ -43,7 +43,7 @@ message LinkPreview {
   optional string title = 2;
   // Page description.
   optional string description = 3;
-  // Preview image URL.
+  // Optional thumbnail metadata. Fetch via the authenticated message thumbnail route only.
   optional string image_url = 4;
   // Site name.
   optional string site_name = 5;
@@ -97,6 +97,8 @@ message Message {
   repeated ReactionSummary reactions = 13;
   // Authoritative, including when empty. Never resolve history by name.
   repeated EmojiRef emoji_refs = 14;
+  // Gifbox post ID. No media URL or cached metadata.
+  optional string gif_id = 15;
 }
 
 // Create an incoming webhook. The token is returned once, on the ack.
@@ -142,6 +144,8 @@ message SendMessage {
   // Client dedupe token, echoed on `MessageCreated`.
   optional string nonce = 5;
   EmojiBindings emoji_bindings = 6;
+  // Selected Gifbox post. May accompany a caption or be sent alone.
+  optional string gif_id = 7;
 }
 
 // Replace a message body.

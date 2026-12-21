@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { BridgeAttachment } from '../../lib/generated/BridgeAttachment'
 import { useDisplay } from '../display/preferences'
 import { errorText } from './api'
@@ -35,7 +35,7 @@ type Media = {
   unsupported?: boolean
 }
 
-export function usePreviews(server: string, external?: string) {
+export function usePreviews(server: string) {
   const [media, setMedia] = useState<Record<string, Media>>({})
   const [transfers] = useState(() => new Map<string, string>())
   const [urls] = useState(() => new Map<string, string>())
@@ -68,12 +68,10 @@ export function usePreviews(server: string, external?: string) {
           attachment: id,
           filename,
           save: false,
-          preview: external,
           autoPreview,
         })
         if (transfers.get(id) !== transfer) return
-        const result: { data: string; mime: string } = external ? JSON.parse(data) : { data, mime }
-        const url = mediaBlob(result.data, result.mime)
+        const url = mediaBlob(data, mime)
         urls.set(id, url)
         update(id, { url })
       } catch (err) {
@@ -88,7 +86,7 @@ export function usePreviews(server: string, external?: string) {
         if (transfers.get(id) === transfer) transfers.delete(id)
       }
     },
-    [external, server, transfers, update, urls],
+    [server, transfers, update, urls],
   )
 
   function unsupported(id: string, kind: string) {
@@ -139,4 +137,86 @@ export function useVisibleMedia(
     }
   }, [kind, file, load])
   return { container, automatic: !!kind }
+}
+
+function watchVisibility(notify: () => void) {
+  document.addEventListener('visibilitychange', notify)
+  return () => document.removeEventListener('visibilitychange', notify)
+}
+const foreground = () => !document.hidden
+
+export function useVisibility() {
+  const container = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    if (!container.current || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(([entry]) => setVisible(!!entry?.isIntersecting))
+    observer.observe(container.current)
+    return () => observer.disconnect()
+  }, [])
+  const shown = useSyncExternalStore(watchVisibility, foreground)
+  return { container, visible: visible && shown }
+}
+
+type BlobData = { data: string; mime: string; title?: string }
+
+// Keep an already loaded item when it scrolls away. The virtual row owns the
+// URL and cancels outstanding work on removal, preference changes or retry.
+export function useVisibleBlob(load: (signal: AbortSignal) => Promise<BlobData | null>) {
+  const { container, visible } = useVisibility()
+  const [media, setMedia] = useState<{
+    url?: string
+    title?: string
+    failed?: boolean
+    removed?: boolean
+  }>()
+  const [attempt, retry] = useState(0)
+  const dispose = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    return () => {
+      dispose.current?.()
+      dispose.current = null
+    }
+  }, [load, attempt])
+  useEffect(() => {
+    if (!visible || dispose.current || media) return
+    const start = async () => {
+      const controller = new AbortController()
+      const { signal } = controller
+      dispose.current = () => controller.abort()
+      try {
+        const item = await load(signal)
+        if (signal.aborted) return
+        dispose.current = null
+        if (!item) {
+          setMedia({ removed: true })
+          return
+        }
+        const url = mediaBlob(item.data, item.mime)
+        dispose.current = () => URL.revokeObjectURL(url)
+        setMedia({ url, title: item.title })
+      } catch {
+        if (!signal.aborted) {
+          dispose.current = null
+          setMedia({ failed: true })
+        }
+      }
+    }
+    queued.add(start)
+    pump()
+    return () => {
+      queued.delete(start)
+    }
+  }, [visible, load, attempt, media])
+  const fail = useCallback(() => setMedia({ failed: true }), [])
+  return {
+    media,
+    container,
+    visible,
+    fail,
+    retry: () => {
+      setMedia(undefined)
+      retry((n) => n + 1)
+    },
+  }
 }

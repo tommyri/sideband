@@ -1,3 +1,4 @@
+import { GifMedia } from './GifMedia'
 import { MemberPhoto } from '../profile/MemberPhoto'
 import { PostingNotice } from '../channels/PostingNotice'
 import { BackupReminder } from '../profile/backup/BackupReminder'
@@ -523,7 +524,7 @@ export function Chat({
                       ↳{' '}
                       {byId.get(message.replyTo)?.content.slice(0, 100) ||
                         byId.get(message.replyTo)?.attachments[0]?.filename ||
-                        'Reply to an earlier message'}
+                        (byId.get(message.replyTo)?.gifId ? 'GIF' : 'Reply to an earlier message')}
                     </button>
                   )}
                   {message.deleted ? (
@@ -539,6 +540,14 @@ export function Chat({
                       />
                       {message.editedAt !== null && <small> (edited)</small>}
                     </div>
+                  )}
+                  {!message.deleted && message.gifId && (
+                    <GifMedia
+                      server={server}
+                      id={message.gifId}
+                      identity={JSON.stringify([draftId, message.id])}
+                      key={JSON.stringify([draftId, message.gifId])}
+                    />
                   )}
                   {!message.deleted && (
                     <MessageFiles

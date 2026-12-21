@@ -396,6 +396,8 @@ pub struct SendMessageInput {
     pub channel_id: String,
     pub content: String,
     pub reply_to: Option<String>,
+    #[ts(optional)]
+    pub gif_id: Option<String>,
     pub attachment_ids: Vec<String>,
     pub nonce: Option<String>,
 }
@@ -456,6 +458,9 @@ pub struct BridgeMessage {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<BridgeEmojiRef>>", optional)]
     pub emoji_refs: Vec<BridgeEmojiRef>,
+    #[ts(optional)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gif_id: Option<String>,
 }
 
 #[allow(

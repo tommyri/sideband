@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
-  useDisplay.setState({ autoMedia: true })
+  useDisplay.setState({ autoMedia: true, linkPreviews: true })
 })
 it('uploads file-only messages and keeps uploads when sending fails', async () => {
   vi.mocked(sendMessage).mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValue('sent')
@@ -369,7 +369,7 @@ it('starts visible previews in a bounded queue and drops queued work when a tile
   expect(revoke).toHaveBeenCalledWith('blob:test')
 })
 
-it('stops observing when auto loading is disabled and never fetches audio or external previews on sight', async () => {
+it('loads visible link images via the server independently of attachment preferences', async () => {
   mockUrls()
   const tiles = observeTiles()
   const audio = { id: 'track', filename: 'Track.mp3', size: MiB, mime: 'audio/mpeg' }
@@ -389,20 +389,65 @@ it('stops observing when auto loading is disabled and never fetches audio or ext
       previews={[link]}
     />,
   )
-  expect(tiles).toHaveLength(1)
+  expect(tiles).toHaveLength(2)
   act(() => useDisplay.setState({ autoMedia: false }))
   act(() => tiles[0]!(true))
   expect(invokeBridge).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Load video' })).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Load audio' })).toBeEnabled()
-  vi.mocked(invokeBridge).mockResolvedValue(
-    JSON.stringify({ mime: 'image/png', data: btoa('thumb') }),
-  )
-  fireEvent.click(screen.getByRole('button', { name: 'Load image' }))
+  vi.mocked(invokeBridge)
+    .mockRejectedValueOnce(new Error('Unavailable'))
+    .mockResolvedValue(JSON.stringify({ mime: 'image/png', data: btoa('thumb') }))
+  act(() => tiles[1]!(true))
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
   await screen.findByAltText('Post')
   expect(invokeBridge).toHaveBeenCalledWith('attachment_transfer', {
-    request: expect.objectContaining({ preview: link.imageUrl, autoPreview: undefined }),
+    request: expect.objectContaining({
+      preview: { message: 'manual', url: link.url },
+      server: 's',
+    }),
   })
+  expect(JSON.stringify(vi.mocked(invokeBridge).mock.calls)).not.toContain(link.imageUrl)
+  act(() => useDisplay.setState({ linkPreviews: false }))
+  expect(screen.queryByLabelText('Link preview')).not.toBeInTheDocument()
+})
+
+it('never requests hidden previews and discards a response after Privacy changes', async () => {
+  const { create } = mockUrls()
+  useDisplay.setState({ linkPreviews: false })
+  const tiles = observeTiles()
+  let finish!: (v: string) => void
+  vi.mocked(invokeBridge).mockImplementation(
+    () =>
+      new Promise<string>((resolve) => {
+        finish = resolve
+      }),
+  )
+  render(
+    <MessageFiles
+      server="s"
+      conversation="dm"
+      message="test"
+      attachments={[]}
+      previews={[
+        {
+          url: 'https://example.org',
+          imageUrl: 'https://example.org/thumb.jpg',
+          title: 'Link',
+          description: null,
+          siteName: null,
+        },
+      ]}
+    />,
+  )
+  expect(tiles).toHaveLength(0)
+  act(() => useDisplay.setState({ linkPreviews: true }))
+  act(() => tiles[0]!(true))
+  const complete = finish
+  act(() => useDisplay.setState({ linkPreviews: false }))
+  expect(invokeBridge).toHaveBeenLastCalledWith('cancel_attachment', expect.anything())
+  await act(async () => complete(JSON.stringify({ mime: 'image/jpeg', data: btoa('thumb') })))
+  expect(create).not.toHaveBeenCalled()
 })
 
 it('keeps downloads across virtual row unmount and accepts native completion racing cancel', async () => {

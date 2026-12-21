@@ -12,6 +12,7 @@ mod diagnostics;
 mod dm;
 mod emoji;
 mod file_dialog;
+mod gifs;
 mod input;
 mod moderation_admin;
 mod notifications;
@@ -179,6 +180,8 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         commands::disconnect,
         commands::get_snapshot,
         commands::send_message,
+        gifs::search_gifs,
+        gifs::gif_media,
         commands::create_channel,
         commands::load_history,
         chat::chat_snapshot,

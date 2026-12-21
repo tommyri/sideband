@@ -66,6 +66,7 @@ const view: ServerView = {
       kind: 2,
       parentId: null,
       profile: 'Voice',
+      position: 0,
       slowModeSeconds: 0,
       userLimit: null,
       canJoin: false,

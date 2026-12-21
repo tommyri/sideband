@@ -521,3 +521,10 @@
 .settings-switch:checked::before {
   margin-left: auto;
 }
+
+@media (max-height: 680px) {
+  .settings-navigation {
+    gap: 4px;
+    padding-block: 10px;
+  }
+}

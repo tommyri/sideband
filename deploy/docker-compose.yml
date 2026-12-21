@@ -28,6 +28,8 @@ services:
       SS_BIND_QUIC: 0.0.0.0:443
       SS_BIND_HTTP: 0.0.0.0:443
       SS_INTERNAL_BIND: 0.0.0.0:9101
+      # Optional. Supply this privately on the host to enable GIF search.
+      SIDEBAND_GIFBOX_API_KEY: ${SIDEBAND_GIFBOX_API_KEY:-}
     ports:
       - "443:443/udp"
       - "443:443/tcp"

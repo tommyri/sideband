@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { BridgeAttachment } from '../../lib/generated/BridgeAttachment'
 import type { BridgePreview } from '../../lib/generated/BridgePreview'
-import { DownloadScope, mediaKind } from './attachments'
+import { X } from 'lucide-react'
+import { useDisplay } from '../display/preferences'
+import { useVisibleBlob } from './useMedia'
+import { DownloadScope, mediaKind, cancelFile, transferFile } from './attachments'
 import { FileCard } from './FileDownload'
 import { ImageGallery } from './ImageGallery'
 import { Playable } from './Playable'
@@ -9,8 +12,67 @@ import { errorText, openChatLink } from './api'
 import { safeLink } from './rich-model'
 import './attachments.css'
 
+function Thumbnail({
+  server,
+  message,
+  preview,
+}: {
+  server: string
+  message: string
+  preview: BridgePreview
+}) {
+  const { url, title } = preview
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const transfer = crypto.randomUUID()
+      signal.addEventListener('abort', () => void cancelFile(transfer), { once: true })
+      const response = await transferFile({
+        transfer,
+        server,
+        filename: 'thumbnail',
+        save: false,
+        preview: { message, url },
+      })
+      const image: { data: string; mime: string } = JSON.parse(response)
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.mime))
+        throw new Error('Unsupported thumbnail')
+      return image
+    },
+    [server, message, url],
+  )
+  const { container, media, fail, retry } = useVisibleBlob(load)
+  return (
+    <div className="link-thumbnail" ref={container}>
+      {media?.url ? (
+        <img src={media.url} alt={title || 'Preview image'} onError={fail} />
+      ) : media?.failed ? (
+        <>
+          <div role="status">
+            Image unavailable<p>The link still works.</p>
+          </div>
+          <button type="button" className="button secondary" onClick={retry}>
+            Try again
+          </button>
+        </>
+      ) : (
+        <span role="status">Loading image…</span>
+      )}
+    </div>
+  )
+}
+
 const hidden = new Set<string>()
-function Preview({ preview, identity }: { preview: BridgePreview; identity: string }) {
+function Preview({
+  preview,
+  identity,
+  server,
+  message,
+}: {
+  preview: BridgePreview
+  identity: string
+  server: string
+  message: string
+}) {
   const [hide, setHide] = useState(() => hidden.has(identity))
   const [error, setError] = useState('')
   const url = safeLink(preview.url)
@@ -35,23 +97,8 @@ function Preview({ preview, identity }: { preview: BridgePreview; identity: stri
         {preview.title || url}
       </button>
       {preview.description && <p>{preview.description}</p>}
-      {preview.imageUrl && safeLink(preview.imageUrl).startsWith('https:') && (
-        <div>
-          <small>External image · loading shares your IP with the image host.</small>
-          <ImageGallery
-            key={preview.imageUrl}
-            server=""
-            external={preview.imageUrl}
-            files={[
-              {
-                id: '',
-                filename: preview.title || 'Preview image',
-                mime: 'image/png',
-                size: 0,
-              },
-            ]}
-          />
-        </div>
+      {preview.imageUrl && (
+        <Thumbnail key={preview.imageUrl} server={server} message={message} preview={preview} />
       )}
       <button
         aria-label="Hide link preview"
@@ -60,7 +107,7 @@ function Preview({ preview, identity }: { preview: BridgePreview; identity: stri
           setHide(true)
         }}
       >
-        Hide preview
+        <X size={16} aria-hidden="true" />
       </button>
       {error && <p role="alert">{error}</p>}
     </aside>
@@ -79,6 +126,7 @@ export function MessageFiles({
   attachments: BridgeAttachment[]
   previews: BridgePreview[]
 }) {
+  const showLinks = useDisplay((s) => s.linkPreviews)
   const images = attachments.filter((file) => !file.removal && mediaKind(file.mime) === 'image')
   return (
     <>
@@ -98,13 +146,16 @@ export function MessageFiles({
           </div>
         </DownloadScope>
       )}
-      {previews.map((preview, i) => (
-        <Preview
-          key={`${preview.url}:${i}`}
-          preview={preview}
-          identity={JSON.stringify([server, message, preview.url])}
-        />
-      ))}
+      {showLinks &&
+        previews.map((preview, i) => (
+          <Preview
+            key={JSON.stringify([server, message, preview.url, i])}
+            server={server}
+            message={message}
+            preview={preview}
+            identity={JSON.stringify([server, message, preview.url])}
+          />
+        ))}
     </>
   )
 }

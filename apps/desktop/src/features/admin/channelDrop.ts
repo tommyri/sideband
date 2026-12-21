@@ -1,9 +1,11 @@
 import type { AdminChannel } from '../../lib/generated/AdminChannel'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
 
+type OrderedChannel = Pick<AdminChannel, 'id' | 'kind' | 'name' | 'parentId' | 'position'>
+
 export type ChannelDrop = {
   edge: 'before' | 'after' | 'into'
-  target: AdminChannel
+  target: OrderedChannel
   marker: string
   action: Extract<ChannelAdminAction, { kind: 'move' }>
 }
@@ -11,9 +13,9 @@ export type ChannelDrop = {
 // The admin snapshot is already in tree order. Positions, unlike row indices,
 // count hidden siblings and are relative to each channel's own parent.
 export function channelDrop(
-  channels: AdminChannel[],
-  source: AdminChannel,
-  target: AdminChannel,
+  channels: OrderedChannel[],
+  source: OrderedChannel,
+  target: OrderedChannel,
   fraction: number,
 ): ChannelDrop | null {
   if (source.id === target.id || source.id === target.parentId) return null

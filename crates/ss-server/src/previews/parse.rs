@@ -33,7 +33,6 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
     let mut meta_description = None;
     let mut og_image = None;
     let mut twitter_image = None;
-    let mut favicon = None;
     let mut site_name = None;
     let mut oembed = None;
     let mut rest = body;
@@ -59,7 +58,7 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
                 );
             }
             if tag.name == "link" {
-                take_link(&tag, page, &mut favicon, &mut oembed);
+                take_link(&tag, &mut oembed);
             }
             rest = tag.rest;
         } else {
@@ -72,10 +71,47 @@ pub(crate) fn parse_html(body: &str, page: &Url) -> Card {
             og_description.or(twitter_description).or(meta_description),
             TEXT_CHARS,
         ),
-        image: absolute(page, og_image.or(twitter_image).or(favicon).as_deref()),
+        image: absolute(page, og_image.or(twitter_image).as_deref()),
         site_name: clip(site_name, TITLE_CHARS),
         oembed: oembed.and_then(|href| absolute(page, Some(&href))),
     }
+}
+
+/// Drop login, consent and generic provider shells even if they offer a logo.
+/// Unknown providers still need a real title, not just an icon or description.
+pub(super) fn useful(title: Option<&str>) -> bool {
+    let Some(title) = title else { return false };
+    let normalized = title.trim().to_lowercase();
+    !matches!(
+        normalized.as_str(),
+        "" | "x"
+            | "twitter"
+            | "youtube"
+            | "- youtube"
+            | "x. it’s what’s happening"
+            | "x. it's what's happening"
+            | "private video"
+            | "video unavailable"
+            | "access denied"
+            | "just a moment..."
+            | "error"
+    ) && ![
+        "log in",
+        "login",
+        "sign in",
+        "sign up",
+        "before you continue",
+        "this video is private",
+        "this post is unavailable",
+        "these posts are protected",
+    ]
+    .iter()
+    .any(|prompt| {
+        normalized == *prompt
+            || normalized
+                .strip_prefix(prompt)
+                .is_some_and(|tail| tail.starts_with([' ', '|', '-', '/']))
+    })
 }
 
 /// Fills gaps in `card` from an oEmbed JSON document.
@@ -137,17 +173,17 @@ fn take_meta(tag: &Tag<'_>, slots: &mut MetaSlots<'_>) {
         "og:description" => &mut *slots.og_description,
         "twitter:description" => &mut *slots.twitter_description,
         "description" => &mut *slots.meta_description,
-        "og:image" => &mut *slots.og_image,
-        "twitter:image" => &mut *slots.twitter_image,
+        "og:image" | "og:image:url" | "og:image:secure_url" => &mut *slots.og_image,
+        "twitter:image" | "twitter:image:src" => &mut *slots.twitter_image,
         "og:site_name" => &mut *slots.site_name,
         _ => return,
     };
-    if slot.is_none() {
+    if slot.is_none() && !content.trim().is_empty() {
         *slot = Some(decode(content));
     }
 }
 
-fn take_link(tag: &Tag<'_>, page: &Url, favicon: &mut Option<String>, oembed: &mut Option<String>) {
+fn take_link(tag: &Tag<'_>, oembed: &mut Option<String>) {
     let rel = tag.attr("rel").unwrap_or("").to_ascii_lowercase();
     let Some(href) = tag.attr("href") else {
         return;
@@ -155,16 +191,8 @@ fn take_link(tag: &Tag<'_>, page: &Url, favicon: &mut Option<String>, oembed: &m
     if oembed.is_none() {
         let kind = tag.attr("type").unwrap_or("").to_ascii_lowercase();
         if rel.split_whitespace().any(|item| item == "alternate") && kind.contains("oembed") {
-            *oembed = Some(href.to_owned());
-            return;
+            *oembed = Some(decode(href));
         }
-    }
-    if favicon.is_none()
-        && rel
-            .split_whitespace()
-            .any(|item| item == "icon" || item == "shortcut")
-    {
-        *favicon = absolute(page, Some(href));
     }
 }
 
@@ -296,7 +324,11 @@ fn absolute(page: &Url, raw: Option<&str>) -> Option<String> {
         return None;
     }
     let url = page.join(raw).ok()?;
-    if url.scheme() == "http" || url.scheme() == "https" {
+    if matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.as_str().len() <= 8192
+    {
         Some(url.to_string())
     } else {
         None

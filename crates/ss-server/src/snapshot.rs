@@ -148,6 +148,7 @@ pub(crate) async fn initial(
         read_states: reads,
         direct_messages: page.channels,
         direct_messages_next: page.next,
+        older_dm_unread: page.older_dm_unread,
         emoji_revision,
     };
     Ok((snapshot, identity, subscription))
@@ -233,6 +234,8 @@ pub(crate) struct DirectPage {
     pub read_states: Vec<v1::ReadState>,
     /// Cursor for the next page, when there is one.
     pub next: Option<bytes::Bytes>,
+    /// Unread messages after this page, up to the badge ceiling.
+    pub older_dm_unread: u32,
 }
 
 /// Up to `limit` of `user`'s DMs older than the activity key `before`.
@@ -248,11 +251,15 @@ pub(crate) async fn direct_page(
     let mut rows = channels::direct_page(conn, user, before, fetch).await?;
     let more = rows.len() > limit;
     rows.truncate(limit);
-    let next = if more {
-        rows.last()
-            .map(|(channel, last)| id_to_bytes(channels::activity(channel.id, *last)))
-    } else {
-        None
+    let (next, older_dm_unread) = match rows.last() {
+        Some((channel, last)) if more => {
+            let cursor = channels::activity(channel.id, *last);
+            (
+                Some(id_to_bytes(cursor)),
+                channels::older_dm_unread(conn, user, cursor).await?,
+            )
+        }
+        _ => (None, 0),
     };
     let mut wires = Vec::with_capacity(rows.len());
     let mut ids = HashSet::with_capacity(rows.len());
@@ -265,6 +272,7 @@ pub(crate) async fn direct_page(
         channels: wires,
         read_states,
         next,
+        older_dm_unread,
     })
 }
 
@@ -320,9 +328,16 @@ pub(crate) fn keep_direct(snapshot: &mut v1::Snapshot, keep: usize) {
         .drain(keep..)
         .map(|channel| channel.id)
         .collect();
-    snapshot
-        .read_states
-        .retain(|state| !dropped.contains(&state.channel_id));
+    snapshot.read_states.retain(|state| {
+        if dropped.contains(&state.channel_id) {
+            snapshot.older_dm_unread = snapshot
+                .older_dm_unread
+                .saturating_add(state.unread_count)
+                .min(100);
+            return false;
+        }
+        true
+    });
     // With nothing kept the cursor is the largest key, which pages from the top.
     snapshot.direct_messages_next = Some(snapshot.direct_messages.last().map_or_else(
         || bytes::Bytes::from_static(&[0xff; 16]),

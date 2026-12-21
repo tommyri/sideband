@@ -1,3 +1,4 @@
+import { useReducedMotion } from '../emoji/useEmojiSet'
 import { Check } from 'lucide-react'
 import { clocks, sizes, spacings, themes, useDisplay } from './preferences'
 import { useTime } from './time'
@@ -73,7 +74,8 @@ function Choices<T extends string | number>({
 }
 
 export function DisplaySettings() {
-  const { theme, size, clock, spacing, autoMedia } = useDisplay()
+  const { theme, size, clock, spacing, autoMedia, autoplayGifs } = useDisplay()
+  const reduced = useReducedMotion()
   const time = useTime()
   return (
     <div className="display-settings">
@@ -122,6 +124,58 @@ export function DisplaySettings() {
           <br />
           Videos stay paused. Larger files load on request.
         </p>
+      </div>
+      <div className="display-group">
+        <label className="display-media">
+          Autoplay GIFs
+          <input
+            className="settings-switch"
+            type="checkbox"
+            role="switch"
+            aria-describedby="gif-playback"
+            checked={autoplayGifs}
+            onChange={(e) => useDisplay.setState({ autoplayGifs: e.target.checked })}
+          />
+        </label>
+        <p id="gif-playback">
+          Play visible GIFs in chats and search results. When autoplay is off, select Play to start
+          a GIF.
+          {reduced && (
+            <strong className="motion-note">Reduced motion is on. GIFs wait for Play.</strong>
+          )}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+export function PrivacySettings() {
+  const enabled = useDisplay((s) => s.linkPreviews)
+  return (
+    <div className="display-settings">
+      <div className="display-group">
+        <label className="display-media">
+          Show link previews
+          <input
+            className="settings-switch"
+            type="checkbox"
+            role="switch"
+            aria-describedby="link-previews"
+            checked={enabled}
+            onChange={(e) => useDisplay.setState({ linkPreviews: e.target.checked })}
+          />
+        </label>
+        <p id="link-previews">
+          Show titles, descriptions and images for links in chat. Turn this off to see plain links.
+        </p>
+      </div>
+      <div className="preview-privacy">
+        <h3>How previews work</h3>
+        <p>
+          Your Sideband server fetches and saves preview images. Your device only contacts the
+          server to display them.
+        </p>
+        <p>Turning previews off here won’t stop the server from fetching them for other members.</p>
       </div>
     </div>
   )

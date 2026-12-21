@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { Profiler } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { channelAction } from '../admin/channels'
 import { receiveRoomMessage } from './roomMessages'
 import { ChannelWorkspace } from './ChannelWorkspace'
 import { MemberRow } from './MemberRow'
@@ -17,6 +18,10 @@ import { getServerView, joinVoice, leaveVoice, memberAction, voiceControl } from
 import { createChannel, disconnect, loadDmPage } from '../../lib/api'
 import type { ServerView } from '../../lib/generated/ServerView'
 
+vi.mock(import('../admin/channels'), async (original) => ({
+  ...(await original()),
+  channelAction: vi.fn(),
+}))
 vi.mock(import('../chat/api'), async (original) => ({
   ...(await original()),
   loadHistory: vi.fn(async () => []),
@@ -84,6 +89,7 @@ const channel = {
   kind: 3,
   roomChat: true,
   profile: 'voice',
+  position: 0,
   slowModeSeconds: 0,
   userLimit: 30,
   canJoin: true,
@@ -319,6 +325,7 @@ describe('live channels and voice', () => {
     expect(createChannel).not.toHaveBeenCalled()
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('button', { name: /Create channel/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Direct messages' }))
     expect(screen.getByRole('button', { name: 'New direct message' })).toBeVisible()
   })
 
@@ -411,6 +418,7 @@ describe('live channels and voice', () => {
     fireEvent.keyDown(roster, { key: 'Escape' })
     expect(trigger).toHaveFocus()
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Direct messages' }))
     fireEvent.click(screen.getByRole('button', { name: 'Open group message Crew' }))
     const dmTrigger = screen.getByRole('button', { name: 'Members' })
     fireEvent.click(dmTrigger)
@@ -553,9 +561,10 @@ describe('live channels and voice', () => {
     expect(
       await screen.findByRole('heading', { name: 'No channels available' }),
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Open group message Project group' }),
-    ).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('button', { name: 'Direct messages' })).not.toHaveAttribute(
+      'aria-current',
+    )
+    expect(screen.queryByRole('button', { name: 'Open group message Project group' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Switch server' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Work' }))
     expect(useAppStore.getState().selectedServerId).toBe('work')
@@ -1469,4 +1478,126 @@ describe('dragging members between voice rooms (#113)', () => {
       ),
     ).toHaveAttribute('role', 'alert')
   })
+})
+
+describe('channel and category dragging in the sidebar', () => {
+  const start = () => {
+    const view = { ...fixture(), canManageChannels: true }
+    view.channels.push({
+      ...channel,
+      kind: 2,
+      name: 'maps',
+      id: 'maps',
+      parentId: null,
+      position: 4,
+    })
+    useVoiceStore.setState({ views: { server: view } })
+    vi.mocked(getServerView).mockResolvedValue(view)
+    render(<ChannelWorkspace server="server" />)
+    const maps = screen.getByRole('button', { name: 'Open text channel maps' })
+    const social = screen.getByRole('button', { name: 'Social' })
+    const transfer = { dataTransfer: { setData: vi.fn() } }
+    const begin = () => {
+      fireEvent.dragStart(maps, transfer)
+      fireEvent.dragOver(social, transfer)
+    }
+    return { view, begin, maps, social, transfer }
+  }
+  it('cancels an active drag on escape, changed positions or lost permission', () => {
+    const { view, begin, maps, social, transfer } = start()
+    begin()
+    expect(social.closest('[data-channel-drop]')).toHaveAttribute('data-channel-drop', 'into')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.drop(social, transfer)
+    expect(social.closest('[data-channel-drop]')).toBeNull()
+    begin()
+    act(() =>
+      useVoiceStore.setState({
+        views: {
+          server: {
+            ...view,
+            channels: view.channels.map((c) => ({ ...c, position: c.position + 1 })),
+          },
+        },
+      }),
+    )
+    fireEvent.drop(social, transfer)
+    expect(screen.getByRole('alert')).toHaveTextContent('Channels changed')
+    begin()
+    act(() => useVoiceStore.setState({ views: { server: { ...view, canManageChannels: false } } }))
+    fireEvent.drop(social, transfer)
+    expect(screen.getByRole('alert')).toHaveTextContent('permission')
+    expect(maps.closest('.room-channel-row')).toHaveAttribute('draggable', 'false')
+    expect(channelAction).not.toHaveBeenCalled()
+    expect(memberAction).not.toHaveBeenCalled()
+    expect(joinVoice).not.toHaveBeenCalled()
+  })
+  it('accepts one move into a collapsed category and leaves order and voice alone on rejection', async () => {
+    const { begin, social, transfer } = start()
+    vi.mocked(channelAction).mockRejectedValueOnce({ message: 'Unable to save this order.' })
+    fireEvent.click(social)
+    begin()
+    fireEvent.drop(social, transfer)
+    fireEvent.drop(social, transfer)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to save this order.')
+    expect(channelAction).toHaveBeenCalledExactlyOnceWith('server', {
+      kind: 'move',
+      channel: 'maps',
+      parentId: 'category',
+      position: 0,
+    })
+    expect(social).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Open text channel maps' })).toBeVisible()
+    expect(useVoiceStore.getState().active).toEqual(active)
+    expect(chatSnapshot).not.toHaveBeenCalled()
+  })
+})
+it('counts DMs across pages without opening a thread or carrying filters into another membership', async () => {
+  const pair = {
+    id: 'pair',
+    kind: 4,
+    name: '',
+    creatorId: null,
+    memberIds: ['own', 'remote'],
+    lastActivity: 500,
+    unread: true,
+    unreadCount: 2,
+    mentions: 0,
+  }
+  const view = { ...fixture(), directMessages: [pair], moreDirectMessages: true, olderDmUnread: 7 }
+  useVoiceStore.setState({ views: { server: view } })
+  vi.mocked(getServerView).mockResolvedValue(view)
+  render(<ChannelWorkspace server="server" />)
+  const inbox = () => screen.getByRole('button', { name: 'Direct messages' })
+  expect(inbox()).toHaveAccessibleDescription('9 unread messages')
+  fireEvent.click(inbox())
+  expect(chatSnapshot).not.toHaveBeenCalled()
+  expect(screen.getByRole('heading', { name: 'Choose a conversation' })).toBeVisible()
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'private-query' } })
+  vi.mocked(getServerView).mockResolvedValue({ ...fixture(), ownUserId: 'other' })
+  await act(async () => refreshVoice('server'))
+  expect(inbox()).not.toHaveAccessibleDescription()
+  expect(screen.getByRole('heading', { name: 'Welcome' })).toBeVisible()
+  fireEvent.click(inbox())
+  expect(screen.getByRole('searchbox')).toHaveValue('')
+  expect(screen.getByText('No messages yet')).toBeVisible()
+  expect(loadDmPage).not.toHaveBeenCalled()
+})
+
+it('refreshes a stale unread subtotal once after a remote read without entering the inbox', async () => {
+  const stale = { ...fixture(), moreDirectMessages: true }
+  useVoiceStore.setState({ views: { server: stale } })
+  vi.mocked(getServerView)
+    .mockResolvedValueOnce(stale)
+    .mockResolvedValue({ ...stale, olderDmUnread: 6 })
+  vi.mocked(loadDmPage).mockResolvedValue(true)
+  render(<ChannelWorkspace server="server" />)
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Direct messages' })).toHaveAccessibleDescription(
+      '6 unread messages',
+    ),
+  )
+  expect(loadDmPage).toHaveBeenCalledExactlyOnceWith('server')
+  expect(chatSnapshot).not.toHaveBeenCalled()
+  expect(screen.getByRole('heading', { name: 'Welcome' })).toBeVisible()
 })

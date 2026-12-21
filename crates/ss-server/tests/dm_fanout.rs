@@ -275,7 +275,32 @@ async fn client_core_loads_the_conversations_a_welcome_left_out() {
     let bea = world.bare("bea").await;
     let cyd = world.bare("cyd").await;
     let total = limits::WELCOME_DMS + 5;
-    world.seed_groups(total, bea, &[ada, bea, cyd], "").await;
+    let group = world.seed_groups(1, bea, &[ada, bea, cyd], "").await[0];
+    {
+        let mut conn = world.pool.write().await;
+        for author in [bea, ada, cyd] {
+            messages::insert(
+                &mut conn,
+                NewMessage {
+                    id: Id::generate(),
+                    channel_id: group,
+                    author_id: Some(author),
+                    webhook_id: None,
+                    webhook_name: None,
+                    content: "older".into(),
+                    reply_to: None,
+                    mentions: Vec::new(),
+                    mentions_everyone: false,
+                },
+            )
+            .await
+            .unwrap();
+        }
+    }
+    // Push the conversation with two incoming messages off the first page.
+    world
+        .seed_groups(total - 1, bea, &[ada, bea, cyd], "")
+        .await;
     let client = Client::connect(
         ServerAddr::new("127.0.0.1", world.port).unwrap(),
         common::credentials(
@@ -292,9 +317,15 @@ async fn client_core_loads_the_conversations_a_welcome_left_out() {
         limits::WELCOME_DMS
     );
     assert!(client.state().read().direct_messages_next.is_some());
+    assert_eq!(client.state().read().older_dm_unread, Some(2));
     assert!(!client.list_dms().await.unwrap(), "one page holds the rest");
     assert_eq!(client.state().read().direct_messages.len(), total);
     assert!(client.state().read().direct_messages_next.is_none());
+    assert_eq!(client.state().read().older_dm_unread, None);
+    assert_eq!(
+        ss_client_core::unread::unread_count(&client.state().read(), group),
+        Some(2)
+    );
     assert!(!client.list_dms().await.unwrap());
 }
 

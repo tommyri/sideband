@@ -125,6 +125,7 @@ fn reference_views(message: &v1::Message) -> Result<Vec<BridgeEmojiRef>, ApiErro
 pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiError> {
     Ok(BridgeMessage {
         emoji_refs: reference_views(message)?,
+        gif_id: message.gif_id.clone(),
         deleted: false,
         id: display(&message.id)?,
         channel_id: display(&message.channel_id)?,

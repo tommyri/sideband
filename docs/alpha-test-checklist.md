@@ -399,6 +399,30 @@ Run these checks on a build containing [#70](https://github.com/tommyri/sideband
 | AV4 · Switch servers or disconnect | Switch to another connected community with a different username. Check its card. Then select a disconnected server or disconnect the current one and reopen the card. | Each connected card identifies its selected community and account. The disconnected card shows **Device profile**, its name and **Profile settings**. The old community and username disappear. |
 | AV5 · Keyboard and focus | In connected and disconnected states, open the avatar, press Escape, click outside, and then reopen and follow the link with Enter. Close Settings. | The card and its action fit at both window sizes. The action has focus when the card opens. Each dismissal returns focus to the account avatar. |
 
+## Mac and Windows · GIF search and playback
+
+Use two accounts and a [server configured for Gifbox](self-hosting.md#optional-gif-search).
+Keep provider keys and sensitive search terms out of test artifacts.
+
+| Check | Action | Expected result |
+| --- | --- | --- |
+| GIF1 · Browse | Try English, Norwegian and gaming searches. Record result relevance, response time and filtering. Try an empty search and an unavailable provider. | Featured or matching results credit Gifbox. A failed search can be retried or closed without affecting the draft. Only the server contacts Gifbox. |
+| GIF2 · Send | Reply in text, room chat and DMs. Preview with the keyboard, back out, stage, remove and reselect. Send with and without text. Reload on the other computer. | Only Send posts. The other account sees the same GIF and reply in history. Loss of attachment permission blocks a new send. |
+| GIF3 · Motion | Scroll out of view. Pause manually, scroll back, then turn autoplay off in Display and restart. Try reduced motion with autoplay on. | Hidden clips stop. A deliberate pause holds. The still has a working Play control. Ordinary videos stay paused. |
+| GIF4 · Uploads | Attach GIF files below and above 5 MiB. Disable automatic loading. | The large upload waits for Load image. With automatic loading off, both wait. A manually loaded GIF still respects reduced motion. |
+
+## Mac and Windows · Shared links
+
+Use two accounts on the same server. Check a text channel, voice-room chat
+and a DM. Choose public test links without invitation codes or private tokens.
+
+| Check | Action | Expected result |
+|---|---|---|
+| LP1 · Public metadata | Send a public Open Graph article, a YouTube watch URL, a short youtu.be link and public x.com and twitter.com posts in separate messages. Reload history. | Live and reloaded cards agree. Useful titles and available descriptions appear. A login wall or missing public metadata leaves the link alone. Selecting a title opens the shared URL. No embedded player starts. |
+| LP2 · Privacy | On one computer disable **Show link previews** in **Settings → Privacy** and restart. On the other, scroll a card into view and retry an unavailable thumbnail. | The first device displays plain links and makes no thumbnail requests. The second only requests images from Sideband. Check native network activity as well as the webview. |
+| LP3 · Changes | Repeat the same URL twice. Edit it into angle brackets or delete the message while a card loads. Reload history. | A repeated URL has one card. Suppressed or deleted links never regain a card from a delayed response. |
+| LP4 · Server policy | On an isolated test server, disable previews and restart. Send a new public link with both devices set to display previews. | Both keep the plain link. No metadata or image fetch reaches the site. |
+
 ## Mac and Windows · Return to a reply draft
 
 Run on each desktop at **760 × 600** and **1440 × 900**. Keep the second computer signed into the same test channel so you can inspect the posted message and delete an original while the first computer is browsing. [FigCraft preview](design/reply-draft-preview.png)

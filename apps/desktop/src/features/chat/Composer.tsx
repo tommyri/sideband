@@ -1,3 +1,5 @@
+import { GifPicker } from './GifPicker'
+import { GifMedia } from './GifMedia'
 import { CaseSensitive, Paperclip, Reply, SendHorizontal, X } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
 import { useUploads } from './useUploads'
@@ -64,6 +66,7 @@ export function Composer({
   const [editText, setEditText] = useState(target?.kind === 'edit' ? target.message.content : '')
   const saved = useChatDraft(draftIdentity, (draft) => draft)
   const draft = target?.kind === 'edit' ? editText : saved.text
+  const gif = target?.kind === 'edit' ? null : saved.gif
   const busy = saved.sending
   const unavailable = target?.kind === 'reply' && target.message.deleted
   const [error, setError] = useState('')
@@ -149,8 +152,9 @@ export function Composer({
     postingBlocked ||
     offline ||
     unavailable ||
-    (!draft.trim() && !uploads.items.length) ||
-    (target?.kind !== 'edit' && (!uploads.ready || (uploads.items.length > 0 && !canAttach)))
+    (!draft.trim() && !gif && !uploads.items.length) ||
+    (target?.kind !== 'edit' &&
+      (!uploads.ready || ((uploads.items.length > 0 || !!gif) && !canAttach)))
   // The box stays editable while a send is in flight, so guard against a second
   // Enter before React re-renders with `busy`.
   const inFlight = useRef(false)
@@ -176,6 +180,7 @@ export function Composer({
         const identity = JSON.stringify([
           draft,
           sendRefs,
+          gif?.id,
           target?.message.id ?? null,
           uploads.items.map((i) => i.id),
         ])
@@ -184,6 +189,7 @@ export function Composer({
           channelId: channel,
           content: draft,
           emojiSelections: sendRefs,
+          ...(gif && { gifId: gif.id }),
           replyTo: target?.message.id ?? null,
           attachmentIds: uploads.items.map((i) => i.id!),
           nonce: draftNonce(draftIdentity, identity),
@@ -200,6 +206,7 @@ export function Composer({
           text: rest,
           selections: trackEmoji(now, rest, 0, readSelections(draftIdentity), catalog.byName),
           reply: null,
+          gif: null,
         })
         setCursor(rest.length)
         uploads.clear()
@@ -320,7 +327,6 @@ export function Composer({
         >
           <CaseSensitive size={20} />
         </ActionMenu>
-        <ComposerEmojiTool server={server} disabled={disabled || busy} onChoose={insertEmoji} />
       </div>
       {options.length > 0 && emojiList && (
         <EmojiCompletions
@@ -394,7 +400,7 @@ export function Composer({
               return
             }
           }
-          if (e.key === 'ArrowUp' && !draft && !target && editLast) {
+          if (e.key === 'ArrowUp' && !draft && !gif && !target && editLast) {
             e.preventDefault()
             editLast()
             return
@@ -409,15 +415,28 @@ export function Composer({
       <span className="sr-only" id={`compose-hint-${channel}`}>
         Enter to send · Shift + Enter for a new line
       </span>
-      <button
-        type="submit"
-        className="button primary chat-send"
-        disabled={cannotSend}
-        title={busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}
-      >
-        <SendHorizontal size={16} aria-hidden="true" />{' '}
-        <span>{busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}</span>
-      </button>
+      <div className="chat-format-tools chat-send-tools">
+        {target?.kind !== 'edit' && (
+          <GifPicker
+            server={server}
+            disabled={disabled || busy || offline || !canAttach}
+            onAdd={(gif) => {
+              updateDraft(draftIdentity, { gif })
+              input.current?.focus()
+            }}
+          />
+        )}
+        <ComposerEmojiTool server={server} disabled={disabled || busy} onChoose={insertEmoji} />
+        <button
+          type="submit"
+          className="button primary chat-send"
+          disabled={cannotSend}
+          title={busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}
+        >
+          <SendHorizontal size={16} aria-hidden="true" />{' '}
+          <span>{busy ? 'Sending…' : target?.kind === 'edit' ? 'Save edit' : 'Send'}</span>
+        </button>
+      </div>
       {error && <p role="alert">{error} Your message is still here; retry when ready.</p>}
     </div>
   )
@@ -452,6 +471,26 @@ export function Composer({
           busy={busy}
           canRetry={!busy && !offline && !disabled && canAttach}
         />
+      )}
+      {gif && (
+        <div className="gif-staged">
+          <GifMedia key={gif.id} server={server} {...gif} mode="draft" />
+          <div>
+            <strong>{gif.title}</strong>
+            <small>via Gifbox · Ready to send</small>
+          </div>
+          <button
+            className="button secondary"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              updateDraft(draftIdentity, { gif: null })
+              input.current?.focus()
+            }}
+          >
+            Remove
+          </button>
+        </div>
       )}
       {editor}
     </form>

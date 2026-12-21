@@ -1,0 +1,276 @@
+.chat-editor .chat-send-tools {
+  padding: 0;
+  border: 0;
+  align-items: center;
+  font-weight: 600;
+  font-size: 14px;
+  gap: 4px;
+}
+.gif-picker {
+  position: fixed;
+  inset: auto;
+  width: min(432px, 100vw - 16px);
+  max-width: none;
+  padding: 12px 17px 16px;
+  margin: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+  overflow: auto;
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: 0 12px 40px #0003;
+}
+.gif-picker::backdrop {
+  background: transparent;
+}
+.gif-picker[open] {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gif-picker header,
+.gif-picker footer,
+.gif-caption,
+.gif-staged {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gif-picker h3 {
+  font-size: 18px;
+  margin: 0;
+}
+.gif-picker small,
+.gif-staged small,
+.gif-caption span {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--secondary);
+}
+.gif-picker header .icon-button {
+  margin-left: auto;
+}
+.gif-search {
+  position: relative;
+  display: block;
+}
+.gif-search svg {
+  position: absolute;
+  left: 12px;
+  top: 11px;
+  color: var(--secondary);
+}
+.gif-picker .gif-search input {
+  width: 100%;
+  height: 40px;
+  font: inherit;
+  padding: 0 10px 0 40px;
+  color: inherit;
+  background: var(--bg);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.gif-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  grid-auto-rows: 100px;
+  max-height: 216px;
+  padding: 3px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.gif-empty,
+.gif-error {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  justify-items: center;
+  gap: 10px;
+  min-height: 100px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 20px;
+}
+.gif-empty {
+  min-height: 216px;
+}
+.gif-error {
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 8px;
+}
+.gif-media {
+  min-width: 0;
+}
+.gif-media video,
+.gif-media [role='status'] {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  object-fit: contain;
+  background: var(--bg);
+}
+.gif-media [role='status'] {
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.gif-result {
+  position: relative;
+}
+.gif-result-open,
+.gif-play {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  color: inherit;
+  background: var(--bg);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.gif-result-open video {
+  object-fit: cover;
+  height: 100%;
+  min-height: 0;
+}
+.gif-play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--rail);
+  color: var(--mint);
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+.gif-result .gif-error {
+  font-size: 12px;
+  line-height: 16px;
+  gap: 4px;
+}
+.gif-result .gif-error button {
+  font-size: 12px;
+  padding: 4px;
+}
+.gif-preview video,
+.gif-preview [role='status'] {
+  height: 202px;
+}
+.gif-caption {
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.gif-caption span {
+  overflow-wrap: anywhere;
+  flex: 1 1 100px;
+}
+.gif-preview .gif-caption {
+  flex-direction: row-reverse;
+}
+.gif-preview .gif-caption span {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.gif-caption button {
+  min-width: 82px;
+}
+.gif-picker footer {
+  justify-content: space-between;
+}
+.gif-picker footer .button {
+  height: 40px;
+}
+.gif-picker footer .primary {
+  width: min(200px, 60%);
+}
+.gif-message {
+  margin-top: 10px;
+  max-width: 440px;
+}
+.gif-message video,
+.gif-message [role='status'] {
+  width: min(264px, 100%);
+  height: 146px;
+}
+.gif-staged {
+  padding: 12px;
+  background: var(--panel);
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-size: 14px;
+  min-width: 0;
+}
+.gif-staged > div:nth-child(2) {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.gif-staged strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gif-draft {
+  width: min(144px, 28%);
+}
+.gif-draft video,
+.gif-draft [role='status'] {
+  height: 84px;
+}
+.gif-upload {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.gif-upload canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.gif-upload-toggle {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+}
+@container (max-width: 490px) {
+  .chat-editor .chat-send-tools {
+    gap: 0;
+    font-size: 12px;
+  }
+  .gif-staged {
+    padding: 8px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .gif-staged button {
+    padding: 6px;
+  }
+}
+.gif-results:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.gif-picker footer .secondary {
+  min-width: 91px;
+}
+.gif-caption .button,
+.gif-staged .button,
+.link-thumbnail .button,
+.gif-error .button {
+  min-height: 36px;
+  padding-inline: 14px;
+}
+.gif-result .gif-error .button {
+  padding: 2px 6px;
+}

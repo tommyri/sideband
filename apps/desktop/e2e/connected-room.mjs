@@ -166,6 +166,14 @@ export function connectRoom(options) {
     { ...channel, id: roomId, name: roomName, kind: 3, roomChat },
     ...extraRooms.map((room) => ({ ...channel, kind: 3, roomChat, ...room })),
   ]
+  const orderedChannels = () => {
+    const positions = new Map()
+    return channels.map((c) => {
+      const position = positions.get(c.parentId) ?? 0
+      positions.set(c.parentId, position + 1)
+      return { ...c, position }
+    })
+  }
   const seats = occupants.map((seat) => ({ ...seat }))
   let members = initialMembers
   window.replaceMembers = (projection) => {
@@ -502,8 +510,8 @@ export function connectRoom(options) {
             ),
             ownUserId: 'jules',
             ownIdentity: args.serverId === 'server-0' ? secondIdentity : connectedIdentity,
-            channels: channels.filter((room) => !hidden.has(room.id)),
-            directMessages: [],
+            channels: orderedChannels().filter((room) => !hidden.has(room.id)),
+            directMessages: options.directMessages ?? [],
             moreDirectMessages: false,
             members,
             participants: [
@@ -567,12 +575,12 @@ export function connectRoom(options) {
         case 'get_posting_status':
           return { timeoutUntil: null, slowModeUntil: null, serverTime: Date.now(), reason: '' }
         case 'channel_admin_snapshot': {
-          const positions = new Map()
-          const rows = channels.map((c) => {
-            const position = positions.get(c.parentId) ?? 0
-            positions.set(c.parentId, position + 1)
-            return { ...c, topic: '', profile: 1, bitrate: null, position }
-          })
+          const rows = orderedChannels().map((c) => ({
+            ...c,
+            topic: '',
+            profile: 1,
+            bitrate: null,
+          }))
           return { channels: rows.filter((c) => !hidden.has(c.id)), profiles: [] }
         }
         case 'room_settings_snapshot': {

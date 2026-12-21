@@ -711,6 +711,7 @@ pub async fn send_message(
         channel_id: id_bytes(&input.channel_id)?,
         content: input.content,
         reply_to: input.reply_to.as_deref().map(id_bytes).transpose()?,
+        gif_id: input.gif_id,
         attachment_ids: input
             .attachment_ids
             .iter()

@@ -80,8 +80,33 @@ fn routed(path: &str, port: u16) -> (u16, &'static str, String, Vec<u8>) {
             "Location: http://10.1.2.3/secret\r\n".into(),
             Vec::new(),
         ),
+        "/login" => (200, "text/html", String::new(), br#"<title>Log in to X / X</title><meta property="og:image" content="https://cdn.example/logo.png">"#.to_vec()),
+        "/icon" => (200, "text/html", String::new(), br#"<link rel="icon" href="/icon.png">"#.to_vec()),
+        "/image" => {
+            let mut data = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(800, 400).write_to(&mut data, image::ImageFormat::Png).unwrap();
+            (200, "image/png", String::new(), data.into_inner())
+        }
+        "/spoof" => (200, "image/jpeg", String::new(), OG.to_vec()),
+        "/oversized" => (200, "image/png", String::new(), vec![0; 4 * 1024 * 1024 + 1]),
         "/huge" => (200, "text/html", String::new(), huge()),
-        "/embed" => (200, "text/html", String::new(), embed(port)),
+        // A short video link redirects to a watch page with JSON discovery.
+        "/abc123" => (
+            302,
+            "text/plain",
+            format!("Location: http://preview.test:{port}/watch?v=abc123\r\n"),
+            Vec::new(),
+        ),
+        "/watch?v=abc123" => (200, "text/html", String::new(), embed(port)),
+        "/alex/status/123" => (
+            200,
+            "text/html",
+            String::new(),
+            br#"<meta name="twitter:title" content="Alex">
+                <meta name="twitter:description" content="Game night &amp; pizza">
+                <meta name="twitter:image" content="https://cdn.example/game.jpg">"#
+                .to_vec(),
+        ),
         "/oembed.json" => (
             200,
             "application/json",
@@ -200,6 +225,70 @@ async fn title_of(
 }
 
 #[tokio::test]
+async fn video_and_post_cards_keep_the_shared_urls_and_order_in_history() {
+    let server = mock().await;
+    let short = page(server.port, "/abc123");
+    let post = page(server.port, "/alex/status/123");
+    let watch = page(server.port, "/watch?v=abc123");
+    let content = format!("{short} {post} <{watch}>");
+    let world = World::new().await;
+    let id = world.say(&content).await;
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    enrich(&world.pool, &bus, &fetcher(true, &[]), &job(id, &content))
+        .await
+        .unwrap();
+
+    let event = events.try_recv().unwrap();
+    let server_envelope::Msg::MessageUpdated(update) = event.msg.as_ref() else {
+        panic!("expected MessageUpdated");
+    };
+    let cards = &update.message.as_ref().unwrap().link_previews;
+    let [video, status] = cards.as_slice() else {
+        panic!("expected only the two unsuppressed links");
+    };
+    assert_eq!(video.url, short);
+    assert_eq!(video.title.as_deref(), Some("Clip"));
+    assert_eq!(video.site_name.as_deref(), Some("Tube"));
+    assert_eq!(video.image_url.as_deref(), Some("https://i.example/t.jpg"));
+    assert_eq!(status.url, post);
+    assert_eq!(status.title.as_deref(), Some("Alex"));
+    assert_eq!(status.description.as_deref(), Some("Game night & pizza"));
+    assert_eq!(
+        status.image_url.as_deref(),
+        Some("https://cdn.example/game.jpg")
+    );
+    // One redirect, the watch page, the oEmbed document and the post.
+    assert_eq!(server.hits.load(Ordering::SeqCst), 4);
+    let mut conn = world.pool.read().await.unwrap();
+    let message = messages::get(&mut conn, id).await.unwrap().unwrap();
+    let stored = crate::handlers::messages::to_proto(&mut conn, &message)
+        .await
+        .unwrap();
+    assert_eq!(&stored.link_previews, cards);
+}
+
+#[tokio::test]
+async fn disabled_previews_skip_queued_requests() {
+    let server = mock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let pool = Arc::new(db::Pool::open(dir.path().join("off.db")).await.unwrap());
+    db::settings::set(&mut *pool.write().await, "link_previews", "off")
+        .await
+        .unwrap();
+    let mut config = super::load_config(&pool).await;
+    config.allow_loopback = true;
+    let url = format!("http://127.0.0.1:{}/og", server.port);
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    tx.try_send(job(Id::generate(), &url)).unwrap();
+    drop(tx);
+    super::serve(rx, pool.clone(), EventBus::new(), config).await;
+    assert_eq!(server.hits.load(Ordering::SeqCst), 0);
+    let mut conn = pool.read().await.unwrap();
+    assert!(link_previews::get(&mut conn, &url).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn open_graph_is_cached_and_angle_brackets_suppress_it() {
     let server = mock().await;
     let url = page(server.port, "/og");
@@ -310,7 +399,7 @@ async fn oversized_bodies_are_truncated_and_oembed_is_fetched() {
     assert_eq!(card.title.as_deref(), Some("early"));
     assert_eq!(card.description, None);
 
-    let embed = page(server.port, "/embed");
+    let embed = page(server.port, "/watch?v=abc123");
     let embed_id = world.say(&embed).await;
     enrich(&world.pool, &bus, &client, &job(embed_id, &embed))
         .await
@@ -374,4 +463,156 @@ async fn listen() -> (TcpListener, u16) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     (listener, port)
+}
+
+#[tokio::test]
+async fn negative_cache_reuses_login_and_empty_results() {
+    let server = mock().await;
+    let world = World::new().await;
+    let client = fetcher(true, &[]);
+    for path in ["/login", "/icon", "/missing"] {
+        let url = page(server.port, path);
+        for _ in 0..2 {
+            let id = world.say(&url).await;
+            enrich(&world.pool, &EventBus::new(), &client, &job(id, &url))
+                .await
+                .unwrap();
+            let mut conn = world.pool.read().await.unwrap();
+            assert_eq!(
+                link_previews::ready_for_message(&mut conn, id)
+                    .await
+                    .unwrap(),
+                []
+            );
+        }
+        assert_eq!(
+            stored_status(&world.pool, &url).await,
+            PreviewStatus::Failed
+        );
+    }
+    assert_eq!(server.hits.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn edits_invalidate_completed_pending_and_legacy_previews() {
+    let server = mock().await;
+    let world = World::new().await;
+    let client = fetcher(true, &[]);
+    let bus = EventBus::new();
+    let url = page(server.port, "/og");
+    for pending in [false, true] {
+        let id = world.say(&url).await;
+        if !pending {
+            enrich(&world.pool, &bus, &client, &job(id, &url))
+                .await
+                .unwrap();
+        }
+        let mut events = bus.subscribe();
+        let edited = messages::edit(
+            &mut *world.pool.write().await,
+            id,
+            &format!("<{url}>"),
+            &[],
+            false,
+            ss_core::Timestamp::now(),
+        )
+        .await
+        .unwrap();
+        if pending {
+            enrich(&world.pool, &bus, &client, &job(id, &url))
+                .await
+                .unwrap();
+        }
+        assert!(events.try_recv().is_err());
+        let mut conn = world.pool.write().await;
+        assert_eq!(link_previews::links(&mut conn, id).await.unwrap(), []);
+        // A database upgraded with the old association must not leak it in history.
+        link_previews::link(&mut conn, id, &url, 0).await.unwrap();
+        let wire = crate::handlers::messages::to_proto(&mut conn, &edited)
+            .await
+            .unwrap();
+        assert_eq!(wire.link_previews, []);
+    }
+}
+
+#[tokio::test]
+async fn thumbnails_coalesce_readers_normalize_pixels_and_reject_invalid_media() {
+    let server = mock().await;
+    let client = fetcher(true, &[]);
+    let cache = super::Thumbnails::default();
+    let url = |path| reqwest::Url::parse(&page(server.port, path)).unwrap();
+    let src = url("/image");
+    let (a, b) = tokio::join!(cache.fetch(&client, &src), cache.fetch(&client, &src));
+    let bytes = a.unwrap();
+    assert_eq!(bytes, b.unwrap());
+    assert_eq!(bytes, cache.fetch(&client, &src).await.unwrap());
+    assert_eq!(server.hits.load(Ordering::SeqCst), 1);
+    let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).unwrap();
+    assert_eq!((image.width(), image.height()), (640, 320));
+    for path in ["/spoof", "/oversized", "/go", "/og"] {
+        assert!(cache.fetch(&client, &url(path)).await.is_none(), "{path}");
+    }
+    assert_eq!(server.hits.load(Ordering::SeqCst), 5);
+}
+
+#[tokio::test]
+async fn thumbnail_fetches_reject_private_dns_and_host_policy() {
+    let client = fetcher(false, &[]);
+    let cache = super::Thumbnails::default();
+    let url = reqwest::Url::parse("https://preview.test/image").unwrap();
+    assert!(cache.fetch(&client, &url).await.is_none());
+    let server = mock().await;
+    let denied = fetcher(true, &["preview.test"]);
+    assert!(
+        cache
+            .fetch(
+                &denied,
+                &reqwest::Url::parse(&page(server.port, "/image")).unwrap()
+            )
+            .await
+            .is_none()
+    );
+    assert_eq!(server.hits.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn link_removed_during_fetch_never_reappears_in_history_or_events() {
+    let (listener, port) = listen().await;
+    let world = World::new().await;
+    let client = fetcher(true, &[]);
+    let url = page(port, "/slow");
+    let id = world.say(&url).await;
+    let bus = EventBus::new();
+    let mut events = bus.subscribe();
+    let queued = job(id, &url);
+    let respond = async {
+        let (mut sock, _) = timeout(Duration::from_secs(2), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut buf = [0_u8; 4096];
+        assert!(sock.read(&mut buf).await.unwrap() > 0);
+        messages::edit(
+            &mut *world.pool.write().await,
+            id,
+            "new text",
+            &[],
+            false,
+            ss_core::Timestamp::now(),
+        )
+        .await
+        .unwrap();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n",
+            OG.len()
+        );
+        sock.write_all(header.as_bytes()).await.unwrap();
+        sock.write_all(OG).await.unwrap();
+    };
+    let (result, ()) = tokio::join!(enrich(&world.pool, &bus, &client, &queued), respond);
+    result.unwrap();
+    assert_eq!(stored_status(&world.pool, &url).await, PreviewStatus::Ready);
+    let mut conn = world.pool.read().await.unwrap();
+    assert_eq!(link_previews::links(&mut conn, id).await.unwrap(), []);
+    assert!(events.try_recv().is_err());
 }

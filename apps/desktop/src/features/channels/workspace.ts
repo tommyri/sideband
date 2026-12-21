@@ -1,6 +1,9 @@
 import type { StoreApi } from 'zustand'
 import type { ServerView } from '../../lib/generated/ServerView'
 
+// Not a channel ID. Selecting the inbox cannot mount chat or mark messages read.
+export const inboxPage = 'direct-messages'
+
 // An empty selection is Welcome. Only a member action opens a conversation.
 // A voice seat is independent of this selection, even during call recovery.
 export interface Workspace {
@@ -17,6 +20,7 @@ const requested = new Map<string, { id: string; user: string }>()
 
 function visible(view: ServerView, id: string) {
   return (
+    id === inboxPage ||
     view.channels.some((c) => c.id === id && (c.kind === 2 || c.roomChat)) ||
     view.directMessages.some((dm) => dm.id === id)
   )

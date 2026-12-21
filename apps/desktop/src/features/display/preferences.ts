@@ -12,6 +12,8 @@ export interface DisplayPreferences {
   clock: ClockFormat
   spacing: (typeof spacings)[number]
   autoMedia: boolean
+  autoplayGifs: boolean
+  linkPreviews: boolean
 }
 
 const storageKey = 'sideband.display.v1'
@@ -29,6 +31,8 @@ export function readDisplay(): DisplayPreferences {
     clock: clocks.find((value) => value === saved.clock) ?? '24-hour',
     spacing: spacings.find((value) => value === saved.spacing) ?? 'comfortable',
     autoMedia: saved.autoMedia !== false,
+    autoplayGifs: saved.autoplayGifs !== false,
+    linkPreviews: saved.linkPreviews !== false,
   }
 }
 

@@ -3,6 +3,7 @@ import { checkServerAccess } from './server-access.mjs'
 import { checkSyncServers } from './sync-servers.mjs'
 import { checkRoleLevels } from './role-levels.mjs'
 import { chooseTool, checkAdministration } from './administration.mjs'
+import { checkNavigation } from './navigation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
 import { checkSearchDismissal } from './search-dismissal.mjs'
@@ -30,6 +31,7 @@ import { checkDisplay, checkLightSurfaces } from './display.mjs'
 import { checkDiagnostics, checkProblemReport } from './diagnostics.mjs'
 import { setupViewer, checkViewer, checkPopup, checkGroup, checkStrip } from './viewer.mjs'
 import { checkPicker, checkLiveQuality, checkPreparation } from './share-picker.mjs'
+import { checkRicherChat } from './richer-chat.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
@@ -56,6 +58,12 @@ for (const viewport of [
   { width: 760, height: 600 },
   { width: 1440, height: 900 },
 ]) {
+  test(`richer chat respects device privacy, motion and reply drafts at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkRicherChat(page, 'http://127.0.0.1:' + server.httpServer.address().port, openGeneral)
+  })
   test(`Open registration and optional server password at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
@@ -106,6 +114,17 @@ for (const viewport of [
       page,
       'http://127.0.0.1:' + server.httpServer.address().port,
       assertReachable,
+    )
+  })
+  test(`Inbox and sidebar dragging at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkNavigation(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      member,
+      openGeneral,
     )
   })
   test(`Organize channels by dragging at ${viewport.width}px`, async (t) => {
@@ -1538,6 +1557,10 @@ test('navigate settings by keyboard and return to the same draft with the origin
     assert.equal(await current.textContent(), 'Display')
     await page.keyboard.press('Tab')
     await page.keyboard.press('Enter')
+    await dialog.getByRole('heading', { name: /^Privacy/ }).waitFor()
+    assert.equal(await current.textContent(), 'Privacy')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
     await dialog.getByRole('heading', { name: /^Startup/ }).waitFor()
     assert.equal(await current.textContent(), 'Startup')
     await page.keyboard.press('Tab')
@@ -2482,9 +2505,11 @@ for (const [width, height] of [
     assert.equal(await field.evaluate((el) => el === document.activeElement), true)
     await page.keyboard.press('Escape')
     assert.equal(await root.evaluate((el) => el === document.activeElement), true)
+    await button('Direct messages').click()
     await button('New direct message').click()
     await page.getByRole('dialog', { name: 'New conversation' }).waitFor()
     await page.keyboard.press('Escape')
+    await list()
     await root.click()
     await top.click()
     await field.fill('set-notes')
@@ -2518,7 +2543,7 @@ for (const [width, height] of [
   })
 }
 
-test('a link preview card uses the Edge token on every side in both themes', async (t) => {
+test('a link preview card uses the Mint accent and Edge tokens in both themes', async (t) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   t.after(() => page.close())
   await page.addInitScript(connectRoom, {
@@ -2560,16 +2585,16 @@ test('a link preview card uses the Edge token on every side in both themes', asy
         title: [title.color, title.borderTopWidth, title.textDecorationLine, title.textAlign],
         mint: token('--mint'),
         site: getComputedStyle(el.querySelector('small')).color,
-        muted: token('--muted'),
+        text: token('--text'),
         description: getComputedStyle(el.querySelector('p')).color,
         secondary: token('--secondary'),
       }
     })
-    assert.deepEqual(style.widths, ['1px', '1px', '1px', '1px'], theme)
-    assert.deepEqual(style.colors, Array(4).fill(style.border), theme)
+    assert.deepEqual(style.widths, ['1px', '1px', '1px', '3px'], theme)
+    assert.deepEqual(style.colors, [style.border, style.border, style.border, style.mint], theme)
     assert.notEqual(style.colors[3], 'rgb(156, 182, 203)', 'The old blue-gray accent is gone')
-    assert.deepEqual(style.title, [style.mint, '0px', 'underline', 'start'], theme)
-    assert.equal(style.site, style.muted, theme)
+    assert.deepEqual(style.title, [style.text, '0px', 'underline', 'start'], theme)
+    assert.equal(style.site, style.mint, theme)
     assert.equal(style.description, style.secondary, theme)
     edges[theme] = style.border
   }
@@ -3788,9 +3813,15 @@ test('chat and sidebar headings use the FigCraft text styles at both window size
     })
     await serverName.waitFor()
     assert.equal(await font(serverName), '600 19px/26px')
-    const directMessages = page.getByRole('heading', { name: 'Direct messages', exact: true })
-    assert.equal(await font(directMessages), '400 13px/20px')
-    const empty = page.getByText('Private conversations on this server.', { exact: true })
+    await page.getByRole('button', { name: 'Direct messages', exact: true }).click()
+    const inbox = page.getByRole('region', { name: 'Direct messages' })
+    const directMessages = inbox.getByRole('heading', { name: 'Direct messages', exact: true })
+    assert.equal(await font(directMessages), '600 19px/26px')
+    assert.equal(
+      await font(inbox.getByRole('heading', { name: 'No messages yet' })),
+      '600 19px/26px',
+    )
+    const empty = inbox.getByText('Start a conversation on Night Shift.', { exact: true })
     assert.equal(await font(empty), '400 13px/20px')
     await page.close()
   }

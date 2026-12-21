@@ -37,6 +37,7 @@ const room = (id: string, extra: Partial<ChannelView> = {}): ChannelView => ({
   name: id,
   kind: 3,
   profile: 'voice',
+  position: 0,
   slowModeSeconds: 0,
   userLimit: null,
   canJoin: true,

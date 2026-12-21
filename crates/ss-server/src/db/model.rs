@@ -144,6 +144,8 @@ pub struct Message {
     pub webhook_name: Option<String>,
     /// Message body.
     pub content: String,
+    /// Optional Gifbox post attached to this message.
+    pub gif_id: Option<String>,
     /// Message this one replies to.
     pub reply_to: Option<Id>,
     /// The author was allowed to ping `@everyone`.

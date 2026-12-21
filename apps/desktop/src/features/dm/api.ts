@@ -13,8 +13,14 @@ export async function openDm(server: string, user: string) {
 }
 // Load the next page of older conversations, then reread the server view,
 // which lists them. Resolves to whether more remain.
-export async function loadOlderDms(server: string) {
-  const more = await loadDmPage(server)
-  await refreshVoice(server)
-  return more
+const paging = new Map<string, Promise<void>>()
+export function loadOlderDms(server: string, user: string) {
+  const key = JSON.stringify([server, user])
+  const active = paging.get(key)
+  if (active) return active
+  const request = loadDmPage(server)
+    .then(() => refreshVoice(server))
+    .finally(() => paging.delete(key))
+  paging.set(key, request)
+  return request
 }

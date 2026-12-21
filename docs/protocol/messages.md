@@ -122,6 +122,7 @@ Initial state on a successful `Hello`. Check `Welcome.paging` for more.
 | `direct_messages` | 7 | [`Channel`](#channel) | `repeated` | DM and group-DM channels this user belongs to, most recently active first. Only the newest page when `direct_messages_next` is set. |
 | `direct_messages_next` | 8 | `bytes` | `optional` | Present when `direct_messages` was cut short. Pass it as `ListDms.cursor` to load older conversations. Read cursors for those come with each `DmPage`, not in `read_states`. |
 | `emoji_revision` | 9 | `bytes` | `optional` | The custom emoji set's revision marker: 16 opaque bytes that change on every add and remove and whenever the emoji limits in force or their ceilings change. A client whose stored set has this marker skips `ListEmoji`. Absent from servers without `custom-emoji`. |
+| `older_dm_unread` | 10 | `uint32` |  | Unread messages from other authors in DMs beyond this page, capped at 100. |
 
 ### `ListDms`
 
@@ -141,6 +142,7 @@ One page of `ListDms`.
 | `channels` | 1 | [`Channel`](#channel) | `repeated` | Conversations, most recently active first. |
 | `read_states` | 2 | [`ReadState`](#readstate) | `repeated` | The caller's read cursors for these conversations. |
 | `next` | 3 | `bytes` | `optional` | Pass as `ListDms.cursor` for the next page. Absent on the last page. |
+| `older_dm_unread` | 4 | `uint32` |  | Unread messages from other authors beyond this page, capped at 100. |
 
 ### `Welcome`
 
@@ -1118,7 +1120,7 @@ Unfurled link. Later previews arrive via `MessageUpdated`.
 | `url` | 1 | `string` |  | Canonical URL. |
 | `title` | 2 | `string` | `optional` | Page title. Absent when the fetch has no title. |
 | `description` | 3 | `string` | `optional` | Page description. |
-| `image_url` | 4 | `string` | `optional` | Preview image URL. |
+| `image_url` | 4 | `string` | `optional` | Optional thumbnail metadata. Fetch via the authenticated message thumbnail route only. |
 | `site_name` | 5 | `string` | `optional` | Site name. |
 
 ### `EmojiRef`
@@ -1160,6 +1162,7 @@ A text message.
 | `webhook_name` | 12 | `string` | `optional` | Name shown for a webhook message. Absent when a user wrote it. |
 | `reactions` | 13 | [`ReactionSummary`](#reactionsummary) | `repeated` | Reactions, one per emoji, ordered by the oldest reaction each emoji still has, with `me` for the member who loaded it. Set in history pages and search results from servers advertising `reactions`; always empty in `MessageCreated`, `MessageUpdated` and `MessageDeleted`, where a client keeps the reactions it holds. |
 | `emoji_refs` | 14 | [`EmojiRef`](#emojiref) | `repeated` | Authoritative, including when empty. Never resolve history by name. |
+| `gif_id` | 15 | `string` | `optional` | Gifbox post ID. No media URL or cached metadata. |
 
 ### `CreateWebhook`
 
@@ -1203,6 +1206,7 @@ Post a message. `nonce` lets the client match its own echo.
 | `attachment_ids` | 4 | `bytes` | `repeated` | Already-uploaded attachment ids. |
 | `nonce` | 5 | `string` | `optional` | Client dedupe token, echoed on `MessageCreated`. |
 | `emoji_bindings` | 6 | [`EmojiBindings`](#emojibindings) |  |  |
+| `gif_id` | 7 | `string` | `optional` | Selected Gifbox post. May accompany a caption or be sent alone. |
 
 ### `EditMessage`
 

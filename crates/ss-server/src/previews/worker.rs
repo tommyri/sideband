@@ -36,11 +36,25 @@ pub(crate) async fn enrich(
     if urls.is_empty() {
         return Ok(());
     }
+    // Never initiate a request for an already removed or suppressed link.
+    let urls = {
+        let mut conn = pool.read().await?;
+        let Some(message) = messages::get(&mut conn, job.message_id).await? else {
+            return Ok(());
+        };
+        if message.deleted_at.is_some() {
+            return Ok(());
+        }
+        let current = preview_urls(&message.content);
+        urls.into_iter()
+            .filter(|url| current.contains(url))
+            .collect::<Vec<_>>()
+    };
     let mut ready = Vec::new();
-    for (position, url) in urls.iter().enumerate() {
+    for url in &urls {
         let preview = resolve(pool, fetcher, url).await?;
         if preview.status == PreviewStatus::Ready {
-            ready.push((position, url));
+            ready.push(url);
         }
     }
     if ready.is_empty() {
@@ -53,10 +67,14 @@ pub(crate) async fn enrich(
     let Some(message) = messages::get(&mut conn, job.message_id).await? else {
         return Ok(());
     };
-    if message.deleted_at.is_some() {
+    let current = preview_urls(&message.content);
+    if message.deleted_at.is_some() || !ready.iter().any(|url| current.contains(url)) {
         return Ok(());
     }
-    for (position, url) in ready {
+    for (position, url) in current.iter().enumerate() {
+        if !ready.contains(&url) {
+            continue;
+        }
         link_previews::link(
             &mut conn,
             job.message_id,
@@ -82,7 +100,9 @@ async fn resolve(
     fetcher: &Fetcher,
     url: &str,
 ) -> Result<db::LinkPreview, db::Error> {
-    if let Some(row) = fresh(pool, url).await? {
+    if fetcher.allows(url)
+        && let Some(row) = fresh(pool, url).await?
+    {
         return Ok(row);
     }
     let preview = fetch_card(fetcher, url)
@@ -129,19 +149,19 @@ fn json_body(doc: &Document) -> bool {
 }
 
 fn stored(url: &str, card: Card) -> NewLinkPreview {
-    let useful = card.title.is_some() || card.description.is_some() || card.image.is_some();
+    if !parse::useful(card.title.as_deref()) {
+        return failed(url);
+    }
     NewLinkPreview {
         url: url.to_owned(),
-        status: if useful {
-            PreviewStatus::Ready
-        } else {
-            PreviewStatus::Failed
-        },
+        status: PreviewStatus::Ready,
         title: card.title,
         description: card.description,
-        image_url: card.image,
+        image_url: card
+            .image
+            .filter(|s| reqwest::Url::parse(s).is_ok_and(|url| super::thumbnail::valid_url(&url))),
         site_name: card.site_name,
-        expires_at: expiry(if useful { DAY } else { HOUR }),
+        expires_at: expiry(DAY),
     }
 }
 

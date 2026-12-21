@@ -864,6 +864,33 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         perms_and(&["VIEW_CHANNEL"], &["caller("]),
     ),
     (
+        "http/messages.rs",
+        "post",
+        "/api/v1/messages/{message_id}/thumbnail",
+        perms_and(
+            &["VIEW_CHANNEL"],
+            &["caller(", "authorized_image(", "current_cards("],
+        ),
+    ),
+    (
+        "http/gifs.rs",
+        "post",
+        "/api/v1/gifs/search",
+        scoped(
+            &["authorize(", "authenticate_bearer("],
+            "registered human members can search the enabled GIF catalog",
+        ),
+    ),
+    (
+        "http/gifs.rs",
+        "get",
+        "/api/v1/gifs/{variant}/{id}",
+        scoped(
+            &["authorize(", "authenticate_bearer(", "valid_id("],
+            "registered human members can fetch catalog items by provider ID",
+        ),
+    ),
+    (
         "http/attachments.rs",
         "post",
         "/api/v1/me/photo",

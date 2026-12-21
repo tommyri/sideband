@@ -177,3 +177,20 @@
   gap: 5px;
   background: linear-gradient(var(--mini-text), var(--mini-text)) 17px 1px / 19px 3px no-repeat;
 }
+
+.motion-note {
+  display: block;
+  margin-top: 12px;
+  color: var(--mint);
+}
+.preview-privacy,
+.display-group:has(#media-limits) {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.preview-privacy p {
+  font-size: 13px;
+  line-height: 20px;
+  margin-top: 16px;
+  color: var(--secondary);
+}

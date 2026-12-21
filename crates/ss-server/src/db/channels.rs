@@ -311,6 +311,35 @@ pub async fn direct_page(
         .collect()
 }
 
+/// Count unread messages outside the loaded DM pages. Stop at the badge
+/// ceiling so long unread histories never need to be counted in full.
+pub async fn older_dm_unread(
+    conn: &mut SqliteConnection,
+    user: Id,
+    before: Id,
+) -> Result<u32, Error> {
+    let count: i64 = db(sqlx::query_scalar(
+        "SELECT COUNT(*) FROM (
+           SELECT 1 FROM channel_members cm
+           JOIN channels c ON c.id = cm.channel_id
+           LEFT JOIN read_states r ON r.channel_id = c.id AND r.user_id = cm.user_id
+           JOIN messages m ON m.channel_id = c.id
+           WHERE cm.user_id = ? AND c.kind IN (3, 4) AND c.deleted_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM messages recent
+               WHERE recent.channel_id = c.id AND recent.deleted_at IS NULL AND recent.id >= ?)
+             AND m.deleted_at IS NULL AND m.id > coalesce(r.last_read_message_id, ?)
+             AND (m.author_id IS NULL OR m.author_id != cm.user_id)
+           LIMIT 100
+         )",
+    )
+    .bind(user)
+    .bind(before)
+    .bind(Id::nil())
+    .fetch_one(&mut *conn)
+    .await)?;
+    Ok(u32::try_from(count).unwrap_or(100))
+}
+
 /// Activity key [`direct_page`] orders by: the newest message, else the
 /// channel itself.
 pub fn activity(channel: Id, last_message_id: Option<Id>) -> Id {

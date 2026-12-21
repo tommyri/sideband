@@ -40,6 +40,7 @@ pub mod connection;
 pub mod emoji;
 mod error;
 pub mod events;
+mod gifs;
 mod history;
 mod http;
 pub use audit::{AuditEntry, AuditFilter};

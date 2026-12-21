@@ -9,6 +9,7 @@ pub mod attachments;
 pub mod audit;
 pub mod bots;
 pub mod emoji;
+pub(crate) mod gifs;
 pub mod hardening;
 pub mod info;
 pub mod internal;

@@ -67,6 +67,37 @@ impl AttachmentSession {
             .map_err(|_| Error::Protocol("invalid attachment id"))?;
         Id::try_from(bytes.as_slice()).map_err(|_| Error::Protocol("invalid attachment id"))
     }
+    /// Fetch a normalized still for a card linked to this visible message.
+    /// The page string is only sent in the body to the verified server.
+    pub async fn thumbnail(&self, message: Id, page: &str) -> Result<Vec<u8>, Error> {
+        let url = self
+            .base
+            .join(&format!("api/v1/messages/{message}/thumbnail"))
+            .map_err(|_| Error::Protocol("invalid thumbnail origin"))?;
+        let response = self
+            .http
+            .post(url)
+            .bearer_auth(&self.token)
+            .timeout(std::time::Duration::from_secs(15))
+            .body(page.to_owned())
+            .send()
+            .await?
+            .error_for_status()?;
+        if response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            != Some("image/jpeg")
+        {
+            return Err(Error::Protocol("invalid thumbnail format"));
+        }
+        let bytes = read_bounded(response, 256 * 1024).await?;
+        if !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            return Err(Error::Protocol("invalid thumbnail data"));
+        }
+        Ok(bytes)
+    }
+
     /// Download a server attachment; arbitrary URLs and redirects are never followed.
     pub async fn download(&self, id: Id, filename: &str) -> Result<Vec<u8>, Error> {
         self.download_with_progress(id, filename, MAX_FILE_BYTES, |_| {})

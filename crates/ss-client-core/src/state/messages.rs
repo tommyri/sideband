@@ -250,6 +250,7 @@ impl MessageCache {
     pub(super) fn tombstone(&mut self, key: Id, mut message: v1::Message) {
         self.remove(key);
         message.content.clear();
+        message.gif_id = None;
         message.emoji_refs.clear();
         message.attachments.clear();
         message.link_previews.clear();

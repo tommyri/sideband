@@ -273,7 +273,7 @@ the chat without changing your microphone or voice connection. Resource
 buttons and web links open in your browser when you select them.
 
 In a compact window, choose **Channels** or the default page’s **Open Channels**. Select a
-text channel or direct message to read it. To read a voice room’s messages
+text channel to read it. To read a voice room’s messages
 without joining audio, select the room once. You can
 return to **Welcome** from the top of Channels at any time.
 
@@ -316,6 +316,10 @@ your choices.
 - **Automatically load media** starts on. Sideband loads visible images
   up to 5 MiB and videos up to 10 MiB in conversations. Turn it off to
   choose each file yourself. Videos stay paused either way.
+- **Autoplay GIFs** starts on. Visible GIFs play in chat and search results.
+  Turn this off or enable reduced motion on your computer to start with
+  still pictures. Choose **Play** to animate a GIF or **Pause** to stop it.
+  Uploaded GIFs still follow the automatic image download limit.
 
 Emoji motion follows your computer’s reduced motion setting. Choose a
 skin tone for each server in the emoji picker.
@@ -707,8 +711,21 @@ inline. The player also offers fullscreen.
 
 Larger attachments wait for **Load image** or **Load video**. See
 [Display settings](#display-settings) to switch off automatic loading.
-Audio and images from external link previews always wait for your choice.
+Audio attachments wait for you to choose **Load audio**.
 If this device can’t play a file, download it to use another player.
+
+**GIFs.** Choose **GIF** beside Emoji, search and select a result to preview it.
+Choose **Add to message**, then **Send** when ready. **Remove** keeps your text
+and reply. Escape goes back to the results, then closes the picker. Your
+server sends search terms to Gifbox and delivers the clips. This requires
+permission to attach files and a [configured server](self-hosting.md#optional-gif-search).
+If a GIF disappears from Gifbox, the rest of the message stays readable.
+
+**Links.** Sideband shows public titles, descriptions and thumbnails when
+available. Your Sideband server fetches images. Select the title to open the
+site. To see plain links on this computer, turn off **Settings → Privacy →
+Show link previews**. The server may still fetch previews for other readers.
+Wrap a link in angle brackets to suppress its card for everyone.
 
 **Files.** Choose **Download** to save a file in **Downloads → Sideband
 downloads**. Cancel stops a transfer in progress. After saving, choose
@@ -799,11 +816,16 @@ When it refuses a reaction, the reaction goes back and a note in the
 bottom-right corner says why. On a server without reactions none of this
 shows.
 
-Each direct message and group conversation with messages you have not read
-shows how many there are, up to **99+**. Your own messages do not count, and
-the number clears when you read the conversation on any of your devices. On
-servers running an older Sideband version, an unread conversation shows a dot
-instead.
+**Direct messages** is just below **Welcome**. Open it to see recent
+conversations on this server without marking them read. Search by name,
+username or group participant, or choose **New message** to start one.
+Select a conversation to read and reply. On a compact screen, **Back**
+returns you to the same place in the list. Your call and draft stay in place.
+
+The badge beside **Direct messages** counts unread messages across your
+conversations, up to **99+**. A dot means there’s unread activity and the
+count is still unknown. Your own messages don’t count. When you read to the
+end of a conversation, its badge clears across your devices.
 
 Hover over a message or focus it in the history to reveal **Reply**. Open **More actions** (the
 three dots beside **Reply**) to copy its text, link, or ID. **Edit** and
@@ -1010,6 +1032,12 @@ Creating either kind of channel opens its chat. Creating a voice room leaves you
 ### Organize channels and categories
 
 With **Manage channels**, select the server name above Channels and choose **Manage channels → New category**. Give it a name and choose **Create category**. You can mix text and voice channels in any order. Select a category in Channels to collapse or expand it.
+
+You can drag a channel or category by its name directly in **Channels**.
+Drop between rows to reorder them or on a highlighted category to put a channel
+first inside it, even when collapsed. Drop near the top or bottom edge of a
+category heading to put a channel outside it. Press **Escape** to cancel.
+Moving a channel changes its position for everyone and keeps you in your call.
 
 In **Manage channels**, drag the six-dot handle beside a channel. A line shows where it will land. Drop on a highlighted category to put the channel inside, or drag to a top-level line to move it out. Dragging a category moves all its channels together. Release to save or press **Escape** to cancel.
 

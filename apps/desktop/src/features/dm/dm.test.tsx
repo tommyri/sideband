@@ -360,6 +360,9 @@ it('loads the next page of conversations when the end of the list scrolls into v
   )
   expect(screen.getByRole('button', { name: 'Open group message Older raid' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Load older conversations' })).toBeNull()
+  // Browsing the inbox must not open a thread and advance its read cursor.
+  expect(props.select).not.toHaveBeenCalled()
+  expect(screen.getAllByLabelText('Unread messages')).toHaveLength(2)
   reach()
   expect(invokeBridge).toHaveBeenCalledOnce()
   vi.unstubAllGlobals()
@@ -413,4 +416,39 @@ it('keeps the roster quick menu scoped to existing DMs and the connected voice r
     useVoiceStore.setState({ views: {}, active: null })
     useStreams.setState({ views: {} })
   }
+})
+
+it('searches older conversations and matches group participants without opening a thread', async () => {
+  const props = {
+    selected: undefined,
+    connected: true,
+    select: vi.fn(),
+    create: vi.fn(),
+    server: 'server-a',
+  }
+  vi.mocked(invokeBridge).mockResolvedValue(false)
+  const { rerender } = render(<DmList {...props} view={{ ...view, moreDirectMessages: true }} />)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '@charlie' } })
+  await waitFor(() => expect(refreshVoice).toHaveBeenCalledWith('server-a'))
+  const older = {
+    ...conversation,
+    id: 'old',
+    name: 'Earlier conversation',
+    memberIds: ['own', 'alice', 'charlie'],
+  }
+  rerender(
+    <DmList
+      {...props}
+      view={{
+        ...view,
+        members: [...view.members, member('charlie')],
+        directMessages: [conversation, older],
+      }}
+    />,
+  )
+  expect(
+    screen.getByRole('button', { name: 'Open group message Earlier conversation' }),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Open group message Raid' })).toBeNull()
+  expect(props.select).not.toHaveBeenCalled()
 })

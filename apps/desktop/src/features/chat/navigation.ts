@@ -1,3 +1,4 @@
+import type { Gif } from './api'
 import { create } from 'zustand'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { useAppStore } from '../../store/app-store'
@@ -24,11 +25,13 @@ export function replyPreview(message: BridgeMessage): ReplyDraft {
   return {
     id: message.id,
     authorName: message.authorName,
-    content: message.content.trim() || message.attachments[0]?.filename || '',
+    content:
+      message.content.trim() || message.attachments[0]?.filename || (message.gifId ? 'GIF' : ''),
     deleted: message.deleted,
   }
 }
 type ChatDraft = {
+  gif?: Gif | null
   selections?: BridgeMessage['emojiRefs']
   text: string
   reply: ReplyDraft | null
@@ -52,7 +55,7 @@ export function updateDraft(key: string, patch: Partial<ChatDraft>) {
   useDrafts.setState((drafts) => {
     const draft = { ...(drafts[key] ?? emptyDraft), ...patch }
     const next = { ...drafts }
-    if (draft.text || draft.reply || draft.sending) next[key] = draft
+    if (draft.gif || draft.text || draft.reply || draft.sending) next[key] = draft
     else delete next[key]
     return next
   }, true)

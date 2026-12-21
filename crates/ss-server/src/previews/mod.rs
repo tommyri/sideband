@@ -9,7 +9,10 @@ mod extract;
 mod fetch;
 mod guard;
 mod parse;
+mod thumbnail;
 mod worker;
+
+pub(crate) use thumbnail::Thumbnails;
 
 pub(crate) use extract::preview_urls;
 pub(crate) use parse::{merge_oembed, parse_html};
@@ -25,6 +28,21 @@ use crate::{
 };
 
 use fetch::{Fetcher, Lookup};
+
+/// A current link must be both attached and still present in unsuppressed
+/// text. This also covers rows stored by versions that left links after edits.
+pub(crate) async fn current_cards(
+    conn: &mut sqlx::SqliteConnection,
+    message: &db::Message,
+) -> Result<Vec<db::LinkPreview>, db::Error> {
+    let mut cards = db::link_previews::ready_for_message(conn, message.id).await?;
+    if !cards.is_empty() {
+        let urls = preview_urls(&message.content);
+        cards.retain(|card| urls.contains(&card.url) && parse::useful(card.title.as_deref()));
+        cards.sort_by_key(|card| urls.iter().position(|url| *url == card.url));
+    }
+    Ok(cards)
+}
 
 /// One message whose body may contain URLs.
 #[derive(Debug)]
@@ -126,19 +144,23 @@ async fn serve(
 }
 
 async fn load_config(pool: &db::Pool) -> PreviewConfig {
-    let mut config = PreviewConfig::default();
+    let mut config = PreviewConfig {
+        enabled: false,
+        ..PreviewConfig::default()
+    };
     let Ok(mut conn) = pool.read().await else {
         return config;
     };
-    if let Ok(Some(setting)) = settings::get(&mut conn, "link_previews").await {
-        config.enabled = setting.value != "off";
-    }
-    if let Ok(Some(setting)) = settings::get(&mut conn, "link_preview_allow").await {
-        config.allow = split_hosts(&setting.value);
-    }
-    if let Ok(Some(setting)) = settings::get(&mut conn, "link_preview_deny").await {
-        config.deny = split_hosts(&setting.value);
-    }
+    let (Ok(enabled), Ok(allow), Ok(deny)) = (
+        settings::get(&mut conn, "link_previews").await,
+        settings::get(&mut conn, "link_preview_allow").await,
+        settings::get(&mut conn, "link_preview_deny").await,
+    ) else {
+        return config;
+    };
+    config.enabled = enabled.is_none_or(|s| s.value != "off");
+    config.allow = allow.map_or_else(Vec::new, |s| split_hosts(&s.value));
+    config.deny = deny.map_or_else(Vec::new, |s| split_hosts(&s.value));
     config
 }
 

@@ -13,6 +13,8 @@ const defaults = {
   clock: '24-hour',
   spacing: 'comfortable',
   autoMedia: true,
+  autoplayGifs: true,
+  linkPreviews: true,
 }
 const key = 'sideband.display.v1'
 let stop: (() => void) | undefined
@@ -55,6 +57,8 @@ it('applies the saved appearance before revealing the window, including after re
     spacing: 'compact',
     clock: '12-hour',
     autoMedia: false,
+    autoplayGifs: false,
+    linkPreviews: false,
   } as const
   useDisplay.setState(changed)
   expect(invokeBridge).toHaveBeenLastCalledWith('apply_display', {

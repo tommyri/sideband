@@ -156,7 +156,9 @@ async fn open_server(pool: &Arc<Pool>, config: &Config) -> Result<Arc<connection
         ..UploadPolicy::default()
     };
     Ok(Arc::new(
-        connection::Server::open_with(Arc::clone(pool), policy).await?,
+        connection::Server::open_with(Arc::clone(pool), policy)
+            .await?
+            .with_gifbox_key(std::env::var("SIDEBAND_GIFBOX_API_KEY").ok()),
     ))
 }
 

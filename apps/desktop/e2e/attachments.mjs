@@ -343,6 +343,7 @@ export async function checkAttachments(page, url, openGeneral) {
   await clearUpload()
   if (compact) await button('Close room chat').click()
   await channels()
+  await button('Direct messages').click()
   await button('Open direct message Mina').click()
   await page.getByText(/Above the 5 MiB automatic preview limit/).waitFor()
   const size = await gallery.boundingBox()

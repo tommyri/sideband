@@ -14,4 +14,4 @@ reactions?: Array<BridgeReaction>,
  * Moves on every reaction event for this message, so a list of who
  * reacted is read again even when no count changed. Absent while 0.
  */
-reactionsRevision?: number, emojiRefs?: Array<BridgeEmojiRef>, };
+reactionsRevision?: number, emojiRefs?: Array<BridgeEmojiRef>, gifId?: string, };

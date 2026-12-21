@@ -139,6 +139,7 @@ impl DirectMessages {
                 channels: page.channels,
                 read_states: page.read_states,
                 next: page.next,
+                older_dm_unread: page.older_dm_unread,
             }),
             events: Vec::new(),
         })

@@ -5,6 +5,7 @@ import {
   Download,
   Keyboard,
   Monitor,
+  LockKeyhole,
   Headphones,
   Cloud,
   Shield,
@@ -20,7 +21,7 @@ import { AudioSettings } from './audio/AudioSettings'
 import { ShortcutSettings } from './shortcuts/ShortcutSettings'
 import { NotificationSettings } from '../notifications/NotificationSettings'
 import { StartupSettings } from '../startup/StartupSettings'
-import { DisplaySettings } from '../display/DisplaySettings'
+import { DisplaySettings, PrivacySettings } from '../display/DisplaySettings'
 import { HelpSettings } from '../help/HelpSettings'
 import { TestingPanel, type GuidedTests } from '../testing/TestingPanel'
 import { UpdatesPanel } from '../updates/UpdatesPanel'
@@ -51,6 +52,7 @@ const icons = {
   shortcuts: Keyboard,
   notifications: Bell,
   display: Monitor,
+  privacy: LockKeyhole,
   startup: StartupIcon,
   updates: Download,
   help: CircleQuestionMark,
@@ -275,7 +277,7 @@ function WindowContents({
             {section !== 'profile' && section !== 'sync' && section !== 'audio' && (
               <h2 tabIndex={-1}>
                 {sections[section]}
-                {(section === 'display' || section === 'startup') && (
+                {(section === 'display' || section === 'privacy' || section === 'startup') && (
                   <span className="display-device">On this device</span>
                 )}
               </h2>
@@ -310,6 +312,7 @@ function WindowContents({
             {section === 'shortcuts' && <ShortcutSettings close={close} />}
             {section === 'notifications' && <NotificationSettings close={close} />}
             {section === 'display' && <DisplaySettings />}
+            {section === 'privacy' && <PrivacySettings />}
             {section === 'startup' && <StartupSettings />}
             {section === 'updates' && <UpdatesPanel />}
             {section === 'help' && <HelpSettings guidedTests={guidedTests} />}

@@ -1,4 +1,4 @@
-// The composer's Emoji tool (#99), its third after Attach and Format. It
+// The composer's Emoji tool (#99), beside GIF. It
 // opens the picker above itself; a choice is inserted at the caret, the picker
 // closes and focus returns to the message field. Escape returns focus here.
 import { Smile } from 'lucide-react'

@@ -372,7 +372,8 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Public HTTP connections | listener | 1024 open | accept waits |
 | Public HTTP connections | address | 64 open | closed on accept |
 | Public HTTP connection lifetime | connection | closed after 60 s with no bytes either way, and at 10 min of age (graceful, then hard after 300 s); HTTP/1 keep-alive and HTTP/2 alike | connection closed |
-| Link previews | server | queue of 32 (full drops), 2 workers, one fetch per host at a time, 3 URLs per message | dropped silently |
+| Link previews | server | queue of 32 (full drops), 2 workers, one page fetch per host at a time, 3 URLs per message | dropped silently |
+| Preview images | server | 2 concurrent downloads or decodes, one image download per host, 10 s deadline, 4 MiB input, 256 KiB output | image unavailable, link remains usable |
 | Outbound control queues | connection | 32 frames for replies and bus events (the session waits for room); frames other tasks address to it (moves, stream hints, keyframe requests) held past 32 for a 10 s grace, at most 1024, with one pending `SubscriberHint`, one `SubscriberStats` and one `RequestKeyframe` per track and rendition; event bus 1024 behind; one write stalled 10 s | `ServerNotice`, close with code 2; never a dropped frame on an open connection |
 | Guild channel-view diff | session | at most once per 100 ms for a burst of role, override or guild channel changes; DM events never trigger it | — |
 | Session `last_seen_at` write | session token | at most once per 60 s; a token Hello or HTTP request within that reads only | — |
@@ -625,19 +626,62 @@ even while the app is offline.
 
 ## 9. Link previews (SSRF)
 
-The fetcher resolves the host, drops every non-public address, and pins the
-socket to the first permitted one, so DNS rebinding cannot switch targets
-between the check and the connect. `HTTP_PROXY`-style variables are ignored:
-a proxy would resolve the name itself and bypass the pin. Each redirect hop is re-checked; userinfo
-URLs are refused. Rejected ranges: IPv4 0/8, 10/8, 100.64/10, 127/8,
+The server fetches the first three distinct HTTP or HTTPS URLs in a new
+message, skipping those enclosed in angle brackets. Editing a message can
+remove cards or change their order. It does not initiate new fetches. A
+worker rechecks the message before it attaches any results. Public metadata
+expires after 24 hours and failed lookups after one hour. Each page and
+discovered oEmbed document is limited to 1 MiB. They share a five-second
+deadline and each may follow up to three redirects.
+
+The server rejects credentials in URLs and checks host policy and DNS at
+each hop. Any non-public answer blocks the entire lookup. The connection is
+pinned to the first checked address and ignores proxy environment variables.
+The following addresses are excluded. IPv4 0/8, 10/8, 100.64/10, 127/8,
 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16,
 198.18/15, 198.51.100/24, 203.0.113/24, 224/4, 240/4, broadcast; IPv6 `::`,
 `::1`, `::/96` (IPv4-compatible), `::ffff:0:0/96` judged by its IPv4 address,
 `64:ff9b::/96` judged by its IPv4 address, `64:ff9b:1::/48`, `100::/64`,
 `2001::/32` (Teredo), `2001:db8::/32`, `2002::/16` judged by its embedded
-IPv4 address, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`. Image URLs
-in a card are stored, not fetched, by the server; clients that load them
-reveal their own address to that site.
+IPv4 address, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`.
+
+### Preview images
+
+**Settings → Privacy → Show link previews** defaults to on. Turning it off
+shows plain links and prevents thumbnail requests from this device. Other
+readers may still receive previews. The server can still fetch page metadata.
+An external site can see the server address and request timing. Opening
+the original link explicitly contacts that site from the reader’s browser.
+
+For a visible card, the app sends the message ID and shared page URL to
+the signed-in Sideband server. The server checks the session, conversation
+access and current message links before lookup and again before returning
+the image. The page URL only selects an existing card. The server chooses
+the image address from stored metadata. The preview switch and host rules
+on the server apply to this request as well.
+
+Images require public HTTPS on port 443 with no redirects. The server
+accepts PNG, JPEG, GIF and WebP images of at most 12 million pixels and
+8,192 pixels on each axis. It re-encodes a single frame as a JPEG up to
+640 × 480, discarding metadata and trailing data. Readers share a bounded
+in-memory cache of 96 entries. Successful images expire after 24 hours,
+failures after one second. The app never requests an image directly from
+the publisher, including on retry.
+
+### GIF search and playback
+
+When the operator [enables Gifbox](self-hosting.md#optional-gif-search),
+signed-in members can search its public catalog and request clips by ID.
+The server can see the search terms and requested IDs. Gifbox receives
+requests from the server, including search terms and the server's API key.
+Readers do not contact Gifbox directly. Chat permissions still govern
+who can post a GIF or read the message that contains it.
+
+The server limits searches and downloads per account. It caches catalog
+metadata for up to two minutes and accepts media URLs only from Gifbox
+metadata on `gifbox.me` or its subdomains over HTTPS without redirects.
+Messages store an ID. A removed clip or disabled integration can therefore
+leave a message without playable media.
 
 ## 10. Fuzzing
 

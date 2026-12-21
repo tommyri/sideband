@@ -13,8 +13,8 @@ use ss_proto::{
 
 use crate::{
     db::{
-        self, NewMessage, attachments, channels, custom_emoji, link_previews, messages,
-        read_states, retention, users,
+        self, NewMessage, attachments, channels, custom_emoji, messages, read_states, retention,
+        users,
     },
     events::EventBus,
     limits::{KeyedLimiter, quota},
@@ -40,6 +40,7 @@ pub struct Messages {
     sends: KeyedLimiter<Id>,
     typing: KeyedLimiter<(Id, Id)>,
     previews: PreviewQueue,
+    pub(crate) gifbox: Option<Arc<crate::http::gifs::Provider>>,
 }
 
 impl Messages {
@@ -52,6 +53,7 @@ impl Messages {
             sends: KeyedLimiter::new(quota(SEND_BURST, Duration::from_secs(5))),
             typing: KeyedLimiter::new(quota(1, Duration::from_secs(5))),
             previews: PreviewQueue::new(pool, bus),
+            gifbox: None,
         }
     }
 
@@ -94,12 +96,10 @@ impl Messages {
         command: &v1::SendMessage,
     ) -> Result<CommandReply, Error> {
         let channel_id = required_id(&command.channel_id, "channel id must be 16 bytes")?;
-        let content = body(&command.content, !command.attachment_ids.is_empty())?;
+        let has_media = command.gif_id.is_some() || !command.attachment_ids.is_empty();
+        let content = body(&command.content, has_media)?;
         let nonce = nonce(command.nonce.as_deref())?;
         let (mentioned, everyone) = parse_mentions(&content)?;
-        if command.attachment_ids.len() > MAX_ATTACHMENTS {
-            return Err(Error::Invalid("a message can carry at most 10 attachments"));
-        }
         self.allow(
             actor,
             channel_id,
@@ -112,13 +112,8 @@ impl Messages {
             Permissions::SEND_MESSAGES,
             "missing send messages",
         )?;
-        if !command.attachment_ids.is_empty() {
-            self.allow(
-                actor,
-                channel_id,
-                Permissions::ATTACH_FILES,
-                "missing attach files",
-            )?;
+        if has_media {
+            self.check_media(actor, channel_id, command)?;
         }
         if everyone {
             self.allow(
@@ -171,6 +166,7 @@ impl Messages {
                 .as_deref()
                 .map(|value| (actor, value, Timestamp::now())),
             selected.as_deref(),
+            command.gif_id.as_deref(),
         )
         .await
         .map_err(binding_error)?;
@@ -193,6 +189,34 @@ impl Messages {
             ack: ack::Result::MessageId(id_to_bytes(id)),
             events: vec![event],
         })
+    }
+
+    fn check_media(
+        &self,
+        actor: Id,
+        channel_id: Id,
+        command: &v1::SendMessage,
+    ) -> Result<(), Error> {
+        if let Some(id) = &command.gif_id {
+            if self.perms.is_bot(actor) {
+                return Err(Error::Forbidden("only members can share GIFs"));
+            }
+            if self.gifbox.is_none() {
+                return Err(Error::Forbidden("GIF sharing is disabled"));
+            }
+            if !ss_core::gifs::valid_id(id) {
+                return Err(Error::Invalid("invalid GIF identifier"));
+            }
+        }
+        if command.attachment_ids.len() > MAX_ATTACHMENTS {
+            return Err(Error::Invalid("a message can carry at most 10 attachments"));
+        }
+        self.allow(
+            actor,
+            channel_id,
+            Permissions::ATTACH_FILES,
+            "missing attach files",
+        )
     }
 
     async fn check_posting(
@@ -485,13 +509,14 @@ pub(crate) async fn to_proto_with_refs(
     };
     let mentions = messages::mentions(conn, message.id).await?;
     let files = retention::for_message(conn, message.id).await?;
-    let previews = link_previews::ready_for_message(conn, message.id).await?;
+    let previews = crate::previews::current_cards(conn, message).await?;
     Ok(v1::Message {
         id: id_to_bytes(message.id),
         channel_id: id_to_bytes(message.channel_id),
         author,
         content: message.content.clone(),
         emoji_refs: wire_refs(refs),
+        gif_id: message.gif_id.clone(),
         reply_to: message.reply_to.map(id_to_bytes),
         attachments: files.into_iter().map(wire_attachment).collect(),
         mentions: mentions.into_iter().map(id_to_bytes).collect(),

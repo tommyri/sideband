@@ -268,6 +268,25 @@ it('uses server positions for large moves over hidden siblings and avoids duplic
   expect(channelDrop(channels, last, middle, 0.9)).toBeNull()
 })
 
+it('distinguishes a category drop from moving a room past the group in server order', () => {
+  const outside = { ...voice, id: 'outside', parentId: null, position: 4 }
+  const rows = [category, text, voice, outside]
+  expect(channelDrop(rows, outside, category, 0.5)).toMatchObject({
+    edge: 'into',
+    marker: category.id,
+    action: { channel: outside.id, parentId: category.id, position: 0 },
+  })
+  const next = { ...text, id: 'top-level', parentId: null, position: 3 }
+  const after = channelDrop([...rows.slice(0, -1), next, outside], outside, category, 0.9)
+  expect(after).toMatchObject({
+    edge: 'after',
+    marker: voice.id,
+    action: { channel: outside.id, parentId: null, position: 1 },
+  })
+  // With only hidden siblings in between, this would be a no-op in the list.
+  expect(channelDrop(rows, outside, category, 0.9)).toBeNull()
+})
+
 it('drops a channel in an empty category in one move and leaves server order on rejection', async () => {
   vi.mocked(invokeBridge)
     .mockResolvedValueOnce(grouped)

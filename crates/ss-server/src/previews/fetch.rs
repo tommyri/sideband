@@ -3,7 +3,7 @@
 //! DNS answers are filtered before the socket opens, and the connection is
 //! pinned to one permitted address. Proxy variables (`HTTP_PROXY` and the
 //! like) are ignored, since a proxy would resolve the name itself. Redirects
-//! are followed by hand so each hop is checked again. The body stops at 1 MiB.
+//! are followed by hand so each hop is checked again. Text stops at 1 MiB. Images have their own ceiling.
 //! At most one fetch per host runs at a time; the gate forgets a host when
 //! nobody is fetching it.
 
@@ -76,9 +76,15 @@ impl Fetcher {
         accept: &str,
         deadline: Instant,
     ) -> Result<Document, ()> {
+        tokio::time::timeout_at(deadline.into(), self.document(start, accept, deadline))
+            .await
+            .map_err(|_| ())?
+    }
+
+    async fn document(&self, start: &str, accept: &str, deadline: Instant) -> Result<Document, ()> {
         let mut current = Url::parse(start).map_err(|_| ())?;
         for hop in 0..=MAX_REDIRECTS {
-            let response = self.hop(&current, accept, deadline).await?;
+            let (response, _permit) = self.hop(&current, accept, deadline).await?;
             if is_redirect(response.status()) {
                 if hop == MAX_REDIRECTS {
                     return Err(());
@@ -104,22 +110,80 @@ impl Fetcher {
         Err(())
     }
 
+    /// Checks policy before both cached and uncached reads.
+    pub(super) fn allows(&self, value: &str) -> bool {
+        Url::parse(value).is_ok_and(|url| self.allowed_url(&url))
+    }
+
+    fn allowed_url(&self, url: &Url) -> bool {
+        matches!(url.scheme(), "http" | "https")
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url
+                .host_str()
+                .is_some_and(|host| host_allowed(host, &self.allow, &self.deny))
+    }
+
+    /// Only HTTPS thumbnails on the standard port. No image redirects, proxies
+    /// or forwarding credentials. The local test fixture has no TLS listener.
+    pub(super) async fn image(
+        &self,
+        url: &Url,
+        deadline: Instant,
+    ) -> Result<(image::ImageFormat, Vec<u8>), ()> {
+        use image::ImageFormat;
+        const MAX: usize = 4 * 1024 * 1024;
+        if !self.allow_loopback && !super::thumbnail::valid_url(url) {
+            return Err(());
+        }
+        let (mut response, _permit) = self
+            .hop(url, "image/png,image/jpeg,image/gif,image/webp", deadline)
+            .await?;
+        if response.status() != StatusCode::OK
+            || response.content_length().is_some_and(|n| n > MAX as u64)
+        {
+            return Err(());
+        }
+        let kind = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|s| s.to_str().ok())
+            .and_then(|s| s.split(';').next())
+            .ok_or(())?;
+        let format = match kind.trim().to_ascii_lowercase().as_str() {
+            "image/jpeg" => ImageFormat::Jpeg,
+            "image/png" => ImageFormat::Png,
+            "image/webp" => ImageFormat::WebP,
+            "image/gif" => ImageFormat::Gif,
+            _ => return Err(()),
+        };
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| ())? {
+            if chunk.len() > MAX - bytes.len() {
+                return Err(());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok((format, bytes))
+    }
+
     async fn hop(
         &self,
         url: &Url,
         accept: &str,
         deadline: Instant,
-    ) -> Result<reqwest::Response, ()> {
+    ) -> Result<(reqwest::Response, HostPermit<'_>), ()> {
         let host_raw = url.host_str().ok_or(())?.to_owned();
         let host = host_raw.to_ascii_lowercase();
-        if !host_allowed(&host, &self.allow, &self.deny) || !url.username().is_empty() {
+        if !self.allowed_url(url) {
             return Err(());
         }
         let port = url.port_or_known_default().ok_or(())?;
         let ips = self.addresses(&host, port).await?;
-        let Some(ip) = ips.into_iter().find(|ip| self.permits(*ip)) else {
+        let ip = *ips.first().ok_or(())?;
+        if !ips.iter().all(|ip| self.permits(*ip)) {
             return Err(());
-        };
+        }
         let permit = self.gate.enter(&host).await;
         let remaining = deadline.checked_duration_since(Instant::now()).ok_or(())?;
         ss_net::tls::install_default_crypto_provider();
@@ -142,8 +206,7 @@ impl Fetcher {
         })
         .await
         .map_err(|_| ())??;
-        drop(permit);
-        Ok(response)
+        Ok((response, permit))
     }
 
     async fn addresses(&self, host: &str, port: u16) -> Result<Vec<IpAddr>, ()> {

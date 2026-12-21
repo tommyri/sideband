@@ -190,6 +190,7 @@ export function applyViewUpdates(server: string, { stamp, data }: Updates) {
       channels: reuse(view.channels, tree.channels),
       directMessages: tree.dms,
       moreDirectMessages: tree.more,
+      olderDmUnread: tree.olderDmUnread,
     }
   for (const part of data) {
     if (part.kind === 'call') {

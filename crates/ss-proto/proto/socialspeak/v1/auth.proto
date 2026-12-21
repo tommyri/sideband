@@ -130,6 +130,8 @@ message Snapshot {
   // ceilings change. A client whose stored set has this marker skips
   // `ListEmoji`. Absent from servers without `custom-emoji`.
   optional bytes emoji_revision = 9;
+  // Unread messages from other authors in DMs beyond this page, capped at 100.
+  uint32 older_dm_unread = 10;
 }
 
 // Load older DMs than a `Welcome` carried, most recently active first.
@@ -149,6 +151,8 @@ message DmPage {
   repeated ReadState read_states = 2;
   // Pass as `ListDms.cursor` for the next page. Absent on the last page.
   optional bytes next = 3;
+  // Unread messages from other authors beyond this page, capped at 100.
+  uint32 older_dm_unread = 4;
 }
 
 // Successful `Hello` response. Not an `Ack`.

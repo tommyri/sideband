@@ -51,3 +51,10 @@ export function notifyTyping(server: string, channel: string) {
   typingSent.set(key, now)
   void chatAction(server, { kind: 'typing', channel }).catch(() => {})
 }
+
+export type Gif = { id: string; title: string }
+type Clip = { title: string; base64: string; mime: 'video/mp4' }
+export const searchGifs = (serverId: string, query: string) =>
+  invokeBridge<Gif[]>('search_gifs', { serverId, query })
+export const gifMedia = (serverId: string, gifId: string, small: boolean) =>
+  invokeBridge<Clip | null>('gif_media', { serverId, gifId, small })

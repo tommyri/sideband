@@ -13,6 +13,7 @@ mod channel;
 pub mod emoji;
 pub mod emoji_refs;
 mod error;
+pub mod gifs;
 mod id;
 pub mod pairing;
 mod permissions;

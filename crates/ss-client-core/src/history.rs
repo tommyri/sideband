@@ -317,6 +317,7 @@ struct Message {
     channel_id: String,
     author: Option<User>,
     content: String,
+    gif_id: Option<String>,
     reply_to: Option<String>,
     #[serde(default)]
     attachments: Vec<v1::Attachment>,
@@ -348,6 +349,7 @@ impl Message {
             author: self.author.map(User::into_wire).transpose()?,
             content: self.content,
             emoji_refs: self.emoji_refs,
+            gif_id: self.gif_id,
             reply_to: optional(self.reply_to)?,
             attachments: self.attachments,
             mentions: self

@@ -134,6 +134,13 @@ struct Answer {
 }
 
 impl Server {
+    /// Enable GIF posts and authenticated search with the same provider.
+    #[must_use]
+    pub fn with_gifbox_key(mut self, key: Option<String>) -> Self {
+        self.messages.gifbox = key.and_then(crate::http::gifs::Provider::new);
+        self
+    }
+
     /// Loads permissions, then shares `pool` with CLI helpers and repository calls.
     pub async fn open(pool: Arc<crate::db::Pool>) -> Result<Self, crate::db::Error> {
         Self::open_with(pool, storage::UploadPolicy::default()).await
@@ -240,6 +247,10 @@ impl Server {
         // Attachment and emoji uploads share the upload rate and transfers.
         let uploads = crate::http::attachments::Shared::new(&self.files);
         crate::http::messages::router(Arc::clone(&auth), Arc::clone(&perms))
+            .merge(crate::http::gifs::router(
+                Arc::clone(&auth),
+                self.messages.gifbox.clone(),
+            ))
             .merge(crate::http::moderation_admin::router(
                 Arc::clone(&auth),
                 Arc::clone(&perms),

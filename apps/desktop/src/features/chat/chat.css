@@ -566,14 +566,17 @@ html[data-theme='light'] .chat-rich {
 }
 
 .chat-link-card {
+  position: relative;
+  background: var(--panel);
+  width: min(100%, 600px);
   border: 1px solid var(--border);
-  padding: 12px;
-  border-radius: 8px;
+  border-left: 3px solid var(--mint);
+  padding: 14px 18px;
+  border-radius: 12px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .chat-upload-list button,
-.chat-link-card > button:not(.chat-inline-link),
 .chat-preview-show {
   color: inherit;
   background: transparent;
@@ -638,7 +641,8 @@ html[data-theme='light'] .chat-rich {
   margin-top: 8px;
 }
 .chat-link-card > small {
-  color: var(--muted);
+  color: var(--mint);
+  padding-right: 24px;
 }
 .chat-link-card p {
   margin: 0;
@@ -647,6 +651,9 @@ html[data-theme='light'] .chat-rich {
   color: var(--secondary);
 }
 .chat-link-card .chat-inline-link {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
   padding: 0;
   text-align: start;
 }

@@ -44,6 +44,9 @@ struct World {
 
 impl World {
     async fn new() -> Self {
+        Self::with_key(None).await
+    }
+    async fn with_key(key: Option<String>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pool = Arc::new(
             db::Pool::open(dir.path().join("socialspeak.db"))
@@ -63,7 +66,8 @@ impl World {
         let server = Arc::new(
             ss_server::connection::Server::open(Arc::clone(&pool))
                 .await
-                .unwrap(),
+                .unwrap()
+                .with_gifbox_key(key),
         );
         let task = tokio::spawn(Arc::clone(&server).run(endpoint.clone()));
         Self {
@@ -730,4 +734,159 @@ fn invalid() -> i32 {
 
 fn rate_limited() -> i32 {
     i32::from(v1::ErrorCode::RateLimited)
+}
+
+#[tokio::test]
+async fn gif_posts_disabled_without_a_key() {
+    let world = World::new().await;
+    let (_, login) = register_owner(&world, "ada").await;
+    let (_conn, mut owner) = world.connect().await;
+    let admin = hello(&mut owner, login).await;
+    let general = channel_named(admin.snapshot.as_ref().unwrap(), "general");
+    let blocked = command(
+        &mut owner,
+        2,
+        Msg::SendMessage(v1::SendMessage {
+            channel_id: general,
+            gif_id: Some("abc".into()),
+            ..Default::default()
+        }),
+    )
+    .await;
+    assert_eq!(error_of(&blocked), (forbidden(), "GIF sharing is disabled"));
+}
+
+#[tokio::test]
+async fn gif_posts_reach_another_member_and_history_without_bypassing_permissions() {
+    // Sending a reference does not make a provider request.
+    let world = World::with_key(Some("fixture".into())).await;
+    let (owner_id, login) = register_owner(&world, "ada").await;
+    let (_owner_conn, mut owner) = world.connect().await;
+    let admin = hello(&mut owner, login).await;
+    let general = channel_named(admin.snapshot.as_ref().unwrap(), "general");
+    let (_member_conn, mut member) = world.connect().await;
+    hello(&mut member, invite(&world, owner_id, "bea").await).await;
+    let token = login_token(&world, "bea").await;
+
+    let gif = |id: &str, caption: &str, reply_to| {
+        Msg::SendMessage(v1::SendMessage {
+            channel_id: general.clone(),
+            content: caption.into(),
+            gif_id: Some(id.into()),
+            reply_to,
+            ..Default::default()
+        })
+    };
+    for (request, id) in (2..).zip(["", "a,b", "https://elsewhere.invalid/x"]) {
+        let bad = command(&mut owner, request, gif(id, "", None)).await;
+        assert_eq!(error_of(&bad), (invalid(), "invalid GIF identifier"));
+    }
+
+    let first = ack_message(&command(&mut owner, 5, gif("abc_123", "", None)).await);
+    let received = next_created(&mut member, DEADLINE).await.message.unwrap();
+    assert_eq!(received.gif_id.as_deref(), Some("abc_123"));
+    assert_eq!(received.content, "");
+    let second = ack_message(
+        &command(
+            &mut owner,
+            6,
+            gif("def-456", "well played", Some(first.clone())),
+        )
+        .await,
+    );
+    let reply = next_created(&mut member, DEADLINE).await.message.unwrap();
+    assert_eq!(reply.reply_to, Some(first));
+    assert_eq!(reply.gif_id.as_deref(), Some("def-456"));
+    assert_eq!(reply.content, "well played");
+    let _ = command(&mut owner, 7, edit(&second, "gg")).await;
+    let page = history(&world, &token, &general, None, None).await;
+    assert_eq!(page.body[0]["gifId"], "abc_123");
+    assert_eq!(page.body[1]["gifId"], "def-456");
+    assert_eq!(page.body[1]["content"], "gg");
+
+    let denied = command(
+        &mut owner,
+        8,
+        Msg::SetChannelOverride(v1::SetChannelOverride {
+            channel_id: general.clone(),
+            role_id: id_to_bytes(db::EVERYONE_ROLE_ID),
+            allow: 0,
+            deny: Permissions::ATTACH_FILES.bits(),
+        }),
+    )
+    .await;
+    assert!(matches!(denied.msg, Some(Event::Ack(_))));
+    let rejected = command(&mut member, 2, gif("abc_123", "", None)).await;
+    assert_eq!(error_of(&rejected), (forbidden(), "missing attach files"));
+}
+
+#[tokio::test]
+async fn link_previews_reach_another_member_live_and_in_text_and_voice_history() {
+    let world = World::new().await;
+    let (owner_id, login) = register_owner(&world, "ada").await;
+    let (_owner_conn, mut owner) = world.connect().await;
+    let admin = hello(&mut owner, login).await;
+    let snapshot = admin.snapshot.as_ref().unwrap();
+    let text = channel_named(snapshot, "general");
+    let voice = snapshot
+        .channels
+        .iter()
+        .find(|c| c.kind == i32::from(v1::ChannelKind::Voice))
+        .unwrap()
+        .id
+        .clone();
+    let (_member_conn, mut member) = world.connect().await;
+    hello(&mut member, invite(&world, owner_id, "bea").await).await;
+    let token = login_token(&world, "bea").await;
+
+    // Exercise the real asynchronous worker without requiring external sites.
+    let url = "https://example.invalid/watch";
+    let title = "An afternoon in the mountains";
+    let image = "https://cdn.example.invalid/cover.jpg";
+    db::link_previews::upsert(
+        &mut *world.pool.write().await,
+        db::NewLinkPreview {
+            url: url.into(),
+            title: Some(title.into()),
+            image_url: Some(image.into()),
+            description: Some("On the trail".into()),
+            site_name: Some("Hiking".into()),
+            status: db::PreviewStatus::Ready,
+            expires_at: Timestamp::from_millis(Timestamp::now().as_millis() + 60_000),
+        },
+    )
+    .await
+    .unwrap();
+
+    for (request, channel) in [(2, text), (4, voice)] {
+        let sent = command(
+            &mut owner,
+            request,
+            send(&channel, &format!("{url} {url}"), None, None),
+        )
+        .await;
+        let id = ack_message(&sent);
+        let live = next_updated(&mut member, DEADLINE).await.message.unwrap();
+        assert_eq!(live.id, id);
+        assert_eq!(live.link_previews.len(), 1);
+        let card = &live.link_previews[0];
+        assert_eq!(card.title.as_deref(), Some(title));
+        assert_eq!(card.image_url.as_deref(), Some(image));
+        let page = history(&world, &token, &channel, None, None).await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert_eq!(
+            page.body[0]["linkPreviews"],
+            serde_json::json!([{
+                "url": url, "title": title, "description": "On the trail", "siteName": "Hiking", "imageUrl":image,
+            }])
+        );
+        let edited = command(&mut owner, request + 1, edit(&id, &format!("<{url}>"))).await;
+        assert!(matches!(edited.msg, Some(Event::Ack(_))));
+        let hidden = next_updated(&mut member, DEADLINE).await.message.unwrap();
+        assert_eq!(hidden.id, id);
+        assert_eq!(hidden.link_previews, []);
+        let page = history(&world, &token, &channel, None, None).await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert!(page.body[0].get("linkPreviews").is_none());
+    }
 }

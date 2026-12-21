@@ -18,7 +18,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use base64::Engine;
 use serde::Deserialize;
@@ -57,6 +57,7 @@ pub struct HistoryState {
     pub auth: Arc<Auth>,
     /// Channel visibility.
     pub perms: Arc<PermissionService>,
+    thumbnails: Arc<crate::previews::Thumbnails>,
 }
 
 /// History routes. Mount them on the public HTTPS listener.
@@ -71,7 +72,75 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
             "/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries",
             get(more_reactions),
         )
-        .with_state(HistoryState { auth, perms })
+        .route(
+            "/api/v1/messages/{message_id}/thumbnail",
+            post(thumbnail).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .with_state(HistoryState {
+            auth,
+            perms,
+            thumbnails: Arc::default(),
+        })
+}
+
+// Keep the shared URL out of access logs. It is only a selector among
+// existing message cards, never the destination of a network request.
+async fn thumbnail(
+    State(state): State<HistoryState>,
+    Path(message_id): Path<String>,
+    headers: HeaderMap,
+    page: String,
+) -> Result<Response, HttpError> {
+    let user = caller(&state, &headers).await?;
+    let message = parse_id(&message_id)?;
+    let image = authorized_image(&state, user, message, &page).await?;
+    let jpeg = state
+        .thumbnails
+        .get(state.perms.pool(), &page, &image)
+        .await
+        .ok_or(HttpError::NotFound)?;
+    // A fetch can outlive an edit, deletion, sign-out or visibility grant.
+    if caller(&state, &headers).await? != user
+        || authorized_image(&state, user, message, &page).await? != image
+    {
+        return Err(HttpError::NotFound);
+    }
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "private, no-store"),
+        ],
+        jpeg,
+    )
+        .into_response())
+}
+
+async fn authorized_image(
+    state: &HistoryState,
+    user: Id,
+    id: Id,
+    page: &str,
+) -> Result<String, HttpError> {
+    let mut conn = state
+        .perms
+        .pool()
+        .read()
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    let mut tx = conn.begin().await.map_err(|_| HttpError::Internal)?;
+    let message = messages::get(&mut tx, id)
+        .await
+        .map_err(|_| HttpError::Internal)?
+        .filter(|msg| msg.deleted_at.is_none())
+        .ok_or(HttpError::NotFound)?;
+    visible(state, user, message.channel_id)?;
+    crate::previews::current_cards(&mut tx, &message)
+        .await
+        .map_err(|_| HttpError::Internal)?
+        .into_iter()
+        .find(|card| card.url == page)
+        .and_then(|card| card.image_url)
+        .ok_or(HttpError::NotFound)
 }
 
 #[derive(Deserialize)]
@@ -301,6 +370,9 @@ fn message_json(message: &v1::Message) -> Value {
         value.insert("author".into(), user_json(author));
     }
     value.insert("content".into(), json!(message.content));
+    if let Some(id) = &message.gif_id {
+        value.insert("gifId".into(), json!(id));
+    }
     if let Some(reply) = &message.reply_to {
         value.insert("replyTo".into(), json!(b64(reply)));
     }
@@ -515,5 +587,60 @@ impl IntoResponse for HttpError {
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
         };
         (status, Json(json!({ "error": message }))).into_response()
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use ss_core::{ChannelKind, Timestamp};
+
+    #[tokio::test]
+    async fn thumbnail_authorization_tracks_membership_message_and_current_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = Arc::new(db::Pool::open(dir.path().join("test.db")).await.unwrap());
+        let page = "https://example.com/story";
+        let image = "https://cdn.example.com/cover.jpg";
+        let mut conn = pool.write().await;
+        let user = db::testing::user(&mut conn, 1).await.id;
+        let channel = db::testing::text_channel(&mut conn, 2, user).await.id;
+        let id = db::testing::message(&mut conn, 3, channel, user).await.id;
+        messages::edit(&mut conn, id, page, &[], false, Timestamp::now())
+            .await
+            .unwrap();
+        db::link_previews::upsert(
+            &mut conn,
+            db::NewLinkPreview {
+                url: page.to_string(),
+                status: db::PreviewStatus::Ready,
+                title: Some("Story".to_string()),
+                description: None,
+                image_url: Some(image.to_string()),
+                site_name: None,
+                expires_at: Timestamp::now(),
+            },
+        )
+        .await
+        .unwrap();
+        db::link_previews::link(&mut conn, id, page, 0)
+            .await
+            .unwrap();
+        drop(conn);
+        let state = HistoryState {
+            auth: Arc::new(Auth::new(pool.clone())),
+            perms: Arc::new(PermissionService::open(pool.clone()).await.unwrap()),
+            thumbnails: Arc::default(),
+        };
+        let lookup = |selector| authorized_image(&state, user, id, selector);
+        assert_eq!(lookup(page).await.ok().as_deref(), Some(image));
+        assert!(lookup(image).await.is_err());
+        state.perms.set_direct(channel, ChannelKind::Dm, &[]);
+        assert!(lookup(page).await.is_err());
+        state.perms.set_direct(channel, ChannelKind::Dm, &[user]);
+        assert_eq!(lookup(page).await.ok().as_deref(), Some(image));
+        messages::soft_delete(&mut *pool.write().await, id, Timestamp::now())
+            .await
+            .unwrap();
+        assert!(lookup(page).await.is_err());
     }
 }

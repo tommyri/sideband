@@ -42,6 +42,9 @@ pub struct State {
     /// Set when the server sent only the most recently active conversations.
     /// [`crate::Client::list_dms`] loads the rest; `None` once all are here.
     pub direct_messages_next: Option<bytes::Bytes>,
+    /// Unread messages beyond the current page, capped at 100 by the server.
+    /// None after a live change affects a not-yet-loaded conversation.
+    pub older_dm_unread: Option<u32>,
     /// Roles keyed by id.
     pub roles: BTreeMap<Id, v1::Role>,
     /// Members received so far, including current presence and role ids.
@@ -260,6 +263,10 @@ impl StateStore {
         for channel in snapshot.channels.iter().chain(&snapshot.direct_messages) {
             next.channel(channel.clone())?;
         }
+        next.older_dm_unread = snapshot
+            .direct_messages_next
+            .as_ref()
+            .map(|_| snapshot.older_dm_unread);
         next.direct_messages_next
             .clone_from(&snapshot.direct_messages_next);
         for role in &snapshot.roles {
@@ -371,6 +378,7 @@ impl StateStore {
                 state.unread_counted.insert(key);
             }
         }
+        state.older_dm_unread = page.next.as_ref().map(|_| page.older_dm_unread);
         state.direct_messages_next.clone_from(&page.next);
         state.revision = state.revision.wrapping_add(1);
         self.publish(&mut state, vec![View::Channels, View::Unread]);
@@ -656,11 +664,16 @@ impl State {
                 let key = id(&channel.id)?;
                 // A new conversation without messages has nothing unread; one
                 // announced with history has no server count here.
-                let empty =
-                    channel.last_message_id.is_none() && !self.direct_messages.contains_key(&key);
+                let new = !self.direct_messages.contains_key(&key);
+                let empty = channel.last_message_id.is_none();
                 self.channel(channel)?;
-                if empty && self.direct_messages.contains_key(&key) {
-                    self.unread_counted.insert(key);
+                if new && self.direct_messages.contains_key(&key) {
+                    if empty {
+                        self.unread_counted.insert(key);
+                    } else if self.older_dm_unread.is_some_and(|n| n > 0) {
+                        // This thread may already be included in the subtotal.
+                        self.older_dm_unread = None;
+                    }
                 }
                 E::ChannelsChanged
             }
@@ -793,6 +806,10 @@ impl State {
                 // The server's count, for a DM even if not yet listed here:
                 // its messages arrive only after its `ChannelCreated`.
                 if !self.channels.contains_key(&key) {
+                    if !self.direct_messages.contains_key(&key) {
+                        // Another device read a thread outside our current page.
+                        self.older_dm_unread = None;
+                    }
                     self.unread_counted.insert(key);
                 }
                 E::ReadStatesChanged
@@ -1069,6 +1086,27 @@ mod tests {
     }
 
     #[test]
+    fn another_device_reading_an_unloaded_dm_invalidates_the_subtotal() {
+        let store = dm_store(true, Id::generate(), Id::generate(), Id::generate());
+        let generation = store.read().generation;
+        let page = v1::DmPage {
+            older_dm_unread: 4,
+            next: Some(wire(Id::generate())),
+            ..Default::default()
+        };
+        store.direct_page(generation, &page).unwrap();
+        assert_eq!(store.read().older_dm_unread, Some(4));
+        store
+            .apply(Msg::ReadStateUpdated(v1::ReadStateUpdated {
+                channel_id: wire(Id::generate()),
+                last_read_message_id: wire(Id::generate()),
+                ..Default::default()
+            }))
+            .unwrap();
+        assert_eq!(store.read().older_dm_unread, None);
+    }
+
+    #[test]
     fn a_dm_count_is_known_from_the_server_or_from_an_empty_start() {
         use crate::unread::unread_count;
         let (own, other) = (Id::generate(), Id::generate());
@@ -1110,6 +1148,7 @@ mod tests {
         // A page counts conversations new to this state and leaves the
         // count made from live messages unknown.
         let page = v1::DmPage {
+            older_dm_unread: 0,
             channels: vec![dm(paged, Some(Id::generate())), dm(announced, None)],
             read_states: [(paged, 4), (announced, 9)]
                 .map(|(channel, unread_count)| v1::ReadState {

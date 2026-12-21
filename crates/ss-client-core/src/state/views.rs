@@ -254,7 +254,11 @@ impl Input {
                 }
             }
             (ClientEvent::ReadStatesChanged, Self::Read(channel)) => {
-                vec![Unread, Conversation(channel)]
+                let mut changed = vec![Unread, Conversation(channel)];
+                if state.direct_messages_next.is_some() && state.older_dm_unread.is_none() {
+                    changed.push(Channels);
+                }
+                changed
             }
             (ClientEvent::ChannelsChanged, Self::Revoke(channel)) => {
                 vec![Revoked(channel), Channels, Unread, Call]

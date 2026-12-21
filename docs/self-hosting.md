@@ -302,6 +302,35 @@ Settings people usually change:
   level (default `info`). Logs go to standard error and to daily files in
   `<data dir>/logs/`.
 
+### Optional GIF search
+
+Sideband can search [Gifbox](https://gifbox.me/dev/docs/compat/overview)
+and serve the resulting clips to members. Without a key the picker is
+unavailable. Uploading ordinary files, including GIFs, still works.
+
+1. Obtain a Gifbox API key for your server and review the
+   [developer terms](https://stoat.chat/legal/terms-gifbox-supplement),
+   quota and pricing for your account.
+2. Set `SIDEBAND_GIFBOX_API_KEY` in the **server** process environment. With
+   the repository Compose template, put it in the private `.env` beside
+   the Compose file. Protect that file with `chmod 600 .env` and keep it
+   out of source control. For an existing Compose service, add
+   `SIDEBAND_GIFBOX_API_KEY: ${SIDEBAND_GIFBOX_API_KEY:-}` under
+   `environment`. Treat expanded Compose output and Docker inspection
+   results as sensitive.
+3. Recreate the service with `docker compose up -d --wait`, or restart the
+   binary with the new environment. Choose **GIF** in a conversation where
+   you can attach files. Check search, preview, sending and playback from
+   another account. Remove the key and restart to disable the integration.
+
+The server sends search terms to Gifbox with a high content filter request.
+It needs outbound HTTPS access to the API and media hosts. Test filtering
+and search relevance before inviting your community. Each search returns
+up to 12 items. The server temporarily caches metadata for two minutes.
+Messages store the Gifbox ID. Requests for clips pass through your server,
+so plan for its bandwidth (up to 2 MiB per small preview and 5 MiB per
+full clip). Removing access also affects playback of earlier GIFs.
+
 ### Chat access in voice rooms
 
 On servers advertising `voice-room-chat`, each voice room has a persistent

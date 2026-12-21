@@ -22,6 +22,7 @@ pub struct ChannelView {
     pub parent_id: Option<String>,
     pub name: String,
     pub kind: i32,
+    pub position: i32,
     pub profile: String,
     pub user_limit: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -152,6 +153,9 @@ pub struct ServerView {
     pub more_direct_messages: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub older_dm_unread: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub supports_private_rooms: Option<bool>,
     // The server offers reactions (`reactions` in its features): its
     // reaction limits are part of Server settings.
@@ -234,6 +238,7 @@ fn channel_view(
             .transpose()?,
         name: channel.name.clone(),
         kind: channel.kind,
+        position: channel.position,
         profile: match channel.voice.as_ref().map(|v| v.profile) {
             Some(2) => "music",
             Some(3) => "low latency",
@@ -410,6 +415,9 @@ pub enum ViewData {
         channels: Vec<ChannelView>,
         dms: Vec<crate::dm::DmView>,
         more: bool,
+        #[serde(rename = "olderDmUnread", skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        older_dm_unread: Option<u32>,
     },
     Members {
         members: Vec<MemberView>,
@@ -480,6 +488,7 @@ pub fn updates(
             channels: channels(state)?,
             dms: crate::dm::views(state)?,
             more: state.direct_messages_next.is_some(),
+            older_dm_unread: state.older_dm_unread,
         });
     }
     if keys.contains(&ViewKey::Members) || keys.contains(&ViewKey::Permissions) {
@@ -562,6 +571,7 @@ pub fn snapshot(
         channels: channels(state)?,
         direct_messages: crate::dm::views(state)?,
         more_direct_messages: state.direct_messages_next.is_some(),
+        older_dm_unread: state.older_dm_unread,
         members: members(state, server, storage, &authority)?,
         participants: participants(state)?,
         active_voice,

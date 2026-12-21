@@ -37,3 +37,32 @@ export function unreadBadge(count: number) {
 export function unreadLabel(count: number) {
   return `${count} unread ${count === 1 ? 'message' : 'messages'}`
 }
+
+// Never display a partial total as an exact number. Unknown counts use a dot.
+export function inboxUnread(dms: DmView[], older = 0): number | null {
+  let total = older
+  for (const dm of dms) {
+    if (dm.unreadCount === null && dm.unread) return null
+    total += dm.unreadCount ?? 0
+  }
+  return total
+}
+
+export function dmDetail(dm: DmView, members: Map<string, MemberView>, own: string) {
+  if (dm.kind === 5) return dm.memberIds.length + ' people'
+  const other = members.get(dm.memberIds.find((id) => id !== own) ?? '')
+  return other && !other.deleted ? '@' + other.username : 'Former member'
+}
+
+export function matchesDm(dm: DmView, members: Map<string, MemberView>, query: string) {
+  if (!query || dm.name.toLowerCase().includes(query)) return true
+  return dm.memberIds.some((id) => {
+    const member = members.get(id)
+    return (
+      member &&
+      !member.deleted &&
+      (member.displayName.toLowerCase().includes(query) ||
+        ('@' + member.username.toLowerCase()).includes(query))
+    )
+  })
+}

@@ -2,10 +2,11 @@ import { ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { BridgeAttachment } from '../../lib/generated/BridgeAttachment'
 import { cancelFile, fileSize, previewLimits } from './attachments'
+import { GifImage } from './GifMedia'
 import { Download } from './FileDownload'
 import { usePreviews, useVisibleMedia, type Previews } from './useMedia'
 
-type Images = { server: string; files: BridgeAttachment[]; external?: string }
+type Images = { server: string; files: BridgeAttachment[] }
 
 function Tile({
   file,
@@ -13,18 +14,27 @@ function Tile({
   open,
   grouped,
   server,
-  external,
 }: {
   file: BridgeAttachment
   previews: Previews
   open?: () => void
   grouped?: boolean
   server: string
-  external?: string
 }) {
   const { container, automatic } = useVisibleMedia(file, previews, !!open)
   const item = previews.media[file.id]
   const large = file.size > previewLimits.image * 1024 * 1024
+  if (item?.url && file.mime === 'image/gif')
+    return (
+      <div className="chat-image-tile" ref={container}>
+        <GifImage
+          url={item.url}
+          label={file.filename}
+          open={open}
+          onError={() => previews.unsupported(file.id, 'image')}
+        />
+      </div>
+    )
   const picture = item?.url && (
     <img
       src={item.url}
@@ -71,7 +81,7 @@ function Tile({
               {!item?.unavailable && !item?.unsupported && (
                 <button onClick={() => void previews.load(file)}>Load image</button>
               )}
-              {grouped && item?.error && !item.unavailable && !external && (
+              {grouped && item?.error && !item.unavailable && (
                 <Download server={server} file={file} />
               )}
             </>
@@ -85,7 +95,6 @@ function Tile({
 function Viewer({
   server,
   files,
-  external,
   previews,
   index,
   select,
@@ -163,7 +172,7 @@ function Viewer({
             {index + 1} of {files.length}
           </span>
         </div>
-        {!external && !previews.media[file.id]?.unavailable && (
+        {!previews.media[file.id]?.unavailable && (
           <Download file={file} server={server} label="Save" />
         )}
         <button autoFocus onClick={close}>
@@ -189,13 +198,7 @@ function Viewer({
           }
         >
           <div style={{ width: zoom + '%', height: zoom + '%' }}>
-            <Tile
-              key={file.id}
-              server={server}
-              file={file}
-              previews={previews}
-              external={external}
-            />
+            <Tile key={file.id} server={server} file={file} previews={previews} />
           </div>
         </div>
         {canMove && (
@@ -219,8 +222,8 @@ function Viewer({
   )
 }
 
-export function ImageGallery({ server, files, external }: Images) {
-  const previews = usePreviews(server, external)
+export function ImageGallery({ server, files }: Images) {
+  const previews = usePreviews(server)
   const [selected, select] = useState<string | null>(null)
   const index = files.findIndex((file) => file.id === selected)
   const single = files.length === 1 ? files[0] : null
@@ -238,13 +241,12 @@ export function ImageGallery({ server, files, external }: Images) {
             server={server}
             file={file}
             grouped={!single}
-            external={external}
             previews={previews}
             open={() => select(file.id)}
           />
         ))}
       </div>
-      {single && !external && (
+      {single && (
         <div className="chat-media-footer">
           <span>
             {single.filename} · {fileSize(single.size)}
@@ -258,7 +260,6 @@ export function ImageGallery({ server, files, external }: Images) {
           files={files}
           index={index}
           select={select}
-          external={external}
           previews={previews}
           close={() => select(null)}
         />

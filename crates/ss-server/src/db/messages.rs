@@ -42,14 +42,14 @@ pub struct NewMessage {
     pub mentions_everyone: bool,
 }
 
-const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
-const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
+const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
+const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
 
 /// Inserts a message and its mentions.
 pub async fn insert(conn: &mut SqliteConnection, message: NewMessage) -> Result<Message, Error> {
-    insert_inner(conn, message, None, None).await
+    insert_inner(conn, message, None, None, None).await
 }
 
 /// Inserts the message and its reconnect nonce in one transaction.
@@ -60,7 +60,7 @@ pub async fn insert_with_nonce(
     nonce: &str,
     now: Timestamp,
 ) -> Result<Message, Error> {
-    insert_inner(conn, message, Some((user_id, nonce, now)), None).await
+    insert_inner(conn, message, Some((user_id, nonce, now)), None, None).await
 }
 
 pub(crate) async fn insert_inner(
@@ -68,13 +68,14 @@ pub(crate) async fn insert_inner(
     message: NewMessage,
     nonce: Option<(Id, &str, Timestamp)>,
     selected: Option<&[Binding]>,
+    gif_id: Option<&str>,
 ) -> Result<Message, Error> {
     let created_at = Timestamp::now().as_millis();
     let mut tx = db(conn.begin().await)?;
     db(sqlx::query(
         "INSERT INTO messages
-         (id, channel_id, author_id, webhook_id, webhook_name, content, reply_to, created_at, mentions_everyone)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         (id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, created_at, mentions_everyone)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(message.id)
     .bind(message.channel_id)
@@ -82,6 +83,7 @@ pub(crate) async fn insert_inner(
     .bind(message.webhook_id)
     .bind(&message.webhook_name)
     .bind(&message.content)
+    .bind(gif_id)
     .bind(message.reply_to)
     .bind(created_at)
     .bind(i64::from(message.mentions_everyone))
@@ -197,6 +199,23 @@ pub(crate) async fn edit_bound(
     .execute(&mut *tx)
     .await)?)?;
     replace_mentions(&mut tx, id, mentions).await?;
+    // Keep only links that survive this edit. Neither suppression nor adding a
+    // new URL to an edit should initiate a network request.
+    let urls = crate::previews::preview_urls(content);
+    for link in super::link_previews::links(&mut tx, id).await? {
+        if !urls
+            .iter()
+            .any(|url| super::link_previews::url_hash(url) == link.url_hash)
+        {
+            db(
+                sqlx::query("DELETE FROM message_links WHERE message_id = ? AND url_hash = ?")
+                    .bind(id)
+                    .bind(link.url_hash.as_slice())
+                    .execute(&mut *tx)
+                    .await,
+            )?;
+        }
+    }
     db(tx.commit().await)?;
     get(conn, id).await?.ok_or(Error::NotFound)
 }
@@ -485,6 +504,7 @@ struct MessageRow {
     webhook_id: Option<Id>,
     webhook_name: Option<String>,
     content: String,
+    gif_id: Option<String>,
     reply_to: Option<Id>,
     mentions_everyone: i64,
     created_at: i64,
@@ -501,6 +521,7 @@ impl MessageRow {
             webhook_id: self.webhook_id,
             webhook_name: self.webhook_name,
             content: self.content,
+            gif_id: self.gif_id,
             reply_to: self.reply_to,
             mentions_everyone: self.mentions_everyone != 0,
             created_at: stamp(self.created_at),

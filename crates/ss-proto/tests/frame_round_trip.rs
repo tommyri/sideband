@@ -182,6 +182,7 @@ fn emoji_bindings(sample: &Sample) -> ss_proto::v1::EmojiBindings {
 fn message(sample: &Sample) -> Message {
     Message {
         emoji_refs: emoji_bindings(sample).refs,
+        gif_id: sample.flag.then(|| sample.text2.clone()),
         id: sample.blob.clone(),
         channel_id: sample.blob2.clone(),
         author: sample.flag.then(|| user(sample)),
@@ -395,6 +396,7 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
             content: sample.text.clone(),
             reply_to: opt_blob(sample),
             attachment_ids: sample.blobs.clone(),
+            gif_id: sample.flag.then(|| sample.text2.clone()),
             nonce: sample.flag.then(|| sample.text2.clone()),
         }),
         7 => client_envelope::Msg::EditMessage(EditMessage {
@@ -908,6 +910,7 @@ fn snapshot(sample: &Sample) -> Snapshot {
             Vec::new()
         },
         direct_messages: channels,
+        older_dm_unread: u32::from(sample.flag),
         direct_messages_next: sample.flag.then(|| sample.blob2.clone()),
         emoji_revision: sample.flag.then(|| sample.blob.clone()),
     }

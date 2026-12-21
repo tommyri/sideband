@@ -24,9 +24,14 @@ pub struct FileRequest {
     filename: String,
     data: Option<String>,
     save: bool,
-    preview: Option<String>,
+    preview: Option<Preview>,
     auto_preview: Option<AutoPreview>,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
+}
+#[derive(Deserialize)]
+struct Preview {
+    message: Id,
+    url: String,
 }
 fn error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new("attachment", e.to_string())
@@ -166,9 +171,6 @@ async fn transfer(
     webview: tauri::Webview,
     progress: Option<tauri::ipc::Channel<usize>>,
 ) -> Result<Transferred, ApiError> {
-    if let Some(url) = &request.preview {
-        return preview_image(url).await.map(Transferred::Reply);
-    }
     let session = {
         let server = parse_server_id(&request.server)?;
         state
@@ -178,6 +180,16 @@ async fn transfer(
             .await
             .map_err(api_error)?
     };
+    if let Some(preview) = &request.preview {
+        let bytes = session
+            .thumbnail(preview.message, &preview.url)
+            .await
+            .map_err(transfer_error)?;
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return Ok(Transferred::Reply(
+            serde_json::json!({ "mime": "image/jpeg", "data": data }).to_string(),
+        ));
+    }
     if let Some(data) = &request.data {
         if data.len() > MAX_FILE_BYTES.div_ceil(3) * 4 {
             return Err(error("Files must be at most 25 MiB"));
@@ -260,90 +272,6 @@ pub async fn cancel_attachment(
     }
     Ok(())
 }
-// External preview images are opt-in, credential-free and restricted to public
-// HTTPS addresses. Resolve once, validate every answer, and pin DNS for the socket.
-async fn preview_image(value: &str) -> Result<String, ApiError> {
-    const MAX: usize = 4 * 1024 * 1024;
-    let url = reqwest::Url::parse(value).map_err(error)?;
-    if url.scheme() != "https"
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.port_or_known_default() != Some(443)
-    {
-        return Err(error(
-            "Preview images require a public HTTPS URL on port 443",
-        ));
-    }
-    let host = url
-        .host_str()
-        .ok_or_else(|| error("Missing image host"))?
-        .trim_matches(['[', ']']);
-    let addresses: Vec<_> = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        tokio::net::lookup_host((host, 443)),
-    )
-    .await
-    .map_err(error)?
-    .map_err(error)?
-    .collect();
-    if addresses.is_empty()
-        || addresses
-            .iter()
-            .any(|a| !ss_net::public_address::is_public(a.ip()))
-    {
-        return Err(error("Preview images cannot access private networks"));
-    }
-    let http = reqwest::Client::builder()
-        .https_only(true)
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .resolve_to_addrs(host, &addresses)
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(error)?;
-    let mut response = http
-        .get(url.clone())
-        .header("Accept", "image/png,image/jpeg,image/gif,image/webp")
-        .send()
-        .await
-        .map_err(error)?
-        .error_for_status()
-        .map_err(error)?;
-    if !response.status().is_success() {
-        return Err(error("Image redirects are not followed"));
-    }
-    let mime = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    if !matches!(
-        mime.as_str(),
-        "image/png" | "image/jpeg" | "image/gif" | "image/webp"
-    ) {
-        return Err(error("Unsupported preview image type"));
-    }
-    if response
-        .content_length()
-        .is_some_and(|len| len > MAX as u64)
-    {
-        return Err(error("Preview image is too large"));
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(error)? {
-        if bytes.len().saturating_add(chunk.len()) > MAX {
-            return Err(error("Preview image is too large"));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(serde_json::json!({ "mime": mime, "data": base64::engine::general_purpose::STANDARD.encode(bytes) }).to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,17 +319,14 @@ mod tests {
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
     }
 
-    #[tokio::test]
-    async fn preview_images_reject_credentials_schemes_and_private_hosts() {
-        for url in [
-            "http://example.com/image",
-            "file:///etc/passwd",
-            "https://user:pass@example.com/image",
-            "https://example.com:444/image",
-            "https://127.0.0.1/image",
-            "https://[::1]/image",
-        ] {
-            assert!(preview_image(url).await.is_err(), "{url}");
-        }
+    #[test]
+    fn preview_requires_a_message_instead_of_a_standalone_image_url() {
+        let url = "https://example.com/image";
+        assert!(serde_json::from_value::<Preview>(serde_json::json!(url)).is_err());
+        let id = Id::generate();
+        let preview: Preview =
+            serde_json::from_value(serde_json::json!({"message": id.to_string(), "url": url}))
+                .unwrap();
+        assert_eq!(preview.message, id);
     }
 }
