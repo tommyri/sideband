@@ -1395,46 +1395,6 @@ textarea:focus-visible {
 .conversation-toolbar[data-voice] h1 svg {
   color: var(--mint);
 }
-.server-welcome {
-  width: min(calc(100% - 64px), 684px);
-  margin: 0 auto;
-  padding: clamp(32px, 24.45vh, 220px) 0 32px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-.server-welcome .server-preview-mark {
-  width: 60px;
-  height: 60px;
-  border: none;
-  border-radius: 16px;
-  color: var(--on-coral);
-  background: var(--coral);
-  font-size: 19px;
-}
-.server-welcome h2 {
-  margin: 22px 0 12px;
-  font-size: 36px;
-  line-height: 44px;
-  font-weight: 700;
-}
-.server-welcome p {
-  margin: 0;
-  max-width: 600px;
-  font-weight: 400;
-  color: var(--secondary);
-  font-size: 16px;
-  line-height: 24px;
-}
-.server-welcome > .button,
-.server-welcome .welcome-actions {
-  margin-top: 28px;
-}
-.server-welcome .welcome-startup {
-  margin-top: 48px;
-}
-.server-welcome .welcome-browse {
-  display: none;
-}
 .room-toolbar {
   display: flex;
   gap: 8px;
@@ -1869,20 +1829,6 @@ textarea:focus-visible {
 }
 
 @media (max-width: 900px) {
-  .live-workspace:not([data-channels-open]) .server-welcome .welcome-browse {
-    display: inline-flex;
-  }
-  .server-welcome {
-    max-width: 580px;
-    padding-top: clamp(24px, 9.33vh, 56px);
-  }
-  .server-welcome h2 {
-    font-size: 24px;
-    line-height: 32px;
-  }
-  .server-welcome p {
-    max-width: 580px;
-  }
   .live-workspace[data-channels-open] .room-toolbar .button[aria-label='Search messages'] span {
     display: none;
   }
@@ -2113,24 +2059,18 @@ textarea:focus-visible {
   border: 0;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 16px;
-  margin: 8px 12px;
-  padding: 10px 14px;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 16px 0;
+  padding: 12px 14px;
   border-radius: 8px;
 }
 .recovery-banner.lost {
   background: var(--rose-tint);
-  color: var(--text);
-}
-.recovery-banner.lost strong {
   color: var(--alert);
 }
 .recovery-banner.restored {
   background: var(--voice-tint);
-  color: var(--text);
-}
-.recovery-banner.restored strong {
   color: var(--mint);
 }
 

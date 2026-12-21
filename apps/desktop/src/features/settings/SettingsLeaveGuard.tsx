@@ -9,10 +9,17 @@ type Props = {
   | { kind: 'backup'; filename: string; onDiscard: () => void }
   | { kind: 'microphone'; onDiscard: () => void }
   | { kind: 'emojiLimits'; onDiscard?: never }
+  | { kind: 'notifications'; onDiscard?: never }
   | { kind: 'profile'; onDiscard?: never }
 )
 
 const confirmations = {
+  notifications: {
+    title: 'Discard notification changes?',
+    detail: 'Your saved notification settings will stay in effect.',
+    keep: 'Keep editing',
+    discard: 'Discard changes',
+  },
   profile: {
     title: 'Discard profile changes?',
     detail:

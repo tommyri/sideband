@@ -70,7 +70,7 @@ export async function checkHeadset(page, url) {
     }
   }
   const panel = page.getByRole('dialog', { name: 'Check your headset' })
-  const offer = button('Check your headset')
+  const offer = button('Check your headset', page.locator('.overview-tools'))
   const assertFits = async () => {
     assert.ok(
       await panel.evaluate(
@@ -138,7 +138,7 @@ export async function checkHeadset(page, url) {
   await button('Done', panel).click()
   await panel.waitFor({ state: 'detached' })
   await button('Close settings').click()
-  await offer.waitFor({ state: 'detached' })
+  await offer.waitFor()
   const saved = await activity()
   assert.deepEqual(
     saved.map((t) => t.kind ?? t.cmd),
@@ -150,26 +150,24 @@ export async function checkHeadset(page, url) {
   )
   await page.reload()
   await button('Open #general').waitFor()
-  assert.equal(await offer.count(), 0)
+  await offer.waitFor()
   await (await openDock(page)).click()
   await button('Audio').click()
-  await offer.waitFor()
+  await button('Check your headset', settings).waitFor()
   await shot('settings')
-  await offer.click()
+  await button('Check your headset', settings).click()
   await output.waitFor()
   await button('Cancel', panel).click()
   await panel.waitFor({ state: 'detached' })
   await button('Close settings').waitFor()
   assert.deepEqual(await activity(), [])
-  // A new installation can also skip the check altogether.
-  await page.evaluate(() => localStorage.removeItem('sideband.headsetCheckDismissed'))
-  await page.reload()
+  // The persistent shortcut never starts audio without an explicit action.
+  await button('Close settings').click()
+  if (await page.locator('[data-channels-open]').count()) await button('Welcome').click()
+  await offer.press('Enter')
+  await panel.waitFor()
+  await button('Cancel', panel).click()
   await offer.waitFor()
-  await button('Dismiss').press('Enter')
-  await offer.waitFor({ state: 'detached' })
   assert.deepEqual(await activity(), [])
-  await page.reload()
-  await button('Open #general').waitFor()
-  assert.equal(await offer.count(), 0)
   assert.deepEqual(errors, [])
 }

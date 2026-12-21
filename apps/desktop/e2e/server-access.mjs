@@ -66,11 +66,11 @@ export async function checkServerAccess(page, url) {
         data.setData('text/plain', 'https://fridaygames.example/join#Qj5aBXoMRZ0rjx2-D4_Gww')
         field.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }))
       })
-      await guest.getByRole('button', { name: 'Join server', exact: true }).click()
+      await guest.getByRole('button', { name: 'Check server', exact: true }).click()
       await guest.getByRole('textbox', { name: 'Profile name' }).fill('Mina')
       await guest.getByRole('textbox', { name: /Username on/ }).fill('mina')
       await capture(guest, protectedServer ? 'profile' : 'plain')
-      await guest.getByRole('button', { name: 'Join with profile' }).click()
+      await guest.locator('.join-profile-setup .join-primary').click()
       if (protectedServer) {
         const prompt = guest.locator('.server-password-dialog')
         await prompt.waitFor()

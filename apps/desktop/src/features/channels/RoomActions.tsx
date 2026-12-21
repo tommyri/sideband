@@ -1,7 +1,16 @@
 import { useRef } from 'react'
 import { ActionMenu } from '../../components/ActionMenu'
-import { Hash, LockKeyhole, Headphones, Volume2, SlidersHorizontal } from 'lucide-react'
+import {
+  Hash,
+  Mic,
+  MicOff,
+  LockKeyhole,
+  Headphones,
+  Volume2,
+  SlidersHorizontal,
+} from 'lucide-react'
 import type { ChannelView } from '../../lib/generated/ChannelView'
+import { useJoinAudio } from '../voice/joinAudio'
 import { joinVoice } from '../voice/api'
 import { useMicrophoneGuidance } from '../voice/microphone'
 import { runVoice, useVoiceStore } from '../voice/store'
@@ -116,37 +125,70 @@ export function ChannelActions({
   )
 }
 
-export function JoinButton({ server, channel, connected }: RoomProps) {
-  const busy = useVoiceStore((s) => s.busy)
+function useJoinState(server: string, channel: ChannelView) {
+  const active = useVoiceStore((s) => s.active)
+  const previous = useVoiceStore(
+    (s) =>
+      active && s.views[active.serverId]?.channels.find((c) => c.id === active.channelId)?.name,
+  )
   const joining = useVoiceStore(
     (s) => s.joining?.serverId === server && s.joining.channelId === channel.id,
   )
-  const mic = useMicrophoneGuidance()
-  const notice = joining
-    ? 'Joining ' + channel.name + '…'
-    : !channel.canJoin
-      ? 'You don’t have permission to join this room.'
-      : !channel.canSpeak
-        ? 'Listen only · You can only listen in this channel.'
-        : mic.label + ' · ' + mic.guidance
+  const switching = !!active && (active.serverId !== server || active.channelId !== channel.id)
+  return { joining, switching, previous }
+}
+
+export function JoinButton({ server, channel, connected }: RoomProps) {
+  const busy = useVoiceStore((s) => s.busy)
+  const { joining, switching } = useJoinState(server, channel)
+  const label = joining ? 'Joining…' : switching ? 'Switch voice to ' + channel.name : 'Join voice'
   return (
-    <>
-      <button
-        className="button primary"
-        disabled={!connected || !channel.canJoin || busy}
-        aria-describedby="join-guidance"
-        title={notice}
-        onClick={() => join(server, channel)}
-      >
-        <Headphones size={18} /> {joining ? 'Joining…' : 'Join voice'}
-      </button>
-      <p
-        role="status"
-        id="join-guidance"
-        className={!joining && channel.canJoin && channel.canSpeak ? 'sr-only' : undefined}
-      >
+    <button
+      className="button primary join-voice"
+      disabled={!connected || !channel.canJoin || busy}
+      aria-describedby="join-guidance"
+      title={label}
+      onClick={() => join(server, channel)}
+    >
+      <Headphones size={18} />
+      <span>{label}</span>
+    </button>
+  )
+}
+
+export function JoinGuidance({ server, channel, connected }: RoomProps) {
+  const mic = useMicrophoneGuidance()
+  const { joining, switching, previous } = useJoinState(server, channel)
+  const muted = useJoinAudio((s) => s.muted || s.deafened)
+  const notice = !connected
+    ? 'Connect to the server to use voice in this channel.'
+    : joining
+      ? 'Joining ' + channel.name + '…'
+      : !channel.canJoin
+        ? 'You don’t have permission to join this room.'
+        : !channel.canSpeak
+          ? 'Listen only · You can hear this room but cannot speak.'
+          : muted
+            ? 'You’ll join with your mic off.'
+            : mic.needsKey
+              ? 'You’ll join with your mic off. Set up a key when you’re ready.'
+              : mic.label === 'Voice activation'
+                ? switching
+                  ? 'Your mic transmits when you speak.'
+                  : 'Voice activation · After joining, your mic transmits when you speak.'
+                : mic.guidance
+  const Icon = muted || mic.needsKey || !channel.canSpeak || !channel.canJoin ? MicOff : Mic
+  return (
+    <p role="status" id="join-guidance">
+      <Icon size={18} />
+      <span>
+        {connected &&
+          switching &&
+          channel.canJoin &&
+          !joining &&
+          'Switching leaves ' + (previous ?? 'your current room') + '. '}
         {notice}
-      </p>
-    </>
+      </span>
+    </p>
   )
 }

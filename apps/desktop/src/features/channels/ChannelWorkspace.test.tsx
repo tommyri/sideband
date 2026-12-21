@@ -1,3 +1,4 @@
+import { useJoinAudio } from '../voice/joinAudio'
 import '@testing-library/jest-dom/vitest'
 import { Profiler } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -157,6 +158,7 @@ beforeEach(() => {
     },
   )
   localStorage.clear()
+  useJoinAudio.setState({ muted: false, deafened: false })
   useShortcuts.setState({ snapshot: talkKey('Space') })
   useAudioStore.setState({ preferences: { ...defaults, binding: 'Space' }, loaded: true })
   HTMLDialogElement.prototype.showModal = function () {
@@ -525,7 +527,7 @@ describe('live channels and voice', () => {
     render(<ChannelWorkspace server="server" />)
     await act(async () => {})
     expect(screen.getByRole('heading', { name: 'Welcome' })).toBeVisible()
-    expect(screen.getByText(/Select a voice room/i)).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'In voice' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'Show Studio' }))
     expect(screen.getByRole('heading', { name: 'Studio' })).toHaveFocus()
     expect(screen.queryByRole('button', { name: 'Join voice' })).toBeNull()
@@ -587,12 +589,12 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
   })
   it.each([
-    ['ptt', /After joining, hold Space/, /Hold Space to speak/, 'Hold Space'],
+    ['ptt', /After joining, hold Space/, /Hold Space to speak/, 'Hold Space to speak'],
     [
       'vad',
-      /After joining, your microphone will transmit when it detects speech/,
+      /After joining, your mic transmits when you speak/,
       /listening for speech/,
-      'Voice activation',
+      'Voice activation · Listening',
     ],
   ] as const)(
     'shows the selected %s mode before joining and follows the native transmit indicator in the call',
@@ -634,7 +636,7 @@ describe('live channels and voice', () => {
       useAudioStore.setState({ preferences: { ...defaults, mode: 'vad' } })
       useVoiceStore.setState({ speaking: { server: ['own'] }, active: { ...active, muted: true } })
     })
-    expect(screen.getByText('Muted')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('Muted · Mic off')).toHaveAttribute('role', 'status')
     expect(screen.getByTitle('You are muted. Others cannot hear you.')).toBeInTheDocument()
     act(() => useVoiceStore.setState({ active: { ...active, muted: true, deafened: true } }))
     expect(screen.getByText('Deafened')).toHaveAttribute('role', 'status')
@@ -653,7 +655,7 @@ describe('live channels and voice', () => {
         },
       }),
     )
-    expect(screen.getByText('Listen only')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('Listen only · Mic off')).toHaveAttribute('role', 'status')
     act(() =>
       useAppStore.setState((s) => ({
         servers: s.servers.map((item) => ({
@@ -681,9 +683,7 @@ describe('live channels and voice', () => {
     expect(screen.getByText(/Check your talking mode in Audio settings./)).toBeInTheDocument()
     act(() => useAudioStore.setState({ loaded: true, preferences: { ...defaults, mode: 'vad' } }))
     expect(
-      await screen.findByText(
-        /After joining, your microphone will transmit when it detects speech/,
-      ),
+      await screen.findByText(/After joining, your mic transmits when you speak/),
     ).toBeInTheDocument()
   })
   it('keeps Leave voice in the call dock and disconnects the server whose menu was opened', async () => {
@@ -833,7 +833,7 @@ describe('live channels and voice', () => {
     fireEvent.change(first, { target: { value: 'My private draft' } })
     click('Members')
     expect(panel()).toBeNull()
-    click('Room chat')
+    click('Resume draft')
     click('Open text channel general')
     expect(panel()).toBeNull()
     click('Show Studio')
@@ -845,12 +845,12 @@ describe('live channels and voice', () => {
     expect(panel()).toBeNull()
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Show Studio' }))
     expect(joinVoice).not.toHaveBeenCalled()
-    click('Room chat')
+    click('Resume draft')
     act(() => useVoiceStore.setState({ active: null }))
     expect(input()).toHaveValue('My private draft')
     act(() => useVoiceStore.setState({ active }))
     expect(panel()).toBeNull()
-    click('Room chat')
+    click('Resume draft')
     expect(input()).toHaveValue('My private draft')
     fireEvent.change(input(), { target: { value: '' } })
   })
@@ -939,38 +939,21 @@ describe('live channels and voice', () => {
     expect(screen.queryByText('already open')).toBeNull()
   })
 
-  it('reveals controls on activity and waits three idle seconds after hover or keyboard focus', async () => {
+  it('keeps one persistent set of controls while opening room chat', async () => {
     useVoiceStore.setState({ selected: { server: 'voice' } })
-    vi.useFakeTimers()
-    render(<ChannelWorkspace server="server" />)
+    render(
+      <>
+        <ChannelWorkspace server="server" />
+        <VoiceDock />
+      </>,
+    )
     await act(async () => {})
-    const bar = screen.getByRole('group', { name: 'Room controls' })
-    const tick = (time: number) => act(() => vi.advanceTimersByTime(time))
-    tick(2999)
-    expect(bar).not.toHaveAttribute('data-idle')
-    tick(1)
-    expect(bar).toHaveAttribute('data-idle')
-    fireEvent.pointerMove(bar.parentElement!)
-    expect(bar).not.toHaveAttribute('data-idle')
-    fireEvent.pointerEnter(bar)
-    tick(6000)
-    expect(bar).not.toHaveAttribute('data-idle')
-    fireEvent.pointerLeave(bar)
-    const more = within(bar).getByRole('button', { name: 'More voice actions' })
-    act(() => more.focus())
-    tick(6000)
-    expect(bar).not.toHaveAttribute('data-idle')
-    act(() => more.blur())
-    tick(3000)
-    expect(bar).toHaveAttribute('data-idle')
-    act(() => {
-      window.dispatchEvent(new Event('sideband-picture-activity'))
-    })
-    expect(bar).not.toHaveAttribute('data-idle')
-    tick(3000)
-    expect(bar).toHaveAttribute('data-idle')
-    fireEvent.pointerDown(bar.parentElement!)
-    expect(bar).not.toHaveAttribute('data-idle')
+    const leave = screen.getByRole('button', { name: 'Leave voice' })
+    expect(screen.getByRole('region', { name: 'Voice controls' })).toContainElement(leave)
+    fireEvent.click(screen.getByRole('button', { name: 'Room chat' }))
+    expect(screen.getByRole('button', { name: 'Leave voice' })).toBe(leave)
+    fireEvent.click(screen.getByRole('button', { name: 'More voice actions' }))
+    expect(screen.getByRole('menuitem', { name: 'Audio settings' })).toBeVisible()
   })
 
   it('opens chat first, joins on desktop double click and ignores repeated requests until it completes', async () => {
@@ -1030,13 +1013,14 @@ describe('live channels and voice', () => {
     )
     const row = screen.getByRole('button', { name: 'Open Backstage chat' })
     fireEvent.click(row)
+    expect(screen.getByText(/Switching leaves Studio/)).toBeVisible()
     expect(row).toHaveAccessibleDescription('0/30 in voice')
     expect(screen.queryByText(/disconnects? you from Studio/)).toBeNull()
     expect(screen.getByRole('region', { name: 'Voice controls' })).toHaveTextContent('Studio')
     expect(leaveVoice).not.toHaveBeenCalled()
     expect(joinVoice).not.toHaveBeenCalled()
     vi.mocked(joinVoice).mockRejectedValueOnce({ message: 'Room is full.' })
-    fireEvent.click(screen.getByRole('button', { name: 'Join voice' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Switch voice to Backstage' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not join Backstage. Room is full.',
     )
@@ -1045,7 +1029,7 @@ describe('live channels and voice', () => {
       ...view,
       activeVoice: { ...active, channelId: 'other' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Join voice' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Switch voice to Backstage' }))
     await waitFor(() =>
       expect(screen.getByRole('region', { name: 'Voice controls' })).toHaveTextContent('Backstage'),
     )
@@ -1221,7 +1205,7 @@ describe('live channels and voice', () => {
     const snapshot = talkKey('F9')
     useShortcuts.setState({ snapshot })
     render(<VoiceDock />)
-    expect(screen.getByText('Hold F9')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('Hold F9 to speak')).toHaveAttribute('role', 'status')
     act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
     expect(screen.getByTitle('Your global shortcut is paused.')).toBeVisible()
     act(() => useShortcuts.setState({ snapshot: { ...snapshot, running: false } }))

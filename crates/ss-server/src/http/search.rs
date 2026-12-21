@@ -20,6 +20,7 @@ use std::sync::Arc;
 pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
     Router::new()
         .route("/api/v1/search", get(search_messages))
+        .route("/api/v1/recent-channels", get(recent_channels))
         .with_state(AuditState { auth, perms })
 }
 #[derive(Deserialize)]
@@ -70,6 +71,34 @@ impl SearchQuery {
         })
     }
 }
+async fn recent_channels(
+    State(state): State<AuditState>,
+    headers: HeaderMap,
+) -> Result<Response, HttpError> {
+    let user = caller(&state, &headers).await?;
+    let visible: Vec<_> = state.perms.visible_channels(user).into_iter().collect();
+    let mut conn = state
+        .perms
+        .pool()
+        .read()
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    let rows = search::recent_channels(&mut conn, &visible)
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    let hits: Vec<_> = rows
+        .into_iter()
+        .filter(|r| {
+            state
+                .perms
+                .check(user, Some(r.channel_id), Permissions::VIEW_CHANNEL)
+                .is_ok()
+        })
+        .map(|row| hit_json(&row))
+        .collect();
+    Ok(Json(hits).into_response())
+}
+
 async fn search_messages(
     State(state): State<AuditState>,
     Query(query): Query<SearchQuery>,
@@ -110,14 +139,7 @@ async fn search_messages(
     let hits: Vec<_> = rows
         .into_iter()
         .map(|r| {
-            let mut hit = json!({
-                "id": r.id.to_string(),
-                "channelId": r.channel_id.to_string(),
-                "authorId": r.author_id.map(|id| id.to_string()),
-                "authorName": r.author_name,
-                "createdAt": r.created_at.to_string(),
-                "excerpt": r.excerpt,
-            });
+            let mut hit = hit_json(&r);
             if let Some(list) = reactions.remove(&r.id)
                 && let Value::Object(ref mut map) = hit
             {
@@ -132,4 +154,15 @@ async fn search_messages(
         axum::http::HeaderValue::from_static("2"),
     );
     Ok(response)
+}
+
+fn hit_json(r: &search::Hit) -> Value {
+    json!({
+        "id": r.id.to_string(),
+        "channelId": r.channel_id.to_string(),
+        "authorId": r.author_id.map(|id| id.to_string()),
+        "authorName": r.author_name,
+        "createdAt": r.created_at.to_string(),
+        "excerpt": r.excerpt,
+    })
 }

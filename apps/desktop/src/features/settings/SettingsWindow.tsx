@@ -1,16 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  Bell,
-  CircleQuestionMark,
-  Download,
-  Keyboard,
-  Monitor,
-  LockKeyhole,
-  Headphones,
-  Cloud,
-  Shield,
-  UserRound,
-} from 'lucide-react'
+import { Fragment } from 'react'
+import { Settings, X } from 'lucide-react'
 import { useProfileEdits } from '../profile/useProfileEdits'
 import { SettingsLeaveGuard } from './SettingsLeaveGuard'
 import { ProfileManager } from '../profile/ProfileManager'
@@ -41,21 +31,10 @@ import { AdminWindow } from './AdminWindow'
 import { adminTools } from './adminPermissions'
 import './settings.css'
 
-function StartupIcon({ size }: { size: number }) {
-  return <img src="/brand/sideband-mark.svg" width={size} height={size} alt="" />
-}
-
-const icons = {
-  profile: UserRound,
-  sync: Cloud,
-  audio: Headphones,
-  shortcuts: Keyboard,
-  notifications: Bell,
-  display: Monitor,
-  privacy: LockKeyhole,
-  startup: StartupIcon,
-  updates: Download,
-  help: CircleQuestionMark,
+const groups: Partial<Record<SettingsSection, string>> = {
+  profile: 'Account',
+  audio: 'Preferences',
+  updates: 'Support',
 }
 
 function SyncPage({ profileId }: { profileId?: string }) {
@@ -201,49 +180,49 @@ function WindowContents({
         }}
       >
         <header className="settings-titlebar">
-          <h1 id="settings-window-title">
-            {section === 'startup' ? 'Personal settings' : 'Settings'}
-          </h1>
+          <h1 id="settings-window-title">Settings</h1>
           <button
             className="button secondary settings-close"
             disabled={locked || profileEdits.busy}
             aria-label="Close settings"
             onClick={close}
           >
-            Close
+            <X size={18} />
           </button>
         </header>
         <div className="settings-layout">
           <nav className="settings-navigation" aria-label="Settings sections">
             {allowed.map((key) => {
-              const Icon = icons[key]
+              const group = groups[key]
               return (
-                <button
-                  key={key}
-                  disabled={locked}
-                  aria-description={
-                    key === 'updates' && availableUpdate
-                      ? 'Update available: ' + availableUpdate
-                      : undefined
-                  }
-                  aria-current={key === section ? 'page' : undefined}
-                  onClick={() => openSettings(key)}
-                >
-                  <Icon size={17} aria-hidden="true" />
-                  {sections[key]}
-                  {key === 'updates' && availableUpdate && (
-                    <span className="update-indicator" aria-hidden="true" />
-                  )}
-                </button>
+                <Fragment key={key}>
+                  {group && <h2>{group}</h2>}
+                  <button
+                    disabled={locked}
+                    aria-description={
+                      key === 'updates' && availableUpdate
+                        ? 'Update available: ' + availableUpdate
+                        : undefined
+                    }
+                    aria-current={key === section ? 'page' : undefined}
+                    onClick={() => openSettings(key)}
+                  >
+                    {sections[key]}
+                    {key === 'updates' && availableUpdate && (
+                      <span className="update-indicator" aria-hidden="true" />
+                    )}
+                  </button>
+                </Fragment>
               )
             })}
             {first && (
               <button
                 className="settings-admin-link"
+                aria-label="Server administration"
                 disabled={locked || server?.status.kind !== 'connected'}
                 onClick={() => setAdmin(true)}
               >
-                <Shield size={17} aria-hidden="true" /> Server administration
+                <Settings size={17} aria-hidden="true" /> Administration
               </button>
             )}
           </nav>
@@ -278,7 +257,9 @@ function WindowContents({
               <h2 tabIndex={-1}>
                 {sections[section]}
                 {(section === 'display' || section === 'privacy' || section === 'startup') && (
-                  <span className="display-device">On this device</span>
+                  <span className="display-device">
+                    {section === 'privacy' ? 'On this device' : 'Saved automatically'}
+                  </span>
                 )}
               </h2>
             )}

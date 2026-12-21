@@ -44,11 +44,15 @@ function Address({ target, review }: { target: ProbeInput; review?: boolean }) {
   const { host, port, httpsPort } = target
   return (
     <div className="join-destination">
-      {review && <p>Server address</p>}
       <strong dir="ltr">{host.includes(':') ? '[' + host + ']' : host}</strong>
       {(review || port !== DEFAULT_PORT || httpsPort !== port) && (
         <p>
           Voice port {port}&emsp;·&emsp;HTTPS port {httpsPort}
+        </p>
+      )}
+      {review && (
+        <p role="status" className="join-invite-included">
+          Invitation code included
         </p>
       )}
     </div>
@@ -59,9 +63,7 @@ export function InvitationReview({ invitation }: { invitation: Invitation }) {
   return (
     <>
       <Address target={parseAddress(invitation.address, invitation.httpsPort)} review />
-      <p role="status" className="join-invite-included">
-        Invitation code included
-      </p>
+      <p className="join-check-note">Check the server’s identity before choosing a profile.</p>
     </>
   )
 }

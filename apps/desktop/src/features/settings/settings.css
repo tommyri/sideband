@@ -9,8 +9,8 @@
 .settings-window {
   margin: auto;
   padding: 0;
-  width: min(852px, calc(100vw - 40px));
-  height: min(556px, calc(100dvh - 32px));
+  width: min(960px, calc(100vw - 32px));
+  height: min(722px, calc(100dvh - 32px));
   overflow: hidden;
 }
 .settings-window[open] {
@@ -26,7 +26,7 @@
   gap: var(--space-3);
   flex: none;
   justify-content: space-between;
-  min-height: 76px;
+  min-height: 64px;
   padding: var(--space-2) var(--space-6);
   border-bottom: 1px solid var(--border);
 }
@@ -37,25 +37,27 @@
   line-height: 32px;
 }
 .settings-close {
-  min-width: 78px;
+  min-width: 36px;
+  padding: 0;
+  background: transparent;
 }
 .settings-layout {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 218px minmax(0, 1fr);
+  grid-template-columns: 194px minmax(0, 1fr);
 }
 @media (min-width: 892px) {
   .settings-layout {
-    grid-template-columns: 230px minmax(0, 1fr);
+    grid-template-columns: 226px minmax(0, 1fr);
   }
 }
 .settings-navigation {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 7px;
-  padding: 14px 8px;
+  gap: 6px;
+  padding: 20px 10px 10px;
   border-right: 1px solid var(--border);
   overflow: auto;
 }
@@ -82,8 +84,8 @@
 }
 .settings-navigation button {
   position: relative;
-  min-height: 36px;
-  padding-inline-end: 8px;
+  min-height: 32px;
+  padding: 6px 12px;
 }
 .settings-navigation button[aria-current='page'],
 .settings-navigation button:hover,
@@ -177,7 +179,7 @@
 .settings-content:has(> .settings-form) {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  padding-bottom: 8px;
+  padding-bottom: 16px;
 }
 .settings-window .settings-content > .settings-form {
   display: flex;
@@ -196,13 +198,16 @@
   flex: none;
   gap: 8px;
   margin: 0;
-  padding: 12px 0 0;
+  padding: 18px 0 0;
   border-top: 1px solid var(--border);
   background: var(--voice-canvas);
 }
 .settings-form > footer > .button {
   min-inline-size: 132px;
   padding-inline: 8px;
+}
+.notification-settings > footer > .secondary {
+  min-inline-size: 94px;
 }
 .settings-content .profile-settings-content,
 .settings-page {
@@ -478,13 +483,13 @@
   background: var(--panel);
 }
 .settings-navigation .settings-admin-link {
-  margin-top: 20px;
+  margin-top: auto;
   padding-inline-end: 0;
 }
 .settings-admin-link::after {
   content: '';
   position: absolute;
-  inset: -21px 0 auto;
+  inset: -10px 6px auto;
   border-top: 1px solid var(--border);
 }
 .settings-window :is(button, input, select, textarea):focus-visible {
@@ -522,9 +527,32 @@
   margin-left: auto;
 }
 
+.settings-navigation h2 {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-transform: uppercase;
+  margin: 16px 12px 0;
+}
+.settings-navigation h2:first-child {
+  margin-top: 0;
+}
+.settings-navigation:has(.settings-admin-link) button:has(+ .settings-admin-link) {
+  margin-bottom: 16px;
+}
+.settings-content h2 .display-device {
+  color: var(--mint);
+}
 @media (max-height: 680px) {
   .settings-navigation {
-    gap: 4px;
-    padding-block: 10px;
+    gap: 1px;
+    padding-block: 16px 10px;
+  }
+  .settings-navigation h2 {
+    margin-block: 10px 5px;
+  }
+  .settings-navigation:has(.settings-admin-link) button:has(+ .settings-admin-link) {
+    margin-bottom: 12px;
   }
 }

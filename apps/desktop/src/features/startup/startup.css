@@ -34,7 +34,8 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 12px 16px;
+  padding: 16px 18px;
+  min-height: 82px;
   cursor: pointer;
 }
 .startup-settings button:hover {
@@ -45,7 +46,12 @@
   border-color: var(--mint);
   color: var(--mint);
 }
+.startup-settings h3 {
+  font-size: 19px;
+  line-height: 26px;
+}
 .startup-settings button span {
+  gap: 6px;
   display: grid;
   overflow-wrap: anywhere;
 }

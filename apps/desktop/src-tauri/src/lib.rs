@@ -206,6 +206,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         upload_storage::review_uploads,
         upload_storage::apply_uploads,
         search::search_messages,
+        search::recent_channels,
         role_admin::role_admin_snapshot,
         role_admin::role_admin_action,
         role_admin::role_overrides,

@@ -243,7 +243,7 @@ export async function checkLiveQuality(page, url) {
   const button = (name) => page.getByRole('button', { name, exact: true })
   await button('Return to Green Room').click()
   await page
-    .getByRole('group', { name: 'Room controls' })
+    .getByRole('region', { name: 'Voice controls' })
     .getByRole('button', { name: 'Share screen' })
     .click()
   await page.getByRole('tab', { name: 'Windows' }).click()
@@ -378,7 +378,7 @@ export async function checkLiveQuality(page, url) {
   const stop = await button('Stop sharing').boundingBox()
   const pause = await button('Pause').boundingBox()
   assert.ok(Math.abs(stop.y - pause.y) < 3, 'Pause and Stop stay together in the voice dock')
-  const dock = await page.locator('.voice-dock').boundingBox()
+  const dock = await page.getByRole('region', { name: 'Voice controls' }).boundingBox()
   assert.ok(
     stop.x >= dock.x &&
       stop.y >= dock.y &&
@@ -456,7 +456,7 @@ async function checkRecovery(page, lost) {
       area.y + area.height <= page.viewportSize().height,
   )
   if (page.viewportSize().width <= 760) {
-    const dock = await page.locator('.voice-dock').boundingBox()
+    const dock = await page.getByRole('region', { name: 'Voice controls' }).boundingBox()
     assert.ok(dock.y - area.y - area.height >= 12)
   }
   const buttons = await recovery

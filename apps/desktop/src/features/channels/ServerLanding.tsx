@@ -1,14 +1,16 @@
+import { useVoiceStore } from '../voice/store'
 import { useState, type ReactNode } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
-import { welcomePage, hasContent, generalChannel, type Publication } from '../welcome/model'
-import { StartupChoice } from '../welcome/StartupChoice'
+import { welcomePage, hasContent, type Publication } from '../welcome/model'
+import { Overview } from '../welcome/Overview'
+import { openSettings } from '../settings/navigation'
+import welcome from '../../assets/home-welcome.png'
 import { WelcomeContent } from '../welcome/WelcomeContent'
 import { useSettingsUpdates } from '../admin/useSettingsUpdates'
-import { ChevronDown, Headphones } from 'lucide-react'
+import { ChevronDown, Headphones, Settings } from 'lucide-react'
 import { HeadsetCheck } from '../settings/audio/HeadsetCheck'
-import { dismissHeadsetCheck, useHeadsetOffer } from '../settings/audio/headsetOffer'
+import { dismissHeadsetCheck } from '../settings/audio/headsetOffer'
 import { ActionMenu } from '../../components/ActionMenu'
-import { ServerMark } from '../../components/ServerIdentity'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import { useAppStore } from '../../store/app-store'
 import { serverName } from '../../lib/serverName'
@@ -17,12 +19,14 @@ export function ServerWelcome({
   server,
   view,
   openChat,
-  openChannels,
+  returnToRoom,
+  manage,
 }: {
   server: ServerSummary
   view: ServerView
   openChat: (id: string) => void
-  openChannels: () => void
+  returnToRoom: (id: string) => void
+  manage?: () => void
 }) {
   const [live, setLive] = useState<Publication | null>(null)
   useSettingsUpdates<Publication>({
@@ -37,100 +41,68 @@ export function ServerWelcome({
     loaded: setLive,
     failed: () => {},
   })
-  const choice = (
-    <>
-      {server.status.kind === 'connected' && <HeadsetOffer />}
-      <StartupChoice server={server} view={view} />
-    </>
-  )
+  const connected = server.status.kind === 'connected'
+  const inVoice = useVoiceStore((s) => !!s.active || !!s.recovery)
+  const footer = !inVoice && connected && <WelcomeTools />
+  const props = { server, view, openChat, returnToRoom, connected }
   return live && hasContent(live.page) ? (
     <WelcomeContent {...live} server={server} view={view} openChat={openChat}>
-      {choice}
+      <Overview {...props} server={server.id} publishedShortcuts={live.page.shortcuts} />
+      {footer}
     </WelcomeContent>
   ) : (
-    <DefaultWelcome server={server} view={view} openChat={openChat} openChannels={openChannels}>
-      {choice}
+    <DefaultWelcome {...props} manage={manage}>
+      {footer}
     </DefaultWelcome>
   )
 }
 
-function HeadsetOffer() {
-  const offered = useHeadsetOffer()
+function WelcomeTools() {
   const [open, setOpen] = useState(false)
-  if (!offered) return null
   return (
-    <div className="welcome-headset">
-      <span>
-        <Headphones aria-hidden="true" size={18} /> Before your first call
-      </span>
-      <button className="button secondary" onClick={() => setOpen(true)}>
-        Check your headset
+    <footer className="overview-tools">
+      <button onClick={() => setOpen(true)}>
+        <Headphones size={18} /> Check your headset
       </button>
-      <button className="button" onClick={dismissHeadsetCheck}>
-        Dismiss
+      <button onClick={() => openSettings('startup')}>
+        <Settings size={18} /> Startup settings
       </button>
       {open && <HeadsetCheck onClose={() => setOpen(false)} onComplete={dismissHeadsetCheck} />}
-    </div>
+    </footer>
   )
 }
 
 export function DefaultWelcome({
   server,
   view,
-  openChat,
-  openChannels,
+  manage,
   children,
+  ...props
 }: {
   server: ServerSummary
   view: ServerView
   openChat?: (id: string) => void
-  openChannels?: () => void
+  returnToRoom?: (id: string) => void
+  connected?: boolean
+  manage?: () => void
   children?: ReactNode
 }) {
   const name = serverName(server)
-  const hasVoice = view.channels.some((c) => c.kind === 3)
-  const hasText = view.channels.some((c) => c.kind === 2)
-  const general = generalChannel(view.channels)
   return (
     <section className="server-welcome" aria-label={'Welcome to ' + name}>
-      <ServerMark
-        key={server.appearance?.revision}
-        name={name}
-        target={server}
-        hasPublicIcon={!!server.appearance?.hasPublicIcon}
-      />
-      <h2>Welcome to {name}</h2>
-      {hasVoice || hasText ? (
-        <>
-          <p>
-            {general
-              ? 'You’re connected. Open #general to say hello, or choose a channel.'
-              : hasText
-                ? 'You’re connected. Choose a text channel to read messages.'
-                : 'You’re connected. Select a voice room to read messages. Choose Join voice to talk.'}
-            {hasText && hasVoice && <> Select a room for chat. Choose Join voice to talk.</>}
-          </p>
-          <div className="welcome-actions">
-            {general && (
-              <button
-                className="button primary"
-                disabled={!openChat}
-                onClick={() => openChat?.(general.id)}
-              >
-                Open #{general.name}
-              </button>
-            )}
-            <button
-              disabled={!openChannels}
-              className="button secondary welcome-browse"
-              onClick={openChannels}
-            >
-              Open Channels
-            </button>
-          </div>
-        </>
+      <img src={welcome} alt="" className="overview-cover" />
+      <div className="overview-title">
+        <h2 aria-label={'Welcome to ' + name}>{name}</h2>
+        {manage && (
+          <button aria-label="Server settings" title="Server settings" onClick={manage}>
+            <Settings size={18} />
+          </button>
+        )}
+      </div>
+      {view.channels.some((c) => c.kind === 2 || c.roomChat) ? (
+        <Overview {...props} view={view} server={server.id} />
       ) : (
-        <NoChannels server={server.id} preview={!openChannels} />
+        <NoChannels server={server.id} preview={!props.openChat} />
       )}
       {children}
     </section>

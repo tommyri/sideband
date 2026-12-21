@@ -215,92 +215,6 @@ html[data-theme='light'] [data-welcome-accent='sand'] {
   min-width: min(185px, 100%);
   color: var(--text);
 }
-/* Device controls stay outside the published section order and accent. */
-.welcome-headset,
-.welcome-headset > span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.welcome-headset {
-  flex-wrap: wrap;
-  margin-top: 30px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--secondary);
-}
-.welcome-headset > span {
-  min-width: 170px;
-}
-.welcome-headset > span svg,
-.welcome-headset > .button.secondary {
-  color: var(--text);
-}
-.welcome-headset > .button {
-  min-height: 36px;
-}
-.welcome-headset > .button.secondary {
-  min-width: 182px;
-}
-.welcome-headset > .button:not(.secondary) {
-  color: var(--secondary);
-  background: transparent;
-}
-.welcome-headset > .button:not(.secondary):hover {
-  color: var(--text);
-}
-.welcome-content > .welcome-headset + .welcome-startup {
-  margin-top: 16px;
-}
-.server-welcome > .welcome-headset + .welcome-startup {
-  margin-top: 32px;
-}
-.welcome-startup {
-  margin-top: 32px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--secondary);
-}
-.welcome-startup label {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  min-height: 36px;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.welcome-startup input,
-.welcome-startup svg {
-  grid-area: 1 / 1;
-  justify-self: center;
-}
-.welcome-startup input {
-  appearance: none;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--voice-canvas);
-  cursor: pointer;
-}
-.welcome-startup svg {
-  pointer-events: none;
-  color: var(--mint);
-}
-.welcome-startup input:not(:checked) + svg {
-  visibility: hidden;
-}
-.welcome-startup > div {
-  padding-inline-start: 32px;
-}
-.welcome-startup [role='alert'] {
-  color: var(--alert);
-}
 @media (min-width: 961px) and (min-height: 800px) {
   .welcome-content {
     padding-top: 42px;
@@ -322,9 +236,6 @@ html[data-theme='light'] [data-welcome-accent='sand'] {
   }
 }
 @media (max-width: 960px) {
-  .welcome-content > .welcome-startup {
-    margin-top: 14px;
-  }
   .welcome-content {
     font-size: 13px;
     line-height: 20px;

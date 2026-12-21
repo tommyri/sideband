@@ -828,7 +828,7 @@ function Onboarding({
       description: server
         ? address
         : reviewing
-          ? 'Only continue if someone you trust sent you this invitation. Sideband will check this server. You’ll choose a profile before joining.'
+          ? 'Continue only if you trust the person who invited you.'
           : verified
             ? `${probe?.name} is verified.${localProfile && (choices?.profiles.length ?? 0) <= 1 ? ` Continue as ${localProfile}.` : ''}`
             : 'Paste an invitation, a link or a server address.',
@@ -839,7 +839,7 @@ function Onboarding({
           : verified
             ? 'Continue'
             : reviewing
-              ? 'Join server'
+              ? 'Check server'
               : 'Find server',
     },
     trust: {
@@ -870,6 +870,7 @@ function Onboarding({
     <button
       className="join-primary"
       type="submit"
+      title={profileSetup ? 'Join ' + probe?.name : undefined}
       disabled={
         checking ||
         pending ||
@@ -877,7 +878,13 @@ function Onboarding({
         (step === 'address' && !address.trim())
       }
     >
-      {checking ? 'Checking server…' : pending ? 'Please wait…' : action}
+      {checking
+        ? 'Checking server…'
+        : pending
+          ? 'Please wait…'
+          : profileSetup && invitation
+            ? 'Join ' + probe?.name
+            : action}
     </button>
   )
   return (
@@ -1001,14 +1008,14 @@ function Onboarding({
             data-failure={failure?.reason}
             data-first-trust={firstTrust || undefined}
           >
-            {showIdentity && target && probe && (
+            {showIdentity && target && probe && !profileSetup && (
               <ServerIdentity
                 {...probe}
                 hasPublicIcon={!invitation && probe.hasPublicIcon}
                 target={target}
               />
             )}
-            {showIdentity && target && probe && (
+            {showIdentity && target && probe && !profileSetup && (
               <p className="join-certificate">
                 {probe.publicCertificate
                   ? 'Verified domain'
@@ -1030,6 +1037,23 @@ function Onboarding({
                     ? 'Choose a profile'
                     : title}
             </h2>
+            {profileSetup && target && probe && (
+              <p className="join-certificate">
+                <span>
+                  {probe.publicCertificate
+                    ? 'Verified domain'
+                    : invitation
+                      ? 'Matches your invitation'
+                      : 'Trusted on this computer'}
+                </span>{' '}
+                ·{' '}
+                <bdi>
+                  {target.host}
+                  {target.port === 443 ? '' : ':' + target.port}
+                  {target.httpsPort !== target.port ? ' · HTTPS ' + target.httpsPort : ''}
+                </bdi>
+              </p>
+            )}
             {profileBlocked && (
               <>
                 <p className="join-intro profile-access-error">{profileError?.message}</p>
@@ -1217,7 +1241,7 @@ function Onboarding({
                 <JoinField
                   name="username"
                   label={`Username on ${probe?.name}`}
-                  caption="What friends will see"
+                  caption="What friends see"
                   value={username}
                   onChange={(value) => setUsernames((names) => ({ ...names, [profileId]: value }))}
                   disabled={pending}

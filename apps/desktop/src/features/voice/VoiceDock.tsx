@@ -1,4 +1,6 @@
-import { AudioLines, MicOff, Signal } from 'lucide-react'
+import { ActionMenu } from '../../components/ActionMenu'
+import { AdminWindow } from '../settings/AdminWindow'
+import { Ellipsis, MicOff, Signal } from 'lucide-react'
 import { SettingsButton } from '../settings/SettingsButton'
 import { QuickProfile } from '../profile/QuickProfile'
 import { useJoinAudio } from './joinAudio'
@@ -47,7 +49,7 @@ function KeySetup({ needed, setup }: { needed: boolean; setup: () => void }) {
       }}
     >
       <h2 id="key-setup-title">You joined with your mic off</h2>
-      <p id="key-setup-detail">Set up push-to-talk to speak in this room.</p>
+      <p id="key-setup-detail">Choose a push-to-talk key to speak.</p>
       <div>
         <button
           className="button primary"
@@ -69,6 +71,8 @@ function KeySetup({ needed, setup }: { needed: boolean; setup: () => void }) {
 
 export function VoiceDock() {
   const audio = useRef<HTMLButtonElement>(null)
+  const [inviting, setInviting] = useState<string | null>(null)
+  const [showName, setShowName] = useState(false)
   useEffect(() => {
     if (isTauri()) void environment().catch(() => {})
   }, [])
@@ -144,6 +148,20 @@ export function VoiceDock() {
       : reconnecting
         ? 'Reconnecting'
         : 'Offline'
+  const stateLabel =
+    connection !== 'Voice connected'
+      ? connection + ' · Mic off'
+      : mic.needsKey
+        ? 'Mic off · No key assigned'
+        : mic.label === 'Voice activation'
+          ? 'Voice activation · Listening'
+          : mic.label === 'Muted'
+            ? 'Muted · Mic off'
+            : mic.label === 'Listen only'
+              ? 'Listen only · Mic off'
+              : mic.label.startsWith('Hold ')
+                ? mic.label + ' to speak'
+                : mic.label
   const room = channel?.name ?? 'Voice'
   const details = [
     server && serverName(server),
@@ -172,143 +190,171 @@ export function VoiceDock() {
           {route}
         </p>
       )}
-      <div className="voice-dock-container" data-in-voice={!!call || undefined}>
-        <section className="voice-dock" aria-label={call ? 'Voice controls' : 'Account controls'}>
-          {recovery && !reconnecting && (
-            <div className="recovery-dock">
-              <MicOff size={20} aria-hidden="true" />
-              <div className="recovery-room" role="status">
-                <strong title={recovery.name}>
-                  {server?.status.kind === 'reconnecting'
-                    ? 'Voice paused'
-                    : recovery.phase === 'waiting'
-                      ? 'Rejoining voice'
-                      : joining?.serverId === recovery.serverId &&
-                          joining.channelId === recovery.channelId
-                        ? 'Joining voice'
-                        : !channel?.canJoin
-                          ? 'Room unavailable'
-                          : 'Couldn’t rejoin voice'}{' '}
-                  · {channel?.name ?? recovery.name}
-                </strong>
-                <span>
-                  {server?.status.kind === 'connected' && recovery.phase === 'waiting'
-                    ? 'Checking microphone status…'
-                    : 'Your microphone is off.'}
-                </span>
-              </div>
-              {recovery.phase === 'rejoin' && channel?.canJoin && (
-                <button
-                  className="button primary"
-                  disabled={busy || server?.status.kind !== 'connected'}
-                  onClick={() =>
-                    void runVoice(
-                      () => joinVoice(recovery.serverId, recovery.channelId, recovery),
-                      recovery,
-                    )
-                  }
-                >
-                  Rejoin voice
-                </button>
-              )}
-              {recovery.phase === 'rejoin' ? (
-                <button
-                  className="button secondary"
-                  disabled={busy}
-                  onClick={() => useVoiceStore.setState({ recovery: null, error: '' })}
-                >
-                  Dismiss
-                </button>
-              ) : (
-                <LeaveButton label />
-              )}
-            </div>
-          )}
-          {active && (!recovery || reconnecting) && (
-            <>
-              <button
-                className="call-identity"
-                title={details}
-                aria-label={`Return to ${room}`}
-                aria-description={details}
-                onClick={() => {
-                  const app = useAppStore.getState()
-                  if (app.selectedServerId !== active.serverId) app.selectServer(active.serverId)
-                  useVoiceStore.getState().select(active.serverId, active.channelId)
-                }}
-              >
-                <Signal
-                  aria-hidden="true"
-                  size={20}
-                  className={
-                    server?.status.kind !== 'connected' || (stats && stats.rttMs > 300)
-                      ? 'poor'
-                      : stats && stats.rttMs > 150
-                        ? 'fair'
-                        : undefined
-                  }
-                />
-                <span>
-                  <span className="call-status">{connection}</span>
-                  <strong>{room}</strong>
-                </span>
-              </button>
-              <button
-                className="audio-shortcut"
-                ref={audio}
-                aria-label="Audio settings"
-                title="Audio settings"
-                onClick={(event) => {
-                  event.currentTarget.focus()
-                  openSettings(
-                    'audio',
-                    mic.needsKey || mic.label === 'Key unavailable'
-                      ? { audioFocus: 'binding' }
-                      : undefined,
-                  )
-                }}
-              >
-                <AudioLines size={20} />
-              </button>
-              <LeaveButton />
-              <StreamControls
-                key={`${active.serverId}:${active.channelId}`}
-                server={active.serverId}
-                channel={active.channelId}
-                connected={server?.status.kind === 'connected'}
-              />
-              <KeySetup
-                needed={mic.needsKey}
-                key={JSON.stringify([active.serverId, active.channelId])}
-                setup={() => {
-                  audio.current?.focus()
-                  openSettings('audio', { audioFocus: 'binding' })
-                }}
-              />
-              {reconnecting && (
-                <span className="sr-only" role="status">
-                  {mic.guidance}
-                </span>
-              )}
-            </>
-          )}
+      {inviting && inviting === server?.id && view?.canCreateInvites && (
+        <AdminWindow
+          key={inviting}
+          initial="invites"
+          summary={server}
+          view={view}
+          close={() => setInviting(null)}
+        />
+      )}
+      <div className="voice-dock-container">
+        <section className="voice-dock" aria-label="Account controls">
           <QuickProfile />
-          <MicrophoneButtons />
+          {!call && <MicrophoneButtons />}
           <SettingsButton />
-          {active && !recovery && !mic.needsKey && (
-            <span
-              role="status"
-              className={mic.label === 'Voice activation' ? 'sr-only' : 'microphone-status'}
-              data-transmitting={mic.transmitting}
-              title={
-                mic.transmitting ? 'Your microphone is transmitting to this channel.' : mic.guidance
-              }
-            >
-              {mic.label}
-            </span>
-          )}
         </section>
       </div>
+      {call && (
+        <div className="voice-dock-container" data-in-voice>
+          <section className="voice-dock" aria-label="Voice controls">
+            {recovery && !reconnecting && (
+              <div className="recovery-dock">
+                <MicOff size={20} aria-hidden="true" />
+                <div className="recovery-room" role="status">
+                  <strong title={recovery.name}>{channel?.name ?? recovery.name}</strong>
+                  <span>
+                    {server?.status.kind === 'reconnecting'
+                      ? 'Reconnecting · Mic off'
+                      : recovery.phase === 'waiting'
+                        ? 'Rejoining voice… · Mic off'
+                        : joining?.serverId === recovery.serverId &&
+                            joining.channelId === recovery.channelId
+                          ? 'Joining voice… · Mic off'
+                          : !channel?.canJoin
+                            ? 'Room unavailable · Mic off'
+                            : 'Voice disconnected · Mic off'}
+                  </span>
+                </div>
+                {recovery.phase === 'rejoin' && channel?.canJoin && (
+                  <button
+                    className="button primary"
+                    disabled={busy || server?.status.kind !== 'connected'}
+                    onClick={() =>
+                      void runVoice(
+                        () => joinVoice(recovery.serverId, recovery.channelId, recovery),
+                        recovery,
+                      )
+                    }
+                  >
+                    Rejoin voice
+                  </button>
+                )}
+                {recovery.phase === 'rejoin' ? (
+                  <button
+                    className="button secondary"
+                    disabled={busy}
+                    onClick={() => useVoiceStore.setState({ recovery: null, error: '' })}
+                  >
+                    Dismiss
+                  </button>
+                ) : (
+                  <LeaveButton label />
+                )}
+              </div>
+            )}
+            {active && (!recovery || reconnecting) && (
+              <>
+                <button
+                  className="call-identity"
+                  onFocus={(e) => {
+                    const label = e.currentTarget.querySelector('strong')
+                    setShowName(!!label && label.scrollWidth > label.clientWidth)
+                  }}
+                  onBlur={() => setShowName(false)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && showName) {
+                      e.preventDefault()
+                      setShowName(false)
+                    }
+                  }}
+                  title={details}
+                  aria-label={`Return to ${room}`}
+                  aria-description={details}
+                  onClick={() => {
+                    const app = useAppStore.getState()
+                    if (app.selectedServerId !== active.serverId) app.selectServer(active.serverId)
+                    useVoiceStore.getState().select(active.serverId, active.channelId)
+                  }}
+                >
+                  <Signal
+                    aria-hidden="true"
+                    size={20}
+                    className={
+                      server?.status.kind !== 'connected' || (stats && stats.rttMs > 300)
+                        ? 'poor'
+                        : stats && stats.rttMs > 150
+                          ? 'fair'
+                          : undefined
+                    }
+                  />
+                  <span>
+                    <span role="status" className="call-status" title={mic.guidance}>
+                      {stateLabel}
+                    </span>
+                    <strong>{room}</strong>
+                  </span>
+                </button>
+                {showName && (
+                  <span className="call-tooltip" role="tooltip">
+                    {room}
+                  </span>
+                )}
+                {!reconnecting && <MicrophoneButtons />}
+                {!reconnecting && (
+                  <StreamControls
+                    key={`${active.serverId}:${active.channelId}`}
+                    server={active.serverId}
+                    channel={active.channelId}
+                    connected={server?.status.kind === 'connected'}
+                  />
+                )}
+                {!reconnecting && (
+                  <ActionMenu
+                    label="More voice actions"
+                    ref={audio}
+                    className="button secondary voice-more"
+                    actions={[
+                      {
+                        label: 'Audio settings',
+                        onSelect: () =>
+                          openSettings(
+                            'audio',
+                            mic.needsKey || mic.label === 'Key unavailable'
+                              ? { audioFocus: 'binding' }
+                              : undefined,
+                          ),
+                      },
+                      {
+                        label: 'Invite friends',
+                        hidden: !view?.canCreateInvites || !!channel?.inviteOnly,
+                        onSelect: () => setInviting(active.serverId),
+                      },
+                    ]}
+                  >
+                    <Ellipsis size={20} />
+                  </ActionMenu>
+                )}
+                <LeaveButton label={reconnecting} />
+                <KeySetup
+                  needed={mic.needsKey}
+                  key={JSON.stringify([active.serverId, active.channelId])}
+                  setup={() => {
+                    audio.current?.focus()
+                    openSettings('audio', { audioFocus: 'binding' })
+                  }}
+                />
+                {reconnecting && (
+                  <span className="sr-only" role="status">
+                    {mic.guidance}
+                  </span>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      )}
     </>
   )
 }

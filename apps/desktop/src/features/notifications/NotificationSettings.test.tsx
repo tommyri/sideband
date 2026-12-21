@@ -52,12 +52,13 @@ it('offers notification levels only for voice rooms with visible chat', async ()
 })
 it('does not request permissions or send notifications on opening; saves only explicitly', async () => {
   render(<NotificationSettings close={() => {}} />)
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled())
+  await waitFor(() => expect(screen.getByLabelText('Do not disturb')).toBeEnabled())
+  expect(saveButton()).toBeDisabled()
   expect(invokeBridge).toHaveBeenCalledTimes(1)
   expect(screen.getByLabelText('Show message text')).not.toBeChecked()
   fireEvent.click(screen.getByLabelText('Do not disturb'))
-  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-  await screen.findByText('Settings saved.')
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Changes saved')
   expect(invokeBridge).toHaveBeenCalledWith('save_notification_preferences', {
     preferences: { ...defaults, dnd: true },
   })
@@ -65,7 +66,8 @@ it('does not request permissions or send notifications on opening; saves only ex
 })
 it('persists explicit opt-in before sending a test and surfaces errors', async () => {
   render(<NotificationSettings close={() => {}} />)
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled())
+  await waitFor(() => expect(screen.getByLabelText('Do not disturb')).toBeEnabled())
+  expect(saveButton()).toBeDisabled()
   fireEvent.click(screen.getByLabelText('Desktop notifications'))
   vi.mocked(invokeBridge).mockImplementation(async (command) => {
     if (command === 'test_notification') throw new Error('OS notification failure')
@@ -77,14 +79,14 @@ it('persists explicit opt-in before sending a test and surfaces errors', async (
     preferences: { ...defaults, desktop: true },
   })
 })
-const saveButton = () => screen.getByRole('button', { name: 'Save settings' })
+const saveButton = () => screen.getByRole('button', { name: 'Save changes' })
 const sounds = soundGroups.flatMap(([, rows]) => [...rows])
 const preview = (label: string) => screen.getByRole('button', { name: 'Preview ' + label })
 const toggle = (name: string) => screen.getByRole('switch', { name })
 
 it('previews every sound independently, including disabled sounds, without saving or sending a test', async () => {
   render(<NotificationSettings close={() => {}} />)
-  await waitFor(() => expect(saveButton()).toBeEnabled())
+  await waitFor(() => expect(toggle('Do not disturb')).toBeEnabled())
   expect(sounds).toHaveLength(10)
   for (const [key, label] of sounds) {
     const control = toggle(label)
@@ -99,7 +101,7 @@ it('previews every sound independently, including disabled sounds, without savin
   expect(invokeBridge).toHaveBeenCalledTimes(11)
   fireEvent.click(toggle('Mute'))
   fireEvent.click(saveButton())
-  await screen.findByText('Settings saved.')
+  await screen.findByText('Changes saved')
   expect(invokeBridge).toHaveBeenLastCalledWith('save_notification_preferences', {
     preferences: {
       ...defaults,
@@ -114,7 +116,7 @@ it('keeps previews quiet until Do not disturb is cleared and saved', async () =>
     volumeOff: false,
   })
   render(<NotificationSettings close={() => {}} />)
-  await waitFor(() => expect(saveButton()).toBeEnabled())
+  await waitFor(() => expect(toggle('Do not disturb')).toBeEnabled())
   expect(toggle('Mentions')).not.toBeChecked()
   expect(preview('Mentions')).toBeDisabled()
   fireEvent.click(toggle('Do not disturb'))
@@ -136,7 +138,7 @@ it('leaves switches editable at zero volume and explains how to hear previews', 
 
 it('retains a draft and retries after preview or save fails', async () => {
   render(<NotificationSettings close={() => {}} />)
-  await waitFor(() => expect(saveButton()).toBeEnabled())
+  await waitFor(() => expect(toggle('Do not disturb')).toBeEnabled())
   fireEvent.click(toggle('Direct messages'))
   vi.mocked(invokeBridge).mockRejectedValueOnce(new Error('no output'))
   fireEvent.click(preview('Direct messages'))
@@ -148,7 +150,7 @@ it('retains a draft and retries after preview or save fails', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('storage full')
   expect(toggle('Direct messages')).not.toBeChecked()
   fireEvent.click(saveButton())
-  await screen.findByText('Settings saved.')
+  await screen.findByText('Changes saved')
   expect(invokeBridge).toHaveBeenLastCalledWith('save_notification_preferences', {
     preferences: { ...defaults, disabledSounds: ['directMessage'] },
   })

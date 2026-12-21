@@ -1,5 +1,5 @@
 import { Activity, useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import { ServerMark } from '../../components/ServerIdentity'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -15,6 +15,11 @@ type Props = {
   view: ServerView
   close: () => void
 }
+const groups: [string, AdminTool[]][] = [
+  ['Community', ['server', 'welcome', 'channels', 'emoji']],
+  ['Access', ['members', 'roles', 'invites']],
+  ['Operations', ['storage', 'webhooks', 'audit']],
+]
 type Visit = Partial<Record<AdminTool, Status>>
 const clean = { dirty: false, busy: false }
 
@@ -138,25 +143,38 @@ export function AdminWindow({ initial, summary, view, close }: Props) {
             <ChevronDown size={16} aria-hidden="true" />
           </button>
         </h2>
-        <button className="button secondary" disabled={busy} onClick={requestClose}>
-          Close
+        <button
+          className="button secondary"
+          disabled={busy}
+          aria-label="Close"
+          onClick={requestClose}
+        >
+          <X size={18} />
         </button>
       </header>
       <nav ref={nav} aria-label="Administration sections">
-        {tools.map(({ tool, label, description }) => (
-          <button
-            key={tool}
-            disabled={busy || !connected}
-            aria-current={selected === tool ? 'page' : undefined}
-            aria-description={
-              visited[tool]?.dirty ? 'Unsaved changes. ' + description : description
-            }
-            data-dirty={!!visited[tool]?.dirty}
-            onClick={() => choose(tool)}
-          >
-            {label}
-          </button>
-        ))}
+        {groups.map(([name, keys]) => {
+          const visible = keys.flatMap((key) => tools.filter((item) => item.tool === key))
+          return visible.length ? (
+            <div key={name}>
+              <h3>{name}</h3>
+              {visible.map(({ tool, label, description }) => (
+                <button
+                  key={tool}
+                  disabled={busy || !connected}
+                  aria-current={selected === tool ? 'page' : undefined}
+                  aria-description={
+                    visited[tool]?.dirty ? 'Unsaved changes. ' + description : description
+                  }
+                  data-dirty={!!visited[tool]?.dirty}
+                  onClick={() => choose(tool)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null
+        })}
         {picker && (
           <button className="button secondary" onClick={() => setPicker(false)}>
             Cancel

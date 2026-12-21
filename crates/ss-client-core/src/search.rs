@@ -92,9 +92,31 @@ impl Client {
     }
 }
 impl SearchSession {
+    /// Read two authorized text-channel excerpts without opening a conversation or advancing read cursors.
+    pub async fn recent_channels(&self) -> Result<Vec<SearchHit>, Error> {
+        let url = self
+            .session
+            .base
+            .join("api/v1/recent-channels")
+            .expect("static URL");
+        let reply = self
+            .session
+            .http
+            .get(url)
+            .bearer_auth(&self.session.token)
+            .timeout(std::time::Duration::from_secs(10))
+            .send()
+            .await?;
+        let body = read_bounded(reply, 16 * 1024).await?;
+        let rows: Vec<SearchHit> = serde_json::from_slice(&body)?;
+        if rows.len() > 2 {
+            return Err(Error::Protocol("oversized channel overview"));
+        }
+        self.visible_hits(rows, true)
+    }
+
     /// Search current visible conversations. Results are not persisted in the message cache.
     pub async fn search_messages(&self, query: &SearchRequest) -> Result<Vec<SearchHit>, Error> {
-        let generation = self.generation;
         let session = &self.session;
         let mut url = session.base.join("api/v1/search").expect("static URL");
         {
@@ -161,8 +183,14 @@ impl SearchSession {
                 .await?;
             }
         }
+        self.visible_hits(rows, false)
+    }
+
+    fn visible_hits(&self, rows: Vec<SearchHit>, text_only: bool) -> Result<Vec<SearchHit>, Error> {
         let state = self.store.read();
-        if state.generation != generation || state.connection != crate::ConnectionState::Connected {
+        if state.generation != self.generation
+            || state.connection != crate::ConnectionState::Connected
+        {
             return Err(Error::Disconnected);
         }
         let mut result = Vec::new();
@@ -186,6 +214,15 @@ impl SearchSession {
                 .map_err(|_| Error::Protocol("invalid search date"))?;
             if !(-8_640_000_000_000_000..=8_640_000_000_000_000).contains(&stamp) {
                 return Err(Error::Protocol("invalid search date"));
+            }
+            if text_only
+                && (!state
+                    .channels
+                    .get(&channel)
+                    .is_some_and(|c| c.kind == i32::from(crate::v1::ChannelKind::Text))
+                    || crate::authority::ChatRights::of(&state, channel).is_none())
+            {
+                continue;
             }
             if crate::authority::visible_conversation(&state, channel) {
                 result.push(row);

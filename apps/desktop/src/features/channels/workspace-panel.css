@@ -399,3 +399,41 @@ html[data-theme='light'] .chat-members-list .member-presence.do-not-disturb {
 .action-menu.member-actions button svg {
   flex: none;
 }
+.conversation-toolbar .workspace-panel-label {
+  display: none;
+}
+.conversation-toolbar .workspace-panel-toggle {
+  height: 36px;
+  padding: 8px;
+}
+.conversation-toolbar .workspace-panel-toggle[data-kind='chat'] {
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  padding-inline: 12px;
+}
+.conversation-toolbar
+  .workspace-panel-toggle:is([data-resume], [data-kind='chat'][aria-expanded='true']) {
+  background: var(--voice-tint);
+  color: var(--mint);
+  border-color: transparent;
+}
+@container (min-width:520px) {
+  .conversation-toolbar .workspace-panel-toggle[data-kind='chat'] .workspace-panel-label {
+    display: inline;
+  }
+  .conversation-toolbar .workspace-panel-toggle[data-kind='chat'] {
+    min-width: 152px;
+    gap: 12px;
+  }
+}
+@media (max-width: 900px) {
+  .live-workspace:not([data-watching]) > .workspace-panel[data-panel='chat'] {
+    position: relative;
+    inset: auto;
+    grid-column: 2;
+    width: min(360px, 48vw);
+  }
+  .live-workspace:not([data-watching]) > .workspace-panel[data-panel='search'] {
+    width: min(380px, 100vw - 64px);
+  }
+}

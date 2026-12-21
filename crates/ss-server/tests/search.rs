@@ -293,3 +293,43 @@ async fn hidden_corpus_mutations_cannot_change_visible_result_order() {
         assert_eq!(page[0].id, newer);
     }
 }
+
+#[tokio::test]
+async fn welcome_only_ranks_one_live_message_per_visible_text_channel() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = Pool::open(dir.path().join("recent.db")).await.unwrap();
+    let mut conn = pool.write().await;
+    let author = Id::generate();
+    sqlx::query(
+        "INSERT INTO users(id,username,display_name,kind,created_at) VALUES(?,'alex','Alex',0,0)",
+    )
+    .bind(author)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    let mut visible = Vec::new();
+    for (i, kind) in [1, 1, 1, 2, 3, 4, 1].into_iter().enumerate() {
+        let channel = Id::generate();
+        if i != 6 {
+            visible.push(channel);
+        }
+        sqlx::query("INSERT INTO channels(id,kind,name,position,created_by,created_at) VALUES(?,?,'test',0,?,0)")
+            .bind(channel).bind(kind).bind(author).execute(&mut *conn).await.unwrap();
+        for n in 0..3 {
+            let stamp = i64::try_from(i).unwrap() * 10 + n;
+            sqlx::query("INSERT INTO messages(id,channel_id,author_id,content,created_at,deleted_at) VALUES(?,?,?,?,?,?)")
+                .bind(Id::from_bytes(i128::from(stamp+1).to_be_bytes())).bind(channel).bind(author).bind(format!("post {stamp}")).bind(stamp).bind((n == 2).then_some(stamp)).execute(&mut *conn).await.unwrap();
+        }
+    }
+    let hits = search::recent_channels(&mut conn, &visible).await.unwrap();
+    assert_eq!(
+        hits.iter().map(|h| h.excerpt.as_str()).collect::<Vec<_>>(),
+        ["post 21", "post 11"]
+    );
+    assert!(
+        search::recent_channels(&mut conn, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

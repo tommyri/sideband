@@ -63,18 +63,7 @@ pub async fn search(
     if visible.is_empty() {
         return Ok(Vec::new());
     }
-    // JSON avoids SQLite's bind-parameter limit for large server channel trees.
-    let allowed: Vec<String> = visible
-        .iter()
-        .map(|id| {
-            let mut hex = String::with_capacity(32);
-            for byte in id.as_bytes() {
-                write!(hex, "{byte:02X}").expect("write to String");
-            }
-            hex
-        })
-        .collect();
-    let allowed = serde_json::to_string(&allowed).map_err(|_| Error::Corrupt("search channels"))?;
+    let allowed = visibility_json(visible)?;
     let mut query = QueryBuilder::<Sqlite>::new(
         "SELECT m.id, m.channel_id, m.author_id, COALESCE(m.webhook_name, NULLIF(u.display_name, ''), u.username, 'Unknown author') AS author_name, m.created_at, snippet(message_search, 0, char(1), char(2), '…', 48) AS excerpt FROM message_search JOIN messages m ON m.rowid=message_search.rowid LEFT JOIN users u ON u.id=m.author_id WHERE message_search MATCH ",
     );
@@ -122,4 +111,45 @@ pub async fn reindex(conn: &mut SqliteConnection) -> Result<(), Error> {
             .await,
     )?;
     Ok(())
+}
+
+fn visibility_json(visible: &[Id]) -> Result<String, Error> {
+    // JSON avoids SQLite's bind-parameter limit for large server channel trees.
+    let allowed: Vec<String> = visible
+        .iter()
+        .map(|id| {
+            let mut hex = String::with_capacity(32);
+            for byte in id.as_bytes() {
+                write!(hex, "{byte:02X}").expect("write to String");
+            }
+            hex
+        })
+        .collect();
+    serde_json::to_string(&allowed).map_err(|_| Error::Corrupt("search channels"))
+}
+
+/// One indexed lookup per permitted text channel, then rank only those heads.
+/// Excludes DMs, room conversations and deleted content before the limit.
+pub async fn recent_channels(
+    conn: &mut SqliteConnection,
+    visible: &[Id],
+) -> Result<Vec<Hit>, Error> {
+    if visible.is_empty() {
+        return Ok(Vec::new());
+    }
+    db(sqlx::query_as::<_, Hit>(
+        "SELECT m.id, m.channel_id, m.author_id,
+                COALESCE(m.webhook_name, NULLIF(u.display_name, ''), u.username, 'Unknown author') AS author_name,
+                m.created_at, substr(m.content, 1, 160) AS excerpt
+         FROM channels c JOIN messages m ON m.id = (
+             SELECT id FROM messages WHERE channel_id = c.id AND deleted_at IS NULL
+             ORDER BY id DESC LIMIT 1
+         )
+         LEFT JOIN users u ON u.id = m.author_id
+         WHERE c.kind = ? AND c.deleted_at IS NULL AND hex(c.id) IN (SELECT value FROM json_each(?))
+         ORDER BY m.created_at DESC, m.id DESC LIMIT 2",
+    )
+    .bind(ss_core::ChannelKind::Text.as_i64())
+    .bind(visibility_json(visible)?)
+    .fetch_all(conn).await)
 }

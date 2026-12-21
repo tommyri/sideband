@@ -16,7 +16,6 @@ export function StreamControls({
   connected: boolean
 }) {
   useStreamPolling(server)
-  const root = useRef<HTMLDivElement>(null)
   const view = useStreams((s) => s.views[server])
   const [picker, setPicker] = useState(false)
   const [error, setError] = useState('')
@@ -36,15 +35,6 @@ export function StreamControls({
   const running = paused || share?.state === 'sharing'
   const active = share && share.state !== 'stopped'
   const allowed = connected && !!view?.canShare
-  useEffect(() => {
-    function open(event: Event) {
-      if (!(event instanceof CustomEvent) || event.detail !== server || picker || switching) return
-      if (active) root.current?.querySelector<HTMLButtonElement>('.share-live')?.click()
-      else if (allowed) setPicker(true)
-    }
-    window.addEventListener('sideband-share-controls', open)
-    return () => window.removeEventListener('sideband-share-controls', open)
-  }, [server, active, allowed, picker, switching])
   async function transition(changeSource = false) {
     if (!share || !running || pending.current === share.id || switching || picker) return
     pending.current = share.id
@@ -87,7 +77,7 @@ export function StreamControls({
     return () => window.removeEventListener('sideband-toggle-sharing', toggle)
   })
   return (
-    <div ref={root} className="stream-controls" data-sharing={running || undefined}>
+    <div className="stream-controls" data-sharing={running || undefined}>
       {active ? (
         <>
           {running ? (

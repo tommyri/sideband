@@ -111,13 +111,10 @@ async function checkWelcomeControls(page, dialog) {
   await greeting.evaluate((el) => el.setSelectionRange(5, 12))
   assert.equal(await height(), 120)
   assert.ok(await dialog.getByRole('tablist').evaluate((el) => el.scrollWidth <= el.clientWidth))
-  assert.equal(
-    await dialog.getByRole('toolbar').evaluate((el) => el.offsetHeight),
-    page.viewportSize().width < 972 ? 76 : 40,
-  )
+  assert.equal(await dialog.getByRole('toolbar').evaluate((el) => el.offsetHeight), small ? 76 : 40)
 
   await button('Expand').press('Enter')
-  assert.equal(await height(), page.viewportSize().width < 972 ? 216 : 240)
+  assert.equal(await height(), small ? 216 : 240)
   assert.ok(
     await button('Collapse').evaluate(
       (el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
@@ -208,6 +205,7 @@ export async function checkWelcomePage(t, browser, viewport, url) {
     roomName: 'Green Room',
     startInVoice: false,
     profileName: 'Alex',
+    recent: [],
     connectedIdentity: { username: 'alex', displayName: 'Alex Morgan', profileId: 'primary' },
     extraRooms: [{ id: 'backstage', name: 'Backstage' }],
     permissions: { canManageServer: true },
@@ -221,30 +219,42 @@ export async function checkWelcomePage(t, browser, viewport, url) {
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const member = page.locator('.welcome-content').first()
   await member.getByText('alex', { exact: true }).waitFor()
-  assert.match(await member.locator('time').innerText(), compact ? /14:00/ : /20:00/)
+  assert.match(await member.locator('.welcome-event time').innerText(), compact ? /14:00/ : /20:00/)
   await page.evaluate(() => document.fonts.ready)
   await capture('member')
+  assert.deepEqual(await member.locator('.welcome-actions button').allTextContents(), [
+    'Open #general',
+    'Green Room chat',
+  ])
+  assert.equal(await member.locator('.welcome-buttons ~ .welcome-overview').count(), 1)
+  await member.getByText('Say hello in #general.').waitFor()
+  assert.equal(await button('Green Room chat', member).count(), 1)
   assert.equal(await button('Open #general', member).count(), 1)
-  const startup = page.getByRole('checkbox', {
-    name: 'Connect to Night Shift when Sideband starts',
-  })
-  assert.equal(await startup.isChecked(), false)
-  await startup.press('Space')
-  assert.equal(await startup.isChecked(), true)
+  const startup = button('Startup settings')
+  await startup.click()
+  const preferred = page.getByRole('button', { name: /Connect to Night Shift Start on Welcome as/ })
+  assert.equal(await preferred.getAttribute('aria-pressed'), 'false')
+  await preferred.press('Space')
+  assert.equal(await preferred.getAttribute('aria-pressed'), 'true')
+  await page.keyboard.press('Escape')
   assert.equal(await page.getByRole('heading', { name: 'Welcome', exact: true }).count(), 1)
   assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
   await page.evaluate(() => window.setRoomAccess('general', false))
   await button('Open #general', member).waitFor({ state: 'detached' })
   await page.evaluate(() => window.setRoomAccess('general', true))
   await button('Open #general', member).waitFor()
-  assert.ok(await startup.isChecked())
-  await button('Green Room chat', member).click()
+  await startup.click()
+  assert.equal(await preferred.getAttribute('aria-pressed'), 'true')
+  await page.keyboard.press('Escape')
+  await button('Green Room chat', member.locator('.welcome-actions')).click()
   await page.getByRole('heading', { name: 'Green Room', exact: true }).waitFor()
   assert.equal(await page.evaluate(() => window.rejoinRequest), undefined)
   if (compact) await button('Channels').click()
   await button('Welcome').click()
   await member.waitFor()
-  assert.equal(await startup.isChecked(), true)
+  await startup.click()
+  assert.equal(await preferred.getAttribute('aria-pressed'), 'true')
+  await page.keyboard.press('Escape')
   await (await openDock(page)).click()
   await button('Server administration').click()
   await chooseTool(page, 'Welcome page')

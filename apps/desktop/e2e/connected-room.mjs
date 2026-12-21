@@ -690,6 +690,10 @@ export function connectRoom(options) {
           if (args.messageId === message.id && ['missing', 'deleted'].includes(replyOriginal))
             throw { code: 'not_found', message: 'The message is unavailable.' }
           return
+        case 'recent_channels':
+          return (options.recent ?? messages.filter((row) => row.channelId === 'general').slice(-1))
+            .filter((row) => !hidden.has(row.channelId))
+            .map((row) => ({ ...row, createdAt: String(row.createdAt), excerpt: row.content }))
         case 'search_messages':
           return messages
             .filter(

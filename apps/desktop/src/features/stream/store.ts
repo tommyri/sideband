@@ -20,10 +20,6 @@ export function hasRoomViewer(view: Snapshot | undefined, channel: string) {
   )
 }
 
-export function openShareControls(server: string) {
-  window.dispatchEvent(new CustomEvent('sideband-share-controls', { detail: server }))
-}
-
 export const isBroadcasting = (s: ReturnType<typeof useStreams.getState>) => s.broadcasting
 
 // The native snapshot reports this computer's only publisher regardless of which

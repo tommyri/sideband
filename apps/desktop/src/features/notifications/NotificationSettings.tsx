@@ -1,3 +1,4 @@
+import { SettingsLeaveGuard } from '../settings/SettingsLeaveGuard'
 import { receiveRoomMessage } from '../channels/roomMessages'
 import { useEffect, useState } from 'react'
 import { notificationPreferences, saveNotificationPreferences, testNotification } from './api'
@@ -9,15 +10,16 @@ import './notifications.css'
 
 const options = [
   ['dnd', 'Do not disturb', 'Silence sounds and desktop notifications.'],
-  ['desktop', 'Desktop notifications', 'Show alerts when Sideband is in the background.'],
-  ['previews', 'Show message text', 'Include message text in desktop notifications.'],
+  ['desktop', 'Desktop notifications', 'Show alerts on this computer.'],
+  ['previews', 'Show message text', 'Include a message preview in desktop alerts.'],
 ] as const
 
 export function NotificationSettings({ close }: { close: () => void }) {
   const [draft, setDraft] = useState<Preferences>(defaults)
-  const [savedDnd, setSavedDnd] = useState<boolean>()
+  const [saved, setSaved] = useState<Preferences>()
+  const dirty = !!saved && JSON.stringify(saved) !== JSON.stringify(draft)
   const [volumeOff, setVolumeOff] = useState(false)
-  const loaded = savedDnd !== undefined
+  const loaded = saved !== undefined
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -30,7 +32,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
       .then(({ preferences, volumeOff }) => {
         if (live) {
           setDraft(preferences)
-          setSavedDnd(preferences.dnd)
+          setSaved(preferences)
           setVolumeOff(volumeOff)
         }
       })
@@ -54,12 +56,12 @@ export function NotificationSettings({ close }: { close: () => void }) {
     try {
       await saveNotificationPreferences(draft)
       receiveRoomMessage(null)
-      setSavedDnd(draft.dnd)
+      setSaved(draft)
       if (test) await testNotification()
       setStatus(
         test
           ? 'Test sent. If it does not appear, check your operating system notification settings.'
-          : 'Settings saved.',
+          : 'Changes saved',
       )
     } catch (e) {
       setError(e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e))
@@ -90,9 +92,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
           <label className="notification-option">
             <span>
               Room message previews
-              <small>
-                Unread badges stay on. Sharing a screen or window always hides message previews.
-              </small>
+              <small>Hidden while you share a screen or window.</small>
             </span>
             <input
               type="checkbox"
@@ -113,7 +113,7 @@ export function NotificationSettings({ close }: { close: () => void }) {
           <p>Your system can block desktop notifications.</p>
           <SoundSettings
             disabled={draft.disabledSounds}
-            dnd={draft.dnd || !!savedDnd}
+            dnd={draft.dnd || !!saved?.dnd}
             volumeOff={volumeOff}
             onChange={(disabledSounds) => edit({ disabledSounds })}
           />
@@ -177,15 +177,27 @@ export function NotificationSettings({ close }: { close: () => void }) {
             {error}
           </p>
         ) : (
-          <p role="status">{status}</p>
+          <p role="status">{status || (dirty ? 'Unsaved changes' : 'No changes')}</p>
         )}
-        <button className="button secondary" onClick={close}>
-          Close
+        <button
+          className="button secondary"
+          disabled={busy}
+          onClick={() => {
+            if (!dirty || !saved) return close()
+            setDraft(saved)
+            setError('')
+            setStatus('')
+          }}
+        >
+          Cancel
         </button>
-        <button className="button primary" disabled={!loaded || busy} onClick={() => void save()}>
-          {busy ? 'Saving…' : 'Save settings'}
+        <button className="button primary" disabled={!dirty || busy} onClick={() => void save()}>
+          {busy ? 'Saving…' : 'Save changes'}
         </button>
       </footer>
+      {(dirty || busy) && (
+        <SettingsLeaveGuard kind="notifications" locked={busy} onReturn={() => {}} />
+      )}
     </section>
   )
 }

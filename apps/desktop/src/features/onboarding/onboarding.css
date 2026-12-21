@@ -619,3 +619,100 @@
     border-top: 1px solid var(--border);
   }
 }
+.join-server:has(.join-profile-setup, .join-content[data-invitation]) .join-header {
+  min-height: 60px;
+  background: var(--bg);
+}
+.join-server[data-first] .join-content[data-invitation] {
+  padding-top: clamp(40px, calc((100dvh - 600px) / 2 + 48px), 154px);
+}
+.join-content[data-invitation],
+.join-server .join-profile-setup :is(.join-content, .join-actions) {
+  width: min(494px, 100% - 48px);
+}
+.join-content[data-invitation] .join-intro {
+  margin-block: 24px 32px;
+  max-width: none;
+}
+.join-content[data-invitation] .join-destination {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  padding: 16px 20px;
+  border-radius: 12px;
+}
+.join-content[data-invitation] .join-destination strong {
+  font-size: 19px;
+  line-height: 26px;
+}
+.join-content[data-invitation] .join-invite-included {
+  margin: 0;
+  color: var(--mint);
+}
+.join-content[data-invitation] .join-check-note {
+  margin-block: 24px 32px;
+}
+.join-server[data-setup] .join-profile-setup .join-content h2 {
+  margin: 0 0 14px;
+  font-size: 24px;
+  line-height: 32px;
+}
+.join-profile-setup .join-content .join-certificate {
+  margin-bottom: 26px;
+}
+.join-profile-setup .join-label {
+  justify-content: space-between;
+}
+.join-profile-setup .join-certificate::before {
+  content: '✓';
+  margin-right: 8px;
+}
+.join-server[data-setup] .join-profile-setup .join-field:not(.join-code) input {
+  margin-top: 6px;
+  background: var(--panel);
+}
+.join-profile-setup .join-code {
+  margin-top: 10px;
+  justify-content: space-between;
+}
+.join-profile-setup .join-code p {
+  font-size: 13px;
+  font-weight: 400;
+}
+.join-profile-setup .join-code button {
+  background: transparent;
+  color: var(--secondary);
+}
+.join-server[data-setup] .join-profile-setup .join-content {
+  padding-bottom: 32px;
+}
+.join-server .join-profile-setup .join-actions {
+  border-top: 1px solid var(--border);
+  padding-block: 32px 20px;
+  grid-template-columns: 182fr 202fr 94fr;
+}
+.join-profile-setup .join-actions button:last-child {
+  background: transparent;
+  border-color: transparent;
+  color: var(--secondary);
+}
+@media (max-height: 579px) {
+  .join-server[data-setup] .join-profile-setup .join-content {
+    padding-bottom: 4px;
+  }
+  .join-profile-setup .join-content .join-certificate {
+    margin-bottom: 16px;
+  }
+  .join-server .join-profile-setup .join-actions {
+    padding-block: 18px 16px;
+  }
+  .join-profile-setup .join-scroll {
+    margin-block: 12px 14px;
+  }
+  .join-profile-setup .join-code {
+    margin-top: 6px;
+  }
+  .join-server[data-setup] .join-profile-setup .remember-profile {
+    margin-top: 8px;
+  }
+}

@@ -64,9 +64,9 @@ export async function checkPreferredServer(page, url) {
   assert.deepEqual(await requests('connect'), [])
   await button('Settings').click()
   await button('Startup').click()
-  const manual = button(/Choose manually/)
-  const friday = button(/Friday Games Tommy/)
-  const night = button(/Night Shift Tommy/)
+  const manual = button(/Show Home/)
+  const friday = button(/Friday Games Start on Welcome as Tommy/)
+  const night = button(/Night Shift Start on Welcome as Tommy/)
   assert.equal(await manual.getAttribute('aria-pressed'), 'true')
   await friday.click()
   await manual.click()
@@ -122,16 +122,14 @@ export async function checkPreferredServer(page, url) {
       ({ input }) => input.profileId === 'primary' && input.startup.userId === 'jules',
     ),
   )
-  const startup = page.getByRole('checkbox', {
-    name: 'Connect to Night Shift when Sideband starts',
-  })
   // The operator restores the old identity before a later cold launch.
   await page.evaluate(() => sessionStorage.setItem('recovered', 'true'))
   await page.reload()
   await button('Open #general').waitFor()
   assert.equal((await requests('connect')).length, 1)
   assert.deepEqual(await requests('approve_fingerprint'), [])
-  assert.ok(await startup.isChecked())
+  await button('Startup settings').click()
+  assert.equal(await night.getAttribute('aria-pressed'), 'true')
   for (const command of [
     'join_voice',
     'chat_snapshot',
@@ -142,7 +140,7 @@ export async function checkPreferredServer(page, url) {
   ]) {
     assert.deepEqual(await requests(command), [])
   }
-  await startup.uncheck()
+  await manual.click()
   await page.reload()
   await page.getByRole('heading', { name: 'Your servers' }).waitFor()
   assert.deepEqual(await requests('connect'), [])

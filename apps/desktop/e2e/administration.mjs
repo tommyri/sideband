@@ -55,7 +55,7 @@ export async function checkAdministration(page, url) {
   await shot('settings')
   assert.equal(await dialog.locator('.admin-panel').count(), 1)
   assert.equal(
-    await dialog.locator('nav[aria-label="Administration sections"] > button').count(),
+    await dialog.locator('nav[aria-label="Administration sections"] div > button').count(),
     10,
   )
   await field.fill('Night Shift Radio')

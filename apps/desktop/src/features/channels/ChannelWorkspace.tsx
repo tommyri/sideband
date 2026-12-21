@@ -3,18 +3,21 @@ import { RetentionPrompt } from '../storage/RetentionPrompt'
 import { adminTools, type AdminTool } from '../settings/adminPermissions'
 import {
   House,
+  TriangleAlert,
+  Check,
   ChevronDown,
   Hash,
   MessageCircle,
   PanelLeft,
   Plus,
   PanelLeftClose,
-  Users,
+  ArrowRight,
   SlidersHorizontal,
   Volume2,
 } from 'lucide-react'
 import { People } from './People'
-import { RoomToolbar } from './RoomToolbar'
+import { draftKey, useChatDraft } from '../chat/navigation'
+import { hasUploadDraft } from '../chat/useUploads'
 import { RoomPreview } from './RoomPreview'
 import { MemberAccess } from './memberAccess'
 import { PanelButtons, WorkspacePanel, type PanelKind } from './WorkspacePanel'
@@ -40,7 +43,7 @@ import { createRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from
 import { useAppStore } from '../../store/app-store'
 import type { ChannelView } from '../../lib/generated/ChannelView'
 import type { ParticipantView } from '../../lib/generated/ParticipantView'
-import { ChannelActions, JoinButton } from './RoomActions'
+import { ChannelActions, JoinButton, JoinGuidance } from './RoomActions'
 import { ServerWelcome } from './ServerLanding'
 import { refreshVoice, runVoice, useVoiceStore } from '../voice/store'
 import { MemberRow } from './MemberRow'
@@ -162,6 +165,11 @@ export function ChannelWorkspace({ server }: { server: string }) {
     (s) => s.messageDestination?.server === server && s.messageDestination.channel === selected,
   )
   const inRoom = !!activeRoom && activeRoom === current?.id && !readingLink
+  const draftId = draftKey(server, user ?? '', activeRoom ?? '')
+  const hasDraft = useChatDraft(
+    draftId,
+    (draft) => !!(draft.text.trim() || draft.reply || draft.gif),
+  )
   const watching = useStreams((s) => inRoom && hasRoomViewer(s.views[server], activeRoom!))
   const [roomPanel, setRoomPanel] = useState<PanelKind | null>(null)
   const [otherPanel, setOtherPanel] = useState<PanelKind | null>(null)
@@ -783,7 +791,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
         )}
         <main
           className="live-channel-main text-workspace"
-          inert={showChannels || (compact && !!panel && !watching)}
+          inert={showChannels || (compact && !!panel && panel !== 'chat' && !watching)}
         >
           {(!inbox || currentDm) && (
             <header
@@ -802,24 +810,43 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 <h1 ref={destinationHeading} tabIndex={-1} title={title}>
                   {!chatChannel ? (
                     <House aria-hidden="true" size={20} />
-                  ) : currentDm ? null : voiceRoom ? (
+                  ) : currentDm ? (
+                    <MessageCircle aria-hidden="true" size={20} />
+                  ) : voiceRoom ? (
                     <Volume2 aria-hidden="true" size={20} />
                   ) : (
                     <Hash aria-hidden="true" size={20} />
                   )}
-                  <span>{title ?? 'Welcome'}</span>
+                  <span>
+                    {chatChannel && (
+                      <span aria-hidden="true" className="conversation-server">
+                        {label}
+                      </span>
+                    )}
+                    {title ?? 'Welcome'}
+                  </span>
                   {currentDm && (
                     <small aria-hidden="true">{dmDetail(currentDm, members, view.ownUserId)}</small>
                   )}
                 </h1>
               </div>
-              {showJoin && <JoinButton server={server} channel={voiceRoom} connected={connected} />}
-              {inRoom && (
-                <span className="room-total">
-                  <Users size={17} />
-                  {occupants.length}
-                </span>
+              {chatChannel && !inRoom && (
+                <button
+                  className="button secondary jump-composer"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') destinationHeading.current?.focus()
+                  }}
+                  onClick={(event) =>
+                    event.currentTarget
+                      .closest('main')
+                      ?.querySelector<HTMLElement>('.chat-composer [aria-autocomplete="list"]')
+                      ?.focus()
+                  }
+                >
+                  <ArrowRight size={18} /> Jump to message box
+                </button>
               )}
+              {showJoin && <JoinButton server={server} channel={voiceRoom} connected={connected} />}
               {inRoom && connected && panel !== 'chat' && (
                 <RoomPreview
                   key={activeRoom}
@@ -834,6 +861,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 setPanel={setPanel}
                 connected={connected}
                 roomChat={inRoom}
+                resumeDraft={inRoom && panel !== 'chat' && (hasDraft || hasUploadDraft(draftId))}
                 unread={Math.max(current?.mentions ?? 0, current?.unread ? 1 : 0)}
               >
                 {current?.canManageRoom && !currentDm && (
@@ -851,6 +879,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
               </PanelButtons>
             </header>
           )}
+          {showJoin && <JoinGuidance server={server} channel={voiceRoom} connected={connected} />}
           {dmWarning && <p role="alert">{dmWarning}</p>}
           <ConnectionBanner
             reconnecting={status?.kind === 'reconnecting'}
@@ -880,7 +909,6 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     invite={invite}
                   />
                 )}
-                <RoomToolbar server={server} invite={invite} />
               </>
             )}
           </div>
@@ -911,7 +939,18 @@ export function ChannelWorkspace({ server }: { server: string }) {
                         openDestination(id, true)
                     }}
                     server={summary}
-                    openChannels={() => toggleChannels(true)}
+                    manage={
+                      connected && view.canManageServer ? () => setAdminTool('server') : undefined
+                    }
+                    returnToRoom={(id) => {
+                      const { active, views } = useVoiceStore.getState()
+                      if (
+                        active?.serverId === server &&
+                        active.channelId === id &&
+                        views[server]?.ownUserId === view.ownUserId
+                      )
+                        openDestination(id)
+                    }}
                   />
                 )}
         </main>
@@ -980,16 +1019,20 @@ function ConnectionBanner({
       role="status"
       className={`connection-banner recovery-banner ${reconnecting ? 'lost' : 'restored'}`}
     >
+      {reconnecting ? (
+        <TriangleAlert aria-hidden="true" size={18} />
+      ) : (
+        <Check aria-hidden="true" size={18} />
+      )}
       <strong>
-        {reconnecting ? 'Connection lost' : chat ? 'Chat reconnected' : 'Server reconnected'}
-      </strong>
-      <span>
-        {reconnecting
-          ? `Reconnecting to ${serverName ?? 'the server'}. ${chat ? 'Your draft stays here.' : ''}`
-          : recoveringVoice && chat
-            ? 'Chat is available while voice recovers.'
+        {chat
+          ? reconnecting
+            ? 'Connection lost · Your draft stays here.'
+            : 'Chat is back. You can send messages.'
+          : reconnecting
+            ? `Reconnecting to ${serverName ?? 'the server'}.`
             : `Connected to ${serverName ?? 'the server'}.`}
-      </span>
+      </strong>
     </p>
   )
 }

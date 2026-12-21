@@ -9,6 +9,9 @@ export type Upload = {
   error?: string
 }
 const drafts = new Map<string, Upload[]>()
+export function hasUploadDraft(identity: string) {
+  return !!drafts.get(identity)?.length
+}
 export function useUploads(identity: string, server: string, channel: string) {
   const [items, setItems] = useState<Upload[]>(() => drafts.get(identity) ?? [])
   const current = useRef(items)

@@ -12,7 +12,8 @@
   --dock-height: 76px;
 }
 .app-shell:has(> .voice-dock-container[data-in-voice]) {
-  --dock-height: 177px;
+  --voice-bar-height: 64px;
+  --dock-height: 12px;
 }
 .app-shell:has(> .voice-dock-container) .server-home {
   margin-bottom: var(--dock-height);
@@ -33,9 +34,6 @@
   background: var(--panel-raised);
   border-radius: 14px;
   box-shadow: inset 0 0 0 1px var(--border);
-}
-[data-in-voice] > .voice-dock {
-  grid-template-rows: 52px 49px 60px;
 }
 .voice-dock > button,
 .voice-dock .stream-controls > button {
@@ -121,7 +119,6 @@
 }
 .account-label > *,
 .call-identity strong,
-.microphone-status,
 .recovery-room strong {
   overflow: hidden;
   white-space: nowrap;
@@ -154,13 +151,6 @@
 .call-identity .fair {
   color: var(--amber);
 }
-.voice-dock > .audio-shortcut {
-  grid-area: 1 / 3;
-  color: var(--secondary);
-}
-.voice-dock > .call-leave {
-  grid-area: 1 / 4;
-}
 .voice-dock > .stream-controls {
   grid-area: 2 / 1 / 3 / -1;
   position: relative;
@@ -171,18 +161,6 @@
   min-width: 0;
   flex-wrap: nowrap;
   border-bottom: 1px solid var(--border);
-}
-.voice-dock .stream-controls > button:has(.share-label) {
-  width: 100%;
-  position: relative;
-  background: var(--panel);
-}
-.voice-dock .stream-controls > button:has(.share-label) svg {
-  position: absolute;
-  left: 12px;
-}
-.voice-dock > .microphone-status {
-  pointer-events: none;
 }
 .voice-key-prompt {
   position: fixed;
@@ -220,29 +198,6 @@
 }
 .voice-key-prompt .primary {
   min-width: 142px;
-}
-.voice-dock:has(> :is(.key-setup, .microphone-status)) .account-label small {
-  visibility: hidden;
-}
-.voice-dock > .microphone-status,
-.voice-dock > .key-setup {
-  grid-area: 3 / 1;
-  z-index: 1;
-  align-self: end;
-  margin: 0 4px 10px 54px;
-  width: auto;
-  height: 18px;
-  font-size: 12px;
-  line-height: 18px;
-  justify-content: start;
-  color: var(--secondary);
-}
-.microphone-status[data-transmitting='true'],
-.voice-dock > .key-setup {
-  color: var(--mint);
-}
-.voice-dock > .key-setup {
-  text-decoration: underline;
 }
 .recovery-dock {
   grid-area: 1 / 1 / 3 / -1;
@@ -292,61 +247,79 @@
   cursor: pointer;
 }
 
-/* Keep the same buttons mounted as the drawer closes or Channels collapses.
-   A call then reserves the second grid row, leaving the composer unobscured. */
-.app-shell:has(.live-workspace:is([data-collapsed], [data-compact]:not([data-channels-open]))) {
-  --dock-height: 0px;
-
-  &:has(> .voice-dock-container[data-in-voice]) {
-    --voice-bar-height: 54px;
+/* The same call bar stays mounted across channels, panels and the compact drawer. */
+.app-shell:has(.live-workspace:is([data-collapsed], [data-compact]:not([data-channels-open])))
+  .voice-dock-container:not([data-in-voice]) {
+  display: none;
+}
+.app-shell:has([data-in-voice]) .voice-dock-container:not([data-in-voice]) {
+  bottom: 8px;
+  & .voice-dock {
+    grid-template-columns: minmax(0, 1fr) 39px;
   }
-  & .voice-dock-container:not([data-in-voice]) {
-    display: none;
+  & .dock-settings {
+    grid-column: 2;
   }
-  & .voice-dock-container {
-    position: relative;
-    grid-row: 2;
-    inset: auto;
-    width: 100%;
-  }
+}
+.voice-dock-container[data-in-voice] {
+  position: relative;
+  grid-row: 2;
+  inset: auto;
+  width: auto;
+  margin-left: calc(var(--rail-width, 66px) + var(--channels-width, 256px));
   & .voice-dock {
     display: flex;
     height: var(--voice-bar-height);
-    gap: 4px;
-    padding-inline: 10px;
+    gap: 6px;
+    padding: 0 20px;
     background: var(--panel);
     border-radius: 0;
     box-shadow: inset 0 1px var(--border);
   }
-  & .voice-dock > :is(.audio-shortcut, .rail-avatar, .dock-settings) {
-    display: none;
-  }
   & .voice-dock > button {
     flex: none;
+    width: 40px;
+    height: 40px;
   }
   & .voice-dock > .call-identity {
     flex: 1;
     min-width: 0;
     width: auto;
+    height: 52px;
   }
   & .call-identity > span {
     flex-direction: column-reverse;
   }
+  & .call-status {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 20px;
+  }
   & .voice-dock > .call-leave {
     order: 1;
-    margin-left: 8px;
+    white-space: nowrap;
+    width: auto;
+    min-width: 40px;
+    gap: 8px;
+    padding-inline: 10px;
   }
   & .voice-dock > .stream-controls {
     align-self: center;
-    margin-inline: 0 8px;
+    margin: 0;
     padding: 0;
     border: 0;
   }
   & .stream-controls > button:has(.share-label) {
-    width: 36px;
+    width: 40px;
+    height: 40px;
+    background: transparent;
   }
   & .stream-controls > button:has(.share-label) svg {
     position: static;
+    width: 20px;
+    height: 20px;
   }
   & .stream-controls .share-label,
   & .share-live > span:nth-child(2) {
@@ -367,17 +340,20 @@
     bottom: calc(var(--voice-bar-height) + 12px);
   }
   & .voice-key-prompt {
-    inset: auto 22px 66px auto;
+    inset: auto 16px 80px auto;
+    width: min(384px, 50vw - 22px);
   }
-  & .voice-dock > :is(.microphone-status, .key-setup) {
+  & .voice-dock > .key-setup {
     position: absolute;
-    bottom: 8px;
+    inset: auto 16px 80px auto;
     margin: 0;
-    left: 46px;
-    max-width: calc(100% - 460px);
-  }
-  & .voice-dock:has(> :is(.microphone-status, .key-setup)) .call-status {
-    visibility: hidden;
+    width: auto;
+    height: 36px;
+    padding: 8px 16px;
+    background: var(--panel-raised);
+    font-size: 14px;
+    text-decoration: none;
+    color: var(--text);
   }
   & .recovery-dock {
     flex: 1;
@@ -387,7 +363,38 @@
   & .recovery-room {
     flex: 1;
   }
-  & .voice-dock:has(.recovery-dock) > button {
-    display: none;
+}
+.call-tooltip {
+  position: absolute;
+  bottom: calc(100% + 164px);
+  left: 16px;
+  padding: 12px 14px;
+  max-width: min(346px, 90%);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.app-shell:has(.live-workspace[data-collapsed]) .voice-dock-container[data-in-voice] {
+  margin-left: var(--rail-width);
+}
+@media (max-width: 900px) {
+  .voice-dock-container[data-in-voice] {
+    margin-left: 0;
+  }
+  .voice-dock-container[data-in-voice] .voice-dock {
+    padding-inline: 12px;
+  }
+  .app-shell:has(.live-workspace[data-channels-open]) .voice-dock-container:not([data-in-voice]) {
+    bottom: 72px;
+  }
+  .app-shell:has(.live-workspace[data-channels-open]):not(:has([data-in-voice]))
+    .voice-dock-container {
+    bottom: 8px;
+  }
+  .app-shell:has(.live-workspace[data-channels-open]) {
+    --dock-height: 76px;
   }
 }

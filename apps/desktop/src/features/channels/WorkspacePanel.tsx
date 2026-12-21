@@ -17,8 +17,8 @@ import { readPanelWidth } from './panelWidth'
 import './workspace-panel.css'
 
 const kinds = {
-  chat: { title: 'Room chat', icon: MessageSquare, width: 386 },
-  search: { title: 'Search', icon: Search, width: 414 },
+  chat: { title: 'Room chat', icon: MessageSquare, width: 392 },
+  search: { title: 'Search', icon: Search, width: 424 },
   members: { title: 'Members', icon: Users, width: 314 },
 }
 export type PanelKind = keyof typeof kinds
@@ -37,21 +37,35 @@ export function PanelButtons({
   setPanel,
   connected,
   roomChat,
+  resumeDraft = false,
   unread = 0,
   drawer = false,
   children,
-}: Controls & { roomChat: boolean; unread?: number; drawer?: boolean; children?: ReactNode }) {
+}: Controls & {
+  roomChat: boolean
+  resumeDraft?: boolean
+  unread?: number
+  drawer?: boolean
+  children?: ReactNode
+}) {
   return (
     <div className="workspace-panel-buttons" data-drawer={drawer || undefined}>
       {names.map((kind) => {
         if (kind === 'chat' && !roomChat) return null
         const { title, icon: Icon } = kinds[kind]
-        const label = kind === 'search' ? 'Search messages' : title
+        const label =
+          kind === 'search'
+            ? 'Search messages'
+            : kind === 'chat' && resumeDraft
+              ? 'Resume draft'
+              : title
         const open = panel === kind
         const count = kind === 'chat' && !open ? unread : 0
         return (
           <button
             className="workspace-panel-toggle"
+            data-kind={kind}
+            data-resume={(kind === 'chat' && resumeDraft) || undefined}
             id={drawer ? undefined : 'workspace-toggle-' + kind}
             key={kind}
             title={label}
@@ -63,7 +77,7 @@ export function PanelButtons({
             onClick={() => setPanel(open ? null : kind)}
           >
             <Icon size={20} aria-hidden="true" />
-            <span className="workspace-panel-label">{title}</span>
+            <span className="workspace-panel-label">{kind === 'chat' ? label : title}</span>
             {count > 0 && (
               <span className="workspace-unread" aria-hidden="true">
                 {unreadBadge(count)}
@@ -166,7 +180,7 @@ function PanelHost({
           Back to results
         </button>
       )}
-      {compact && panel && (
+      {compact && panel && panel !== 'chat' && (
         <div aria-hidden="true" className="workspace-panel-scrim" onClick={() => setPanel(null)} />
       )}
       <aside
@@ -196,7 +210,7 @@ function PanelHost({
             )}
             <header className="workspace-panel-heading">
               <h2 id="workspace-panel-title">{kinds[panel].title}</h2>
-              {compact && (
+              {compact && panel !== 'chat' && (
                 <PanelButtons
                   panel={panel}
                   setPanel={setPanel}
