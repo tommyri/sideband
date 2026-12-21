@@ -65,8 +65,17 @@ selected-source preview → quality/cursor choices → streaming/viewer count �
 → Stop at 1200×900 and 760×600, with no console errors or framework overlays.
 The harness uses synthetic source pixels and bridge replies, not screen capture.
 
-Remaining acceptance (task stays in-progress): install on Windows, macOS and
-Linux; grant/deny recording or portal permissions; share a display and a window;
-watch from another computer, close/reopen a viewer, cancel startup, stop sharing,
-and leave/switch voice during capture. Record actual capture/encode/viewer behavior
-and T-072 latency/lip-sync evidence. No hardware end-to-end results are claimed.
+## Installed acceptance
+
+For [#107](https://github.com/tommyri/sideband/issues/107), the maintainer
+confirmed that sharing both a full display and an application window on
+Windows worked with video and audio. The build, Windows version and hardware
+for this run were unspecified. This was a functional check without timing
+measurements.
+
+On Windows, still check source labels, icons, thumbnail refresh, window
+filtering, keyboard and screen reader use. Verify viewer reopening, cancelled
+startup, stopping and leaving or switching voice during capture. Run the
+full picker and sharing checks on macOS and Linux, including granting and
+denying capture access and using the Wayland portal. Track measured latency
+and lip sync separately under T-072.
