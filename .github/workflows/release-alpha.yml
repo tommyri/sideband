@@ -7,9 +7,9 @@ on:
         type: string
         required: true
       notes:
-        description: Changes shown in App updates
+        description: Optional release notes override (defaults to docs/releases/VERSION.md)
         type: string
-        default: Sideband cross-device testing build
+        default: ""
 
 permissions:
   contents: read

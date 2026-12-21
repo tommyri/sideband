@@ -6,10 +6,23 @@ import path from 'node:path'
 import test from 'node:test'
 import { parseOptions, validateVersion } from './build-test-desktop.mjs'
 import {
-  invitationDownload, prepareAssets, publishRelease, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
+  desktopChanges, invitationDownload, prepareAssets, publishRelease, selectPlatforms, selectRelease, publishFeeds, signUpdaters, verifyUpdaterSignature,
 } from './release-desktop.mjs'
 
 const commit = 'a'.repeat(40)
+
+test('desktop publication defaults to the versioned notes and respects explicit overrides', async () => {
+  const version = '0.1.4-alpha.5'
+  const notes = await readFile(new URL('../docs/releases/0.1.4-alpha.5.md', import.meta.url), 'utf8')
+  assert.equal(await desktopChanges(version, '  '), notes.trim())
+  assert.equal(await desktopChanges(version, 'Custom announcement'), 'Custom announcement')
+  assert.equal(await desktopChanges('255.255.654'), undefined)
+  await assert.rejects(desktopChanges('255.255.654-alpha.99'), /255\.255\.654-alpha\.99\.md/)
+  for (const workflowName of ['release-alpha', 'release-desktop']) {
+    assert.match(await workflow(workflowName), /notes:\n +description: .*\n +type: string\n +default: ""/)
+  }
+})
+
 test('only a paired alpha with a public site gets a fixed installation route', () => {
   const site = 'https://download.example.org'
   const env = { RELEASE_ALPHA: 'true', GITHUB_SHA: commit, SIDEBAND_DOWNLOAD_ORIGIN: site }
@@ -180,8 +193,9 @@ test('assets have stable platform-specific names and reject corrupt or mismatche
   for (const file of ['installer.exe', 'installer.msi']) await writeFile(path.join(pkg, file + '.sig'), key.sign(bytes, '0.0.1'))
   await assert.rejects(prepareAssets(input, output, '0.0.1', commit, 'owner/repo', undefined, signer().publicKey), /different key/)
   await assert.rejects(prepareAssets(input, output, '0.0.1', commit, 'owner/repo'), /public key/)
-  await prepareAssets(input, output, '0.0.1', commit, 'owner/repo', undefined, key.publicKey)
+  await prepareAssets(input, output, '0.0.1', commit, 'owner/repo', '# Changes\n\n## Voice\n\n- Fix #12', key.publicKey)
   const feed = JSON.parse(await readFile(path.join(output, identity.target + '.json'), 'utf8'))
+  assert.equal(feed.notes, 'Changes\n\nVoice\n\n- Fix #12')
   assert.equal(feed.platforms['windows-x86_64-nsis'].signature, (await readFile(path.join(pkg, 'installer.exe.sig'), 'utf8')).trim())
   assert(feed.platforms['windows-x86_64-nsis'].url.includes(commit))
   assert.equal(Object.keys(feed.platforms).length, 2)

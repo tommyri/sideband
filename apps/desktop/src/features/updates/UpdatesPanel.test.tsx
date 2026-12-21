@@ -51,6 +51,35 @@ it('checks on startup and every six hours without installing automatically; clea
   await vi.advanceTimersByTimeAsync(CHECK_INTERVAL)
   expect(invokeBridge).toHaveBeenCalledTimes(2)
 })
+it.each(['0.1.4-alpha.4', '1.2.3'])(
+  'browses local notes without checking for updates and marks only the installed version %s',
+  async (version) => {
+    vi.mocked(invokeBridge).mockImplementation(async (command) => {
+      if (command === 'get_update_channel') return 'testing'
+      if (command === 'test_build_identity')
+        return { version, target: 'aarch64-apple-darwin', channel: 'alpha', commit: 'da1613f' }
+      return null
+    })
+    openSettings('updates')
+    render(<SettingsWindow />)
+    await screen.findByText('da1613f')
+    const history = screen.getByText('Release history')
+    const title = screen.getByText('Read room chat before joining voice')
+    expect(title).not.toBeVisible()
+    fireEvent.click(history)
+    expect(title).toBeVisible()
+    if (version === '0.1.4-alpha.4')
+      expect(title.closest('summary')).toContainElement(screen.getByText('Installed'))
+    else expect(screen.queryByText('Installed')).toBeNull()
+    fireEvent.click(title)
+    expect(screen.getByText(/Click a voice room once/)).toBeVisible()
+    fireEvent.click(title)
+    expect(screen.getByText(/Click a voice room once/)).not.toBeVisible()
+    expect(screen.getByRole('radio', { name: 'Stable' })).toBeChecked()
+    expect(invokeBridge).not.toHaveBeenCalledWith('check_update')
+  },
+)
+
 it('renders release notes as text and requires explicit install; failures allow retry', async () => {
   vi.mocked(invokeBridge).mockImplementation(async (command) => {
     if (command === 'install_update') throw new Error('Signature verification failed')

@@ -245,15 +245,23 @@ including separate copies of `config.toml` and `tls/`. Keep the old image.
 If the upgrade fails, restore the pre-upgrade data before restarting the old
 version. An older server cannot undo the migrations.
 
+Write `docs/releases/<version>.md` in the release commit. Follow the
+[alpha.5 example](releases/0.1.4-alpha.5.md). Start with one short `#` headline
+about what someone can do, then the publication date on its own line
+(`21 December 2026`). Use `##` headings for features people recognize and
+one `- ` bullet per change. Separate blocks with blank lines. Name the setting
+or action when it helps. Put required upgrade steps near the top and keep
+host instructions separate from everyday use.
+
 Choose **Publish alpha** on `main` once it contains the reviewed commit. Use
-the version from `crates/ss-server/Cargo.toml` and the [alpha.5 notes](releases/0.1.4-alpha.5.md)
-for both the release page and App updates. The workflow supplies the source
-revision and image tag. From a matching checkout of `main`, this command
-queues the same workflow.
+the version from `crates/ss-server/Cargo.toml`. Leave the notes field blank
+to use the file for both the release page and the updater. A manual override
+only changes the announcement. The workflow adds the source revision and
+image tag to the release page. From a matching checkout of `main`, this
+command queues the same workflow.
 
 ```sh
-gh workflow run release-alpha.yml --ref main -f version=0.1.4-alpha.5 \
-  -f notes="$(cat docs/releases/0.1.4-alpha.5.md)"
+gh workflow run release-alpha.yml --ref main -f version=0.1.4-alpha.5
 ```
 
 The workflow runs preflight and platform CI once, packages Windows x64 and

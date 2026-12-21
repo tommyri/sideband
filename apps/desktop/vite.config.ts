@@ -11,12 +11,13 @@ export default defineConfig({
     strictPort: true,
     host: '127.0.0.1',
     // The onboarding test reads the server's default port from the Rust source;
-    // the built-in emoji catalog is shared with the server.
+    // the built-in emoji catalog and release history live outside the app.
     fs: {
       allow: [
         searchForWorkspaceRoot(process.cwd()),
         '../../crates/ss-net/src',
         '../../crates/ss-core/data',
+        '../../docs/releases',
       ],
     },
   },

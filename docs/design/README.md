@@ -16,6 +16,7 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 
 | Editor page | Where to look |
 |---|---|
+| Settings → Release history · #169 | Start at **History · Updates · compact**. Expand [Release history](release-history-preview.png), then open [the installed release](release-notes-preview.png) or alpha.2. [Walkthrough and frame names](replay/release-history.md) |
 | Settings → Live mic level · #205 | Start at **Mic level · Listening · compact** and press Enter to simulate [transmitting](audio-level-preview.png). Select the track to preview a different threshold. [Walkthrough and frame names](replay/live-mic.md) |
 | Settings → Voice activation · #205 | In [Sensitivity · Default · compact](audio-sensitivity-preview.png), click either end of the slider or press Right Arrow. Try **Apply** and **Cancel**. [Walkthrough, interaction plan and frame names](replay/voice-sensitivity.md) |
 | Settings and Chat and voice · Updates during voice · #169 | Start at **Update · Update available · compact**. Download while talking, then [choose when to restart](update-voice-preview.png). Press Enter on **Restarting** for the [rejoin offer](update-rejoin-preview.png). [Interaction plan and frame names](replay/voice-updates.md) |
@@ -317,6 +318,8 @@ figcraft-cli export "$workspace" --node 'Audio · switch · Space selected' -o d
 figcraft-cli export "$workspace" --node 'Studio · connected identity · card' -o docs/design/connected-profile-card-preview.png
 figcraft-cli export "$workspace" --node 'Settings · Windows global shortcuts' -o docs/design/settings-shortcuts-preview.png
 figcraft-cli export "$workspace" --node 'Clipboard unavailable · Stable' -o docs/design/settings-build-fallback-preview.png
+figcraft-cli export "$workspace" --node 'History · All releases · compact' -o docs/design/release-history-preview.png
+figcraft-cli export "$workspace" --node 'History · Installed · desktop' -o docs/design/release-notes-preview.png
 figcraft-cli export "$workspace" --node 'Windows · connect a linked membership' -o docs/design/windows-saved-server-preview.png
 ```
 

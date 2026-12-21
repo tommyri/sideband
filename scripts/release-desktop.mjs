@@ -176,7 +176,8 @@ export async function prepareAssets(input, output, version, commit, repo, notes 
         entries[key] = { url: `https://github.com/${repo}/releases/download/v${version}/${immutable}`, signature }
       }
       if (identity.target.includes('windows') && (!entries['windows-x86_64-msi'] || !entries['windows-x86_64-nsis'])) throw new Error('Both Windows updater formats are required')
-      const manifest = { version, notes: `${notes}\n\nSource: ${commit}.`, platforms: entries }
+      // The updater displays plain text. Keep the revision in the release and build info.
+      const manifest = { version, notes: notes.replace(/^#{1,2} /gm, ''), platforms: entries }
       await writeFile(path.join(output, identity.target + '.json'), JSON.stringify(manifest, null, 2) + '\n')
     }
     const info = prefix + '-build-info.json', install = prefix + '-INSTALL.md'
@@ -276,6 +277,20 @@ export async function publishFeeds({ repo, commit, feeds, tag = 'desktop-updates
   run(['release', 'upload', tag, ...accepted, '--repo', repo, '--clobber'])
 }
 
+export async function desktopChanges(version, override) {
+  if (override?.trim()) return override.trim()
+  const file = path.join(root, 'docs', 'releases', `${validateVersion(version)}.md`)
+  try {
+    const notes = (await readFile(file, 'utf8')).trim()
+    if (!notes) throw new Error(`Empty release notes in ${file}`)
+    return notes
+  } catch (error) {
+    // One-off development installers can be built without a release entry.
+    if (error.code === 'ENOENT' && !version.includes('-alpha.')) return undefined
+    throw error
+  }
+}
+
 function releaseNotes(repo, commit) {
   return `Development preview for testing. Without optional OS-signing credentials, Windows installers are unsigned and macOS packages are ad-hoc signed, not notarized.
 
@@ -314,18 +329,21 @@ async function main() {
   } else if (command === 'stage' && input && output) {
     const assets = path.join(output, 'assets'), feeds = path.join(output, 'feeds')
     await mkdir(feeds, { recursive: true })
-    await prepareAssets(input, assets, version, commit, repo, process.env.RELEASE_NOTES || undefined, process.env.TAURI_UPDATER_PUBLIC_KEY || undefined)
+    const changes = await desktopChanges(version, process.env.RELEASE_NOTES)
+    await prepareAssets(input, assets, version, commit, repo, changes, process.env.TAURI_UPDATER_PUBLIC_KEY || undefined)
     for (const name of await readdir(assets)) if (feedPattern.test(name)) await rename(path.join(assets, name), path.join(feeds, name))
     const notes = version.includes('-alpha.')
-      ? `Sideband ${version} for Windows x64 and Apple Silicon Macs. Install this build once to receive subsequent signed alphas in App updates.
+      ? `${changes}
 
-${process.env.RELEASE_NOTES || ''}
+## Installation
+
+Install Sideband ${version} on Windows x64 or an Apple Silicon Mac. Get future signed alphas in Settings → Updates and build.
 
 VPS Docker image (linux/amd64 and linux/arm64): \`ghcr.io/${repo.toLowerCase()}-server:${version}\`. Pin it with \`SIDEBAND_IMAGE\` in your Compose environment.
 
 Source commit: ${commit}.
 `
-      : releaseNotes(repo, commit)
+      : [changes, releaseNotes(repo, commit)].filter(Boolean).join('\n\n')
     await writeFile(path.join(output, 'release-notes.md'), notes)
   } else if (command === 'publish' && input) {
     const assets = path.join(input, 'assets'), feeds = path.join(input, 'feeds')

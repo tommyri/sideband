@@ -13,9 +13,9 @@ on:
         default: "0.0.1"
         type: string
       notes:
-        description: Release notes shown in the updater
+        description: Optional release notes override (defaults to docs/releases/VERSION.md)
         type: string
-        default: Development preview
+        default: ""
       updates:
         description: Create signed auto-update packages (requires updater keys)
         type: boolean

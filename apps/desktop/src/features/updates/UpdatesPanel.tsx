@@ -4,6 +4,7 @@ import { errorText } from '../chat/api'
 import { changeChannel, checkForUpdate, updateAvailable, loadChannel, useUpdates } from './store'
 import { closeSettings, requestSettingsLeave } from '../settings/navigation'
 import { useVoiceStore } from '../voice/store'
+import { releaseHistory } from './releaseHistory'
 import './updates.css'
 
 const channels = [
@@ -104,6 +105,36 @@ function UpdateOffer() {
   )
 }
 
+function ReleaseHistory({ installed }: { installed?: string }) {
+  return (
+    <details className="release-history">
+      <summary>Release history</summary>
+      {releaseHistory.map(({ version, title, date, sections }) => (
+        <details key={version}>
+          <summary>
+            <span className="release-version">{version}</span>
+            {version === installed && <span className="release-installed">Installed</span>}
+            <span className="release-date">{date}</span>
+            <span className="release-title">{title}</span>
+          </summary>
+          <div className="release-changes">
+            {sections.map(({ heading, changes }) => (
+              <section key={heading}>
+                <h4>{heading}</h4>
+                <ul>
+                  {changes.map((change) => (
+                    <li key={change}>{change}</li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </details>
+      ))}
+    </details>
+  )
+}
+
 export function UpdatesPanel() {
   const { channel, status, busy, error } = useUpdates()
   const [build, setBuild] = useState<BuildIdentity | null>(null)
@@ -168,6 +199,7 @@ export function UpdatesPanel() {
   return (
     <section className="settings-page update-dialog">
       <UpdateOffer />
+      <ReleaseHistory installed={build?.version} />
       <fieldset
         className="update-channels"
         disabled={!channel || busy === 'install' || busy === 'download'}

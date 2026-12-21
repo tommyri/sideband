@@ -921,7 +921,13 @@ notifications and shows your presence as Do not disturb.
 
 Choose **Save settings** to apply changes. **Close** discards unsaved edits.
 
-Open **Settings → Updates and build** to check for a newer version. If you’re
+Open **Settings → Updates and build → Release history** to see what changed
+in each desktop release, newest first. Choose a version to read its notes.
+You can open several versions at once, even offline. **Installed** marks
+the version you’re running when it appears in the list.
+
+To check for a newer version, choose **Check for updates** in **Updates and build**.
+If an update is available, open **Release notes** to see what’s coming. If you’re
 in voice, choose **Download update**. You can close Settings and keep talking
 while Sideband downloads and verifies the update. A failed download leaves
 your call running.
