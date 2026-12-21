@@ -239,7 +239,9 @@ export function connectRoom(options) {
       authorId: 'owen',
       authorName: 'Owen',
       username: 'owen',
-      content: 'I can bring the spare batteries.',
+      content: linkPreview
+        ? 'I can bring the spare batteries. ' + linkPreview.url
+        : 'I can bring the spare batteries.',
       previews: linkPreview ? [linkPreview] : [],
     },
   ]

@@ -589,11 +589,14 @@ test('Sound switches save independently of previews, desktop alerts and channel 
   await page.waitForFunction(
     () => document.querySelector('#sound-directMessage')?.checked === false,
   )
+  assert.ok(await save.isDisabled())
+  await toggle('Do not disturb').check()
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 608, height: 480 },
   ]) {
     await page.setViewportSize(viewport)
+    await save.focus()
     await toggle('Connection restored').focus()
     await assertReachable(toggle('Connection restored'))
     await assertReachable(save)
@@ -601,7 +604,6 @@ test('Sound switches save independently of previews, desktop alerts and channel 
       await page.locator('.notification-body').evaluate((el) => el.scrollWidth <= el.clientWidth),
     )
   }
-  await toggle('Do not disturb').check()
   assert.ok(await listen.isDisabled())
   assert.ok(await dm.isEnabled())
   assert.deepEqual(errors, [])
@@ -1760,7 +1762,7 @@ for (const width of [760, 1440]) {
     assert.ok(await latest.evaluate((el) => el === document.activeElement))
     const earlier = releases.locator('summary').filter({ hasText: '0.1.4-alpha.2' })
     await earlier.press('Enter')
-    await releases.getByText('Profiles and settings').waitFor()
+    await releases.getByRole('heading', { name: 'Profiles and settings', exact: true }).waitFor()
     assert.ok(await fix.isVisible())
     assert.ok(await releases.evaluate((el) => el.scrollWidth <= el.clientWidth))
     await history.click()
@@ -2855,9 +2857,10 @@ for (const [width, height] of [
   })
 }
 
-test('a link preview card uses the Mint accent and Edge tokens in both themes', async (t) => {
+test('a link preview card uses the panel, text and border tokens in both themes', async (t) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   t.after(() => page.close())
+  page.setDefaultTimeout(5000)
   await page.addInitScript(connectRoom, {
     roomName,
     linkPreview: {
@@ -2871,7 +2874,7 @@ test('a link preview card uses the Mint accent and Edge tokens in both themes', 
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
   await openGeneral(page)
   const card = page.getByRole('complementary', { name: 'Link preview' })
-  await card.waitFor()
+  await card.getByRole('button', { name: 'Field recording checklist' }).waitFor()
   const edges = {}
   for (const theme of ['dark', 'light']) {
     await page.locator('html').evaluate((el, value) => {
@@ -2889,24 +2892,25 @@ test('a link preview card uses the Mint accent and Edge tokens in both themes', 
       }
       const css = getComputedStyle(el)
       const sides = ['Top', 'Right', 'Bottom', 'Left']
-      const title = getComputedStyle(el.querySelector('.chat-inline-link'))
+      const title = getComputedStyle(el.querySelector('.link-headline'))
       return {
         widths: sides.map((side) => css[`border${side}Width`]),
         colors: sides.map((side) => css[`border${side}Color`]),
         border: token('--border'),
-        title: [title.color, title.borderTopWidth, title.textDecorationLine, title.textAlign],
-        mint: token('--mint'),
-        site: getComputedStyle(el.querySelector('small')).color,
+        title: [title.color, title.fontWeight],
+        background: css.backgroundColor,
+        panel: token('--panel'),
+        site: getComputedStyle(el.querySelector('.link-source')).color,
         text: token('--text'),
         description: getComputedStyle(el.querySelector('p')).color,
         secondary: token('--secondary'),
       }
     })
-    assert.deepEqual(style.widths, ['1px', '1px', '1px', '3px'], theme)
-    assert.deepEqual(style.colors, [style.border, style.border, style.border, style.mint], theme)
-    assert.notEqual(style.colors[3], 'rgb(156, 182, 203)', 'The old blue-gray accent is gone')
-    assert.deepEqual(style.title, [style.text, '0px', 'underline', 'start'], theme)
-    assert.equal(style.site, style.mint, theme)
+    assert.deepEqual(style.widths, ['1px', '1px', '1px', '1px'], theme)
+    assert.deepEqual(style.colors, [style.border, style.border, style.border, style.border], theme)
+    assert.equal(style.background, style.panel, theme)
+    assert.deepEqual(style.title, [style.text, '600'], theme)
+    assert.equal(style.site, style.secondary, theme)
     assert.equal(style.description, style.secondary, theme)
     edges[theme] = style.border
   }
@@ -3826,10 +3830,10 @@ for (const viewport of [
     const headings = () =>
       settings.evaluate((dialog) =>
         Array.from(dialog.querySelectorAll('h1, h2, h3, h4'))
-          .filter((heading) => heading.getClientRects().length)
+          .filter((heading) => !heading.closest('nav') && heading.getClientRects().length)
           .map((heading) => `${heading.tagName} ${heading.textContent}`),
       )
-    // The task heading is the page's only h2, focused on entry, with Back before it.
+    // The task is the only h2 outside the grouped navigation. Back precedes it.
     const expectTask = async (task, back = 'Jules') => {
       const heading = settings.getByRole('heading', { level: 2, name: task, exact: true })
       await heading.waitFor()
@@ -4151,7 +4155,9 @@ test('headings, labels and messages render in the bundled Inter at both window s
     }
 
     await page.getByRole('heading', { name: 'general', exact: true }).waitFor()
-    await assertInter(page.getByRole('heading', { name: 'general', exact: true }))
+    await assertInter(
+      page.getByRole('heading', { name: 'general', exact: true }).locator(':scope > span'),
+    )
     await assertInter(page.getByText('Who can bring a recorder?', { exact: true }))
     await assertInter(page.getByRole('button', { name: 'Send', exact: true }))
 
@@ -4159,12 +4165,15 @@ test('headings, labels and messages render in the bundled Inter at both window s
     await page.getByRole('button', { name: `Open ${roomName} chat` }).click()
     const room = page.getByRole('heading', { name: roomName, exact: true })
     await room.waitFor()
-    await assertInter(room)
-    await assertInter(page.getByRole('button', { name: 'Join voice', exact: true }))
+    await assertInter(room.locator(':scope > span'))
+    await assertInter(room.locator('.conversation-server'))
+    await assertInter(page.getByRole('button', { name: 'Join voice', exact: true }).locator('span'))
     // The header truncates a long name but keeps the full title accessible.
     const wrap = await room.evaluate((el) => ({
       lines: Math.round(
-        el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+        (el.getBoundingClientRect().height -
+          el.querySelector('.conversation-server').getBoundingClientRect().height) /
+          parseFloat(getComputedStyle(el).lineHeight),
       ),
       overflow:
         el.scrollWidth > el.clientWidth || document.documentElement.scrollWidth > innerWidth,

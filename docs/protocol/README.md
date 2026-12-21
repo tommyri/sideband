@@ -9,7 +9,7 @@ server.
 | [Message reference](messages.md) | Every `.proto` message, field, field number and enum value, with the comments from the schema. Generated; do not edit it by hand |
 | [Security](../security.md) | Certificate trust (§3), authentication and tokens (§4), permissions (§5), rate limits (§6), input limits (§7) |
 | [Profile sign-in](profile-identity.md) | Server-specific membership, device enrollment, sign-in and revocation |
-| [Message search](../message-search.md) | `GET /api/v1/search` parameters and response |
+| [Message search](../message-search.md) | `GET /api/v1/search` and `GET /api/v1/recent-channels` |
 
 The schema itself is in
 [`crates/ss-proto/proto/socialspeak/v1/`](../../crates/ss-proto/proto/socialspeak/v1/).

@@ -68,7 +68,7 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.chat-link-card p,
+.chat-links .chat-link-card p,
 .chat-link-card small,
 .draft-links small {
   display: block;

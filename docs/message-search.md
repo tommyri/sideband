@@ -41,6 +41,19 @@ Visibility is applied before limiting and rechecked before delivery. Unknown or
 inaccessible channel filters return an empty array. Invalid queries return 400;
 missing or invalid credentials return 401. No hidden result count is returned.
 
+## Recent chat on Welcome
+
+`GET /api/v1/recent-channels` requires the session bearer token and takes no
+parameters. It returns an array with the same fields as search, with at most
+one message per channel and two entries overall. The plain text `excerpt`
+contains up to 160 characters without search highlighting.
+
+The server selects the latest undeleted message from each visible text
+channel, then sorts by timestamp and ID descending. It excludes direct
+messages and voice room chats and checks access again before delivery.
+Opening Welcome leaves read positions unchanged. The desktop hides previews
+while sharing a screen or window.
+
 ## Rebuild the index
 
 ```sh
