@@ -120,7 +120,7 @@ export function HomeProfiles({ close, create = false }: { close: () => void; cre
                 openSettings('profile', { profileSection: 'join' })
               }}
             >
-              Link computer
+              Use an existing profile
             </button>
             <button
               className="button secondary"

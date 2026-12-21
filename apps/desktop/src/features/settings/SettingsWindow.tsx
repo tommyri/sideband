@@ -103,7 +103,7 @@ function SyncPage({ profileId }: { profileId?: string }) {
               className="button secondary"
               onClick={() => openSettings('profile', { profileSection: 'join' })}
             >
-              Link this computer
+              Use an existing profile
             </button>
           </div>
         </>

@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, House, LayoutGrid, List, Monitor, Plus, Users } from 'lucide-react'
+import { Check, ChevronRight, House, LayoutGrid, List, Monitor, Plus, Users } from 'lucide-react'
 import type { ServerSummary } from '../../lib/bindings'
+import welcome from '../../assets/home-welcome.png'
 import { serverName } from '../../lib/serverName'
 import { useAppStore } from '../../store/app-store'
 import { useVoiceStore, refreshVoice } from '../voice/store'
 import { ServerNotices } from '../onboarding/ServerNotices'
-import { openSettings } from '../settings/navigation'
+import { PairingDialog } from '../profile/pairing/PairingDialog'
 import {
   membership,
   sameTarget,
@@ -122,7 +123,7 @@ export function ServerDirectory() {
   const [layout, setLayout] = useState(readLayout)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [modal, setModal] = useState<'profiles' | 'startup'>()
+  const [modal, setModal] = useState<'profiles' | 'startup' | 'join' | 'restore'>()
   const scroller = useRef<HTMLElement>(null)
   const cards = layout === 'cards'
   const target = servers.find((s) => s.id === preferred?.serverId)
@@ -159,20 +160,38 @@ export function ServerDirectory() {
     <main className="server-directory" ref={scroller}>
       {servers.length === 0 ? (
         <div className="home-empty">
-          <Cover index={1} />
+          <img className="home-cover" src={welcome} alt="" />
           <div>
             <h1>Welcome to Sideband</h1>
-            <p>
-              Use an invitation or a server address to get started. You’ll choose your name before
-              joining.
-            </p>
-            {add}
-            <p>
-              Already have a profile?{' '}
-              <button className="home-link" onClick={() => openSettings('profile')}>
-                Link a computer or restore a backup
+            <button
+              className="home-choice-start"
+              aria-label="Join a server"
+              onClick={() => useAppStore.getState().setConnectOpen(true)}
+            >
+              <Plus size={20} />
+              <span>
+                <strong>Join a server</strong>Start with an invitation or a server address.
+              </span>
+              <ChevronRight size={18} />
+            </button>
+            <button
+              className="home-choice-start"
+              aria-label="I already use Sideband"
+              onClick={() => setModal('join')}
+            >
+              <Monitor size={20} />
+              <span>
+                <strong>I already use Sideband</strong>Bring your profile and servers from another
+                computer.
+              </span>
+              <ChevronRight size={18} />
+            </button>
+            <footer>
+              Lost access to your other computer?
+              <button className="home-link" onClick={() => setModal('restore')}>
+                Restore from backup
               </button>
-            </p>
+            </footer>
           </div>
         </div>
       ) : (
@@ -251,6 +270,9 @@ export function ServerDirectory() {
             </div>
           </div>
         </>
+      )}
+      {(modal === 'join' || modal === 'restore') && (
+        <PairingDialog initial={modal} close={() => setModal(undefined)} />
       )}
       {modal === 'startup' && <Startup close={() => setModal(undefined)} />}
       {modal === 'profiles' && <HomeProfiles close={() => setModal(undefined)} />}

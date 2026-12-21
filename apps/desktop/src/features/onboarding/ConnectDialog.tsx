@@ -150,7 +150,6 @@ export function ConnectDialog({ incoming, consume }: Delivery) {
       initialSection="join"
       invitation={pairing.link}
       close={pairing.clear}
-      onRestored={pairing.clear}
     />
   )
 }

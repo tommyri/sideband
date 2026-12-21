@@ -66,8 +66,8 @@ export async function checkSyncServers(page, url, snapshot = async () => {}) {
   const button = (name) => settings.getByRole('button', { name, exact: true })
   const picker = settings.getByRole('combobox', { name: 'Settings section' })
   await settings.waitFor()
-  if (await picker.isVisible()) await picker.selectOption({ label: 'Sync servers' })
-  else await button('Sync servers').click()
+  if (await picker.isVisible()) await picker.selectOption({ label: 'Profile sync' })
+  else await button('Profile sync').click()
   await button('Manage Night Shift').waitFor()
   const actions = settings.locator('.sync-footer.peers .button')
   assert.deepEqual(

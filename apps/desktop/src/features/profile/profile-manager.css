@@ -90,8 +90,7 @@
   padding: 8px 10px;
   border-radius: 0;
 }
-.local-page footer,
-.local-pair-actions {
+.local-page footer {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
@@ -100,12 +99,10 @@
   padding-top: 20px;
   border-top: 1px solid var(--border);
 }
-.local-page footer > .button,
-.local-pair-actions .button {
+.local-page footer > .button {
   min-width: 108px;
 }
-.local-page .button,
-.local-pair-actions .button {
+.local-page .button {
   min-height: var(--field-compact-height);
   font-size: 14px;
   line-height: 20px;
@@ -117,8 +114,12 @@
   grid-auto-rows: 1fr;
   gap: 8px;
 }
-.local-actions[data-count='3'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.local-actions[data-count='3'] .button:last-child {
+  background: transparent;
+  color: var(--secondary);
+  border-color: transparent;
+  justify-self: start;
+  padding-inline: 24px;
 }
 .local-actions .button {
   padding: 6px 8px;
@@ -155,27 +156,8 @@
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.local-pair-actions {
-  margin-top: 24px;
-  flex-direction: row-reverse;
-  justify-content: flex-start;
-}
-.local-profiles .device-pairing form {
-  font-size: 14px;
-}
-.local-profiles .device-pairing form label {
-  margin: 16px 0;
-}
-.local-profiles .device-pairing form input {
-  min-height: 40px;
-}
-@container (width < 552px) {
-  .local-actions[data-count='3'] {
-    grid-template-columns: 1fr;
-  }
-}
 @container (width < 446px) {
-  .local-actions[data-count='2'] {
+  .local-actions {
     grid-template-columns: 1fr;
   }
 }

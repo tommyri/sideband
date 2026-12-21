@@ -10,7 +10,7 @@ frozen stream, audio problem or other fault, [report a problem](#report-a-proble
 **Settings → Help** leads to common tasks. **Join a server** opens
 [Add server](#add-a-server). **Fix my microphone** opens the
 [audio devices](#devices) settings. **Link another computer** opens
-**Link a device** if this computer has a profile, otherwise **Link this computer**
+**Add another computer** if this computer has a profile, otherwise **Use an existing profile**
 ([profiles](#use-a-sideband-profile-on-mac-or-windows)). **User guide** opens this
 guide for your installed version. **Report a problem** lets you review a
 local snapshot. **Guided voice tests**, under **Testing**, records test
@@ -43,8 +43,8 @@ or refreshed the invitation page, reopen the original link from your host.
 
 1. Open the invitation your host sent privately. If it opens a web page,
    choose **Open Sideband**. If nothing opens, choose **Copy invitation**
-   or copy the link or whole message from chat. Choose **Add server** on Home and paste it into
-   **Server address or invitation**.
+   or copy the link or whole message from chat. Choose **Join a server** on the
+   welcome screen or **Add server** on Home and paste it into **Server address or invitation**.
 2. Check the address and ports. Only continue if you trust the person who
    sent the invitation. Choose **Join server** to check the server’s identity.
    You’ll choose a profile before using the invitation. Opening a link
@@ -190,21 +190,31 @@ Click your avatar in the account bar to see who you are on the selected server, 
 
 Open **Settings → Profile and devices** to see the profiles on this computer. Choose **Manage** beside a profile to see its servers and usernames, edit it, link a device or save a backup.
 
-**Already have a profile on Windows?** Keep it. On your Mac, choose **Manage → Link a device** for the profile you want to bring over. In **Profile and devices** on Windows, choose **Link this computer** or **Restore from backup**. Sideband checks whether that identity is already here, even if you gave two profiles the same name.
+### Use the same profile on another computer
+
+1. **On Windows**, choose **I already use Sideband** on the welcome screen. If you already use a different profile here, choose **Settings → Profile and devices → Use an existing profile**. Your other profiles stay on this computer.
+2. **On your Mac**, open **Settings → Profile and devices**, choose **Manage** beside the profile you want and select **Add another computer**.
+3. If Sideband asks where to sync, review the server name and address and choose **Use this server**. Sideband saves and verifies an encrypted copy. If no server offers sync, reconnect and choose **Check again** or use a backup file and its 12 recovery words. A server manager can also enable hosting for everyone. Saving a personal copy is a separate choice.
+4. Keep the Mac window open. Choose **Copy private link** and send it privately to your Windows computer. On Windows choose **I have a link or code** and paste the link. To type the details instead, choose **Enter an address and code instead** and copy both values from the Mac. The link and code expire after five minutes.
+5. Check the address, name the Windows computer and choose **Continue**. Compare all three words on both screens. If they differ or you don’t recognize the computer, choose **Deny request**. Otherwise confirm the match on the Mac and choose **Allow**.
+6. On Windows choose **Finish setup**, then **Connect as** beside the account you want or **Go to Home** to connect later. You keep your usernames and roles. Connecting leaves voice off. Microphone, push-to-talk and notification settings stay local to each computer.
+
+If you started from a verified server invitation, choose **I already have a profile → Link this computer**. Sideband keeps the invitation ready while you pair.
+
+### Manage profiles on this computer
 
 To create a separate profile, choose **Your profiles → Create profile** on Home or **Create profile** in **Profile and devices**. Give it a name and save its own backup. On Home, open the server’s **⋯ → Join with another profile…** and choose a username. An invitation-only server needs a fresh code. Joining adds the account without changing your live connection. Choose **Switch…** when you are ready to use it.
 
 **Remove from this computer** removes only the selected local profile. Disconnect its active servers first. Save a backup and keep the recovery words separately, especially if this is your last copy. Review the name and memberships, then type the exact profile name and choose **Remove locally**. Changes saved only here will be lost. Other computers, server accounts and stored sync copies are separate. To block a lost device, follow [Remove a lost computer](#remove-a-lost-computer).
 
-- Open **Sync servers** in settings to see which connected communities offer
+- Open **Profile sync** in settings to see which connected communities offer
   encrypted profile storage. Browsing and refreshing the list use public server
   information and local membership details. Confirm the server name and address
   before saving. Saving or verifying a copy may ask you to unlock your profile
   key. If no server offers sync, you can still make a recovery backup.
-- **Link a device** creates a five-minute invitation on your chosen sync server. Keep the trusted computer connected. Open the pairing link on the other computer, or choose **I already have a profile → Link this computer** after checking the server. Enter the sync server address and the one-time code. Give the computer a recognizable name. Compare the three words on both screens. If they match and you recognize the computer, select **Allow** on the trusted device, then **Finish linking** on the new one. If they differ, select **Deny request**. You can create a new code and try again. Open a server and sign in with your profile to use your existing membership. Microphone, push-to-talk and notifications stay local to each computer.
 - After linking, joining a server or removing it from a synced profile updates your
   other computers through the sync server, even if they are never online at
-  the same time. **Sync servers** shows **Waiting to sync** while this
+  the same time. **Profile sync** shows **Waiting to sync** while this
   computer holds a change the sync server has not received. Keep the computer
   available until the line changes. A server stays in your list while it is
   offline. Its connection status is separate from sync.
@@ -217,7 +227,7 @@ To create a separate profile, choose **Your profiles → Create profile** on Hom
   server**. Sideband saves a copy to the replacement and checks it before
   the switch completes. It doesn’t need to reach the server you replace,
   which keeps its old encrypted copy.
-- Under **Sync servers**, check the profile name and choose **Manage** beside
+- Under **Profile sync**, check the profile name and choose **Manage** beside
   a server. **Remove server** stops syncing with it once the other server
   confirms a current copy. The one you remove can be offline. Keep the other
   one connected with this profile. Other computers learn the change when
@@ -241,7 +251,7 @@ To create a separate profile, choose **Your profiles → Create profile** on Hom
   If you store the file as a password-manager attachment, keep the words on
   paper. **Copy words** and **I saved my key** are separate steps.
 
-On a fresh Mac or Windows installation, verify the server, then choose
+On a fresh Mac or Windows installation, choose **Restore from backup** on the welcome screen. If you already verified a server, choose
 **I already have a profile → Restore from backup**. Select the file and
 enter its words. Your pending invitation stays ready. To restore while
 every server is offline, close **Join a server** and open **Settings

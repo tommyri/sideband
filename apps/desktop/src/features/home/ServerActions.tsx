@@ -30,9 +30,10 @@ type Props = {
   index: number
   startup: () => void
   announce: (text: string) => void
+  onEnter?: () => void
 }
 
-export function useServerActions({ server, index, startup, announce }: Props) {
+export function useServerActions({ server, index, startup, announce, onEnter }: Props) {
   const { id, profileSelection: selection, status } = server
   const name = serverName(server)
   const { memberships, preferred, current, single, prompt } = account(server)
@@ -127,8 +128,10 @@ export function useServerActions({ server, index, startup, announce }: Props) {
         }
         if (!switching && (failure?.fingerprint || recoveryIntent(failure?.code) || problem)) {
           close()
-          if (stillHome())
+          if (onEnter || stillHome()) {
+            onEnter?.()
             open(true, server, !!failure?.fingerprint, recoveryIntent(failure?.code) ?? undefined)
+          }
           return
         }
         throw e
@@ -139,6 +142,7 @@ export function useServerActions({ server, index, startup, announce }: Props) {
       await refreshServers()
       await refreshVoice(id)
       close()
+      onEnter?.()
       announce('Connected to ' + name + (member ? ' as ' + handle(member) : '') + '.')
     })
   }
@@ -377,6 +381,14 @@ export function useServerActions({ server, index, startup, announce }: Props) {
       )
     )
   return {
+    connectAs(member: SavedMembership) {
+      if (connected && member.profileId !== server.connectedProfileId) {
+        setNext(member)
+        show('switch')
+      } else if (connected) onEnter?.()
+      else if (offline) enter({ member })
+    },
+    busy,
     field,
     status: <Status server={server} onSwitch={other} />,
     more: (
@@ -405,7 +417,12 @@ export function useServerActions({ server, index, startup, announce }: Props) {
             {errorLabel}
             <button
               className="home-link"
-              onClick={() => (offline ? open(true, server) : show('manage'))}
+              onClick={() => {
+                if (offline) {
+                  onEnter?.()
+                  open(true, server)
+                } else show('manage')
+              }}
             >
               {offline ? 'Sign-in options' : 'Manage server'}
             </button>

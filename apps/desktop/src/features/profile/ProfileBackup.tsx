@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import type { LocalProfile } from '../../lib/generated/LocalProfile'
 import { FileText, KeyRound } from 'lucide-react'
 import { BackupReady, Instruction, RecoveryWords } from './backup/BackupHandoff'
 import { SettingsLeaveGuard } from '../settings/SettingsLeaveGuard'
@@ -9,6 +10,8 @@ import { useTaskHeadings } from './headingLevel'
 import './profile-backup.css'
 
 type Props = {
+  transfer?: LocalProfile
+  onDuplicate?: () => void
   profileId?: string
   manage?: boolean
   initialMode?: 'backup' | 'restore'
@@ -22,6 +25,8 @@ type Props = {
 
 export function ProfileBackup({
   profileId,
+  transfer,
+  onDuplicate,
   manage,
   initialMode = 'backup',
   onDone,
@@ -62,6 +67,10 @@ export function ProfileBackup({
       await action()
     } catch (failure) {
       if (active.current) {
+        if (onDuplicate && (failure as { code?: string })?.code === 'profile_exists') {
+          onDuplicate()
+          return
+        }
         setError(
           (failure as { message?: string })?.message ??
             'Sideband couldn’t finish. Please try again.',
@@ -112,10 +121,20 @@ export function ProfileBackup({
     })
   }
 
+  function savedKey() {
+    if (!profileId || profileId === 'primary') clearBackupReminder()
+    setRecoveryWords('')
+    setStep('saved')
+  }
+
   const title = {
-    backup: 'Back up your profile',
-    key: fromChat ? 'Save your recovery key' : 'Keep your recovery words',
-    saved: 'Your backup is ready',
+    backup: transfer ? 'Back up ' + transfer.name + '’s profile' : 'Back up your profile',
+    key: transfer
+      ? 'Save your 12 recovery words'
+      : fromChat
+        ? 'Save your recovery key'
+        : 'Keep your recovery words',
+    saved: transfer ? 'Take the backup to your new computer' : 'Your backup is ready',
     restore: manage ? 'Restore from backup' : 'Recover your profile',
     restored: destination ? `Welcome back, ${name}` : 'Profile restored',
   }[step]
@@ -141,7 +160,27 @@ export function ProfileBackup({
       <Title ref={heading} id={id} className="profile-task-title" tabIndex={-1}>
         {title}
       </Title>
-      {step === 'backup' && (
+      {step === 'backup' && transfer && (
+        <>
+          <p>
+            Save the file on a private drive. Keep the 12 recovery words separate. You’ll need both
+            to restore your profile.
+          </p>
+          <Instruction icon={FileText} title="Backup file">
+            This copy includes {transfer.memberships.length} server{' '}
+            {transfer.memberships.length === 1 ? 'account' : 'accounts'}.
+          </Instruction>
+          <div className="backup-actions">
+            <button className="button primary" disabled={busy} onClick={save}>
+              Save backup file
+            </button>
+            <button className="button secondary" disabled={busy} onClick={onCancel}>
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+      {step === 'backup' && !transfer && (
         <>
           <p>If you lose your devices, you’ll need two things to get your profile back.</p>
           <Instruction icon={FileText} title="1. Save the backup file">
@@ -173,24 +212,51 @@ export function ProfileBackup({
           </details>
         </>
       )}
-      {step === 'key' && (
-        <RecoveryWords
-          fromChat={fromChat}
-          filename={filename}
-          recoveryWords={recoveryWords}
-          confirm={() => {
-            if (!profileId || profileId === 'primary') clearBackupReminder()
-            setRecoveryWords('')
-            setStep('saved')
-          }}
-        />
-      )}
+      {step === 'key' &&
+        (transfer ? (
+          <>
+            <p>
+              Keep these words separate from the file. Anyone with both can access your profile.
+            </p>
+            <ol className="pair-words" aria-label="Recovery words">
+              {recoveryWords
+                .trim()
+                .split(/\s+/)
+                .map((word, index) => (
+                  <li key={index}>{word}</li>
+                ))}
+            </ol>
+            <button className="button primary" onClick={savedKey}>
+              I saved my key
+            </button>
+          </>
+        ) : (
+          <RecoveryWords
+            fromChat={fromChat}
+            filename={filename}
+            recoveryWords={recoveryWords}
+            confirm={savedKey}
+          />
+        ))}
       {step === 'saved' && (
         <>
-          <BackupReady fromChat={fromChat} filename={filename} />
+          {transfer ? (
+            <>
+              <p>
+                On the other computer, choose Restore from backup. Select the file and enter the 12
+                words you saved.
+              </p>
+              <Instruction icon={FileText} title={filename}>
+                This copy includes {transfer.memberships.length} server{' '}
+                {transfer.memberships.length === 1 ? 'account' : 'accounts'}.
+              </Instruction>
+            </>
+          ) : (
+            <BackupReady fromChat={fromChat} filename={filename} />
+          )}
           <button
             type="button"
-            className="button primary"
+            className={transfer ? 'button secondary' : 'button primary'}
             onClick={onCancel ?? (() => setStep('backup'))}
           >
             Done
@@ -201,32 +267,42 @@ export function ProfileBackup({
         <>
           <p>
             {manage
-              ? 'Choose the backup file and enter its 12 recovery words. This adds a separate profile without replacing any on this computer.'
+              ? 'Choose the backup file you saved in Sideband and enter its 12 recovery words. Other profiles on this computer stay in place.'
               : 'Choose your backup file. Then type or paste the words you kept when you saved it. Those words are your recovery key.'}
           </p>
-          <div className="backup-file">
-            <strong>Backup file</strong>
-            <div className={destination ? 'recovery-file' : 'backup-actions'}>
-              {destination && <FileText size={18} aria-hidden="true" />}
-              {selected && (
-                <span className="backup-filename">
-                  {selected.filename}
-                  {destination && <small>Selected backup file</small>}
-                </span>
-              )}
+          {manage ? (
+            <div className="pair-file">
+              <strong>Backup file</strong>
               <button type="button" className="button secondary" disabled={busy} onClick={choose}>
-                {selected
-                  ? 'Change file'
-                  : destination
-                    ? 'Choose a backup file…'
-                    : 'Choose backup file'}
+                {selected?.filename ?? 'Choose a backup file…'}
               </button>
             </div>
-          </div>
+          ) : (
+            <div className="backup-file">
+              <strong>Backup file</strong>
+              <div className={destination ? 'recovery-file' : 'backup-actions'}>
+                {destination && <FileText size={18} aria-hidden="true" />}
+                {selected && (
+                  <span className="backup-filename">
+                    {selected.filename}
+                    {destination && <small>Selected backup file</small>}
+                  </span>
+                )}
+                <button type="button" className="button secondary" disabled={busy} onClick={choose}>
+                  {selected
+                    ? 'Change file'
+                    : destination
+                      ? 'Choose a backup file…'
+                      : 'Choose backup file'}
+                </button>
+              </div>
+            </div>
+          )}
           {(!destination || selected) && (
             <label>
-              Recovery key
+              {manage ? 'Recovery words' : 'Recovery key'}
               <input
+                placeholder={manage ? 'Enter the 12 words in order' : undefined}
                 type="password"
                 ref={input}
                 value={words}
@@ -247,7 +323,7 @@ export function ProfileBackup({
               />
             </label>
           )}
-          <div className="profile-confirm-actions">
+          <div className={manage ? 'pair-actions' : 'profile-confirm-actions'}>
             <button
               type="button"
               className="button primary"

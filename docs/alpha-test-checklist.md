@@ -39,7 +39,7 @@ and record the exact build and results below.
 ## Before testing
 
 - Record the desktop alpha tag, commit, macOS and Windows versions, and VPS image tag in the run record below. The release includes a `build-info.json` for each desktop platform. Use the matching versioned Docker image with your existing data volume and port mappings. [Release instructions](release.md#publish-a-matched-alpha)
-- Use a test membership that can send a text message and join a voice room on the VPS. For sync and pairing, enable **Offer profile sync to members** on that test server. On the Mac, select it as your sync server and use **Link a device** to pair a fresh Windows installation if needed. Keep the Mac signed in, outside voice, and note the server username and role you expect on Windows. [Hosting sync](self-hosting.md#offer-encrypted-profile-sync-to-members) · [Pairing guide](user-guide.md#use-a-sideband-profile-on-mac-or-windows)
+- Use a test membership that can send a text message and join a voice room on the VPS. For sync and pairing, enable **Offer profile sync to members** on that test server. On the Mac, select it as your sync server and use **Add another computer** to pair a fresh Windows installation if needed. Keep the Mac signed in, outside voice, and note the server username and role you expect on Windows. [Hosting sync](self-hosting.md#offer-encrypted-profile-sync-to-members) · [Pairing guide](user-guide.md#use-a-sideband-profile-on-mac-or-windows)
 - For a fresh-profile check, use a separate OS user or a spare test installation. Keep your everyday profile and its Keychain entries intact.
 
 ## Connection help and problem reports
@@ -55,6 +55,15 @@ addresses, invitation codes, notes and fingerprints out of test records.
 | Capture while gaming | During a call with a screen share, open **Help → Report a problem**. Try the same action from Diagnostics. Verify the call continues and a pending note and snapshot survive a connection change. Check the first reading and an offline launch separately. |
 | Review and save | Type a harmless marker. Review and copy with the checkbox off. Check the clipboard and extract the saved ZIP locally. The marker must be absent everywhere. Opt in and repeat with a new filename. Only the copied note and `notes.txt` should contain it. Compare the other three files to their previews. |
 | Cancel and recover | Try Escape, cancel the file chooser and retry a failed save. Confirm no partial ZIP and no replacement of an earlier file. Check that closing and reopening the window clears an unfinished draft. |
+
+## Pair a Mac and Windows PC
+
+| Case | Steps | Expected result |
+|---|---|---|
+| GP1 · First launch | On Windows choose **I already use Sideband**. On the Mac choose **Settings → Profile and devices → Manage → Add another computer**. Try one eligible server and two. | Confirm the host before saving the first copy. A previously configured host skips the choice. |
+| GP2 · Hosting | With hosting disabled, try as a member and as a manager. Cancel the manager confirmation, then try again and enable hosting. | Only a manager sees the server controls. Cancel changes nothing. Hosting and the personal copy require separate confirmations. Backup remains available. |
+| GP3 · Verify | Paste a private link. Repeat with the address and code. Let one code expire, deny one request, then confirm three matching words. | The old details clear. Approval stays disabled until the match is checked. Only **Finish setup** installs the profile. |
+| GP4 · Connect | Check the imported usernames. Choose **Connect as** for the VPS, including a run with a server password. | The intended account connects without joining voice. Local profiles and device preferences remain intact. |
 
 ## Windows · connect a saved server after pairing
 
@@ -72,13 +81,13 @@ addresses, invitation codes, notes and fingerprints out of test records.
 
 [Issue #53](https://github.com/tommyri/sideband/issues/53)
 
-Count **Sideband profile Keychain prompts** separately for browsing and for saving or verifying. Start counting after any profile creation or server sign-in has finished. Close and reopen **Settings → Sync servers** in each browsing case.
+Count **Sideband profile Keychain prompts** separately for browsing and for saving or verifying. Start counting after any profile creation or server sign-in has finished. Close and reopen **Settings → Profile sync** in each browsing case.
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| M1 · No profile | In a fresh macOS user account, dismiss first-run onboarding and open Sync servers. Choose **Link this computer**, return to Sync servers, then choose **Create a profile**. | **0 prompts while browsing.** The first action opens the pairing link/code form. The second opens the profile name field. |
-| M2 · No available relay | Create a test profile but do not join a server. Open Sync servers, choose **Check again**, then open **Manage recovery backup**. | **0 prompts while browsing.** The empty state explains how to get a sync server. The backup screen opens. |
-| M3 · Eligible and offline | With the Mac connected to a sync-enabled VPS using its linked membership, open Sync servers twice. Check the listed server name and address. Disconnect the Mac from the server and revisit the page. | **0 prompts in either state.** The connected server is offered for sync. Once disconnected, it is unavailable. A previously chosen relay remains identifiable. |
+| M1 · No profile | In a fresh macOS user account, dismiss first-run onboarding and open Profile sync. Choose **Use an existing profile**, return to Profile sync, then choose **Create a profile**. | **0 prompts while browsing.** The first action opens the pairing instructions. The second opens the profile name field. |
+| M2 · No available relay | Create a test profile but do not join a server. Open Profile sync, choose **Check again**, then open **Manage recovery backup**. | **0 prompts while browsing.** The empty state explains how to get a sync server. The backup screen opens. |
+| M3 · Eligible and offline | With the Mac connected to a sync-enabled VPS using its linked membership, open Profile sync twice. Check the listed server name and address. Disconnect the Mac from the server and revisit the page. | **0 prompts in either state.** The connected server is offered for sync. Once disconnected, it is unavailable. A previously chosen relay remains identifiable. |
 | M4 · Save, cancel and retry | Reconnect. Choose the relay and confirm the save, or use **View sync activity → Save current profile** if already chosen. In sync activity, choose **Verify saved copy**. If macOS prompts, deny once, then retry and allow access. | Saving and verifying succeed with permission. A denied operation shows a recoverable error and does not claim success. Record the prompt count for each operation. A previously authorized Keychain may allow these actions without a prompt. |
 
 ## Mac and Windows · unified settings
@@ -87,7 +96,7 @@ Count **Sideband profile Keychain prompts** separately for browsing and for savi
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| S1 · Navigate and return | On each desktop, leave an unsent draft in chat. At 760 × 600 open **Personal settings**. Use Tab, Shift+Tab and Enter to visit Profile and devices, Sync servers, Audio, Global shortcuts, Notifications and Updates and build. Press Escape. Repeat at your regular window size. | The section list and current selection stay visible. The heading matches the selected section. Closing returns keyboard focus to the opener. Your channel and draft are still there. |
+| S1 · Navigate and return | On each desktop, leave an unsent draft in chat. At 760 × 600 open **Personal settings**. Use Tab, Shift+Tab and Enter to visit Profile and devices, Profile sync, Audio, Global shortcuts, Notifications and Updates and build. Press Escape. Repeat at your regular window size. | The section list and current selection stay visible. The heading matches the selected section. Closing returns keyboard focus to the opener. Your channel and draft are still there. |
 | S2 · Audio entry points | From a disconnected saved server, follow the microphone and talking-mode setup links in turn. Then connect, join voice and open **Audio** from the dock. Close settings after each visit. | The setup links focus their respective controls. Dock Audio opens the Audio section. Closing returns to the control you used, and you stay in voice. **Leave voice** is still in the dock and **Disconnect from server** is in the server menu. |
 | S3 · Profile and server access | From **Profile and devices**, open device linking, sync servers and backup. Then use accounts with different permissions to inspect **Server administration** on the VPS. | All three profile flows are reachable. Administration identifies the selected server. Invites, Members, Roles and permissions, and Audit log each open their own tool when permitted. Compare a moderator with a role manager and check that each sees only their permitted rows. An account with no administrative or invite permissions has no administration entry. |
 
@@ -107,7 +116,7 @@ Count **Sideband profile Keychain prompts** separately for browsing and for savi
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| A1 · Highlight a row | At 760 × 600, open **Settings → Profile and devices**. Hover **Link a device**, move the pointer away, then use Tab and Shift+Tab to return to it. Press Enter. Repeat at your regular window size. | Both ends of the highlighted row have breathing room. The text and chevron stay inside it. Keyboard focus shows a visible ring and Enter opens device linking. |
+| A1 · Highlight a row | At 760 × 600, open **Settings → Profile and devices**. Choose **Manage** and hover **Add another computer**, move the pointer away, then use Tab and Shift+Tab to return to it. Press Enter. Repeat at your regular window size. | Both ends of the highlighted row have breathing room. The text and chevron stay inside it. Keyboard focus shows a visible ring and Enter opens device linking. |
 | A2 · Compare footers | In the installed Windows alpha, open **Settings → Global shortcuts** and scroll through the bindings while watching **Cancel** and **Apply**. Make a pending shortcut change, tab between the actions and activate Cancel. Repeat in **Notifications** with **Close** and **Save settings**, at both sizes. Also check the Mac build. | Each pair sits on the same baseline with equal-sized buttons, matching type and an 8 px gap. Focus is visible on both buttons. The footer stays in view while the settings scroll. Closing returns you to the app. |
 | A3 · Confirm or go back | In a fresh test installation, paste an invitation, verify the server and choose **I already have a profile → Restore from backup**. Inspect **Restore profile** and **Back** before choosing a file. Use **Back** to leave. With a test membership, also open the confirmation for linking an existing account or choosing a sync server, then cancel. | Each confirmation has two equally sized controls. Disabling Restore keeps its label and its place. Back or Cancel returns to the previous screen. |
 
@@ -285,7 +294,7 @@ Use two disposable accounts on the same server and keep a verified backup for ea
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| LP1 · Link a second profile | Start on Windows with a chat draft and an active call. On the Mac choose **Manage → Link a device**. On Windows choose **Link this computer**, compare all three words and finish linking. Repeat with an expired code and a duplicate backup. | Both profiles remain available. Cancelling, expiry and a duplicate leave the list intact. The call and draft survive. |
+| LP1 · Link a second profile | Start on Windows with a chat draft and an active call. On the Mac choose **Manage → Add another computer**. On Windows choose **Use an existing profile → I have a link or code**, paste the private link, compare all three words and finish setup. Repeat with an expired code and a duplicate backup. | Both profiles remain available. Cancelling, expiry and a duplicate leave the list intact. The call and draft survive. |
 | LP2 · Next membership | Give both profiles the same display name. Choose by username, restart and connect. | The saved account has the expected permissions and history. The other membership is still available. |
 | LP3 · Remove locally | Try while connected, then disconnect. Test **Back up first**, cancel, then confirm the exact name. Reopen the app. | No deletion while connected. The backup requires its own confirmation. Startup no longer connects that account. The other account and the Mac still work. |
 | LP4 · Last profile | Remove the last disposable profile with a verified recovery copy. | Link, restore and create have equal sizes and 8 px gaps in a row or stack. Restore from that copy. |
@@ -494,7 +503,7 @@ Run on a build containing [#74](https://github.com/tommyri/sideband/issues/74), 
 | HLP1 · Find Help | Open the gear, then **Help**. | Join a server, microphone help, linking, the user guide, problem reports and guided tests are reachable with the keyboard at both sizes. |
 | HLP2 · Join a server | Choose **Join a server**. Close the dialog with Escape. | **Add server** opens with **Server address or invitation** focused. Closing it returns focus to **Join a server** in Help without changing the open conversation. |
 | HLP3 · Fix the microphone | Choose **Fix my microphone**, use **Check your headset**, then close Settings. | Settings opens on **Audio** with **Microphone** focused and the permission state visible. Closing returns focus to the **Settings** gear. |
-| HLP4 · Link another computer | Choose **Link another computer** on a computer with a profile, then on one without a profile. Close Settings each time without creating a code. | With a profile, **Link a device** opens with **Create one-time code**. Without one, **Link this computer** opens with the pairing link field. Neither step starts pairing until you act. |
+| HLP4 · Link another computer | Choose **Link another computer** on a computer with a profile, then on one without a profile. Close each screen with Escape. | With a profile, **Add another computer** checks sync or displays a private link. Without one, **Use your profile on this computer** explains how to start. Escape cancels any pending request. |
 | HLP5 · Open the guide and guided tests | Choose **User guide**. Then choose **Guided voice tests**, start a run, close the panel and reopen **Help**. Finish or discard the run. | The browser opens the user guide at the installed alpha’s revision. A local build opens the current guide on `main`. The test panel opens unchanged. While the run is active, the item reads **Guided voice tests · running**. |
 
 ## Mac and Windows · bundled Inter font
@@ -514,7 +523,7 @@ Run on a build containing [#49](https://github.com/tommyri/sideband/issues/49), 
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| OUT1 · Add a second server | On the Mac, open **Sync servers**, choose **Add a second server**, then **Use North Studio for sync**. Wait 15 seconds and open **Sync servers** on Windows. | Both computers list Friday Games and North Studio. **View sync activity** reads **Synced to 2 of 2 servers**. |
+| OUT1 · Add a second server | On the Mac, open **Profile sync**, choose **Add a second server**, then **Use North Studio for sync**. Wait 15 seconds and open **Profile sync** on Windows. | Both computers list Friday Games and North Studio. **View sync activity** reads **Synced to 2 of 2 servers**. |
 | OUT2 · One server offline | Stop Friday Games. On Windows, join a new community. Open **View sync activity**. Close Sideband on Windows, open the Mac and wait for one sync. | Windows reads **Synced to 1 of 2 servers**: Friday Games is Offline and North Studio is Up to date. The Mac lists the new community and enters it as the same member. Neither computer shows 1 of 2 before North Studio has the change. |
 | OUT3 · Both offline, then back | Stop both servers. Join or leave a community on Windows, quit and reopen Sideband. Start North Studio, then Friday Games. | The page reads **Saved on this device** before and after the restart. It moves to **Synced to 1 of 2 servers**, then **Synced to 2 of 2 servers** without any action. **Check again** speeds this up. Screen readers announce each change. |
 | OUT4 · Replace an offline server | Keep Friday Games stopped. On the Mac choose **Replace a sync server → Friday Games → Use Soundcheck**. Then sign in to Soundcheck on Windows. | The button reads **Saving a copy to Soundcheck…** until the switch completes. Friday Games is never contacted. Both computers then list Soundcheck and North Studio. |

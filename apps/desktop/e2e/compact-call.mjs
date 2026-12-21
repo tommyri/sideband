@@ -425,7 +425,14 @@ async function assertActionPair(first, second, width, height, gap = 8) {
         action.fontWeight,
         action.alignItems,
       ],
-      [width, height, '14px', '20px', '600', 'center'],
+      [
+        Array.isArray(width) ? width[action === a ? 0 : 1] : width,
+        height,
+        '14px',
+        '20px',
+        '600',
+        'center',
+      ],
     )
   }
   assert.equal(a.fontFamily, b.fontFamily)
@@ -1383,7 +1390,7 @@ test('first join identifies the profile and Back preserves both ports at 760 × 
     registrationMode: 'invite',
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-  await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Join a server' }).click()
   const dialog = page.getByRole('dialog')
   const address = dialog.getByLabel('Server address or invitation')
   const https = dialog.getByLabel('HTTPS port', { exact: false })
@@ -1549,7 +1556,7 @@ test('settings rows leave room for selection and shortcut actions align at both 
       }, theme)
       await sections.getByRole('button', { name: 'Profile and devices' }).click()
       await dialog.getByRole('button', { name: 'Manage Jules' }).click()
-      const row = dialog.getByRole('button', { name: /^Link a device/ })
+      const row = dialog.getByRole('button', { name: /^Add another computer/ })
       await row.scrollIntoViewIfNeeded()
       await assertReachable(row)
       await page.mouse.move(0, 0)
@@ -1893,7 +1900,7 @@ test('start with the invitation and keep the verified server during profile link
   page.setDefaultTimeout(5000)
   await page.addInitScript(connectRoom, { roomName, firstJoin: true, registrationMode: 'invite' })
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
-  await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Join a server' }).click()
   const dialog = page.getByRole('dialog').first()
   await dialog.getByRole('heading', { name: 'Join a server' }).waitFor()
   const address = dialog.getByLabel('Server address or invitation')
@@ -1923,7 +1930,12 @@ test('start with the invitation and keep the verified server during profile link
   const pairing = page.getByRole('dialog', {
     name: /Friday Games · fridaygames.example:443 · Invitation ready/,
   })
-  const relay = pairing.getByLabel('Pairing link or sync server address')
+  async function manualEntry() {
+    await pairing.getByText('I have a link or code').click()
+    await pairing.getByText('Enter an address and code instead').click()
+  }
+  await manualEntry()
+  const relay = pairing.getByLabel('Server address')
   await relay.waitFor()
   if (process.env.PROFILE_ACCESS_SHOT)
     await page.screenshot({ path: `${process.env.PROFILE_ACCESS_SHOT}/link.png` })
@@ -1952,11 +1964,12 @@ test('start with the invitation and keep the verified server during profile link
     }
   })
   await link.click()
+  await manualEntry()
   await relay.fill('relay.example')
   await pairing.getByLabel('One-time code').fill('ABCD')
-  await pairing.getByRole('button', { name: 'Request access' }).click()
-  await pairing.getByRole('button', { name: 'Finish linking' }).click()
   await pairing.getByRole('button', { name: 'Continue' }).click()
+  await pairing.getByRole('button', { name: 'Finish setup' }).click()
+  await pairing.waitFor({ state: 'hidden' })
   assert.equal(await dialog.getByLabel('Username on Friday Games').inputValue(), '')
   await dialog.getByRole('button', { name: 'Edit', exact: true }).click()
   assert.equal(await dialog.getByLabel('Invite code').inputValue(), 'Qj5aBXoMRZ0rjx2-D4_Gww')
@@ -1992,7 +2005,7 @@ test('reach sync and recovery backup in compact personal settings', async (t) =>
   await entry.click()
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   assert.equal(await settings.getByRole('button', { name: /^Link existing accounts/ }).count(), 0)
-  await settings.getByRole('button', { name: /^Sync servers/ }).click()
+  await settings.getByRole('button', { name: /^Profile sync/ }).click()
   await settings.getByRole('button', { name: 'Manage recovery backup' }).click()
   await assertReachable(settings.getByRole('button', { name: 'Save backup file' }))
   await page.keyboard.press('Escape')
@@ -2012,6 +2025,7 @@ test('pairing invitation, matching phrase and approval fit the compact Mac windo
     const original = bridge.invoke
     bridge.invoke = async (command, args) => {
       if (command === 'get_local_profile') return 'Jules'
+      if (command === 'sync_server_list') return { chosen: { id: 'night' } }
       if (command === 'pair_start')
         return {
           kind: 'invite',
@@ -2032,19 +2046,25 @@ test('pairing invitation, matching phrase and approval fit the compact Mac windo
   await openDock(page)
   await dock.getByRole('button', { name: 'Audio settings', exact: true }).click()
   await page.getByRole('button', { name: 'Profile and devices', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
-  await dialog.getByRole('button', { name: 'Manage Jules' }).click()
-  await dialog.getByRole('button', { name: /^Link a device/ }).click()
-  await dialog.getByRole('button', { name: 'Create one-time code' }).click()
-  await assertReachable(dialog.getByRole('button', { name: 'Copy pairing link' }))
-  assert.equal(
-    await dialog.getByLabel('Sync server address').inputValue(),
-    'relay.example:443?https=8443',
-  )
+  await page.getByRole('button', { name: 'Manage Jules' }).click()
+  await page.getByRole('button', { name: /^Add another computer/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Settings / Profile and devices' })
+  await assertReachable(dialog.getByRole('button', { name: 'Copy private link' }))
+  if (process.env.PAIR_SHOT)
+    await page.screenshot({ path: process.env.PAIR_SHOT + '/mac-invite.png' })
+  await dialog.getByText('relay.example:443?https=8443').waitFor()
   await dialog.getByText('maple · lantern · river').waitFor()
   const allow = dialog.getByRole('button', { name: 'Allow Gaming PC' })
+  if (process.env.PAIR_SHOT)
+    await page.screenshot({ path: process.env.PAIR_SHOT + '/mac-review.png' })
   assert.ok(await allow.isDisabled())
-  await assertActionPair(allow, dialog.getByRole('button', { name: 'Deny request' }), 200, 42, 20)
+  await assertActionPair(
+    allow,
+    dialog.getByRole('button', { name: 'Deny request' }),
+    [181, 152],
+    42,
+    10,
+  )
   await assertReachable(dialog.getByRole('button', { name: 'Deny request' }))
   await dialog.getByRole('checkbox').check()
   await assertReachable(allow)
@@ -2069,6 +2089,8 @@ test('a pairing link opens on first launch and the compact Windows view waits fo
       invoke: async (command, args) => {
         if (command === 'current_app_link')
           return 'sideband://pair?relay=relay.example%3A443%3Fhttps%3D8443#ABCD'
+        if (command === 'local_profiles')
+          return { profiles: linked ? [{ id: 'primary', name: 'Jules' }] : [] }
         if (command === 'get_snapshot') return { servers: [] }
         if (command === 'get_local_profile') return linked ? 'Jules' : null
         if (command === 'pair_join')
@@ -2084,18 +2106,19 @@ test('a pairing link opens on first launch and the compact Windows view waits fo
     }
   })
   await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
-  const dialog = page.getByRole('dialog', { name: 'Profile and devices' })
-  assert.equal(await dialog.getByLabel('Name of this computer').inputValue(), 'Windows PC')
-  await assertReachable(dialog.getByRole('button', { name: 'Request access' }))
-  await dialog.getByRole('button', { name: 'Request access' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Use an existing profile' })
+  assert.equal(await dialog.getByLabel('Name this computer').inputValue(), 'Windows PC')
+  await assertReachable(dialog.getByRole('button', { name: 'Continue' }))
+  await dialog.getByRole('button', { name: 'Continue' }).click()
   await dialog.getByText('maple · lantern · river').waitFor()
-  await assertReachable(dialog.getByRole('button', { name: 'Cancel linking' }))
-  const finish = dialog.getByRole('button', { name: 'Finish linking' })
+  await assertReachable(dialog.getByRole('button', { name: 'Cancel pairing' }))
+  const finish = dialog.getByRole('button', { name: 'Finish setup' })
   await finish.waitFor()
   await assertReachable(finish)
   await finish.click()
-  await dialog.getByRole('button', { name: 'Continue' }).click()
-  await dialog.waitFor({ state: 'hidden' })
+  await page.getByText('Jules is ready on Windows PC').waitFor()
+  await page.getByRole('button', { name: 'Go to Home' }).click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
 })
 
 test('restore from a verified address, then confirm the restored membership', async (t) => {
@@ -2163,13 +2186,13 @@ test('restore from a verified address, then confirm the restored membership', as
     }
   })
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-  await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Join a server' }).click()
   await page.getByLabel('Server address or invitation').fill('games.example')
   await page.getByText('Advanced connection options').click()
   await page.getByLabel('HTTPS port').fill('8443')
   await page.getByRole('button', { name: 'Find server' }).click()
   await page.getByRole('button', { name: 'I already have a profile' }).click()
-  await page.getByRole('button', { name: 'Restore from backup' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore from backup' }).click()
   const restore = page.getByRole('button', { name: 'Restore profile', exact: true })
   const back = page
     .getByRole('region', { name: 'Recover your profile' })
@@ -2492,7 +2515,7 @@ for (const selfSigned of [true, false]) {
     })
     await guest.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await guest.goto(page.url())
-    await guest.getByRole('main').getByRole('button', { name: 'Add server' }).click()
+    await guest.getByRole('main').getByRole('button', { name: 'Join a server' }).click()
     await guest.evaluate((text) => navigator.clipboard.writeText(text), clipboard)
     const form = guest.getByRole('dialog')
     await form.getByLabel('Server address or invitation').focus()
@@ -3193,7 +3216,7 @@ for (const viewport of [
       startInVoice: false,
     })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
-    await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Join a server' }).click()
     assert.equal(await page.title(), 'Sideband')
     const dialog = page.getByRole('dialog')
     const address = dialog.getByLabel('Server address or invitation')
@@ -3253,7 +3276,7 @@ for (const viewport of [
         secondaryProfile: { id: 'studio', name: 'Studio', username: 'desk.mix', photo: null },
       })
       await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
-      await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
+      await page.getByRole('main').getByRole('button', { name: 'Join a server' }).click()
       const dialog = page.getByRole('dialog')
       await dialog.getByLabel('Server address or invitation').fill('fridaygames.example')
       await dialog.getByRole('button', { name: 'Find server' }).click()
@@ -3801,13 +3824,18 @@ for (const viewport of [
     await button('Profile and devices').click()
     await settings.getByRole('heading', { level: 2, name: 'Profiles on this computer' }).waitFor()
     await button('Manage Jules').click()
+    const pairEntry = settings.getByRole('button', { name: /^Add another computer/ })
+    await pairEntry.click()
+    const pairing = page.getByRole('dialog', { name: 'Settings / Profile and devices' })
+    const noHost = pairing.getByRole('heading', { name: 'No server offers profile sync' })
+    await noHost.waitFor()
+    assert.ok(await focused(noHost))
+    await page.keyboard.press('Tab')
+    assert.ok(await focused(pairing.getByRole('button', { name: 'Use a backup file' })))
+    await page.keyboard.press('Escape')
+    await pairing.waitFor({ state: 'hidden' })
+    assert.ok(await focused(pairEntry))
     for (const { row, task, first, step } of [
-      {
-        row: /^Link a device/,
-        task: 'Link a device',
-        first: 'Create one-time code',
-        step: 'Open this link on your other computer',
-      },
       {
         row: /^Manage backup/,
         task: 'Back up your profile',
@@ -3832,8 +3860,7 @@ for (const viewport of [
       // A new step becomes the heading.
       await button(first).click()
       await expectTask(step)
-      if (task === 'Link a device') await backButton.click()
-      else {
+      {
         await button('I saved my key').click()
         await expectTask('Your backup is ready')
         assert.deepEqual(await headings(), [
@@ -3846,8 +3873,8 @@ for (const viewport of [
       await entry.waitFor()
       assert.ok(await focused(entry), `Returning from ${task} focuses its row`)
     }
-    // A direct link from Sync servers opens and focuses the backup task.
-    await sections.getByRole('button', { name: 'Sync servers' }).click()
+    // A direct link from Profile sync opens and focuses the backup task.
+    await sections.getByRole('button', { name: 'Profile sync' }).click()
     await button('Manage recovery backup').click()
     await expectTask('Back up your profile')
     await page.keyboard.press('Escape')
@@ -3971,6 +3998,7 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
             window.requestedReports++
             return
           }
+          if (command === 'sync_server_list') return { available: [], chosen: null }
           if (command === 'get_local_profile') return window.helpProfile
           if (command === 'test_build_identity') return { commit: 'unknown', dirty: true }
           if (command === 'open_chat_link') {
@@ -4029,9 +4057,11 @@ test('Help reaches member help and guided tests by mouse and keyboard at both wi
       await closeAndReturn(settings)
 
       await choose('Link another computer', keyboard)
-      const start = settings.getByRole('button', { name: 'Create one-time code' })
+      const start = page.getByRole('button', { name: 'Use a backup file' })
       await start.waitFor()
       await assertReachable(start)
+      await page.keyboard.press('Escape')
+      await start.waitFor({ state: 'hidden' })
       await closeAndReturn(settings)
 
       await choose('User guide', keyboard)
@@ -4984,4 +5014,194 @@ test('Server Home connects the sole member and keeps management local', async (t
   t.after(() => page.close())
   page.setDefaultTimeout(4000)
   await checkHomeManagement(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+})
+
+test('guided pairing on first launch connects with the installed membership and stays out of voice', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(4500)
+  const problems = []
+  page.on('pageerror', (err) => problems.push(err.message))
+  page.on('console', (msg) => {
+    if (['error', 'warning'].includes(msg.type())) problems.push(msg.text())
+  })
+  await page.addInitScript(connectRoom, {
+    roomName,
+    profileName: 'Tommy',
+    savedProfile: true,
+    startInVoice: false,
+  })
+  await page.addInitScript(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const invoke = bridge.invoke
+    let linked = false
+    bridge.invoke = async (command, args) => {
+      if (!linked && command === 'get_snapshot') return { servers: [] }
+      if (!linked && command === 'local_profiles') return { profiles: [] }
+      if (!linked && (command === 'get_local_profile' || command === 'get_profile_details'))
+        return null
+      if (command === 'pair_join') {
+        window.joinedWith = args
+        return { kind: 'compare', device: args.name, phrase: 'maple · lantern · river' }
+      }
+      if (command === 'pair_update') {
+        if (args.action === 'check') return { kind: 'ready' }
+        if (args.action === 'install') {
+          linked = true
+          return { kind: 'linked', name: 'Tommy' }
+        }
+      }
+      if (command === 'connect') window.connection = args
+      const result = await invoke(command, args)
+      if (command === 'get_snapshot')
+        result.servers[0].profileSelection.memberships[0].username = 'tommy'
+      return result
+    }
+  })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const shot = async (name) => {
+    if (process.env.PAIR_SHOT)
+      await page.screenshot({ path: process.env.PAIR_SHOT + '/win-' + name + '.png' })
+    assert.equal(
+      await page.evaluate(() => {
+        const el = document.querySelector('dialog[open]') || document.querySelector('main')
+        return el.scrollWidth > el.clientWidth
+      }),
+      false,
+    )
+  }
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await button('I already use Sideband').waitFor()
+  assert.match(await page.title(), /Sideband/i)
+  await shot('launch')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await shot('wide')
+  await page.setViewportSize({ width: 760, height: 600 })
+  await button('I already use Sideband').click()
+  await shot('guide')
+  await button('I have a link or code').click()
+  const input = page.getByLabel('Private link', { exact: true })
+  await input.fill('nightshift.example')
+  assert.ok(await button('Continue').isDisabled())
+  await input.fill('sideband://pair?relay=nightshift.example%3A443#ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z')
+  await page.getByLabel('Name this computer').fill('Gaming PC')
+  await shot('details')
+  await button('Continue').click()
+  await page.getByText('maple · lantern · river').waitFor()
+  assert.equal(await page.evaluate(() => window.joinedWith.target.host), 'nightshift.example')
+  await shot('phrase')
+  await button('Finish setup').click()
+  await button('Connect as @tommy').waitFor()
+  assert.equal(await page.evaluate(() => window.connection), undefined)
+  await shot('done')
+  await button('Connect as @tommy').click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  const request = await page.evaluate(() => window.connection)
+  assert.equal(request.input.mode, 'linkedProfile')
+  assert.equal(request.input.profileId, 'primary')
+  assert.equal(request.expectedUserId, 'jules')
+  assert.equal(await page.getByRole('region', { name: 'Voice controls' }).count(), 0)
+  assert.deepEqual(problems, [])
+})
+
+test('guided pairing offers a backup if sync is unavailable and protects the recovery words', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(4500)
+  await page.addInitScript(connectRoom, { roomName, profileName: 'Tommy' })
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await page.evaluate(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const invoke = bridge.invoke
+    const available = [
+      {
+        id: 'night',
+        name: 'Night Shift',
+        target: { host: 'nightshift.example', port: 443, httpsPort: 443 },
+      },
+    ]
+    let checks = 0
+    bridge.invoke = async (command, args) => {
+      if (command === 'sync_server_list')
+        return { available: checks++ ? [] : available, profileName: 'Tommy' }
+      if (command === 'save_profile_backup')
+        return {
+          filename: 'Tommy.sideband-backup',
+          words: 'maple river linen field dawn echo cedar amber shore reed rain paper',
+        }
+      if (command === 'choose_sync_server' || command === 'pair_start')
+        window.unexpectedSave = command
+      return invoke(command, args)
+    }
+  })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const shot = async (name) => {
+    if (process.env.PAIR_SHOT)
+      await page.screenshot({ path: process.env.PAIR_SHOT + '/mac-' + name + '.png' })
+  }
+  await (await openDock(page)).click()
+  await button('Profile and devices').click()
+  await button('Manage Tommy').waitFor()
+  await shot('settings')
+  await button('Manage Tommy').click()
+  await button('Add another computer').click()
+  await button('Use this server').waitFor()
+  await shot('sync')
+  await button('Cancel').click()
+  await button('Add another computer').click()
+  await button('Use a backup file').click()
+  await button('Save backup file').click()
+  await button('I saved my key').waitFor()
+  assert.equal(
+    await page.getByRole('list', { name: 'Recovery words' }).getByRole('listitem').count(),
+    12,
+  )
+  await shot('words')
+  await page.keyboard.press('Escape')
+  await button('Return to recovery words').click()
+  await button('I saved my key').click()
+  await button('Done').click()
+  await button('Add another computer').waitFor()
+  assert.equal(await page.evaluate(() => window.unexpectedSave), undefined)
+})
+
+test('first launch can restore a backup or return to the pairing instructions', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(4500)
+  await page.addInitScript(connectRoom, { roomName, firstJoin: true })
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await page.evaluate(() => {
+    const bridge = window.__TAURI_INTERNALS__
+    const invoke = bridge.invoke
+    let restored = false
+    bridge.invoke = async (command, args) => {
+      if (command === 'choose_profile_backup')
+        return { id: 'file', filename: 'Tommy.sideband-backup' }
+      if (command === 'restore_profile_backup') {
+        restored = true
+        return 'Tommy'
+      }
+      if (command === 'local_profiles' && restored)
+        return { profiles: [{ id: 'primary', name: 'Tommy' }] }
+      return invoke(command, args)
+    }
+  })
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('I already use Sideband').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore from backup' }).click()
+  await button('Cancel').click()
+  await button('Back').click()
+  await button('Restore from backup').click()
+  if (process.env.PAIR_SHOT)
+    await page.screenshot({ path: process.env.PAIR_SHOT + '/win-restore.png' })
+  assert.ok(await button('Restore profile').isDisabled())
+  await button('Choose a backup file…').click()
+  await page
+    .getByLabel('Recovery words')
+    .fill('maple river linen field dawn echo cedar amber shore reed rain paper')
+  await button('Restore profile').click()
+  await page.getByText('Tommy is ready on this computer').waitFor()
+  await button('Go to Home').click()
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
 })

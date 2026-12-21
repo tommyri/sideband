@@ -238,7 +238,7 @@ it('opens sync activity, checks again and returns to its button', async () => {
   }
   fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
   expect(invokeBridge).toHaveBeenCalledWith('sync_profile_now')
-  fireEvent.click(screen.getByRole('button', { name: 'Back to sync servers' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Back to profile sync' }))
   expect(await screen.findByRole('button', { name: 'View sync activity' })).toHaveFocus()
 })
 

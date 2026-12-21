@@ -8,7 +8,7 @@ import { relayLabel, syncSummary } from './syncStatus'
 import { syncProfileNow } from './syncServersApi'
 import { friendlyError } from '../onboarding/validation'
 
-/** Nested page under Sync servers: how far the latest change has traveled. */
+/** Nested page under Profile sync: how far the latest change has traveled. */
 export function SyncActivity({
   progress,
   servers,
@@ -50,11 +50,11 @@ export function SyncActivity({
       <button
         type="button"
         className="profile-back"
-        aria-label="Back to sync servers"
+        aria-label="Back to profile sync"
         onClick={onBack}
       >
         <ArrowLeft size={18} />
-        Sync servers
+        Profile sync
       </button>
       <Title tabIndex={-1} ref={heading} className="profile-task-title">
         {summary.heading}

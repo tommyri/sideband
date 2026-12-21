@@ -331,7 +331,7 @@ export function SyncServers({
     return (
       <section className="profile-sync sync-page" aria-label="Sync server">
         <Title className="settings-page-title" tabIndex={-1}>
-          Sync servers
+          Profile sync
         </Title>
         <p>
           {options.profileName}
@@ -395,7 +395,7 @@ export function SyncServers({
   return (
     <section className="profile-sync" aria-label="Sync server">
       <Title className="settings-page-title" tabIndex={-1}>
-        Sync servers
+        Profile sync
       </Title>
       {options?.profileName && <p>{options.profileName}</p>}
       {view === 'replace' && chosenAll.length > 1 ? (

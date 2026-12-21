@@ -6,41 +6,54 @@ import { friendlyError } from '../onboarding/validation'
 import { requestSettingsLeave } from '../settings/navigation'
 import { refreshProfileDetails } from './details'
 import { TaskHeadingLevel } from './headingLevel'
-import { DevicePairing } from './pairing/DevicePairing'
+import { PairingDialog } from './pairing/PairingDialog'
 import { ProfileBackup } from './ProfileBackup'
 import './profile-settings.css'
 
 // Standalone entry points from an invitation, an OS pairing link or the first
 // message. The full Settings window hosts ProfileManager instead.
-export function ProfileSettings({
-  initialSection,
-  invitation,
-  destination,
-  close,
-  onRestored,
-}: {
+type Props = {
   initialSection: 'restore' | 'join' | 'backup'
   invitation?: string
   destination?: { name: string; target: ProbeInput; hasInvite: boolean }
   close: () => void
   onRestored?: (name: string) => void
-}) {
+}
+
+function destinationCaption(destination: Props['destination']) {
+  const host = destination?.target.host
+  return destination && host
+    ? destination.name +
+        ' · ' +
+        (host.includes(':') ? '[' + host + ']' : host) +
+        ':' +
+        destination.target.port +
+        (destination.hasInvite ? ' · Invitation ready' : '')
+    : 'Profile and devices'
+}
+
+export function ProfileSettings(props: Props) {
+  if (props.initialSection === 'join')
+    return (
+      <PairingDialog
+        initial="join"
+        invitation={props.invitation}
+        destination={props.destination && destinationCaption(props.destination)}
+        onRestored={props.onRestored}
+        close={props.close}
+      />
+    )
+  return <BackupDialog {...props} />
+}
+
+function BackupDialog({ initialSection, destination, close, onRestored }: Props) {
   const firstBackup = initialSection === 'backup'
   const fullScreen = firstBackup || (!!destination && initialSection === 'restore')
   const [installing, setInstalling] = useState(false)
   const [error, setError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const installed = useRef<string | undefined>(undefined)
-  const host = destination?.target.host
-  const caption =
-    destination && host
-      ? destination.name +
-        ' · ' +
-        (host.includes(':') ? '[' + host + ']' : host) +
-        ':' +
-        destination.target.port +
-        (destination.hasInvite ? ' · Invitation ready' : '')
-      : 'Profile and devices'
+  const caption = destinationCaption(destination)
   useEffect(() => {
     const trigger = document.activeElement
     const modal = dialog.current
@@ -121,17 +134,6 @@ export function ProfileSettings({
               onInstalled={remember}
               onCancel={close}
               onDone={(name) => void complete(name)}
-            />
-          )}
-          {initialSection === 'join' && (
-            <DevicePairing
-              source={false}
-              onInstalled={remember}
-              invitation={invitation}
-              joiningServer={destination?.name}
-              onInstalling={setInstalling}
-              onClose={close}
-              onLinked={(name) => void complete(name)}
             />
           )}
         </div>

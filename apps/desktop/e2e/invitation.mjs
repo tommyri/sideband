@@ -53,7 +53,7 @@ async function setup(page, url, initial, { preferred = false, selfSigned = true 
   )
   await page.goto(url)
   if (!initial && !preferred)
-    await page.getByRole('main').getByRole('button', { name: 'Add server' }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Join a server' }).click()
 }
 
 export async function checkWebHandoff(page, url) {
@@ -326,10 +326,10 @@ export async function checkStartupLink(page, url) {
 
 export async function checkPairingFirst(page, url) {
   await setup(page, url, 'sideband://pair?relay=relay.example#ABCD')
-  const pairing = page.getByRole('dialog', { name: 'Profile and devices' })
-  await pairing.getByLabel('Name of this computer').fill('Gaming desktop')
+  const pairing = page.getByRole('dialog', { name: 'Use an existing profile' })
+  await pairing.getByLabel('Name this computer').fill('Gaming desktop')
   await page.evaluate((link) => window.openAppLink(link), direct)
-  assert.equal(await pairing.getByLabel('Name of this computer').inputValue(), 'Gaming desktop')
+  assert.equal(await pairing.getByLabel('Name this computer').inputValue(), 'Gaming desktop')
   assert.equal(await page.getByText('Invitation code included').count(), 0)
   await page.keyboard.press('Escape')
   await page.getByText('Invitation code included').waitFor()

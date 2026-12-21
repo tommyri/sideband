@@ -1,43 +1,452 @@
-.device-pairing :is(h2, h3) {
-  font-size: 1.45rem;
-  margin: 0 0 12px;
-}
-.device-pairing p {
-  color: var(--secondary);
-  line-height: 1.5;
-}
-.device-pairing label {
-  display: grid;
-  gap: 4px;
-  margin: 10px 0;
-}
-.device-pairing input:not([type='checkbox']) {
-  font: inherit;
+.pair-dialog {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
   color: var(--text);
-  background: var(--voice-canvas);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px 10px;
-  width: 100%;
-  min-width: 0;
+  background: var(--bg);
+  font-size: 16px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
 }
-.pairing-phrase {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 14px;
-  margin: 18px 0;
-}
-.pairing-phrase strong {
-  display: block;
-  color: var(--text);
-  font-size: 1.25rem;
-  margin-top: 4px;
-}
-.device-pairing .pairing-match {
+.pair-dialog > header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  min-height: 60px;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 12px 24px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.pair-dialog > header span {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 auto 0 16px;
+}
+.pair-content {
+  width: min(624px, 100% - 48px);
+  margin: clamp(26px, calc(50dvh - 262px), 120px) auto 36px;
+}
+.pair-content h2 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+  margin: 0 0 12px;
+  outline: none;
+}
+.pair-content p {
+  margin: 0 0 30px;
+  color: var(--secondary);
+}
+.pair-content p[role='alert'],
+.pair-content small[role='alert'] {
+  color: var(--alert);
+  margin: 16px 0;
+}
+.pair-content .button {
+  min-height: 42px;
+  padding: 8px 22px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  border-radius: 8px;
+  white-space: normal;
+}
+.pair-content .button.secondary {
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.pair-content .button.secondary:enabled:hover {
+  background: var(--panel-hover);
+}
+.pair-content button:enabled {
+  cursor: pointer;
+}
+.pair-content .button:disabled {
+  background: var(--panel-raised);
+  color: var(--muted);
+  opacity: 1;
+}
+.pair-content .pair-link {
+  display: inline-block;
+  min-height: 36px;
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+}
+.pair-link:enabled:hover {
+  text-decoration: underline;
+}
+.pair-guide {
+  list-style: none;
+  padding: 4px 0;
+  margin: 0 0 26px;
+  counter-reset: step;
+}
+.pair-guide li {
+  counter-increment: step;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.pair-guide li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--voice-tint);
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+}
+.pair-actions,
+.pair-note,
+.pair-timer,
+.pair-match,
+.pair-phrase,
+.pair-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pair-actions {
+  flex-wrap: wrap;
+  margin: 30px 0 20px;
+}
+.pair-content .pair-note,
+.pair-timer,
+.pair-row small,
+.pair-fields small {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--secondary);
+}
+.pair-guide + .pair-actions {
+  margin-bottom: 50px;
+}
+.pair-note svg,
+.pair-phrase svg,
+.pair-row svg {
+  flex: none;
+  color: var(--mint);
+}
+.pair-timer {
+  margin-left: 15px;
+}
+.pair-row,
+.pair-details,
+.pair-phrase {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.pair-row {
+  margin: 0 0 12px;
+  gap: 16px;
+  padding: 16px 18px;
+  min-height: 76px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  line-height: 20px;
+}
+.pair-row > div {
+  flex: 1;
+  min-width: 135px;
+}
+.pair-row small {
+  display: block;
+  margin-top: 4px;
+}
+.pair-row > small {
+  color: var(--mint);
+}
+.pair-row .button {
+  min-height: 36px;
+  padding: 7px 18px;
+}
+.pair-mark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--coral);
+  color: var(--on-coral);
+  border-radius: 11px;
+  font-size: 19px;
+  font-weight: 600;
+}
+.pair-row:nth-of-type(even) .pair-mark {
+  background: var(--avatar-lilac);
+}
+.pair-fields {
+  display: grid;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.pair-fields label {
+  display: grid;
+  gap: 6px;
+  color: var(--secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.pair-fields input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border-radius: 8px;
+  padding: 8px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 400;
+}
+.pair-fields input:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.pair-fields .pair-link {
+  justify-self: start;
+  margin-top: 6px;
+}
+.pair-fields label:last-of-type:not(:first-child) {
+  margin-top: 19px;
+}
+.pair-fields small {
+  margin-top: 10px;
+}
+.pair-manual {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.pair-fields .pair-manual label {
+  margin: 0;
+}
+.pair-details {
+  display: grid;
+  grid-template-columns: minmax(120px, 29%) 1fr;
+  margin: 26px 0 20px;
+  padding: 0 20px;
+  align-items: baseline;
+}
+.pair-details dt,
+.pair-phrase {
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.pair-details dd {
+  margin: 0;
+  font-weight: 600;
+  font-size: 19px;
+  line-height: 26px;
+  padding: 18px 0;
+  user-select: all;
+}
+.pair-details dd:last-child,
+.pair-phrase strong {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+  color: var(--text);
+}
+.pair-details :nth-child(n + 3) {
+  border-top: 1px solid var(--border);
+  padding-block: 20px;
+}
+.pair-phrase {
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 22px;
+  margin: 44px 0 28px;
+}
+.pair-phrase strong {
+  display: block;
+  margin-top: 8px;
+  user-select: text;
+}
+.pair-match input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--mint);
+}
+.pair-row + .button {
+  margin-top: 22px;
+  margin-bottom: 24px;
+}
+@media (max-width: 580px) {
+  .pair-manual,
+  .pair-details {
+    grid-template-columns: 1fr;
+  }
+  .pair-details dt {
+    padding-top: 12px;
+  }
+  .pair-details dd,
+  .pair-details dd:last-child {
+    padding-block: 6px 12px;
+    border: 0;
+  }
+  .pair-guide + .pair-actions {
+    margin-bottom: 20px;
+  }
+}
+
+.pair-match + .pair-actions .primary {
+  min-width: min(181px, 100%);
+}
+.pair-match + .pair-actions .secondary {
+  min-width: min(152px, 100%);
+}
+.pair-guide + .pair-actions .primary {
+  min-width: 202px;
+}
+.pair-guide + .pair-actions .secondary {
+  min-width: 90px;
+}
+.pair-actions:has(.pair-timer) .primary {
+  min-width: 180px;
+}
+
+.pair-content .pair-home {
+  min-width: 144px;
+  margin: 26px 0 22px;
+}
+.pair-content .pair-row .button {
+  min-height: 40px;
+}
+.pair-content .pair-row:has(.pair-mark) .button {
+  min-width: min(198px, 100%);
+}
+.pair-content .pair-approved,
+.pair-device {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin: 52px 0 76px;
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+}
+.pair-device {
+  align-items: flex-start;
+  margin-bottom: 58px;
+}
+.pair-device strong {
+  color: var(--text);
+  font-size: 19px;
+}
+.pair-device small {
+  display: block;
+  color: var(--secondary);
+  font-weight: 400;
+  font-size: 13px;
+  margin-top: 12px;
+}
+.pair-content .pair-note[role='status']::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mint);
+}
+.pair-content .pair-details dd:last-child {
+  font-size: 20px;
+  line-height: 32px;
+}
+.pair-details dt {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+.pair-content .pair-details + .pair-note + .button {
+  min-width: 152px;
+  min-height: 36px;
+}
+
+.pair-content .profile-backup {
+  gap: 12px;
+}
+.pair-content .profile-backup :is(h2, p) {
+  margin: 0;
+}
+.pair-content .profile-backup > p:first-of-type {
+  margin-bottom: 20px;
+}
+.pair-content .backup-instruction {
+  margin: 12px 0 44px;
+}
+.pair-content .backup-instruction svg {
+  color: var(--mint);
+}
+.pair-content .backup-instruction p,
+.pair-content .profile-backup details {
+  font-size: 13px;
+}
+.pair-content .profile-backup label,
+.pair-file {
+  display: grid;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+.pair-file .button,
+.pair-content .profile-backup input {
+  width: 100%;
+  text-align: left;
+  justify-content: start;
+  font-size: 16px;
+  font-weight: 400;
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.pair-content .profile-backup .pair-actions {
+  margin: 20px 0 10px;
+}
+.pair-words {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  margin: 0 0 38px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  gap: 12px;
+  padding: 18px 22px;
+  user-select: text;
+  list-style: none;
+}
+.pair-words li {
+  display: flex;
+  counter-increment: word;
+}
+.pair-words li::before {
+  content: counter(word);
+  min-width: 26px;
+  font-size: 12px;
+  color: var(--muted);
+  user-select: none;
 }

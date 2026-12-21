@@ -59,7 +59,7 @@ export async function checkServerAccess(page, url) {
         serverPasswordRequired: protectedServer,
       })
       await guest.goto(url)
-      await guest.getByRole('main').getByRole('button', { name: 'Add server' }).click()
+      await guest.getByRole('main').getByRole('button', { name: 'Join a server' }).click()
       const address = guest.getByLabel('Server address or invitation')
       await address.evaluate((field) => {
         const data = new DataTransfer()

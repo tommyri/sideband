@@ -4,7 +4,7 @@ import type { AudioSettingsFocus } from './audio/AudioSettings'
 
 export const sections = {
   profile: 'Profile and devices',
-  sync: 'Sync servers',
+  sync: 'Profile sync',
   audio: 'Audio',
   shortcuts: 'Global shortcuts',
   notifications: 'Notifications',

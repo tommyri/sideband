@@ -6,11 +6,11 @@ import { localProfiles, removeLocalProfile } from './managementApi'
 import { refreshServers, useAppStore } from '../../store/app-store'
 import { createProfile } from './managementApi'
 import { friendlyError } from '../onboarding/validation'
-import { openSettings, requestSettingsLeave } from '../settings/navigation'
+import { requestSettingsLeave } from '../settings/navigation'
 import { useStartupPreference } from '../startup/preference'
 import { refreshProfileDetails } from './details'
 import { DeviceList } from './DeviceList'
-import { DevicePairing } from './pairing/DevicePairing'
+import { PairingDialog } from './pairing/PairingDialog'
 import { clearBackupReminder } from './backup/reminder'
 import { ProfileBackup } from './ProfileBackup'
 import { ProfileEditor } from './ProfileEditor'
@@ -21,7 +21,7 @@ import './profile-manager.css'
 
 const tasks = {
   edit: 'Edit profile',
-  pair: 'Link a device',
+  pair: 'Add another computer',
   devices: 'Devices',
   backup: 'Manage backup',
 } as const
@@ -199,16 +199,11 @@ export function ProfileManager({
       installed()
     })
   }
-  const intro = (
-    <p>
-      You can use a different profile on each server. Linking a profile keeps your other accounts
-      here.
-    </p>
-  )
+  const intro = <p>Choose a profile to use on another computer.</p>
   const receive = (
     <div className="local-actions" data-count="3">
-      <button className="button primary" onClick={() => go('join')}>
-        Link this computer
+      <button className="button secondary" onClick={() => go('join')}>
+        Use an existing profile
       </button>
       <button className="button secondary" onClick={() => go('restore')}>
         Restore from backup
@@ -318,23 +313,14 @@ export function ProfileManager({
                   </footer>
                 </form>
               )}
-              {page === 'join' && (
-                <DevicePairing
-                  source={false}
-                  manage
-                  onInstalling={onInstalling}
-                  onClose={back}
-                  onChooseRelay={() => openSettings('sync')}
-                  onLinked={installed}
-                />
-              )}
-              {page === 'restore' && (
-                <ProfileBackup
-                  initialMode="restore"
-                  manage
-                  onCancel={back}
-                  onInstalling={onInstalling}
-                  onDone={installed}
+              {(page === 'join' || page === 'restore' || page === 'pair') && (
+                <PairingDialog
+                  initial={page}
+                  profile={page === 'pair' ? profile : undefined}
+                  close={() => {
+                    back()
+                    changed()
+                  }}
                 />
               )}
               {profile && (
@@ -468,26 +454,11 @@ export function ProfileManager({
                       focusName={focusName}
                     />
                   )}
-                  {(page === 'backup' ||
-                    page === 'backupFirst' ||
-                    page === 'pair' ||
-                    page === 'devices') && (
+                  {(page === 'backup' || page === 'backupFirst' || page === 'devices') && (
                     <button className="profile-back" onClick={() => requestSettingsLeave(back)}>
                       <ArrowLeft size={18} />
                       Back to {profile.name}
                     </button>
-                  )}
-                  {page === 'pair' && (
-                    <DevicePairing
-                      source
-                      profileId={profile.id}
-                      onClose={back}
-                      onChooseRelay={() => {
-                        onSelect(profile.id)
-                        openSettings('sync')
-                      }}
-                      onLinked={installed}
-                    />
                   )}
                   {page === 'devices' && (
                     <DeviceList profileId={profile.id} onManageBackup={() => go('backup')} />

@@ -69,13 +69,18 @@ export async function checkLocalProfiles(page, url) {
       })
   }
   await button('Profile and devices').click()
-  await button('Link this computer').click()
-  await settings
-    .getByLabel('Sync server or private link')
+  await button('Use an existing profile').click()
+  const pairing = page.getByRole('dialog', { name: 'Use an existing profile' })
+  await pairing.getByText('I have a link or code').click()
+  await pairing
+    .getByLabel('Private link')
     .fill('sideband://pair?relay=nightshift.example#ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z')
-  await button('Continue').click()
-  await settings.getByText('maple · lantern · river').waitFor()
-  await button('Finish linking').click()
+  await pairing.getByRole('button', { name: 'Continue' }).click()
+  await pairing.getByText('maple · lantern · river').waitFor()
+  await pairing.getByRole('button', { name: 'Finish setup' }).click()
+  await page.getByRole('button', { name: 'Connect as @alex', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Connect as @alex.pc' }).count(), 0)
+  await page.keyboard.press('Escape')
   await button('Manage Alex').waitFor()
   await shot('both')
   assert.equal(await button('Choose').count(), 0)
@@ -143,12 +148,12 @@ export async function checkLocalProfiles(page, url) {
     for (const [i, b] of sizes.entries()) {
       assert.equal(b.height, 36)
       assert.equal(b.overflow, false)
-      assert.ok(Math.abs(b.width - sizes[0].width) < 1)
-      if (i) {
-        const a = sizes[i - 1]
-        if (width >= 1152) assert.ok(Math.abs(b.x - a.x - a.width - 8) < 1 && b.y === a.y)
-        else assert.ok(b.x === a.x && b.y - a.y - a.height === 8)
+      if (i === 1) {
+        const first = sizes[0]
+        assert.ok(Math.abs(b.width - first.width) < 1)
+        assert.ok(Math.abs(b.x - first.x - first.width - 8) < 1 && b.y === first.y)
       }
+      if (i === 2) assert.ok(b.x === sizes[0].x && b.y - sizes[1].y - sizes[1].height === 8)
     }
   }
 }
