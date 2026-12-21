@@ -2,7 +2,8 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CHECK_INTERVAL, SettingsButton } from '../settings/SettingsButton'
-import { useUpdates } from './store'
+import { checkForUpdate, useUpdates } from './store'
+import { useVoiceStore } from '../voice/store'
 import { SettingsWindow } from '../settings/SettingsWindow'
 import { closeSettings, openSettings } from '../settings/navigation'
 import { invokeBridge } from '../../lib/tauri'
@@ -27,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   closeSettings()
+  useVoiceStore.setState({ active: null })
   useUpdates.setState({ channel: null, status: null, error: '', busy: null })
   vi.clearAllMocks()
   vi.unstubAllGlobals()
@@ -73,14 +75,69 @@ it('renders release notes as text and requires explicit install; failures allow 
     'aria-description',
     'Update available: 0.0.2',
   )
-  expect(screen.getByText('<script>untrusted()</script>')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('Release notes'))
+  expect(screen.getByText('<script>untrusted()</script>')).toBeVisible()
   expect(document.querySelector('script')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Install and restart' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('Signature verification failed')
   await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Install and restart' })).toBeEnabled(),
+    expect(screen.getByRole('button', { name: 'Retry installation' })).toBeEnabled(),
   )
-  expect(invokeBridge).toHaveBeenCalledWith('install_update')
+  expect(invokeBridge).toHaveBeenCalledWith('install_update', { version: '0.0.2', leave: null })
+})
+
+it('keeps the call through verification, retry and a background check, then confirms the current room', async () => {
+  const active = { serverId: 'night', channelId: 'one', ready: true, muted: false, deafened: false }
+  const status = { enabled: true, version: '0.1.4-alpha.5', notes: null }
+  useVoiceStore.setState({ active })
+  useUpdates.setState({ channel: 'alpha', status })
+  let attempts = 0
+  vi.mocked(invokeBridge).mockImplementation(async (command) => {
+    if (command === 'download_update' && !attempts++)
+      throw new Error('Signature verification failed')
+    return null
+  })
+  openSettings('updates')
+  render(<SettingsWindow />)
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  click('Download update')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Signature verification failed')
+  expect(useVoiceStore.getState().active).toEqual(active)
+  click('Try again')
+  await screen.findByRole('button', { name: 'Leave voice and restart' })
+  await checkForUpdate()
+  expect(invokeBridge).not.toHaveBeenCalledWith('check_update')
+  expect(
+    vi
+      .mocked(invokeBridge)
+      .mock.calls.some(([command]) => ['leave_voice', 'install_update'].includes(command)),
+  ).toBe(false)
+  act(() => useVoiceStore.setState({ active: { ...active, channelId: 'two' } }))
+  click('Leave voice and restart')
+  await waitFor(() =>
+    expect(invokeBridge).toHaveBeenCalledWith('install_update', {
+      version: status.version,
+      leave: { serverId: 'night', channelId: 'two' },
+    }),
+  )
+  expect(attempts).toBe(2)
+})
+
+it('uses the verified download if voice ends before installation', async () => {
+  useUpdates.setState({
+    channel: 'alpha',
+    status: { enabled: true, version: '1.0.0', ready: true, notes: null },
+  })
+  vi.mocked(invokeBridge).mockResolvedValue(null)
+  openSettings('updates')
+  render(<SettingsWindow />)
+  fireEvent.click(screen.getByRole('button', { name: 'Install and restart' }))
+  await waitFor(() =>
+    expect(invokeBridge).toHaveBeenCalledWith('install_update', { version: '1.0.0', leave: null }),
+  )
+  expect(
+    vi.mocked(invokeBridge).mock.calls.some(([command]) => command === 'download_update'),
+  ).toBe(false)
 })
 it('explains manual updates when signing configuration or package support is absent', async () => {
   vi.mocked(invokeBridge).mockImplementation(async (command) => {

@@ -1,18 +1,22 @@
 import { create } from 'zustand'
 import {
   checkUpdate,
+  downloadUpdate,
   getUpdateChannel,
   installUpdate,
   setUpdateChannel,
   type UpdateStatus,
+  type UpdateCall,
   type Channel,
 } from './api'
 import { errorText } from '../chat/api'
+import { refreshVoice } from '../voice/store'
+import { forgetReturn, rememberReturn } from './returnToVoice'
 
 type State = {
   channel: Channel | null
   status: UpdateStatus | null
-  busy: 'check' | 'install' | 'switch' | null
+  busy: 'check' | 'download' | 'install' | 'switch' | null
   error: string
 }
 export const useUpdates = create<State>(() => ({
@@ -29,8 +33,9 @@ export async function loadChannel() {
   if (useUpdates.getState().channel === null) useUpdates.setState({ channel })
 }
 
-export async function checkForUpdate() {
-  if (useUpdates.getState().busy) return
+export async function checkForUpdate(manual = false) {
+  const { busy, status } = useUpdates.getState()
+  if (busy || (status?.ready && !manual)) return
   const generation = ++checkGeneration
   useUpdates.setState({ busy: 'check', error: '', status: null })
   try {
@@ -42,7 +47,7 @@ export async function checkForUpdate() {
 }
 export async function changeChannel(channel: Channel) {
   const { busy } = useUpdates.getState()
-  if (busy === 'switch' || busy === 'install') return false
+  if (busy && busy !== 'check') return false
   ++checkGeneration
   useUpdates.setState({ busy: 'switch', error: '', status: null })
   try {
@@ -55,13 +60,32 @@ export async function changeChannel(channel: Channel) {
   void checkForUpdate()
   return true
 }
-export async function installAvailable() {
+// A call downloads in the background and always waits for a separate restart.
+// Outside voice keep the existing single explicit install action.
+export async function updateAvailable(call: UpdateCall | null) {
   const { busy, status } = useUpdates.getState()
   if (busy || !status?.version) return
+  const { version } = status
+  if (!status.ready) {
+    useUpdates.setState({ busy: call ? 'download' : 'install', error: '' })
+    try {
+      await downloadUpdate(version)
+    } catch (e) {
+      useUpdates.setState({ busy: null, error: errorText(e) })
+      return
+    }
+    useUpdates.setState({ status: { ...status, ready: true }, busy: call ? null : 'install' })
+    if (call) return
+  }
   useUpdates.setState({ busy: 'install', error: '' })
   try {
-    await installUpdate()
+    if (call) rememberReturn(call, version)
+    await installUpdate(version, call)
   } catch (e) {
+    if (call) {
+      forgetReturn()
+      await refreshVoice(call.serverId)
+    }
     useUpdates.setState({ error: errorText(e) })
   } finally {
     useUpdates.setState({ busy: null })

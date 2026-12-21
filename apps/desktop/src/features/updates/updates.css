@@ -92,10 +92,89 @@
   border-radius: 0.5rem;
   max-height: 35vh;
   overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.update-dialog > .button {
-  margin-right: 0.5rem;
-  margin-top: 0.75rem;
+.update-offer {
+  padding: 5px 0 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.update-offer h3 {
+  margin: 0;
+}
+.update-offer [role='alert'] h3 {
+  color: var(--alert);
+}
+.settings-page .update-offer p {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.update-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 8px;
+}
+.update-actions .button {
+  min-width: min(176px, 100%);
+}
+.update-actions .button.secondary {
+  min-width: 90px;
+}
+.update-actions:has(.secondary) .primary {
+  min-width: min(208px, 100%);
+}
+@media (max-height: 650px) {
+  .app-shell:has(> .update-return) .server-home {
+    padding-block: 16px;
+  }
+}
+.update-offer summary {
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  margin-top: 14px;
+  width: fit-content;
+  cursor: pointer;
+}
+.app-shell:has(> .update-return) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.update-return {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 24px;
+  min-width: 0;
+}
+.update-return > div {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  line-height: 20px;
+  font-size: 14px;
+}
+.update-return :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.update-return span {
+  font-size: 13px;
+  color: var(--secondary);
+}
+.update-return .button {
+  min-width: 100px;
+}
+.update-return .primary {
+  min-width: 132px;
 }
 
 .settings-content:has(.update-dialog) > h2 {

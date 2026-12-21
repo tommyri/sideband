@@ -89,13 +89,23 @@ pub struct Pending(Mutex<Feed>);
 #[derive(Default)]
 struct Feed {
     offer: Option<Update>,
+    // Only Update::download can populate this, after signature verification.
+    verified: Option<Vec<u8>>,
     changes: watch::Sender<()>,
 }
 
 impl Feed {
     fn invalidate(&mut self) {
         self.offer = None;
+        self.verified = None;
         self.changes.send_replace(());
+    }
+
+    fn release(&self, version: &str) -> Result<&Update, ApiError> {
+        self.offer
+            .as_ref()
+            .filter(|u| u.version == version)
+            .ok_or_else(|| error("The update changed. Check for updates again."))
     }
 }
 #[derive(Serialize)]
@@ -166,47 +176,97 @@ pub async fn check_update(
     Ok(result)
 }
 #[tauri::command]
-pub async fn install_update(
-    app: AppHandle,
-    pending: State<'_, Pending>,
-    state: State<'_, AppState>,
-) -> Result<(), ApiError> {
-    let feed = pending.0.lock().await;
-    let update = feed
-        .offer
-        .as_ref()
-        .ok_or_else(|| error("Check for an update first."))?;
-    // Keep joins and device checks out of the installation window.
-    let _operation = state.operations.lock().await;
-    let in_voice = state.voice.lock().await.is_some();
-    require_idle_audio(in_voice, state.audio_test.in_progress().await)?;
-    update
-        .download_and_install(|_, _| {}, || {})
-        .await
-        .map_err(error)?;
-    app.restart();
-}
-
-fn require_idle_audio(in_voice: bool, testing: bool) -> Result<(), ApiError> {
-    if in_voice || testing {
-        return Err(error("Leave voice and stop audio tests before updating."));
+pub async fn download_update(pending: State<'_, Pending>, version: String) -> Result<(), ApiError> {
+    // Never hold the audio/connection operation lock during network I/O.
+    let mut feed = pending.0.lock().await;
+    let update = feed.release(&version)?;
+    if feed.verified.is_none() {
+        feed.verified = Some(update.download(|_, _| {}, || {}).await.map_err(error)?);
     }
     Ok(())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeaveCall {
+    server_id: String,
+    channel_id: String,
+}
+
+// Called under operations. An idle install must never end a call that started
+// during the download. A move to another room requires fresh consent too.
+async fn prepare_restart(state: &AppState, leave: Option<&LeaveCall>) -> Result<(), ApiError> {
+    if state.audio_test.in_progress().await {
+        return Err(error("Stop the audio test before restarting."));
+    }
+    {
+        let voice = state.voice.lock().await;
+        match (voice.as_ref(), leave) {
+            (None, None) => return Ok(()),
+            (Some(active), Some(call))
+                if active.server.as_str() == call.server_id
+                    && active.session.channel().to_string() == call.channel_id => {}
+            _ => {
+                return Err(error(
+                    "Your voice room changed. Review the update and try again.",
+                ));
+            }
+        }
+    }
+    crate::voice::stop(state, None).await
+}
+
+#[tauri::command]
+pub async fn install_update(
+    app: AppHandle,
+    pending: State<'_, Pending>,
+    state: State<'_, AppState>,
+    version: String,
+    leave: Option<LeaveCall>,
+) -> Result<(), ApiError> {
+    let feed = pending.0.lock().await;
+    let update = feed.release(&version)?;
+    let bytes = feed
+        .verified
+        .as_deref()
+        .ok_or_else(|| error("Download the update first."))?;
+    let _operation = state.operations.lock().await;
+    prepare_restart(&state, leave.as_ref()).await?;
+    // The updater re-verifies the package. Windows can exit inside install().
+    update.install(bytes).map_err(error)?;
+    app.restart();
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    #[test]
-    fn updates_require_leaving_voice_and_stopping_audio_tests() {
-        require_idle_audio(false, false).unwrap();
-        for (voice, test) in [(true, false), (false, true), (true, true)] {
-            assert_eq!(
-                require_idle_audio(voice, test).unwrap_err().message,
-                "Leave voice and stop audio tests before updating."
-            );
-        }
+    pub(crate) async fn confirm_voice_restart(state: &AppState, server: &str, channel_id: String) {
+        let _operation = state.operations.lock().await;
+        let mut call = LeaveCall {
+            server_id: server.into(),
+            channel_id: "another".into(),
+        };
+        assert!(prepare_restart(state, None).await.is_err());
+        assert!(prepare_restart(state, Some(&call)).await.is_err());
+        assert!(state.voice.lock().await.is_some());
+        call.channel_id = channel_id;
+        prepare_restart(state, Some(&call)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn restart_checks_the_current_call_and_preserves_device_tests() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::open(dir.path()).unwrap();
+        prepare_restart(&state, None).await.unwrap();
+        let previous_call = LeaveCall {
+            server_id: "night".into(),
+            channel_id: "room".into(),
+        };
+        assert!(prepare_restart(&state, Some(&previous_call)).await.is_err());
+        let _test = state.audio_test.begin().await.unwrap();
+        assert!(prepare_restart(&state, None).await.is_err());
+        assert!(state.audio_test.in_progress().await);
     }
 
     #[test]
@@ -277,10 +337,13 @@ mod tests {
             ..Feed::default()
         };
         assert!(feed.offer.is_some());
+        assert!(feed.release("0.1.4-alpha.3").is_err());
+        feed.verified = Some(vec![1, 2, 3]);
         let first_check = feed.changes.subscribe();
         feed.invalidate();
         let next_check = feed.changes.subscribe();
         assert!(feed.offer.is_none());
+        assert!(feed.verified.is_none());
         assert!(first_check.has_changed().unwrap());
         assert!(!next_check.has_changed().unwrap());
     }

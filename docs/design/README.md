@@ -16,6 +16,7 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 
 | Editor page | Where to look |
 |---|---|
+| Settings and Chat and voice · Updates during voice · #169 | Start at **Update · Update available · compact**. Download while talking, then [choose when to restart](update-voice-preview.png). Press Enter on **Restarting** for the [rejoin offer](update-rejoin-preview.png). [Interaction plan and frame names](replay/voice-updates.md) |
 | Chat and voice · Navigation (#209, #213) | Start at **Inbox · Channels** for [Direct messages](navigation-inbox-preview.png) or **Arrange · Original order** to [move channels and categories](navigation-arrange-preview.png). [Walkthrough and frame names](replay/navigation-chat.md) |
 | Settings and Chat and voice · Richer chat (#204, #211) | Try **Privacy · Show link previews on** for [link cards](navigation-link-preview.png), **Display · Autoplay GIFs on** and **Display · Reduced motion**. Open **GIF · Reply draft** to [choose a GIF](navigation-gif-preview.png). [Interaction plans and frame names](replay/navigation-chat.md) |
 | Settings · Local profiles, Remove a profile, Sync and stored copies and Profile photo (#203, #206, #207) | For profiles, start at **Profiles · Gaming PC**, **Two sync servers** or **Existing private photo**. [Walkthrough and states](replay/profiles-viewer.md) |

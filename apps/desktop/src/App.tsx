@@ -16,6 +16,9 @@ import { ChannelWorkspace } from './features/channels/ChannelWorkspace'
 import { ShortcutGuard } from './features/settings/shortcuts/ShortcutGuard'
 import { DiagnosticsLauncher } from './features/diagnostics/DiagnosticsLauncher'
 import { VoiceDock } from './features/voice/VoiceDock'
+import { takeReturn, type VoiceReturn } from './features/updates/returnToVoice'
+import { UpdateReturn } from './features/updates/UpdateReturn'
+import { useVoiceStore } from './features/voice/store'
 
 import { SettingsWindow } from './features/settings/SettingsWindow'
 import { ToastRegion } from './components/Toast'
@@ -25,10 +28,14 @@ export default function App() {
   const startup = useLaunch((s) => s.current)
   const [links, setLinks] = useState<AppLink[]>([])
   const [startupError, setStartupError] = useState('')
+  const [voiceReturn, setVoiceReturn] = useState<VoiceReturn | null>(null)
 
   useEffect(() => {
     let live = true
     const stopWatching = isTauri() ? watchLaunch() : undefined
+    const stopVoice = useVoiceStore.subscribe(({ active }, previous) => {
+      if (active && !previous.active) setVoiceReturn(null)
+    })
     const listener = isTauri()
       ? listenForAppLinks((link) => {
           if (!live) return
@@ -50,7 +57,11 @@ export default function App() {
       .then(() => {
         if (live && isTauri())
           return listener?.then(() => {
-            if (live) openOnLaunch()
+            if (!live) return
+            openOnLaunch()
+            void takeReturn().then((target) => {
+              if (live && target && !useVoiceStore.getState().active) setVoiceReturn(target)
+            })
           })
       })
       .catch(() => {
@@ -62,12 +73,16 @@ export default function App() {
     return () => {
       live = false
       stopWatching?.()
+      stopVoice()
       void listener?.then((stop) => stop?.())
     }
   }, [])
 
   return (
     <div className="app-shell">
+      {voiceReturn && !links.length && (
+        <UpdateReturn target={voiceReturn} dismiss={() => setVoiceReturn(null)} />
+      )}
       <div className="app-workspace">
         <ServerRail />
         {isTauri() ? (

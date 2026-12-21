@@ -172,8 +172,13 @@ anything is uploaded.
 The public key and HTTPS endpoint are compiled into the native app. The webview
 cannot choose an endpoint, key, URL, version, or package to install. Tauri verifies
 the downloaded signature and its signed version before installation. No update is
-installed automatically: the app checks on startup/every six hours and exposes
-release notes and **Install and restart**. Active calls/audio tests must end first.
+installed automatically. The app checks on startup and every six hours.
+Outside voice, **Install and restart** starts the update. During a call,
+**Download update** verifies the package in memory and waits for **Leave voice
+and restart**. Closing Settings keeps the call running. Changing channels
+discards the staged package. Stop any local audio test before installing.
+The updated app can offer **Rejoin muted** for the previous membership and
+room. It never joins or resumes a screen share automatically.
 A failed download/signature check can be retried. Existing 0.0.1 builds without the
 updater need one manual installation of an update-enabled build.
 

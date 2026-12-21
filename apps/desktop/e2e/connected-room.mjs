@@ -442,6 +442,8 @@ export function connectRoom(options) {
               fieldChanges: [],
             }
           )
+        case 'test_build_identity':
+          return options.buildVersion ? { version: options.buildVersion } : null
         case 'get_snapshot':
           if (!joined) return { servers: [] }
           return {

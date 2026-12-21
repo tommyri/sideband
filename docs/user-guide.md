@@ -872,10 +872,21 @@ notifications and shows your presence as Do not disturb.
 
 Choose **Save settings** to apply changes. **Close** discards unsaved edits.
 
-Open **Settings → Updates and build** to check for a newer version on builds with
-signed updates. Updating restarts Sideband, so leave voice first. Other
-builds update by installing a newer download; on Linux only the AppImage
-updates itself.
+Open **Settings → Updates and build** to check for a newer version. If you’re
+in voice, choose **Download update**. You can close Settings and keep talking
+while Sideband downloads and verifies the update. A failed download leaves
+your call running.
+
+When the update is ready, save your work and choose **Leave voice and restart**.
+This ends any screen share. **Later** keeps the update ready while Sideband
+stays open. If you’re already out of voice, choose **Install and restart**.
+
+When Sideband reopens, choose **Rejoin muted** to return to the previous
+room with the same profile, or **Dismiss** to stay out of voice. You may need
+to sign in again. Screen sharing stays off.
+
+For builds without signed updates, install a newer download. On Linux only
+the AppImage updates itself.
 
 ## For administrators
 

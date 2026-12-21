@@ -1519,7 +1519,7 @@ test('choose a feed by keyboard while a check is in flight and keep the installe
   await stable.press('ArrowDown')
   await panel.getByText('Checking for updates…').waitFor()
   await page.evaluate(() => window.finishAlphaCheck())
-  const install = panel.getByRole('button', { name: 'Install and restart' })
+  const install = panel.getByRole('button', { name: 'Download update' })
   await install.scrollIntoViewIfNeeded()
   await assertReachable(install)
   const build = panel.locator('dl')
@@ -1528,6 +1528,88 @@ test('choose a feed by keyboard while a check is in flight and keep the installe
   await page.keyboard.press('Escape')
   assert.equal(await input.inputValue(), draft)
 })
+
+for (const width of [760, 1440]) {
+  test(`update during voice and rejoin muted at ${width}px`, async (t) => {
+    const viewport = { width, height: width === 760 ? 600 : 900 }
+    const { page, input } = await startReply(t, { roomName, profileName: 'Alex' })
+    await page.setViewportSize(viewport)
+    await page.evaluate(() => {
+      const bridge = window.__TAURI_INTERNALS__
+      const invoke = bridge.invoke
+      window.updateRequests = []
+      bridge.invoke = async (command, args) => {
+        if (command === 'get_update_channel') return 'alpha'
+        if (command === 'check_update')
+          return { enabled: true, version: '0.1.4-alpha.5', notes: 'Screen sharing fixes' }
+        if (command === 'download_update') {
+          window.updateRequests.push(command)
+          return new Promise((resolve) => {
+            window.finishDownload = resolve
+          })
+        }
+        if (command === 'install_update') {
+          window.updateRequests.push(args)
+          return
+        }
+        return invoke(command, args)
+      }
+    })
+    const open = async () => {
+      await (await openDock(page)).click()
+      await page.getByRole('button', { name: 'Updates and build', exact: true }).click()
+    }
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await open()
+    await button('Check for updates').click()
+    await button('Download update').click()
+    await page.getByText('Downloading and verifying the update…').waitFor()
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => window.finishDownload())
+    assert.equal(await input.inputValue(), draft)
+    await open()
+    await assertReachable(button('Leave voice and restart'))
+    await button('Later').click()
+    assert.deepEqual(await page.evaluate(() => window.updateRequests), ['download_update'])
+    assert.equal(await page.evaluate(() => window.compactCall.leaves), 0)
+    await open()
+    await button('Leave voice and restart').click()
+    await page.waitForFunction(() => window.updateRequests.length === 2)
+    assert.deepEqual(await page.evaluate(() => window.updateRequests[1]), {
+      version: '0.1.4-alpha.5',
+      leave: { serverId: 'night', channelId: 'voice' },
+    })
+    const next = await browser.newPage({
+      storageState: await page.context().storageState(),
+      viewport,
+    })
+    t.after(() => next.close())
+    next.setDefaultTimeout(5000)
+    await next.addInitScript(connectRoom, {
+      roomName,
+      profileName: 'Alex',
+      startInVoice: false,
+      savedProfile: width === 760,
+      buildVersion: '0.1.4-alpha.5',
+    })
+    await next.goto(page.url())
+    const rejoin = next.getByRole('button', { name: 'Rejoin muted' })
+    await rejoin.waitFor()
+    await assertReachable(rejoin)
+    assert.equal(await next.evaluate(() => window.rejoinRequest), undefined)
+    assert.equal(await next.evaluate(() => localStorage.getItem('sideband.updateReturn')), null)
+    await rejoin.click()
+    await next.waitForFunction(() => window.rejoinRequest)
+    assert.deepEqual(await next.evaluate(() => window.rejoinRequest), {
+      serverId: 'night',
+      channelId: 'voice',
+      startMuted: true,
+      startDeafened: false,
+      rejoin: { userId: 'jules', profileId: 'primary' },
+    })
+    await rejoin.waitFor({ state: 'hidden' })
+  })
+}
 
 test('navigate settings by keyboard and return to the same draft with the original permissions', async (t) => {
   for (const [width, height, canCreateInvites] of [

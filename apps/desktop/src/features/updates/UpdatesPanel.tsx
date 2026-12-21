@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildIdentity, type BuildIdentity } from '../testing/api'
 import { errorText } from '../chat/api'
-import { changeChannel, checkForUpdate, installAvailable, loadChannel, useUpdates } from './store'
+import { changeChannel, checkForUpdate, updateAvailable, loadChannel, useUpdates } from './store'
+import { closeSettings, requestSettingsLeave } from '../settings/navigation'
+import { useVoiceStore } from '../voice/store'
 import './updates.css'
 
 const channels = [
@@ -21,6 +23,85 @@ function platformName(target: string) {
   if (target.includes('-windows-')) return `Windows · ${architecture}`
   if (target.includes('-linux-')) return `Linux · ${architecture}`
   return target
+}
+
+function UpdateOffer() {
+  const { status, busy, error } = useUpdates()
+  const message = useRef<HTMLDivElement>(null)
+  const active = useVoiceStore((s) => s.active)
+  const room = useVoiceStore((s) =>
+    active
+      ? s.views[active.serverId]?.channels.find((c) => c.id === active.channelId)?.name
+      : undefined,
+  )
+  if (!status?.version) return null
+  const download = !!active && !status.ready
+  let title = `Sideband ${status.version} is ${status.ready ? 'ready' : 'available'}.`
+  let detail = 'Save your work before restarting Sideband.'
+  let action = 'Install and restart'
+  if (busy === 'download') {
+    title = 'Downloading and verifying the update…'
+    detail = active
+      ? 'You can close Settings and keep talking.'
+      : 'You can close Settings while the download finishes.'
+  } else if (busy === 'install') {
+    title = 'Installing and restarting…'
+    detail = active
+      ? 'Sideband is leaving voice and stopping any screen share.'
+      : 'Sideband will reopen after the update.'
+  } else if (download) {
+    action = error ? 'Try again' : 'Download update'
+    detail = error
+      ? 'You’re still in voice. Download the update again to retry.'
+      : 'Stay in voice while the update downloads. You choose when to restart.'
+  } else if (active) {
+    action = 'Leave voice and restart'
+    detail = `Restarting leaves ${room ?? 'voice'} and ends any screen share. You can rejoin muted after the update.`
+  } else if (error && status.ready) {
+    action = 'Retry installation'
+    detail = 'Try again or close Settings to return to the server.'
+  }
+  if (error)
+    title = status.ready
+      ? 'Couldn’t install the update.'
+      : 'Couldn’t download or verify the update.'
+  function proceed() {
+    const run = () =>
+      void updateAvailable(active && { serverId: active.serverId, channelId: active.channelId })
+    if (download) {
+      // The button disappears during transfer. Keep keyboard focus here,
+      // without focusing the later action that will end the call.
+      message.current?.focus({ preventScroll: true })
+      run()
+    } else requestSettingsLeave(run, 'window')
+  }
+  return (
+    <section className="update-offer" aria-label="App update">
+      <div tabIndex={-1} ref={message} role={error ? 'alert' : 'status'}>
+        <h3>{title}</h3>
+        <p>{detail}</p>
+        {error && <p>{error}</p>}
+      </div>
+      {!busy && (
+        <div className="update-actions">
+          <button className="button primary" onClick={proceed}>
+            {action}
+          </button>
+          {active && status.ready && (
+            <button className="button secondary" onClick={closeSettings}>
+              Later
+            </button>
+          )}
+        </div>
+      )}
+      {status.notes && (
+        <details>
+          <summary>Release notes</summary>
+          <pre>{status.notes}</pre>
+        </details>
+      )}
+    </section>
+  )
 }
 
 export function UpdatesPanel() {
@@ -86,9 +167,10 @@ export function UpdatesPanel() {
   }
   return (
     <section className="settings-page update-dialog">
+      <UpdateOffer />
       <fieldset
         className="update-channels"
-        disabled={!channel || busy === 'install'}
+        disabled={!channel || busy === 'install' || busy === 'download'}
         aria-disabled={busy === 'switch' || undefined}
       >
         <legend>Update channel</legend>
@@ -136,7 +218,7 @@ export function UpdatesPanel() {
         <button
           className="button secondary"
           disabled={!!busy}
-          onClick={() => void checkForUpdate()}
+          onClick={() => void checkForUpdate(true)}
         >
           Check for updates
         </button>
@@ -169,31 +251,10 @@ export function UpdatesPanel() {
           automatic updates require the AppImage package.
         </p>
       ) : (
-        status && (
-          <p role="status">
-            {status.version ? `Sideband ${status.version} is available.` : 'You’re up to date.'}
-          </p>
-        )
+        status && !status.version && <p role="status">You’re up to date.</p>
       )}
-      {status?.notes && <pre>{status.notes}</pre>}
-      {busy && (
-        <p role="status">
-          {busy === 'install' ? 'Downloading, verifying and installing…' : 'Checking for updates…'}
-        </p>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {status?.version && (
-        <>
-          <button
-            className="button primary"
-            disabled={!!busy}
-            onClick={() => void installAvailable()}
-          >
-            Install and restart
-          </button>
-          <p>Leave voice and save your work before restarting.</p>
-        </>
-      )}
+      {(busy === 'check' || busy === 'switch') && <p role="status">Checking for updates…</p>}
+      {error && !status?.version && <p role="alert">{error}</p>}
     </section>
   )
 }

@@ -51,7 +51,9 @@ App stores.
   Mac builds, optional Developer ID/notarization and Windows PFX signing, AppImage
   PipeWire inclusion, and signed updater artifacts with version-bound signatures.
 - Native updater pins its key/feed, checks at startup and every six hours, displays
-  notes and errors, and installs/restarts only on explicit action outside a call.
+  notes and errors, and installs only on explicit action. During a call, the
+  [updater](../../design/replay/voice-updates.md) verifies the package before
+  offering to leave voice and restart.
   Unsigned-config builds and Linux deb installs retain manual updating.
 - Per-platform feeds publish last; immutable payload URLs include commit/content hash.
   Same-version human downloads remain replaceable; installed same-version clients

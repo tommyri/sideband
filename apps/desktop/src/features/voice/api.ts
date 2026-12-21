@@ -8,10 +8,16 @@ import type { DeviceRoutePayload } from '../../lib/generated/DeviceRoutePayload'
 
 export const getServerView = (serverId: string) =>
   invokeBridge<ServerView>('get_server_view', { serverId })
-export const joinVoice = (serverId: string, channelId: string, state = useJoinAudio.getState()) =>
+export const joinVoice = (
+  serverId: string,
+  channelId: string,
+  state = useJoinAudio.getState(),
+  rejoin?: { userId: string; profileId: string },
+) =>
   invokeBridge<void>('join_voice', {
     serverId,
     channelId,
+    ...(rejoin && { rejoin }),
     startMuted: state.muted,
     startDeafened: state.deafened,
   }).then(dismissHeadsetCheck)

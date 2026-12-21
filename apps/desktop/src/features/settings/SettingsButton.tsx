@@ -7,6 +7,7 @@ export const CHECK_INTERVAL = 6 * 60 * 60 * 1000
 
 export function SettingsButton() {
   const version = useUpdates((s) => s.status?.version)
+  const ready = useUpdates((s) => s.status?.ready)
   useEffect(() => {
     const startup = setTimeout(() => void checkForUpdate(), 0)
     const timer = setInterval(() => void checkForUpdate(), CHECK_INTERVAL)
@@ -15,7 +16,11 @@ export function SettingsButton() {
       clearInterval(timer)
     }
   }, [])
-  const update = version ? `Update available: ${version}` : undefined
+  const update = version
+    ? ready
+      ? `Update ready to install: ${version}`
+      : `Update available: ${version}`
+    : undefined
   return (
     <>
       <span className="sr-only" aria-live="polite">

@@ -196,6 +196,13 @@ pub async fn get_view_updates(
     )
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RejoinMember {
+    user_id: String,
+    profile_id: String,
+}
+
 #[tauri::command]
 pub async fn join_voice(
     app: tauri::AppHandle,
@@ -204,6 +211,7 @@ pub async fn join_voice(
     channel_id: String,
     start_muted: Option<bool>,
     start_deafened: Option<bool>,
+    rejoin: Option<RejoinMember>,
 ) -> Result<(), ApiError> {
     // A request to join ends the local check even if loading the selected
     // devices fails or another operation delays the join.
@@ -211,14 +219,15 @@ pub async fn join_voice(
     let mut config = crate::audio::load(&app)?.config()?;
     config.start_muted |= start_muted.unwrap_or(false);
     config.start_deafened |= start_deafened.unwrap_or(false);
-    join_with_config(&state, server_id, channel_id, config).await
+    join_with_config(&state, server_id, channel_id, config, rejoin).await
 }
 
 async fn join_with_config(
     state: &AppState,
     server_id: String,
     channel_id: String,
-    config: AudioConfig,
+    mut config: AudioConfig,
+    rejoin: Option<RejoinMember>,
 ) -> Result<(), ApiError> {
     let _operation = state.operations.lock().await;
     // Catch a check started while we were waiting. The operation lock keeps
@@ -226,6 +235,30 @@ async fn join_with_config(
     state.audio_test.cancel_and_wait().await;
     let server = self::server_id(&server_id)?;
     let channel = id(&channel_id)?;
+    // Revalidate under the same lock as sign-in, join and disconnect. A
+    // delayed post-update rejoin must never replace an intervening call.
+    if let Some(member) = rejoin {
+        if state.voice.lock().await.is_some() {
+            return Err(ApiError::new("busy", "You’re already in voice."));
+        }
+        let user = id(&member.user_id)?;
+        let clients = state.clients();
+        let session = clients.session(&server).ok_or_else(disconnected)?;
+        let store = session.client.state();
+        if session
+            .profile_id
+            .as_ref()
+            .is_some_and(|p| *p != member.profile_id)
+            || store
+                .read()
+                .own_user
+                .as_ref()
+                .is_none_or(|u| u.id.as_ref() != user.as_bytes())
+        {
+            return Err(ApiError::new("profile", "Your server membership changed."));
+        }
+        config.start_muted = true;
+    }
     {
         let client = state.client(&server).ok_or_else(disconnected)?;
         let store = client.state();
@@ -539,6 +572,7 @@ mod tests {
             "localhost:1234".into(),
             String::new(),
             AudioConfig::default(),
+            None,
         );
         tokio::pin!(join);
         tokio::select! {
@@ -626,7 +660,7 @@ mod tests {
             source: AudioSource::Test,
             ..AudioConfig::default()
         };
-        join_with_config(&state, key.as_str().into(), voice.to_string(), config)
+        join_with_config(&state, key.as_str().into(), voice.to_string(), config, None)
             .await
             .unwrap();
         let session = Arc::clone(&state.voice.lock().await.as_ref().unwrap().session);
@@ -760,9 +794,15 @@ mod tests {
             source: AudioSource::Test,
             ..AudioConfig::default()
         };
-        join_with_config(&state, key.as_str().into(), first.to_string(), config())
-            .await
-            .unwrap();
+        join_with_config(
+            &state,
+            key.as_str().into(),
+            first.to_string(),
+            config(),
+            None,
+        )
+        .await
+        .unwrap();
         {
             let mut voice = state.voice.lock().await;
             let active = voice.as_mut().unwrap();
@@ -821,18 +861,73 @@ mod tests {
             active.session.set_user_volume(own, 150).await.unwrap();
             active.session.set_user_muted(own, true).await.unwrap();
         }
-        join_with_config(&state, key.as_str().into(), second.to_string(), config())
-            .await
-            .unwrap();
+        join_with_config(
+            &state,
+            key.as_str().into(),
+            second.to_string(),
+            config(),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             state.voice.lock().await.as_ref().unwrap().session.channel(),
             second
         );
-        stop(&state, None).await.unwrap();
-        assert!(state.voice.lock().await.is_none());
-        join_with_config(&state, key.as_str().into(), first.to_string(), config())
+        let rejoin = |user: Id| {
+            Some(RejoinMember {
+                user_id: user.to_string(),
+                profile_id: "primary".into(),
+            })
+        };
+        assert!(
+            join_with_config(
+                &state,
+                key.as_str().into(),
+                first.to_string(),
+                config(),
+                rejoin(own)
+            )
             .await
-            .unwrap();
+            .is_err()
+        );
+        assert_eq!(
+            state.voice.lock().await.as_ref().unwrap().session.channel(),
+            second
+        );
+        crate::updates::tests::confirm_voice_restart(&state, key.as_str(), second.to_string())
+            .await;
+        assert!(state.voice.lock().await.is_none());
+        assert!(
+            join_with_config(
+                &state,
+                key.as_str().into(),
+                first.to_string(),
+                config(),
+                rejoin(second)
+            )
+            .await
+            .is_err()
+        );
+        join_with_config(
+            &state,
+            key.as_str().into(),
+            first.to_string(),
+            config(),
+            rejoin(own),
+        )
+        .await
+        .unwrap();
+        assert!(
+            state
+                .voice
+                .lock()
+                .await
+                .as_ref()
+                .unwrap()
+                .session
+                .self_muted()
+        );
         endpoint.close(0, b"test outage");
         task.abort();
         tokio::time::timeout(Duration::from_secs(3), async {
