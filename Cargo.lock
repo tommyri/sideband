@@ -7694,7 +7694,7 @@ dependencies = [
 
 [[package]]
 name = "ss-server"
-version = "0.1.4-alpha.4"
+version = "0.1.4-alpha.5"
 dependencies = [
  "allocation-counter",
  "anyhow",
