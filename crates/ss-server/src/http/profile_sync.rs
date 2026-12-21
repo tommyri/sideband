@@ -10,7 +10,7 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, put},
+    routing::{delete, get, put},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
@@ -33,6 +33,7 @@ pub fn router(auth: Arc<Auth>, pool: Arc<Pool>) -> Router {
         .route("/api/v1/profile-sync/status", get(status))
         .route("/api/v1/profile-sync/copy", get(read))
         .route("/api/v1/profile-sync/copy", put(write))
+        .route("/api/v1/profile-sync/copy", delete(delete_copy))
         .layer(DefaultBodyLimit::max(MAX_COPY))
         .with_state(relay.clone())
         .merge(super::pairing::router(relay))
@@ -158,6 +159,34 @@ async fn read(State(relay): State<Relay>, headers: HeaderMap) -> Result<Response
         copy,
     )
         .into_response())
+}
+
+// Never accept a user id or wildcard. The authenticated account owns the
+// row and If-Match must still identify the copy reviewed on this device.
+async fn delete_copy(
+    State(relay): State<Relay>,
+    headers: HeaderMap,
+) -> Result<StatusCode, StatusCode> {
+    let member = authenticated(&relay, &headers).await?;
+    let mut guard = relay.pool.write().await;
+    let mut tx = guard.begin().await.map_err(internal)?;
+    authorize(&mut tx, &member).await?;
+    let expected = headers
+        .get(header::IF_MATCH)
+        .ok_or(StatusCode::PRECONDITION_REQUIRED)?;
+    let copy = stored(&mut tx, member.user)
+        .await?
+        .ok_or(StatusCode::PRECONDITION_FAILED)?;
+    if expected != etag(&copy).as_str() {
+        return Err(StatusCode::PRECONDITION_FAILED);
+    }
+    sqlx::query("DELETE FROM profile_sync_copies WHERE user_id = ?")
+        .bind(member.user)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal)?;
+    tx.commit().await.map_err(internal)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn write(

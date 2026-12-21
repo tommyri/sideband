@@ -118,6 +118,30 @@ and backup, cannot sign in. The operator removes it with
 person joins again with a new profile. The removal ends the account's
 sessions and frees its username and membership key. Its messages stay.
 
+## Profile photo sharing
+
+A photo without a revision is private. Revision zero records that the
+one-time sharing question has been shown. Neither state authorizes publication.
+Only an explicit save to share or remove a photo writes a positive revision,
+the later of the device's current Unix time in milliseconds and the previous
+local revision plus one. Recovery files, linking and encrypted sync copies
+carry the image and decision together. A removal keeps the revision with no
+image. A newer shared revision wins during sync. A private dismissal only
+travels between copies of the same private image.
+
+On save and when connecting, the desktop checks the authenticated membership,
+profile slot and most recent server revision. A dedicated upload stages a
+sanitized JPEG. Only the owning account can publish it with `UpdateProfile`.
+A new version and the corresponding avatar reference commit together. A
+server rejects older or equal versions, including a stale device trying to
+undo a removal. Downloads require a member session and use the current
+attachment ID. The UI discards responses for superseded images and sessions.
+
+Servers see the published picture and its revision. Reusing the same photo
+can let people recognize a profile across communities even when its usernames
+and public keys differ. An offline server keeps its last published image until
+the next successful update.
+
 ## Membership sync
 
 A member can choose one or two sync servers. Each stores its own encrypted
@@ -290,9 +314,36 @@ new membership and holds every change this device holds. Until then the
 choice file still names the old pair. A lost connection, a failed check or a
 restart therefore leaves the old pair in use. Trying again merges whatever
 the new server already holds. If another device changed the list
-meanwhile, the switch is refused. The replaced server keeps its last copy
-until its operator removes it. Other devices adopt the new list from any
-current server.
+meanwhile, the switch is refused. The replaced server keeps its last copy.
+Other devices adopt the new list from any current server.
+
+### Removing a destination and deleting a copy
+
+Removing one destination publishes a higher ranked one-server set through
+the retained server. The client first stages pending edits and requires
+a signed-in membership on that server. It merges and conditionally writes
+the update, reads it back, checks coverage and rechecks the local profile and
+selection before committing. A stale relay cannot win over the newer set.
+A device using an older selection learns the removal through the retained
+server. Until then it may still upload to the old one.
+
+Stopping the final destination is a local choice. An explicit empty choice
+overrides the paired server across restarts. The per-profile file atomically
+stores both the active list and previously selected servers whose copies may
+remain. An offline stop leaves local edits, memberships and grants in place.
+It does not ask another device to stop or send an erasure request.
+
+For explicit deletion the desktop checks the selected slot and active
+membership, reads and authenticates the removed server’s encrypted copy,
+then asks for confirmation. It checks the current revision again before
+sending `DELETE /api/v1/profile-sync/copy` with the exact reviewed
+`If-Match` ETag. The server derives the row from the authenticated session,
+checks that the service is enabled and the profile device is still authorized
+inside the transaction, and rejects an absent precondition (428) or changed
+or absent copy (412). Only a committed deletion (204) or an authenticated
+empty read confirms absence. The desktop never queues or retries deletion.
+A lost response requires another review. This operation covers only the
+live profile copy on that server. Backups and later uploads are unaffected.
 
 ## File-and-words recovery
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import type { PairView } from '../../../lib/generated/PairView'
 import { friendlyError } from '../../onboarding/validation'
@@ -15,13 +15,15 @@ import { useTaskHeadings } from '../headingLevel'
 import './pairing.css'
 
 type Props = {
+  manage?: boolean
+  profileId?: string
   source: boolean
   invitation?: string
   joiningServer?: string
   onInstalling?: (busy: boolean) => void
-  onInstalled?: () => void
+  onInstalled?: (name: string) => void
   onLinked: (name: string) => void
-  onChooseRelay: () => void
+  onChooseRelay?: () => void
   onClose: () => void
 }
 function invitationAddress(input: string) {
@@ -39,7 +41,9 @@ const defaultDevice = () =>
       : 'Desktop computer'
 
 export function DevicePairing({
+  manage,
   source,
+  profileId,
   invitation = '',
   joiningServer,
   onInstalling,
@@ -77,17 +81,23 @@ export function DevicePairing({
       if (id) void updatePairing(id, 'cancel').catch(() => {})
     }
   }, [])
-  function fail(e: unknown) {
-    setError(friendlyError(e))
-    const code = (e as { code?: string })?.code
-    if (['pair_invalid', 'pair_ended', 'pair_changed'].includes(code ?? '')) {
-      const id = session.current
-      session.current = ''
-      if (id) void updatePairing(id, 'cancel').catch(() => {})
-      setView(null)
-      setMatched(false)
-    }
-  }
+  const [problem, setProblem] = useState<'duplicate' | 'expired'>()
+  const fail = useCallback(
+    (e: unknown) => {
+      setError(friendlyError(e))
+      const code = (e as { code?: string })?.code
+      if (manage && (code === 'profile_exists' || code === 'pair_ended'))
+        setProblem(code === 'profile_exists' ? 'duplicate' : 'expired')
+      if (['profile_exists', 'pair_invalid', 'pair_ended', 'pair_changed'].includes(code ?? '')) {
+        const id = session.current
+        session.current = ''
+        if (id) void updatePairing(id, 'cancel').catch(() => {})
+        setView(null)
+        setMatched(false)
+      }
+    },
+    [manage],
+  )
   useEffect(() => {
     if (!['invite', 'compare', 'review'].includes(kind ?? '') || pending) return
     const id = session.current
@@ -110,7 +120,7 @@ export function DevicePairing({
       active = false
       clearTimeout(timeout)
     }
-  }, [kind, pending])
+  }, [kind, pending, fail])
 
   async function begin() {
     const id = crypto.randomUUID()
@@ -122,7 +132,7 @@ export function DevicePairing({
     try {
       let result: PairView
       if (source) {
-        result = await startPairing(id)
+        result = await startPairing(id, profileId)
       } else {
         const details = readInvitation(input, code)
         result = await joinPairing(id, details.target, details.code, name.trim())
@@ -136,7 +146,7 @@ export function DevicePairing({
       if (mounted.current && session.current === id) {
         session.current = ''
         setView(null)
-        setError(friendlyError(e))
+        fail(e)
       }
     } finally {
       if (mounted.current && (!session.current || session.current === id)) setPending(false)
@@ -151,12 +161,14 @@ export function DevicePairing({
     try {
       const next = await updatePairing(id, action)
       if (next.kind === 'linked') {
-        clearBackupReminder()
-        onInstalled?.()
+        if (!manage) clearBackupReminder()
+        onInstalled?.(next.name)
       }
       if (!mounted.current || session.current !== id) return
       session.current = ''
-      setView(next)
+      if (manage && next.kind === 'linked') onLinked(next.name)
+      else if (manage && action === 'cancel') onClose()
+      else setView(next)
     } catch (e) {
       if (mounted.current) fail(e)
     } finally {
@@ -174,6 +186,42 @@ export function DevicePairing({
       setError('Select the link and copy it using your keyboard.')
     }
   }
+  if (manage && problem)
+    return (
+      <div className="local-page">
+        <Title tabIndex={-1}>Link this computer</Title>
+        <p>Your profiles and server choices are unchanged.</p>
+        <div className="local-warning" role="alert">
+          <strong>
+            {problem === 'duplicate' ? 'This profile is already here' : 'That code expired'}
+          </strong>
+          <p>
+            {problem === 'duplicate'
+              ? 'Choose the profile when you connect.'
+              : 'Open Link a device on your trusted computer to get a new code.'}
+          </p>
+        </div>
+        <footer>
+          <button className="button secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="button primary"
+            onClick={() => {
+              if (problem === 'duplicate') onClose()
+              else {
+                setInput('')
+                setCode('')
+                setProblem(undefined)
+                setError('')
+              }
+            }}
+          >
+            {problem === 'duplicate' ? 'View profiles' : 'Enter new code'}
+          </button>
+        </footer>
+      </div>
+    )
   const link = view?.kind === 'invite' ? pairingLink(view.target, view.code) : ''
   const hasLink = input.trim().toLowerCase().startsWith('sideband:')
   const destination = hasLink ? invitationAddress(input) : ''
@@ -212,7 +260,7 @@ export function DevicePairing({
             >
               <p>On your trusted computer, open Profile and devices and choose Link a device.</p>
               <label>
-                Pairing link or sync server address
+                {manage ? 'Sync server or private link' : 'Pairing link or sync server address'}
                 <input
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
@@ -239,7 +287,7 @@ export function DevicePairing({
                 </label>
               )}
               <label>
-                Name of this computer
+                {manage ? 'Name this computer' : 'Name of this computer'}
                 <input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -247,14 +295,22 @@ export function DevicePairing({
                   required
                 />
               </label>
-              <div className={joiningServer ? 'profile-confirm-actions' : undefined}>
+              <div
+                className={
+                  manage
+                    ? 'local-pair-actions'
+                    : joiningServer
+                      ? 'profile-confirm-actions'
+                      : undefined
+                }
+              >
                 <button
                   className="button primary"
                   disabled={pending || !name.trim() || !input.trim() || (!hasLink && !code.trim())}
                 >
-                  {pending ? 'Requesting access…' : 'Request access'}
+                  {pending ? 'Requesting access…' : manage ? 'Continue' : 'Request access'}
                 </button>
-                {joiningServer && (
+                {(manage || joiningServer) && (
                   <button
                     type="button"
                     className="button secondary"
@@ -311,7 +367,11 @@ export function DevicePairing({
       {(view?.kind === 'review' || view?.kind === 'compare') && (
         <>
           <Title ref={heading} className="profile-task-title" tabIndex={-1}>
-            {source ? 'Allow ' + view.device + '?' : 'Check the phrase'}
+            {source
+              ? 'Allow ' + view.device + '?'
+              : manage
+                ? 'Check the words'
+                : 'Check the phrase'}
           </Title>
           <p>
             {view.kind === 'review'

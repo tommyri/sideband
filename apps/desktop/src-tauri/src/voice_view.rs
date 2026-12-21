@@ -70,6 +70,9 @@ pub struct MemberView {
     pub deleted: bool,
     pub other_roles: Vec<String>,
     pub can_timeout: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub avatar_id: Option<String>,
 }
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -290,6 +293,11 @@ fn member_view(
         .map_err(super::commands::api_error)?
         .unwrap_or(1.0);
     Ok(MemberView {
+        avatar_id: user
+            .avatar_attachment_id
+            .as_deref()
+            .and_then(|bytes| Id::try_from(bytes).ok())
+            .map(|id| id.to_string()),
         id: key.to_string(),
         username: user.username.clone(),
         display_name: user.display_name.clone(),

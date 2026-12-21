@@ -9,4 +9,4 @@ bot: boolean,
  * An account an operator deleted. Kept so old messages, invites and
  * direct messages can still name it; left out of lists and pickers.
  */
-deleted: boolean, otherRoles: Array<string>, canTimeout: boolean, };
+deleted: boolean, otherRoles: Array<string>, canTimeout: boolean, avatarId?: string, };

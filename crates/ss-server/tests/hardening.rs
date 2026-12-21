@@ -347,6 +347,7 @@ async fn display_names_need_change_nickname_and_are_normalized() {
     let (_bea_id, mut bea) = world.member(owner, "bea").await;
     let rename = |name: &str| {
         Msg::UpdateProfile(v1::UpdateProfile {
+            avatar_revision: 1,
             display_name: name.into(),
             avatar_attachment_id: None,
         })

@@ -35,6 +35,31 @@ impl AttachmentSession {
             .multipart(form)
             .send()
             .await?;
+        Self::upload_id(response).await
+    }
+    /// Last published picture revision for the authenticated account, including removals.
+    pub async fn photo_revision(&self) -> Result<i64, Error> {
+        let response = self
+            .http
+            .get(self.base.join("api/v1/me/photo").expect("static URL"))
+            .bearer_auth(&self.token)
+            .send()
+            .await?;
+        Ok(serde_json::from_slice(&read_bounded(response, 128).await?)?)
+    }
+    /// Upload a normalized picture without publishing it until UpdateProfile.
+    pub async fn upload_photo(&self, jpeg: Vec<u8>) -> Result<Id, Error> {
+        let response = self
+            .http
+            .post(self.base.join("api/v1/me/photo").expect("static URL"))
+            .bearer_auth(&self.token)
+            .header("Content-Type", "image/jpeg")
+            .body(jpeg)
+            .send()
+            .await?;
+        Self::upload_id(response).await
+    }
+    async fn upload_id(response: reqwest::Response) -> Result<Id, Error> {
         let body = read_bounded(response, 64 * 1024).await?;
         let uploaded: Uploaded = serde_json::from_slice(&body)?;
         let bytes = base64::engine::general_purpose::STANDARD

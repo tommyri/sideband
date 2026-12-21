@@ -2049,3 +2049,12 @@ textarea:focus-visible {
 .recovery-banner.restored strong {
   color: var(--mint);
 }
+
+.member-photo {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  pointer-events: none;
+}

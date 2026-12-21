@@ -26,7 +26,14 @@ export function SyncActivity({
   const checking = checkedAt === progress
   const [error, setError] = useState('')
   useEffect(() => heading.current?.focus(), [])
-  const summary = syncSummary(progress, servers)
+  const summary = progress.servers.length
+    ? syncSummary(progress, servers)
+    : {
+        heading: progress.server ? 'Saved on this device' : 'Sync is off on this computer',
+        detail: progress.server
+          ? 'Your sync server is unavailable.'
+          : 'Your local profile and memberships are still here.',
+      }
   const settled = progress.servers.every((s) => s.current)
   async function check() {
     setCheckedAt(progress)

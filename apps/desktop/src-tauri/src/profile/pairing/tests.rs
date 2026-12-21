@@ -121,7 +121,7 @@ mod desktop {
         }
         async fn invite(&self) -> String {
             let PairView::Invite { code, .. } =
-                pair_start(self.state(), self.app.state(), "dialog".into())
+                pair_start(self.state(), self.app.state(), "dialog".into(), None)
                     .await
                     .unwrap()
             else {
@@ -190,7 +190,7 @@ mod desktop {
             settings.profile_sync = true;
             client.save_server_settings(&settings).await.unwrap();
             state.clients().insert(client).unwrap();
-            relay::choose_sync_server(mac.state(), id.as_str().into())
+            relay::choose_sync_server(mac.state(), id.as_str().into(), None, false)
                 .await
                 .unwrap();
         }

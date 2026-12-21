@@ -19,7 +19,9 @@ pub(crate) mod catalog;
 pub(crate) mod devices;
 #[cfg(test)]
 mod loopback_relay;
+pub(crate) mod management;
 pub(crate) mod pairing;
+pub(crate) mod photos;
 pub(crate) mod relay;
 pub(crate) mod selection;
 pub(crate) mod server_password;
@@ -56,6 +58,10 @@ struct Record {
     // Local comparison point for an explicit sync after editing this device's profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous_appearance: Option<String>,
+    // None for legacy private photos, zero after declining, positive for a
+    // published photo or an explicit removal. Never infer consent from bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    photo_revision: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paired_relay: Option<relay::SyncServer>,
     // This computer's name in the device list. Chosen once from the system.
@@ -139,6 +145,7 @@ fn create(path: &Path, name: &str, vault: &impl Vault) -> Result<String, ApiErro
         catalog::PortableProfile {
             name: name.to_owned(),
             photo: None,
+            photo_revision: None,
             preferences: std::collections::BTreeMap::new(),
             names: std::collections::BTreeMap::new(),
             memberships: Vec::new(),
@@ -168,6 +175,12 @@ fn install(
     roots: &[u8; 64],
     vault: &impl Vault,
 ) -> Result<String, ApiError> {
+    if management::pending(path)
+        .try_exists()
+        .map_err(storage_error)?
+    {
+        return Err(management::unfinished());
+    }
     let parent = path
         .parent()
         .ok_or_else(|| storage_error("missing directory"))?;
@@ -192,6 +205,7 @@ fn install(
             synced: None,
         },
         previous_appearance: None,
+        photo_revision: portable.photo_revision,
         paired_relay,
         device_name: None,
         devices: portable.devices,
@@ -296,7 +310,7 @@ fn read_membership_root(key_id: &str, vault: &impl Vault) -> Result<Zeroizing<[u
 pub async fn get_local_profile(state: State<'_, AppState>) -> Result<Option<String>, ApiError> {
     let path = state.profile_path.clone();
     tokio::task::spawn_blocking(move || {
-        let profile = record(&path)?;
+        let profile = record(&selection::default_path(&path)?)?;
         vault::available(profile.as_ref().map(|p| p.profile.key_id.as_str()))?;
         Ok(profile.map(|p| p.profile.name))
     })
@@ -304,18 +318,43 @@ pub async fn get_local_profile(state: State<'_, AppState>) -> Result<Option<Stri
     .map_err(storage_error)?
 }
 
-fn appearance_id(name: &str, photo: Option<&str>) -> String {
+fn appearance_id(name: &str, photo: Option<&str>, revision: Option<i64>) -> String {
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     hash.update(name.as_bytes());
     hash.update(&[0]);
     hash.update(photo.unwrap_or_default().as_bytes());
+    if let Some(revision) = revision {
+        hash.update(&revision.to_be_bytes());
+    }
     URL_SAFE_NO_PAD.encode(hash.finish().as_ref())
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProfileDetails {
     name: String,
     photo: Option<String>,
+    photo_revision: Option<i64>,
+    editor_revision: String,
+    delivery: Vec<photos::Delivery>,
+}
+
+impl ProfileDetails {
+    fn read(current: &Record) -> Self {
+        let appearance = appearance_id(
+            &current.profile.name,
+            current.profile.photo.as_deref(),
+            current.photo_revision,
+        );
+        Self {
+            name: current.profile.name.clone(),
+            photo: current.profile.photo.clone(),
+            photo_revision: current.photo_revision,
+            // Bind the draft to one installation of this slot as well as its saved contents.
+            editor_revision: appearance_id(&current.profile.key_id, Some(&appearance), None),
+            delivery: Vec::new(),
+        }
+    }
 }
 
 #[tauri::command]
@@ -326,13 +365,10 @@ pub async fn get_profile_details(
     let path = state.profile_path.clone();
     tokio::task::spawn_blocking(move || {
         let path = match profile_id.as_deref() {
-            None | Some("primary") => path,
+            None => selection::default_path(&path)?,
             Some(slot) => selection::path_for(&path, slot)?,
         };
-        Ok(record(&path)?.map(|p| ProfileDetails {
-            name: p.profile.name,
-            photo: p.profile.photo,
-        }))
+        Ok(record(&path)?.as_ref().map(ProfileDetails::read))
     })
     .await
     .map_err(storage_error)?
@@ -343,10 +379,13 @@ pub async fn edit_local_profile(
     state: State<'_, AppState>,
     name: String,
     photo: Option<String>,
+    profile_id: String,
+    editor_revision: String,
+    photo_action: Option<photos::Action>,
 ) -> Result<ProfileDetails, ApiError> {
-    let _operation = state.operations.lock().await;
-    let path = state.profile_path.clone();
-    tokio::task::spawn_blocking(move || {
+    let operation = state.operations.lock().await;
+    let path = selection::path_for(&state.profile_path, &profile_id)?;
+    let current = tokio::task::spawn_blocking(move || {
         let name = name.trim().to_owned();
         if !catalog::valid_name(&name, 64) {
             return Err(ApiError::new(
@@ -361,21 +400,35 @@ pub async fn edit_local_profile(
             ));
         }
         let mut current = record(&path)?.ok_or_else(catalog::missing)?;
-        if current.previous_appearance.is_none()
-            && (current.profile.name != name || current.profile.photo != photo)
-        {
-            current.previous_appearance = Some(appearance_id(
-                &current.profile.name,
-                current.profile.photo.as_deref(),
-            ));
+        if ProfileDetails::read(&current).editor_revision != editor_revision {
+            return Err(photos::changed());
         }
-        current.profile.name.clone_from(&name);
-        current.profile.photo.clone_from(&photo);
+        let before = appearance_id(
+            &current.profile.name,
+            current.profile.photo.as_deref(),
+            current.photo_revision,
+        );
+        photos::apply(&mut current, photo, photo_action)?;
+        current.profile.name = name;
+        if current.previous_appearance.is_none() {
+            current.previous_appearance = Some(before);
+        }
         catalog::persist(&path, &current)?;
-        Ok(ProfileDetails { name, photo })
+        Ok(current)
     })
     .await
-    .map_err(storage_error)?
+    .map_err(storage_error)??;
+    state.directory_changed();
+    state.profile_sync.nudge();
+    drop(operation);
+    let mut result = ProfileDetails::read(&current);
+    if matches!(
+        photo_action,
+        Some(photos::Action::Publish | photos::Action::Remove)
+    ) {
+        result.delivery = photos::deliver(&state, &profile_id, &current, None).await?;
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -410,6 +463,19 @@ mod tests {
         collections::HashMap,
         sync::{Arc, Mutex},
     };
+
+    pub(super) fn sample_photo() -> String {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(72, 72)
+            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        format!(
+            "data:image/jpeg;base64,{}",
+            STANDARD.encode(jpeg.into_inner())
+        )
+    }
+
     // Shared between the simulated devices of a test and the sync task.
     #[derive(Clone, Default)]
     pub(super) struct MemoryVault(Arc<Mutex<HashMap<String, Zeroizing<Vec<u8>>>>>);

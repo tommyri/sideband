@@ -16,11 +16,13 @@ use ss_client_core::profile_sync::RelayAccess;
 #[tauri::command]
 pub async fn replace_sync_server(
     state: State<'_, AppState>,
+    profile_id: Option<String>,
     replaced: String,
     server_id: String,
 ) -> Result<(), ApiError> {
     replace(
         &state,
+        &super::profile_path(&state, profile_id.as_deref())?,
         &replaced,
         parse_server_id(&server_id)?,
         vault::System,
@@ -46,12 +48,13 @@ fn changed_elsewhere() -> ApiError {
 
 pub(super) async fn replace(
     state: &AppState,
+    selected: &Path,
     replaced: &str,
     id: ServerId,
     vault: impl Vault + Clone + Send + 'static,
 ) -> Result<(), ApiError> {
     let _selection = state.relay_selection.lock().await;
-    let path = state.profile_path.clone();
+    let path = selected.to_owned();
     let (profile, key_id, choice) = tokio::task::spawn_blocking(move || {
         let rec = record(&path)?.ok_or_else(catalog::missing)?;
         let choice = servers::load(&path, &rec.profile.key_id)?.ok_or_else(unavailable)?;
@@ -89,7 +92,7 @@ pub(super) async fn replace(
         .into_iter()
         .map(|s| if s.id == old.id { server.clone() } else { s })
         .collect();
-    let path = state.profile_path.clone();
+    let path = selected.to_owned();
     let set = seed(
         state,
         &path,
@@ -119,11 +122,12 @@ pub(super) async fn seed(
     mut set: RelaySet,
     vault: impl Vault + Send + 'static,
 ) -> Result<RelaySet, ApiError> {
+    let owner = record(path)?.ok_or_else(catalog::missing)?.profile.key_id;
     if let Some(mut copy) = access.read(key).await.map_err(preferences::relay_failure)? {
         set.raise_above(verified_copy(key, &mut copy.ciphertext)?.relays.as_ref());
     }
     preferences::stage(state, path, vault).await?;
-    preferences::exchange(path, access, key, Some(&set)).await?;
+    preferences::exchange(path, access, key, Some(&set), &owner).await?;
     Ok(set)
 }
 

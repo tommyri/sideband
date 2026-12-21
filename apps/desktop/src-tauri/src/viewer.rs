@@ -65,11 +65,16 @@ impl ViewerStats {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Window placement, pending pixels, layout and transport quality are independent viewer properties"
+)]
 pub struct Watching {
     label: String,
     track: u32,
     popped: bool,
     state: String,
+    picture_ready: bool,
     quality: &'static str,
     tile_limited: bool,
     receiving_low: bool,
@@ -137,7 +142,7 @@ impl Viewer {
                 server,
                 track,
                 label,
-                state: "reconnecting".into(),
+                state: "connecting".into(),
                 ..Default::default()
             }),
             output: watch::Sender::new(Output::default()),
@@ -160,6 +165,9 @@ impl Viewer {
             } else {
                 stats.state.clone()
             },
+            // Let the webview place the child as soon as a frame is queued.
+            // Waiting for "playing" here would deadlock its first presentation.
+            picture_ready: stats.height > 0,
             quality: *lock(&self.quality),
             receiving_low: stats.rendition == 1,
             tile_limited: sub
@@ -438,7 +446,6 @@ struct Playback {
     timing: Playout,
     last_frame: Instant,
     last_request: Option<Instant>,
-    reconnecting: bool,
     lost: bool,
     rendition: u8,
     bytes: u32,
@@ -462,7 +469,6 @@ impl Playback {
             timing: Playout::default(),
             last_frame: Instant::now(),
             last_request: None,
-            reconnecting: true,
             lost: false,
             rendition: 0,
             bytes: 0,
@@ -556,7 +562,13 @@ impl Playback {
     /// deadline, even as new ones arrive. Never replay a backlog on unmute.
     fn schedule(&mut self, now: Instant, audio: Option<u32>, stats: &Mutex<ViewerStats>) {
         if now.duration_since(self.last_frame) > Duration::from_secs(1) {
-            self.reconnecting = true;
+            if self.picture.is_some() {
+                let mut s = lock(stats);
+                s.height = 0;
+                if s.state == "playing" {
+                    s.state = "reconnecting".into();
+                }
+            }
             self.picture = None;
             self.awaiting_draw = false;
             self.reset_queue();
@@ -606,19 +618,26 @@ impl Playback {
             self.picture = Some(next.picture);
             self.awaiting_draw = true;
             self.frames = self.frames.saturating_add(1);
-            self.reconnecting = false;
         }
     }
 
-    /// Update the shared statistics and return the overlay text.
+    // Audio, decoding and even a scheduled frame do not prove the viewer
+    // saw a picture. Only count a successful native presentation, once.
+    fn submitted(&mut self, stats: &Mutex<ViewerStats>) {
+        if self.awaiting_draw {
+            let mut s = lock(stats);
+            s.submitted += 1;
+            if s.state != "playing" {
+                s.state = "playing".into();
+            }
+            self.awaiting_draw = false;
+        }
+    }
+
+    /// Update the shared statistics and return the optional diagnostic text.
+    /// The active webview owns the accessible waiting slate in all views.
     fn overlay(&mut self, stats: &Mutex<ViewerStats>, shown: bool) -> Option<String> {
         let mut s = lock(stats);
-        s.state = if self.reconnecting {
-            "reconnecting"
-        } else {
-            "playing"
-        }
-        .into();
         if self.measure.elapsed() >= Duration::from_secs(1) {
             let seconds = self.measure.elapsed().as_secs_f64();
             s.fps = f64::from(self.frames) / seconds;
@@ -627,9 +646,7 @@ impl Playback {
             self.bytes = 0;
             self.measure = Instant::now();
         }
-        if self.reconnecting {
-            Some("Reconnecting stream...".to_owned())
-        } else if shown {
+        if shown && self.picture.is_some() {
             Some(format!(
                 "{} {} {:.0} FPS {:.1} Mb/s skew {} ms dropped {}",
                 s.backend,
@@ -646,7 +663,7 @@ impl Playback {
 
     /// Whether to ask the sender for a keyframe now, at most once a second.
     fn keyframe_due(&mut self) -> bool {
-        let due = (self.reconnecting || self.lost)
+        let due = (self.picture.is_none() || self.lost)
             && self
                 .last_request
                 .is_none_or(|at| at.elapsed() > Duration::from_secs(1));
@@ -729,6 +746,7 @@ async fn run(
                         subscription.pause().await.map_err(|e| e.to_string())?;
                         lock(stats).clear_picture("paused");
                     } else {
+                        lock(stats).clear_picture(if current == 0 { "private" } else { "connecting" });
                         // The first group after a hidden interval must already have the new cap.
                         let tile = *viewer.tile.borrow();
                         subscription.set_video_tile(tile).await.map_err(|e| e.to_string())?;
@@ -750,9 +768,8 @@ async fn run(
                 let text = playback.overlay(stats, viewer.overlay.load(Ordering::Relaxed));
                 if let Some(gpu) = &mut gpu {
                     let submitted = gpu.draw_timed(playback.picture.as_ref(), text.as_deref(), None)?;
-                    if submitted && playback.awaiting_draw {
-                        lock(stats).submitted += 1;
-                        playback.awaiting_draw = false;
+                    if submitted {
+                        playback.submitted(stats);
                     }
                 }
                 if playback.keyframe_due() {
@@ -785,6 +802,44 @@ mod tests {
     }
 
     #[test]
+    fn interruptions_only_follow_a_submitted_picture_on_the_current_route() {
+        let player = Viewer::new("night".into(), 7, "viewer-a".into(), std::sync::Weak::new());
+        let stats = &player.stats;
+        let snapshot = || {
+            let view = player.summary("night").unwrap();
+            (view.state, view.picture_ready)
+        };
+        let mut p = Playback::new();
+        let start = Instant::now();
+        let stall = Duration::from_secs(3);
+        assert_eq!(snapshot(), ("connecting".into(), false));
+        p.enqueue(frame(0), start, false, stats);
+        p.schedule(start, Some(0), stats);
+        assert_eq!(snapshot(), ("connecting".into(), true));
+        // Delayed, hidden or unsuccessful drawing, even after keyframe retries.
+        p.schedule(start + stall, None, stats);
+        assert!(p.keyframe_due());
+        assert_eq!(snapshot(), ("connecting".into(), false));
+        for i in 1..=2 {
+            let now = start + stall * i;
+            p.enqueue(frame(0), now, false, stats);
+            p.schedule(now, None, stats);
+            p.submitted(stats);
+            p.submitted(stats);
+            assert_eq!(lock(stats).submitted, u64::from(i));
+            assert_eq!(snapshot(), ("playing".into(), true));
+            p.schedule(now + stall, None, stats);
+            assert_eq!(snapshot(), ("reconnecting".into(), false));
+        }
+        lock(stats).clear_picture("private");
+        assert_eq!(snapshot(), ("private".into(), false));
+        lock(stats).clear_picture("connecting");
+        let mut next = Playback::new();
+        next.schedule(Instant::now() + stall, None, stats);
+        assert_eq!(snapshot(), ("connecting".into(), false));
+    }
+
+    #[test]
     fn sustained_skew_cannot_starve_picture_with_sound_or_after_deafen() {
         for skew in [-90_i32, 90, 0] {
             let mut playback = Playback::new();
@@ -804,7 +859,7 @@ mod tests {
                 }
                 let shown = playback.frames - before;
                 assert!(shown >= 48, "{skew} ms, second {second}: {shown} pictures");
-                assert!(!playback.reconnecting);
+                assert!(playback.picture.is_some());
                 assert!(lock(&stats).first_picture_ms.unwrap() < 100);
             }
             let stats = lock(&stats);
@@ -867,7 +922,7 @@ mod tests {
         p.enqueue(frame(0), resumed, false, &stats);
         p.schedule(resumed, None, &stats);
         assert_eq!(p.frames, 2);
-        assert!(!p.reconnecting);
+        assert!(p.picture.is_some());
     }
 
     #[test]

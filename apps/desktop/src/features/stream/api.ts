@@ -70,8 +70,12 @@ export type Sound = ShareMix & { deafened: boolean }
 export const viewerSound = (label: string, mix?: ShareMix) =>
   invokeBridge<Sound | null>('viewer_sound', { label, mix })
 
-export interface Watching {
+export interface ViewerPlayback {
+  state: 'connecting' | 'playing' | 'reconnecting' | 'paused' | 'private'
+  pictureReady: boolean
   sound: Sound | null
+}
+export interface Watching extends ViewerPlayback {
   quality: Playback
   tileLimited: boolean
   receivingLow: boolean
@@ -81,7 +85,6 @@ export interface Watching {
   label: string
   track: number
   popped: boolean
-  state: string
 }
 export interface Snapshot {
   canShare: boolean
@@ -112,7 +115,7 @@ export const cancelChange = (id: string) => invokeBridge<void>('cancel_share_cha
 export const privacy = (id: string, paused: boolean, replacement?: Replacement) =>
   invokeBridge<Share>('share_privacy', { id, paused, replacement })
 export const popupPlayback = (label: string) =>
-  invokeBridge<{ paused: boolean; sound: Sound | null }>('popup_playback', { label })
+  invokeBridge<ViewerPlayback>('popup_playback', { label })
 export const stopSound = (id: string) => invokeBridge<void>('stop_share_sound', { id })
 export const stop = () => invokeBridge<void>('stop_screen_share')
 export const watch = (serverId: string, trackId: number) =>

@@ -103,6 +103,8 @@ pub fn router_shared(
     let signed = Arc::new(TransferGate::new(files.transfers_per_account()));
     Router::new()
         .route("/api/v1/attachments", post(upload))
+        .route("/api/v1/me/photo", get(photo_revision))
+        .route("/api/v1/me/photo", post(upload_photo))
         .route(
             "/api/v1/attachments/{attachment_id}/{filename}",
             get(download),
@@ -121,6 +123,71 @@ pub fn router_shared(
 #[derive(Deserialize)]
 struct DownloadQuery {
     token: Option<String>,
+}
+
+async fn photo_revision(
+    State(state): State<FilesState>,
+    headers: HeaderMap,
+) -> Result<Json<i64>, HttpError> {
+    let user = caller(&state.auth, &headers).await?;
+    let mut conn = state
+        .perms
+        .pool()
+        .read()
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    users::photo_revision(&mut conn, user)
+        .await
+        .map(Json)
+        .map_err(|_| HttpError::Internal)
+}
+
+// Profile pictures are independent of channel attachments. They have no
+// signed link. Only the uploader can see an unpublished image.
+async fn upload_photo(
+    State(state): State<FilesState>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Json<Value>, HttpError> {
+    let user = caller(&state.auth, &headers).await?;
+    state.uploads.check(&user).map_err(HttpError::RateLimited)?;
+    let _transfer = state.transfers.enter(user)?;
+    let bytes = axum::body::to_bytes(body, 48 * 1024)
+        .await
+        .map_err(|_| HttpError::Payload("photo is too large"))?;
+    let jpeg = tokio::task::spawn_blocking(move || normalize_photo(&bytes))
+        .await
+        .map_err(|_| HttpError::Internal)?
+        .ok_or(HttpError::BadRequest("use a square JPEG up to 128 pixels"))?;
+    let saved = state
+        .files
+        .save(user, "photo.jpg", &jpeg)
+        .await
+        .map_err(save_error)?;
+    let mut conn = state.perms.pool().write().await;
+    attachments::mark_photo(&mut conn, saved.id)
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    Ok(Json(json!({"attachmentId": b64(&saved.id.as_bytes())})))
+}
+
+fn normalize_photo(bytes: &[u8]) -> Option<Vec<u8>> {
+    // Check dimensions before allocating pixels. Re-encoding from RGB strips
+    // EXIF, profiles, comments and any data following the image.
+    let reader =
+        image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
+    let (w, h) = reader.into_dimensions().ok()?;
+    if w != h || !(1..=128).contains(&w) {
+        return None;
+    }
+    let rgb = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)
+        .ok()?
+        .into_rgb8();
+    let mut clean = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut clean, 90)
+        .encode_image(&rgb)
+        .ok()?;
+    (clean.len() <= 64 * 1024).then_some(clean)
 }
 
 async fn upload(

@@ -486,6 +486,7 @@ pub async fn connect(
             std::sync::Arc::downgrade(clients.get(&key).expect("just inserted")),
         )
     };
+    crate::profile::photos::on_connect(&app, &key);
     crate::views::watch_server(app.clone(), key.clone(), source.clone(), view_events);
     state.diagnostics.record("Server connected");
     state.directory_changed();
@@ -507,6 +508,12 @@ pub async fn connect(
                 )
             {
                 continue;
+            }
+            if matches!(
+                incoming,
+                ClientEvent::Connection(ConnectionState::Connected)
+            ) {
+                crate::profile::photos::on_connect(&app, &key);
             }
             app.state::<AppState>().diagnostics.observe(&incoming);
             crate::notifications::observe(&app, &event_server_id, &notification_store, &incoming)

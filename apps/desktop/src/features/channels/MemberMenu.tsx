@@ -1,3 +1,4 @@
+import { ParticipantAvatar } from './ParticipantAvatar'
 import { MemberTimeout } from './MemberTimeout'
 import { openDm } from '../dm/api'
 import { errorText } from '../chat/api'
@@ -101,7 +102,14 @@ export function MemberMenu({
       aria-labelledby="member-menu-title"
     >
       <header>
-        <div className="live-avatar">{member.username.slice(0, 2)}</div>
+        <div className="live-avatar">
+          <ParticipantAvatar
+            server={server}
+            name={member.displayName || member.username}
+            user={member.id}
+            avatar={member.avatarId ?? null}
+          />
+        </div>
         <div>
           <h2 id="member-menu-title">{member.displayName || member.username}</h2>
           <p>@{member.username}</p>

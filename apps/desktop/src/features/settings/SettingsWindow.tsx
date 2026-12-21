@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { useProfileEdits } from '../profile/useProfileEdits'
 import { SettingsLeaveGuard } from './SettingsLeaveGuard'
-import { useProfileDetails } from '../profile/details'
+import { ProfileManager } from '../profile/ProfileManager'
 import { ProfileSettings } from '../profile/ProfileSettings'
 import { SyncServers } from '../profile/SyncServers'
 import { TaskHeadingLevel } from '../profile/headingLevel'
@@ -56,7 +56,7 @@ const icons = {
   help: CircleQuestionMark,
 }
 
-function SyncPage() {
+function SyncPage({ profileId }: { profileId?: string }) {
   const [profile, setProfile] = useState<string | null>()
   const [error, setError] = useState('')
   // Sync activity is a nested task: it replaces the page heading below the way back.
@@ -77,7 +77,7 @@ function SyncPage() {
   }, [])
   return (
     <div className="settings-page">
-      {!activity && (
+      {!activity && !profile && (
         <h2 className="settings-page-title" tabIndex={-1}>
           {sections.sync}
         </h2>
@@ -108,9 +108,11 @@ function SyncPage() {
       ) : (
         <TaskHeadingLevel.Provider value={2}>
           <SyncServers
+            key={profileId}
+            profileId={profileId}
             activity={activity}
             onActivity={setActivity}
-            onManageBackup={() => openSettings('profile', { profileSection: 'backup' })}
+            onManageBackup={() => openSettings('profile', { profileSection: 'backup', profileId })}
           />
         </TaskHeadingLevel.Provider>
       )}
@@ -147,7 +149,7 @@ function WindowContents({
   const dialog = useRef<HTMLDialogElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const profileEdits = useProfileEdits()
-  const deviceName = useProfileDetails((s) => s.profile?.name)
+  const [managedProfile, setManagedProfile] = useState(route.profileId)
   const visit = useSettings((state) => state.visit)
   const [installing, setInstalling] = useState(false)
   const availableUpdate = useUpdates((state) => state.status?.version)
@@ -279,24 +281,25 @@ function WindowContents({
               </h2>
             )}
             {section === 'profile' && (
-              <ProfileSettings
-                embedded
-                title={
-                  route.profileSection === 'device' && deviceName
-                    ? `Device profile · ${deviceName}`
-                    : sections.profile
+              <ProfileManager
+                key={visit}
+                profileId={profileEdits.dirty ? profileEdits.profileId : managedProfile}
+                onSelect={setManagedProfile}
+                initial={
+                  profileEdits.dirty
+                    ? 'edit'
+                    : route.profileSection === 'device'
+                      ? 'manage'
+                      : route.profileSection
                 }
                 edits={profileEdits}
                 focusName={route.focusProfileName}
-                key={visit}
-                initialSection={
-                  route.profileSection === 'device' ? 'home' : (route.profileSection ?? 'home')
-                }
                 onInstalling={setInstalling}
-                close={close}
               />
             )}
-            {section === 'sync' && <SyncPage />}
+            {section === 'sync' && (
+              <SyncPage profileId={managedProfile ?? server?.connectedProfileId} />
+            )}
             {section === 'audio' && (
               <AudioSettings
                 close={close}

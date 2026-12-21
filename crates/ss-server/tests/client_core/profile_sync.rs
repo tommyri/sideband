@@ -292,11 +292,25 @@ async fn a_removed_device_cannot_replace_the_copy_its_paired_device_keeps_syncin
         );
     }
     assert!(removed.relay_copy(&key).await.is_err());
+    assert!(
+        removed
+            .relay_access()
+            .unwrap()
+            .delete_copy(&key, &etag)
+            .await
+            .is_err()
+    );
     let current = kept.relay_copy(&key).await.unwrap().unwrap();
     assert_eq!(current.ciphertext, copy);
     kept.write_relay_copy(&key, Some(&current.etag), key.seal(b"next").unwrap())
         .await
         .unwrap();
+    let access = kept.relay_access().unwrap();
+    assert!(access.delete_copy(&key, &current.etag).await.is_err());
+    assert!(access.delete_copy(&key, "*").await.is_err());
+    let fresh = access.read(&key).await.unwrap().unwrap();
+    access.delete_copy(&key, &fresh.etag).await.unwrap();
+    assert!(access.read(&key).await.unwrap().is_none());
     removed.close().await;
     kept.close().await;
     http.abort();

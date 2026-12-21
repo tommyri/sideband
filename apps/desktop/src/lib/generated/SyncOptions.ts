@@ -9,4 +9,4 @@ chosen: SyncServer | null,
 /**
  * Every sync server this profile uses, at most two.
  */
-servers: Array<SyncServer>, available: Array<SyncServer>, unchecked: number, };
+servers: Array<SyncServer>, profileId: string, profileName: string, thisDevice: string | null, otherDevices: Array<string>, stopped: boolean, stored: Array<SyncServer>, available: Array<SyncServer>, unchecked: number, };

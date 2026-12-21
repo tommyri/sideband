@@ -224,6 +224,27 @@ impl AttachmentRow {
     }
 }
 
+/// Record the provenance of the sanitized copy before returning its id.
+pub(crate) async fn mark_photo(conn: &mut SqliteConnection, id: Id) -> Result<(), Error> {
+    db(
+        sqlx::query("INSERT INTO profile_photo_uploads (attachment_id) VALUES (?)")
+            .bind(id)
+            .execute(conn)
+            .await,
+    )?;
+    Ok(())
+}
+
+/// Profile uploads must never be repurposed as message files or icons.
+pub(crate) async fn is_photo(conn: &mut SqliteConnection, id: Id) -> Result<bool, Error> {
+    db(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM profile_photo_uploads WHERE attachment_id = ?)",
+    )
+    .bind(id)
+    .fetch_one(conn)
+    .await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{NewAttachment, delete, get, insert, list_for_message, set_message};

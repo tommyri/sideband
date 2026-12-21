@@ -337,6 +337,7 @@ export function SearchPanel({
                   </span>
                   <span className="search-result-avatar">
                     <ParticipantAvatar
+                      server={server}
                       name={row.authorName}
                       user={row.authorId ?? row.authorName}
                     />

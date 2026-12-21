@@ -150,6 +150,13 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         profile::pairing::pair_update,
         profile::create_local_profile,
         profile::get_local_profile,
+        profile::management::local_profiles,
+        profile::management::remove_local_profile,
+        profile::photos::retry_profile_photo,
+        profile::photos::load_member_photo,
+        profile::relay::removal::remove_sync_server,
+        profile::relay::removal::review_sync_copy,
+        profile::relay::removal::delete_sync_copy,
         profile::get_profile_details,
         profile::selection::server_profile_choices,
         profile::selection::set_server_default,
@@ -277,7 +284,9 @@ fn apply_display(
 
 /// App state, background tasks, the app menu and the tray.
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    app.manage(AppState::open(&app.path().app_data_dir()?)?);
+    let state = AppState::open(&app.path().app_data_dir()?)?;
+    profile::management::resume_cleanup(&state);
+    app.manage(state);
     // macOS dispatches URL opens to the running app without a second
     // process. The main window may be minimized or hidden in the tray.
     #[cfg(target_os = "macos")]

@@ -503,6 +503,7 @@ async fn who_reacted_names_members_as_the_author_line_does() {
         .code;
     client
         .update_profile(v1::UpdateProfile {
+            avatar_revision: 1,
             display_name: "Alex".into(),
             ..Default::default()
         })
@@ -529,6 +530,7 @@ async fn who_reacted_names_members_as_the_author_line_does() {
     bob.client(&world.address.id().unwrap())
         .unwrap()
         .update_profile(v1::UpdateProfile {
+            avatar_revision: 1,
             display_name: "Bobby".into(),
             ..Default::default()
         })

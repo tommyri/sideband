@@ -19,6 +19,8 @@ pub(crate) use ss_client_core::profile::{Membership, valid_name};
 pub(crate) struct PortableProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) photo_revision: Option<i64>,
     pub name: String,
     pub memberships: Vec<Membership>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -74,6 +76,7 @@ impl PortableProfile {
     pub(crate) fn validate(&self) -> Result<(), ApiError> {
         if !valid_name(&self.name, 64)
             || !valid_photo(self.photo.as_deref())
+            || self.photo_revision.is_some_and(|value| value < 0)
             || self.memberships.len() > 4096
         {
             return Err(invalid());
@@ -102,6 +105,7 @@ pub(crate) fn snapshot(path: &Path) -> Result<PortableProfile, ApiError> {
         names: super::selection::effective_names(path, &current)?,
         name: current.profile.name,
         photo: current.profile.photo,
+        photo_revision: current.photo_revision,
         memberships: current.profile.memberships,
         roster: current.profile.roster,
         relays: None,
@@ -361,6 +365,7 @@ mod tests {
         };
         let mut p = PortableProfile {
             photo: None,
+            photo_revision: None,
             name: "Sam".into(),
             preferences: std::collections::BTreeMap::new(),
             names: std::collections::BTreeMap::new(),

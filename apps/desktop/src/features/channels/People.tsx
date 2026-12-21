@@ -50,7 +50,12 @@ const Tile = memo(function Tile({ server, participant, member, own, onMenu }: Ti
       data-speaking={speaking || undefined}
     >
       <MemberActions server={server} member={member} className="tile-member" onMenu={onMenu}>
-        <ParticipantAvatar name={name} user={userId} />
+        <ParticipantAvatar
+          server={server}
+          avatar={member.avatarId ?? null}
+          name={name}
+          user={userId}
+        />
         <span className="tile-caption">
           {speaking && <AudioLines size={19} aria-label="Speaking" />}
           <strong title={name}>

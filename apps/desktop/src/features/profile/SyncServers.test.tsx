@@ -14,11 +14,19 @@ const friday = {
   target: { host: 'games.example', port: 443, httpsPort: 443 },
   hasPublicIcon: false,
 }
+const scope = {
+  profileId: 'primary',
+  stopped: false,
+  profileName: 'Alex',
+  thisDevice: 'Gaming PC',
+  otherDevices: ['MacBook'],
+  stored: [],
+}
 let options: SyncOptions
 let progress: ProfileSyncStatus
 beforeEach(() => {
   vi.resetAllMocks()
-  options = { available: [friday], chosen: null, servers: [], unchecked: 0 }
+  options = { ...scope, available: [friday], chosen: null, servers: [], unchecked: 0 }
   progress = { server: null, pending: false, reached: null, servers: [] }
   vi.mocked(invokeBridge).mockImplementation(async (command) =>
     command === 'sync_server_list'
@@ -83,13 +91,17 @@ it('previews the community, allows cancelling and acknowledges only a confirmed 
   fireEvent.click(screen.getByRole('button', { name: 'Choose Friday Games' }))
   fireEvent.click(screen.getByRole('button', { name: 'Use this server' }))
   expect(await screen.findByText('Encrypted profile copy saved.')).toBeVisible()
-  expect(invokeBridge).toHaveBeenCalledWith('choose_sync_server', { serverId: friday.id })
+  expect(invokeBridge).toHaveBeenCalledWith('choose_sync_server', {
+    serverId: friday.id,
+    refreshOnly: false,
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'View sync activity' }))
   fireEvent.click(screen.getByRole('button', { name: 'Verify saved copy' }))
   expect(await screen.findByText('Sideband opened and verified your encrypted copy.')).toBeVisible()
 })
 
 it('shows a distinct recovery action and can recheck an empty eligibility list', async () => {
-  options = { available: [], chosen: null, servers: [], unchecked: 1 }
+  options = { ...scope, available: [], chosen: null, servers: [], unchecked: 1 }
   const manage = vi.fn()
   render(<SyncServers onManageBackup={manage} />)
   expect(await screen.findByRole('heading', { name: 'No sync servers available' })).toBeVisible()
@@ -112,12 +124,13 @@ it('preserves the confirmation when the transfer fails and lets the user retry',
 })
 
 it('keeps a saved server visible after restart when it is offline', async () => {
-  options = { available: [], chosen: friday, servers: [friday], unchecked: 1 }
+  options = { ...scope, available: [], chosen: friday, servers: [friday], unchecked: 1 }
   const manage = vi.fn()
   render(<SyncServers onManageBackup={manage} />)
-  expect(await screen.findByRole('heading', { name: 'Your sync server' })).toBeVisible()
+  expect(await screen.findByRole('button', { name: 'Manage Friday Games' })).toBeVisible()
   expect(screen.getByText('Friday Games')).toBeVisible()
   expect(screen.getByText(/server is unavailable/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'View sync activity' }))
   expect(screen.queryByRole('button', { name: 'Verify saved copy' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Manage recovery backup' }))
   expect(manage).toHaveBeenCalledOnce()
@@ -135,6 +148,7 @@ it('keeps protected actions available after dismissing a credential prompt', asy
   fireEvent.click(screen.getByRole('button', { name: 'Choose Friday Games' }))
   fireEvent.click(screen.getByRole('button', { name: 'Use this server' }))
   await screen.findByText('Encrypted profile copy saved.')
+  fireEvent.click(screen.getByRole('button', { name: 'View sync activity' }))
   vi.mocked(invokeBridge).mockRejectedValueOnce(cancelled)
   fireEvent.click(screen.getByRole('button', { name: 'Verify saved copy' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(cancelled.message)
@@ -144,20 +158,20 @@ it('keeps protected actions available after dismissing a credential prompt', asy
 })
 
 it('shows sync progress apart from whether the sync server is reachable', async () => {
-  options = { available: [], chosen: friday, servers: [friday], unchecked: 1 }
+  options = { ...scope, available: [], chosen: friday, servers: [friday], unchecked: 1 }
   progress = { server: friday.name, pending: true, reached: false, servers: [] }
   render(<SyncServers />)
   expect(await screen.findByText(/server is unavailable/)).toBeVisible()
   expect(
     await screen.findByText(
-      'Waiting to sync. Keep this device available until a sync server reconnects.',
+      /Waiting to sync. Keep this device available until a sync server reconnects./,
     ),
   ).toBeVisible()
-  options = { available: [friday], chosen: friday, servers: [friday], unchecked: 0 }
+  options = { ...scope, available: [friday], chosen: friday, servers: [friday], unchecked: 0 }
   progress = { server: friday.name, pending: false, reached: true, servers: [] }
+  fireEvent.click(screen.getByRole('button', { name: 'View sync activity' }))
   fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
-  expect(await screen.findByText('Your sync server has the latest profile update.')).toBeVisible()
-  expect(screen.getByText('Your encrypted profile copy is stored here.')).toBeVisible()
+  expect(await screen.findByText('Syncing through Friday Games only.')).toBeVisible()
 })
 
 const north = {
@@ -179,7 +193,7 @@ const row = (
 ) => ({ server, reach, current })
 
 it('shows how far a change traveled when one of two servers is offline', async () => {
-  options = { available: [north], chosen: friday, servers: [friday, north], unchecked: 1 }
+  options = { ...scope, available: [north], chosen: friday, servers: [friday, north], unchecked: 1 }
   progress = {
     server: friday.name,
     pending: false,
@@ -188,12 +202,12 @@ it('shows how far a change traveled when one of two servers is offline', async (
   }
   const opened = vi.fn()
   render(<SyncServers activity={false} onActivity={opened} />)
-  expect(await screen.findByRole('heading', { name: 'Your sync servers' })).toBeVisible()
+  expect(await screen.findByRole('button', { name: 'Manage North Studio' })).toBeVisible()
   expect(screen.getByText('Offline')).toBeVisible()
   expect(screen.getByText('Up to date')).toBeVisible()
   expect(
     await screen.findByText(
-      'Synced to 1 of 2 servers. North Studio has your latest change. Sideband will retry Friday Games.',
+      'North Studio has your latest change. Sideband will retry Friday Games.',
     ),
   ).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'View sync activity' }))
@@ -201,7 +215,7 @@ it('shows how far a change traveled when one of two servers is offline', async (
 })
 
 it('opens sync activity, checks again and returns to its button', async () => {
-  options = { available: [], chosen: friday, servers: [friday, north], unchecked: 2 }
+  options = { ...scope, available: [], chosen: friday, servers: [friday, north], unchecked: 2 }
   progress = {
     server: friday.name,
     pending: true,
@@ -229,7 +243,13 @@ it('opens sync activity, checks again and returns to its button', async () => {
 })
 
 it('says both servers are current once each acknowledged the change', async () => {
-  options = { available: [friday, north], chosen: friday, servers: [friday, north], unchecked: 0 }
+  options = {
+    ...scope,
+    available: [friday, north],
+    chosen: friday,
+    servers: [friday, north],
+    unchecked: 0,
+  }
   progress = {
     server: friday.name,
     pending: false,
@@ -241,24 +261,39 @@ it('says both servers are current once each acknowledged the change', async () =
   expect(await screen.findByRole('heading', { name: 'Synced to 2 of 2 servers' })).toBeVisible()
   expect(screen.getByText('Both sync servers have the latest profile update.')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Open sync settings' }))
-  expect(await screen.findByRole('heading', { name: 'Your sync servers' })).toBeVisible()
+  expect(await screen.findByRole('button', { name: 'Manage North Studio' })).toBeVisible()
 })
 
 it('adds a second server from the communities that offer sync', async () => {
-  options = { available: [friday, north], chosen: friday, servers: [friday], unchecked: 0 }
+  options = {
+    ...scope,
+    available: [friday, north],
+    chosen: friday,
+    servers: [friday],
+    unchecked: 0,
+  }
   render(<SyncServers />)
   fireEvent.click(await screen.findByRole('button', { name: 'Add a second server' }))
   expect(screen.getByRole('heading', { name: 'Add a second sync server' })).toBeVisible()
   expect(screen.getByText('Already in use')).toBeVisible()
   options = { ...options, servers: [friday, north] }
   fireEvent.click(screen.getByRole('button', { name: 'Use North Studio for sync' }))
-  expect(await screen.findByRole('heading', { name: 'Your sync servers' })).toBeVisible()
-  expect(invokeBridge).toHaveBeenCalledWith('choose_sync_server', { serverId: north.id })
+  expect(await screen.findByRole('button', { name: 'Manage North Studio' })).toBeVisible()
+  expect(invokeBridge).toHaveBeenCalledWith('choose_sync_server', {
+    serverId: north.id,
+    refreshOnly: false,
+  })
   expect(screen.getByText('Encrypted profile copy saved.')).toBeVisible()
 })
 
 it('keeps the old server when a replacement is not confirmed, then completes on retry', async () => {
-  options = { available: [north, sound], chosen: friday, servers: [friday, north], unchecked: 1 }
+  options = {
+    ...scope,
+    available: [north, sound],
+    chosen: friday,
+    servers: [friday, north],
+    unchecked: 1,
+  }
   progress = {
     server: friday.name,
     pending: false,
@@ -298,4 +333,88 @@ it('keeps the old server when a replacement is not confirmed, then completes on 
     serverId: sound.id,
   })
   expect(screen.getByText('Soundcheck')).toBeVisible()
+})
+
+it('requires a reachable retained server and removes only the other destination', async () => {
+  options = {
+    ...scope,
+    profileId: 'mac',
+    chosen: friday,
+    available: [north],
+    servers: [friday, north],
+    unchecked: 1,
+  }
+  render(<SyncServers profileId="mac" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Manage North Studio' }))
+  expect(screen.getByText('Friday Games is offline')).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Remove server' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Back to servers' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Manage Friday Games' }))
+  options = { ...options, servers: [north], chosen: north, stored: [friday] }
+  fireEvent.click(screen.getByRole('button', { name: 'Remove server' }))
+  await screen.findByRole('button', { name: 'Details Friday Games' })
+  expect(invokeBridge).toHaveBeenCalledWith('remove_sync_server', {
+    profileId: 'mac',
+    serverId: friday.id,
+    retained: north.id,
+  })
+  expect(invokeBridge).not.toHaveBeenCalledWith('delete_sync_copy', expect.anything())
+})
+
+it('offers backup before stopping the last offline server and never deletes automatically', async () => {
+  options = { ...scope, chosen: friday, available: [], servers: [friday], unchecked: 1 }
+  const backup = vi.fn()
+  render(<SyncServers onManageBackup={backup} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Manage Friday Games' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Back up first' }))
+  expect(backup).toHaveBeenCalledOnce()
+  fireEvent.keyDown(screen.getByRole('heading'), { key: 'Escape' })
+  expect(invokeBridge).not.toHaveBeenCalledWith('remove_sync_server', expect.anything())
+  fireEvent.click(screen.getByRole('button', { name: 'Manage Friday Games' }))
+  options = { ...options, chosen: null, servers: [], stored: [friday] }
+  fireEvent.click(screen.getByRole('button', { name: 'Turn off sync' }))
+  expect(await screen.findByText('Sync is off on this computer')).toBeVisible()
+  expect(invokeBridge).toHaveBeenCalledWith('remove_sync_server', {
+    profileId: 'primary',
+    serverId: friday.id,
+    retained: null,
+  })
+  expect(invokeBridge).not.toHaveBeenCalledWith('delete_sync_copy', expect.anything())
+})
+
+it('cancels deletion with Escape, requires a fresh review after a failure, and confirms only a successful response', async () => {
+  options = {
+    ...scope,
+    chosen: null,
+    servers: [],
+    stored: [friday],
+    available: [friday],
+    unchecked: 0,
+  }
+  render(<SyncServers />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Details Friday Games' }))
+  vi.mocked(invokeBridge).mockResolvedValueOnce('one')
+  fireEvent.click(screen.getByRole('button', { name: 'Delete stored copy…' }))
+  fireEvent.keyDown(await screen.findByRole('button', { name: 'Delete copy' }), { key: 'Escape' })
+  expect(invokeBridge).not.toHaveBeenCalledWith('delete_sync_copy', expect.anything())
+  vi.mocked(invokeBridge).mockResolvedValueOnce('two')
+  fireEvent.click(screen.getByRole('button', { name: 'Delete stored copy…' }))
+  vi.mocked(invokeBridge).mockRejectedValueOnce(new Error('Offline'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete copy' }))
+  await screen.findByText('Deletion not confirmed')
+  expect(screen.queryByText(/confirmed deletion of/)).toBeNull()
+  vi.mocked(invokeBridge).mockResolvedValueOnce('three')
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  const retry = await screen.findByRole('button', { name: 'Delete copy' })
+  expect(
+    vi.mocked(invokeBridge).mock.calls.filter(([cmd]) => cmd === 'delete_sync_copy'),
+  ).toHaveLength(1)
+  options = { ...options, stored: [] }
+  fireEvent.click(retry)
+  expect(await screen.findByText('Friday Games confirmed deletion of its copy.')).toBeVisible()
+  expect(invokeBridge).toHaveBeenCalledWith('delete_sync_copy', {
+    profileId: 'primary',
+    serverId: friday.id,
+    revision: 'three',
+  })
 })

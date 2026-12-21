@@ -214,7 +214,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `MoveRole` | `role_id`, optional `before_role_id` | Atomic highest-first reorder; absent target means bottom; requires MANAGE_ROLES and editable source/target |
 | `SetUserRoles` | `user_id`, `role_ids[]` | |
 | `SetChannelOverride` | `channel_id`, `role_id`, `allow(u64)`, `deny(u64)` | Roles/permissions UI reads saved masks before editing |
-| `UpdateProfile` | `display_name`, `avatar_attachment_id` | |
+| `UpdateProfile` | `display_name`, `avatar_attachment_id`, `avatar_revision` | Omit the avatar ID to keep the photo. Empty bytes remove it. A new photo must come from the caller’s dedicated photo upload. Both changes require a newer positive millisecond revision. Publish `MemberUpdated` only after commit. |
 | `SetPresence` | `status`, `activity` | Online, idle, or do-not-disturb. Offline is the last disconnect |
 | `StartStream` / `StopStream` | `kind` (VIDEO/SCREEN), `codec`, `renditions[]`, `app_audio`, `update_track_id`, `resume` / — | Requires voice membership and STREAM. One publication per connection. A nonzero update ID changes quality or resumes a paused screen (section 5). |
 | `PauseStream` | `track_id` | Owner only. Retire picture and sound together while preserving subscriptions. |
@@ -628,13 +628,15 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/pairing/owner` | Start, inspect, approve or cancel a five-minute request using the originating profile-device session |
 | POST | `/api/v1/pairing/device` | Claim an invitation, collect its encrypted delivery or finish using the requesting computer’s credential |
 | GET | `/api/v1/profile-sync/status` | 204 for an eligible enrolled device when the operator offers sync |
-| GET / PUT | `/api/v1/profile-sync/copy` | Read or conditionally replace the signed-in member’s encrypted profile copy |
+| GET / PUT / DELETE | `/api/v1/profile-sync/copy` | Read, conditionally replace or delete the signed-in member’s encrypted profile copy. Deletion requires an exact reviewed ETag in `If-Match`. |
 | GET | `/api/v1/server/icon` | Public raster logo when the operator enables it and a valid icon exists. Otherwise 404 |
 | POST | `/api/v1/server/icon` | MANAGE_SERVER raw raster upload, up to 2 MiB. Returns iconId for a later profile or Welcome PUT |
 | GET | `/api/v1/channels/{id}/messages?before=<id>&limit=50` | History page before cursor, ascending ULID order. `after=<id>` instead returns the page after the cursor; `before` and `after` together are `400` |
 | GET | `/api/v1/channels/{id}/messages/around/{message_id}?limit=` | Jump to message |
 | GET | `/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries?cursor=` | Continue a history or search result with more than 100 reaction groups |
 | GET | `/api/v1/search?q=&channel=&from=&before=&after=&has=&limit=` | Message search (FTS5, T-065), below |
+| GET | `/api/v1/me/photo` | Authenticated caller’s most recent photo revision, including a removal. Zero if no photo was ever published. |
+| POST | `/api/v1/me/photo` | Authenticated square JPEG upload up to 128 px and 48 KiB. The server re-encodes without metadata and returns `{attachmentId}`. No signed link. Once published, members can read `photo.jpg` through the authenticated attachment route. |
 | POST | `/api/v1/attachments` | multipart upload → `{attachment_id, url, mime, size, width?, height?}` |
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the active server icon and Welcome cover to signed-in members. Never a custom emoji image (`404`) |
 | POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |

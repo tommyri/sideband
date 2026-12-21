@@ -151,6 +151,25 @@ impl DesktopStorage {
         })
     }
 
+    pub(crate) fn profile_passwords(&self, slot: &str) -> Vec<String> {
+        self.data()
+            .password_items
+            .values()
+            .filter_map(|items| items.get(slot).cloned())
+            .collect()
+    }
+
+    pub(crate) fn forget_profile(&self, slot: &str) -> Result<(), Error> {
+        let segment = format!("/profile/{slot}/");
+        self.update(|data| {
+            data.sessions.retain(|key, _| !key.contains(&segment));
+            data.password_items.retain(|_, items| {
+                items.remove(slot);
+                !items.is_empty()
+            });
+        })
+    }
+
     pub fn saved_sessions(&self, id: &ServerId) -> Vec<String> {
         let prefix = format!("{}/profile/", id.as_str());
         self.data()

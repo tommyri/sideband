@@ -86,6 +86,25 @@ pub(crate) fn paths(path: &Path) -> Result<Vec<(String, PathBuf)>, ApiError> {
     slots[1..].sort();
     Ok(slots)
 }
+// Keep stable slot IDs for active clients, remembered sessions and pending tasks.
+// An empty primary slot doesn't mean this computer has no profiles.
+pub(crate) fn default_path(path: &Path) -> Result<PathBuf, ApiError> {
+    for (_, slot) in paths(path)? {
+        if slot.try_exists().map_err(storage_error)? {
+            return Ok(slot);
+        }
+    }
+    Ok(path.to_owned())
+}
+
+pub(super) fn forget(path: &Path, rec: &Record) -> Result<(), ApiError> {
+    let mut choices = load(path)?;
+    if choices.remove(rec.profile.choice_key()).is_some() {
+        save(path, &choices)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn path_for(primary: &Path, id: &str) -> Result<PathBuf, ApiError> {
     paths(primary)?
         .into_iter()

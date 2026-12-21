@@ -119,6 +119,36 @@ pub async fn get_by_username(
     row.map(UserRow::into_user).transpose()
 }
 
+/// Last published revision, including removals. Zero means never published.
+pub(crate) async fn photo_revision(conn: &mut SqliteConnection, user: Id) -> Result<i64, Error> {
+    Ok(db(
+        sqlx::query_scalar("SELECT revision FROM profile_photo_versions WHERE user_id = ?")
+            .bind(user)
+            .fetch_optional(conn)
+            .await,
+    )?
+    .unwrap_or(0))
+}
+
+/// The caller commits this in the same transaction as the profile update.
+pub(crate) async fn advance_photo(
+    conn: &mut SqliteConnection,
+    user: Id,
+    revision: i64,
+) -> Result<bool, Error> {
+    Ok(db(sqlx::query(
+        "INSERT INTO profile_photo_versions (user_id, revision) VALUES (?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET revision = excluded.revision
+         WHERE excluded.revision > profile_photo_versions.revision",
+    )
+    .bind(user)
+    .bind(revision)
+    .execute(conn)
+    .await)?
+    .rows_affected()
+        == 1)
+}
+
 /// Replaces the display name and avatar.
 pub async fn set_profile(
     conn: &mut SqliteConnection,

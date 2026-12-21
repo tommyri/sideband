@@ -46,7 +46,12 @@ export function ViewerPeople({
         const className = muted ? 'viewer-muted' : talking ? 'viewer-speaking' : 'viewer-quiet'
         const content = (
           <>
-            <ParticipantAvatar name={name} user={user} />
+            <ParticipantAvatar
+              server={server}
+              name={name}
+              user={user}
+              avatar={member.avatarId ?? null}
+            />
             <span className="viewer-person-name" aria-hidden="true">
               {name}
             </span>

@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use sqlx::Connection;
 use ss_core::{Id, Permissions};
 use ss_proto::{
     v1::{self, ack, server_envelope},
@@ -14,7 +15,7 @@ use ss_proto::{
 
 use super::{CommandReply, Error};
 use crate::{
-    db::{self, EVERYONE_ROLE_ID, UserProfile, attachments, custom_emoji, roles, users},
+    db::{self, EVERYONE_ROLE_ID, UserProfile, attachments, roles, users},
     perms::PermissionService,
     registry::ConnectionRegistry,
 };
@@ -46,7 +47,8 @@ impl Profiles {
     }
 
     async fn update(&self, actor: Id, command: &v1::UpdateProfile) -> Result<CommandReply, Error> {
-        let mut conn = self.perms.pool().write().await;
+        let mut writer = self.perms.pool().write().await;
+        let mut conn = writer.begin().await.map_err(db::Error::from)?;
         let current = users::get(&mut conn, actor)
             .await?
             .ok_or(Error::NotFound("unknown user"))?;
@@ -65,6 +67,14 @@ impl Profiles {
                 Some(owned_avatar(&mut conn, actor, id).await?)
             }
         };
+        if command.avatar_attachment_id.is_some() {
+            if command.avatar_revision <= 0 {
+                return Err(Error::Invalid("missing photo revision"));
+            }
+            if !users::advance_photo(&mut conn, actor, command.avatar_revision).await? {
+                return Err(Error::Conflict("a newer profile photo was saved"));
+            }
+        }
         let updated = users::set_profile(
             &mut conn,
             actor,
@@ -75,6 +85,7 @@ impl Profiles {
         )
         .await?;
         let member = member(&mut conn, &updated, self.registry.presence(actor)).await?;
+        conn.commit().await.map_err(db::Error::from)?;
         Ok(CommandReply {
             ack: ack::Result::User(wire_user(&updated)),
             events: vec![server_envelope::Msg::MemberUpdated(v1::MemberUpdated {
@@ -115,9 +126,8 @@ async fn owned_avatar(conn: &mut sqlx::SqliteConnection, actor: Id, id: Id) -> R
     if file.uploader_id != actor {
         return Err(Error::Forbidden("attachment belongs to someone else"));
     }
-    // A custom emoji's image goes with its emoji; it is never an avatar.
-    if custom_emoji::is_image(conn, id).await? {
-        return Err(Error::Invalid("attachment is a custom emoji image"));
+    if file.message_id.is_some() || !attachments::is_photo(conn, id).await? {
+        return Err(Error::Invalid("use a dedicated profile photo"));
     }
     Ok(id)
 }

@@ -26,6 +26,7 @@ export async function setupViewer(page, member, count = 2, extra = 0) {
       tracks: users.map((user, i) => ({ user, track: 7 + i, channel: 'voice' })),
     }
     window.placement = {}
+    window.positions = []
     window.actions = []
     window.__TAURI_INTERNALS__.invoke = async (command, args) => {
       const { watching } = window.video
@@ -39,6 +40,10 @@ export async function setupViewer(page, member, count = 2, extra = 0) {
         return
       }
       if (command === 'open_stream_viewer') {
+        if (window.failStart) {
+          window.failStart = false
+          throw new Error('Test decoder unavailable')
+        }
         const { trackId } = args
         const existing = watching.find((v) => v.track === trackId)
         if (existing) return existing
@@ -58,7 +63,8 @@ export async function setupViewer(page, member, count = 2, extra = 0) {
           track: trackId,
           label: 'viewer-' + trackId,
           popped: false,
-          state: 'playing',
+          state: window.delayPicture ? 'connecting' : 'playing',
+          pictureReady: !window.delayPicture,
         }
         watching.push(item)
         return structuredClone(item)
@@ -78,6 +84,7 @@ export async function setupViewer(page, member, count = 2, extra = 0) {
         return
       }
       if (command === 'position_viewer') {
+        window.positions.push(args)
         window.placement[args.label] = args
         const item = watching.find((v) => v.label === args.label)
         if (users.length >= 3 && item && args.bounds) {
@@ -107,6 +114,80 @@ export async function setupViewer(page, member, count = 2, extra = 0) {
   }, users)
 }
 
+// Real desktop native children sit above the webview. Check the IPC bounds,
+// including transient changes, instead of relying on placeholder screenshots.
+async function openMix(page, button, labels = ['viewer-7']) {
+  await page.evaluate(() => {
+    window.positions = []
+  })
+  await button.press('Enter')
+  await page.waitForFunction((labels) => {
+    const strip = document.querySelector('.share-volume')
+    if (!strip || strip.scrollWidth > strip.clientWidth) return false
+    const panel = strip.getBoundingClientRect()
+    return (
+      panel.bottom <= innerHeight &&
+      labels.every((label) => {
+        const { bounds, pause } = window.placement?.[label] ?? window.layout
+        const rect = document
+          .querySelector('[data-picture="' + label + '"]')
+          .getBoundingClientRect()
+        return (
+          bounds &&
+          !pause &&
+          bounds.bottom * innerHeight <= panel.top &&
+          Math.abs(bounds.bottom * innerHeight - rect.bottom) < 1 &&
+          rect.height > 0
+        )
+      })
+    )
+  }, labels)
+  assert.equal(
+    await page.evaluate(
+      (labels) => window.positions.some((p) => labels.includes(p.label) && (!p.bounds || p.pause)),
+      labels,
+    ),
+    false,
+  )
+}
+
+async function checkFirstPicture(page, button) {
+  await page.evaluate(() => {
+    window.delayPicture = true
+    window.failStart = true
+  })
+  await button('Watch Mina’s screen').click()
+  await page.getByText('Couldn’t open Mina’s stream.', { exact: true }).waitFor()
+  await page.locator('.viewer-notice').getByRole('button', { name: 'Try again' }).click()
+  const waiting = page.locator('.viewer-picture [role=status]')
+  await page.getByText('Connecting to Mina’s stream…').waitFor()
+  assert.equal(await waiting.count(), 1)
+  await page.waitForFunction(() => window.placement['viewer-7']?.bounds === null)
+  await page.evaluate(() => {
+    window.video.watching[0].pictureReady = true
+  })
+  await page.waitForFunction(() => window.placement['viewer-7'].bounds)
+  assert.ok((await waiting.innerText()).includes('Connecting to Mina’s stream…'))
+  await page.evaluate(() => {
+    window.video.watching[0].state = 'playing'
+  })
+  await waiting.waitFor({ state: 'detached' })
+  await page.evaluate(() => {
+    Object.assign(window.video.watching[0], { state: 'reconnecting', pictureReady: false })
+  })
+  await page.getByText('Reconnecting to Mina’s stream…').waitFor()
+  await page.evaluate(() => {
+    window.video.watching[0].state = 'private'
+  })
+  await page.getByText('Sharing paused').waitFor()
+  assert.equal(await page.getByText('Reconnecting to Mina’s stream…').count(), 0)
+  await page.evaluate(() => {
+    window.delayPicture = false
+    Object.assign(window.video.watching[0], { state: 'playing', pictureReady: true })
+  })
+  await waiting.waitFor({ state: 'detached' })
+}
+
 export async function checkViewer(page, url, member) {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -119,7 +200,7 @@ export async function checkViewer(page, url, member) {
   const stage = page.locator('.viewer-grid')
   await button('Members').waitFor()
   await channels()
-  await button('Watch Mina’s screen').click()
+  await checkFirstPicture(page, button)
   await stage.waitFor()
   await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
   const beforeMessage = await page.evaluate(() => window.placement['viewer-7'].bounds)
@@ -143,6 +224,9 @@ export async function checkViewer(page, url, member) {
   await cinema.waitFor()
   await page.waitForFunction(() => window.placement['viewer-7'].bounds?.right > 0.9)
   assert.ok((await cinema.boundingBox()).width === page.viewportSize().width)
+  await openMix(page, button('Volume for Mina’s share'))
+  await page.keyboard.press('Escape')
+  assert.ok(await cinema.isVisible())
   assert.deepEqual(await page.evaluate(() => window.actions), [])
   await page.keyboard.press('Escape')
   await cinema.waitFor({ state: 'detached' })
@@ -155,12 +239,14 @@ export async function checkViewer(page, url, member) {
   const volume = button('Volume for Mina’s share')
   const panel = page.getByRole('dialog', { name: 'Mina’s share' })
   const slider = panel.getByRole('slider')
-  await volume.press('Enter')
-  await page.waitForFunction(
-    () => !window.placement['viewer-7'].bounds && !window.placement['viewer-7'].pause,
-  )
+  await openMix(page, volume)
   assert.equal(await slider.inputValue(), '50')
   assert.ok(await slider.evaluate((el) => document.activeElement === el))
+  await slider.press('Home')
+  await page.waitForFunction(() => window.video.watching[0].sound.volume === 0)
+  await slider.press('End')
+  await page.waitForFunction(() => window.video.watching[0].sound.volume === 100)
+  await slider.fill('50')
   await slider.press('ArrowLeft')
   await page.waitForFunction(() => window.video.watching[0].sound.volume === 49)
   await panel.getByRole('button', { name: 'Mute' }).click()
@@ -224,7 +310,7 @@ export async function checkViewer(page, url, member) {
   })
   await members.getByRole('button', { name: 'Watch Owen’s screen' }).click()
   if (await members.isVisible()) await button('Close members').click()
-  await button('Volume for Owen’s share').click()
+  await openMix(page, button('Volume for Owen’s share'), ['viewer-7', 'viewer-8'])
   await button('Unmute').click()
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !window.video.watching[1].sound.muted)
@@ -251,7 +337,7 @@ export async function checkViewer(page, url, member) {
   await cinema.waitFor()
   await button('Fullscreen Mina’s screen').click()
   await page.getByRole('dialog', { name: 'Fullscreen share' }).waitFor()
-  await volume.click()
+  await openMix(page, volume)
   assert.equal(await slider.inputValue(), '25')
   assert.ok(await panel.getByRole('switch').isChecked())
   await page.keyboard.press('Escape')
@@ -272,8 +358,12 @@ export async function checkViewer(page, url, member) {
   const composer = await page.locator('.chat-composer').boundingBox()
   assert.ok(box.y + box.height <= composer.y)
   await page.waitForFunction(() => window.placement['viewer-8']?.pause)
-  await volume.click()
+  await openMix(page, volume)
   const bounds = await panel.boundingBox()
+  const expanded = await mini.boundingBox()
+  assert.ok(expanded.height > box.height)
+  assert.ok(expanded.y < box.y)
+  assert.ok(Math.abs(expanded.y + expanded.height - box.y - box.height) < 1)
   assert.ok(bounds.y + bounds.height <= composer.y)
   assert.equal(await slider.inputValue(), '25')
   await page.keyboard.press('Escape')
@@ -302,6 +392,7 @@ export async function checkViewer(page, url, member) {
     () => !document.querySelector('.viewer-float').hasAttribute('data-left'),
   )
   assert.ok(await button('Choose share, watching Owen').isVisible())
+  await openMix(page, button('Volume for Owen’s share'), ['viewer-8'])
   await button('Return to room').click()
   await stage.waitFor()
   await button('Grid').click()
@@ -321,13 +412,18 @@ export async function checkViewer(page, url, member) {
     [[7, true]],
   )
   await channels()
+  await page.evaluate(() => {
+    window.delayPicture = true
+  })
   await button('Watch Owen’s screen').click()
+  await page.getByText('Connecting to Owen’s stream…').waitFor()
   await stage.waitFor()
   await page.evaluate(() => {
     window.video.watching = window.video.watching.filter((v) => v.track !== 8)
     window.video.tracks = window.video.tracks.filter((v) => v.track !== 8)
   })
   await page.getByText('Owen stopped sharing.', { exact: true }).waitFor()
+  await page.locator('.viewer-notice').getByRole('button', { name: 'Close' }).click()
   await stage.waitFor({ state: 'detached' })
   assert.deepEqual(errors, [])
 }
@@ -337,11 +433,15 @@ export async function checkPopup(page, url) {
     window.__TAURI_INTERNALS__ = {
       metadata: { currentWindow: { label: 'viewer-7' } },
       invoke: async (command, args) => {
-        if (command === 'position_viewer') window.layout = args
+        if (command === 'position_viewer') {
+          window.layout = args
+          window.positions?.push(args)
+        }
         if (command === 'popup_playback') {
           window.mix ??= { volume: 25, muted: false, deafened: false, lowerDuringSpeech: true }
           return {
-            paused: !!window.paused,
+            state: window.paused ? 'private' : (window.state ?? 'playing'),
+            pictureReady: !window.paused && !window.state,
             sound: window.paused ? null : structuredClone(window.mix),
           }
         }
@@ -363,6 +463,10 @@ export async function checkPopup(page, url) {
   assert.equal(layout.label, 'viewer-7')
   assert.equal(layout.bounds.top, 46 / 600)
   assert.equal(await page.locator('.chat').count(), 0)
+  await page.evaluate(() => {
+    window.state = 'reconnecting'
+  })
+  await page.getByText('Reconnecting to Mina’s stream…').waitFor()
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.evaluate(() => {
     window.paused = true
@@ -371,10 +475,16 @@ export async function checkPopup(page, url) {
   await page.waitForFunction(() => !window.layout.bounds && !window.layout.pause)
   await page.evaluate(() => {
     window.paused = false
+    window.state = 'connecting'
   })
+  await page.getByText('Connecting to Mina’s stream…').waitFor()
+  await page.evaluate(() => {
+    window.state = null
+  })
+  await page.waitForFunction(() => window.layout.bounds)
   await button('Fullscreen').click()
   await button('Exit fullscreen').waitFor()
-  await button('Volume for Mina’s share').click()
+  await openMix(page, button('Volume for Mina’s share'))
   assert.equal(await page.getByRole('slider').inputValue(), '25')
   await page.getByRole('slider').fill('100')
   await page.waitForFunction(() => window.mix.volume === 100)
@@ -382,6 +492,11 @@ export async function checkPopup(page, url) {
   assert.ok(await button('Exit fullscreen').isVisible())
   await page.keyboard.press('Escape')
   await button('Fullscreen').waitFor()
+  await page.setViewportSize({ width: 350, height: 200 })
+  await openMix(page, button('Volume for Mina’s share'))
+  assert.ok((await page.locator('.viewer-picture').boundingBox()).height >= 48)
+  await page.getByRole('button', { name: 'Close volume controls' }).click()
+  assert.ok(await button('Volume for Mina’s share').evaluate((el) => document.activeElement === el))
   await button('Return to room').click()
   assert.deepEqual(await page.evaluate(() => window.actions), [
     'title',
@@ -504,7 +619,7 @@ export async function checkGroup(page, url, member) {
     await listen([9])
     await button('Grid').click()
   }
-  await button('Volume for Owen’s share').click()
+  await openMix(page, button('Volume for Owen’s share'), ['viewer-7', 'viewer-8', 'viewer-9'])
   await button('Unmute').click()
   await page.getByRole('slider').fill('25')
   await button('Mute').and(page.getByRole('dialog').getByRole('button')).click()

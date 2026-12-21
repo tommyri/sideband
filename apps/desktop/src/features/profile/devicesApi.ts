@@ -2,12 +2,14 @@ import { listen } from '@tauri-apps/api/event'
 import { invokeBridge, isTauri } from '../../lib/tauri'
 import type { DevicesView } from '../../lib/generated/DevicesView'
 
-export const listDevices = () => invokeBridge<DevicesView>('profile_devices')
-export const removeDevice = (id: string) =>
-  invokeBridge<DevicesView>('remove_profile_device', { id })
-export const retryDeviceRemovals = () => invokeBridge<DevicesView>('retry_device_removals')
-export const removeUnrecognizedDevice = (serverId: string, key: string) =>
-  invokeBridge<DevicesView>('remove_unrecognized_device', { serverId, key })
+export const listDevices = (profileId?: string) =>
+  invokeBridge<DevicesView>('profile_devices', { profileId })
+export const removeDevice = (id: string, profileId?: string) =>
+  invokeBridge<DevicesView>('remove_profile_device', { id, profileId })
+export const retryDeviceRemovals = (profileId?: string) =>
+  invokeBridge<DevicesView>('retry_device_removals', { profileId })
+export const removeUnrecognizedDevice = (serverId: string, key: string, profileId?: string) =>
+  invokeBridge<DevicesView>('remove_unrecognized_device', { serverId, key, profileId })
 
 /** Calls `changed` when a background retry applies a removal or the copy changes. */
 export async function onDevicesChanged(changed: () => void): Promise<() => void> {

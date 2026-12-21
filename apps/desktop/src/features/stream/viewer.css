@@ -188,7 +188,7 @@
   color: #e0e6ed;
   border-radius: 0 0 9px 9px;
 }
-.viewer-picture span {
+.viewer-picture > span {
   padding: 8px;
   text-align: center;
   overflow-wrap: anywhere;
@@ -213,12 +213,20 @@
   pointer-events: auto;
   position: relative;
   width: min(368px, 100%);
-  height: 249px;
+  --mini-height: 249px;
+  height: var(--mini-height);
   max-height: 100%;
   border-radius: 12px;
 }
 .viewer-float .viewer-controls {
   padding-inline: 4px;
+}
+.viewer-float .viewer-controls > strong {
+  min-width: min(56px, 25%);
+}
+.viewer-float .viewer-picture {
+  border-radius: 11px 11px 0 0;
+  order: -1;
 }
 .viewer-choose {
   min-width: 0;
@@ -287,10 +295,10 @@
   flex: 1;
   border: 0;
   border-radius: 0;
-  flex-direction: column-reverse;
   background: transparent;
 }
 .viewer-full:not([data-cinema]) .viewer-controls {
+  order: 1;
   align-self: center;
   margin-top: 8px;
   padding: 6px 10px;
@@ -379,8 +387,8 @@
     margin-inline: 12px;
   }
   .viewer-float .viewer-tile {
-    width: min(288px, 100%);
-    height: 204px;
+    width: min(254px, 100%);
+    --mini-height: 193px;
   }
   .viewer-notice {
     bottom: 98px;
@@ -390,7 +398,7 @@
 }
 @media (max-height: 520px) {
   .viewer-float .viewer-tile {
-    height: 160px;
+    --mini-height: 160px;
   }
 }
 
@@ -421,6 +429,10 @@
   left: auto;
   right: 20px;
 }
+.viewer-picture .viewer-waiting {
+  --avatar-size: min(64px, 42cqh);
+}
+.viewer-picture .viewer-waiting,
 .viewer-picture .privacy-slate {
   display: grid;
   justify-items: center;
@@ -431,8 +443,13 @@
 .privacy-slate svg {
   color: #b6c3cd;
 }
+@container picture (max-height: 100px) {
+  .viewer-waiting .participant-avatar {
+    display: none;
+  }
+}
 @container picture (max-height: 72px) {
-  .viewer-picture span {
+  .viewer-picture > span {
     padding: 0 4px;
     font-size: 12px;
     line-height: 16px;
@@ -680,4 +697,24 @@
       height: calc((100cqi - 12px) * 0.5625 + 48px);
     }
   }
+}
+
+.viewer-outcome:only-child,
+.voice-stage:not(:has(.viewer-stage)) > .viewer-outcome {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: min(386px, 100% - 24px);
+  min-height: 68px;
+  overflow-wrap: anywhere;
+  background: var(--panel-raised);
+  font:
+    600 14px/20px Inter,
+    sans-serif;
+}
+.viewer-outcome button {
+  flex: none;
+  min-width: 102px;
+  min-height: 36px;
+  background: var(--panel);
+  border: 1px solid var(--border);
 }

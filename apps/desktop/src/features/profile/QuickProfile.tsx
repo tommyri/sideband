@@ -40,7 +40,7 @@ export function QuickProfile() {
     return () => {
       current = false
     }
-  }, [slot])
+  }, [slot, device])
   const connectedProfile =
     slot === 'primary' ? device : other && other.slot === slot ? other.profile : null
   const name = account
@@ -96,7 +96,7 @@ export function QuickProfile() {
     dialog.current?.close()
     trigger.current?.focus({ preventScroll: true })
     setOpen(false)
-    openSettings('profile', { profileSection })
+    openSettings('profile', { profileSection, profileId: slot ?? undefined })
   }
   return (
     <>

@@ -37,8 +37,14 @@ impl Vault for System {
             .map_err(|_| super::locked())
     }
     fn remove(&self, id: &str) -> Result<(), ApiError> {
-        security_framework::passwords::delete_generic_password("Sideband/local-profile/v1", id)
-            .map_err(|_| super::locked())
+        match security_framework::passwords::delete_generic_password(
+            "Sideband/local-profile/v1",
+            id,
+        ) {
+            Ok(()) => Ok(()),
+            Err(e) if e.code() == -25300 => Ok(()), // errSecItemNotFound during resumed cleanup
+            Err(_) => Err(super::locked()),
+        }
     }
 }
 
@@ -108,8 +114,11 @@ mod windows_store {
 
         fn remove(&self, id: &str) -> Result<(), ApiError> {
             // SAFETY: the temporary owns the terminated UTF-16 name for this call.
-            unsafe { CredDeleteW(&target(id), CRED_TYPE_GENERIC, None) }
-                .map_err(|_| super::super::locked())
+            match unsafe { CredDeleteW(&target(id), CRED_TYPE_GENERIC, None) } {
+                Ok(()) => Ok(()),
+                Err(e) if e.code() == windows::core::HRESULT::from_win32(1168) => Ok(()), // ERROR_NOT_FOUND
+                Err(_) => Err(super::super::locked()),
+            }
         }
     }
 }

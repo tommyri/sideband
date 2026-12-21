@@ -62,7 +62,12 @@ export const MemberRow = memo(function MemberRow({
         className={`live-avatar ${talking ? 'speaking' : ''}`}
         aria-label={talking ? 'Speaking' : undefined}
       >
-        <ParticipantAvatar name={name} user={member.id} />
+        <ParticipantAvatar
+          server={server}
+          avatar={member.avatarId ?? null}
+          name={name}
+          user={member.id}
+        />
         {inChatRoster && presence}
       </span>
       <span className="member-names">
@@ -166,6 +171,7 @@ export const MemberRow = memo(function MemberRow({
       )}
       {anchor && !dragging && (
         <ParticipantCard
+          server={server}
           id={tooltip}
           member={member}
           anchor={anchor}

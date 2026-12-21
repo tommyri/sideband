@@ -1,3 +1,4 @@
+import { refreshProfileDetails } from '../features/profile/details'
 import { receiveRoomMessage, type RoomMessage } from '../features/channels/roomMessages'
 import { locateViewer, updateWatching, useStreams } from '../features/stream/store'
 import { navigateMessage } from '../features/chat/navigation'
@@ -66,6 +67,7 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
           }),
           listen<ViewEvent>('ss://view-change', ({ payload }) => receiveViewEvent(payload)),
           listen('ss://profile-defaults', () => {
+            void refreshProfileDetails().catch(() => {})
             if (!useAppStore.getState().servers.some((server) => server.stamp)) serversChanged()
           }),
           listen<AppEvent>('ss://event', ({ payload }) => {

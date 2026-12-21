@@ -250,23 +250,112 @@ async fn upload_attaches_and_downloads_with_bearer_or_token() {
     let anonymous = get_bytes(&router, None, path_of(url)).await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
 
-    let profile = command(
-        &mut ada,
-        3,
-        Msg::UpdateProfile(v1::UpdateProfile {
-            display_name: String::new(),
-            avatar_attachment_id: Some(id_to_bytes(file_id)),
-        }),
-    )
-    .await;
-    let user = ack_user(&profile);
+    let rejected = command(&mut ada, 3, photo(Some(file_id), 1)).await;
+    assert!(matches!(rejected.msg, Some(Event::Error(_))));
+}
+
+fn photo(id: Option<Id>, revision: i64) -> Msg {
+    Msg::UpdateProfile(v1::UpdateProfile {
+        avatar_revision: revision,
+        display_name: String::new(),
+        avatar_attachment_id: Some(id.map(id_to_bytes).unwrap_or_default()),
+    })
+}
+
+async fn upload_photo(router: &axum::Router, token: &str, width: u32) -> (StatusCode, Value) {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(width, width)
+        .write_to(&mut bytes, image::ImageFormat::Jpeg)
+        .unwrap();
+    let mut jpeg = bytes.into_inner();
+    jpeg.extend_from_slice(b"private-metadata");
+    let response = router
+        .clone()
+        .oneshot(
+            Request::post("/api/v1/me/photo")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::from(jpeg))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+#[tokio::test]
+async fn photo_is_private_until_published_and_stale_copies_cannot_undo_removal() {
+    let world = World::new().await;
+    let (ada_id, ada_login, ada_token) = register_owner(&world, "ada").await;
+    let mut ada = world.connect().await;
+    hello(&mut ada, ada_login).await;
+    let (bea_login, bea_token) = invite(&world, ada_id, "bea").await;
+    let mut bea = world.connect().await;
+    hello(&mut bea, bea_login).await;
+    let router = world_router(&world).await;
+    let (status, response) = upload_photo(&router, &ada_token, 128).await;
+    assert_eq!(status, StatusCode::OK);
+    let id = id_from_b64(response["attachmentId"].as_str().unwrap());
+    let uri = format!("/api/v1/attachments/{id}/photo.jpg");
     assert_eq!(
-        user.avatar_attachment_id.as_deref(),
-        Some(id_to_bytes(file_id).as_ref())
+        get_bytes(&router, Some(&bea_token), &uri).await.status,
+        StatusCode::NOT_FOUND
     );
-    let updated = next_member(&mut bea).await;
-    let member = updated.member.unwrap().user.unwrap();
-    assert_eq!(member.avatar_attachment_id, user.avatar_attachment_id);
+    assert!(matches!(
+        command(&mut bea, 2, photo(Some(id), 1)).await.msg,
+        Some(Event::Error(_))
+    ));
+    let user = ack_user(&command(&mut ada, 2, photo(Some(id), 1)).await);
+    assert_eq!(user.avatar_attachment_id, Some(id_to_bytes(id)));
+    assert_eq!(
+        next_member(&mut bea)
+            .await
+            .member
+            .unwrap()
+            .user
+            .unwrap()
+            .avatar_attachment_id,
+        user.avatar_attachment_id
+    );
+    assert_eq!(
+        get_bytes(&router, None, &uri).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        upload_photo(&router, &ada_token, 129).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let download = get_bytes(&router, Some(&bea_token), &uri).await;
+    assert_eq!(download.status, StatusCode::OK);
+    assert!(!download.body.ends_with(b"private-metadata"));
+    ack_user(&command(&mut ada, 3, photo(None, 2)).await);
+    assert!(
+        next_member(&mut bea)
+            .await
+            .member
+            .unwrap()
+            .user
+            .unwrap()
+            .avatar_attachment_id
+            .is_none()
+    );
+    assert!(matches!(
+        command(&mut ada, 4, photo(Some(id), 1)).await.msg,
+        Some(Event::Error(_))
+    ));
+    assert_eq!(
+        get_bytes(&router, Some(&bea_token), &uri).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get_bytes(&router, Some(&ada_token), "/api/v1/me/photo")
+            .await
+            .body,
+        "2"
+    );
 }
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+import { MemberPhoto } from '../profile/MemberPhoto'
 import { PostingNotice } from '../channels/PostingNotice'
 import { BackupReminder } from '../profile/backup/BackupReminder'
 import { messageDelivered } from '../profile/backup/reminder'
@@ -453,6 +454,9 @@ export function Chat({
             const message = messages[row.index]!
             const previous = messages[row.index - 1]
             const group = grouped(previous, message)
+            const sender = message.authorId
+              ? members.get(canonicalId(message.authorId) ?? message.authorId)
+              : undefined
             const author = message.authorName || message.username || 'Unknown author'
             return (
               <article
@@ -496,7 +500,13 @@ export function Chat({
                         aria-hidden="true"
                         data-tone={(author.codePointAt(0) ?? 0) % 4}
                       >
-                        {Array.from(author.trim())[0]?.toLocaleUpperCase()}
+                        <MemberPhoto
+                          server={server}
+                          user={sender?.id ?? ''}
+                          avatar={sender?.avatarId ?? null}
+                        >
+                          {Array.from(author.trim())[0]?.toLocaleUpperCase()}
+                        </MemberPhoto>
                       </span>
                       <header>
                         <strong>{author}</strong>

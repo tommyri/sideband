@@ -208,6 +208,20 @@ impl RelayAccess {
         Ok(Some(RelayCopy { etag, ciphertext }))
     }
 
+    /// Delete only the exact copy reviewed by the signed-in member.
+    pub async fn delete_copy(&self, key: &RelayKey, etag: &str) -> Result<(), Error> {
+        let response = self
+            .request(key, Method::DELETE)?
+            .header(header::IF_MATCH, etag)
+            .send()
+            .await?;
+        if response.status() == StatusCode::NO_CONTENT {
+            Ok(())
+        } else {
+            Err(relay_error(response.status()))
+        }
+    }
+
     /// Write only if the previous revision still matches. Replaying a completed write is safe.
     pub async fn write(
         &self,

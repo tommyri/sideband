@@ -248,19 +248,6 @@
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.profile-editor fieldset {
-  display: grid;
-  justify-items: start;
-  gap: 22px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.settings-content .settings-page-title:has(+ .profile-settings-content .profile-editor) {
-  margin-bottom: 12px;
-  overflow-wrap: anywhere;
-}
 .profile-editor > p {
   min-height: 18px;
   margin: 4px 0 8px;
@@ -484,45 +471,6 @@
   }
 }
 
-.profile-photo-field {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 16px;
-  width: 100%;
-  align-items: start;
-}
-.profile-photo-field > .profile-picture {
-  margin-top: 6px;
-}
-.profile-photo-controls {
-  display: grid;
-  gap: 7px;
-  font-size: 13px;
-  line-height: 20px;
-}
-.profile-photo-controls strong {
-  font-weight: 600;
-}
-.profile-name-field {
-  width: 100%;
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.profile-name-field label {
-  flex: 1;
-  min-width: 140px;
-  font-size: 13px;
-  line-height: 20px;
-}
-.profile-editor .profile-name-field input {
-  min-width: 0;
-  font-size: 14px;
-}
-.profile-editor .button {
-  min-inline-size: 132px;
-}
 .settings-content {
   background: var(--voice-canvas);
 }
@@ -539,23 +487,6 @@
   inset: -21px 0 auto;
   border-top: 1px solid var(--border);
 }
-.settings-content .profile-settings nav[aria-label='Profile settings'] {
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.settings-content .profile-settings nav[aria-label='Profile settings'] button {
-  background: var(--panel);
-  border: none;
-  border-radius: 8px;
-}
-.settings-content
-  .profile-settings
-  nav[aria-label='Profile settings']
-  button:is(:hover, :focus-visible) {
-  background: var(--panel-hover, var(--panel-raised));
-}
-
 .settings-window :is(button, input, select, textarea):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

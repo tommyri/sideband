@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { friendlyError } from '../onboarding/validation'
-import { saveProfileDetails, type ProfileDetails } from './details'
+import { retryPhoto, saveProfileDetails, type PhotoAction, type ProfileDetails } from './details'
 
 async function readPhoto(file: File) {
   if (
@@ -48,48 +48,100 @@ export function useProfileEdits() {
   const [draft, setDraft] = useState<ProfileDetails | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [profileId, setProfileId] = useState<string>()
+  const [action, setAction] = useState<PhotoAction>()
+  const [result, setResult] = useState(false)
   const [notice, setNotice] = useState('')
   const value = draft ?? saved
-  const dirty = !!(draft && saved && (draft.name !== saved.name || draft.photo !== saved.photo))
+  const dirty = !!(action || (draft && saved && draft.name !== saved.name))
 
-  function edit(change: Partial<ProfileDetails>) {
-    if (!saved) return
-    setDraft((current) => ({ ...(current ?? saved), ...change }))
+  function reset() {
+    setSaved(null)
+    setProfileId(undefined)
+    setDraft(null)
+    setAction(undefined)
+    setResult(false)
     setNotice('')
     setError('')
   }
+
+  function edit(change: Partial<ProfileDetails>, next?: PhotoAction) {
+    if (!saved) return
+    setDraft((current) => ({ ...(current ?? saved), ...change }))
+    if (next) setAction(next)
+    setNotice('')
+    setError('')
+  }
+  function cancelPhoto() {
+    setAction(undefined)
+    edit({ photo: saved?.photo ?? null })
+  }
+
   async function pick(file: File) {
     setBusy(true)
     setNotice('')
     setError('')
     try {
-      edit({ photo: await readPhoto(file) })
+      edit({ photo: await readPhoto(file) }, 'publish')
+      return true
     } catch (e) {
       setError(friendlyError(e))
+      return false
     } finally {
       setBusy(false)
     }
   }
-  async function save() {
-    if (!saved || !draft || busy || !draft.name.trim()) return
-    if (draft.name.trim() === saved.name && draft.photo === saved.photo) {
-      setDraft(null)
-      return
-    }
+  async function save(choice = action) {
+    if (!saved || !value || !profileId || busy || !value.name.trim()) return false
     setBusy(true)
     setNotice('')
     setError('')
     try {
-      const result = await saveProfileDetails(draft.name.trim(), draft.photo)
-      setSaved(result)
+      const profile = await saveProfileDetails(profileId, value, choice)
+      setSaved(profile)
       setDraft(null)
-      setNotice('Profile saved.')
+      setAction(undefined)
+      setResult(choice === 'publish' || choice === 'remove')
+      if (!choice) setNotice('Profile saved.')
+      return true
+    } catch (e) {
+      setError(friendlyError(e))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function retry() {
+    if (!saved || !profileId || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const delivery = await retryPhoto(profileId, saved.editorRevision)
+      setSaved({ ...saved, delivery })
     } catch (e) {
       setError(friendlyError(e))
     } finally {
       setBusy(false)
     }
   }
-  return { saved, setSaved, value, dirty, busy, error, notice, edit, pick, save }
+  return {
+    saved,
+    setSaved,
+    value,
+    dirty,
+    busy,
+    error,
+    notice,
+    edit,
+    pick,
+    save,
+    result,
+    retry,
+    action,
+    cancelPhoto,
+    profileId,
+    setProfileId,
+    reset,
+  }
 }
 export type ProfileEdits = ReturnType<typeof useProfileEdits>

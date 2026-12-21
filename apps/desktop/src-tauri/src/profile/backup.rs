@@ -113,6 +113,7 @@ fn portable(path: &Path, vault: &impl Vault) -> Result<(Zeroizing<[u8; 32]>, Bod
             names: super::selection::effective_names(path, &record)?,
             name: record.profile.name,
             photo: record.profile.photo,
+            photo_revision: record.photo_revision,
             memberships: record.profile.memberships,
             // Membership history stays with the sync server. A restored or
             // paired installation starts its own from these memberships.
@@ -159,11 +160,9 @@ pub(super) fn transfer(path: &Path, vault: &impl Vault) -> Result<Zeroizing<Vec<
 }
 
 fn restore(path: &Path, file: &[u8], words: &str, vault: &impl Vault) -> Result<String, ApiError> {
-    if record(path)?.is_some() {
-        return Err(already_exists());
-    }
     let (root, body) = format::open(file, words)?;
-    install_portable(path, &root, body, vault)
+    let destination = super::selection::import_path(path, &root, vault)?;
+    install_portable(&destination, &root, body, vault)
 }
 
 pub(super) fn install_transfer(
@@ -240,12 +239,16 @@ async fn pick(window: &tauri::Window, save: bool) -> Result<Option<PathBuf>, Api
 pub(crate) async fn save_profile_backup(
     window: tauri::Window,
     state: State<'_, AppState>,
+    profile_id: Option<String>,
 ) -> Result<Option<Saved>, ApiError> {
     let Some(file) = pick(&window, true).await? else {
         return Ok(None);
     };
     let _operation = state.operations.lock().await;
-    let path = state.profile_path.clone();
+    let path = match profile_id {
+        Some(slot) => super::selection::path_for(&state.profile_path, &slot)?,
+        None => super::selection::default_path(&state.profile_path)?,
+    };
     tokio::task::spawn_blocking(move || {
         let (bytes, words) = export(&path, &vault::System)?;
         save_new(&file, &bytes)?;

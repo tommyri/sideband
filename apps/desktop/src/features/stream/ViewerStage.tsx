@@ -24,16 +24,35 @@ import {
   X,
 } from 'lucide-react'
 import type { MemberView } from '../../lib/generated/MemberView'
+import { ParticipantAvatar } from '../channels/ParticipantAvatar'
+import { initials } from '../../lib/initials'
 import { useVoiceStore } from '../voice/store'
-import { control, message, privacy, stop, type Watching, type ViewerAction } from './api'
-import { locateViewer, refreshPlayers, replaceShare, updateWatching, useStreams } from './store'
+import {
+  control,
+  message,
+  privacy,
+  stop,
+  popupPlayback,
+  type Sound,
+  type ViewerAction,
+  type ViewerPlayback,
+  type Watching,
+} from './api'
+import {
+  locateViewer,
+  openViewer,
+  refreshPlayers,
+  replaceShare,
+  updateWatching,
+  useStreams,
+} from './store'
 import { ViewerPeople } from './ViewerPeople'
 import { useVideoLayout } from './useVideoLayout'
 import './viewer.css'
-import { PopupVolume, ShareVolume } from './ShareVolume'
+import { ShareVolume } from './ShareVolume'
 import { PlaybackMenu } from './QualityMenu'
 
-type Picture = Watching & { name: string; channel: string }
+type Picture = Watching & { name: string; channel: string; server: string; user: string }
 type Corner = { left: boolean; top: boolean }
 
 function Tool({
@@ -61,38 +80,47 @@ function Tool({
   )
 }
 
-function PrivacySlate() {
-  return (
-    <span className="privacy-slate" role="status">
-      <Pause size={20} fill="currentColor" aria-hidden="true" />
-      Sharing paused
-    </span>
-  )
-}
-
 function Video({
   picture,
   toggle,
   activate,
 }: {
-  picture: Picture
+  picture: Pick<Picture, 'name' | 'state' | 'pictureReady' | 'label'> &
+    Partial<Pick<Picture, 'server' | 'user'>>
   toggle?: () => void
   activate?: () => void
 }) {
-  const paused = picture.state === 'private'
-  const waiting = picture.state === 'reconnecting'
+  const { state, name, user, server } = picture
+  const paused = state === 'private'
+  const waiting = state === 'connecting' || state === 'reconnecting'
   return (
     <div
       className="viewer-picture"
-      role="img"
-      aria-label={picture.name + '’s screen' + (paused ? ', sharing paused' : '')}
+      role={paused || waiting ? 'group' : 'img'}
+      aria-label={name + '’s screen'}
       data-picture={picture.label}
       onDoubleClick={toggle}
       onClick={activate}
-      data-waiting={paused || waiting || undefined}
+      data-waiting={paused || state === 'paused' || (waiting && !picture.pictureReady) || undefined}
     >
-      {paused && <PrivacySlate />}
-      {waiting && <span role="status">Reconnecting to {picture.name}’s screen…</span>}
+      {paused && (
+        <span className="privacy-slate" role="status">
+          <Pause size={20} fill="currentColor" aria-hidden="true" />
+          Sharing paused
+        </span>
+      )}
+      {waiting && (
+        <span className="viewer-waiting" role="status">
+          {server && user ? (
+            <ParticipantAvatar name={name} user={user} server={server} />
+          ) : (
+            <span className="participant-avatar" data-color="sage" aria-hidden="true">
+              {initials(name)}
+            </span>
+          )}
+          {state === 'connecting' ? 'Connecting' : 'Reconnecting'} to {name}’s stream…
+        </span>
+      )}
     </div>
   )
 }
@@ -277,11 +305,13 @@ function Frame({
   picture,
   children,
   tools,
+  slot,
   toggle,
 }: {
   picture: Picture
   children: ReactNode
   tools: ReactNode
+  slot?: RefObject<HTMLDivElement | null>
   toggle?: () => void
 }) {
   return (
@@ -296,25 +326,57 @@ function Frame({
         <div className="viewer-tools">{tools}</div>
       </div>
       <Video picture={picture} toggle={toggle} />
+      {slot && <div className="viewer-mix-slot" ref={slot} />}
     </section>
   )
 }
 
-function Name({ picture, short }: { picture: Picture; short: boolean }) {
-  return (
-    <strong title={picture.name + '’s screen'}>
-      {picture.name}
-      {!short && '’s screen'}
-    </strong>
-  )
+function Name({ picture }: { picture: Picture }) {
+  return <strong title={picture.name + '’s screen'}>{picture.name}</strong>
+}
+
+// A detached player has no access to the main window's server snapshots.
+// Read only its own playback state and mix. Discard polls overtaken by edits.
+function usePopupPlayback(label: string, fail: (message: string) => void) {
+  const [playback, setPlayback] = useState<ViewerPlayback | null>(null)
+  const revision = useRef(0)
+  useEffect(() => {
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    async function poll() {
+      const current = revision.current
+      try {
+        const next = await popupPlayback(label)
+        if (stopped) return
+        if (current === revision.current || next.state === 'private') setPlayback(next)
+        timer = setTimeout(() => void poll(), 500)
+      } catch (e) {
+        if (!stopped) fail(message(e))
+      }
+    }
+    void poll()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [fail, label])
+  function changed(sound: Sound | null) {
+    revision.current++
+    setPlayback((current) =>
+      current && current.state !== 'private' ? { ...current, sound } : current,
+    )
+  }
+  return { playback, changed }
 }
 
 export function ViewerPopup({ label }: { label: string }) {
   const [title, setTitle] = useState('')
-  const [paused, setPaused] = useState(false)
+  const slot = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
   const [full, setFull] = useState(false)
   const ref = useVideoLayout([label], setError)
+  const { playback, changed } = usePopupPlayback(label, setError)
+  const name = title.replace(/’s screen$/, '') || 'Member'
   useEffect(() => {
     void control(label, 'title')
       .then(setTitle)
@@ -341,12 +403,16 @@ export function ViewerPopup({ label }: { label: string }) {
       <div className="viewer-controls">
         <strong>{title}</strong>
         <div className="viewer-tools">
-          <PopupVolume
-            setPaused={setPaused}
-            label={label}
-            name={title.replace(/’s screen$/, '')}
-            fail={setError}
-          />
+          {playback?.sound && playback.state !== 'private' && (
+            <ShareVolume
+              label={label}
+              name={name}
+              sound={playback.sound}
+              changed={changed}
+              fail={setError}
+              slot={slot}
+            />
+          )}
           <button type="button" className="viewer-return" onClick={() => void run('return')}>
             Return to room
           </button>
@@ -362,15 +428,8 @@ export function ViewerPopup({ label }: { label: string }) {
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      <div
-        data-picture={label}
-        className="viewer-picture"
-        role="img"
-        aria-label={paused ? 'Sharing paused' : title || 'Screen share'}
-        data-waiting={paused || undefined}
-      >
-        {paused && <PrivacySlate />}
-      </div>
+      {playback && <Video picture={{ ...playback, label, name }} />}
+      <div className="viewer-mix-slot" ref={slot} />
     </div>
   )
 }
@@ -410,6 +469,7 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
   const view = useStreams((s) => s.views[server])
   const request = useStreams((s) => (s.request?.server === server ? s.request : null))
   const failure = useStreams((s) => s.failure)
+  const retry = useStreams((s) => (s.retry?.server === server ? s.retry : undefined))
   const seat = useVoiceStore((s) =>
     s.active?.serverId === server && s.active.ready ? s.active.channelId : null,
   )
@@ -427,6 +487,7 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const last = useRef<Picture[]>([])
+  const slot = useRef<HTMLDivElement>(null)
   const channels = useVoiceStore((s) => s.views[server]?.channels)
   const watched = useMemo(() => {
     const watched: Picture[] = []
@@ -436,12 +497,21 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
       const member = members.get(track.user)
       watched.push({
         ...v,
+        server,
+        user: track.user,
+        state: track.paused ? 'private' : v.state,
         name: member?.displayName || member?.username || 'Member',
         channel: track.channel,
       })
     }
     return watched
-  }, [view, connected, seat, members])
+  }, [server, view, connected, seat, members])
+  const retryTrack =
+    connected && retry && view?.tracks.find((t) => t.track === retry.track && t.channel === seat)
+  const retryMember = retryTrack ? members.get(retryTrack.user) : undefined
+  useEffect(() => {
+    if (retry && !retryTrack) useStreams.setState({ retry: undefined })
+  }, [retry, retryTrack])
   const pictures = watched.filter((p) => !p.popped)
   const detached = watched.find((p) => p.popped)
   const selected = pictures.find((p) => p.label === selection.label)
@@ -461,6 +531,7 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
   const shown = fullscreen ? [fullscreen] : current && (floating || focused) ? [current] : pictures
   const requested = request && pictures.find((p) => p.track === request.track)?.label
   if (request && requested && request.sequence !== selection.sequence) {
+    setNotice('')
     setSelection({
       label: requested,
       focus: request.focus,
@@ -470,11 +541,12 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
   }
   function toggleCinema() {
     setCinema(!cinema)
-    requestAnimationFrame(() =>
-      stage.current
-        ?.querySelector<HTMLButtonElement>('[data-tool=cinema]')
-        ?.focus({ preventScroll: true }),
-    )
+    requestAnimationFrame(() => {
+      if (!stage.current?.querySelector('.share-volume'))
+        stage.current
+          ?.querySelector<HTMLButtonElement>('[data-tool=cinema]')
+          ?.focus({ preventScroll: true })
+    })
   }
   function choose(label: string, focus = true) {
     setSelection((s) => ({ ...s, label, focus: floating ? s.focus : focus, restore: !floating }))
@@ -558,6 +630,12 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
     last.current = watched
     if (!removed) return
     const failed = failure?.label === removed.label
+    const canRetry =
+      failed &&
+      removed.state === 'connecting' &&
+      seat === removed.channel &&
+      view?.tracks.some((t) => t.track === removed.track)
+    if (canRetry) useStreams.setState({ retry: { server, track: removed.track } })
     const reason = failed
       ? failure.message
       : !connected
@@ -573,15 +651,15 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
       void control(full, 'exitFullscreen').catch(() => {})
       setFull('')
     }
-    setNotice(reason)
+    setNotice(canRetry ? '' : reason)
     if (document.activeElement === document.body) {
       const target =
         stage.current?.querySelector<HTMLElement>('button') ??
         document.querySelector<HTMLElement>('.conversation-title h1')
       target?.focus({ preventScroll: true })
     }
-  }, [watched, failure, connected, seat, channels, view, full, stage])
-  function speaker(p: Picture, primary?: string) {
+  }, [watched, failure, connected, seat, channels, view, full, stage, server])
+  function speaker(p: Picture) {
     return (
       p.state !== 'private' &&
       p.sound && (
@@ -589,7 +667,7 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
           key={p.label}
           label={p.label}
           name={p.name}
-          primary={primary}
+          slot={slot}
           sound={p.sound}
           fail={setError}
           changed={(sound) =>
@@ -617,14 +695,14 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
             aria-label={'Focus ' + p.name + '’s screen'}
             onClick={activate}
           >
-            <Name picture={p} short />
+            <Name picture={p} />
             {p.state !== 'private' && p.received && p.received.fps > 0 && (
               <span>
                 {p.received.height}p · {p.received.fps} FPS
               </span>
             )}
           </button>
-          {speaker(p, current?.name)}
+          {speaker(p)}
         </div>
         <Video picture={p} activate={activate} />
       </section>
@@ -716,6 +794,7 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
       <Frame
         key={grid ? p.label : 'selected'}
         picture={p}
+        slot={floating || fullscreen ? slot : undefined}
         tools={tools}
         toggle={canToggle ? toggle : undefined}
       >
@@ -737,13 +816,13 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
             ))}
           </div>
         ) : (
-          <Name picture={p} short={!floating} />
+          <Name picture={p} />
         )}
         {speaker(p)}
       </Frame>
     )
   }
-  if (!watched.length && !notice && !error) return null
+  if (!watched.length && !notice && !error && !retryTrack) return null
   const grid = !floating && !fullscreen && current && (
     <div className="viewer-grid" data-count={shown.length} data-strip={strip || undefined}>
       {shown.map(tile)}
@@ -772,6 +851,7 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
               leave={() => (fullscreen ? void run(fullscreen, 'exitFullscreen') : toggleCinema())}
             >
               {fullscreen ? tile(fullscreen) : grid}
+              {!fullscreen && <div className="viewer-mix-slot" ref={slot} />}
               {share && (share.state === 'sharing' || share.state === 'paused') && (
                 <div className="viewer-privacy">
                   {share.state === 'sharing' && (
@@ -802,6 +882,7 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
           ) : (
             <>
               {grid}
+              <div className="viewer-mix-slot" ref={slot} />
               {people && current && (
                 <ViewerPeople
                   server={server}
@@ -820,9 +901,26 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
           {error}
           <button onClick={() => setError('')}>Dismiss</button>
         </div>
+      ) : retryTrack ? (
+        <div className="viewer-notice viewer-outcome" role="alert">
+          <span>
+            Couldn’t open {retryMember?.displayName || retryMember?.username || 'Member'}’s stream.
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              void openViewer(server, retryTrack.track).catch((e) => setError(message(e)))
+            }
+          >
+            Try again
+          </button>
+        </div>
       ) : notice ? (
-        <div className="viewer-notice" role="status">
-          {notice}
+        <div className="viewer-notice viewer-outcome" role="status">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice('')}>
+            Close
+          </button>
         </div>
       ) : (
         detached &&

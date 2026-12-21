@@ -133,7 +133,7 @@ async fn poll(dev: &AppState, vault: &MemoryVault, down: &[&LoopbackRelay]) -> S
         &endpoints,
         vault.clone(),
         |id, r| {
-            dev.profile_sync.record_reach(id, r);
+            dev.profile_sync.record_reach(&dev.profile_path, id, r);
         },
     )
     .await
@@ -142,7 +142,7 @@ async fn poll(dev: &AppState, vault: &MemoryVault, down: &[&LoopbackRelay]) -> S
 
 /// The heading the Sync activity page shows.
 async fn heading(dev: &AppState) -> String {
-    let status = sync_status(dev).await.unwrap();
+    let status = sync_status(dev, &dev.profile_path).await.unwrap();
     let current = status.servers.iter().filter(|s| s.current).count();
     if status.pending {
         "Saved on this device".into()
@@ -153,7 +153,7 @@ async fn heading(dev: &AppState) -> String {
 
 /// Each server's id, whether it was reachable and whether it holds the latest change.
 async fn rows(dev: &AppState) -> Vec<(String, RelayReach, bool)> {
-    let status = sync_status(dev).await.unwrap();
+    let status = sync_status(dev, &dev.profile_path).await.unwrap();
     status
         .servers
         .into_iter()
@@ -233,9 +233,15 @@ impl Studio {
         let client = join(&north, &mac, &vault, invited(&north)).await;
         offer_sync(&client).await;
         mac.clients().insert(client).unwrap();
-        save_copy(&mac, north.address.id().unwrap(), vault.clone())
-            .await
-            .unwrap();
+        save_copy(
+            &mac,
+            &mac.profile_path,
+            north.address.id().unwrap(),
+            false,
+            vault.clone(),
+        )
+        .await
+        .unwrap();
         cache_keys(&mac, &vault, &[&friday, &north]);
         poll(&mac, &vault, &[]).await;
         // Windows learns about both from Friday Games and enrolls at North Studio.
@@ -351,7 +357,7 @@ async fn with_both_servers_offline_a_join_waits_on_this_device_and_catches_up() 
         key,
     ));
     sync_relays(&pc, &pc.profile_path, &endpoints, vault.clone(), |id, r| {
-        pc.profile_sync.record_reach(id, r);
+        pc.profile_sync.record_reach(&pc.profile_path, id, r);
     })
     .await
     .unwrap();
@@ -515,9 +521,15 @@ async fn an_offline_server_is_replaced_without_contacting_it() {
 
     // Friday Games is gone for good. Nothing can reach it.
     drop(friday);
-    replace::replace(&mac, friday_id.as_str(), sound_id.clone(), vault.clone())
-        .await
-        .unwrap();
+    replace::replace(
+        &mac,
+        &mac.profile_path,
+        friday_id.as_str(),
+        sound_id.clone(),
+        vault.clone(),
+    )
+    .await
+    .unwrap();
     assert_eq!(relay_ids(&mac), [id(&sound), id(&north)]);
     let status = rows(&mac).await;
     assert!(status[0].2, "Soundcheck holds a confirmed current copy");
@@ -637,9 +649,15 @@ async fn a_replacement_completes_only_after_a_confirmed_copy_even_across_loss_an
     // Trying again merges what Soundcheck already holds and completes.
     let client = join(&sound, &mac, &vault, SignIn::SavedMembership).await;
     mac.clients().insert(client).unwrap();
-    replace::replace(&mac, friday_id.as_str(), sound_id, vault.clone())
-        .await
-        .unwrap();
+    replace::replace(
+        &mac,
+        &mac.profile_path,
+        friday_id.as_str(),
+        sound_id,
+        vault.clone(),
+    )
+    .await
+    .unwrap();
     assert_eq!(relay_ids(&mac), [id(&sound), id(&north)]);
     let hosts = copy_hosts(&sound, &mac, &vault).await;
     assert!(hosts.contains(&"night.example:443".into()));
@@ -657,4 +675,104 @@ fn discover_sound(world: &LoopbackRelay) -> super::super::SyncServer {
         },
         has_public_icon: false,
     }
+}
+
+#[tokio::test]
+async fn removing_an_offline_relay_reaches_a_stale_peer_and_last_stop_survives_restart() {
+    use super::super::removal::remove;
+    let Studio {
+        folder,
+        vault,
+        mac,
+        pc,
+        friday,
+        north,
+    } = Studio::new().await;
+    let removed = id(&friday);
+    let kept = id(&north);
+    let stale = endpoints(&mac, &mac.profile_path).await.unwrap();
+    drop(friday);
+    remove(
+        &mac,
+        &mac.profile_path,
+        &removed,
+        Some(&kept),
+        vault.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(relay_ids(&mac), std::slice::from_ref(&kept));
+    assert!(rows(&mac).await[0].2);
+    assert!(poll(&pc, &vault, &[]).await.relays_changed);
+    assert_eq!(relay_ids(&pc), std::slice::from_ref(&kept));
+    assert_eq!(member_count(&mac), 2);
+    assert_eq!(member_count(&pc), 2);
+    assert!(
+        remove(
+            &mac,
+            &mac.profile_path,
+            &kept,
+            Some(&removed),
+            vault.clone()
+        )
+        .await
+        .is_err()
+    );
+    drop(north);
+    remove(&mac, &mac.profile_path, &kept, None, vault.clone())
+        .await
+        .unwrap();
+    assert!(
+        !sync_relays(
+            &mac,
+            &mac.profile_path,
+            &stale,
+            vault.clone(),
+            |_, _| panic!("stale request")
+        )
+        .await
+        .unwrap()
+        .reached
+    );
+    assert_eq!(relay_ids(&pc), [kept]);
+    let path = mac.profile_path.clone();
+    let key = key_id(&mac);
+    drop(mac);
+    let reopened = AppState::open(&folder.path().join("mac")).unwrap();
+    let local = servers::local(&path, &key).unwrap();
+    assert!(local.choice.is_none());
+    assert_eq!(local.stored.len(), 2);
+    assert_eq!(member_count(&reopened), 2);
+    assert!(endpoints(&reopened, &path).await.unwrap().is_empty());
+}
+
+fn member_count(dev: &AppState) -> usize {
+    catalog::snapshot(&dev.profile_path)
+        .unwrap()
+        .memberships
+        .len()
+}
+
+#[tokio::test]
+async fn losing_the_retained_server_keeps_both_choices() {
+    use super::super::removal::remove;
+    let studio = Studio::new().await;
+    let dev = &studio.mac;
+    let selected = relay_ids(dev);
+    let kept = id(&studio.north);
+    drop(studio.north);
+    assert!(
+        remove(
+            dev,
+            &dev.profile_path,
+            &id(&studio.friday),
+            Some(&kept),
+            studio.vault.clone()
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(relay_ids(dev), selected);
+    let local = servers::local(&dev.profile_path, &key_id(dev)).unwrap();
+    assert_eq!(local.stored, Vec::new());
 }

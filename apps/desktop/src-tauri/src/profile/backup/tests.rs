@@ -26,6 +26,7 @@ fn sample() -> Body {
             preferences: std::collections::BTreeMap::new(),
             names: std::collections::BTreeMap::new(),
             photo: None,
+            photo_revision: None,
             name: "Sam".into(),
             memberships: vec![member],
             roster: std::collections::BTreeMap::new(),
@@ -118,7 +119,6 @@ fn v1_backup_interchanges_across_platforms_and_restores_offline() {
 #[tokio::test]
 async fn edited_appearance_survives_reopening_backup_and_transfer_without_renaming_memberships() {
     use crate::profile::{edit_local_profile, get_profile_details};
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
     use tauri::{Manager, test::mock_app};
 
     let dir = tempfile::tempdir().unwrap();
@@ -145,18 +145,19 @@ async fn edited_appearance_survives_reopening_backup_and_transfer_without_renami
     assert!(old.photo.is_none());
 
     let mut expected = sample().profile;
-    let mut jpeg = std::io::Cursor::new(Vec::new());
-    image::RgbImage::new(32, 32)
-        .write_to(&mut jpeg, image::ImageFormat::Jpeg)
-        .unwrap();
     expected.name = "New profile name".into();
-    expected.photo = Some(format!(
-        "data:image/jpeg;base64,{}",
-        STANDARD.encode(jpeg.into_inner())
-    ));
-    edit_local_profile(app.state(), expected.name.clone(), expected.photo.clone())
-        .await
-        .unwrap();
+    expected.photo = Some(crate::profile::tests::sample_photo());
+    let saved = edit_local_profile(
+        app.state(),
+        expected.name.clone(),
+        expected.photo.clone(),
+        "primary".into(),
+        old.editor_revision,
+        Some(crate::profile::photos::Action::Publish),
+    )
+    .await
+    .unwrap();
+    expected.photo_revision = saved.photo_revision;
     drop(app);
     let reopened = open();
     let loaded = get_profile_details(reopened.state(), None)
@@ -176,6 +177,9 @@ async fn edited_appearance_survives_reopening_backup_and_transfer_without_renami
             reopened.state(),
             "Unsaved name".into(),
             Some(invalid.into()),
+            "primary".into(),
+            loaded.editor_revision.clone(),
+            Some(crate::profile::photos::Action::Publish),
         )
         .await;
         assert_eq!(result.err().unwrap().code, "invalid_photo");
@@ -193,15 +197,23 @@ async fn edited_appearance_survives_reopening_backup_and_transfer_without_renami
     install_transfer(&paired, &transfer(&source, &vault).unwrap(), &vault).unwrap();
     assert_eq!(catalog::snapshot(&paired).unwrap(), expected);
 
-    edit_local_profile(reopened.state(), expected.name.clone(), None)
-        .await
-        .unwrap();
+    let removed = edit_local_profile(
+        reopened.state(),
+        expected.name.clone(),
+        None,
+        "primary".into(),
+        loaded.editor_revision,
+        Some(crate::profile::photos::Action::Remove),
+    )
+    .await
+    .unwrap();
     let linked = get_profile_details(reopened.state(), Some(slot))
         .await
         .unwrap()
         .unwrap();
     assert_eq!(linked.photo, expected.photo);
     expected.photo = None;
+    expected.photo_revision = removed.photo_revision;
     assert_eq!(catalog::snapshot(&source).unwrap(), expected);
 }
 
@@ -233,6 +245,11 @@ fn rejected_restores_preserve_local_state_and_report_the_remedy() {
     assert!(!profile.exists());
     crate::profile::create(&profile, "Existing", &vault).unwrap();
     let original = fs::read(&profile).unwrap();
+    assert_eq!(
+        restore(&profile, &bytes, &words, &vault).unwrap(),
+        body.profile.name
+    );
+    assert_eq!(crate::profile::selection::paths(&profile).unwrap().len(), 2);
     assert_eq!(
         restore(&profile, &bytes, &words, &vault).unwrap_err().code,
         "profile_exists"

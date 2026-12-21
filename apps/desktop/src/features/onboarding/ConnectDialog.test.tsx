@@ -879,20 +879,15 @@ describe('onboarding', () => {
     })
   })
 
-  it('ignores dismissal of a restore sheet replaced during its profile check', async () => {
-    const request = deferred<string | null>()
-    vi.mocked(getLocalProfile).mockResolvedValueOnce(null).mockReturnValueOnce(request.promise)
+  it('cancelling restore never reports another installed profile as the restored one', async () => {
+    vi.mocked(getLocalProfile).mockResolvedValue('Another profile')
     const close = vi.fn()
     const onRestored = vi.fn()
-    const sheet = render(
-      <ProfileSettings initialSection="restore" close={close} onRestored={onRestored} />,
-    )
+    render(<ProfileSettings initialSection="restore" close={close} onRestored={onRestored} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Close profile settings' }))
-    expect(getLocalProfile).toHaveBeenCalledTimes(2)
-    sheet.unmount()
-    await act(async () => request.resolve('Old'))
+    expect(close).toHaveBeenCalledOnce()
+    expect(getLocalProfile).not.toHaveBeenCalled()
     expect(onRestored).not.toHaveBeenCalled()
-    expect(close).not.toHaveBeenCalled()
   })
 
   it('does not start a profile lookup after discovery was cancelled', async () => {

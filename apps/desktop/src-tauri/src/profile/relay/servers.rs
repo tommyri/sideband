@@ -206,32 +206,92 @@ fn file(path: &Path) -> std::path::PathBuf {
     path.with_file_name("profile-relay.json")
 }
 
-/// This profile's relays. A device that was paired starts with its source's first relay.
-pub(super) fn load(path: &Path, key_id: &str) -> Result<Option<Choice>, ApiError> {
+// Active and removed destinations share one atomic file. An explicit empty
+// choice overrides the paired relay, including after a restart or restore.
+#[derive(Default, Serialize, Deserialize)]
+pub(super) struct Local {
+    key_id: String,
+    pub(super) choice: Option<Choice>,
+    pub(super) stored: Vec<SyncServer>,
+    pub(super) stopped: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Saved {
+    Current(Local),
+    Original(Choice),
+}
+
+pub(super) fn local(path: &Path, key_id: &str) -> Result<Local, ApiError> {
+    let mut local = Local {
+        key_id: key_id.into(),
+        ..Local::default()
+    };
     match fs::File::open(file(path)) {
-        Ok(f) => {
-            let choice: Choice = serde_json::from_reader(f).map_err(storage_error)?;
-            Ok((choice.key_id == key_id).then_some(choice))
+        Ok(f) => match serde_json::from_reader(f).map_err(storage_error)? {
+            Saved::Current(data) if data.key_id == key_id => {
+                if data
+                    .choice
+                    .as_ref()
+                    .is_some_and(|choice| choice.key_id != key_id)
+                {
+                    return Err(invalid());
+                }
+                local = data;
+            }
+            Saved::Original(choice) if choice.key_id == key_id => local.choice = Some(choice),
+            _ => {}
+        },
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            local.choice = record(path)?
+                .filter(|r| r.profile.key_id == key_id)
+                .and_then(|r| r.paired_relay)
+                .map(|server| Choice {
+                    key_id: key_id.into(),
+                    server,
+                    second: None,
+                    revision: 0,
+                    writer: String::new(),
+                    acknowledged: BTreeMap::new(),
+                });
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(record(path)?
-            .filter(|r| r.profile.key_id == key_id)
-            .and_then(|r| r.paired_relay)
-            .map(|server| Choice {
-                key_id: key_id.into(),
-                server,
-                second: None,
-                revision: 0,
-                writer: String::new(),
-                acknowledged: BTreeMap::new(),
-            })),
-        Err(e) => Err(storage_error(e)),
+        Err(e) => return Err(storage_error(e)),
     }
+    Ok(local)
+}
+
+pub(super) fn load(path: &Path, key_id: &str) -> Result<Option<Choice>, ApiError> {
+    Ok(local(path, key_id)?.choice)
 }
 
 pub(super) fn save(path: &Path, choice: &Choice) -> Result<(), ApiError> {
+    let mut local = local(path, &choice.key_id)?;
+    local.select(path, Some(choice.clone()))
+}
+
+impl Local {
+    pub(super) fn select(&mut self, path: &Path, next: Option<Choice>) -> Result<(), ApiError> {
+        if let Some(previous) = self.choice.take() {
+            self.stored.extend(previous.servers());
+        }
+        self.stopped = next.is_none();
+        self.choice = next;
+        self.stored
+            .retain(|s| !self.choice.as_ref().is_some_and(|c| c.contains(&s.id)));
+        persist(path, self)
+    }
+
+    pub(super) fn forget_copy(&mut self, path: &Path, server: &str) -> Result<(), ApiError> {
+        self.stored.retain(|s| s.id != server);
+        persist(path, self)
+    }
+}
+
+fn persist(path: &Path, local: &Local) -> Result<(), ApiError> {
     let parent = path.parent().ok_or_else(|| storage_error("profile path"))?;
     let mut f = tempfile::NamedTempFile::new_in(parent).map_err(storage_error)?;
-    serde_json::to_writer(f.as_file_mut(), choice).map_err(storage_error)?;
+    serde_json::to_writer(f.as_file_mut(), local).map_err(storage_error)?;
     f.as_file().sync_all().map_err(storage_error)?;
     f.persist(file(path)).map_err(storage_error)?;
     Ok(())

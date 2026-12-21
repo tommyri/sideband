@@ -217,7 +217,12 @@ pub async fn popup_playback(window: Window, label: String) -> Result<serde_json:
     } else {
         None
     };
-    Ok(serde_json::json!({"paused":paused,"sound":sound}))
+    let stats = lock(&viewer.stats);
+    Ok(serde_json::json!({
+        "state": if paused { "private" } else { stats.state.as_str() },
+        "pictureReady": stats.height > 0,
+        "sound": sound
+    }))
 }
 
 /// Both presentations edit the same subscription. A pop-out can only

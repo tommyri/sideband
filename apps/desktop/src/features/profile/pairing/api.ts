@@ -4,7 +4,8 @@ import type { PairView } from '../../../lib/generated/PairView'
 import type { ProbeInput } from '../../../lib/bindings'
 import { parseAddress } from '../../onboarding/validation'
 
-export const startPairing = (id: string) => invokeBridge<PairView>('pair_start', { id })
+export const startPairing = (id: string, profileId?: string) =>
+  invokeBridge<PairView>('pair_start', { id, profileId })
 export const joinPairing = (id: string, target: ProbeInput, code: string, name: string) =>
   invokeBridge<PairView>('pair_join', { id, target, code, name })
 export const updatePairing = (id: string, action: PairAction) =>

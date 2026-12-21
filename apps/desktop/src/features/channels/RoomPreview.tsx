@@ -44,7 +44,12 @@ function Preview({ server, channel, user, open }: Props) {
   const name = member.displayName || member.username
   return (
     <button type="button" className="room-preview" onClick={open}>
-      <ParticipantAvatar user={member.id} name={name} />
+      <ParticipantAvatar
+        server={server}
+        avatar={member.avatarId ?? null}
+        user={member.id}
+        name={name}
+      />
       <span>
         <strong>
           {name} · {room.name}

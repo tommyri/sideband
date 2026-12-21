@@ -1,84 +1,22 @@
 import { Volume2, VolumeX, X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { message, popupPlayback, viewerSound, type ShareMix, type Sound } from './api'
+import { message, viewerSound, type ShareMix, type Sound } from './api'
 import './share-volume.css'
 
 interface Props {
   label: string
-  primary?: string
+  slot: RefObject<HTMLDivElement | null>
   name: string
   fail: (text: string) => void
   sound: Sound
   changed: (sound: Sound | null) => void
 }
 
-// A detached player has no access to the main window's server snapshots.
-// Read only its own mix and deafen gate. Discard polls overtaken by edits.
-export function PopupVolume({
-  setPaused,
-  ...props
-}: Pick<Props, 'label' | 'name' | 'fail'> & { setPaused: (paused: boolean) => void }) {
-  const [sound, setSound] = useState<Sound | null>(null)
-  const revision = useRef(0)
-  const { label, fail } = props
-  useEffect(() => {
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout>
-    async function poll() {
-      const current = revision.current
-      try {
-        const next = await popupPlayback(label)
-        if (stopped) return
-        setPaused(next.paused)
-        if (current === revision.current || next.paused) setSound(next.sound)
-        timer = setTimeout(() => void poll(), 500)
-      } catch (e) {
-        if (!stopped) fail(message(e))
-      }
-    }
-    void poll()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [fail, label, setPaused])
-  return (
-    sound && (
-      <ShareVolume
-        {...props}
-        sound={sound}
-        changed={(value) => {
-          revision.current++
-          setSound(value)
-        }}
-      />
-    )
-  )
-}
-
-function place(panel: HTMLElement, trigger: HTMLElement) {
-  const anchor = trigger.getBoundingClientRect()
-  const tile = trigger.closest('.viewer-float .viewer-tile')?.getBoundingClientRect()
-  const thumbnail = trigger.closest('.viewer-strip .viewer-tile')?.getBoundingClientRect()
-  if (thumbnail) panel.style.width = thumbnail.width + 'px'
-  const width = panel.offsetWidth
-  const height = panel.offsetHeight
-  let x = anchor.left - 26
-  let y = anchor.bottom + 6
-  if (thumbnail) x = thumbnail.left
-  else if (tile) {
-    if (tile.left >= width + 16) x = tile.left - width - 8
-    else if (tile.right + width + 16 <= innerWidth) x = tile.right + 8
-    else x = tile.left
-    y = Math.min(tile.top, tile.bottom - height)
-  } else if (trigger.closest('.viewer-full,.viewer-popup')) x = anchor.right - width
-  panel.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + 'px'
-  panel.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px'
-}
-
-export function ShareVolume({ label, name, sound, fail, changed, primary }: Props) {
-  const [open, setOpen] = useState(false)
+// Keep the native child clear of the controls, including in a grid or
+// thumbnail strip. The whole player reserves a single row for the mix.
+export function ShareVolume({ label, name, sound, fail, changed, slot }: Props) {
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const [pending, setPending] = useState<ShareMix | null>(null)
@@ -111,33 +49,28 @@ export function ShareVolume({ label, name, sound, fail, changed, primary }: Prop
     }
   }
   function close() {
-    setOpen(false)
+    setStrip(null)
     trigger.current?.focus({ preventScroll: true })
   }
   useLayoutEffect(() => {
     const el = panel.current
     const btn = trigger.current
-    if (!open || !el || !btn) return
-    const position = () => place(el, btn)
-    position()
-    const resize = new ResizeObserver(position)
-    resize.observe(el)
-    resize.observe(btn.closest('.viewer-controls') ?? btn)
+    if (!strip || !el || !btn) return
     el.querySelector('input')?.focus({ preventScroll: true })
     const outside = (e: Event) => {
-      if (e.target instanceof Node && !btn.contains(e.target) && !el.contains(e.target))
-        setOpen(false)
+      const target = e.target
+      if (!(target instanceof Element) || btn.contains(target) || el.contains(target)) return
+      // Closing the strip moves the mini player toolbar. Wait for pointer
+      // activation to finish, so the clicked control stays under the pointer.
+      if (e.type === 'click' || target.matches(':focus-visible')) setStrip(null)
     }
-    window.addEventListener('resize', position)
     document.addEventListener('focusin', outside, true)
-    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('click', outside, true)
     return () => {
-      resize.disconnect()
-      window.removeEventListener('resize', position)
       document.removeEventListener('focusin', outside, true)
-      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('click', outside, true)
     }
-  }, [open])
+  }, [strip])
   return (
     <>
       <button
@@ -146,14 +79,14 @@ export function ShareVolume({ label, name, sound, fail, changed, primary }: Prop
         data-silent={silent || undefined}
         ref={trigger}
         aria-label={'Volume for ' + title}
-        aria-expanded={open}
+        aria-expanded={!!strip}
         aria-haspopup="dialog"
         title={hint}
-        onClick={() => setOpen(!open)}
+        onClick={() => setStrip(strip ? null : slot.current)}
       >
         {silent ? <VolumeX /> : <Volume2 />}
       </button>
-      {open &&
+      {strip &&
         createPortal(
           <div
             className="share-volume"
@@ -168,20 +101,6 @@ export function ShareVolume({ label, name, sound, fail, changed, primary }: Prop
               }
             }}
           >
-            <div className="share-volume-heading">
-              <strong>{title}</strong>
-              <button type="button" aria-label="Close volume controls" onClick={close}>
-                <X size={18} />
-              </button>
-            </div>
-            <div className="share-volume-level">
-              <button type="button" onClick={() => void edit({ muted: !mix.muted })}>
-                {mix.muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-                {mix.muted ? 'Unmute' : 'Mute'}
-              </button>
-              <span>{mix.muted ? 'Muted' : 'Volume'}</span>
-              <strong>{mix.volume}%</strong>
-            </div>
             <input
               type="range"
               min="0"
@@ -189,11 +108,24 @@ export function ShareVolume({ label, name, sound, fail, changed, primary }: Prop
               value={mix.volume}
               aria-label="Volume"
               aria-valuetext={mix.volume + '%'}
+              style={{ '--level': mix.volume + '%' } as CSSProperties}
               data-muted={mix.muted || undefined}
               onChange={(e) => void edit({ volume: e.currentTarget.valueAsNumber })}
             />
+            <strong>{mix.volume}%</strong>
+            <button
+              type="button"
+              className="share-mute"
+              onClick={() => void edit({ muted: !mix.muted })}
+            >
+              {mix.muted ? 'Unmute' : 'Mute'}
+            </button>
             <label>
-              Lower sound during conversation
+              <span>
+                <span className="share-long">Lower sound during conversation</span>
+                <span className="share-short">Lower during speech</span>
+                {sound.deafened && <small>{hint}</small>}
+              </span>
               <input
                 className="settings-switch"
                 type="checkbox"
@@ -202,17 +134,16 @@ export function ShareVolume({ label, name, sound, fail, changed, primary }: Prop
                 onChange={(e) => void edit({ lowerDuringSpeech: e.currentTarget.checked })}
               />
             </label>
-            <small>
-              {sound.deafened
-                ? hint
-                : !primary
-                  ? 'Only this share changes for you.'
-                  : mix.muted
-                    ? 'Unmute to hear ' + name + ' alongside ' + primary + '.'
-                    : name + ' stays audible while visible.'}
-            </small>
+            <button
+              type="button"
+              className="share-close"
+              aria-label="Close volume controls"
+              onClick={close}
+            >
+              <X size={20} />
+            </button>
           </div>,
-          document.querySelector('dialog.viewer-full') ?? document.body,
+          strip,
         )}
     </>
   )

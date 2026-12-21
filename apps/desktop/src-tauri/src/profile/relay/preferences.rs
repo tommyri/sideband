@@ -1,5 +1,5 @@
-//! Exchange this profile's choices and membership history. Preserve the remote
-//! appearance. Conditional writes, a short retry and the next poll handle
+//! Exchange this profile's choices and membership history. Preserve remote names
+//! and merge explicit photo decisions independently. Conditional writes, a short retry and the next poll handle
 //! racing writers. Local edits are recorded in the profile file before any
 //! request, so a failed or interrupted sync resumes after a restart.
 use super::{
@@ -28,8 +28,8 @@ use tauri::{Emitter, Manager};
 pub(crate) struct ProfileSync {
     nudge: tokio::sync::Notify,
     last: Mutex<Option<(bool, bool)>>,
-    // The last attempt with each of the primary profile's relays.
-    relays: Mutex<BTreeMap<String, RelayReach>>,
+    // A community can hold separate copies for different profiles.
+    relays: Mutex<BTreeMap<(std::path::PathBuf, String), RelayReach>>,
     // The credential store refused to sign a grant.
     locked: AtomicBool,
 }
@@ -43,14 +43,14 @@ impl ProfileSync {
     pub(crate) fn reached(&self) -> Option<bool> {
         lock(&self.last).map(|(reached, _)| reached)
     }
-    pub(crate) fn reach(&self, relay: &str) -> RelayReach {
+    pub(crate) fn reach(&self, path: &Path, relay: &str) -> RelayReach {
         lock(&self.relays)
-            .get(relay)
+            .get(&(path.to_owned(), relay.to_owned()))
             .copied()
             .unwrap_or(RelayReach::Available)
     }
-    fn record_reach(&self, relay: &str, reach: RelayReach) {
-        lock(&self.relays).insert(relay.into(), reach);
+    fn record_reach(&self, path: &Path, relay: &str, reach: RelayReach) {
+        lock(&self.relays).insert((path.to_owned(), relay.into()), reach);
     }
     // Whether the status shown to the user changed.
     fn attempted(&self, reached: bool, pending: bool) -> bool {
@@ -64,6 +64,7 @@ pub(crate) struct Synced {
     /// The sync server holds this device's history.
     pub reached: bool,
     pub changed: bool,
+    pub photo_revision: Option<i64>,
     /// Memberships another device removed.
     pub removed: Vec<ServerId>,
     /// Another device changed the sync servers.
@@ -148,6 +149,9 @@ fn reach_after(error: &ApiError) -> RelayReach {
 
 /// What one relay holds after an exchange.
 pub(super) struct Exchanged {
+    photo_revision: Option<i64>,
+    photo: Option<String>,
+    profile_name: String,
     preferences: selection::Preferences,
     names: selection::Names,
     pub(super) roster: roster::Roster,
@@ -160,15 +164,25 @@ pub(super) async fn exchange(
     access: &RelayAccess,
     key: &RelayKey,
     proposed: Option<&RelaySet>,
+    owner: &str,
 ) -> Result<Exchanged, ApiError> {
     let mut attempt = 0;
     loop {
         let copy = access.read(key).await.map_err(relay_failure)?;
         let local = catalog::snapshot(path)?;
         let key_id = record(path)?.ok_or_else(catalog::missing)?.profile.key_id;
-        let local_set = servers::load(path, &key_id)?
-            .map(|c| c.set())
-            .filter(RelaySet::published);
+        if key_id != owner {
+            return Err(super::unavailable());
+        }
+        let choice = servers::load(path, &key_id)?;
+        if proposed.is_none()
+            && !choice
+                .as_ref()
+                .is_some_and(|c| c.contains(key.server().as_str()))
+        {
+            return Err(super::unavailable());
+        }
+        let local_set = choice.map(|c| c.set()).filter(RelaySet::published);
         let local_set = RelaySet::newest(local_set.as_ref(), proposed);
         // A relay in the set that lost its copy receives this device's.
         let (etag, mut remote) = match copy {
@@ -178,6 +192,18 @@ pub(super) async fn exchange(
             }
             None => (None, local.clone()),
         };
+        // Always move bytes and consent together. A private photo can only
+        // carry a dismissal to another copy of the exact same private photo.
+        let update_photo = newer_photo(
+            local.photo_revision,
+            local.photo.as_deref(),
+            remote.photo_revision,
+            remote.photo.as_deref(),
+        );
+        if update_photo {
+            remote.photo_revision = local.photo_revision;
+            remote.photo = local.photo;
+        }
         let mut preferences = local.preferences;
         selection::merge(&mut preferences, &remote.preferences)?;
         let mut names = local.names;
@@ -191,6 +217,9 @@ pub(super) async fn exchange(
         devices::merge(&mut directory, &local.devices);
         devices::validate(&directory)?;
         let held = Exchanged {
+            photo_revision: remote.photo_revision,
+            photo: remote.photo.clone(),
+            profile_name: remote.name.clone(),
             preferences: preferences.clone(),
             names: names.clone(),
             roster: members.clone(),
@@ -198,6 +227,7 @@ pub(super) async fn exchange(
             devices: directory.clone(),
         };
         if etag.is_some()
+            && !update_photo
             && remote.preferences == preferences
             && remote.names == names
             && remote.roster == members
@@ -227,6 +257,15 @@ pub(super) async fn exchange(
     }
 }
 
+fn newer_photo(
+    next: Option<i64>,
+    photo: Option<&str>,
+    previous: Option<i64>,
+    current: Option<&str>,
+) -> bool {
+    next > previous && (next.is_some_and(|n| n > 0) || photo == current)
+}
+
 async fn reconcile(
     state: &AppState,
     path: &Path,
@@ -234,10 +273,21 @@ async fn reconcile(
     key: &RelayKey,
     vault: impl Vault + Send + 'static,
 ) -> Result<Synced, ApiError> {
+    let key_id = record(path)?.ok_or_else(catalog::missing)?.profile.key_id;
+    if !servers::load(path, &key_id)?.is_some_and(|c| c.contains(key.server().as_str())) {
+        return Err(super::unavailable());
+    }
     stage(state, path, vault).await?;
-    let held = exchange(path, access, key, None).await?;
+    let mut held = exchange(path, access, key, None, &key_id).await?;
     let _write = state.operations.lock().await;
     let mut rec = record(path)?.ok_or_else(catalog::missing)?;
+    // A response arriving after stopping sync must not apply its roster
+    // or start syncing again, even if the slot has since been reused.
+    if rec.profile.key_id != key_id
+        || !servers::load(path, &key_id)?.is_some_and(|c| c.contains(key.server().as_str()))
+    {
+        return Err(super::unavailable());
+    }
     let (previous, listed, synced) = (
         rec.profile.roster.clone(),
         rec.profile.memberships.clone(),
@@ -245,10 +295,33 @@ async fn reconcile(
     );
     let removed = roster::apply(&mut rec.profile, &held.roster)?;
     let listed_devices = devices::apply(&mut rec, &held.devices);
+    let photo_changed = newer_photo(
+        held.photo_revision,
+        held.photo.as_deref(),
+        rec.photo_revision,
+        rec.profile.photo.as_deref(),
+    );
+    if photo_changed {
+        rec.profile.photo = held.photo.take();
+        rec.photo_revision = held.photo_revision;
+    }
+    let appearance_saved = rec.previous_appearance.is_some()
+        && rec.profile.name == held.profile_name
+        && rec.photo_revision == held.photo_revision
+        && (photo_changed || rec.profile.photo == held.photo);
+    if appearance_saved {
+        rec.previous_appearance = None;
+    }
     let joined = rec.profile.memberships != listed;
-    if joined || listed_devices || rec.profile.roster != previous || rec.profile.synced != synced {
+    if photo_changed
+        || appearance_saved
+        || joined
+        || listed_devices
+        || rec.profile.roster != previous
+        || rec.profile.synced != synced
+    {
         catalog::persist(path, &rec)?;
-        if joined {
+        if joined || photo_changed {
             state.directory_changed();
         }
     }
@@ -266,7 +339,8 @@ async fn reconcile(
     }
     Ok(Synced {
         reached: true,
-        changed: joined || received,
+        changed: joined || received || photo_changed,
+        photo_revision: held.photo_revision.filter(|_| photo_changed),
         removed,
         relays_changed,
     })
@@ -307,6 +381,9 @@ type CachedKeys = BTreeMap<(String, ServerId), Option<Arc<RelayKey>>>;
 #[derive(Default)]
 pub(crate) struct RelayKeys(Mutex<CachedKeys>);
 impl RelayKeys {
+    pub(crate) fn forget(&self, key_id: &str) {
+        lock(&self.0).retain(|(owner, _), _| owner != key_id);
+    }
     pub(crate) fn remember(&self, profile: String, id: ServerId, key: RelayKey) {
         lock(&self.0).insert((profile, id), Some(Arc::new(key)));
     }
@@ -336,6 +413,7 @@ impl RelayKeys {
 
 /// How this device reaches one relay, or why it cannot try.
 pub(super) struct Endpoint {
+    owner: String,
     pub(super) id: String,
     pub(super) link: Result<(RelayAccess, Arc<RelayKey>), RelayReach>,
 }
@@ -395,7 +473,11 @@ async fn endpoints(state: &AppState, path: &Path) -> Result<Vec<Endpoint>, ApiEr
             },
             None => Err(RelayReach::SignIn),
         };
-        endpoints.push(Endpoint { id: relay.id, link });
+        endpoints.push(Endpoint {
+            owner: rec.profile.key_id.clone(),
+            id: relay.id,
+            link,
+        });
     }
     Ok(endpoints)
 }
@@ -422,7 +504,8 @@ pub(super) async fn sync_relays(
         for (i, endpoint) in endpoints.iter().enumerate() {
             // Skip a relay another device replaced, and on the second pass,
             // any relay that was not reached or already holds everything.
-            if !choice.contains(&endpoint.id)
+            if rec.profile.key_id != endpoint.owner
+                || !choice.contains(&endpoint.id)
                 || (pass == 1 && (!reached[i] || choice.current(&endpoint.id, &rec)?))
             {
                 continue;
@@ -439,6 +522,7 @@ pub(super) async fn sync_relays(
                     reached[i] = true;
                     total.reached = true;
                     total.changed |= synced.changed;
+                    total.photo_revision = total.photo_revision.max(synced.photo_revision);
                     total.relays_changed |= synced.relays_changed;
                     total.removed.extend(synced.removed);
                     report(&endpoint.id, RelayReach::Available);
@@ -467,16 +551,15 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
         let state = app.state::<AppState>();
         let mut reached = false;
         let mut again = false;
-        // Before the sync: the sync server applies a pending removal before
-        // this device publishes grants re-signed for another server's removal.
-        if devices::retry_removals(&state, &state.profile_path)
-            .await
-            .unwrap_or(false)
-        {
-            let _ = app.emit("ss://profile-devices", ());
-        }
         if let Ok(slots) = selection::paths(&state.profile_path) {
             for (slot, path) in slots {
+                // Revoke pending device grants before publishing replacements.
+                if devices::retry_removals(&state, &path)
+                    .await
+                    .unwrap_or(false)
+                {
+                    let _ = app.emit("ss://profile-devices", ());
+                }
                 let primary = slot == "primary";
                 let result = match endpoints(&state, &path).await {
                     Ok(mut endpoints) => {
@@ -484,14 +567,12 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
                         // its timeout does not hold back their acknowledgement.
                         if primary {
                             endpoints.sort_by_key(|e| {
-                                state.profile_sync.reach(&e.id) == RelayReach::Offline
+                                state.profile_sync.reach(&path, &e.id) == RelayReach::Offline
                             });
                         }
                         sync_relays(&state, &path, &endpoints, vault::System, |id, reach| {
-                            if primary {
-                                state.profile_sync.record_reach(id, reach);
-                                let _ = app.emit("ss://profile-sync", ());
-                            }
+                            state.profile_sync.record_reach(&path, id, reach);
+                            let _ = app.emit("ss://profile-sync", ());
                         })
                         .await
                     }
@@ -504,6 +585,19 @@ pub(crate) async fn watch(app: tauri::AppHandle) {
                 again |= synced.relays_changed;
                 for id in &synced.removed {
                     let _ = crate::onboarding::forget_removed_server(&state, id).await;
+                }
+                if synced.photo_revision.is_some_and(|revision| revision > 0) {
+                    let servers: Vec<_> =
+                        state.clients().iter().map(|(id, _)| id.clone()).collect();
+                    for id in servers {
+                        let matches = state
+                            .clients()
+                            .session(&id)
+                            .is_some_and(|s| s.profile_id.as_ref() == Some(&slot));
+                        if matches {
+                            crate::profile::photos::on_connect(&app, &id);
+                        }
+                    }
                 }
                 if synced.changed || !synced.removed.is_empty() {
                     let _ = app.emit("ss://profile-defaults", ());

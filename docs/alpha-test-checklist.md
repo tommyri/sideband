@@ -74,7 +74,7 @@ Count **Sideband profile Keychain prompts** separately for browsing and for savi
 | M1 · No profile | In a fresh macOS user account, dismiss first-run onboarding and open Sync servers. Choose **Link this computer**, return to Sync servers, then choose **Create a profile**. | **0 prompts while browsing.** The first action opens the pairing link/code form. The second opens the profile name field. |
 | M2 · No available relay | Create a test profile but do not join a server. Open Sync servers, choose **Check again**, then open **Manage recovery backup**. | **0 prompts while browsing.** The empty state explains how to get a sync server. The backup screen opens. |
 | M3 · Eligible and offline | With the Mac connected to a sync-enabled VPS using its linked membership, open Sync servers twice. Check the listed server name and address. Disconnect the Mac from the server and revisit the page. | **0 prompts in either state.** The connected server is offered for sync. Once disconnected, it is unavailable. A previously chosen relay remains identifiable. |
-| M4 · Save, cancel and retry | Reconnect. Choose the relay and confirm the save, or use **Save current profile** if already chosen. Choose **Verify saved copy**. If macOS prompts, deny once, then retry and allow access. | Saving and verifying succeed with permission. A denied operation shows a recoverable error and does not claim success. Record the prompt count for each operation. A previously authorized Keychain may allow these actions without a prompt. |
+| M4 · Save, cancel and retry | Reconnect. Choose the relay and confirm the save, or use **View sync activity → Save current profile** if already chosen. In sync activity, choose **Verify saved copy**. If macOS prompts, deny once, then retry and allow access. | Saving and verifying succeed with permission. A denied operation shows a recoverable error and does not claim success. Record the prompt count for each operation. A previously authorized Keychain may allow these actions without a prompt. |
 
 ## Mac and Windows · unified settings
 
@@ -147,8 +147,18 @@ For P1–P3, connect using the device profile and choose a test membership whose
 | --- | --- | --- |
 | P1 · Open the card | Open the bottom-left avatar by click, Enter and Space. In compact chat, open **Channels** to reach the rail. Try Escape, clicking outside and opening the device profile editor. | On builds containing #70, the card shows the community, profile name, server username and a named device profile link. On alpha.2 the editor opens through **Profile settings**. A profile without a photo shows its first initial. Dismissing the card or closing its settings returns focus to the avatar. |
 | P2 · Save and replace | Change the profile name, choose a local JPG, PNG or WebP and select **Save profile**. Close Settings and inspect the rail and card. Replace the photo and save again. Quit fully and reopen. | The editor confirms **Profile saved.** The rail, card and editor show the latest saved photo after restart. Your existing messages, server username and role still belong to the same server membership. |
-| P3 · Invalid file and removal | With a saved photo, choose a damaged PNG or an image larger than 8 MB. Then choose **Remove photo**, save and restart. | The invalid file shows an error and the previous photo stays visible. After removal, the rail, card and editor show the current name’s initial, including after restart. |
+| P3 · Invalid file and removal | With a saved photo, choose a damaged PNG or an image larger than 8 MB. Then choose **Remove photo**, check the preview, confirm **Remove photo** and restart. | The invalid file shows an error and the previous photo stays visible. After removal, the rail, card and editor show the current name’s initial, including after restart. |
 | P4 · Carry the profile to another computer | On the Mac, save a name and photo. Create a new recovery backup and pair a fresh Windows installation. Separately restore the new backup in a spare OS account. If you have a backup created before photos were supported, restore it on another fresh installation. | Both the paired and restored profiles show the saved name and photo alongside the original server memberships. The older backup opens with its original name and an initial. Record which direction and backup versions you tested. |
+
+### Profile photos seen by friends ([#203](https://github.com/tommyri/sideband/issues/203))
+
+Use matched desktop and server builds, two installed clients with different members and two test servers. Repeat with two profiles on one computer that both belong to the first server.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| PH1 · Previously private | Start with a test profile whose photo was private. Open **Edit profile**, dismiss the one-time question, change only the name, then link or restore the profile. | The second member sees initials throughout. The question stays dismissed. The editor offers **Share photo…**. |
+| PH2 · Publish and replace | With one server disconnected, publish a photo and then replace it. On the other client inspect chat, Members, a member card and the voice room. Join the second server, then a new server. | Connected views update without restarting. The other servers receive the latest saved photo on connection. The other profile stays independent. |
+| PH3 · Failure and removal | Interrupt HTTPS during replacement. Restore access and use **Try again**. Remove the photo, switch profiles, then reconnect the original profile from an older linked computer. | Failed replacements leave the published photo intact and identify the affected server. Removal restores initials. A late image response or stale device cannot undo a newer removal. |
 
 ### Keep profile edits across settings pages
 
@@ -156,7 +166,7 @@ Run P5–P8 on builds containing [#75](https://github.com/tommyri/sideband/issue
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| P5 · Take a detour | Edit the name and choose a photo. Visit Audio, return to Profile and devices, then open Manage backup and go back. | Both detours open directly. The name field and photo preview retain both edits. The profile name shown for a backup still identifies the saved profile. |
+| P5 · Take a detour | Edit the name and choose a photo. Visit Audio and return to Profile and devices. | The editor reopens for the same profile with both the name and photo draft intact. |
 | P6 · Return by keyboard | With both edits pending, visit Notifications and press Escape. Press Escape again. Repeat with the close button and activate **Keep editing**. | Closing shows **Discard profile changes?** with focus on **Keep editing**. Either return path focuses the profile name and keeps the photo. **Save profile** applies both changes. Settings then closes directly. |
 | P7 · Discard deliberately | Reopen Settings, remove the saved photo, switch sections and return. Close Settings, choose **Discard changes**, and reopen. Then change the name, type the original name back, and close. | The pending removal survives the detour. Discard closes Settings. The saved name and photo reappear when you reopen. Reverting the name closes directly. |
 | P8 · Two pending changes | While in a test voice room, edit the profile name, go to Audio, select a different talking mode, and close Settings. Choose **Discard change** in the microphone dialog, then **Keep editing** in the profile dialog. | The microphone choice is resolved first. The active mode stays the same. You return to the profile with the edited name ready to save. |
@@ -250,6 +260,27 @@ Run MR1–MR6 for [default roles #178](https://github.com/tommyri/sideband/issue
 | MR5 · Revoke | Inspect the member’s group online and offline. Reconnect, remove Mod while connected and recheck after another reconnect. | The highest role determines the group. Moderation rights disappear. The other grant and automatic User remain. |
 | MR6 · Existing server | Upgrade a server with custom grants and overrides. Cancel **Create Mod**, then confirm it from two admins. Repeat on a server with an existing custom Mod and User. | Upgrade leaves all existing settings unchanged. Only one unassigned Mod is created on confirmation. A custom Mod blocks duplicate creation and retains its permissions. |
 
+## Local profile recovery on an occupied Windows PC
+
+Use two disposable accounts on the same server and keep a verified backup for each. Test at 760 × 600 and 1440 × 900, including 125% scaling.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| LP1 · Link a second profile | Start on Windows with a chat draft and an active call. On the Mac choose **Manage → Link a device**. On Windows choose **Link this computer**, compare all three words and finish linking. Repeat with an expired code and a duplicate backup. | Both profiles remain available. Cancelling, expiry and a duplicate leave the list intact. The call and draft survive. |
+| LP2 · Next membership | Give both profiles the same display name. Choose by username, restart and connect. | The saved account has the expected permissions and history. The other membership is still available. |
+| LP3 · Remove locally | Try while connected, then disconnect. Test **Back up first**, cancel, then confirm the exact name. Reopen the app. | No deletion while connected. The backup requires its own confirmation. Startup no longer connects that account. The other account and the Mac still work. |
+| LP4 · Last profile | Remove the last disposable profile with a verified recovery copy. | Link, restore and create have equal sizes and 8 px gaps in a row or stack. Restore from that copy. |
+
+## Windows · watch and adjust sound
+
+Use a matching build on two PCs and share a moving clock with sound. Leave the viewer undeafened.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| VW1 · First picture | Watch a delayed stream. End one attempt before the first picture. Interrupt and restore playback after a successful start. | Connecting appears until the first picture. Only interrupted playback says Reconnecting. Ending returns to the room. |
+| VW2 · Keep watching | Open the speaker, change volume, mute, unmute and press Escape. Repeat in Cinema, fullscreen, mini player and pop-out. | The clock advances continuously. Escape returns focus to the speaker. The viewing session and mix survive layout changes. |
+| VW3 · Privacy | While mixing, open an unrelated dialog. Pause sharing, change source, then revoke access. | Menus remain protected. Pause and lost access immediately hide stale pictures and silence shared audio. |
+
 ## Mac and Windows · choose a profile for each server
 
 [Issue #60](https://github.com/tommyri/sideband/issues/60) covers the FigCraft profile picker and per-server defaults. Run SP1–SP9 on Mac and Windows with the matched alpha. For SP3–SP6, use two test profiles with different usernames and visibly different roles on the same disposable community. Give a second community the same display name and a different address or QUIC port to check the scope of each choice.
@@ -283,7 +314,7 @@ Use a disposable profile on a build containing [#67](https://github.com/tommyri/
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
-| BK1 · Interrupt before copying | Open **Settings → Profile and devices → Manage backup**. Save the file. Try Back, the Settings close button, Escape and a different settings section in turn. Choose **Return to recovery words** or press Escape in each confirmation. | The confirmation names the saved file, explains why the words matter, and initially focuses the safe return action. Returning shows the same 12 words for the same file. Keyboard focus returns to the words screen. |
+| BK1 · Interrupt before copying | Open **Settings → Profile and devices → Manage → Manage backup**. Save the file. Try Back, the Settings close button, Escape and a different settings section in turn. Choose **Return to recovery words** or press Escape in each confirmation. | The confirmation names the saved file, explains why the words matter, and initially focuses the safe return action. Returning shows the same 12 words for the same file. Keyboard focus returns to the words screen. |
 | BK2 · Copy and return | Choose **Copy words**. Try switching to Audio and return to the words with the keyboard. | Copying alone still triggers the safeguard. The same words, filename and copy confirmation are present. There is no second save-file dialog. |
 | BK3 · Leave deliberately | Request Audio again and choose **Leave backup**. Find the file you saved. Reopen Manage backup and create a second backup with a different filename. Repeat an explicit exit using Back or Close. | Sideband goes to the requested section, previous page or app. The first file remains on disk. Reopening starts a fresh backup, and the second file has its own words. |
 | BK4 · Finish the handoff | Keep a test file and its words separately. Choose **I saved my key**, then **Done**. Navigate between sections and close Settings. On a spare installation, restore the test file using the saved words. | The words disappear after acknowledgment. Done opens Profile and devices. Navigation proceeds normally, and the matching words open the file on the spare installation. |
@@ -364,7 +395,7 @@ Run these checks on a build containing [#70](https://github.com/tommyri/sideband
 | --- | --- | --- |
 | AV1 · Connected as a second profile | Connect as the second profile. Open the account avatar using Enter or Space. Read the card from top to bottom. | The card shows the signed-in profile’s photo or initial, name, username and server. The device profile is named separately above **Manage profile** and **Linked devices**. |
 | AV2 · Change the next connection | While still connected, use the server menu to set the device profile as the default. Reopen the avatar. Then disconnect and use the new default to reconnect. | The first card still shows the original signed-in identity and username. After reconnecting, the card shows the device profile first with its own server username. The **Device profile** row still names the device profile. |
-| AV3 · Edit, pair and back up the right profile | While connected as the second profile, choose **Manage profile**. Check the editor heading and the descriptions for **Link a device** and **Manage backup**. Change and save the device profile’s name. Close Settings and reopen the card. | The heading, name field and both actions identify the device profile. The **Device profile** row reflects its new name. The current membership, server username and open chat remain the same. |
+| AV3 · Edit the selected profile | While the second profile is connected, choose **Manage profile → Edit profile** and change its name. Close Settings and reopen the card. | The edited profile has its new name. The other profile, current membership, server username and open chat remain unchanged. |
 | AV4 · Switch servers or disconnect | Switch to another connected community with a different username. Check its card. Then select a disconnected server or disconnect the current one and reopen the card. | Each connected card identifies its selected community and account. The disconnected card shows **Device profile**, its name and **Profile settings**. The old community and username disappear. |
 | AV5 · Keyboard and focus | In connected and disconnected states, open the avatar, press Escape, click outside, and then reopen and follow the link with Enter. Close Settings. | The card and its action fit at both window sizes. The action has focus when the card opens. Each dismissal returns focus to the account avatar. |
 
@@ -443,6 +474,17 @@ Run on a build containing [#49](https://github.com/tommyri/sideband/issues/49), 
 | OUT3 · Both offline, then back | Stop both servers. Join or leave a community on Windows, quit and reopen Sideband. Start North Studio, then Friday Games. | The page reads **Saved on this device** before and after the restart. It moves to **Synced to 1 of 2 servers**, then **Synced to 2 of 2 servers** without any action. **Check again** speeds this up. Screen readers announce each change. |
 | OUT4 · Replace an offline server | Keep Friday Games stopped. On the Mac choose **Replace a sync server → Friday Games → Use Soundcheck**. Then sign in to Soundcheck on Windows. | The button reads **Saving a copy to Soundcheck…** until the switch completes. Friday Games is never contacted. Both computers then list Soundcheck and North Studio. |
 | OUT5 · Lose the connection while replacing | Block Soundcheck’s HTTPS port just after choosing **Use Soundcheck**, or quit Sideband during the save. Then unblock it and try again. | An interrupted attempt says Soundcheck didn’t confirm a current copy, and Friday Games is still listed. After a restart the old pair is still listed. Trying again completes. |
+
+## Mac and Windows · Stop sync or remove a stored copy
+
+Use two disposable profiles, two test servers and separate backups. Pair Alex on both computers and choose both servers for Alex. Sign in as Jules separately on one computer.
+
+| Check | What to do | Expected result |
+| --- | --- | --- |
+| SY1 · Keep one | Stop Friday Games. In Alex’s sync settings, open **Manage** for North Studio. Go back and remove Friday Games instead. | Removing North Studio is blocked. Friday Games can be removed after North Studio confirms Alex’s changes. The second computer adopts this when it syncs through North Studio. Both memberships remain. |
+| SY2 · Last server offline | Stop North Studio too. Open **Manage**, check **Back up first**, then cancel. Return and choose **Turn off sync**. Restart and reconnect. | Cancel kept the choice. Turning sync off acts only here and stays off after restart. Changes remain local. Jules is unaffected. |
+| SY3 · Delete separately | Select **Details** while offline. Reconnect as Alex and review **Delete stored copy…**. Press Escape. Review again and change the copy from the other device before confirming. | A failed check never claims deletion. Escape sends nothing. A newer copy requires a fresh review. |
+| SY4 · Confirm one copy | Stop sync on the other computer too. Sign in as Alex and confirm **Delete copy** for Friday Games only. Restart. | Friday Games confirms absence. North Studio still appears in Stored copies. Neither membership, profile nor backup changes. No pending deletion retries. |
 
 ## Mac and Windows · Remove a lost computer
 

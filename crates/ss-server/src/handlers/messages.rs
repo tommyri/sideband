@@ -586,7 +586,10 @@ async fn claimable_files(
         if file.uploader_id != actor {
             return Err(Error::Forbidden("attachment belongs to someone else"));
         }
-        if file.message_id.is_some() || custom_emoji::is_image(conn, id).await? {
+        if file.message_id.is_some()
+            || custom_emoji::is_image(conn, id).await?
+            || attachments::is_photo(conn, id).await?
+        {
             return Err(Error::Invalid("attachment is already used"));
         }
         files.push(file);

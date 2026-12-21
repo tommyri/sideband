@@ -54,12 +54,14 @@ function position(card: HTMLElement, anchor: HTMLElement) {
 }
 
 export function ParticipantCard({
+  server,
   id,
   member,
   anchor,
   dismiss,
   presence,
 }: {
+  server: string
   id: string
   member: MemberView
   anchor: HTMLButtonElement
@@ -108,7 +110,12 @@ export function ParticipantCard({
   return createPortal(
     <div className="member-hover-card" role="tooltip" id={id} ref={ref}>
       <div className="member-card-avatar">
-        <ParticipantAvatar name={name} user={member.id} />
+        <ParticipantAvatar
+          server={server}
+          avatar={member.avatarId ?? null}
+          name={name}
+          user={member.id}
+        />
         {presence}
       </div>
       <div>

@@ -1,5 +1,6 @@
 //! Choose up to two relays from this profile's authenticated, joined communities.
 mod preferences;
+pub(crate) mod removal;
 pub(crate) mod replace;
 mod servers;
 use super::{
@@ -42,6 +43,12 @@ pub struct SyncOptions {
     chosen: Option<SyncServer>,
     /// Every sync server this profile uses, at most two.
     servers: Vec<SyncServer>,
+    profile_id: String,
+    profile_name: String,
+    this_device: Option<String>,
+    other_devices: Vec<String>,
+    stopped: bool,
+    stored: Vec<SyncServer>,
     available: Vec<SyncServer>,
     unchecked: usize,
 }
@@ -124,29 +131,71 @@ async fn candidate(
 }
 
 #[tauri::command]
-pub async fn sync_server_list(state: State<'_, AppState>) -> Result<SyncOptions, ApiError> {
-    discover(&state).await
+pub async fn sync_server_list(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<SyncOptions, ApiError> {
+    let path = profile_path(&state, profile_id.as_deref())?;
+    let (slot, _) = super::selection::paths(&state.profile_path)?
+        .into_iter()
+        .find(|(_, candidate)| *candidate == path)
+        .ok_or_else(catalog::missing)?;
+    discover(&state, &slot).await
 }
 
-async fn discover(state: &AppState) -> Result<SyncOptions, ApiError> {
-    let path = state.profile_path.clone();
-    let (members, chosen) = tokio::task::spawn_blocking(move || {
-        let Some(record) = record(&path)? else {
-            return Ok::<_, ApiError>((Vec::new(), Vec::new()));
-        };
-        Ok((
-            record.profile.memberships,
-            chosen_all(&path, &record.profile.key_id)?,
-        ))
+pub(super) fn profile_path(
+    state: &AppState,
+    profile_id: Option<&str>,
+) -> Result<std::path::PathBuf, ApiError> {
+    match profile_id {
+        Some(id) => super::selection::path_for(&state.profile_path, id),
+        None => super::selection::default_path(&state.profile_path),
+    }
+}
+
+async fn discover(state: &AppState, profile_id: &str) -> Result<SyncOptions, ApiError> {
+    let path = profile_path(state, Some(profile_id))?;
+    let (rec, local) = tokio::task::spawn_blocking(move || {
+        let rec = record(&path)?;
+        let local = rec
+            .as_ref()
+            .map(|r| servers::local(&path, &r.profile.key_id))
+            .transpose()?
+            .unwrap_or_default();
+        Ok::<_, ApiError>((rec, local))
     })
     .await
     .map_err(storage_error)??;
+    let chosen = local.choice.map(|c| c.servers()).unwrap_or_default();
+    let own = rec
+        .as_ref()
+        .map(|r| super::selection::actor(&r.profile.key_id));
     let mut options = SyncOptions {
         chosen: chosen.first().cloned(),
         servers: chosen,
+        profile_id: profile_id.to_owned(),
+        profile_name: rec
+            .as_ref()
+            .map(|r| r.profile.name.clone())
+            .unwrap_or_default(),
+        this_device: rec
+            .as_ref()
+            .and_then(|r| r.devices.get(own.as_ref()?))
+            .filter(|d| d.removed.is_none())
+            .map(|d| d.name.clone()),
+        other_devices: rec
+            .as_ref()
+            .into_iter()
+            .flat_map(|r| r.devices.iter())
+            .filter(|(writer, d)| Some(*writer) != own.as_ref() && d.removed.is_none())
+            .map(|(_, d)| d.name.clone())
+            .collect(),
+        stopped: local.stopped,
+        stored: local.stored,
         available: vec![],
         unchecked: 0,
     };
+    let members = rec.map(|r| r.profile.memberships).unwrap_or_default();
     let mut members = members.into_iter();
     let mut running = JoinSet::new();
     loop {
@@ -201,9 +250,12 @@ fn can_refresh(
     local: &PortableProfile,
     previous_appearance: Option<&str>,
 ) -> bool {
-    let same_appearance = saved.name == local.name && saved.photo == local.photo;
-    let previous_matches = previous_appearance
-        .is_some_and(|id| id == super::appearance_id(&saved.name, saved.photo.as_deref()));
+    let same_appearance = saved.name == local.name
+        && saved.photo == local.photo
+        && saved.photo_revision == local.photo_revision;
+    let previous_matches = previous_appearance.is_some_and(|id| {
+        id == super::appearance_id(&saved.name, saved.photo.as_deref(), saved.photo_revision)
+    });
     // Memberships with a history merge. Keep any other remote membership.
     (same_appearance || previous_matches)
         && saved.memberships.iter().all(|member| {
@@ -246,6 +298,7 @@ async fn prepare_copy(
         super::selection::merge(&mut merged.preferences, &saved.preferences)?;
         super::selection::merge_names(&mut merged.names, &saved.names)?;
         super::roster::merge(&mut merged.roster, &saved.roster);
+        super::devices::merge(&mut merged.devices, &saved.devices);
         merged.relays = RelaySet::newest(profile.relays.as_ref(), saved.relays.as_ref());
         let bytes = key
             .seal(&serde_json::to_vec(&merged).map_err(storage_error)?)
@@ -270,22 +323,41 @@ async fn prepare_copy(
 pub async fn choose_sync_server(
     state: State<'_, AppState>,
     server_id: String,
+    profile_id: Option<String>,
+    refresh_only: bool,
 ) -> Result<(), ApiError> {
-    save_copy(&state, parse_server_id(&server_id)?, vault::System).await
+    save_copy(
+        &state,
+        &profile_path(&state, profile_id.as_deref())?,
+        parse_server_id(&server_id)?,
+        refresh_only,
+        vault::System,
+    )
+    .await
 }
 
 async fn save_copy(
     state: &AppState,
+    selected: &Path,
     id: ServerId,
+    refresh_only: bool,
     vault: impl Vault + Send + 'static,
 ) -> Result<(), ApiError> {
     let _selection = state.relay_selection.lock().await;
-    let path = state.profile_path.clone();
+    let path = selected.to_owned();
     let server = id.clone();
     let (mut profile, key_id, previous_appearance, before) =
         tokio::task::spawn_blocking(move || {
             let record = record(&path)?.ok_or_else(catalog::missing)?;
             let before = servers::load(&path, &record.profile.key_id)?;
+            // Saving outstanding changes is never consent to re-enable a
+            // destination removed while the activity page was open.
+            if refresh_only && !before.as_ref().is_some_and(|c| c.contains(server.as_str())) {
+                return Err(ApiError::new(
+                    "relay_changed",
+                    "Your sync servers changed. Review them again.",
+                ));
+            }
             if before.as_ref().is_some_and(|c| {
                 !c.contains(server.as_str()) && c.servers().len() >= servers::MAX_RELAYS
             }) {
@@ -343,7 +415,7 @@ async fn save_copy(
     // Persist success after the relay acknowledges. Reopening and retrying
     // after an interrupted response authenticates the existing copy first.
     let _write = state.operations.lock().await;
-    let path = state.profile_path.clone();
+    let path = selected.to_owned();
     tokio::task::spawn_blocking(move || {
         record_choice(&path, &key_id, &id, before.as_ref(), set, &server, &profile)
     })
@@ -394,8 +466,15 @@ fn record_choice(
     if current.previous_appearance.is_some() {
         // A concurrent edit remains a successor to the just-saved snapshot.
         current.previous_appearance = (current.profile.name != profile.name
-            || current.profile.photo != profile.photo)
-            .then(|| super::appearance_id(&profile.name, profile.photo.as_deref()));
+            || current.profile.photo != profile.photo
+            || current.photo_revision != profile.photo_revision)
+            .then(|| {
+                super::appearance_id(
+                    &profile.name,
+                    profile.photo.as_deref(),
+                    profile.photo_revision,
+                )
+            });
         catalog::persist(path, &current)?;
     }
     Ok(())
@@ -445,12 +524,16 @@ pub struct ProfileSyncStatus {
 #[tauri::command]
 pub async fn profile_sync_status(
     state: State<'_, AppState>,
+    profile_id: Option<String>,
 ) -> Result<ProfileSyncStatus, ApiError> {
-    sync_status(&state).await
+    sync_status(&state, &profile_path(&state, profile_id.as_deref())?).await
 }
 
-pub(super) async fn sync_status(state: &AppState) -> Result<ProfileSyncStatus, ApiError> {
-    let path = state.profile_path.clone();
+pub(super) async fn sync_status(
+    state: &AppState,
+    selected: &Path,
+) -> Result<ProfileSyncStatus, ApiError> {
+    let path = selected.to_owned();
     let (choice, rec) = tokio::task::spawn_blocking(move || {
         let Some(rec) = record(&path)? else {
             return Ok((None, None));
@@ -462,7 +545,9 @@ pub(super) async fn sync_status(state: &AppState) -> Result<ProfileSyncStatus, A
     let mut status = ProfileSyncStatus {
         server: choice.as_ref().map(|c| c.first().name.clone()),
         pending: false,
-        reached: state.profile_sync.reached(),
+        reached: (selected == state.profile_path)
+            .then(|| state.profile_sync.reached())
+            .flatten(),
         servers: Vec::new(),
     };
     let Some(rec) = rec else {
@@ -473,7 +558,7 @@ pub(super) async fn sync_status(state: &AppState) -> Result<ProfileSyncStatus, A
             .as_ref()
             .map_or(Ok(false), |c| c.current(&server.id, &rec))?;
         status.servers.push(RelayStatus {
-            reach: state.profile_sync.reach(&server.id),
+            reach: state.profile_sync.reach(selected, &server.id),
             current,
             server,
         });
@@ -494,16 +579,25 @@ pub fn sync_profile_now(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-pub async fn check_sync_copy(state: State<'_, AppState>) -> Result<(), ApiError> {
-    verify_copy(&state, vault::System).await
+pub async fn check_sync_copy(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<(), ApiError> {
+    verify_copy(
+        &state,
+        &profile_path(&state, profile_id.as_deref())?,
+        vault::System,
+    )
+    .await
 }
 
 /// Open and check the copy on every sync server this device is connected to.
 async fn verify_copy(
     state: &AppState,
+    selected: &Path,
     vault: impl Vault + Clone + Send + 'static,
 ) -> Result<(), ApiError> {
-    let path = state.profile_path.clone();
+    let path = selected.to_owned();
     let (relays, key_id) = tokio::task::spawn_blocking(move || {
         let record = record(&path)?.ok_or_else(catalog::missing)?;
         let mut relays = Vec::new();
@@ -560,12 +654,13 @@ mod tests {
             names: std::collections::BTreeMap::new(),
             name: "Jules".into(),
             photo: None,
+            photo_revision: None,
             memberships: Vec::new(),
             roster: std::collections::BTreeMap::new(),
             relays: None,
             devices: std::collections::BTreeMap::new(),
         };
-        let baseline = super::super::appearance_id(&last_synced.name, None);
+        let baseline = super::super::appearance_id(&last_synced.name, None, None);
         let local = PortableProfile {
             name: "Jules Fields".into(),
             ..last_synced.clone()

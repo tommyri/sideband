@@ -585,28 +585,30 @@ fn pending_removals(rec: &Record) -> Vec<PendingRemoval> {
         .collect()
 }
 
-async fn current_view(state: &AppState) -> Result<DevicesView, ApiError> {
-    let rec = record(&state.profile_path)?.ok_or_else(catalog::missing)?;
+async fn current_view(state: &AppState, path: &Path) -> Result<DevicesView, ApiError> {
+    let rec = record(path)?.ok_or_else(catalog::missing)?;
     let listed = listings(state, &rec).await;
     Ok(view(&rec, &listed))
 }
 
 #[tauri::command]
-pub async fn profile_devices(state: State<'_, AppState>) -> Result<DevicesView, ApiError> {
-    current_view(&state).await
+pub async fn profile_devices(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<DevicesView, ApiError> {
+    current_view(&state, &relay::profile_path(&state, profile_id.as_deref())?).await
 }
 
-/// Remove another computer of the primary profile and try each server once.
-pub(crate) async fn remove(state: &AppState, id: &str) -> Result<(), ApiError> {
+/// Remove another computer of the selected profile and try each server once.
+pub(crate) async fn remove(state: &AppState, path: &Path, id: &str) -> Result<(), ApiError> {
     {
         let _write = state.operations.lock().await;
-        let path = state.profile_path.clone();
-        let mut rec = record(&path)?.ok_or_else(catalog::missing)?;
+        let mut rec = record(path)?.ok_or_else(catalog::missing)?;
         let now = u64::try_from(ss_core::Timestamp::now().as_millis()).unwrap_or_default();
         start_removal(&mut rec, id, now)?;
-        catalog::persist(&path, &rec)?;
+        catalog::persist(path, &rec)?;
     }
-    retry_removals(state, &state.profile_path).await?;
+    retry_removals(state, path).await?;
     // Publish the removal mark in the sync copy now.
     state.profile_sync.nudge();
     Ok(())
@@ -616,15 +618,21 @@ pub(crate) async fn remove(state: &AppState, id: &str) -> Result<(), ApiError> {
 pub async fn remove_profile_device(
     state: State<'_, AppState>,
     id: String,
+    profile_id: Option<String>,
 ) -> Result<DevicesView, ApiError> {
-    remove(&state, &id).await?;
-    current_view(&state).await
+    let path = relay::profile_path(&state, profile_id.as_deref())?;
+    remove(&state, &path, &id).await?;
+    current_view(&state, &path).await
 }
 
 #[tauri::command]
-pub async fn retry_device_removals(state: State<'_, AppState>) -> Result<DevicesView, ApiError> {
-    retry_removals(&state, &state.profile_path).await?;
-    current_view(&state).await
+pub async fn retry_device_removals(
+    state: State<'_, AppState>,
+    profile_id: Option<String>,
+) -> Result<DevicesView, ApiError> {
+    let path = relay::profile_path(&state, profile_id.as_deref())?;
+    retry_removals(&state, &path).await?;
+    current_view(&state, &path).await
 }
 
 #[tauri::command]
@@ -632,14 +640,16 @@ pub async fn remove_unrecognized_device(
     state: State<'_, AppState>,
     server_id: String,
     key: String,
+    profile_id: Option<String>,
 ) -> Result<DevicesView, ApiError> {
+    let path = relay::profile_path(&state, profile_id.as_deref())?;
     let id = parse_server_id(&server_id)?;
     let key: [u8; 32] = URL_SAFE_NO_PAD
         .decode(&key)
         .ok()
         .and_then(|k| k.try_into().ok())
         .ok_or_else(invalid)?;
-    let rec = record(&state.profile_path)?.ok_or_else(catalog::missing)?;
+    let rec = record(&path)?.ok_or_else(catalog::missing)?;
     let access = access(&state, &rec, &id).ok_or_else(|| {
         ApiError::new(
             "disconnected",
@@ -649,7 +659,9 @@ pub async fn remove_unrecognized_device(
     let generation = access.remove(Some(&key)).await.map_err(api_error)?;
     {
         let _write = state.operations.lock().await;
-        let mut rec = record(&state.profile_path)?.ok_or_else(catalog::missing)?;
+        let mut rec = record(&path)?
+            .filter(|current| current.profile.key_id == rec.profile.key_id)
+            .ok_or_else(catalog::missing)?;
         let known = rec
             .profile
             .grant_generations
@@ -657,10 +669,10 @@ pub async fn remove_unrecognized_device(
             .or_default();
         *known = (*known).max(generation);
         rec.backup_after_removal = true;
-        catalog::persist(&state.profile_path, &rec)?;
+        catalog::persist(&path, &rec)?;
     }
     state.profile_sync.nudge();
-    current_view(&state).await
+    current_view(&state, &path).await
 }
 
 #[cfg(test)]

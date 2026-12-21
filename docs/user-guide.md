@@ -164,9 +164,21 @@ When you choose **Join with profile**, check the username others will see on
 this server. You can pick a different username for each community. For an invite-only server, use the included code or enter one from the host. Your roles
 and messages belong to your membership on that server.
 
-Click your avatar in the account bar to see who you are on the selected server, including your server username. Choose **Manage profile** to edit the named profile on this computer. When disconnected, choose **Profile settings**. Choose **Save profile** to apply your changes. New recovery backups and newly linked computers carry the saved name and photo. Each community keeps its own username for you.
+Click your avatar in the account bar to see who you are on the selected server, including your server username. Choose **Manage profile → Edit profile**. When disconnected, choose **Profile settings**. Each community keeps its own username for you.
 
-Open **Settings → Profile and devices** to manage your devices and backups.
+**One photo per profile.** Choose a JPG, PNG or WebP image, check the preview and select **Save profile**. Members of every server you connect to with this profile can see it, including servers you join later. Other profiles on this computer keep their own photos. New recovery backups and newly linked computers carry the saved name, photo and sharing choice.
+
+- If your photo predates sharing, Sideband will ask once in **Edit profile**. Choose **Use everywhere** to share, **Choose another…** to preview a replacement, or **Keep initials**. Closing the prompt or editing only your name keeps the old photo private. You can choose **Share photo…** later.
+- To return to initials, select **Remove photo**, review the preview and confirm **Remove photo**.
+- Connected servers update when you save. Offline servers can still show the previous photo until your next connection. If a connected server couldn’t update, select **Try again** or reconnect.
+
+Open **Settings → Profile and devices** to see the profiles on this computer. Choose **Manage** beside a profile to see its servers and usernames, edit it, link a device or save a backup.
+
+**Already have a profile on Windows?** Keep it. On your Mac, choose **Manage → Link a device** for the profile you want to bring over. In **Profile and devices** on Windows, choose **Link this computer** or **Restore from backup**. Sideband checks whether that identity is already here, even if you gave two profiles the same name.
+
+If both profiles belong to a server, use **Choose** or **Change** beside that server. Check the username and confirm the profile for your next connection. You keep your current connection, call and draft.
+
+**Remove from this computer** removes only the selected local profile. Disconnect its active servers first. Save a backup and keep the recovery words separately, especially if this is your last copy. Review the name and memberships, then type the exact profile name and choose **Remove locally**. Changes saved only here will be lost. Other computers, server accounts and stored sync copies are separate. To block a lost device, follow [Remove a lost computer](#remove-a-lost-computer).
 
 - Open **Sync servers** in settings to see which connected communities offer
   encrypted profile storage. Browsing and refreshing the list use public server
@@ -189,6 +201,24 @@ Open **Settings → Profile and devices** to manage your devices and backups.
   server**. Sideband saves a copy to the replacement and checks it before
   the switch completes. It doesn’t need to reach the server you replace,
   which keeps its old encrypted copy.
+- Under **Sync servers**, check the profile name and choose **Manage** beside
+  a server. **Remove server** stops syncing with it once the other server
+  confirms a current copy. The one you remove can be offline. Keep the other
+  one connected with this profile. Other computers learn the change when
+  they sync through the remaining server. You stay a member of both.
+- For the last server, choose **Back up first** to save any changes still on
+  this computer. **Turn off sync** works offline and takes effect only here.
+  Your profile, pending changes, memberships and backups stay in place.
+  Turn sync off separately on any other computers. To link another computer,
+  choose a sync server again. **View sync activity** also offers **Save current
+  profile** and **Verify saved copy** when connected.
+- To erase a stored copy separately, sign in to that server with this profile.
+  Under **Stored copies**, open **Details** or **Check stored copy**, then
+  **Delete stored copy…**. Confirm the profile and address before **Delete copy**.
+  Until the server confirms, assume the encrypted copy may still be there.
+  **Try again** asks for fresh confirmation. There is no automatic deletion
+  retry. Another computer still syncing there can upload a new copy. Other
+  servers and backups are unchanged.
 - **Manage backup** saves a file and shows you 12 words that open it. A private
   iCloud Drive or Google Drive folder is an option for the file. Keep the
   words separately in a password manager or on paper. A USB drive also works.
@@ -207,7 +237,7 @@ you saved it. Make a new backup after important changes.
 
 ### Remove a lost computer
 
-Open **Settings → Profile and devices → Devices** on a computer that still
+Open **Settings → Profile and devices → Manage → Devices** on a computer that still
 uses your profile. After a restore, **Review devices** opens the same page.
 The list shows each computer by the name it saved, with **This device**
 first. **Unrecognized device** marks a key that a server lists but no
@@ -408,7 +438,8 @@ Look for **LIVE** on a person’s avatar in **Channels** or **Members**.
 If you see **Join to watch**, open their room and choose **Join voice**
 first. Reading the room’s chat leaves your audio connection unchanged.
 
-Select **LIVE** or **Watch** to see the picture in the room. Open
+Select **LIVE** or **Watch** to see the picture in the room. **Connecting** means you’re waiting for the first picture. **Reconnecting** means playback began and was interrupted. If the first attempt fails while the share is still live, choose **Try again**.
+Open
 **Room chat** alongside it. The people strip below the picture can be
 hidden separately from the thumbnails of other shares.
 With a keyboard, focus **Watch** and press Enter or Space. Your own
@@ -440,7 +471,7 @@ The first share with sound starts at 50%. Sound follows the picture you
 focus. Grid keeps that choice. If the person pauses or stops sharing,
 Sideband won’t turn on someone else’s sound.
 
-Use the speaker beside a name to change the volume, mute that share or
+The speaker opens a strip below the picture. Press Escape to close just the strip. Use it to change the volume, mute that share or
 turn on **Lower sound during conversation**. Unmute a second visible
 share to hear both. Sideband remembers your choices when you switch
 pictures. Hidden shares go silent. Pop-outs keep playing independently.

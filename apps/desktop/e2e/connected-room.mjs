@@ -346,6 +346,13 @@ export function connectRoom(options) {
           profile = { name: args.name, photo: null }
           localStorage.setItem('test-profile', JSON.stringify(profile))
           return profile.name
+        case 'local_profiles':
+          return {
+            revision: 'fixture',
+            profiles: [profile && { ...profile, id: 'primary' }, secondaryProfile]
+              .filter(Boolean)
+              .map((p) => ({ memberships: [], unsynced: false, connected: [], devices: [], ...p })),
+          }
         case 'get_local_profile':
           if (profileFailure) throw profileFailure
           return profile?.name ?? null
@@ -353,7 +360,25 @@ export function connectRoom(options) {
           if (!args?.profileId || args.profileId === 'primary') return profile
           return args.profileId === secondaryProfile?.id ? secondaryProfile : null
         case 'edit_local_profile':
-          profile = { name: args.name, photo: args.photo }
+          {
+            const other = args.profileId === secondaryProfile?.id && secondaryProfile
+            const next = {
+              name: args.name,
+              photo: args.photo,
+              photoRevision:
+                args.photoAction === 'keepPrivate'
+                  ? 0
+                  : args.photoAction
+                    ? Date.now()
+                    : (other || profile)?.photoRevision,
+              delivery: [
+                { name: 'Night Shift', status: 'updated' },
+                { name: 'Friday Games', status: 'offline' },
+              ],
+            }
+            if (other) return Object.assign(other, next)
+            profile = next
+          }
           localStorage.setItem('test-profile', JSON.stringify(profile))
           return profile
         case 'plugin:event|listen':

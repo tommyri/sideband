@@ -38,6 +38,7 @@ const viewer: api.Watching = {
   label: 'viewer',
   track: 7,
   popped: false,
+  pictureReady: true,
   state: 'playing',
 }
 const member = <WatchStream server="server" share={share} name="Mina" />
@@ -201,7 +202,7 @@ it('ignores a late Stop sound result after a new share starts', async () => {
   expect(screen.getByRole('button', { name: 'Stop sound' })).toBeEnabled()
   expect(api.stop).not.toHaveBeenCalled()
 })
-it('reports a failed open on the initiating row and allows retry', async () => {
+it('offers a single failed-start retry shared by all Watch actions', async () => {
   vi.mocked(api.watch)
     .mockRejectedValueOnce({ message: 'Decoder unavailable' })
     .mockResolvedValue(viewer)
@@ -213,9 +214,10 @@ it('reports a failed open on the initiating row and allows retry', async () => {
   )
   fireEvent.click(screen.getAllByRole('button', { name: 'Watch Mina’s screen' })[0]!)
   expect(api.watch).toHaveBeenCalledWith('server', 7)
-  expect(await screen.findByRole('alert')).toHaveTextContent('Decoder unavailable')
+  await waitFor(() => expect(useStreams.getState().retry).toEqual({ server: 'server', track: 7 }))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   fireEvent.click(screen.getAllByRole('button', { name: 'Watch Mina’s screen' })[0]!)
-  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  await waitFor(() => expect(useStreams.getState().retry).toBeUndefined())
   expect(await screen.findAllByText('Watching')).toHaveLength(2)
 })
 it('shows a failed refocus only on its row until a retry from either surface', async () => {

@@ -11,6 +11,7 @@ export const useStreams = create<{
   opening: ReadonlySet<string>
   request?: { server: string; track: number; focus: boolean; sequence: number }
   failure?: { label: string; message: string }
+  retry?: { server: string; track: number }
 }>(() => ({ views: {}, broadcasting: false, opening: new Set() }))
 
 export function hasRoomViewer(view: Snapshot | undefined, channel: string) {
@@ -97,14 +98,24 @@ export async function openViewer(server: string, track: number) {
   const key = `${server}:${track}`
   const { opening } = useStreams.getState()
   if (opening.has(key)) return
-  useStreams.setState({ opening: new Set(opening).add(key) })
+  const existing = useStreams.getState().views[server]?.watching.some((v) => v.track === track)
+  useStreams.setState({ opening: new Set(opening).add(key), retry: undefined })
   try {
     const result = await watch(server, track)
     const view = useStreams.getState().views[server]
     if (!view?.tracks.some((t) => t.track === track)) return
-    const existing = view.watching.some((v) => v.track === track)
     updateWatching(server, (current) => [...current.filter((v) => v.track !== track), result])
     if (!result.popped) locateViewer(server, track, existing)
+  } catch (e) {
+    // Refocusing an existing pop-out is a row-specific error. A failed
+    // start needs a retry even if the initiating menu is already closed.
+    if (existing) throw e
+    const seat = useVoiceStore.getState().active
+    const share = useStreams.getState().views[server]?.tracks.find((t) => t.track === track)
+    if (seat?.ready && seat.serverId === server && seat.channelId === share?.channel) {
+      locateViewer(server, track)
+      useStreams.setState({ retry: { server, track } })
+    }
   } finally {
     const pending = new Set(useStreams.getState().opening)
     pending.delete(key)

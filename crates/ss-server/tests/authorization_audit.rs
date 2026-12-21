@@ -763,6 +763,20 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
     ),
     (
         "http/profile_sync.rs",
+        "delete",
+        "/api/v1/profile-sync/copy",
+        scoped(
+            &[
+                "authenticate_bearer(",
+                "authorize(",
+                "settings::offers_profile_sync(",
+                "header::IF_MATCH",
+            ],
+            "active profile-device session owns this exact reviewed relay copy",
+        ),
+    ),
+    (
+        "http/profile_sync.rs",
         "put",
         "/api/v1/profile-sync/copy",
         scoped(
@@ -848,6 +862,24 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         "get",
         "/api/v1/channels/{channel_id}/messages/{message_id}/reaction-summaries",
         perms_and(&["VIEW_CHANNEL"], &["caller("]),
+    ),
+    (
+        "http/attachments.rs",
+        "post",
+        "/api/v1/me/photo",
+        scoped(
+            &["caller(", "normalize_photo(", "mark_photo("],
+            "creates a sanitized photo for the caller only",
+        ),
+    ),
+    (
+        "http/attachments.rs",
+        "get",
+        "/api/v1/me/photo",
+        scoped(
+            &["caller(", "photo_revision("],
+            "only the current member's photo revision",
+        ),
     ),
     (
         "http/attachments.rs",

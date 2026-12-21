@@ -29,7 +29,13 @@ function targetKey(target: Target) {
   return target.kind === 'named' ? target.id : `${target.serverId}/${target.key}`
 }
 
-export function DeviceList({ onManageBackup }: { onManageBackup: () => void }) {
+export function DeviceList({
+  onManageBackup,
+  profileId,
+}: {
+  profileId?: string
+  onManageBackup: () => void
+}) {
   const { shortDay } = useTime()
   const { Title } = useTaskHeadings()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -57,8 +63,8 @@ export function DeviceList({ onManageBackup }: { onManageBackup: () => void }) {
   }, [])
 
   const refresh = useCallback(() => {
-    void listDevices().then(show, (e: unknown) => setError(message(e)))
-  }, [show])
+    void listDevices(profileId).then(show, (e: unknown) => setError(message(e)))
+  }, [profileId, show])
 
   useEffect(() => {
     refresh()
@@ -96,8 +102,8 @@ export function DeviceList({ onManageBackup }: { onManageBackup: () => void }) {
     void run(
       () =>
         target.kind === 'named'
-          ? removeDevice(target.id)
-          : removeUnrecognizedDevice(target.serverId, target.key),
+          ? removeDevice(target.id, profileId)
+          : removeUnrecognizedDevice(target.serverId, target.key, profileId),
       targetKey(target),
     )
   }
@@ -179,7 +185,7 @@ export function DeviceList({ onManageBackup }: { onManageBackup: () => void }) {
                 disabled={busy}
                 onClick={() => {
                   focusAfter.current = removal.id
-                  void run(retryDeviceRemovals)
+                  void run(() => retryDeviceRemovals(profileId))
                 }}
               >
                 Check again

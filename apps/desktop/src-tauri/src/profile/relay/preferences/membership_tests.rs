@@ -504,7 +504,9 @@ async fn removing_the_lost_mac_applies_now_and_on_an_unreachable_server_after_it
 
     // Tape Loop is unreachable when the PC removes the Mac.
     tape.pause_https();
-    devices::remove(&pair.pc, &mac_id).await.unwrap();
+    devices::remove(&pair.pc, &pair.pc.profile_path, &mac_id)
+        .await
+        .unwrap();
     let pc = record(&pair.pc.profile_path).unwrap().unwrap();
     assert_eq!(
         pc.removing[&mac_id].keys().collect::<Vec<_>>(),
@@ -589,4 +591,96 @@ async fn protected_relay_uses_live_member_grant_and_pauses_after_disconnect() {
     let saved = relay_session(pc, &profile, &id).unwrap().unwrap();
     let rejected = saved.read(key).await.err().expect("requires a live grant");
     assert_eq!(relay_failure(rejected).code, "relay_sign_in");
+}
+
+#[tokio::test]
+async fn photo_updates_follow_linked_profiles_and_do_not_overwrite_a_newer_removal() {
+    use crate::profile::photos::{Action, apply, deliver};
+    let world = LoopbackRelay::new().await;
+    let pair = Pair::on(&world).await;
+    let id = world.address.id().unwrap();
+    let left = &pair.mac;
+    let right = &pair.pc;
+    let photo = Some(profile::tests::sample_photo());
+
+    let mut local = record(&left.profile_path).unwrap().unwrap();
+    local.profile.photo.clone_from(&photo);
+    assert!(
+        deliver(left, "primary", &local, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    apply(&mut local, photo.clone(), Some(Action::KeepPrivate)).unwrap();
+    apply(&mut local, photo.clone(), None).unwrap();
+    catalog::persist(&left.profile_path, &local).unwrap();
+    pair.sync_mac().await.unwrap();
+    pair.sync_pc().await.unwrap();
+    assert!(
+        catalog::snapshot(&right.profile_path)
+            .unwrap()
+            .photo
+            .is_none()
+    );
+
+    apply(&mut local, photo.clone(), Some(Action::Publish)).unwrap();
+    catalog::persist(&left.profile_path, &local).unwrap();
+    assert_eq!(
+        deliver(left, "primary", &local, None).await.unwrap()[0].status,
+        "offline"
+    );
+    pair.sync_mac().await.unwrap();
+    pair.sync_pc().await.unwrap();
+    let mut synced = record(&right.profile_path).unwrap().unwrap();
+    assert_eq!(synced.profile.photo, photo);
+    assert_eq!(synced.photo_revision, local.photo_revision);
+
+    let connect = async |dev: &AppState| {
+        let client = sign_in(&world, dev, &pair.vault, SignIn::SavedMembership).await;
+        dev.clients()
+            .insert_session(client, Some("primary".into()), None)
+            .unwrap();
+    };
+    connect(left).await;
+    connect(right).await;
+    let other = selection::paths(&left.profile_path).unwrap()[0]
+        .1
+        .parent()
+        .unwrap()
+        .join("profile-slots");
+    let second_slot = ss_core::Id::generate().to_string();
+    std::fs::create_dir_all(other.join(&second_slot)).unwrap();
+    assert_eq!(
+        deliver(left, &second_slot, &local, None).await.unwrap()[0].status,
+        "offline"
+    );
+    assert_eq!(
+        deliver(left, "primary", &local, None).await.unwrap()[0].status,
+        "updated"
+    );
+    let http = right
+        .client(&id)
+        .unwrap()
+        .attachment_session()
+        .await
+        .unwrap();
+    assert_eq!(
+        Some(http.photo_revision().await.unwrap()),
+        local.photo_revision
+    );
+    apply(&mut synced, None, Some(Action::Remove)).unwrap();
+    catalog::persist(&right.profile_path, &synced).unwrap();
+    assert_eq!(
+        deliver(right, "primary", &synced, None).await.unwrap()[0].status,
+        "updated"
+    );
+    assert_eq!(
+        deliver(left, "primary", &local, None).await.unwrap()[0].status,
+        "failed"
+    );
+    pair.sync_pc().await.unwrap();
+    pair.sync_mac().await.unwrap();
+    let removed = catalog::snapshot(&left.profile_path).unwrap();
+    assert_eq!(removed.photo_revision, synced.photo_revision);
+    assert!(removed.photo.is_none());
 }

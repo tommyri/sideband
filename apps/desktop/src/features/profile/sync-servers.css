@@ -64,3 +64,125 @@
 .profile-sync-activity .profile-task-title {
   margin: 0 0 8px;
 }
+
+.settings-content > .settings-page:has(> .sync-page) {
+  height: 100%;
+}
+.profile-sync.sync-page {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-block-size: 100%;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 20px;
+}
+.profile-sync.sync-page .settings-page-title {
+  margin-block-end: 0;
+}
+.profile-sync.sync-page p {
+  margin: 8px 0 20px;
+  font-size: 13px;
+}
+.sync-page .sync-note {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--voice-tint);
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+.sync-page .sync-note strong {
+  color: var(--mint);
+  font-size: 14px;
+}
+.sync-page .sync-note.warning {
+  background: var(--rose-tint);
+}
+.sync-page .sync-note.warning strong {
+  color: var(--alert);
+}
+.profile-sync.sync-page ul {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.profile-sync.sync-page .sync-row {
+  border-radius: 10px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  padding: 12px 14px;
+  min-block-size: 72px;
+}
+.sync-row > div {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+.sync-row > div > div {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.sync-page .button {
+  min-block-size: var(--field-compact-height);
+  padding-inline: 12px;
+  font-size: 14px;
+  min-inline-size: 96px;
+}
+.profile-sync.sync-page .button.secondary {
+  color: var(--text);
+}
+.profile-sync.sync-page .sync-extra {
+  padding: 0;
+  border: 0;
+}
+.sync-extra button {
+  cursor: pointer;
+  font-size: 13px;
+  min-height: 36px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--mint);
+  text-align: start;
+}
+.sync-extra button:hover {
+  text-decoration: underline;
+}
+.sync-page > .button {
+  align-self: start;
+  min-inline-size: 150px;
+  margin-bottom: 16px;
+}
+.sync-footer {
+  margin-top: auto;
+  position: sticky;
+  bottom: -16px;
+  background: var(--voice-canvas);
+  border-top: 1px solid var(--border);
+  padding-block: 20px 10px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sync-footer .button {
+  min-inline-size: 124px;
+}
+.sync-footer.peers .button {
+  flex: 1 1 170px;
+}
+.sync-footer .button.primary.sync-delete {
+  background: var(--alert);
+  color: var(--on-coral);
+}
+.profile-sync-activity + .profile-sync-actions {
+  margin-top: 8px;
+}
+
+@media (max-height: 520px) {
+  .sync-footer {
+    padding-block: 10px 16px;
+  }
+}

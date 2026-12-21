@@ -1,4 +1,6 @@
+import { checkLocalProfiles } from './local-profiles.mjs'
 import { checkServerAccess } from './server-access.mjs'
+import { checkSyncServers } from './sync-servers.mjs'
 import { checkRoleLevels } from './role-levels.mjs'
 import { chooseTool, checkAdministration } from './administration.mjs'
 import { checkOrganization } from './organization.mjs'
@@ -65,6 +67,12 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(4500)
     await checkAdministration(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`Profile sync removal and explicit deletion at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkSyncServers(page, 'http://127.0.0.1:' + server.httpServer.address().port)
   })
   test(`Default role levels at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })
@@ -1360,6 +1368,7 @@ test('settings rows leave room for selection and shortcut actions align at both 
         el.dataset.theme = theme
       }, theme)
       await sections.getByRole('button', { name: 'Profile and devices' }).click()
+      await dialog.getByRole('button', { name: 'Manage Jules' }).click()
       const row = dialog.getByRole('button', { name: /^Link a device/ })
       await row.scrollIntoViewIfNeeded()
       await assertReachable(row)
@@ -1390,9 +1399,9 @@ test('settings rows leave room for selection and shortcut actions align at both 
         ]
       })
       assert.deepEqual(geometry, [
-        58,
-        16,
-        16,
+        46,
+        10,
+        10,
         true,
         '2px',
         'solid',
@@ -1680,7 +1689,17 @@ test('reach sync and recovery backup in compact personal settings', async (t) =>
     bridge.invoke = async (command, args) => {
       if (command === 'get_local_profile') return 'Jules'
       if (command === 'sync_server_list')
-        return { available: [], chosen: null, servers: [], unchecked: 0 }
+        return {
+          available: [],
+          chosen: null,
+          servers: [],
+          unchecked: 0,
+          profileId: 'primary',
+          profileName: 'Jules',
+          thisDevice: 'Gaming PC',
+          otherDevices: [],
+          stored: [],
+        }
       return invoke(command, args)
     }
   })
@@ -1732,6 +1751,7 @@ test('pairing invitation, matching phrase and approval fit the compact Mac windo
   await dock.getByRole('button', { name: 'Audio settings', exact: true }).click()
   await page.getByRole('button', { name: 'Profile and devices', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await dialog.getByRole('button', { name: 'Manage Jules' }).click()
   await dialog.getByRole('button', { name: /^Link a device/ }).click()
   await dialog.getByRole('button', { name: 'Create one-time code' }).click()
   await assertReachable(dialog.getByRole('button', { name: 'Copy pairing link' }))
@@ -2265,6 +2285,8 @@ test('profile edits survive settings detours and close requires a deliberate cho
       await openDock(page)
       await button('Audio settings').click()
       await button('Profile and devices').click()
+      await page.getByRole('button', { name: /^Manage Alex/ }).click()
+      await button('Edit profile').click()
       await name.waitFor()
     }
     const close = button('Close settings')
@@ -2283,16 +2305,15 @@ test('profile edits survive settings detours and close requires a deliberate cho
     )
     assert.equal(stored.name, 'Alex Morgan')
     assert.equal(stored.photo, null)
-    await page.getByRole('button', { name: /^Manage backup/ }).click()
-    await button('Back to profile and devices').click()
-    assert.equal(await name.inputValue(), 'Alex Fields')
     await button('Notifications').click()
     await page.keyboard.press('Escape')
     await guard.waitFor()
     assert.ok(await button('Keep editing').evaluate((el) => document.activeElement === el))
     await assertReachable(button('Discard changes'))
     await page.keyboard.press('Escape')
-    await page.waitForFunction(() => document.activeElement?.matches('.profile-name-field input'))
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('.profile-editor input:not([type=file])'),
+    )
     assert.equal(await name.inputValue(), 'Alex Fields')
     assert.equal(await photo.getAttribute('src'), chosen)
 
@@ -2321,7 +2342,7 @@ test('profile edits survive settings detours and close requires a deliberate cho
     assert.equal(await name.inputValue(), 'Alex Fields')
     assert.equal(await photo.getAttribute('src'), chosen)
     await button('Save profile').click()
-    await settings.getByText('Profile saved.', { exact: true }).waitFor()
+    await settings.getByRole('heading', { name: 'Profile saved' }).waitFor()
     await close.click()
     await settings.waitFor({ state: 'hidden' })
 
@@ -2329,7 +2350,7 @@ test('profile edits survive settings detours and close requires a deliberate cho
     await button('Remove photo').click()
     await button('Audio').click()
     await button('Profile and devices').click()
-    await button('Choose photo').waitFor()
+    await settings.getByText('Remove from all servers').waitFor()
     assert.equal(await photo.count(), 0)
     await close.click()
     await button('Discard changes').click()
@@ -2359,7 +2380,7 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     const close = editor.getByRole('button', { name: 'Close settings', exact: true })
     const picker = editor.getByLabel('Profile photo file')
     const save = editor.getByRole('button', { name: 'Save profile', exact: true })
-    const saved = editor.getByText('Profile saved.', { exact: true })
+    const saved = editor.getByRole('heading', { name: 'Profile saved' })
     async function showRail() {
       await openDock(page)
       await assertReachable(avatar)
@@ -2377,6 +2398,7 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     assert.ok(await avatar.evaluate((el) => el === document.activeElement))
     await avatar.click()
     await edit.press('Enter')
+    await editor.getByRole('button', { name: 'Edit profile' }).click()
     const name = editor.getByRole('textbox', { name: 'Profile name' })
     await name.fill('Alex Fields')
     await pickPhoto(page, picker, '#87c2aa')
@@ -2389,6 +2411,7 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     await avatar.click()
     assert.equal(await card.locator('img').getAttribute('src'), first)
     await edit.click()
+    await editor.getByRole('button', { name: 'Edit profile' }).click()
     await picker.setInputFiles({
       name: 'broken.png',
       mimeType: 'image/png',
@@ -2408,8 +2431,10 @@ test('edit, replace and remove the portable profile photo from the rail card', a
     await card.getByRole('heading', { name: 'Alex Fields' }).waitFor()
     assert.equal(await card.locator('img').getAttribute('src'), second)
     await edit.click()
+    await editor.getByRole('button', { name: 'Edit profile' }).click()
     await editor.getByRole('button', { name: 'Remove photo' }).click()
-    await save.click()
+    await editor.getByText('Remove from all servers').waitFor()
+    await editor.getByRole('button', { name: 'Remove photo' }).click()
     await saved.waitFor()
     await close.click()
     await page.reload()
@@ -3123,6 +3148,7 @@ for (const viewport of [
     const button = (name) => page.getByRole('button', { name, exact: true })
     await (await openDock(page)).click()
     await button('Profile and devices').click()
+    await button('Manage Jules').click()
     const start = async () => {
       await page.getByRole('button', { name: /^Manage backup/ }).click()
       await button('Save backup file').click()
@@ -3133,7 +3159,7 @@ for (const viewport of [
     const words = await key.textContent()
     const confirm = page.getByRole('dialog', { name: 'Leave before saving the words?' })
     const safe = button('Return to recovery words')
-    for (const trigger of ['Back to profile and devices', 'Close settings', 'Escape', 'Audio']) {
+    for (const trigger of ['Back to Jules', 'Close settings', 'Escape', 'Audio']) {
       if (trigger === 'Escape') await page.keyboard.press('Escape')
       else await button(trigger).click()
       await confirm.waitFor()
@@ -3143,7 +3169,7 @@ for (const viewport of [
       else await page.keyboard.press('Escape')
       await confirm.waitFor({ state: 'hidden' })
       assert.equal(await key.textContent(), words)
-      if (trigger === 'Back to profile and devices') await button('Copy words').click()
+      if (trigger === 'Back to Jules') await button('Copy words').click()
       await page.getByText('Words copied. Paste them somewhere safe before you leave.').waitFor()
     }
     await button('Audio').click()
@@ -3151,6 +3177,7 @@ for (const viewport of [
     await page.getByRole('group', { name: 'Talking mode' }).waitFor()
     assert.equal(await key.count(), 0)
     await button('Profile and devices').click()
+    await button('Manage Jules').click()
     await start()
     await button('I saved my key').click()
     await page.getByRole('heading', { name: 'Your backup is ready' }).waitFor()
@@ -3158,12 +3185,7 @@ for (const viewport of [
     await button('Done').click()
     await page.getByRole('button', { name: /^Manage backup/ }).waitFor()
     let count = 2
-    for (const exit of [
-      'Back to profile and devices',
-      'Profile and devices',
-      'Close settings',
-      'Escape',
-    ]) {
+    for (const exit of ['Back to Jules', 'Profile and devices', 'Close settings', 'Escape']) {
       await start()
       count++
       if (exit === 'Escape') await page.keyboard.press('Escape')
@@ -3175,7 +3197,9 @@ for (const viewport of [
           .waitFor({ state: 'hidden' })
         await (await openDock(page)).click()
         await button('Profile and devices').click()
+        await button('Manage Jules').click()
       }
+      if (exit === 'Profile and devices') await button('Manage Jules').click()
       await page.getByRole('button', { name: /^Manage backup/ }).waitFor()
       assert.equal(await key.count(), 0)
       assert.equal(await page.evaluate(() => window.backupCount), count)
@@ -3357,7 +3381,17 @@ for (const viewport of [
       const invoke = bridge.invoke
       bridge.invoke = async (command, args) => {
         if (command === 'sync_server_list')
-          return { available: [], chosen: null, servers: [], unchecked: 0 }
+          return {
+            available: [],
+            chosen: null,
+            servers: [],
+            unchecked: 0,
+            profileId: 'primary',
+            profileName: 'Jules',
+            thisDevice: 'Gaming PC',
+            otherDevices: [],
+            stored: [],
+          }
         if (command === 'save_profile_backup')
           return {
             filename: 'Jules.sideband-backup',
@@ -3383,7 +3417,7 @@ for (const viewport of [
           .map((heading) => `${heading.tagName} ${heading.textContent}`),
       )
     // The task heading is the page's only h2, focused on entry, with Back before it.
-    const expectTask = async (task, back = 'Profile and devices') => {
+    const expectTask = async (task, back = 'Jules') => {
       const heading = settings.getByRole('heading', { level: 2, name: task, exact: true })
       await heading.waitFor()
       assert.ok(await focused(heading), `${task} is focused`)
@@ -3391,10 +3425,8 @@ for (const viewport of [
         (await headings()).filter((heading) => /^H[12] /.test(heading)),
         ['H1 Settings', `H2 ${task}`],
       )
-      const backButton = button(
-        back === 'Profile and devices' ? 'Back to profile and devices' : `Back to ${back}`,
-      )
-      assert.equal((await backButton.textContent()).trim(), back)
+      const backButton = button(`Back to ${back}`)
+      assert.equal((await backButton.textContent()).trim(), 'Back to ' + back)
       await assertReachable(backButton)
       assert.equal(
         await sections.locator('[aria-current="page"]').textContent(),
@@ -3404,7 +3436,8 @@ for (const viewport of [
     }
     await (await openDock(page)).click()
     await button('Profile and devices').click()
-    await settings.getByRole('heading', { level: 2, name: 'Profile and devices' }).waitFor()
+    await settings.getByRole('heading', { level: 2, name: 'Profiles on this computer' }).waitFor()
+    await button('Manage Jules').click()
     for (const { row, task, first, step } of [
       {
         row: /^Link a device/,
@@ -3460,17 +3493,17 @@ for (const viewport of [
     await openDock(page)
     await button('Open profile for Jules').press('Enter')
     await page.getByRole('button', { name: 'Manage profile' }).press('Enter')
-    await settings.getByRole('heading', { level: 2, name: 'Device profile · Jules' }).waitFor()
+    await settings.getByRole('heading', { level: 2, name: 'Jules' }).waitFor()
     const backup = settings.getByRole('button', { name: /^Manage backup/ })
     await backup.click()
-    const { backButton } = await expectTask('Back up your profile', 'Device profile · Jules')
+    const { backButton } = await expectTask('Back up your profile', 'Jules')
     await backButton.click()
-    await settings.getByRole('heading', { level: 2, name: 'Device profile · Jules' }).waitFor()
+    await settings.getByRole('heading', { level: 2, name: 'Jules' }).waitFor()
     assert.ok(await focused(backup))
   })
 }
 
-test('the card follows the selected membership and edits only the device profile', async (t) => {
+test('the card follows the selected membership and edits only its selected profile', async (t) => {
   for (const viewport of [
     { width: 760, height: 600 },
     { width: 1440, height: 900 },
@@ -3504,17 +3537,21 @@ test('the card follows the selected membership and edits only the device profile
     const link = card.getByRole('button', { name: 'Manage profile' })
     assert.ok(await link.evaluate((el) => document.activeElement === el))
     await link.press('Enter')
-    await page.getByRole('heading', { name: 'Device profile · Tommy' }).waitFor()
-    await page.getByText('Use Tommy on another computer.').waitFor()
-    await page.getByText('Save a backup file and recovery words for Tommy.').waitFor()
-    await page.getByLabel('Profile name', { exact: true }).fill('Tommy Home')
+    await page.getByRole('heading', { name: 'Studio', exact: true }).waitFor()
+    await button('Edit profile').click()
+    const name = page.getByLabel('Profile name', { exact: true })
+    assert.equal(await name.inputValue(), 'Studio')
+    await name.fill('Studio Home')
     await button('Save profile').click()
-    await page.getByRole('heading', { name: 'Device profile · Tommy Home' }).waitFor()
+    await page.getByText('Profile saved.', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
-    assert.ok(await avatar.evaluate((el) => el === document.activeElement))
-    await avatar.click()
-    await card.getByText('Tommy Home', { exact: true }).waitFor()
-    await card.getByText('@desk.mix').waitFor()
+    const updated = button('Open profile for Studio Home')
+    await updated.waitFor()
+    assert.ok(await updated.evaluate((el) => el === document.activeElement))
+    await updated.click()
+    const editedCard = page.getByRole('dialog', { name: 'Studio Home', exact: true })
+    await editedCard.getByText('Tommy', { exact: true }).waitFor()
+    await editedCard.getByText('@desk.mix · Night Shift').waitFor()
     await page.keyboard.press('Escape')
     await button('Server 0').click()
     if (viewport.width === 760) await button('Channels').click()
@@ -3522,17 +3559,18 @@ test('the card follows the selected membership and edits only the device profile
     await otherAvatar.press('Enter')
     const passwordCard = page.getByRole('dialog', { name: 'Server member', exact: true })
     await passwordCard.getByText('@other.login · Server 0').waitFor()
-    await passwordCard.getByText('Tommy Home', { exact: true }).waitFor()
+    await passwordCard.getByText('Tommy', { exact: true }).waitFor()
     await page.keyboard.press('Escape')
     await button('Server 1').click()
-    const deviceAvatar = button('Open profile for Tommy Home')
+    const deviceAvatar = button('Open profile for Tommy')
     await deviceAvatar.press('Enter')
-    const offline = page.getByRole('dialog', { name: 'Tommy Home' })
+    const offline = page.getByRole('dialog', { name: 'Tommy' })
     await offline.getByText('Device profile', { exact: true }).waitFor()
     assert.equal(await offline.locator('.quick-identity p, .profile-picture').count(), 0)
     assert.deepEqual(await offline.evaluate((el) => [el.offsetWidth, el.offsetHeight]), [340, 138])
     await offline.getByRole('button', { name: 'Profile settings' }).press('Enter')
-    await page.getByLabel('Profile name', { exact: true }).waitFor()
+    await button('Edit profile').click()
+    assert.equal(await name.inputValue(), 'Tommy')
     await button('Close settings').click()
     assert.ok(await deviceAvatar.evaluate((el) => el === document.activeElement))
   }
@@ -4542,4 +4580,19 @@ for (const viewport of [
       withCustomEmoji,
     )
   })
+}
+
+for (const viewport of [
+  { width: 760, height: 600 },
+  { width: 1440, height: 900 },
+]) {
+  test(
+    'local profile management and equal recovery actions at ' + viewport.width + 'px',
+    async (t) => {
+      const page = await browser.newPage({ viewport })
+      t.after(() => page.close())
+      page.setDefaultTimeout(4000)
+      await checkLocalProfiles(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+    },
+  )
 }

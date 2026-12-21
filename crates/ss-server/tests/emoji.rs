@@ -811,6 +811,7 @@ async fn an_emoji_is_added_listed_served_and_removed_for_every_member() {
     assert_eq!(claimed.code, i32::from(v1::ErrorCode::Invalid));
     let avatar = ada_session
         .refused(Msg::UpdateProfile(v1::UpdateProfile {
+            avatar_revision: 1,
             display_name: String::new(),
             avatar_attachment_id: Some(attachment.clone()),
         }))

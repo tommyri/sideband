@@ -92,6 +92,7 @@ pub enum PairAction {
 }
 
 struct Source {
+    path: std::path::PathBuf,
     client: Arc<Client>,
     key: RelayKey,
     invitation: Invitation,
@@ -157,9 +158,11 @@ pub async fn pair_start(
     state: State<'_, AppState>,
     active: State<'_, Pairings>,
     id: String,
+    profile_id: Option<String>,
 ) -> Result<PairView, ApiError> {
     let mut current = active.0.lock().await;
-    let path = state.profile_path.clone();
+    let selected = relay::profile_path(&state, profile_id.as_deref())?;
+    let path = selected.clone();
     let (selection, key, key_id) = tokio::task::spawn_blocking(move || {
         let rec = record(&path)?.ok_or_else(catalog::missing)?;
         let choice = relay::chosen(&path, &rec.profile.key_id)?.ok_or_else(|| {
@@ -211,6 +214,7 @@ pub async fn pair_start(
         slot,
         until,
         role: Role::Source(Box::new(Source {
+            path: selected,
             client,
             key,
             invitation,
@@ -328,13 +332,18 @@ impl Source {
             .await
             .map_err(network)
     }
-    fn count(&self, path: &Path) -> Result<usize, ApiError> {
-        let rec = record(path)?
+    fn count(&self) -> Result<usize, ApiError> {
+        let rec = record(&self.path)?
             .filter(|r| r.profile.key_id == self.key_id)
             .ok_or_else(ended)?;
+        if relay::chosen(&self.path, &self.key_id)?
+            .is_none_or(|s| s.id != self.key.server().as_str())
+        {
+            return Err(ended());
+        }
         Ok(rec.profile.memberships.len())
     }
-    async fn check(&mut self, slot: [u8; 32], path: &Path) -> Result<PairView, ApiError> {
+    async fn check(&mut self, slot: [u8; 32]) -> Result<PairView, ApiError> {
         match self.send(slot, Owner::Inspect).await? {
             Reply::Waiting if self.reviewed.is_none() => Ok(PairView::Waiting),
             Reply::Claimed(claim) => {
@@ -347,7 +356,7 @@ impl Source {
                     let exchange = self.exchange.take().ok_or_else(invalid)?;
                     let channel =
                         exchange.finish(&self.invitation, &slot, &self.offer, &claim, claim.key)?;
-                    self.reviewed = Some((claim, channel, self.count(path)?));
+                    self.reviewed = Some((claim, channel, self.count()?));
                 }
                 let (claim, channel, memberships) = self.reviewed.as_ref().ok_or_else(invalid)?;
                 Ok(PairView::Review {
@@ -359,21 +368,16 @@ impl Source {
             _ => Err(invalid()),
         }
     }
-    async fn approve(
-        &mut self,
-        slot: [u8; 32],
-        path: &Path,
-        until: Instant,
-    ) -> Result<PairView, ApiError> {
+    async fn approve(&mut self, slot: [u8; 32], until: Instant) -> Result<PairView, ApiError> {
         let (claim, channel, count) = self.reviewed.as_ref().ok_or_else(invalid)?;
-        if self.count(path)? != *count {
+        if self.count()? != *count {
             return Err(ApiError::new(
                 "pair_changed",
                 "Your memberships changed. Start again to review the new request.",
             ));
         }
         if self.delivery.is_none() {
-            let path = path.to_owned();
+            let path = self.path.clone();
             let data = tokio::task::spawn_blocking(move || backup::transfer(&path, &vault::System))
                 .await
                 .map_err(storage_error)??;
@@ -483,10 +487,10 @@ pub async fn pair_update(
     let path = &state.profile_path;
     let slot = session.slot;
     let view = match (&mut session.role, action) {
-        (Role::Source(s), PairAction::Check) => s.check(slot, path).await?,
+        (Role::Source(s), PairAction::Check) => s.check(slot).await?,
         (Role::Source(s), PairAction::Approve) => {
             let _op = state.operations.lock().await;
-            s.approve(slot, path, session.until).await?
+            s.approve(slot, session.until).await?
         }
         (Role::Destination(d), PairAction::Check) => d.check(slot).await?,
         (Role::Destination(d), PairAction::Install) => {

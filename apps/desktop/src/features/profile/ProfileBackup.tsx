@@ -9,16 +9,20 @@ import { useTaskHeadings } from './headingLevel'
 import './profile-backup.css'
 
 type Props = {
+  profileId?: string
+  manage?: boolean
   initialMode?: 'backup' | 'restore'
   onDone?: (name: string) => void
   onCancel?: () => void
   fromChat?: boolean
-  onInstalled?: () => void
+  onInstalled?: (name: string) => void
   onInstalling?: (busy: boolean) => void
   destination?: { name: string; hasInvite: boolean; caption: string }
 }
 
 export function ProfileBackup({
+  profileId,
+  manage,
   initialMode = 'backup',
   onDone,
   onCancel,
@@ -70,7 +74,7 @@ export function ProfileBackup({
 
   function save() {
     void run(async () => {
-      const backup = await saveBackup()
+      const backup = await saveBackup(profileId)
       if (!backup || !active.current) return
       setFilename(backup.filename)
       setRecoveryWords(backup.words)
@@ -97,13 +101,14 @@ export function ProfileBackup({
       const restoredName = await restoreBackup(selected.id, words).finally(() =>
         onInstalling?.(false),
       )
-      clearBackupReminder()
-      onInstalled?.()
+      if (!manage) clearBackupReminder()
+      onInstalled?.(restoredName)
       if (!active.current) return
       setWords('')
       setSelected(null)
       setName(restoredName)
-      setStep('restored')
+      if (manage) onDone?.(restoredName)
+      else setStep('restored')
     })
   }
 
@@ -111,7 +116,7 @@ export function ProfileBackup({
     backup: 'Back up your profile',
     key: fromChat ? 'Save your recovery key' : 'Keep your recovery words',
     saved: 'Your backup is ready',
-    restore: 'Recover your profile',
+    restore: manage ? 'Restore from backup' : 'Recover your profile',
     restored: destination ? `Welcome back, ${name}` : 'Profile restored',
   }[step]
   return (
@@ -174,7 +179,7 @@ export function ProfileBackup({
           filename={filename}
           recoveryWords={recoveryWords}
           confirm={() => {
-            clearBackupReminder()
+            if (!profileId || profileId === 'primary') clearBackupReminder()
             setRecoveryWords('')
             setStep('saved')
           }}
@@ -195,8 +200,9 @@ export function ProfileBackup({
       {step === 'restore' && (
         <>
           <p>
-            Choose your backup file. Then type or paste the words you kept when you saved it. Those
-            words are your recovery key.
+            {manage
+              ? 'Choose the backup file and enter its 12 recovery words. This adds a separate profile without replacing any on this computer.'
+              : 'Choose your backup file. Then type or paste the words you kept when you saved it. Those words are your recovery key.'}
           </p>
           <div className="backup-file">
             <strong>Backup file</strong>
@@ -252,7 +258,7 @@ export function ProfileBackup({
             </button>
             {onCancel && (
               <button type="button" className="button secondary" disabled={busy} onClick={onCancel}>
-                Back
+                {manage ? 'Cancel' : 'Back'}
               </button>
             )}
           </div>

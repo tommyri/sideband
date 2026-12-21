@@ -194,6 +194,7 @@ Change the connecting user's display name or avatar.
 |---|---|---|---|---|
 | `display_name` | 1 | `string` |  | New display name. Empty leaves the stored name to server policy. |
 | `avatar_attachment_id` | 2 | `bytes` | `optional` | 16-byte attachment id. Absent leaves the avatar unchanged. |
+| `avatar_revision` | 3 | `int64` |  | Millisecond revision of an explicit profile photo change, including removal. Older versions cannot overwrite a newer choice when another device connects. |
 
 ### `Logout`
 

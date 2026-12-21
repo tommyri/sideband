@@ -12,6 +12,7 @@ import { friendlyError } from '../onboarding/validation'
  * confirms a current encrypted copy; until then the old pair stays in use.
  */
 export function ReplaceSyncServer({
+  profileId,
   servers,
   available,
   progress,
@@ -19,6 +20,7 @@ export function ReplaceSyncServer({
   onReload,
   onReplaced,
 }: {
+  profileId?: string
   servers: SyncServer[]
   available: SyncServer[]
   progress: ProfileSyncStatus | null
@@ -71,7 +73,7 @@ export function ReplaceSyncServer({
     setBusy(server.id)
     setError('')
     try {
-      await replaceSyncServer(old.id, server.id)
+      await replaceSyncServer(old.id, server.id, profileId)
       onReplaced(server)
     } catch (e) {
       setError(friendlyError(e))

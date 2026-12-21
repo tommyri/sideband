@@ -17,6 +17,7 @@ export const sections = {
 export type SettingsSection = keyof typeof sections
 type Route = {
   section: SettingsSection
+  profileId?: string
   focusProfileName?: boolean
   backupFromChat?: boolean
   audioFocus?: AudioSettingsFocus

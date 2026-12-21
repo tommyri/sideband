@@ -120,7 +120,11 @@ impl Vault for System {
 
     fn remove(&self, id: &str) -> Result<(), ApiError> {
         let service = connect()?;
-        find(&service, id)?.delete().map_err(|e| failure(&e))
+        match find(&service, id) {
+            Ok(item) => item.delete().map_err(|e| failure(&e)),
+            Err(e) if e.code == "profile_key_missing" => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 }
 

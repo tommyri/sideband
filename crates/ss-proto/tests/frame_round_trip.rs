@@ -501,6 +501,7 @@ fn client_msg_high(which: u32, sample: &Sample) -> client_envelope::Msg {
             deny: sample.bits ^ u64::from(sample.pick),
         }),
         28 => client_envelope::Msg::UpdateProfile(UpdateProfile {
+            avatar_revision: 1,
             display_name: sample.text.clone(),
             avatar_attachment_id: opt_blob(sample),
         }),
