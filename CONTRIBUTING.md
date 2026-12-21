@@ -103,12 +103,14 @@ Describe OS, relevant hardware, commands run, and any manual tests not performed
 Use the app's guided evidence export for hearing/device/game observations; do not
 mark those checks passed on the strength of a mock or synthetic audio test.
 
-### CI runs only when dispatched
+### Running CI
 
-Every GitHub Actions workflow is started by hand; pushes and pull requests run
-nothing (maintainer decision, 2026-11-11). The routine gate is local: `just check`,
-plus `just check-desktop` for desktop or frontend changes. A Mac does not see
-Windows or Linux breakage or leaked secrets, so dispatch:
+CI and releases start manually. The only automatic workflow maintains the
+[Windows test cache](docs/testing-app.md#shared-windows-test-cache) on
+selected pushes to `main` and twice a week. Pull requests start no jobs.
+Run `just check` locally and add `just check-desktop` for desktop or frontend
+changes. Dispatch the following workflows to cover the other platforms and
+check for leaked secrets.
 
 - **CI** (`ci.yml`) on the branch before merging changes to platform code, feature
   flags, dependencies, `deploy/` or workflows: Ubuntu, macOS and Windows checks,

@@ -427,8 +427,11 @@ test('the fast Windows ZIP is opt-in and cannot publish or use release credentia
   for (const job of ['preflight', 'build']) {
     assert.match(jobText(workflow, job), /if: \$\{\{ !inputs.quick_windows \}\}/)
   }
-  const quick = withoutComments(jobText(workflow, 'windows-test'))
-  assert.match(quick, /if: github.event_name == 'workflow_dispatch' && inputs.quick_windows/)
+  const dispatch = jobText(workflow, 'windows-test')
+  assert.match(dispatch, /if: github.event_name == 'workflow_dispatch' && inputs.quick_windows/)
+  assert.match(dispatch, /uses: \.\/\.github\/workflows\/windows-test\.yml\n    with:\n      build_zip: true/)
+  const quick = withoutComments(await readFile(new URL('../.github/workflows/windows-test.yml', import.meta.url), 'utf8'))
+  assert.match(quick, /workflow_call:\n    inputs:\n      build_zip:\n        type: boolean\n        required: true/)
   assert.match(quick, /runs-on: windows-2025/)
   assert.match(quick, /permissions:\n +contents: read/)
   assert.doesNotMatch(quick, /needs:|environment:|secrets\.|: write|--updates|--debug|release-desktop|sideband-test-/)
@@ -442,6 +445,36 @@ test('the fast Windows ZIP is opt-in and cannot publish or use release credentia
   assert.equal(options.noBundle, true)
   assert.equal(options.target, windowsTarget)
   assert(!options.updates && !options.debug)
+})
+
+test('Windows maintenance restores the fast cache, compiles on a miss and never uploads a ZIP', async () => {
+  const workflow = withoutComments(await readFile(new URL('../.github/workflows/windows-test.yml', import.meta.url), 'utf8'))
+  const [triggers, job] = workflow.split('\njobs:\n')
+  assert.match(triggers, /push:\n    branches: \[main\]\n    paths:/)
+  assert.match(triggers, /schedule:\n    - cron: '37 3 \* \* 1,4'/)
+  assert.doesNotMatch(triggers, /pull_request|workflow_dispatch|tags:/)
+  for (const input of ['Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'apps/desktop/src-tauri/Cargo.toml',
+    'examples/bot-rust/Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/windows-test.yml',
+    'scripts/build-test-desktop.mjs']) {
+    assert.ok(triggers.includes('      - ' + input + '\n'), input)
+  }
+  assert.match(job, /CARGO_PROFILE_RELEASE_LTO: 'off'\n +CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'/)
+  const steps = job.split(/^      - /m).slice(1)
+  const step = (needle) => {
+    const found = steps.filter(s => s.includes(needle))
+    assert.equal(found.length, 1, needle)
+    return found[0]
+  }
+  const rust = step('Swatinem/rust-cache@')
+  assert.match(rust, /^id: rust\n/)
+  assert.match(rust, /shared-key: windows-test-x64\n/)
+  assert.doesNotMatch(rust, /lookup-only|\sif:/)
+  for (const task of ['pnpm/action-setup@', 'actions/setup-node@', 'pnpm install', 'node scripts/build-test-desktop.mjs']) {
+    assert.match(step(task), /if: inputs\.build_zip \|\| steps\.rust\.outputs\.cache-hit != 'true'\n/)
+  }
+  for (const task of ['vitest run', 'checkUnbundledWindows(', 'actions/upload-artifact@', 'outputs.artifact-url']) {
+    assert.match(step(task), /if: inputs\.build_zip\n/)
+  }
 })
 
 test('parallel release jobs retain the platform, media and preflight gates', async () => {

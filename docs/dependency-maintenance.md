@@ -3,9 +3,10 @@
 The Rust and desktop package review was on 2026-12-18. The workflow and
 toolchain review was on 2026-11-11 (T-098 and T-110).
 
-GitHub workflows remain manually triggered. Dependency maintenance must not add
-push, pull-request, or scheduled CI runs. Dependabot may propose updates; merge
-only after reviewing compatibility and running the relevant checks.
+CI and releases remain manual. Changes to Rust build inputs on `main`
+refresh the [Windows test cache](testing-app.md#shared-windows-test-cache).
+Review Dependabot proposals for compatibility and run the relevant checks
+before merging.
 
 ## Alpha dependency review, 2026-12-18
 

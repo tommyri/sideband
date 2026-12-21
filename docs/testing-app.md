@@ -237,6 +237,27 @@ The executable uses the same local data as the installed app. Back up the
 profile and quit from the tray before switching builds. Use a server built
 from the same revision for protocol or server changes.
 
+### Shared Windows test cache
+
+Run the fast build on your own branch as usual. GitHub looks for the
+Rust dependencies on that branch, then on `main`. A cache created on a
+sibling branch is [outside the search scope](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
+The test job always compiles the selected revision and verifies the new
+executable. The release jobs have separate cache keys.
+
+[Windows test cache](../.github/workflows/windows-test.yml) runs on
+`main` when the Rust manifests, lockfile, toolchain, Cargo configuration
+or Windows test build recipe change. It also runs Mondays and Thursdays
+at 03:37 UTC to keep the gap below GitHub’s seven-day inactivity limit.
+An exact Rust cache hit skips Node setup and compilation. A miss or
+partial restore builds the same optimized target and saves dependencies
+after success. Maintenance never uploads a ZIP or starts a release.
+
+If a build takes longer than expected, check the `Swatinem/rust-cache`
+step for the key and `full match: true`. To seed a missing cache manually,
+run the fast build with `--ref main` and wait for the post-job cache save
+to finish before starting a fresh branch. The ZIP appears before the save.
+
 ## Install and identify
 
 Extract the downloaded workflow archive first. Check SHA256SUMS before

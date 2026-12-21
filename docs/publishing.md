@@ -26,9 +26,12 @@ Before the first push:
    the hosted Windows, macOS and Linux jobs. Locally passing checks do
    not establish that every hosted runner or installed package works.
 
-All workflows start manually (`workflow_dispatch`); the desktop packaging
-workflow and CI can also be called by the manual release workflows. See
-[desktop releases](desktop-releases.md) for OS selection and version replacement. Pushes, pull requests and schedules do not start them.
+CI, test downloads and releases start manually (`workflow_dispatch`).
+Release workflows also call desktop packaging and CI. See
+[desktop releases](desktop-releases.md) for OS selection and version replacement.
+Only the [Windows test cache](testing-app.md#shared-windows-test-cache) runs
+automatically on selected pushes to `main` and twice a week. It uses a
+Windows runner with read-only repository access and publishes no artifacts.
 
 Releases publish only from reviewed refs. The desktop release runs only on
 `main`. The server release runs only when dispatched on a `server-vX.Y.Z` tag
