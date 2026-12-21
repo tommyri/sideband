@@ -8,6 +8,7 @@ Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the wo
 - In Sharing Screen 1 choose Change source and Resume to simulate a failed switch. Try Resume Screen 1 or Stop sharing. Original disconnected shows the case where only a replacement or Stop is possible.
 - In First join choose Set up key. Click the capture field to simulate Mouse 4. Apply, select 150 ms and Apply again. In Review Space try Use Space or choose a different shortcut.
 - In Audio setup try each local test. Arrow down and Arrow up simulate scrolling between Devices and Talking. The prototype simulates capture, permissions, disconnected devices, audio and video. Buttons outside the illustrated paths are visual context.
+- Choose **Voice activation** to [adjust sensitivity](voice-sensitivity.md). The earlier mode selection and confirmation frames are in **Settings → Archive · Voice activation · #201**.
 
 ## Chat and voice · Video checks · #198, #200
 
@@ -102,12 +103,6 @@ Replay with `python3 docs/design/replay/windows-sharing-voice.py` against the wo
 - Global confirmation · compact
 - Space active · desktop
 - Space active · compact
-- Choose voice activation · desktop
-- Choose voice activation · compact
-- Choose voice activation · 125%
-- Voice activation active · desktop
-- Voice activation active · compact
-- Voice activation active · 125%
 - Shortcut conflict · desktop
 - Shortcut conflict · compact
 - Permission needed · desktop

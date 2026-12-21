@@ -361,6 +361,8 @@ toolbar, choose **More voice actions → Audio settings**.
   **Apply**. **Later** or Escape keeps your microphone off.
   Choose **Set up key** in the dock whenever you’re ready.
 - **Voice activation** transmits when your microphone detects speech.
+  [Adjust sensitivity](#transmission) if quiet words get cut off or
+  background noise opens your mic.
   If you previously used Open microphone, Sideband moves you to Voice
   activation. Audio explains this change once.
 
@@ -552,14 +554,36 @@ Microphone** **(unverified)**.
 
 ### Transmission
 
-Use **Audio → Talking** for your shortcut and release delay. Choose
-**Advanced audio → Microphone processing** for voice activation tuning.
+Use **Settings → Audio → Talking** to choose your talking mode and set up
+your push-to-talk shortcut and release delay.
+
+Select **Voice activation** to show the **Sensitivity** slider. The threshold
+shows how loud a sound must be to start transmitting.
+
+- If quiet speech gets cut off, move right for more sensitivity. For example,
+  try −45 dBFS from the default of −40 dBFS.
+- If background noise opens your mic, move left for less sensitivity. Try −35 dBFS.
+
+During a call, the bar grows left as you get louder. It turns mint when
+your mic level passes the white dot. Aim for a setting where speech crosses
+the dot and background noise stays below it. The bar previews your edits.
+**Listening** and **Transmitting** show what the call is doing with the saved
+threshold. **Transmitting** can stay on briefly after you stop speaking.
+
+Outside a call, choose **Test mic** to compare your input with the threshold
+for 10 seconds. The test stays on your device and sends or saves no audio.
+Choose **Stop mic test** to end it early.
+
+The arrow keys adjust the threshold by 1 dB. Choose **Apply** to use the
+new setting or **Cancel** to keep the previous value. **Advanced audio →
+Microphone processing → Talking controls** has quiet hangover and
+auto-calibration. Calibration updates the same slider.
 
 | Setting | Mode | What it does | Default |
 |---|---|---|---|
 | **Release delay (ms)** | Push-to-talk | Keeps the mic open for 0–2000 ms after key release to catch the ends of words. Set 0 for immediate release | 150 |
 | **Set up key** | Push-to-talk | Choose a key or supported mouse button in Audio. The label shows your choice after you apply. | none |
-| **Activation threshold (dBFS)** | Voice activation | Level above which you transmit | −40 |
+| **Sensitivity** | Voice activation | Sets the activation threshold from 0 to −96 dBFS | −40 dBFS |
 | **Quiet hangover (ms)** | Voice activation | How long transmission stays open after you go quiet | 300 |
 | **Auto-calibrate** | Voice activation | Listens to 2 seconds of background noise and sets the threshold 12 dB above it; leave voice first | |
 

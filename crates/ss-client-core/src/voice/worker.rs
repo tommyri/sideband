@@ -58,6 +58,7 @@ pub(super) struct WorkerStats {
     pub device_backend: DeviceBackend,
     pub processing: ss_audio::processing::ProcessingConfig,
     pub input_dbfs: f32,
+    pub activation_dbfs: Option<f32>,
     pub underruns: u64,
     pub overruns: u64,
     pub processing_latency: Duration,
@@ -973,6 +974,7 @@ struct Runtime {
     render_tap: Vec<StereoFrame>,
     test_sample: usize,
     input_dbfs: f32,
+    activation_level: Option<(Instant, f32)>,
     pacer: Pacer,
     /// Asks the OS for the real-time audio class; tests refuse instead.
     promote: fn(Duration) -> Result<(), String>,
@@ -1027,6 +1029,7 @@ impl Runtime {
             render_tap: Vec::with_capacity(MAX_RENDER_BATCH + 2),
             test_sample: 0,
             input_dbfs: -96.0,
+            activation_level: None,
             pacer: Pacer::default(),
             promote: device::promote_audio_thread,
             realtime: false,
@@ -1233,6 +1236,7 @@ impl Runtime {
         self.config = config;
         let old_chain = std::mem::replace(&mut self.chain, chain);
         let old_vad = std::mem::replace(&mut self.vad, vad);
+        self.activation_level = None;
         self.setup.dispose((old_chain, old_vad));
         self.render_tap.clear();
         let _ = reply.send(Ok(()));
@@ -1330,17 +1334,22 @@ impl Runtime {
             TalkGate::OpenMic => {
                 let _ = self.graph.push_capture(&self.capture, !blocked);
             }
-            TalkGate::VoiceActivation(_) => self.capture_vad(blocked),
+            TalkGate::VoiceActivation(_) => self.capture_vad(now, blocked),
         }
     }
 
     /// Every captured quantum reaches the graph once: as gated audio, or as a
     /// closed quantum that ends the burst and keeps the capture clock running.
-    fn capture_vad(&mut self, blocked: bool) {
+    fn capture_vad(&mut self, now: Instant, blocked: bool) {
         if let Some(vad) = self.vad.as_mut() {
             if blocked {
+                self.activation_level = None;
                 let _ = vad.force_close();
             } else if let Ok(output) = vad.process(&self.capture) {
+                // The detector meters processed audio every two quanta, even when closed.
+                if let Some(meter) = output.meter {
+                    self.activation_level = Some((now, meter.rms_dbfs.clamp(-96.0, 0.0)));
+                }
                 if output.event == Some(ss_audio::vad::GateEvent::Open) {
                     // Pre-roll replays quanta the graph already counted closed.
                     self.graph
@@ -1354,6 +1363,8 @@ impl Runtime {
                 if gated {
                     return;
                 }
+            } else {
+                self.activation_level = None;
             }
         }
         // Closed, muted, calibrating, or a rejected (non-finite) quantum.
@@ -1421,6 +1432,12 @@ impl Runtime {
             device_backend: self.config.device_backend,
             processing: self.config.processing,
             input_dbfs: self.input_dbfs,
+            // A stalled capture stream must not leave the last reading on screen.
+            activation_dbfs: self.activation_level.and_then(|(at, level)| {
+                (!self.shared.blocked()
+                    && now.saturating_duration_since(at) < Duration::from_millis(200))
+                .then_some(level)
+            }),
             underruns,
             overruns,
             processing_latency: self.chain.monitor().latency(),
@@ -2419,6 +2436,38 @@ mod tests {
                 assert_bursts(&packets, frame * 48, &expected);
             }
         }
+    }
+
+    #[test]
+    fn activation_meter_follows_the_detector_and_clears_when_unavailable() {
+        let mut voice = runtime(VoiceProfile::Voice, voice_activation());
+        let now = Instant::now();
+        // The detector averages two quanta. The device meter only sees the last one.
+        voice.capture.fill(0.001);
+        voice.capture_once(now);
+        voice.capture.fill(0.0);
+        voice.capture_once(now);
+        voice.render_once();
+        {
+            let stats = voice.shared.stats.read();
+            assert!((stats.activation_dbfs.unwrap() + 63.01).abs() < 0.1);
+            assert!(stats.input_dbfs < -95.0);
+            assert!(!stats.graph.talking);
+        }
+        drive(&mut voice, &[true, true], 0.1);
+        voice.render_once();
+        assert!((voice.shared.stats.read().activation_dbfs.unwrap() + 20.0).abs() < 0.1);
+        voice.shared.muted.store(true, Ordering::Relaxed);
+        voice.capture_once(now);
+        voice.render_once();
+        assert!(voice.shared.stats.read().activation_dbfs.is_none());
+        voice.shared.muted.store(false, Ordering::Relaxed);
+        let stale = now.checked_sub(Duration::from_secs(1)).unwrap();
+        for _ in 0..2 {
+            voice.capture_once(stale);
+        }
+        voice.render_once();
+        assert!(voice.shared.stats.read().activation_dbfs.is_none());
     }
 
     #[test]

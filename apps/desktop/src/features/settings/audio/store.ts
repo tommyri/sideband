@@ -20,6 +20,12 @@ export function audioError(error: unknown) {
     : String(error)
 }
 
+export const minThresholdDbfs = -96
+
+export function dbfs(value: number) {
+  return String(Math.round(value)).replace('-', '−') + ' dBFS'
+}
+
 export const defaults: AudioPreferences = {
   version: 1,
   input: null,
@@ -59,7 +65,7 @@ export function migratePreferences(value: unknown): AudioPreferences {
   const ranges = {
     inputChannel: [0, 64],
     releaseMs: [0, 2000],
-    threshold: [-96, 0],
+    threshold: [minThresholdDbfs, 0],
     hangoverMs: [0, 5000],
     master: [0, 200],
     cues: [0, 100],
@@ -120,10 +126,11 @@ export async function save(preferences: AudioPreferences, ptt?: Binding | null) 
   if (ptt !== undefined) publishShortcuts(snapshot)
   useAudioStore.setState({ preferences: next, loaded: true })
 }
-export const audioLevel = () => invokeBridge<number>('audio_level')
+export const audioLevel = () =>
+  invokeBridge<[inputDbfs: number, activationDbfs: number | null]>('audio_level')
 export const testAudio = (preferences: AudioPreferences, kind: string) =>
   invokeBridge<number>('test_audio', { preferences, kind })
 export const stopAudioTest = () => invokeBridge<void>('stop_audio_test')
-/** Live input level (dBFS) while a test or call is running. */
+/** Live input level (dBFS) during a local test. */
 export const onAudioLevel = (handler: (level: number) => void) =>
   listen<number>('ss://audio-level', (event) => handler(event.payload))

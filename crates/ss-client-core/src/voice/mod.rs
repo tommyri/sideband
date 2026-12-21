@@ -517,11 +517,12 @@ impl VoiceSession {
             .map_err(Error::Voice)
     }
 
-    /// Capture energy before processing/gating, in dBFS. No PCM crosses the bridge.
-    pub fn input_level(&self) -> f32 {
-        self.worker
-            .as_ref()
-            .map_or(-96.0, |w| w.shared.stats.read().input_dbfs)
+    /// Raw input and the voice detector's processed level in dBFS, when available.
+    pub fn input_levels(&self) -> (f32, Option<f32>) {
+        self.worker.as_ref().map_or((-96.0, None), |worker| {
+            let stats = worker.shared.stats.read();
+            (stats.input_dbfs, stats.activation_dbfs)
+        })
     }
 
     /// Whether self-mute currently holds the local microphone gate closed.

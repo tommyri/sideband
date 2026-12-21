@@ -875,6 +875,7 @@ mod tests {
             assert!(details["frameMs"].is_number());
             assert!(details["inputDbfs"].is_number());
             assert_eq!(details["transmitting"], true);
+            assert!(active.session.input_levels().1.is_none());
             active.release_ptt();
             tokio::time::timeout(Duration::from_millis(100), async {
                 while !active.session.speaking_users().is_empty() {
@@ -883,15 +884,37 @@ mod tests {
             })
             .await
             .unwrap();
-            let tuned = AudioConfig {
-                gate: ss_client_core::TalkGate::VoiceActivation(ss_audio::vad::Config::default()),
-                master_gain: 0.5,
-                jitter_min: Duration::from_millis(30),
-                ..config()
-            };
-            active.session.configure(tuned).await.unwrap();
-            assert_eq!(active.session.channel(), first);
-            assert!(active.session.input_level() > -96.0);
+            // The test tone measures about −15 dBFS. Change sensitivity in the
+            // same call and check both the meter and the local speaking event.
+            for (threshold_dbfs, transmitting) in [(-10.0, false), (-45.0, true)] {
+                let tuned = AudioConfig {
+                    gate: ss_client_core::TalkGate::VoiceActivation(ss_audio::vad::Config {
+                        threshold_dbfs,
+                        ..Default::default()
+                    }),
+                    master_gain: 0.5,
+                    jitter_min: Duration::from_millis(30),
+                    ..config()
+                };
+                active.session.configure(tuned).await.unwrap();
+                assert_eq!(active.session.channel(), first);
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    loop {
+                        let (input, detector) = active.session.input_levels();
+                        if let Some(level) = detector
+                            && active.session.speaking_users().contains(&own) == transmitting
+                        {
+                            assert!(input > -96.0);
+                            assert!((level + 15.0).abs() < 1.0);
+                            assert_eq!(level > threshold_dbfs, transmitting);
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .unwrap();
+            }
             let invalid = AudioConfig {
                 master_gain: f32::NAN,
                 ..config()
@@ -900,7 +923,9 @@ mod tests {
             assert_eq!(active.session.channel(), first);
             active.session.set_self_mute(true).await.unwrap();
             tokio::time::timeout(Duration::from_secs(2), async {
-                while !active.session.speaking_users().is_empty() {
+                while !active.session.speaking_users().is_empty()
+                    || active.session.input_levels().1.is_some()
+                {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                 }
             })

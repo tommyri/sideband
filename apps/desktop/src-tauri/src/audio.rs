@@ -345,13 +345,13 @@ pub async fn save_audio(
     Ok(snapshot)
 }
 #[tauri::command]
-pub async fn audio_level(state: State<'_, AppState>) -> Result<f32, ApiError> {
+pub async fn audio_level(state: State<'_, AppState>) -> Result<(f32, Option<f32>), ApiError> {
     Ok(state
         .voice
         .lock()
         .await
         .as_ref()
-        .map_or(-96.0, |v| v.session.input_level()))
+        .map_or((-96.0, None), |v| v.session.input_levels()))
 }
 
 /// The only receiver is owned by the queued check, then by the device worker.

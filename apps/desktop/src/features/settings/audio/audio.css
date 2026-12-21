@@ -277,6 +277,141 @@
   gap: 12px;
   justify-items: start;
 }
+.audio-activation {
+  gap: 8px;
+}
+.audio-activation strong {
+  color: var(--secondary);
+  font:
+    600 14px/20px Inter,
+    sans-serif;
+}
+.audio-activation-status {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.audio-activation-status button {
+  margin-block: -8px;
+  min-width: 126px;
+}
+.audio-activation-status:has(button) + p {
+  position: relative;
+  top: 6px;
+}
+.audio-activation-status strong[data-active='true'] {
+  color: var(--mint);
+}
+.audio-activation-detail strong {
+  display: block;
+  margin-bottom: 8px;
+}
+.audio-mode-compact {
+  display: none;
+}
+.audio-sensitivity {
+  width: 100%;
+  margin-top: 12px;
+  --meter-color: var(--secondary);
+  --thumb: var(--mint);
+}
+.audio-sensitivity[data-above='true'] {
+  --meter-color: var(--mint);
+}
+.audio-sensitivity label {
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+}
+.audio-sensitivity span {
+  color: var(--secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+.audio-sensitivity label > span:first-child,
+.audio-sensitivity label > span:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.audio-sensitivity .audio-mic-reading {
+  color: var(--meter-color);
+  margin-right: 8px;
+  padding-right: 12px;
+  border-right: 1px solid var(--border);
+}
+/* The fill and the thumb share the same travel, inset by half a thumb. */
+.audio-sensitivity-track {
+  grid-area: 2 / 1 / 3 / -1;
+  align-self: center;
+  height: 6px;
+  margin-inline: 9px;
+  border-radius: 4px;
+  background: var(--border);
+  pointer-events: none;
+}
+.audio-sensitivity-track::before {
+  content: '';
+  display: block;
+  width: var(--fill);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--mint);
+}
+.audio-sensitivity[data-live='true'] {
+  --thumb: var(--text);
+  --outline: 0 0 0 2px var(--voice-canvas);
+}
+.audio-sensitivity[data-live='true'] .audio-sensitivity-track {
+  height: 8px;
+}
+.audio-sensitivity[data-live='true'] .audio-sensitivity-track::before {
+  margin-left: auto;
+  background: var(--meter-color);
+}
+.audio-sensitivity input {
+  grid-area: 2 / 1 / 3 / -1;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.audio-sensitivity input::-webkit-slider-runnable-track {
+  height: 6px;
+  background: transparent;
+}
+.audio-sensitivity input::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: var(--outline, none);
+}
+.audio-sensitivity input::-moz-range-track {
+  height: 6px;
+  background: transparent;
+}
+.personal-audio .audio-sensitivity input:focus-visible {
+  outline-offset: -2px;
+}
+.audio-sensitivity input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--thumb);
+  box-shadow: var(--outline, none);
+}
+.personal-audio .audio-sensitivity p {
+  margin-top: 10px;
+}
 .audio-talking .audio-another {
   margin-top: 20px;
 }
@@ -381,6 +516,24 @@
   }
 }
 @media (max-width: 650px) {
+  .audio-activation-detail {
+    display: none;
+  }
+  .audio-mode-compact {
+    display: block;
+  }
+  .audio-sensitivity {
+    margin-top: 7px;
+  }
+  .audio-activation:has(> p:not(.audio-activation-detail)) {
+    gap: 4px;
+  }
+  .audio-activation > p:not(.audio-activation-detail) + .audio-sensitivity {
+    margin-top: 0;
+  }
+  .personal-audio .audio-sensitivity p {
+    margin-top: 24px;
+  }
   .personal-audio-body .audio-scroll {
     display: inline-flex;
     min-width: 118px;

@@ -2,7 +2,8 @@ import { ChevronRight } from 'lucide-react'
 import { useAppStore } from '../../../store/app-store'
 import { usePushToTalk } from './usePushToTalk'
 import { PushToTalk } from './PushToTalk'
-import { signalFloor, useHeadsetTest } from './useHeadsetTest'
+import { InputMeter, MicrophoneLevels, VoiceSensitivity } from './MicrophoneLevels'
+import { useHeadsetTest } from './useHeadsetTest'
 import { DeviceSelect } from './DeviceSelect'
 import { HeadsetCheck } from './HeadsetCheck'
 import { dismissHeadsetCheck } from './headsetOffer'
@@ -22,19 +23,19 @@ import type { MemberView } from '../../../lib/generated/MemberView'
 import {
   acknowledgeVoiceActivation,
   audioError as message,
-  audioLevel,
+  dbfs,
   defaults,
   deviceMissing,
   effectiveInput,
   environment,
   inputCount,
-  onAudioLevel,
   save,
   stopAudioTest,
   testAudio,
   useAudioStore,
   type AudioEnvironment,
   type AudioPreferences,
+  type DeviceKind,
 } from './store'
 
 /** Inputs offered when the host does not report a device's count; settings accept up to 64. */
@@ -97,60 +98,6 @@ function InputChannel({
     </>
   )
 }
-function InputMeter({
-  testing,
-  active,
-  tip,
-  alert,
-}: {
-  testing: 'input' | 'output' | null
-  active: boolean
-  tip: string
-  alert: boolean
-}) {
-  const [heard, setHeard] = useState(false)
-  const inputTest = testing === 'input'
-  const [level, setLevel] = useState(-96)
-  useEffect(() => {
-    let live = true
-    if (!active && !inputTest) return
-    const report = (value: number) => {
-      if (!live) return
-      setLevel(value)
-      if (inputTest && value > signalFloor) setHeard(true)
-    }
-    const unlisten = inputTest ? onAudioLevel(report).catch(() => () => {}) : undefined
-    const timer = active
-      ? setInterval(
-          () =>
-            void audioLevel()
-              .then(report)
-              .catch(() => {}),
-          100,
-        )
-      : undefined
-    return () => {
-      live = false
-      clearInterval(timer)
-      void unlisten?.then((stop) => stop())
-    }
-  }, [active, inputTest])
-  return (
-    <>
-      <meter
-        className="audio-meter"
-        aria-label="Microphone input level"
-        min={-96}
-        max={0}
-        value={active || inputTest ? level : -96}
-      />
-      <p role="status" data-error={alert} data-active={!!testing}>
-        {heard && inputTest && !alert ? 'Good level. Only you can see this test.' : tip}
-      </p>
-    </>
-  )
-}
-
 export type AudioSettingsFocus = 'microphone' | 'talkingMode' | 'binding'
 
 export function AudioSettings({
@@ -374,6 +321,25 @@ export function AudioSettings({
     )
   }
 
+  function testButton(kind: DeviceKind) {
+    const running = testing === kind
+    return {
+      disabled:
+        blocked ||
+        !!active ||
+        (!!testing && !running) ||
+        (kind === 'input' ? missingInput || denied : missingOutput),
+      onClick: () => {
+        if (running) void stop()?.catch((e) => setError(message(e)))
+        else {
+          clear()
+          setStatus('')
+          void start(kind, draft)
+        }
+      },
+    }
+  }
+
   const deviceTip = active
     ? 'Leave voice to run a local check.'
     : missingInput || missingOutput
@@ -411,7 +377,11 @@ export function AudioSettings({
           !error && <p role="status">Loading audio devices…</p>
         ) : (
           <>
-            <div hidden={advanced}>
+            <MicrophoneLevels
+              hidden={advanced}
+              call={active?.playbackSession ?? active?.serverId}
+              testing={testing}
+            >
               <section className="audio-devices">
                 <div className="audio-group-header">
                   <h3>Devices</h3>
@@ -443,22 +413,7 @@ export function AudioSettings({
                             }}
                           />
                         </label>
-                        <button
-                          disabled={
-                            blocked ||
-                            !!active ||
-                            (!!testing && !running) ||
-                            (input ? missingInput || denied : missingOutput)
-                          }
-                          onClick={() => {
-                            if (running) void stop()?.catch((e) => setError(message(e)))
-                            else {
-                              clear()
-                              setStatus('')
-                              void start(kind, draft)
-                            }
-                          }}
-                        >
+                        <button {...testButton(kind)}>
                           {running
                             ? input
                               ? 'Stop test'
@@ -470,8 +425,6 @@ export function AudioSettings({
                       </div>
                       {input && (
                         <InputMeter
-                          key={testing}
-                          active={!!active}
                           testing={testing}
                           tip={deviceTip}
                           alert={
@@ -543,9 +496,9 @@ export function AudioSettings({
                       </button>
                     )}
                 </div>
-                {modePending && <p>Active now · {modeNames[saved.mode]}</p>}
                 {draft.mode === 'ptt' ? (
                   <div>
+                    {modePending && <p>Active now · {modeNames[saved.mode]}</p>}
                     <PushToTalk
                       ptt={ptt}
                       activeMode={!modePending}
@@ -557,12 +510,16 @@ export function AudioSettings({
                   </div>
                 ) : (
                   <div className="audio-activation">
-                    <strong>{modePending ? 'Speak to transmit' : 'Voice activation is on'}</strong>
-                    <p>
-                      {modePending
-                        ? 'When you apply, Sideband will send your voice when you speak. You can still mute your microphone.'
-                        : mic.guidance}
-                    </p>
+                    <VoiceSensitivity
+                      threshold={draft.threshold}
+                      savedThreshold={modePending ? null : saved.threshold}
+                      call={active ? mic : null}
+                      testing={testing === 'input'}
+                      testButton={testButton('input')}
+                      testError={denied || missingInput || feedback.input?.alert ? deviceTip : null}
+                      disabled={blocked}
+                      onChange={(value) => change('threshold', value)}
+                    />
                     {env.openMicrophoneRemoved && !dirty && (
                       <>
                         <p>Voice activation has replaced Open microphone.</p>
@@ -583,7 +540,7 @@ export function AudioSettings({
                   </div>
                 )}
               </section>
-            </div>
+            </MicrophoneLevels>
             <details hidden={!advanced} ref={processing} className="audio-disclosure">
               <summary>
                 <ChevronRight size={16} /> Microphone processing
@@ -686,7 +643,6 @@ export function AudioSettings({
               {draft.mode === 'vad' && (
                 <fieldset disabled={busy || applying}>
                   <legend>Talking controls</legend>
-                  {slider('threshold', 'Activation threshold (dBFS)', -96, 0)}
                   {slider('hangoverMs', 'Quiet hangover (ms)', 0, 5000, 10)}
                   <button
                     disabled={!!active}
@@ -839,7 +795,9 @@ export function AudioSettings({
           {applyError || error ? (
             <p role="alert">
               {applyError
-                ? 'Changes failed · Previous settings still active. ' + applyError
+                ? draft.mode === 'vad' && !modePending && draft.threshold !== saved.threshold
+                  ? `Save failed. Still at ${dbfs(saved.threshold)}. ${applyError}`
+                  : 'Changes failed · Previous settings still active. ' + applyError
                 : error}
             </p>
           ) : invalidDelay ? (

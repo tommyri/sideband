@@ -263,6 +263,7 @@ export function connectRoom(options) {
   window.compactCall = { messagesSent: [], leaves: 0, audioTests: 0 }
   window.pttEvents = []
   window.emitAudioLevel = (level) => emit('ss://audio-level', level)
+  window.emitSpeaking = (userIds) => emit('ss://speaking', { serverId: server.id, userIds })
   window.openAppLink = (url) => emit('deep-link://new-url', [url])
   window.pictureActivity = () => emit('ss://picture-activity', null)
   window.previewRoomMessage = (text) =>
@@ -767,7 +768,7 @@ export function connectRoom(options) {
           window.compactCall.audioTests++
           return
         case 'audio_level':
-          return -40
+          return [-40, window.activationDbfs ?? -58]
         case 'send_message':
           if (sendDelay) await new Promise((resolve) => setTimeout(resolve, sendDelay))
           window.compactCall.messagesSent.push(args.input)

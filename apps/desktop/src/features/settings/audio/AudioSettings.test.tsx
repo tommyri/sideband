@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { listen } from '@tauri-apps/api/event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaults, environment, migratePreferences, save, useAudioStore } from './store'
 import { AudioSettings } from './AudioSettings'
@@ -156,6 +157,60 @@ describe('audio preferences', () => {
       vi.mocked(invokeBridge).mock.calls.filter(([cmd]) => cmd === 'stop_audio_test'),
     ).toHaveLength(1)
   })
+  it('shares one local test and compares the mic to the draft without transmitting', async () => {
+    const preferences = { ...env.preferences, mode: 'vad' }
+    let stop!: () => void
+    vi.mocked(invokeBridge).mockImplementation(async (command) => {
+      if (command === 'audio_environment') return { ...env, preferences }
+      if (command === 'test_audio')
+        return new Promise((_, reject) => {
+          stop = () => reject({ code: 'audio_test_stopped' })
+        })
+      if (command === 'stop_audio_test') stop()
+    })
+    const unlisten = vi.fn()
+    vi.mocked(listen).mockResolvedValueOnce(unlisten)
+    render(<AudioSettings close={() => {}} />)
+    const check = await screen.findByRole('button', { name: 'Test mic' })
+    expect(listen).not.toHaveBeenCalled()
+    expect(invokeBridge).not.toHaveBeenCalledWith('test_audio', expect.anything())
+    fireEvent.click(check)
+    expect(invokeBridge).toHaveBeenCalledWith('test_audio', { kind: 'meter', preferences })
+    expect(button('Stop mic test')).toBeEnabled()
+    expect(listen).toHaveBeenCalledOnce()
+    const [event, send] = vi.mocked(listen).mock.calls[0]!
+    const sample = (payload: number) => act(() => send({ event, id: 1, payload }))
+    sample(-40)
+    expect(screen.getByText('Mic test · Below threshold')).toBeVisible()
+    sample(-48)
+    expect(screen.getByText('Mic −48 dBFS')).toBeVisible()
+    expect(screen.getByRole('meter')).toHaveAttribute('value', '-48')
+    const slider = screen.getByRole('slider', { name: 'Sensitivity' })
+    fireEvent.change(slider, { target: { value: 55 } })
+    expect(screen.getByText('Mic test · Above threshold')).toBeVisible()
+    expect(screen.queryByText('Transmitting')).toBeNull()
+    expect(slider).toHaveAttribute('aria-valuetext', 'Threshold −55 dBFS')
+    expect(useAudioStore.getState().preferences.threshold).toBe(-40)
+    fireEvent.click(button('Stop test'))
+    await screen.findByRole('button', { name: 'Test mic' })
+    expect(unlisten).toHaveBeenCalledOnce()
+    sample(-20)
+    expect(screen.queryByText(/^Mic .*dBFS/)).toBeNull()
+    expect(screen.getByRole('meter')).toHaveAttribute('value', '-96')
+    expect(invokeBridge).not.toHaveBeenCalledWith('audio_level')
+    expect(invokeBridge).not.toHaveBeenCalledWith('save_audio', expect.anything())
+  })
+  it('disables the slider test when the mic is unavailable', async () => {
+    vi.mocked(invokeBridge).mockResolvedValueOnce({
+      ...env,
+      preferences: { ...env.preferences, mode: 'vad' },
+      microphone: 'Denied',
+    })
+    render(<AudioSettings close={() => {}} />)
+    expect(await screen.findByRole('button', { name: 'Test mic' })).toBeDisabled()
+    expect(screen.getByRole('slider', { name: 'Sensitivity' })).toBeEnabled()
+    expect(listen).not.toHaveBeenCalled()
+  })
   it('stops an unfinished local mic check when the sheet closes', async () => {
     vi.mocked(invokeBridge).mockImplementation(async (command) => {
       if (command === 'audio_environment') return env
@@ -299,14 +354,61 @@ describe('audio preferences', () => {
     await expand()
     expect(screen.queryByRole('option', { name: /WebRTC/ })).not.toBeInTheDocument()
     expect(screen.getByLabelText(/Echo cancellation/)).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('Activation threshold (dBFS)'), {
-      target: { value: -35 },
-    })
+    expect(screen.queryByRole('slider', { name: 'Sensitivity' })).toBeNull()
+    fireEvent.click(button('Back to Audio'))
+    fireEvent.change(screen.getByRole('slider', { name: 'Sensitivity' }), { target: { value: 35 } })
     fireEvent.click(button('Apply'))
     await screen.findByText('Applied and saved.')
     expect(invokeBridge).toHaveBeenCalledWith('save_audio', {
       preferences: { ...env.preferences, input: 'mic', mode: 'vad', threshold: -35 },
     })
+  })
+  it('edits sensitivity only in voice activation and preserves the draft across mode changes', async () => {
+    render(<AudioSettings close={() => {}} />)
+    const activation = await screen.findByRole('button', { name: 'Voice activation' })
+    const slider = () => screen.queryByRole('slider', { name: 'Sensitivity' })
+    expect(slider()).toBeNull()
+    fireEvent.click(activation)
+    expect(slider()).toHaveValue('40')
+    for (const [value, threshold] of [
+      [0, '0'],
+      [96, '−96'],
+      [55, '−55'],
+    ] as const) {
+      fireEvent.change(slider()!, { target: { value } })
+      expect(slider()).toHaveAttribute('aria-valuetext', `Threshold ${threshold} dBFS`)
+      expect(screen.getByText(`Threshold ${threshold} dBFS`)).toBeVisible()
+    }
+    fireEvent.click(button('Push-to-talk'))
+    expect(slider()).toBeNull()
+    fireEvent.click(activation)
+    expect(slider()).toHaveValue('55')
+    fireEvent.click(button('Cancel'))
+    expect(slider()).toBeNull()
+    fireEvent.click(activation)
+    expect(slider()).toHaveValue('40')
+    expect(invokeBridge).not.toHaveBeenCalledWith('test_audio', expect.anything())
+    expect(invokeBridge).not.toHaveBeenCalledWith('save_audio', expect.anything())
+  })
+  it('keeps the saved threshold on cancel or failed Apply and retries the same draft', async () => {
+    const preferences = { ...env.preferences, mode: 'vad', threshold: -37 }
+    vi.mocked(invokeBridge).mockResolvedValueOnce({ ...env, preferences })
+    render(<AudioSettings close={() => {}} />)
+    const slider = await screen.findByRole('slider', { name: 'Sensitivity' })
+    expect(slider).toHaveValue('37')
+    fireEvent.change(slider, { target: { value: 55 } })
+    fireEvent.click(button('Cancel'))
+    expect(slider).toHaveValue('37')
+    expect(button('Apply')).toBeDisabled()
+    fireEvent.change(slider, { target: { value: 55 } })
+    vi.mocked(invokeBridge).mockRejectedValueOnce({ message: 'Disk full' })
+    fireEvent.click(button('Apply'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Still at −37 dBFS. Disk full')
+    expect(slider).toHaveValue('55')
+    expect(useAudioStore.getState().preferences).toEqual(preferences)
+    fireEvent.click(button('Retry'))
+    await screen.findByText('Applied and saved.')
+    expect(useAudioStore.getState().preferences).toEqual({ ...preferences, threshold: -55 })
   })
   it('reports save failures without publishing unsaved preferences', async () => {
     render(<AudioSettings close={() => {}} />)
@@ -548,9 +650,9 @@ describe('audio preferences', () => {
     await expand()
     vi.mocked(invokeBridge).mockResolvedValueOnce(-28)
     fireEvent.click(screen.getByRole('button', { name: /Auto-calibrate/ }))
-    await waitFor(() =>
-      expect(screen.getByLabelText('Activation threshold (dBFS)')).toHaveValue('-28'),
-    )
+    await waitFor(() => expect(button('Back to Audio')).toBeEnabled())
+    fireEvent.click(button('Back to Audio'))
+    expect(screen.getByRole('slider', { name: 'Sensitivity' })).toHaveValue('28')
     expect(useAudioStore.getState().preferences.threshold).toBe(-40)
   })
 })

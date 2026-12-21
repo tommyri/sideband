@@ -16,6 +16,8 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 
 | Editor page | Where to look |
 |---|---|
+| Settings → Live mic level · #205 | Start at **Mic level · Listening · compact** and press Enter to simulate [transmitting](audio-level-preview.png). Select the track to preview a different threshold. [Walkthrough and frame names](replay/live-mic.md) |
+| Settings → Voice activation · #205 | In [Sensitivity · Default · compact](audio-sensitivity-preview.png), click either end of the slider or press Right Arrow. Try **Apply** and **Cancel**. [Walkthrough, interaction plan and frame names](replay/voice-sensitivity.md) |
 | Settings and Chat and voice · Updates during voice · #169 | Start at **Update · Update available · compact**. Download while talking, then [choose when to restart](update-voice-preview.png). Press Enter on **Restarting** for the [rejoin offer](update-rejoin-preview.png). [Interaction plan and frame names](replay/voice-updates.md) |
 | Server administration → Members, Roles and Channels · #208 | Start at **Access · Members**. Select Owen and [add Mod](access-member-preview.png), then **Check access**. See [the walkthrough, frame index and interaction plans](replay/roles-volume.md). |
 | Chat and voice → Live voice volume · #193 | Start at **Volume · People** or **Volume · Members**. Choose Mina → View profile to [adjust her voice](live-volume-preview.png). Try a reset while muted. [Walkthrough and frame index](replay/roles-volume.md) |
@@ -239,6 +241,8 @@ figcraft-cli export "$workspace" --node 'Room chat · in voice · desktop' -o do
 figcraft-cli export "$workspace" --node 'Screens · Fresh' -o docs/design/share-screens-preview.png
 figcraft-cli export "$workspace" --page 'Settings' --node 'Mouse 4 active · desktop' -o docs/design/audio-shortcut-preview.png
 figcraft-cli export "$workspace" --page 'Settings' --node '350 ms pending · 125%' -o docs/design/audio-release-preview.png
+figcraft-cli export "$workspace" --page 'Settings' --node 'Sensitivity · Default · compact' -o docs/design/audio-sensitivity-preview.png
+figcraft-cli export "$workspace" --page 'Settings' --node 'Mic level · Transmitting · compact' -o docs/design/audio-level-preview.png
 figcraft-cli export "$workspace" --page 'Chat and voice' --node 'Switch failed · compact' -o docs/design/share-recovery-preview.png
 figcraft-cli export "$workspace" --node 'Windows · Keyboard focus' -o docs/design/share-windows-preview.png
 figcraft-cli export "$workspace" --node 'Watch · Channels' -o docs/design/watch-share-preview.png

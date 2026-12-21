@@ -3514,6 +3514,72 @@ for (const viewport of [
     assert.equal(await delay.inputValue(), '350')
   })
 
+  test(`adjust voice activation sensitivity during a call at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await page.addInitScript(connectRoom, { roomName, talkingMode: 'vad' })
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    const slider = page.getByRole('slider', { name: 'Sensitivity' })
+    for (const zoom of [1, 1.25]) {
+      await page.setViewportSize({ width: viewport.width / zoom, height: viewport.height / zoom })
+      await page.goto(`http://127.0.0.1:${server.httpServer.address().port}`)
+      await openDock(page)
+      await button('Audio settings').click()
+      await button('Voice activation').click()
+      await assertReachable(slider)
+      const panel = page.getByRole('dialog', { name: 'Settings', exact: true })
+      const sensitivity = panel.locator('.audio-sensitivity')
+      await panel.getByText('Mic −58 dBFS').waitFor()
+      assert.equal(await sensitivity.getAttribute('data-above'), 'false')
+      assert.equal(await button('Test mic').count(), 0)
+      await page.evaluate(() => {
+        window.activationDbfs = -25
+        window.emitSpeaking(['jules'])
+      })
+      await panel.getByText('Mic −25 dBFS').waitFor()
+      await panel.getByText('Transmitting', { exact: true }).waitFor()
+      assert.equal(await sensitivity.getAttribute('data-above'), 'true')
+      // The call stays open during hangover, even as the live input falls.
+      await page.evaluate(() => {
+        window.activationDbfs = -63
+      })
+      await panel.getByText('Mic −63 dBFS').waitFor()
+      assert.equal(await sensitivity.getAttribute('data-above'), 'false')
+      assert.ok(await panel.getByText('Transmitting', { exact: true }).isVisible())
+      await page.evaluate(() => {
+        window.activationDbfs = -40
+        window.emitSpeaking([])
+      })
+      await panel.getByText('Mic −40 dBFS').waitFor()
+      assert.equal(await sensitivity.getAttribute('data-above'), 'false')
+      await slider.press('ArrowRight')
+      assert.equal(await slider.getAttribute('aria-valuetext'), 'Threshold −41 dBFS')
+      assert.equal(await sensitivity.getAttribute('data-above'), 'true')
+      await panel.getByText('Voice activation is on · Using −40 dBFS').waitFor()
+      await assertReachable(panel.getByText('Listening', { exact: true }))
+      await assertReachable(button('Cancel'))
+      await button('Cancel').click()
+      assert.equal(await slider.inputValue(), '40')
+      await slider.press('ArrowLeft')
+      await assertReachable(button('Apply'))
+      await button('Apply').click()
+      await page.getByText('Applied and saved.').waitFor()
+      await button('Close settings').click()
+      await button('Mute').click()
+      await button('Unmute').waitFor()
+      await button('Audio settings').click()
+      await button('Voice activation').click()
+      assert.equal(await slider.getAttribute('aria-valuetext'), 'Threshold −39 dBFS')
+      await panel.getByText('Muted', { exact: true }).waitFor()
+      await assertReachable(panel.getByText('You are muted. Others cannot hear you.'))
+      assert.equal(await panel.locator('.audio-mic-reading').count(), 0)
+      assert.equal(await button('Test mic').count(), 0)
+      assert.equal(await page.evaluate(() => window.compactCall.leaves), 0)
+      assert.equal(await page.evaluate(() => window.compactCall.audioTests), 0)
+    }
+  })
+
   test(`keep live microphone guidance and Apply in view at ${viewport.width} × ${viewport.height}`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())
