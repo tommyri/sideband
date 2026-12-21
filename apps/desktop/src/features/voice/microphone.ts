@@ -13,7 +13,7 @@ export function bindingLabel(code: string) {
 
 // A configured global shortcut owns the gate even while the listener is
 // suspended or unavailable. Never silently enable a different in-app key.
-function talkBinding(code: string, snapshot: Snapshot | null) {
+function talkBinding(snapshot: Snapshot | null) {
   if (!snapshot && isTauri()) return { kind: 'loading' } as const
   if (snapshot?.preferences.ptt || snapshot?.preferences.portal) {
     if (snapshot.suspended || snapshot.capturing) return { kind: 'paused' } as const
@@ -22,17 +22,16 @@ function talkBinding(code: string, snapshot: Snapshot | null) {
     if (!label) return { kind: 'unavailable' } as const
     return { kind: 'global', label } as const
   }
-  return code
-    ? ({ kind: 'local', label: bindingLabel(code) } as const)
-    : ({ kind: 'missing' } as const)
+  if (snapshot?.legacyPtt) return { kind: 'review', label: snapshot.legacyPtt.label } as const
+  return { kind: 'missing' } as const
 }
 
-export function useTalkBinding(code: string) {
-  return useShortcuts(useShallow(({ snapshot }) => talkBinding(code, snapshot)))
+export function useTalkBinding() {
+  return useShortcuts(useShallow(({ snapshot }) => talkBinding(snapshot)))
 }
 
 function status(label: string, guidance: string) {
-  return { label, guidance, transmitting: false, inAppPtt: false, needsKey: false }
+  return { label, guidance, transmitting: false, needsKey: false }
 }
 
 // Without a room, describe the saved talking mode before joining.
@@ -46,8 +45,7 @@ export function useMicrophoneGuidance(room?: {
   const { server, view, channel, connection, surface } = room ?? {}
   const active = useVoiceStore((s) => s.active)
   const mode = useAudioStore((s) => (s.loaded ? s.preferences.mode : null))
-  const inAppKey = useAudioStore((s) => s.preferences.binding)
-  const binding = useTalkBinding(inAppKey)
+  const binding = useTalkBinding()
   const speaking = useVoiceStore((s) =>
     Boolean(server && view && s.speaking[server]?.includes(view.ownUserId)),
   )
@@ -76,10 +74,20 @@ export function useMicrophoneGuidance(room?: {
   }
   if (mode === 'ptt') {
     if (binding.kind === 'loading') return status('Mic off', 'Checking push-to-talk shortcuts…')
+    if (binding.kind === 'review')
+      return {
+        ...status(
+          'Push-to-talk',
+          'Your microphone is off. Confirm ' +
+            binding.label +
+            ' for use outside Sideband or choose another key.',
+        ),
+        needsKey: true,
+      }
     if (binding.kind === 'missing') {
       const guidance =
         surface === 'settings'
-          ? 'Choose an in-app key to speak while Sideband is focused.'
+          ? 'Choose a key that works in Sideband and in games.'
           : joined
             ? 'Your microphone is off. Set up a key to speak.'
             : 'You’ll choose a key after joining. Your microphone stays off until then.'
@@ -94,16 +102,12 @@ export function useMicrophoneGuidance(room?: {
     const hold = 'Hold ' + binding.label
     const guidance =
       joined || surface === 'settings'
-        ? hold +
-          (surface === 'settings' && binding.kind === 'local'
-            ? ' to speak while Sideband is focused.'
-            : ' to speak.')
+        ? hold + ' to speak.'
         : 'After joining, hold ' + binding.label + ' to speak.'
     return {
       ...status(joined && speaking ? 'Transmitting' : joined ? hold : 'Push-to-talk', guidance),
       sidebar: hold + ' to speak in voice.',
       transmitting: joined && speaking,
-      inAppPtt: joined && binding.kind === 'local',
     }
   }
   if (mode !== 'vad')

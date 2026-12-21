@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { openSettings } from '../navigation'
 import {
   cancelShortcutCapture,
   captureShortcut,
@@ -10,8 +11,10 @@ import {
   useShortcuts,
   type Preferences,
 } from './store'
-const actions = ['ptt', 'mute', 'deafen'] as const
-const titles = ['Push-to-talk', 'Toggle mute', 'Toggle deafen'] as const
+const actions = [
+  { key: 'mute', title: 'Toggle mute', index: 1 },
+  { key: 'deafen', title: 'Toggle deafen', index: 2 },
+] as const
 function message(e: unknown) {
   return e && typeof e === 'object' && 'message' in e ? String(e.message) : String(e)
 }
@@ -42,14 +45,14 @@ export function ShortcutSettings({ close }: { close: () => void }) {
       void cancelShortcutCapture().catch(() => {})
     }
   }, [])
-  async function capture(index: number) {
+  async function capture({ key, index }: (typeof actions)[number]) {
     setBusy(true)
     setCapturing(true)
     setError('')
     setSaved(false)
     try {
       const result = await captureShortcut()
-      setDraft((d) => ({ ...d, [actions[index]!]: result.binding }))
+      setDraft((d) => ({ ...d, [key]: result.binding }))
       setLabels((l) => l.map((v, i) => (i === index ? result.label : v)))
     } catch (e) {
       setError(message(e))
@@ -65,7 +68,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
     setSaved(false)
     try {
       const snapshot = await saveShortcuts(preferences)
-      useShortcuts.setState({ snapshot })
+      setDraft(snapshot.preferences)
       setLabels(snapshot.labels)
       setSaved(true)
     } catch (e) {
@@ -74,13 +77,17 @@ export function ShortcutSettings({ close }: { close: () => void }) {
       setBusy(false)
     }
   }
+  const configured = current?.preferences.ptt || current?.preferences.portal
+  const listening =
+    current?.suspended || current?.capturing
+      ? 'Paused'
+      : current?.running
+        ? 'Listening'
+        : 'Not listening'
+  const changed = current && JSON.stringify(current.preferences) !== JSON.stringify(draft)
   return (
     <section className="audio-settings shortcut-settings settings-form">
       <div className="audio-body">
-        <p>
-          Shortcuts work outside Sideband when your platform permits it. Nothing listens until you
-          save a binding or enable system-managed shortcuts. Capture may request input permission.
-        </p>
         {error && (
           <p role="alert" className="form-error">
             {error}
@@ -102,12 +109,27 @@ export function ShortcutSettings({ close }: { close: () => void }) {
                     current?.preferences.mute ||
                     current?.preferences.deafen ||
                     current?.preferences.portal
-                  ? 'The listener is stopped; check the platform notice below.'
-                  : 'No global bindings configured; not listening.'}
+                  ? 'Listening stopped. Check the platform notice below.'
+                  : 'No global shortcuts configured.'}
           </p>
         )}
-        <fieldset disabled={busy || !current}>
-          <legend>Bindings</legend>
+        <fieldset className="shortcut-bindings" disabled={busy || !current}>
+          <legend className="sr-only">Bindings</legend>
+          <div className="shortcut-row">
+            <div>
+              <strong>Push-to-talk</strong>
+              <p>
+                {configured
+                  ? (current.systemBinding ? 'System shortcut' : current.labels[0]) +
+                    ' · ' +
+                    listening
+                  : 'Set up once in Audio.'}
+              </p>
+            </div>
+            <button onClick={() => openSettings('audio', { audioFocus: 'binding' })}>
+              Open Audio
+            </button>
+          </div>
           {current?.systemBinding ? (
             <>
               <label>
@@ -128,37 +150,48 @@ export function ShortcutSettings({ close }: { close: () => void }) {
                 Enable system-managed PTT, mute and deafen
               </label>
               <p>
-                Your compositor chooses the keys. Mouse capture is unavailable. Save to register the
-                actions, then configure them in system settings.
+                Your compositor chooses the keys. Mouse capture is unavailable. Apply to register
+                the actions, then configure them in system settings.
               </p>
             </>
           ) : (
-            actions.map((action, i) => (
-              <div className="shortcut-row" key={action}>
-                <strong>{titles[i]}</strong>
-                <span>{labels[i]}</span>
+            actions.map((action) => (
+              <div className="shortcut-row" key={action.key}>
+                <strong>{action.title}</strong>
+                {draft[action.key] && (
+                  <>
+                    <span>{labels[action.index]}</span>
+                    <button
+                      aria-label={`Clear ${action.title.toLowerCase()}`}
+                      onClick={() => {
+                        setDraft((d) => ({ ...d, [action.key]: null }))
+                        setSaved(false)
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
                 <button
                   disabled={!current?.captureSupported}
+                  aria-label={
+                    (draft[action.key] ? 'Change shortcut for ' : 'Set shortcut for ') +
+                    action.title.toLowerCase()
+                  }
                   onClick={(e) => {
                     e.currentTarget.focus()
-                    void capture(i)
+                    void capture(action)
                   }}
                 >
-                  Capture {titles[i]!.toLowerCase()}
-                </button>
-                <button
-                  aria-label={`Clear ${titles[i]!.toLowerCase()}`}
-                  onClick={() => {
-                    setDraft((d) => ({ ...d, [action]: null }))
-                    setLabels((l) => l.map((v, j) => (j === i ? 'Not bound' : v)))
-                    setSaved(false)
-                  }}
-                >
-                  Clear
+                  {draft[action.key] ? 'Change shortcut' : 'Set shortcut'}
                 </button>
               </div>
             ))
           )}
+          <p>
+            Shortcuts work outside Sideband when your system allows it. Setting one may require
+            input permission.
+          </p>
           {current?.linux && (
             <>
               <label>
@@ -174,7 +207,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
               </label>
               <p>
                 evdev can read all keys in every application and requires access to Linux input
-                devices. This app does not change system permissions. Save to select this backend,
+                devices. This app does not change system permissions. Apply to select this backend,
                 then refresh capabilities.
               </p>
             </>
@@ -249,10 +282,10 @@ export function ShortcutSettings({ close }: { close: () => void }) {
         </button>
         <button
           className="button primary"
-          disabled={busy || !current || conflicts(draft)}
+          disabled={busy || !changed || conflicts(draft)}
           onClick={() => void apply()}
         >
-          Save shortcuts
+          Apply
         </button>
       </footer>
     </section>

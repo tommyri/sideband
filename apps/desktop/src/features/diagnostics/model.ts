@@ -1,4 +1,5 @@
 import { Recorder, preview, type Json } from '../testing/report'
+import type { EncoderProbe } from '../stream/api'
 // Only Snapshot is eligible for the recorder. Keep identifying data in LocalInfo.
 export type LocalInfo = {
   sessionKey: string | null
@@ -75,6 +76,7 @@ export interface Snapshot {
       maxMs: number
     }[]
   } | null
+  encoderChecks: EncoderProbe[]
   sending: {
     state: string
     source: string

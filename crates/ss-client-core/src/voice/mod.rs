@@ -21,7 +21,7 @@ use ss_audio::{
     processing::ProcessingConfig,
     vad,
 };
-use ss_core::{Id, VoiceProfile};
+use ss_core::{Id, Permissions, VoiceProfile};
 use ss_proto::{v1, validate::id_to_bytes};
 use tokio::{
     sync::{broadcast, oneshot},
@@ -353,6 +353,11 @@ impl VoiceSession {
             profile,
             bitrate,
         );
+        tasks.push(watch_speaking_rights(
+            client,
+            channel,
+            Arc::clone(&worker.shared),
+        ));
         tasks.push(reconcile_after_reconnect(client, Arc::clone(&requested)));
         Ok(Self {
             channel,
@@ -864,6 +869,9 @@ fn close_gate(
     if deaf && !shared.deaf.swap(true, Ordering::Relaxed) {
         let _ = updates.try_send(Update::Cue(Cue::Deafen));
     }
+    if mute || deaf {
+        shared.cancel_ptt_tail();
+    }
 }
 
 /// Make the gate match a request the server accepted.
@@ -873,6 +881,47 @@ fn open_gate(shared: &Shared, updates: &std::sync::mpsc::SyncSender<Update>, sta
     if unmuted || undeafened {
         let _ = updates.try_send(Update::Cue(Cue::Unmute));
     }
+}
+
+fn may_speak(state: &crate::State, channel: Id) -> bool {
+    state.connection == ConnectionState::Connected
+        && state
+            .own_conn
+            .and_then(|conn| state.voice_states.get(&conn))
+            .is_some_and(|seat| {
+                !seat.server_mute && seat.channel_id.as_deref() == Some(&channel.as_bytes())
+            })
+        && state
+            .permissions(channel)
+            .is_some_and(|p| p.contains(Permissions::VIEW_CHANNEL | Permissions::SPEAK))
+}
+
+/// Keep permission checks off the audio thread and independent of the
+/// per-user volume reads in the track task. The relay also enforces rights.
+fn watch_speaking_rights(client: &Client, channel: Id, shared: Arc<Shared>) -> JoinHandle<()> {
+    let mut events = client.subscribe();
+    let store = client.store.clone();
+    shared.set_speaking_allowed(may_speak(&store.read(), channel));
+    tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(
+                    ClientEvent::VoiceChanged
+                    | ClientEvent::ChannelsChanged
+                    | ClientEvent::Connection(_)
+                    | ClientEvent::Resynced,
+                )
+                | Err(broadcast::error::RecvError::Lagged(_)) => {
+                    shared.set_speaking_allowed(may_speak(&store.read(), channel));
+                }
+                Ok(_) => {}
+                Err(broadcast::error::RecvError::Closed) => {
+                    shared.set_speaking_allowed(false);
+                    break;
+                }
+            }
+        }
+    })
 }
 
 /// A mute made while the server was unreachable only took effect locally.
@@ -1169,6 +1218,42 @@ mod tests {
 
     fn wire(id: Id) -> bytes::Bytes {
         id_to_bytes(id)
+    }
+
+    #[test]
+    fn speaking_requires_our_live_seat_and_effective_channel_permissions() {
+        let (conn, channel) = (Id::generate(), Id::generate());
+        let mut state = crate::State {
+            connection: ConnectionState::Connected,
+            own_conn: Some(conn),
+            ..Default::default()
+        };
+        let grants = Permissions::VIEW_CHANNEL | Permissions::SPEAK;
+        state.channels.insert(
+            channel,
+            v1::Channel {
+                effective_permissions: Some(grants.bits()),
+                ..Default::default()
+            },
+        );
+        assert!(!may_speak(&state, channel));
+        state.voice_states.insert(
+            conn,
+            v1::VoiceState {
+                channel_id: Some(wire(channel)),
+                ..Default::default()
+            },
+        );
+        assert!(may_speak(&state, channel));
+        state.voice_states.get_mut(&conn).unwrap().server_mute = true;
+        assert!(!may_speak(&state, channel));
+        state.voice_states.get_mut(&conn).unwrap().server_mute = false;
+        state
+            .channels
+            .get_mut(&channel)
+            .unwrap()
+            .effective_permissions = Some(Permissions::VIEW_CHANNEL.bits());
+        assert!(!may_speak(&state, channel));
     }
 
     /// The account is in the channel from another device too. That device's

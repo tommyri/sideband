@@ -10,7 +10,7 @@ use ss_audio::{
     vad,
 };
 use ss_client_core::{AudioConfig, TalkGate, voice::DeviceBackend};
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_store::StoreExt;
 use tokio::sync::{Mutex, watch};
@@ -79,14 +79,13 @@ impl Default for AudioPreferences {
 }
 impl AudioPreferences {
     pub(crate) fn needs_global_ptt(&self) -> bool {
-        self.mode == "ptt" && self.binding.trim().is_empty()
+        self.mode == "ptt"
     }
 
-    fn only_devices_changed(&self, mut previous: Self) -> bool {
-        previous.input.clone_from(&self.input);
-        previous.input_channel = self.input_channel;
-        previous.output.clone_from(&self.output);
-        *self == previous
+    // Adjustments to a silent setup must not force an unrelated key choice.
+    // Entering PTT or removing its last shortcut does require a usable key.
+    fn requires_key(&self, previous: &Self, key_edited: bool) -> bool {
+        self.needs_global_ptt() && (previous.mode != self.mode || key_edited)
     }
 
     pub fn config(&self) -> Result<AudioConfig, ApiError> {
@@ -316,72 +315,34 @@ pub async fn audio_environment(app: tauri::AppHandle) -> Result<AudioEnvironment
 pub async fn save_audio(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    preferences: AudioPreferences,
-) -> Result<(), ApiError> {
+    mut preferences: AudioPreferences,
+    ptt: Option<crate::input::PttChange>,
+) -> Result<crate::input::Snapshot, ApiError> {
     let _op = state.operations.lock().await;
     if state.audio_test.in_progress().await {
         return Err(error("Stop the local audio test before applying settings"));
     }
     let config = preferences.config()?;
-    if app
-        .state::<crate::input::InputManager>()
-        .conflicts_with_sharing(&preferences.binding)
-    {
-        return Err(error("That key is used to pause or resume sharing."));
+    let manager = app.state::<crate::input::InputManager>();
+    let previous = load(&app)?;
+    let shortcuts = ptt.map(|edit| manager.with_ptt(edit)).transpose()?;
+    // A legacy in-app key is only a migration suggestion. Never accept it
+    // as a binding through the device preferences or count it as a listener.
+    if shortcuts.is_some() {
+        preferences.binding.clear();
+    } else {
+        preferences.binding.clone_from(&previous.binding);
     }
-    // A first headset selection may leave an already unassigned key alone.
-    // Never allow this to remove a binding or change the talking mode.
-    if preferences.needs_global_ptt()
-        && !app.state::<crate::input::InputManager>().has_global_ptt()
-        && !preferences.only_devices_changed(load(&app)?)
-    {
+    let ready = shortcuts.as_ref().map_or_else(
+        || manager.has_global_ptt(),
+        crate::input::Preferences::has_ptt,
+    );
+    if preferences.requires_key(&previous, shortcuts.is_some()) && !ready {
         return Err(error("Push-to-talk needs a key."));
     }
-    if let Some(active) = state.voice.lock().await.as_mut() {
-        active.release_ptt();
-    }
-    let session = state
-        .voice
-        .lock()
-        .await
-        .as_ref()
-        .map(|v| Arc::clone(&v.session));
-    let store = app
-        .store_builder("audio.json")
-        .disable_auto_save()
-        .build()
-        .map_err(error)?;
-    let previous = store.get("preferences");
-    store.set(
-        "preferences",
-        serde_json::to_value(&preferences).map_err(error)?,
-    );
-    let restore = || {
-        if let Some(previous) = &previous {
-            store.set("preferences", previous.clone());
-        } else {
-            store.delete("preferences");
-        }
-    };
-    if let Err(e) = store.save() {
-        restore();
-        return Err(error(format!(
-            "Could not save audio preferences; nothing applied: {e}"
-        )));
-    }
-    if let Some(session) = &session
-        && let Err(e) = session.configure(config).await
-    {
-        restore();
-        store.save().map_err(|save| {
-            error(format!(
-                "Audio update failed: {e}; restoring saved preferences also failed: {save}"
-            ))
-        })?;
-        return Err(error(e));
-    }
+    let snapshot = crate::input::apply(&app, shortcuts, Some((&preferences, config))).await?;
     let _ = app.emit("ss://audio-preferences", preferences);
-    Ok(())
+    Ok(snapshot)
 }
 #[tauri::command]
 pub async fn audio_level(state: State<'_, AppState>) -> Result<f32, ApiError> {
@@ -487,22 +448,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saving_first_devices_without_a_key_cannot_remove_a_key_or_change_mode() {
+    fn silent_settings_can_change_but_cannot_unbind_or_switch_modes_without_a_key() {
+        let first = AudioPreferences::default();
         let edited = AudioPreferences {
             input: Some("headset".into()),
-            input_channel: 2,
-            output: Some("speakers".into()),
+            release_ms: 350,
             ..Default::default()
         };
-        assert!(edited.only_devices_changed(AudioPreferences::default()));
-        assert!(!edited.only_devices_changed(AudioPreferences {
-            binding: "KeyV".into(),
-            ..Default::default()
-        }));
-        assert!(!edited.only_devices_changed(AudioPreferences {
+        assert!(!edited.requires_key(&first, false));
+        assert!(edited.requires_key(&first, true));
+        let activation = AudioPreferences {
             mode: "vad".into(),
             ..Default::default()
-        }));
+        };
+        assert!(edited.requires_key(&activation, false));
+        assert!(!activation.requires_key(&first, true));
     }
 
     #[tokio::test]
@@ -575,7 +535,7 @@ mod tests {
         let mut prefs = AudioPreferences::default();
         assert!(prefs.needs_global_ptt());
         prefs.binding = "Mouse4".into();
-        assert!(!prefs.needs_global_ptt());
+        assert!(prefs.needs_global_ptt());
         prefs.binding.clear();
         assert!(prefs.needs_global_ptt());
         prefs.mode = "vad".into();

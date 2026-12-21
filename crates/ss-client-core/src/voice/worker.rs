@@ -78,27 +78,75 @@ pub(super) struct WorkerStats {
     pub realtime_error: Option<Arc<str>>,
 }
 
-#[derive(Debug)]
-pub(super) struct PttState {
-    held: bool,
-    released: Option<Instant>,
+#[derive(Debug, Default)]
+enum PttState {
+    #[default]
+    Idle,
+    Held,
+    Released(Instant),
 }
 
 impl PttState {
     fn open(&self, now: Instant, delay: Duration) -> bool {
-        self.held
-            || self
-                .released
-                .is_some_and(|released| now.saturating_duration_since(released) < delay)
+        match self {
+            Self::Idle => false,
+            Self::Held => true,
+            Self::Released(at) => now.saturating_duration_since(*at) < delay,
+        }
     }
 }
 
 pub(super) struct Shared {
     pub stats: RwLock<WorkerStats>,
-    pub ptt: Mutex<PttState>,
+    ptt: Mutex<PttState>,
+    may_speak: AtomicBool,
     pub muted: AtomicBool,
     pub deaf: Arc<AtomicBool>,
     pub cue_mask: AtomicU16,
+}
+
+impl Shared {
+    fn blocked(&self) -> bool {
+        self.muted.load(Ordering::Relaxed)
+            || self.deaf.load(Ordering::Relaxed)
+            || !self.may_speak.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn set_speaking_allowed(&self, allowed: bool) {
+        self.may_speak.store(allowed, Ordering::Relaxed);
+        if !allowed {
+            self.release_ptt();
+        }
+    }
+
+    // A forced release (e.g. listener suspension) must bypass the normal key-up delay.
+    fn release_ptt(&self) {
+        *self.ptt.lock() = PttState::Idle;
+    }
+
+    fn set_ptt(&self, pressed: bool, now: Instant) {
+        let mut state = self.ptt.lock();
+        if !self.may_speak.load(Ordering::Relaxed) {
+            return;
+        }
+        if pressed {
+            *state = PttState::Held;
+        } else if matches!(*state, PttState::Held) {
+            *state = if self.blocked() {
+                PttState::Idle
+            } else {
+                PttState::Released(now)
+            };
+        }
+    }
+
+    /// Unmuting may restore a held key, never the tail of a released key.
+    pub(super) fn cancel_ptt_tail(&self) {
+        let mut state = self.ptt.lock();
+        if matches!(*state, PttState::Released(_)) {
+            *state = PttState::Idle;
+        }
+    }
 }
 
 pub(super) struct WorkerHandle {
@@ -111,21 +159,11 @@ pub(super) struct WorkerHandle {
 
 impl WorkerHandle {
     pub fn release_ptt(&self) {
-        *self.shared.ptt.lock() = PttState {
-            held: false,
-            released: None,
-        };
+        self.shared.release_ptt();
     }
 
     pub fn set_ptt(&self, pressed: bool) {
-        let mut state = self.shared.ptt.lock();
-        if pressed {
-            state.held = true;
-            state.released = None;
-        } else if state.held {
-            state.held = false;
-            state.released = Some(Instant::now());
-        }
+        self.shared.set_ptt(pressed, Instant::now());
     }
 
     pub fn stop(&self) {
@@ -157,10 +195,8 @@ pub(super) async fn start(
     let (incoming, incoming_rx) = mpsc::sync_channel(1024);
     let shared = Arc::new(Shared {
         stats: RwLock::new(WorkerStats::default()),
-        ptt: Mutex::new(PttState {
-            held: false,
-            released: None,
-        }),
+        ptt: Mutex::default(),
+        may_speak: AtomicBool::new(false),
         muted: AtomicBool::new(config.start_muted),
         deaf: Arc::new(AtomicBool::new(config.start_deafened)),
         cue_mask: AtomicU16::new(u16::MAX),
@@ -1194,10 +1230,7 @@ impl Runtime {
             let _ = reply.send(Err(error));
             return;
         }
-        *self.shared.ptt.lock() = PttState {
-            held: false,
-            released: None,
-        };
+        self.shared.release_ptt();
         self.graph.configure(&config);
         self.config = config;
         let old_chain = std::mem::replace(&mut self.chain, chain);
@@ -1290,8 +1323,7 @@ impl Runtime {
             tracing::warn!(%error, "capture processing frame was rejected");
         }
         self.render_tap.clear();
-        let blocked =
-            self.shared.muted.load(Ordering::Relaxed) || self.shared.deaf.load(Ordering::Relaxed);
+        let blocked = self.shared.blocked();
         match self.config.gate {
             TalkGate::PushToTalk => {
                 let gate = !blocked && self.shared.ptt.lock().open(now, self.config.release_delay);
@@ -1901,10 +1933,8 @@ mod tests {
         let (_, incoming_rx) = mpsc::sync_channel(1);
         let shared = Arc::new(Shared {
             stats: RwLock::new(WorkerStats::default()),
-            ptt: Mutex::new(PttState {
-                held: false,
-                released: None,
-            }),
+            ptt: Mutex::default(),
+            may_speak: AtomicBool::new(true),
             muted: AtomicBool::new(false),
             deaf: Arc::default(),
             cue_mask: AtomicU16::new(u16::MAX),
@@ -1939,19 +1969,15 @@ mod tests {
         let start = Instant::now();
         let mut packets = Vec::new();
         for (index, &on) in talk.iter().enumerate() {
+            let now = start + QUANTUM * u32::try_from(index).unwrap();
             let speech = on || !matches!(runtime.config.gate, TalkGate::VoiceActivation(_));
             runtime.capture.fill(if speech { level } else { 0.0 });
             match runtime.config.gate {
-                TalkGate::PushToTalk => {
-                    *runtime.shared.ptt.lock() = PttState {
-                        held: on,
-                        released: None,
-                    };
-                }
+                TalkGate::PushToTalk => runtime.shared.set_ptt(on, now),
                 TalkGate::OpenMic => runtime.shared.muted.store(!on, Ordering::Relaxed),
                 TalkGate::VoiceActivation(_) => {}
             }
-            runtime.capture_once(start + Duration::from_millis(10) * u32::try_from(index).unwrap());
+            runtime.capture_once(now);
             packets.extend(runtime.graph.pop_outgoing().into_iter().map(|p| (index, p)));
         }
         packets
@@ -2272,6 +2298,105 @@ mod tests {
         });
         assert!(settle(&mut runtime, rx).is_err());
         assert!(!runtime.busy);
+    }
+
+    #[test]
+    fn ptt_release_delay_applies_once_to_outgoing_packets() {
+        // A 10 ms codec frame lets us check the last gated quantum exactly.
+        for delay in [0, 150, 2000] {
+            let mut sender = runtime(VoiceProfile::LowLatency, TalkGate::PushToTalk);
+            sender.config.release_delay = Duration::from_millis(delay.into());
+            let mut talk = vec![false; 210];
+            talk[..3].fill(true);
+            // A second press during the tail cancels its deadline. Repeated
+            // up events in the script must not extend the second tail.
+            if delay != 0 {
+                talk[5..7].fill(true);
+            }
+            let packets: Vec<_> = drive(&mut sender, &talk, 0.1)
+                .into_iter()
+                .map(|(_, packet)| packet)
+                .collect();
+            let released_ms = if delay == 0 { 30 } else { 70 };
+            assert_bursts(
+                &packets,
+                480,
+                &[Expected {
+                    start: 0,
+                    gated_end: (released_ms + delay) * 48,
+                }],
+            );
+        }
+    }
+
+    #[test]
+    fn ptt_release_delay_cannot_reopen_after_mute_or_deafen() {
+        use crate::voice::{SelfState, close_gate, open_gate};
+        let (updates, _rx) = mpsc::sync_channel(16);
+        for mute in [true, false] {
+            for released_before_block in [true, false] {
+                let mut sender = runtime(VoiceProfile::LowLatency, TalkGate::PushToTalk);
+                sender.config.release_delay = Duration::from_millis(150);
+                let now = Instant::now();
+                sender.capture.fill(0.1);
+                sender.shared.set_ptt(true, now);
+                sender.capture_once(now);
+                if released_before_block {
+                    sender.shared.set_ptt(false, now + QUANTUM);
+                }
+                close_gate(&sender.shared, &updates, mute, !mute);
+                if !released_before_block {
+                    sender.shared.set_ptt(false, now + QUANTUM);
+                }
+                sender.capture_once(now + QUANTUM);
+                open_gate(&sender.shared, &updates, SelfState::default());
+                sender.capture_once(now + QUANTUM * 2);
+                assert_bursts(
+                    &sender.graph.pop_outgoing(),
+                    480,
+                    &[Expected {
+                        start: 0,
+                        gated_end: 480,
+                    }],
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ptt_release_delay_ends_immediately_on_suspension_or_lost_speaking_rights() {
+        for lost_rights in [false, true] {
+            for still_held in [false, true] {
+                let mut sender = runtime(VoiceProfile::LowLatency, TalkGate::PushToTalk);
+                sender.config.release_delay = Duration::from_secs(2);
+                let now = Instant::now();
+                sender.capture.fill(0.1);
+                sender.shared.set_ptt(true, now);
+                sender.capture_once(now);
+                if !still_held {
+                    sender.shared.set_ptt(false, now + QUANTUM);
+                }
+                if lost_rights {
+                    sender.shared.set_speaking_allowed(false);
+                    sender.shared.set_ptt(true, now + QUANTUM);
+                    sender.shared.set_speaking_allowed(true);
+                } else {
+                    sender.shared.release_ptt();
+                }
+                // A delayed key-up cannot start a new tail after access returns.
+                sender.shared.set_ptt(false, now + QUANTUM);
+                sender.capture_once(now + QUANTUM);
+                sender.capture_once(now + QUANTUM * 2);
+                assert_bursts(
+                    &sender.graph.pop_outgoing(),
+                    480,
+                    &[Expected {
+                        start: 0,
+                        gated_end: 480,
+                    }],
+                );
+            }
+        }
     }
 
     #[test]

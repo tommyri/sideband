@@ -151,14 +151,8 @@
   color: var(--mint);
 }
 .headset-readiness .button {
-  min-width: 98px;
+  min-width: 136px;
   flex-shrink: 0;
-}
-.headset-readiness[data-key='missing'] .button {
-  min-width: 121px;
-}
-.headset-check[data-binding-capture='true'] .headset-readiness .button {
-  min-width: 113px;
 }
 .headset-check > footer {
   display: flex;

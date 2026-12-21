@@ -252,6 +252,10 @@ pub async fn diagnostics_snapshot(
     let sending = server
         .as_ref()
         .and_then(|s| sharing.diagnostics(s.as_str()));
+    let encoder_checks = server
+        .as_ref()
+        .map(|s| sharing.encoder_checks(s.as_str()))
+        .unwrap_or_default();
     let watching = server
         .as_ref()
         .map(|s| viewers.diagnostics(s.as_str()))
@@ -266,6 +270,7 @@ pub async fn diagnostics_snapshot(
         "app":{"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
             "uptimeSeconds":state.diagnostics.started.elapsed().as_secs()},
         "connection":connection,"transport":transport,"voice":voice,"details":details,
+        "encoderChecks":encoder_checks,
         "sending":sending,"watching":watching,"events":events,"storage":storage,
         "unavailable":{
             "migrations":"Migration count is not exposed by Quinn",

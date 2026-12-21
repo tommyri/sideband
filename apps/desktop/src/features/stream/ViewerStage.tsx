@@ -779,7 +779,7 @@ export function ViewerStage({ server, channel, members, connected, onMember }: S
                       label="Pause sharing"
                       action={() =>
                         void privacy(share.id, true)
-                          .then(replaceShare)
+                          .then((next) => replaceShare(share.id, next))
                           .catch((e) => setError(message(e)))
                       }
                     >

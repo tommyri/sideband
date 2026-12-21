@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { useTalkBinding } from '../../voice/microphone'
 import { useVoiceStore } from '../../voice/store'
 import { DeviceSelect } from './DeviceSelect'
-import { TalkKey } from './TalkKey'
+import { openSettings } from '../navigation'
 import {
   deviceMissing,
   type DeviceKind,
@@ -25,12 +25,12 @@ import {
 } from './useHeadsetTest'
 import './headset.css'
 
-type Choices = Pick<AudioPreferences, 'input' | 'output' | 'binding'>
+type Choices = Pick<AudioPreferences, 'input' | 'output'>
 
 type Props = {
   onClose: () => void
   onComplete: (applied: Choices, env: AudioEnvironment) => void
-  devices?: Pick<Choices, 'input' | 'output'>
+  devices?: Choices
 }
 
 // Refresh only while the panel is open. A USB device may arrive without
@@ -105,48 +105,34 @@ function InputLevel({ testing, hint, alert }: { testing: boolean; hint: string; 
 }
 
 function Readiness({
-  draft,
-  env,
-  capturing,
-  setCapturing,
-  onKey,
+  vad,
   disabled,
+  setup,
 }: {
-  draft: AudioPreferences
-  env: AudioEnvironment
-  capturing: boolean
-  setCapturing: (next: boolean) => void
-  onKey: (code: string) => void
+  vad: boolean
   disabled: boolean
+  setup: () => void
 }) {
-  const binding = useTalkBinding(draft.binding)
-  const vad = draft.mode === 'vad'
-  const local = binding.kind === 'local' || (binding.kind === 'missing' && !env.systemBinding)
+  const binding = useTalkBinding()
   function hint() {
     if (vad) return 'When you join voice, speaking will open your microphone.'
-    if (capturing)
-      return env.mouse
-        ? 'Press a key or mouse button. Escape cancels.'
-        : 'Press a key. Escape cancels.'
     switch (binding.kind) {
       case 'global':
-        return 'Hold ' + binding.label + ' to speak.'
-      case 'local':
-        return 'Hold ' + binding.label + ' to speak while Sideband is focused.'
+        return 'Listening · Hold ' + binding.label + ' to speak.'
       case 'loading':
         return 'Checking push-to-talk shortcuts…'
       case 'paused':
         return 'Your global shortcut is paused.'
       case 'unavailable':
         return 'Your global shortcut is unavailable. Your microphone is off.'
+      case 'review':
+        return 'Review your previous key before using it outside Sideband.'
       case 'missing':
-        return env.systemBinding
-          ? 'Choose a push-to-talk shortcut in your system settings.'
-          : 'Choose a key before you can speak in voice.'
+        return 'Mic off until you set up a global key.'
     }
   }
   return (
-    <section className="headset-readiness" aria-label="Microphone mode" data-key={binding.kind}>
+    <section className="headset-readiness" aria-label="Microphone mode">
       <div>
         <strong>
           <Mic size={18} aria-hidden="true" />
@@ -154,16 +140,14 @@ function Readiness({
         </strong>
         <p aria-live="polite">{hint()}</p>
       </div>
-      {!vad && local && (
-        <TalkKey
-          compact
-          mouse={env.mouse}
-          binding={draft.binding}
-          disabled={disabled}
-          capturing={capturing}
-          onCapture={setCapturing}
-          onChange={onKey}
-        />
+      {!vad && (
+        <button
+          className="button secondary"
+          disabled={disabled || binding.kind === 'loading'}
+          onClick={setup}
+        >
+          {binding.kind === 'missing' ? 'Set up key' : 'Open Audio'}
+        </button>
       )}
     </section>
   )
@@ -177,7 +161,6 @@ export function HeadsetCheck({ onClose, onComplete, devices }: Props) {
   const active = useVoiceStore((s) => s.active)
   const { env, error: loadError } = useHeadsetDevices()
   const [edits, setEdits] = useState<Partial<Choices>>(devices ?? {})
-  const [capturing, setCapturing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const { testing, start, stop, feedback, clear } = useHeadsetTest()
@@ -188,9 +171,7 @@ export function HeadsetCheck({ onClose, onComplete, devices }: Props) {
   const changed =
     !!env &&
     !!draft &&
-    (draft.input !== env.preferences.input ||
-      draft.output !== env.preferences.output ||
-      draft.binding !== env.preferences.binding)
+    (draft.input !== env.preferences.input || draft.output !== env.preferences.output)
 
   useLayoutEffect(() => {
     const element = dialog.current!
@@ -225,14 +206,14 @@ export function HeadsetCheck({ onClose, onComplete, devices }: Props) {
   }
 
   async function finish() {
-    if (!draft || !env || saving || active || capturing) return
+    if (!draft || !env || saving || active) return
     setSaving(true)
     try {
       await stop()
       if (useVoiceStore.getState().active) return
       if (changed) await save(draft)
-      const { input, output, binding } = draft
-      onComplete({ input, output, binding }, { ...env, preferences: draft })
+      const { input, output } = draft
+      onComplete({ input, output }, { ...env, preferences: draft })
     } catch (e) {
       setError(message(e))
       setSaving(false)
@@ -304,12 +285,10 @@ export function HeadsetCheck({ onClose, onComplete, devices }: Props) {
       ref={dialog}
       aria-labelledby={id}
       className="headset-check"
-      data-binding-capture={capturing}
       onCancel={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        if (capturing) setCapturing(false)
-        else if (!saving) onClose()
+        if (!saving) onClose()
       }}
     >
       <header>
@@ -324,14 +303,15 @@ export function HeadsetCheck({ onClose, onComplete, devices }: Props) {
           {device('output')}
           {device('input')}
           <Readiness
-            env={env}
-            draft={draft}
-            capturing={capturing}
-            setCapturing={setCapturing}
+            vad={draft.mode === 'vad'}
             disabled={saving}
-            onKey={(binding) => {
-              setEdits({ ...edits, binding })
-              setError('')
+            setup={() => {
+              stopTesting()
+              onClose()
+              openSettings('audio', {
+                audioFocus: 'binding',
+                audioDevices: changed ? { input: draft.input, output: draft.output } : undefined,
+              })
             }}
           />
         </>
@@ -352,7 +332,6 @@ export function HeadsetCheck({ onClose, onComplete, devices }: Props) {
           disabled={
             !ready ||
             saving ||
-            capturing ||
             !!active ||
             (changed && (!!(draft?.input && missingInput) || !!(draft?.output && missingOutput)))
           }

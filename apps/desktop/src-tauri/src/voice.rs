@@ -24,13 +24,6 @@ pub struct ActiveVoice {
     pub store: StateStore,
     pub muted: bool,
     pub deafened: bool,
-    ptt: PttInputs,
-}
-/// The two inputs of the combined push-to-talk gate.
-#[derive(Default)]
-struct PttInputs {
-    local: bool,
-    global: bool,
 }
 impl ActiveVoice {
     fn new(server: ServerId, session: VoiceSession, client: &Client) -> Self {
@@ -40,7 +33,6 @@ impl ActiveVoice {
             deafened: session.self_deafened(),
             server,
             session: Arc::new(session),
-            ptt: PttInputs::default(),
         }
     }
     /// The connection holding the call's seat; it changes when a reconnect
@@ -52,20 +44,7 @@ impl ActiveVoice {
     pub fn connected(&self) -> bool {
         self.store.read().connection == ConnectionState::Connected
     }
-    pub fn set_local_ptt(&mut self, pressed: bool) {
-        if pressed && !self.connected() {
-            self.release_ptt();
-            return;
-        }
-        self.ptt.local = pressed;
-        self.session.set_ptt(self.ptt.local || self.ptt.global);
-    }
-    pub fn set_global_ptt(&mut self, pressed: bool) {
-        self.ptt.global = pressed;
-        self.session.set_ptt(self.ptt.local || self.ptt.global);
-    }
-    pub fn release_ptt(&mut self) {
-        self.ptt = PttInputs::default();
+    pub fn release_ptt(&self) {
         self.session.release_ptt();
     }
     /// Mirror the gate the session actually applies.
@@ -346,13 +325,6 @@ pub async fn voice_control(
     enabled: bool,
 ) -> Result<(), ApiError> {
     match action.as_str() {
-        // Release PTT without waiting for any network-backed operation.
-        "ptt" => {
-            if let Some(active) = state.voice.lock().await.as_mut() {
-                active.set_local_ptt(enabled);
-            }
-            Ok(())
-        }
         "mute" => set_self_state(&state, false, Some(enabled)).await,
         "deafen" => set_self_state(&state, true, Some(enabled)).await,
         _ => Err(ApiError::new("invalid", "Unknown voice control.")),
@@ -795,9 +767,7 @@ mod tests {
             let mut voice = state.voice.lock().await;
             let active = voice.as_mut().unwrap();
             assert_eq!(active.session.speaking_users().len(), 0);
-            active.set_global_ptt(true);
-            active.set_local_ptt(true);
-            active.set_local_ptt(false);
+            active.session.set_ptt(true);
             tokio::time::timeout(Duration::from_secs(2), async {
                 while !active.session.speaking_users().contains(&own) {
                     tokio::time::sleep(Duration::from_millis(5)).await;

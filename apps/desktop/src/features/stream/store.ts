@@ -48,23 +48,28 @@ export async function startSharing(...args: Parameters<typeof start>) {
 
 // Ignore snapshots started before a local change to a share or player.
 const epochs = new Map<string, number>()
-export function replaceShare(share: Share) {
+export function replaceShare(previousId: string, share: Share) {
   const server = share.server
+  const current = useStreams.getState().views[server]
+  if (!current?.share || ['stopped', 'stopping'].includes(current.share.state)) return false
+  // A poll can observe the transition before its reply, or already be on a
+  // later source. Neither case should overwrite the newer snapshot.
+  if (current.share.id === share.id) return true
+  if (current.share.id !== previousId) return false
   epochs.set(server, (epochs.get(server) ?? 0) + 1)
-  useStreams.setState(({ views }) => {
-    const current = views[server]
-    if (!current?.share || ['stopped', 'stopping'].includes(current.share.state)) return {}
-    return { views: { ...views, [server]: { ...current, share } } }
-  })
+  useStreams.setState(({ views }) => ({ views: { ...views, [server]: { ...current, share } } }))
+  return true
 }
 export function updateShare(share: Share, patch: Partial<Pick<Share, 'sound' | 'preset'>>) {
   const { server, id } = share
+  const view = useStreams.getState().views[server]
+  const active = view?.share
+  if (!view || active?.id !== id || active.state !== 'sharing') return false
   epochs.set(server, (epochs.get(server) ?? 0) + 1)
-  useStreams.setState(({ views }) => {
-    const view = views[server]
-    if (view?.share?.id !== id || view.share.state !== 'sharing') return {}
-    return { views: { ...views, [server]: { ...view, share: { ...view.share, ...patch } } } }
-  })
+  useStreams.setState(({ views }) => ({
+    views: { ...views, [server]: { ...view, share: { ...active, ...patch } } },
+  }))
+  return true
 }
 
 export function updateWatching(server: string, update: (watching: Watching[]) => Watching[]) {

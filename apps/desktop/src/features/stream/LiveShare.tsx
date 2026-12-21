@@ -1,9 +1,27 @@
 import { Pause, Play, ChevronDown, Volume2, VolumeX, X } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { ShareQuality } from './QualityMenu'
 import { updateShare } from './store'
 import * as api from './api'
 import './live-share.css'
+
+function resolution(preset: api.Preset) {
+  return preset.split('p')[0] + 'p'
+}
+
+function qualityFailure(requested: api.Preset, current: api.Preset) {
+  const describe =
+    resolution(requested) === resolution(current)
+      ? (preset: api.Preset) => preset.split('p')[1] + ' FPS'
+      : resolution
+  return (
+    'Couldn’t switch to ' +
+    describe(requested) +
+    '. You’re still sharing at ' +
+    describe(current) +
+    '.'
+  )
+}
 
 function soundWarning(share: api.Share) {
   switch (share.sound) {
@@ -30,13 +48,19 @@ function soundWarning(share: api.Share) {
 export function LiveShare({
   share,
   toggle,
+  stop,
   changeSource,
   failedSource,
+  open,
+  setOpen,
 }: {
   share: api.Share
   toggle: () => void
+  stop: () => void
   changeSource: () => void
-  failedSource: string
+  failedSource?: string
+  open: boolean
+  setOpen: (open: boolean) => void
 }) {
   const paused = share.state === 'paused'
   const unavailable = !!(share.reason && share.reason !== 'failed')
@@ -58,7 +82,6 @@ export function LiveShare({
     close()
     changeSource()
   }
-  const [open, setOpen] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [soundDismissed, setSoundDismissed] = useState(false)
   const [soundError, setSoundError] = useState('')
@@ -74,10 +97,10 @@ export function LiveShare({
       : audible
         ? 'Stop sharing ' + (share.display ? 'computer audio' : share.source + ' sound')
         : 'Sound off'
-  function close() {
+  const close = useCallback(() => {
     setOpen(false)
     trigger.current?.focus({ preventScroll: true })
-  }
+  }, [setOpen])
   useLayoutEffect(() => {
     const button = trigger.current
     const details = panel.current
@@ -91,18 +114,20 @@ export function LiveShare({
       )
         setOpen(false)
     }
-    details.querySelector('button')?.focus({ preventScroll: true })
+    // A repeated Enter from confirming the picker must never resume capture.
+    const initial = paused ? details : details.querySelector('button')
+    initial?.focus({ preventScroll: true })
     document.addEventListener('pointerdown', outside, true)
     document.addEventListener('focusin', outside, true)
     return () => {
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('focusin', outside, true)
     }
-  }, [open])
+  }, [open, paused, unavailable, setOpen])
   // Reveal a new capture failure even when the quality chooser covers the notice.
   useLayoutEffect(() => {
     if (panel.current && share.sound !== 'on' && share.sound !== 'off') close()
-  }, [share.sound])
+  }, [share.sound, close])
   async function stopSound() {
     if (!audible || stopping) return
     setStopping(true)
@@ -117,22 +142,23 @@ export function LiveShare({
       setStopping(false)
     }
   }
-  const [changing, setChanging] = useState(false)
-  const [failed, setFailed] = useState<api.Preset | null>(null)
+  const [request, setRequest] = useState<{ id: string; failed?: api.Preset } | null>(null)
+  const current = request?.id === share.id ? request : null
+  const failed = current?.failed
+  const failure = failed && qualityFailure(failed, share.preset)
+  const changing = !!current && !failed
   const [dismissed, setDismissed] = useState(false)
   const limited = share.limit === 'upload' || share.limit === 'viewers'
   if (dismissed && !limited) setDismissed(false)
   async function change(preset: api.Preset) {
-    setFailed(null)
-    setChanging(true)
+    const pending = { id: share.id }
+    setRequest(pending)
     try {
-      await api.change(share.server, preset)
-      api.remember(share.server, preset, share.cursor)
-      updateShare(share, { preset })
+      await api.change(share.server, share.id, preset)
+      if (updateShare(share, { preset })) api.remember(share.server, preset, share.cursor)
+      setRequest((last) => (last === pending ? null : last))
     } catch {
-      setFailed(preset)
-    } finally {
-      setChanging(false)
+      setRequest((last) => (last === pending ? { id: share.id, failed: preset } : last))
     }
   }
   const status =
@@ -164,8 +190,10 @@ export function LiveShare({
       {open && (
         <div
           className="share-details"
+          data-live={!paused || undefined}
           role="dialog"
-          aria-label="Share details"
+          aria-label={paused ? 'Sharing paused' : 'Share details'}
+          tabIndex={-1}
           ref={panel}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
@@ -175,33 +203,80 @@ export function LiveShare({
             }
           }}
         >
-          <div className="share-details-heading">
-            <strong title={share.source}>{share.source}</strong>
-            <small role="status">{share.viewers} watching</small>
-            <button aria-label="Close share details" type="button" onClick={close}>
-              <X size={18} />
-            </button>
-          </div>
           {paused ? (
             <>
+              <strong className="recovery-title" role="status">
+                {unavailable
+                  ? title + ' is unavailable'
+                  : failedSource
+                    ? failedSource + ' couldn’t start'
+                    : title + ' is paused'}
+              </strong>
               <p>
-                Your picture and shared sound are paused.
-                <br />
-                You’re still in voice.
+                Picture and sound are paused.{' '}
+                {unavailable
+                  ? 'Choose another source or stop sharing.'
+                  : 'Your call is still connected.'}
               </p>
-              <div className="share-details-settings">
-                <span>Sound on resume</span>
-                <strong>{share.resumeSound ? scope : 'Off'}</strong>
+              {!unavailable && (
+                <p className="recovery-quality">Quality can be changed after you resume.</p>
+              )}
+              <div className="recovery-actions" data-unavailable={unavailable || undefined}>
+                {!unavailable && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    aria-description={
+                      share.resumeSound
+                        ? 'Resume with ' + scope + (share.display ? '.' : ' sound.')
+                        : 'Sound off'
+                    }
+                    onClick={() => {
+                      close()
+                      toggle()
+                    }}
+                  >
+                    Resume <span>{title}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={unavailable ? 'button primary' : 'button secondary'}
+                  onClick={changePicker}
+                >
+                  Choose another source
+                </button>
+                <button type="button" className="button secondary" onClick={stop}>
+                  Stop sharing
+                </button>
               </div>
             </>
           ) : (
             <>
-              <div className="share-details-settings">
-                <span>Sound</span>
-                <strong title={audible ? scope : undefined} data-on={audible || undefined}>
-                  {audible ? scope : 'Off'}
-                </strong>
-                <span>Quality</span>
+              <div className="share-details-heading">
+                <strong title={share.source}>{title}</strong>
+                <small role="status">LIVE · {share.viewers} watching</small>
+              </div>
+              <div className="share-health" title={status}>
+                <span>{resolution(share.preset)}</span>
+                <span>
+                  {share.fps
+                    ? share.fps + ' FPS · ' + Number((share.bitrate / 1e6).toFixed(1)) + ' Mb/s'
+                    : 'Measuring…'}
+                </span>
+                <span title={audible ? scope : undefined}>{audible ? scope : 'Sound off'}</span>
+              </div>
+              {share.limit && !failure && (
+                <div className="share-limit" role="status">
+                  {status}
+                </div>
+              )}
+              {failure && (
+                <div className="quality-failure" role="alert">
+                  {failure}
+                </div>
+              )}
+              <div className="share-actions">
                 <ShareQuality
                   live
                   quality={share.quality}
@@ -209,22 +284,20 @@ export function LiveShare({
                   disabled={changing}
                   choose={(next) => void change(next)}
                 />
-              </div>
-              <div className="share-health" title={share.renditions}>
-                <span>
-                  {share.fps
-                    ? share.fps + ' FPS · ' + (share.bitrate / 1e6).toFixed(1) + ' Mb/s'
-                    : 'Measuring…'}
-                </span>
-                <span>{changing ? 'Changing quality…' : status}</span>
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={changing}
+                  onClick={changePicker}
+                >
+                  Change source
+                </button>
+                <button type="button" className="button secondary" onClick={stop}>
+                  Stop sharing
+                </button>
               </div>
             </>
           )}
-          <div className="change-source">
-            <button type="button" className="button secondary" onClick={changePicker}>
-              Change source
-            </button>
-          </div>
         </div>
       )}
       <button
@@ -238,7 +311,7 @@ export function LiveShare({
         className="button secondary share-pause"
         data-paused={paused || undefined}
         onClick={() => {
-          setOpen(false)
+          if (open) setOpen(false)
           toggle()
         }}
       >
@@ -284,30 +357,22 @@ export function LiveShare({
             </button>
           </div>
         )}
-        {!paused && (failed || (limited && !dismissed)) && (
-          <div className="share-notice" role={failed ? 'alert' : 'status'}>
-            <strong>
-              {failed ? 'Still sharing at ' + api.caption(share.preset) : 'Using less bandwidth'}
-            </strong>
-            <span>
-              {failed
-                ? 'The encoder couldn’t start at ' +
-                  (failed.split('p')[0] === share.preset.split('p')[0]
-                    ? failed.split('p')[1] + ' FPS'
-                    : api.caption(failed)) +
-                  '. Your viewers stayed connected.'
-                : share.limit === 'upload'
+        {!paused && !open && (failure || (limited && !dismissed)) && (
+          <div className="share-notice" role={failure ? 'alert' : 'status'}>
+            <strong>{failure || 'Using less bandwidth'}</strong>
+            {!failure && (
+              <span>
+                {share.limit === 'upload'
                   ? 'Your upload slowed down. Detail will return as it improves.'
                   : 'Viewers are falling behind. Detail will return as their connections improve.'}
-            </span>
+              </span>
+            )}
             <button
               aria-label="Dismiss quality notice"
               onClick={() => {
-                if (failed) setFailed(null)
+                if (failure) setRequest(null)
                 else setDismissed(true)
-                if (open)
-                  panel.current?.querySelector<HTMLButtonElement>('.quality-toggle')?.focus()
-                else trigger.current?.focus()
+                trigger.current?.focus()
               }}
             >
               <X size={16} />

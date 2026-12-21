@@ -5,10 +5,9 @@ import { useJoinAudio } from './joinAudio'
 import { MicrophoneButtons, LeaveButton } from './VoiceButtons'
 import { StreamControls } from '../stream/StreamControls'
 import './dock.css'
-import '../settings/leave-guard.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { openSettings } from '../settings/navigation'
-import { environment, useAudioStore } from '../settings/audio/store'
+import { environment } from '../settings/audio/store'
 import { isTauri } from '../../lib/tauri'
 import { useAppStore } from '../../store/app-store'
 import { joinVoice, voiceControl } from './api'
@@ -19,12 +18,7 @@ import { serverName } from '../../lib/serverName'
 
 const textInput = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 
-function ptt(enabled: boolean) {
-  void voiceControl('ptt', enabled).catch(() => {
-    if (enabled) useVoiceStore.setState({ error: 'Could not open the microphone gate.' })
-  })
-}
-function KeySetup({ needed, room, setup }: { needed: boolean; room: string; setup: () => void }) {
+function KeySetup({ needed, setup }: { needed: boolean; setup: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [prompt, setPrompt] = useState(true)
   useLayoutEffect(() => {
@@ -44,7 +38,7 @@ function KeySetup({ needed, room, setup }: { needed: boolean; room: string; setu
   return (
     <dialog
       ref={dialog}
-      className="settings-leave-guard"
+      className="voice-key-prompt"
       aria-labelledby="key-setup-title"
       aria-describedby="key-setup-detail"
       onCancel={(e) => {
@@ -52,11 +46,8 @@ function KeySetup({ needed, room, setup }: { needed: boolean; room: string; setu
         setPrompt(false)
       }}
     >
-      <h2 id="key-setup-title">Set up push-to-talk</h2>
-      <p id="key-setup-detail">
-        You’re in {room}. You can listen, but your microphone stays off until you set up and hold a
-        key.
-      </p>
+      <h2 id="key-setup-title">You joined with your mic off</h2>
+      <p id="key-setup-detail">Set up push-to-talk to speak in this room.</p>
       <div>
         <button
           className="button primary"
@@ -78,7 +69,6 @@ function KeySetup({ needed, room, setup }: { needed: boolean; room: string; setu
 
 export function VoiceDock() {
   const audio = useRef<HTMLButtonElement>(null)
-  const preferences = useAudioStore((s) => s.preferences)
   useEffect(() => {
     if (isTauri()) void environment().catch(() => {})
   }, [])
@@ -102,7 +92,6 @@ export function VoiceDock() {
     channel,
     connection: server?.status.kind,
   })
-  const canTalk = mic.inAppPtt && !busy && !recovery
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       const action = voiceShortcut(event)
@@ -139,63 +128,6 @@ export function VoiceDock() {
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
   }, [])
-  useEffect(() => {
-    if (!canTalk) return
-    let bindingHeld = false
-    const matches = (event: KeyboardEvent | PointerEvent) =>
-      'code' in event
-        ? event.code === preferences.binding
-        : `Mouse${event.button}` === preferences.binding
-    const down = (event: KeyboardEvent | PointerEvent) => {
-      if (
-        event.defaultPrevented ||
-        !matches(event) ||
-        ('repeat' in event && event.repeat) ||
-        document.querySelector('dialog[open]')
-      )
-        return
-      if (event.target instanceof Element) {
-        if (event.target.closest(textInput)) return
-        const activatesControl =
-          'key' in event ? event.key === ' ' || event.key === 'Enter' : event.button === 0
-        if (activatesControl && event.target.closest('button,summary,a[href]')) return
-      }
-      event.preventDefault()
-      bindingHeld = true
-      ptt(true)
-    }
-    const release = () => {
-      if (!bindingHeld) return
-      bindingHeld = false
-      ptt(false)
-    }
-    const up = (event: KeyboardEvent | PointerEvent) => {
-      if (matches(event)) release()
-    }
-    const cancel = () => {
-      if (preferences.binding.startsWith('Mouse')) release()
-    }
-    const hide = () => {
-      if (document.hidden) release()
-    }
-    window.addEventListener('blur', release)
-    document.addEventListener('visibilitychange', hide)
-    window.addEventListener('keydown', down)
-    window.addEventListener('keyup', up)
-    window.addEventListener('pointerdown', down)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', cancel)
-    return () => {
-      release()
-      window.removeEventListener('blur', release)
-      document.removeEventListener('visibilitychange', hide)
-      window.removeEventListener('keydown', down)
-      window.removeEventListener('keyup', up)
-      window.removeEventListener('pointerdown', down)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', cancel)
-    }
-  }, [preferences.binding, canTalk, active?.serverId, active?.channelId])
   // Keep the last actual call state, including tray and shortcut changes, as
   // the next join's preparation. Never mirror a server mute into a self mute.
   const muted = active?.muted
@@ -328,7 +260,12 @@ export function VoiceDock() {
                 title="Audio settings"
                 onClick={(event) => {
                   event.currentTarget.focus()
-                  openSettings('audio')
+                  openSettings(
+                    'audio',
+                    mic.needsKey || mic.label === 'Key unavailable'
+                      ? { audioFocus: 'binding' }
+                      : undefined,
+                  )
                 }}
               >
                 <AudioLines size={20} />
@@ -343,7 +280,6 @@ export function VoiceDock() {
               <KeySetup
                 needed={mic.needsKey}
                 key={JSON.stringify([active.serverId, active.channelId])}
-                room={room}
                 setup={() => {
                   audio.current?.focus()
                   openSettings('audio', { audioFocus: 'binding' })

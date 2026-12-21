@@ -6,7 +6,14 @@ export interface Level {
   height: number
   fps: number
 }
+export type EncoderProbe = {
+  preset: Preset
+  backend: 'hardware' | 'software'
+  result: 'supported' | 'unavailable' | 'timeout' | 'failed'
+  elapsedMs: number
+}
 export interface Advice {
+  probes: EncoderProbe[]
   available: Preset[]
   recommended: Preset | null
   uploadBps: number | null
@@ -23,6 +30,7 @@ export function remember(server: string, preset: Preset, cursor: boolean) {
 }
 export interface Source {
   keepSound?: boolean
+  reselected?: boolean
   sound: boolean
   quality: Advice
   id: string
@@ -81,9 +89,10 @@ export interface Snapshot {
   share: Share | null
   watching: Watching[]
 }
-export const sources = (serverId: string) => invokeBridge<Source[]>('screen_sources', { serverId })
-export const change = (serverId: string, preset: Preset) =>
-  invokeBridge<void>('change_share_quality', { serverId, preset })
+export const sources = (serverId: string, refresh: boolean, retry?: string) =>
+  invokeBridge<Source[]>('screen_sources', { serverId, refresh, retry })
+export const change = (serverId: string, id: string, preset: Preset) =>
+  invokeBridge<void>('change_share_quality', { serverId, id, preset })
 export const playback = (label: string, quality: Playback) =>
   invokeBridge<void>('playback_quality', { label, quality })
 export const preview = (source: string) => invokeBridge<string>('screen_preview', { source })

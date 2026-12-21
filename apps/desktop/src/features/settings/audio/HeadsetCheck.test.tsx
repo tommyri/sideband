@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { listen } from '@tauri-apps/api/event'
 import { invokeBridge } from '../../../lib/tauri'
 import { useVoiceStore } from '../../voice/store'
+import { useSettings } from '../navigation'
 import { AudioSettings } from './AudioSettings'
 import { HeadsetCheck } from './HeadsetCheck'
 import { useHeadsetOffer } from './headsetOffer'
@@ -131,28 +132,18 @@ it('stops when a device changes and never reopens the microphone without a click
   expect(commands()).not.toContain('save_audio')
 })
 
-it('keeps key capture and conflicts local until a successful explicit Apply', async () => {
+it('opens the single Audio editor and carries device edits without saving or starting capture', async () => {
   await open()
-  const key = button('Set up key')
-  fireEvent.click(key)
-  expect(button('Done')).toBeDisabled()
-  fireEvent.keyDown(key, { key: 'Escape', code: 'Escape' })
-  expect(close).not.toHaveBeenCalled()
-  fireEvent.click(key)
-  fireEvent.keyDown(key, { key: ' ', code: 'Space' })
-  expect(button('Space')).toBeVisible()
-  expect(screen.getByText(/Hold Space to speak/)).toBeVisible()
+  fireEvent.change(device('Output device'), { target: { value: 'usb' } })
+  fireEvent.click(button('Set up key'))
+  expect(close).toHaveBeenCalledOnce()
+  expect(useSettings.getState().route).toEqual({
+    section: 'audio',
+    audioFocus: 'binding',
+    audioDevices: { input: defaults.input, output: 'usb' },
+  })
   expect(commands()).toEqual(['audio_environment'])
-  bridge.mockRejectedValueOnce({ message: 'That key is used to pause or resume sharing.' })
-  fireEvent.click(button('Apply'))
-  expect(await screen.findByRole('alert')).toHaveTextContent('That key is used')
   expect(complete).not.toHaveBeenCalled()
-  expect(useAudioStore.getState().preferences.binding).toBe('')
-  fireEvent.click(button('Space'))
-  fireEvent.pointerDown(key, { button: 4 })
-  fireEvent.click(button('Apply'))
-  await waitFor(() => expect(complete).toHaveBeenCalledOnce())
-  expect(useAudioStore.getState().preferences.binding).toBe('Mouse4')
 })
 
 it('reports silence, denied access and lost devices, and only retries on request', async () => {
@@ -197,7 +188,9 @@ it('returns focus to Audio, cancels active tests on Escape and applies only the 
   fireEvent.click(opener)
   await screen.findByText(/Microphone off/)
   bridge.mockReturnValueOnce(new Promise(() => {}))
-  fireEvent.click(button('Test microphone'))
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Test microphone' }),
+  )
   fireEvent(dialog(), new Event('cancel', { cancelable: true }))
   expect(commands().at(-1)).toBe('stop_audio_test')
   expect(opener).toHaveFocus()
@@ -206,7 +199,7 @@ it('returns focus to Audio, cancels active tests on Escape and applies only the 
   fireEvent.change(await within(dialog()).findByLabelText('Microphone'), {
     target: { value: 'usb' },
   })
-  fireEvent.click(button('Apply'))
+  fireEvent.click(within(dialog()).getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(device('Microphone')).toHaveValue('usb')
   expect(opener).toHaveFocus()
@@ -218,7 +211,9 @@ it('releases the test if a call starts and never reopens it after leaving voice'
   fireEvent.click(await screen.findByRole('button', { name: 'Check your headset' }))
   await screen.findByText(/Microphone off/)
   bridge.mockReturnValueOnce(new Promise(() => {}))
-  fireEvent.click(button('Test microphone'))
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Test microphone' }),
+  )
   const active = {
     serverId: 'night',
     channelId: 'green',
@@ -238,9 +233,9 @@ it('releases the test if a call starts and never reopens it after leaving voice'
 it('keeps unrelated Advanced audio edits pending when applying headset changes', async () => {
   render(<AudioSettings close={vi.fn()} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Advanced audio' }))
-  fireEvent.click(screen.getByText('More audio controls'))
+  fireEvent.click(screen.getByText('Network and playback'))
   fireEvent.change(screen.getByLabelText('Master volume (%)'), { target: { value: '25' } })
-  fireEvent.click(button('Back to audio'))
+  fireEvent.click(button('Back to Audio'))
   fireEvent.click(button('Check your headset'))
   const panel = within(screen.getByRole('dialog'))
   fireEvent.change(await panel.findByLabelText('Output device'), { target: { value: 'usb' } })

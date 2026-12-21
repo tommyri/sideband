@@ -90,7 +90,7 @@ async function setup(page) {
           if (command === 'open_diagnostics_folder') window.folder = args.folder
           if (command === 'export_test_report') window.data = args.files
           if (command === 'audio_environment') return { preferences: {}, devices: [] }
-          if (command === 'input_snapshot') return { running: true, events: [] }
+          if (command === 'input_snapshot') return { preferences: {}, running: true, events: [] }
         },
       }
     },

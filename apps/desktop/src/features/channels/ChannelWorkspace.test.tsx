@@ -124,6 +124,21 @@ const fixture = (): ServerView => ({
   ],
   activeVoice: active,
 })
+const talkKey = (key: string): Snapshot => ({
+  preferences: { ...empty, ptt: { trigger: { key } } },
+  labels: [key],
+  running: true,
+  suspended: false,
+  capturing: false,
+  mouse: true,
+  captureSupported: true,
+  systemBinding: false,
+  permission: null,
+  limitations: [],
+  linux: false,
+  events: [],
+  error: '',
+})
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal(
@@ -135,7 +150,7 @@ beforeEach(() => {
     },
   )
   localStorage.clear()
-  useShortcuts.setState({ snapshot: null })
+  useShortcuts.setState({ snapshot: talkKey('Space') })
   useAudioStore.setState({ preferences: { ...defaults, binding: 'Space' }, loaded: true })
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute('open', '')
@@ -1026,7 +1041,7 @@ describe('live channels and voice', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
   it.each(['Space', 'Mouse0'])(
-    'keeps room activation separate from the in-app %s talk binding',
+    'keeps room activation separate from a legacy %s talk binding',
     async (binding) => {
       useAudioStore.setState({ preferences: { ...defaults, binding } })
       const view = fixture()
@@ -1072,20 +1087,21 @@ describe('live channels and voice', () => {
       ),
     )
   })
-  it('opens and releases in-app PTT on keyboard and focus loss', async () => {
+  it('leaves push-to-talk to the native listener but still handles in-app mute', async () => {
     render(<VoiceDock />)
     expect(screen.queryByRole('button', { name: /hold/i })).toBeNull()
     fireEvent.keyDown(window, { key: ' ', code: 'Space' })
-    expect(voiceControl).toHaveBeenLastCalledWith('ptt', true)
+    expect(voiceControl).not.toHaveBeenCalled()
     fireEvent.blur(window)
-    expect(voiceControl).toHaveBeenLastCalledWith('ptt', false)
+    expect(voiceControl).not.toHaveBeenCalled()
     fireEvent.keyDown(window, { key: 'm', ctrlKey: true, shiftKey: true })
     await waitFor(() => expect(voiceControl).toHaveBeenCalledWith('mute', true))
   })
   it('prompts on an unbound join and stays silent after dismissal', () => {
     useAudioStore.setState({ preferences: defaults })
+    useShortcuts.setState({ snapshot: null })
     render(<VoiceDock />)
-    const dialog = screen.getByRole('dialog', { name: 'Set up push-to-talk' })
+    const dialog = screen.getByRole('dialog', { name: 'You joined with your mic off' })
     expect(within(dialog).getByRole('button', { name: 'Set up key' })).toHaveFocus()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Later' }))
     fireEvent.keyDown(window, { key: ' ', code: 'Space' })
@@ -1093,24 +1109,10 @@ describe('live channels and voice', () => {
     expect(screen.getByRole('button', { name: 'Set up key' })).toBeVisible()
     act(() => useVoiceStore.setState({ active: null }))
     act(() => useVoiceStore.setState({ active }))
-    expect(screen.getByRole('dialog', { name: 'Set up push-to-talk' })).toBeVisible()
+    expect(screen.getByRole('dialog', { name: 'You joined with your mic off' })).toBeVisible()
   })
   it('never falls back to an in-app key while global push-to-talk is configured', () => {
-    const snapshot: Snapshot = {
-      preferences: { ...empty, ptt: { trigger: { key: 'F9' } } },
-      labels: ['F9'],
-      running: true,
-      suspended: false,
-      capturing: false,
-      mouse: true,
-      captureSupported: true,
-      systemBinding: false,
-      permission: null,
-      limitations: [],
-      linux: false,
-      events: [],
-      error: '',
-    }
+    const snapshot = talkKey('F9')
     useShortcuts.setState({ snapshot })
     render(<VoiceDock />)
     expect(screen.getByText('Hold F9')).toHaveAttribute('role', 'status')
@@ -1122,16 +1124,16 @@ describe('live channels and voice', () => {
     expect(voiceControl).not.toHaveBeenCalledWith('ptt', true)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
-  it('releases the assigned mouse button on cancellation or mute', () => {
+  it('never routes an old mouse button through the webview on cancellation or mute', () => {
     useAudioStore.setState({ preferences: { ...defaults, binding: 'Mouse4' } })
     render(<VoiceDock />)
     fireEvent.pointerDown(window, { button: 4 })
-    expect(voiceControl).toHaveBeenLastCalledWith('ptt', true)
+    expect(voiceControl).not.toHaveBeenCalled()
     fireEvent.pointerCancel(window)
-    expect(voiceControl).toHaveBeenLastCalledWith('ptt', false)
+    expect(voiceControl).not.toHaveBeenCalled()
     fireEvent.pointerDown(window, { button: 4 })
     act(() => useVoiceStore.setState({ active: { ...active, muted: true } }))
-    expect(voiceControl).toHaveBeenLastCalledWith('ptt', false)
+    expect(voiceControl).not.toHaveBeenCalled()
   })
   it('reserves Ctrl+Shift+D for diagnostics and requires Alt for built-in deafen', async () => {
     render(<VoiceDock />)

@@ -22,8 +22,16 @@ export function StreamControls({
   const [error, setError] = useState('')
   const share = view?.share
   const [switching, setSwitching] = useState<api.Share | null>(null)
-  const [failed, setFailed] = useState('')
-  const pending = useRef(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [failed, setFailed] = useState<{ id: string; source: string } | null>(null)
+  const pending = useRef<string | null>(null)
+  function reportFailure(id: string, source: string) {
+    const current = useStreams.getState().views[server]?.share
+    if (current?.id !== id || current.state !== 'paused') return
+    setFailed({ id, source })
+    setDetailsOpen(true)
+  }
+  const stop = () => void api.stop().catch((e) => setError(api.message(e)))
   const paused = share?.state === 'paused'
   const running = paused || share?.state === 'sharing'
   const active = share && share.state !== 'stopped'
@@ -38,25 +46,25 @@ export function StreamControls({
     return () => window.removeEventListener('sideband-share-controls', open)
   }, [server, active, allowed, picker, switching])
   async function transition(changeSource = false) {
-    if (!share || !running || pending.current || switching || picker) return
-    pending.current = true
+    if (!share || !running || pending.current === share.id || switching || picker) return
+    pending.current = share.id
     setError('')
-    setFailed('')
     try {
       const next = paused && changeSource ? share : await api.privacy(share.id, !paused)
       if (next.state !== 'paused' && next.state !== 'sharing') return
-      replaceShare(next)
+      if (!replaceShare(share.id, next)) return
       if (changeSource && next.state === 'paused') setSwitching(next)
     } catch (e) {
-      setError(api.message(e))
+      if (paused)
+        reportFailure(share.id, share.display ? share.source.split(' · ')[0]! : share.source)
+      else if (useStreams.getState().views[server]?.share?.id === share.id) setError(api.message(e))
     } finally {
-      pending.current = false
+      if (pending.current === share.id) pending.current = null
     }
   }
-  if (!running && (switching || failed)) {
-    setSwitching(null)
-    setFailed('')
-  }
+  if (detailsOpen && !running) setDetailsOpen(false)
+  if (failed && (!paused || failed.id !== share?.id)) setFailed(null)
+  if (switching && (!paused || switching.id !== share?.id)) setSwitching(null)
   useEffect(() => {
     function toggle(event: Event) {
       if (event instanceof CustomEvent && event.detail !== share?.id) return
@@ -83,9 +91,12 @@ export function StreamControls({
           {running ? (
             <LiveShare
               share={share}
+              stop={stop}
               toggle={() => void transition()}
               changeSource={() => void transition(true)}
-              failedSource={failed}
+              failedSource={failed?.source}
+              open={detailsOpen}
+              setOpen={setDetailsOpen}
             />
           ) : (
             <span role="status">
@@ -97,7 +108,7 @@ export function StreamControls({
             aria-label="Stop sharing"
             title="Stop sharing"
             disabled={share.state === 'stopping'}
-            onClick={() => void api.stop().catch((e) => setError(api.message(e)))}
+            onClick={stop}
           >
             <Square size={14} fill="currentColor" />
             <span>Stop sharing</span>
@@ -122,8 +133,8 @@ export function StreamControls({
           channel={channel}
           allowed={allowed}
           previous={switching}
-          failed={setFailed}
-          close={() => setSwitching(null)}
+          failed={(source) => reportFailure(switching.id, source)}
+          close={() => setSwitching((current) => (switching === current ? null : current))}
         />
       )}
       {picker && (

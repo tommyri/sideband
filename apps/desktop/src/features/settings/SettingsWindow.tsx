@@ -270,7 +270,7 @@ function WindowContents({
             </select>
           </label>
           <div className="settings-content" key={section} ref={content}>
-            {section !== 'profile' && section !== 'sync' && (
+            {section !== 'profile' && section !== 'sync' && section !== 'audio' && (
               <h2 tabIndex={-1}>
                 {sections[section]}
                 {(section === 'display' || section === 'startup') && (
@@ -297,7 +297,13 @@ function WindowContents({
               />
             )}
             {section === 'sync' && <SyncPage />}
-            {section === 'audio' && <AudioSettings close={close} initialFocus={route.audioFocus} />}
+            {section === 'audio' && (
+              <AudioSettings
+                close={close}
+                initialFocus={route.audioFocus}
+                audioDevices={route.audioDevices}
+              />
+            )}
             {section === 'shortcuts' && <ShortcutSettings close={close} />}
             {section === 'notifications' && <NotificationSettings close={close} />}
             {section === 'display' && <DisplaySettings />}

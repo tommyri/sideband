@@ -152,9 +152,7 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
-.settings-window
-  .settings-content
-  :is(.profile-settings, .personal-audio, .audio-settings, .notification-settings) {
+.settings-window .settings-content :is(.profile-settings, .audio-settings, .notification-settings) {
   display: block;
   width: 100%;
   max-width: none;
@@ -168,21 +166,13 @@
   background: transparent;
   box-shadow: none;
 }
-.settings-content
-  :is(.profile-settings-content, .personal-audio-body, .audio-body, .notification-body) {
+.settings-content :is(.profile-settings-content, .audio-body, .notification-body) {
   overflow: visible;
   padding: 0;
 }
 .settings-content .profile-settings > header {
   padding: 0 0 8px;
   border: 0;
-}
-.settings-content .personal-audio > footer {
-  position: static;
-  padding: 16px 0 0;
-  margin-top: 16px;
-  background: transparent;
-  border-top: 1px solid var(--border);
 }
 .settings-content:has(> .settings-form) {
   display: grid;

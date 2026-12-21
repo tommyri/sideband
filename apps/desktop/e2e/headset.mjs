@@ -122,12 +122,22 @@ export async function checkHeadset(page, url) {
   await input.selectOption('usb-in')
   await output.selectOption('usb-out')
   await button('Set up key', panel).click()
-  await page.keyboard.press('Space')
-  await panel.getByText(/Hold Space to speak/).waitFor()
-  await shot('key')
-  await assertFits()
-  await button('Apply', panel).click()
   await panel.waitFor({ state: 'detached' })
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await button('Set up key', settings).click()
+  await settings.getByText('Press a key or mouse button').waitFor()
+  await page.evaluate(() =>
+    window.finishCapture({ binding: { trigger: { key: 'Space' } }, label: 'Space' }),
+  )
+  await settings.getByText('Not listening yet · Apply to use Space').waitFor()
+  await shot('key')
+  await button('Apply', settings).click()
+  await settings.getByText('Listening · Hold Space to speak').waitFor()
+  await button('Check your headset', settings).click()
+  await panel.getByText(/Hold Space to speak/).waitFor()
+  await button('Done', panel).click()
+  await panel.waitFor({ state: 'detached' })
+  await button('Close settings').click()
   await offer.waitFor({ state: 'detached' })
   const saved = await activity()
   assert.deepEqual(
@@ -135,7 +145,7 @@ export async function checkHeadset(page, url) {
     ['output', 'meter', 'stop_audio_test', 'save_audio'],
   )
   assert.deepEqual(
-    [saved[3].preferences.input, saved[3].preferences.output, saved[3].preferences.binding],
+    [saved[3].preferences.input, saved[3].preferences.output, saved[3].ptt.binding.trigger.key],
     ['usb-in', 'usb-out', 'Space'],
   )
   await page.reload()

@@ -14,6 +14,7 @@ export interface Preferences {
   allowEvdev: boolean
 }
 export interface Snapshot {
+  legacyPtt?: { binding: Binding; label: string } | null
   backend?: string
   preferences: Preferences
   labels: string[]
@@ -37,8 +38,16 @@ export const empty: Preferences = {
   allowEvdev: false,
 }
 export const useShortcuts = create<{ snapshot: Snapshot | null }>(() => ({ snapshot: null }))
+let saveRevision = 0
+export function publishShortcuts(snapshot: Snapshot) {
+  saveRevision++
+  useShortcuts.setState({ snapshot })
+}
+
 export async function refreshShortcuts() {
+  const revision = saveRevision
   const s = await invokeBridge<Snapshot>('input_snapshot')
+  if (revision !== saveRevision) return useShortcuts.getState().snapshot ?? s
   useShortcuts.setState({ snapshot: s })
   return s
 }
@@ -53,6 +62,9 @@ export const suspendShortcuts = (suspended: boolean, revision: number) =>
 export const captureShortcut = () =>
   invokeBridge<{ binding: Binding; label: string }>('capture_shortcut')
 export const cancelShortcutCapture = () => invokeBridge<void>('cancel_shortcut_capture')
-export const saveShortcuts = (preferences: Preferences) =>
-  invokeBridge<Snapshot>('save_shortcuts', { preferences })
+export async function saveShortcuts(preferences: Preferences) {
+  const snapshot = await invokeBridge<Snapshot>('save_shortcuts', { preferences })
+  publishShortcuts(snapshot)
+  return snapshot
+}
 export const configureSystemShortcuts = () => invokeBridge<void>('configure_system_shortcuts')
