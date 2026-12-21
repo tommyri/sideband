@@ -16,7 +16,7 @@ connection lifecycle, limits and REST are in the
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo), [`SettingsChange`](#settingschange), [`SettingsFieldChange`](#settingsfieldchange), [`ServerSettingsChanged`](#serversettingschanged)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`GetConnectionStats`](#getconnectionstats), [`ConnectionStats`](#connectionstats), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
-- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
+- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
@@ -1122,6 +1122,24 @@ Unfurled link. Later previews arrive via `MessageUpdated`.
 | `description` | 3 | `string` | `optional` | Page description. |
 | `image_url` | 4 | `string` | `optional` | Optional thumbnail metadata. Fetch via the authenticated message thumbnail route only. |
 | `site_name` | 5 | `string` | `optional` | Site name. |
+| `details` | 6 | [`LinkDetails`](#linkdetails) |  | Additional public metadata when available. |
+
+### `LinkDetails`
+
+Structured metadata. All images are fetched by slot through the server.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `author` | 1 | `string` | `optional` | Creator display name. |
+| `handle` | 2 | `string` | `optional` | Public account identifier. |
+| `published` | 3 | `string` | `optional` | ISO 8601 publication time. |
+| `duration` | 4 | `uint32` | `optional` | Media length in seconds. |
+| `count` | 5 | `uint32` | `optional` | Number of items in an album. |
+| `images` | 6 | `string` | `repeated` | Additional images, up to two. Slots 1 and 2 follow the primary image. |
+| `avatar` | 7 | `string` | `optional` | Author portrait, slot 3. |
+| `kind` | 8 | `string` | `optional` | Image, video, article, profile or other publisher type. |
+| `quote` | 9 | `string` | `optional` | One quoted post, as plain text. |
+| `quote_author` | 10 | `string` | `optional` | Display name on the quoted post. |
 
 ### `EmojiRef`
 

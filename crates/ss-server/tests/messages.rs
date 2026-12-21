@@ -846,6 +846,12 @@ async fn link_previews_reach_another_member_live_and_in_text_and_voice_history()
     let url = "https://example.invalid/watch";
     let title = "An afternoon in the mountains";
     let image = "https://cdn.example.invalid/cover.jpg";
+    let details = v1::LinkDetails {
+        author: Some("Liv".into()),
+        duration: Some(523),
+        images: vec!["https://cdn.example.invalid/second.jpg".into()],
+        ..Default::default()
+    };
     db::link_previews::upsert(
         &mut *world.pool.write().await,
         db::NewLinkPreview {
@@ -854,6 +860,7 @@ async fn link_previews_reach_another_member_live_and_in_text_and_voice_history()
             image_url: Some(image.into()),
             description: Some("On the trail".into()),
             site_name: Some("Hiking".into()),
+            details: Some(details.clone()),
             status: db::PreviewStatus::Ready,
             expires_at: Timestamp::from_millis(Timestamp::now().as_millis() + 60_000),
         },
@@ -874,13 +881,14 @@ async fn link_previews_reach_another_member_live_and_in_text_and_voice_history()
         assert_eq!(live.link_previews.len(), 1);
         let card = &live.link_previews[0];
         assert_eq!(card.title.as_deref(), Some(title));
+        assert_eq!(card.details.as_ref(), Some(&details));
         assert_eq!(card.image_url.as_deref(), Some(image));
         let page = history(&world, &token, &channel, None, None).await;
         assert_eq!(page.status, StatusCode::OK);
         assert_eq!(
             page.body[0]["linkPreviews"],
             serde_json::json!([{
-                "url": url, "title": title, "description": "On the trail", "siteName": "Hiking", "imageUrl":image,
+                "url": url, "title": title, "description": "On the trail", "siteName": "Hiking", "imageUrl":image, "details":details,
             }])
         );
         let edited = command(&mut owner, request + 1, edit(&id, &format!("<{url}>"))).await;

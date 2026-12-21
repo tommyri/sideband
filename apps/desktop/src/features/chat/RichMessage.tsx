@@ -10,6 +10,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import {
   canonicalId,
   parseMessageLink,
+  nostrLink,
   safeLink,
   shortcodeRun,
   type ChatMember,
@@ -19,7 +20,7 @@ import { navigateMessage } from './navigation'
 
 const schema = {
   ...defaultSchema,
-  protocols: { ...defaultSchema.protocols, href: ['http', 'https', 'sideband'] },
+  protocols: { ...defaultSchema.protocols, href: ['http', 'https', 'sideband', 'nostr'] },
   attributes: {
     ...defaultSchema.attributes,
     code: [...(defaultSchema.attributes?.code ?? []), ['className', 'hljs', /^language-/]],
@@ -74,10 +75,11 @@ export const RichMessage = memo(function RichMessage({
     const result: ReactNode[] = []
     let end = 0
     for (const match of value.matchAll(
-      /<@([0-9a-z]{26})>|@everyone|((?::[a-z0-9_+-]+:)+)|sideband:\/\/message\/[^\s<>]+/gi,
+      /<@([0-9a-z]{26})>|@everyone|((?::[a-z0-9_+-]+:)+)|sideband:\/\/message\/[^\s<>]+|\bnostr:[a-z0-9]+/gi,
     )) {
       const index = match.index
       const raw = match[0]
+      const native = nostrLink(raw)
       result.push(value.slice(end, index))
       end = index + raw.length
       const id = match[1] ? canonicalId(match[1]) : null
@@ -97,6 +99,20 @@ export const RichMessage = memo(function RichMessage({
           </mark>,
         )
       else if (match[2]) result.push(shortcodeRun(value, index, raw))
+      else if (native)
+        result.push(
+          <a
+            key={index}
+            href={native}
+            title={native}
+            onClick={(e) => {
+              e.preventDefault()
+              open(native)
+            }}
+          >
+            {raw}
+          </a>,
+        )
       else if (parseMessageLink(raw))
         result.push(
           <button key={index} className="chat-inline-link" onClick={() => open(raw)}>
@@ -184,7 +200,14 @@ export const RichMessage = memo(function RichMessage({
               <>{children}</>
             )
           },
-          p: ({ children }) => <p>{decorate(children)}</p>,
+          p: ({ node, children }) => {
+            const linksOnly = node?.children.every(
+              (child) =>
+                (child.type === 'element' && child.tagName === 'a') ||
+                (child.type === 'text' && (!child.value.trim() || !!nostrLink(child.value.trim()))),
+            )
+            return <p className={linksOnly ? 'chat-url-line' : undefined}>{decorate(children)}</p>
+          },
           strong: ({ children }) => <strong>{decorate(children)}</strong>,
           em: ({ children }) => <em>{decorate(children)}</em>,
           del: ({ children }) => <del>{decorate(children)}</del>,

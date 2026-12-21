@@ -52,6 +52,9 @@ pub(crate) async fn enrich(
     };
     let mut ready = Vec::new();
     for url in &urls {
+        if url.starts_with("nostr:") && !fetcher.allows(url) {
+            continue;
+        }
         let preview = resolve(pool, fetcher, url).await?;
         if preview.status == PreviewStatus::Ready {
             ready.push(url);
@@ -126,6 +129,16 @@ async fn fresh(pool: &db::Pool, url: &str) -> Result<Option<db::LinkPreview>, db
 
 async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
     let deadline = Instant::now() + fetch_timeout();
+    if !fetcher.relays().is_empty()
+        && fetcher.allows(url)
+        && let Some(filter) =
+            ss_net::public_nostr_filter(url).or_else(|| super::relay::web_reference(url))
+    {
+        return super::relay::fetch(fetcher, filter, deadline.into()).await;
+    }
+    if url.starts_with("https://nostrudel.ninja/u/") && super::relay::web_reference(url).is_some() {
+        return None;
+    }
     let page = fetcher
         .load(url, "text/html,application/xhtml+xml", deadline)
         .await
@@ -133,33 +146,253 @@ async fn fetch_card(fetcher: &Fetcher, url: &str) -> Option<Card> {
     if page.json {
         return None;
     }
+    if let Some(kind) = page.media {
+        let filename = page
+            .url
+            .path_segments()?
+            .next_back()?
+            .chars()
+            .take(180)
+            .collect::<String>();
+        return Some(Card {
+            title: Some(if filename.is_empty() {
+                kind.to_owned()
+            } else {
+                filename
+            }),
+            image: (kind == "image").then(|| page.url.to_string()),
+            details: v1::LinkDetails {
+                kind: Some(format!("direct-{kind}")),
+                ..Default::default()
+            },
+            ..Card::default()
+        });
+    }
     let mut card = parse::parse_html(&page.body, &page.url);
+    if card.oembed.is_none() {
+        card.oembed = provider_endpoint(&page.url);
+    }
     if let Some(oembed) = card.oembed.clone()
         && let Ok(doc) = fetcher.load(&oembed, "application/json", deadline).await
         && json_body(&doc)
     {
         parse::merge_oembed(&mut card, &doc.body, &doc.url);
     }
+    provider_labels(&mut card, &page.url);
     card.oembed = None;
     Some(card)
+}
+
+fn provider_labels(card: &mut Card, url: &reqwest::Url) {
+    match url.host_str() {
+        Some("bsky.app") => {
+            if let (Some(name), Some(handle)) = (&mut card.details.author, &card.details.handle)
+                && let Some(display) = name.strip_suffix(&format!(" ({handle})"))
+            {
+                *name = display.to_owned();
+            }
+            if card
+                .image
+                .as_deref()
+                .is_some_and(|s| s.starts_with("https://cdn.bsky.app/img/avatar_thumbnail/"))
+            {
+                card.details.avatar = card.image.take();
+            }
+            if !url.path().contains("/post/") {
+                card.details.kind = Some("profile".into());
+            }
+        }
+        Some("www.reddit.com" | "reddit.com" | "old.reddit.com")
+            if card.title.as_deref() == Some("Reddit") =>
+        {
+            let mut parts = url.path().trim_end_matches('/').split('/');
+            if let (Some(""), Some("r"), Some(name), None) =
+                (parts.next(), parts.next(), parts.next(), parts.next())
+                && name.len() <= 32
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                card.title = Some(format!("r/{name}"));
+            } else {
+                card.title = None;
+            }
+        }
+        Some("photos.google.com") => {
+            let album = card
+                .description
+                .as_deref()
+                .is_some_and(|v| v.starts_with("Shared album"));
+            if !album {
+                card.details.kind = Some(
+                    if card
+                        .title
+                        .as_deref()
+                        .is_some_and(|s| s.starts_with("New video"))
+                    {
+                        "shared-video"
+                    } else {
+                        "shared-photo"
+                    }
+                    .into(),
+                );
+            }
+        }
+        _ => map_labels(card, url),
+    }
+}
+
+// A directions page may have only a generic title. Read explicit place
+// labels from the final Maps URL without geocoding or requesting tiles.
+fn map_labels(card: &mut Card, url: &reqwest::Url) {
+    let host = url
+        .host_str()
+        .unwrap_or_default()
+        .trim_start_matches("www.");
+    if !(host == "maps.google.com"
+        || (host == "google.com" && (url.path() == "/maps" || url.path().starts_with("/maps/"))))
+    {
+        return;
+    }
+    let param = |key: &str| {
+        url.query_pairs()
+            .find(|(k, v)| k == key && !v.trim().is_empty())
+            .map(|(_, v)| v.chars().take(140).collect::<String>())
+    };
+    let mut paths = url
+        .path_segments()
+        .into_iter()
+        .flatten()
+        .skip(2)
+        .take(2)
+        .map(|part| {
+            percent_encoding::percent_decode_str(&part.replace('+', " "))
+                .decode_utf8_lossy()
+                .chars()
+                .take(140)
+                .collect::<String>()
+        })
+        .filter(|label| {
+            !label.is_empty() && !label.starts_with('@') && !label.starts_with("data=")
+        });
+    let first = paths.next();
+    let destination = param("destination").or_else(|| {
+        url.path()
+            .starts_with("/maps/dir/")
+            .then(|| paths.next())
+            .flatten()
+    });
+    let directions = url.path().starts_with("/maps/dir/") || destination.is_some();
+    if directions {
+        card.details.kind = Some("directions".into());
+    }
+    if card
+        .title
+        .as_deref()
+        .is_some_and(|t| !t.eq_ignore_ascii_case("Google Maps"))
+    {
+        return;
+    }
+    let title = if let Some(end) = destination {
+        Some(param("origin").or(first).map_or_else(
+            || format!("Directions to {end}"),
+            |start| format!("{start} to {end}"),
+        ))
+    } else {
+        param("query").or_else(|| param("q")).or_else(|| {
+            if url.path().starts_with("/maps/place/") {
+                first
+            } else {
+                None
+            }
+        })
+    };
+    if let Some(title) = title {
+        card.title = Some(title);
+        card.image = None;
+        card.description = match param("travelmode").as_deref() {
+            Some("walking") => Some("Walking directions".into()),
+            Some("driving") => Some("Driving directions".into()),
+            Some("bicycling") => Some("Cycling directions".into()),
+            Some("transit") => Some("Transit directions".into()),
+            _ => None,
+        };
+    }
+}
+
+// Reconstruct only recognized public resource identifiers. Do not forward share
+// tokens, fragments or unrelated query parameters to a provider endpoint.
+fn provider_endpoint(url: &reqwest::Url) -> Option<String> {
+    let host = url
+        .host_str()?
+        .strip_prefix("www.")
+        .unwrap_or(url.host_str()?);
+    let segments = url.path_segments()?.collect::<Vec<_>>();
+    let (endpoint, canonical) = match (host, segments.as_slice()) {
+        ("x.com" | "twitter.com", [user, "status", id, ..])
+            if !id.is_empty()
+                && id.bytes().all(|c| c.is_ascii_digit())
+                && !user.is_empty()
+                && user.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') =>
+        {
+            (
+                "https://publish.x.com/oembed",
+                format!("https://x.com/{user}/status/{id}"),
+            )
+        }
+        ("bsky.app", ["profile", user, "post", id]) => (
+            "https://embed.bsky.app/oembed",
+            format!("https://bsky.app/profile/{user}/post/{id}"),
+        ),
+        ("youtube.com" | "m.youtube.com" | "youtu.be", _) => {
+            let id = match (host, segments.as_slice()) {
+                ("youtu.be", [id, ..]) | (_, ["shorts" | "live" | "embed", id, ..]) => {
+                    (*id).to_owned()
+                }
+                (_, ["watch"]) => url.query_pairs().find(|(k, _)| k == "v")?.1.into_owned(),
+                _ => return None,
+            };
+            if id.len() != 11
+                || !id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+            {
+                return None;
+            }
+            (
+                "https://www.youtube.com/oembed",
+                format!("https://www.youtube.com/watch?v={id}"),
+            )
+        }
+        _ => return None,
+    };
+    let mut target = reqwest::Url::parse(endpoint).ok()?;
+    target
+        .query_pairs_mut()
+        .append_pair("url", &canonical)
+        .append_pair("format", "json");
+    Some(target.to_string())
 }
 
 fn json_body(doc: &Document) -> bool {
     doc.json || doc.body.trim_start().starts_with('{')
 }
 
-fn stored(url: &str, card: Card) -> NewLinkPreview {
+fn stored(url: &str, mut card: Card) -> NewLinkPreview {
     if !parse::useful(card.title.as_deref()) {
         return failed(url);
     }
+    let allowed = |s: &str| reqwest::Url::parse(s).is_ok_and(|u| super::thumbnail::valid_url(&u));
+    card.details
+        .images
+        .retain(|s| allowed(s) && card.image.as_ref() != Some(s));
+    card.details.images.truncate(2);
+    card.details.avatar = card.details.avatar.filter(|s| allowed(s));
     NewLinkPreview {
         url: url.to_owned(),
+        details: (card.details != v1::LinkDetails::default()).then_some(card.details),
         status: PreviewStatus::Ready,
         title: card.title,
         description: card.description,
-        image_url: card
-            .image
-            .filter(|s| reqwest::Url::parse(s).is_ok_and(|url| super::thumbnail::valid_url(&url))),
+        image_url: card.image.filter(|s| allowed(s)),
         site_name: card.site_name,
         expires_at: expiry(DAY),
     }
@@ -173,6 +406,7 @@ fn failed(url: &str) -> NewLinkPreview {
         description: None,
         image_url: None,
         site_name: None,
+        details: None,
         expires_at: expiry(HOUR),
     }
 }
@@ -202,6 +436,35 @@ mod tests {
         },
     };
 
+    #[test]
+    fn provider_endpoints_only_receive_public_resource_ids() {
+        for input in [
+            "https://x.com/liv/status/123",
+            "https://youtu.be/5bGjW7d37oE",
+            "https://bsky.app/profile/liv.test/post/abc",
+        ] {
+            let url = reqwest::Url::parse(&format!("{input}?private=yes#secret")).unwrap();
+            let endpoint = super::provider_endpoint(&url).unwrap();
+            assert!(!endpoint.contains("private"));
+            assert!(!endpoint.contains("secret"));
+        }
+        for input in [
+            "https://x.com.evil.test/liv/status/123",
+            "https://youtube.com/watch?v=bad",
+        ] {
+            assert!(super::provider_endpoint(&reqwest::Url::parse(input).unwrap()).is_none());
+        }
+    }
+    #[test]
+    fn map_directions_keep_labels_without_guessing_a_thumbnail() {
+        let mut card = super::Card::default();
+        let url=reqwest::Url::parse("https://www.google.com/maps/dir/?api=1&origin=Bryggen&destination=Fl%C3%B8ibanen&travelmode=walking").unwrap();
+        super::map_labels(&mut card, &url);
+        assert_eq!(card.title.as_deref(), Some("Bryggen to Fløibanen"));
+        assert_eq!(card.description.as_deref(), Some("Walking directions"));
+        assert!(card.image.is_none());
+    }
+
     #[tokio::test]
     async fn a_message_deleted_before_its_preview_resolves_is_not_republished() {
         let pool = db::testing::pool().await;
@@ -221,6 +484,7 @@ mod tests {
                     description: None,
                     image_url: None,
                     site_name: None,
+                    details: None,
                     expires_at: expiry(DAY),
                 },
             )

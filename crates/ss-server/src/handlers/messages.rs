@@ -537,6 +537,7 @@ fn wire_preview(preview: db::LinkPreview) -> v1::LinkPreview {
         description: preview.description,
         image_url: preview.image_url,
         site_name: preview.site_name,
+        details: preview.details,
     }
 }
 

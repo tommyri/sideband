@@ -208,6 +208,7 @@ async fn apply_settings(pool: &Pool, config: &Config) -> Result<(), Error> {
     settings::set(&mut conn, "link_previews", enabled).await?;
     settings::set(&mut conn, "link_preview_allow", &config.previews.allow).await?;
     settings::set(&mut conn, "link_preview_deny", &config.previews.deny).await?;
+    crate::previews::configure_relays(&mut conn, &config.previews).await?;
     conn.commit().await.map_err(db::Error::from)?;
     Ok(())
 }

@@ -1,3 +1,5 @@
+import { DraftLinks } from './LinkCards'
+import { previewLinks, suppressLinks } from './link-model'
 import { GifPicker } from './GifPicker'
 import { GifMedia } from './GifMedia'
 import { CaseSensitive, Paperclip, Reply, SendHorizontal, X } from 'lucide-react'
@@ -68,6 +70,7 @@ export function Composer({
   const draft = target?.kind === 'edit' ? editText : saved.text
   const gif = target?.kind === 'edit' ? null : saved.gif
   const busy = saved.sending
+  const removed = saved.removedLinks ?? []
   const unavailable = target?.kind === 'reply' && target.message.deleted
   const [error, setError] = useState('')
   const input = useRef<DraftInput>(null)
@@ -94,7 +97,14 @@ export function Composer({
     if (target?.kind === 'edit') {
       setEditText(value)
       setEditRefs(refs)
-    } else updateDraft(draftIdentity, { text: value, selections: refs })
+    } else {
+      const current = previewLinks(value, removed)
+      updateDraft(draftIdentity, {
+        text: value,
+        selections: refs,
+        removedLinks: removed.filter((key) => current.some((item) => item.key === key)),
+      })
+    }
     setCursor(position)
     setDismissed(false)
     setActiveOption(0)
@@ -176,9 +186,10 @@ export function Composer({
       } else {
         // Recheck text from older drafts and drafts typed while the
         // catalog was loading. An already selected ID always wins.
-        const sendRefs = trackEmoji(draft, draft, draft.length, selections, catalog.byName)
+        const content = suppressLinks(draft, removed)
+        const sendRefs = trackEmoji(draft, content, content.length, selections, catalog.byName)
         const identity = JSON.stringify([
-          draft,
+          content,
           sendRefs,
           gif?.id,
           target?.message.id ?? null,
@@ -187,7 +198,7 @@ export function Composer({
         await sendMessage({
           serverId: server,
           channelId: channel,
-          content: draft,
+          content,
           emojiSelections: sendRefs,
           ...(gif && { gifId: gif.id }),
           replyTo: target?.message.id ?? null,
@@ -204,6 +215,7 @@ export function Composer({
           : now
         updateDraft(draftIdentity, {
           text: rest,
+          ...(now.startsWith(sentText) && { removedLinks: [] }),
           selections: trackEmoji(now, rest, 0, readSelections(draftIdentity), catalog.byName),
           reply: null,
           gif: null,
@@ -249,6 +261,21 @@ export function Composer({
   }
   const editor = (
     <div className="chat-editor">
+      {target?.kind !== 'edit' && (
+        <DraftLinks
+          text={draft}
+          busy={busy}
+          removed={removed}
+          toggle={(key) => {
+            updateDraft(draftIdentity, {
+              removedLinks: removed.includes(key)
+                ? removed.filter((item) => item !== key)
+                : [...removed, key],
+            })
+            input.current?.focus()
+          }}
+        />
+      )}
       {unavailable && (
         <div className="chat-target unavailable">
           <Reply size={16} aria-hidden="true" />

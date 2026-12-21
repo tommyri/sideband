@@ -65,7 +65,14 @@ function sampleMedia() {
     const result = await invoke(command, args, options)
     if (command === 'chat_snapshot') {
       for (const message of result.messages) {
-        if (message.id === '02') message.content = 'This is the way up. https://youtu.be/example'
+        if (message.id === '02') {
+          message.previews.push(
+            { url: 'https://maps.app.goo.gl/6Xv3', title: 'Bryggen', description: 'Bergen' },
+            { url: 'https://skyss.no/boat', title: 'Ferry times' },
+          )
+          message.content =
+            'This is the way up.\n\n' + message.previews.map((card) => card.url).join('   ')
+        }
         if (message.id === '03') message.gifId = window.compactCall.messagesSent.at(-1).gifId
       }
     }
@@ -86,7 +93,7 @@ export async function checkRicherChat(page, url, openGeneral) {
   }
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   const toggle = (name) => page.getByRole('switch', { name, exact: true })
-  const link = 'https://youtu.be/example'
+  const link = 'https://youtu.be/5bGjW7d37oE?t=134'
   await page.addInitScript(connectRoom, {
     roomName: 'Green Room',
     startInVoice: width <= 900,
@@ -105,7 +112,26 @@ export async function checkRicherChat(page, url, openGeneral) {
   assert.deepEqual(await page.evaluate(() => window.thumbnailRequests), [
     { message: '02', url: link },
   ])
+  const cards = page.locator('.chat-link-card')
+  assert.deepEqual(await cards.evaluateAll((nodes) => nodes.map((node) => node.dataset.layout)), [
+    width <= 900 ? 'compact' : 'video',
+    'compact',
+    'compact',
+  ])
+  assert.equal(await page.locator('iframe.link-player').count(), 0)
+  assert(
+    await cards.evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth)),
+  )
   await shot('links')
+  await cards.first().hover()
+  await button('Hide link preview', cards.first()).click()
+  await button('Show link preview').press('Enter')
+  assert(
+    await cards
+      .first()
+      .locator('.link-open')
+      .evaluate((el) => el === document.activeElement),
+  )
   await (await openDock(page)).click()
   await button('Privacy').click()
   assert(await toggle('Show link previews').isChecked())

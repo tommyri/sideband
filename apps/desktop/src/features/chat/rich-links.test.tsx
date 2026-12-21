@@ -1,0 +1,148 @@
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { sendMessage } from '../../lib/api'
+import { invokeBridge } from '../../lib/tauri'
+import { Composer } from './Composer'
+import { RichMessage } from './RichMessage'
+import { LinkCards } from './LinkCards'
+import {
+  messageCards,
+  previewLinks,
+  provider,
+  suppressLinks,
+  timeLabel,
+  youtube,
+} from './link-model'
+
+vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn(async () => []) }))
+vi.mock('../../lib/api', () => ({ sendMessage: vi.fn(async () => 'sent') }))
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+const example = 'https://example.org/place'
+const video = 'https://youtu.be/5bGjW7d37oE?t=2m14s'
+const maps = 'https://maps.app.goo.gl/6Xv3'
+const invite = 'https://chat.example.org/join#' + 'A'.repeat(22)
+const card = (url: string) => ({
+  url,
+  title: 'Wharf',
+  imageUrl: null,
+  description: null,
+  siteName: 'YouTube',
+})
+
+it('only embeds known video identifiers at a validated start time', () => {
+  const clip = youtube(new URL(video))
+  expect(clip?.player).toBe(
+    'https://www.youtube-nocookie.com/embed/5bGjW7d37oE?start=134&playsinline=1',
+  )
+  expect(timeLabel(clip!.start)).toBe('2:14')
+  expect(timeLabel(3601)).toBe('1:00:01')
+  expect(youtube(new URL('https://youtu.be.evil.org/5bGjW7d37oE'))).toBeUndefined()
+  expect(youtube(new URL('https://www.youtube.com/watch?v=bad%2Fpath'))).toBeUndefined()
+  expect(provider(new URL(example))).toBe('example.org')
+  expect(provider(new URL('https://www.google.com/maps/place/Bergen'))).toBe('Google Maps')
+})
+
+it('keeps the original destination, ignores stale cards and uses message order', () => {
+  const text = 'Look ' + example + '#harbour, ' + maps + ' ' + example
+  const cards = messageCards(text, [card(maps), card(video), card(example)])
+  expect(cards.map((c) => c.href)).toEqual([example + '#harbour', maps])
+  expect(previewLinks('https://user:secret@example.org <' + maps + '>')).toEqual([])
+})
+
+it('suppresses every duplicate and includes the next eligible URL in the draft', () => {
+  const fourth = 'https://bsky.app/profile/liv.test'
+  const text = [example, video, maps, example + '#pier', fourth].join(' ')
+  expect(previewLinks(text).map((x) => x.raw)).toEqual([example, video, maps])
+  expect(previewLinks(text, [example]).map((x) => x.raw)).toEqual([example, video, maps, fourth])
+  const sent = suppressLinks(text, [example])
+  expect(sent).toBe(['<' + example + '>', video, maps, '<' + example + '#pier>', fourth].join(' '))
+  expect(previewLinks(sent).map((x) => x.raw)).toEqual([video, maps, fourth])
+})
+
+it('builds a local invitation without revealing its fragment on the card', () => {
+  const { container } = render(
+    <LinkCards server="s" message="invite" conversation="c" content={invite} previews={[]} />,
+  )
+  expect(screen.getByRole('button', { name: 'View invite' })).toBeInTheDocument()
+  expect(container.innerHTML).not.toContain('A'.repeat(22))
+  expect(invokeBridge).not.toHaveBeenCalled()
+})
+
+it('restores keyboard focus to the same card', () => {
+  render(
+    <LinkCards server="s" message="m2" conversation="c" content={maps} previews={[card(maps)]} />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Hide link preview' }))
+  const restore = screen.getByRole('button', { name: 'Show link preview' })
+  expect(restore).toHaveFocus()
+  fireEvent.click(restore)
+  expect(screen.getByRole('button', { name: 'Wharf' })).toHaveFocus()
+})
+
+it('does no lookup while composing and sends the selected opt-out after undo', async () => {
+  render(
+    <Composer
+      server="s"
+      channel="c"
+      disabled={false}
+      canAttach
+      draftIdentity="rich-links"
+      target={null}
+      cancel={() => {}}
+      sent={() => {}}
+    />,
+  )
+  const input = screen.getByRole('textbox', { name: 'Message' })
+  fireEvent.change(input, { target: { value: 'Meet here ' + maps } })
+  const remove = () => fireEvent.click(screen.getByRole('button', { name: 'Remove preview' }))
+  remove()
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  remove()
+  const calls = vi.mocked(invokeBridge).mock.calls
+  expect(calls.every(([kind]) => kind === 'get_emoji' || kind === 'chat_action')).toBe(true)
+  expect(JSON.stringify(calls)).not.toContain(maps)
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() =>
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'Meet here <' + maps + '>' }),
+    ),
+  )
+})
+
+it('renders native notes with the original destination and keeps opt-outs clickable', () => {
+  const note = 'nostr:note1g7ss86px8qkf9ycvfexhpae0rmrlkenhytxsl7cz4trdper0mtwsv9vswr'
+  const ref = 'nostr:npub180cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsyjh6w6'
+  const route = 'https://nostrudel.ninja/#/u/' + ref.slice(6)
+  const profile = card(route.replace('#/', ''))
+  expect(messageCards(route, [profile])[0]?.href).toBe(route)
+  const content = [note, note.toUpperCase(), ref, example].join(' ')
+  expect(previewLinks(content).map((x) => x.site)).toEqual(['Nostr', 'Nostr', 'example.org'])
+  expect(previewLinks(suppressLinks(content, [note])).map((x) => x.raw)).toEqual([ref, example])
+  expect(
+    previewLinks('nostr:nsec1secret nostr:ncryptsec1bad nostr://unsafe.test nostr:note1bad'),
+  ).toEqual([])
+  render(
+    <>
+      <RichMessage content={'See ' + note + ' and <' + ref + '>'} members={new Map()} own={null} />
+      <LinkCards
+        server="s"
+        conversation="c"
+        message="n"
+        content={content}
+        previews={[card(note)]}
+      />
+    </>,
+  )
+  expect(screen.getByText('Nostr')).toBeInTheDocument()
+  expect(screen.getAllByRole('link')).toHaveLength(2)
+  expect(invokeBridge).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Wharf' }))
+  expect(invokeBridge).toHaveBeenCalledWith('open_chat_link', { url: note })
+  fireEvent.click(screen.getByRole('link', { name: ref }))
+  expect(invokeBridge).toHaveBeenCalledWith('open_chat_link', { url: ref })
+})

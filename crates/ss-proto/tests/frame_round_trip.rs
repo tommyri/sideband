@@ -165,6 +165,11 @@ fn link_preview(sample: &Sample) -> LinkPreview {
         description: sample.flag.then(|| sample.text.clone()),
         image_url: sample.flag.then(|| sample.text2.clone()),
         site_name: sample.flag.then(|| sample.text.clone()),
+        details: sample.flag.then(|| ss_proto::v1::LinkDetails {
+            author: Some(sample.text.clone()),
+            images: vec![sample.text2.clone()],
+            ..Default::default()
+        }),
     }
 }
 

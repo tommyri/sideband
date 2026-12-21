@@ -85,7 +85,14 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
 
 // Keep the shared URL out of access logs. It is only a selector among
 // existing message cards, never the destination of a network request.
+#[derive(Default, Deserialize)]
+struct ThumbnailQuery {
+    #[serde(default)]
+    slot: u8,
+}
+
 async fn thumbnail(
+    Query(ThumbnailQuery { slot }): Query<ThumbnailQuery>,
     State(state): State<HistoryState>,
     Path(message_id): Path<String>,
     headers: HeaderMap,
@@ -93,7 +100,7 @@ async fn thumbnail(
 ) -> Result<Response, HttpError> {
     let user = caller(&state, &headers).await?;
     let message = parse_id(&message_id)?;
-    let image = authorized_image(&state, user, message, &page).await?;
+    let image = authorized_image(&state, user, message, &page, slot).await?;
     let jpeg = state
         .thumbnails
         .get(state.perms.pool(), &page, &image)
@@ -101,7 +108,7 @@ async fn thumbnail(
         .ok_or(HttpError::NotFound)?;
     // A fetch can outlive an edit, deletion, sign-out or visibility grant.
     if caller(&state, &headers).await? != user
-        || authorized_image(&state, user, message, &page).await? != image
+        || authorized_image(&state, user, message, &page, slot).await? != image
     {
         return Err(HttpError::NotFound);
     }
@@ -120,6 +127,7 @@ async fn authorized_image(
     user: Id,
     id: Id,
     page: &str,
+    slot: u8,
 ) -> Result<String, HttpError> {
     let mut conn = state
         .perms
@@ -139,7 +147,12 @@ async fn authorized_image(
         .map_err(|_| HttpError::Internal)?
         .into_iter()
         .find(|card| card.url == page)
-        .and_then(|card| card.image_url)
+        .and_then(|card| match slot {
+            0 => card.image_url,
+            1 | 2 => card.details?.images.get(usize::from(slot - 1)).cloned(),
+            3 => card.details?.avatar,
+            _ => None,
+        })
         .ok_or(HttpError::NotFound)
 }
 
@@ -553,6 +566,9 @@ fn preview_json(preview: &v1::LinkPreview) -> Value {
     if let Some(image) = &preview.image_url {
         value.insert("imageUrl".into(), json!(image));
     }
+    if let Some(details) = &preview.details {
+        value.insert("details".into(), json!(details));
+    }
     if let Some(site) = &preview.site_name {
         value.insert("siteName".into(), json!(site));
     }
@@ -617,6 +633,10 @@ mod preview_tests {
                 description: None,
                 image_url: Some(image.to_string()),
                 site_name: None,
+                details: Some(v1::LinkDetails {
+                    images: vec!["https://example.org/second.jpg".into()],
+                    ..Default::default()
+                }),
                 expires_at: Timestamp::now(),
             },
         )
@@ -631,9 +651,18 @@ mod preview_tests {
             perms: Arc::new(PermissionService::open(pool.clone()).await.unwrap()),
             thumbnails: Arc::default(),
         };
-        let lookup = |selector| authorized_image(&state, user, id, selector);
+        let lookup = |selector| authorized_image(&state, user, id, selector, 0);
         assert_eq!(lookup(page).await.ok().as_deref(), Some(image));
         assert!(lookup(image).await.is_err());
+        assert_eq!(
+            authorized_image(&state, user, id, page, 1)
+                .await
+                .ok()
+                .as_deref(),
+            Some("https://example.org/second.jpg")
+        );
+        assert!(authorized_image(&state, user, id, page, 2).await.is_err());
+        assert!(authorized_image(&state, user, id, page, 4).await.is_err());
         state.perms.set_direct(channel, ChannelKind::Dm, &[]);
         assert!(lookup(page).await.is_err());
         state.perms.set_direct(channel, ChannelKind::Dm, &[user]);

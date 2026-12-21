@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 pub const TEMPLATE: &str = r#"# Sideband. SS_SERVER_NAME, SS_BIND_QUIC, SS_BIND_HTTP, SS_PUBLIC_HOST,
 # SS_TLS_MODE, SS_TLS_CERT, SS_TLS_KEY, SS_ACME_EMAIL, SS_ACME_DIRECTORY,
 # SS_TLS_CHALLENGE, SS_HTTP_REDIRECT, SS_UPLOAD_MAX_BYTES, SS_LINK_PREVIEWS,
-# SS_LINK_PREVIEW_ALLOW, SS_LINK_PREVIEW_DENY, SS_INTERNAL_BIND, and SS_LOG_JSON
+# SS_LINK_PREVIEW_ALLOW, SS_LINK_PREVIEW_DENY, SS_LINK_PREVIEW_NOSTR_RELAYS,
+# SS_LINK_PREVIEW_NOSTR_DISCOVERY,
+# SS_INTERNAL_BIND, and SS_LOG_JSON
 # override this file.
 
 [server]
@@ -63,6 +65,11 @@ reaction_per_member = 50
 enabled = true
 allow = ""
 deny = ""
+# Up to eight public WSS relays. Set [] to disable all relay lookups.
+nostr_relays = ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net"]
+# On a miss, also try public write relays from the author's signed NIP-65 list.
+# Set false to restrict lookups to nostr_relays.
+nostr_discovery = true
 
 [internal]
 bind = "127.0.0.1:9101"
@@ -94,7 +101,14 @@ const LIMIT_KEYS: &[&str] = &[
     "reaction_emoji_per_message",
     "reaction_per_member",
 ];
-const PREVIEW_KEYS: &[&str] = &["enabled", "allow", "deny"];
+const PREVIEW_KEYS: &[&str] = &[
+    "enabled",
+    "allow",
+    "deny",
+    "nostr_relay",
+    "nostr_relays",
+    "nostr_discovery",
+];
 const INTERNAL_KEYS: &[&str] = &["bind"];
 const LOGGING_KEYS: &[&str] = &["json"];
 
@@ -255,6 +269,13 @@ pub struct PreviewsConfig {
     pub allow: String,
     /// Comma-separated host deny list.
     pub deny: String,
+    /// Public WSS relays. Empty disables Nostr lookups.
+    pub nostr_relays: Vec<String>,
+    /// Allow a single hop to an author's signed public write relays.
+    pub nostr_discovery: bool,
+    /// Accept the original single-relay entry in existing config files.
+    #[serde(skip_serializing)]
+    nostr_relay: Option<String>,
 }
 
 /// `[internal]`.
@@ -319,6 +340,13 @@ impl Default for PreviewsConfig {
             enabled: true,
             allow: String::new(),
             deny: String::new(),
+            nostr_relay: None,
+            nostr_relays: vec![
+                "wss://nos.lol/".into(),
+                "wss://relay.damus.io/".into(),
+                "wss://relay.primal.net/".into(),
+            ],
+            nostr_discovery: true,
         }
     }
 }
@@ -390,7 +418,19 @@ pub fn parse(text: &str) -> Result<Config, Error> {
         .merge(Toml::string(text))
         .extract()
         .map_err(|error| Error::Figment(Box::new(error)))?;
+    let previews = &mut config.previews;
+    if let Some(relay) = previews.nostr_relay.take() {
+        // Preserve an explicit opt-out in an existing single-relay config.
+        previews.nostr_relays.clear();
+        if !relay.is_empty() {
+            previews.nostr_relays.push(relay);
+        }
+    }
     apply_env(&mut config)?;
+    let relays = crate::previews::relay_urls(&config.previews.nostr_relays).ok_or(Error::Invalid(
+        "previews.nostr_relays accepts up to eight wss:// URLs without credentials, query or fragment",
+    ))?;
+    config.previews.nostr_relays = relays.into_iter().map(String::from).collect();
     let limits = &config.limits;
     if limits.emoji_image_bytes == 0
         || limits.emoji_frames == 0
@@ -431,6 +471,14 @@ fn reject_unknown(text: &str) -> Result<(), Error> {
         let Some(table) = value.as_table() else {
             return Err(Error::Invalid("each config section must be a table"));
         };
+        if key == "previews"
+            && table.contains_key("nostr_relay")
+            && table.contains_key("nostr_relays")
+        {
+            return Err(Error::Invalid(
+                "use only previews.nostr_relays when configuring multiple relays",
+            ));
+        }
         for child in table.keys() {
             if !allowed.contains(&child.as_str()) {
                 return Err(Error::Unknown(format!("{key}.{child}")));
@@ -488,6 +536,18 @@ fn apply_env(config: &mut Config) -> Result<(), Error> {
     if let Some(value) = env("SS_LINK_PREVIEW_DENY") {
         config.previews.deny = value;
     }
+    if let Ok(value) = std::env::var("SS_LINK_PREVIEW_NOSTR_RELAYS") {
+        config.previews.nostr_relays = if value.trim().is_empty() {
+            Vec::new()
+        } else {
+            value.split(',').map(|s| s.trim().to_owned()).collect()
+        };
+    } else if let Some(value) = env("SS_LINK_PREVIEW_NOSTR_RELAY") {
+        config.previews.nostr_relays = vec![value];
+    }
+    if let Some(value) = env("SS_LINK_PREVIEW_NOSTR_DISCOVERY") {
+        config.previews.nostr_discovery = matches!(value.as_str(), "1" | "on" | "true");
+    }
     if let Some(value) = env("SS_INTERNAL_BIND") {
         config.internal.bind = parse_addr(&value, "SS_INTERNAL_BIND")?;
     }
@@ -532,6 +592,57 @@ mod tests {
         let typo = TEMPLATE.replace("public_host", "public_hst");
         let error = parse(&typo).unwrap_err();
         assert!(error.to_string().contains("server.public_hst"), "{error}");
+    }
+
+    #[test]
+    fn nostr_previews_work_by_default_and_respect_explicit_opt_outs() {
+        let defaults = parse("").unwrap().previews;
+        assert!(defaults.nostr_discovery);
+        assert_eq!(
+            defaults.nostr_relays,
+            [
+                "wss://nos.lol/",
+                "wss://relay.damus.io/",
+                "wss://relay.primal.net/"
+            ]
+        );
+        for disabled in ["nostr_relays = []", "nostr_relay = ''"] {
+            let config = parse(&format!("[previews]\n{disabled}")).unwrap();
+            assert_eq!(config.previews.nostr_relays, Vec::<String>::new());
+        }
+        let restricted = parse("[previews]\nnostr_discovery = false").unwrap();
+        assert_eq!(restricted.previews.nostr_relays, defaults.nostr_relays);
+        assert!(!restricted.previews.nostr_discovery);
+        assert!(parse("[previews]\nnostr_relay = 'wss://one.example'\nnostr_relays = []").is_err());
+    }
+
+    #[test]
+    fn nostr_relays_are_bounded_and_canonical() {
+        let config = parse(
+            r#"[previews]
+nostr_relays = ["wss://ONE.example", "wss://one.example:443/", "wss://two.example/Case"]
+nostr_discovery = true"#,
+        )
+        .unwrap();
+        assert_eq!(
+            config.previews.nostr_relays,
+            ["wss://one.example/", "wss://two.example/Case"]
+        );
+        assert!(config.previews.nostr_discovery);
+        assert!(
+            parse(
+                r#"[previews]
+nostr_relays = ["wss://one.example", "ws://two.example"]"#
+            )
+            .is_err()
+        );
+        let many = (0..9)
+            .map(|n| format!("'wss://{n}.example'"))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(parse(&format!("[previews]\nnostr_relays = [{many}]")).is_err());
+        let single = parse("[previews]\nnostr_relay = 'wss://one.example'").unwrap();
+        assert_eq!(single.previews.nostr_relays, ["wss://one.example/"]);
     }
 
     #[test]

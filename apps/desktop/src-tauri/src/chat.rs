@@ -176,6 +176,18 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
                 description: p.description.clone(),
                 image_url: p.image_url.clone(),
                 site_name: p.site_name.clone(),
+                details: p.details.as_ref().map(|d| crate::types::BridgeLinkDetails {
+                    author: d.author.clone(),
+                    handle: d.handle.clone(),
+                    published: d.published.clone(),
+                    duration: d.duration,
+                    count: d.count,
+                    images: u8::try_from(d.images.len().min(2)).unwrap_or(0),
+                    avatar: d.avatar.is_some(),
+                    kind: d.kind.clone(),
+                    quote: d.quote.clone(),
+                    quote_author: d.quote_author.clone(),
+                }),
             })
             .collect(),
         reactions: reactions_view(&message.reactions),
@@ -468,6 +480,9 @@ pub async fn load_newer(
 fn external_url(value: &str) -> Result<reqwest::Url, ApiError> {
     let url =
         reqwest::Url::parse(value).map_err(|_| ApiError::new("invalid_url", "Invalid link."))?;
+    if ss_net::public_nostr_filter(value).is_some() {
+        return Ok(url);
+    }
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
@@ -475,7 +490,7 @@ fn external_url(value: &str) -> Result<reqwest::Url, ApiError> {
     {
         return Err(ApiError::new(
             "invalid_url",
-            "Only HTTP and HTTPS links without credentials can be opened.",
+            "Open a web address without credentials or a public Nostr link.",
         ));
     }
     Ok(url)
@@ -651,17 +666,24 @@ mod tests {
         }
     }
     #[test]
-    fn external_links_only_allow_web_urls_without_credentials() {
+    fn external_links_only_allow_safe_web_and_public_nostr_urls() {
         for url in [
             "javascript:alert(1)",
             "data:text/html,hi",
             "file:///tmp/file",
             "https://user:pass@example.com",
             "sideband://message/x",
+            "nostr:nsec1example",
+            "nostr://example.org/",
+            "nostr:npub180cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsyjh6w7",
         ] {
             assert!(external_url(url).is_err());
         }
         assert!(external_url("https://example.com/path?q=hello").is_ok());
+        assert!(
+            external_url("nostr:npub180cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsyjh6w6")
+                .is_ok()
+        );
     }
     #[test]
     fn counters_merge_one_emoji_and_leave_out_empty_ones() {

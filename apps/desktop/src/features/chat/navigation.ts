@@ -31,6 +31,7 @@ export function replyPreview(message: BridgeMessage): ReplyDraft {
   }
 }
 type ChatDraft = {
+  removedLinks?: string[]
   gif?: Gif | null
   selections?: BridgeMessage['emojiRefs']
   text: string

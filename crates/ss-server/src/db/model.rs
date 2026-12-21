@@ -225,6 +225,8 @@ pub struct LinkPreview {
     pub image_url: Option<String>,
     /// Site name.
     pub site_name: Option<String>,
+    /// Additional structured metadata from a public preview.
+    pub details: Option<ss_proto::v1::LinkDetails>,
     /// When the preview was last fetched.
     pub fetched_at: Timestamp,
     /// When the cache row should be refreshed.

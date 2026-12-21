@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 ss-core = { workspace = true, features = ["sqlx"] }
-ss-net.workspace = true
+ss-net = { workspace = true, features = ["nostr"] }
 ss-proto = { workspace = true, features = ["json"] }
 
 anyhow.workspace = true
@@ -34,8 +34,11 @@ metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
 miniz_oxide.workspace = true
 infer.workspace = true
+nostr.workspace = true
+tokio-tungstenite.workspace = true
 notify.workspace = true
 parking_lot.workspace = true
+percent-encoding.workspace = true
 png.workspace = true
 prost.workspace = true
 quinn.workspace = true
@@ -60,6 +63,7 @@ tower.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+nostr = { workspace = true, features = ["os-rng"] }
 # Custom emoji tests build GIF fixtures and apply colour profiles.
 gif.workspace = true
 moxcms.workspace = true

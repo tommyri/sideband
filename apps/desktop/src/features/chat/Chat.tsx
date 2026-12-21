@@ -566,6 +566,7 @@ export function Chat({
                       message={message.id}
                       attachments={message.attachments}
                       previews={message.previews}
+                      content={message.content}
                     />
                   )}
                   {reactions.row(message)}

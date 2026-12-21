@@ -13,7 +13,7 @@ export type FileRequest = {
   attachment?: string
   filename: string
   data?: string
-  preview?: { message: string; url: string }
+  preview?: { message: string; url: string; slot?: number }
   autoPreview?: AutoPreview
   save: false
 }

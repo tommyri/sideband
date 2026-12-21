@@ -142,7 +142,11 @@ objc2-core-audio-types = { version = "0.3.2", default-features = false, features
   "std",
   "CoreAudioBaseTypes",
 ] }
+# NIP-19 decoding and signed public events. The server owns the relay socket.
+nostr = "0.45.11"
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 parking_lot = "0.13.0"
+percent-encoding = "2.3"
 # Canonical protobuf JSON for the bot API (camelCase, base64 bytes, string
 # int64, enum names), generated from the same .proto files as prost. Behind
 # ss-proto's `json` feature for the server and client HTTP contracts.

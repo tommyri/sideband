@@ -445,6 +445,7 @@ struct Preview {
     description: Option<String>,
     image_url: Option<String>,
     site_name: Option<String>,
+    details: Option<v1::LinkDetails>,
 }
 impl Preview {
     fn into_wire(self) -> v1::LinkPreview {
@@ -454,6 +455,7 @@ impl Preview {
             description: self.description,
             image_url: self.image_url,
             site_name: self.site_name,
+            details: self.details,
         }
     }
 }

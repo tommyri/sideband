@@ -29,6 +29,12 @@ function parseLink(value: string): AppLink | undefined {
   }
 }
 
+// Local chat invitations enter the same review queue as OS-delivered links.
+const chatInvites = new Set<(link: AppLink) => void>()
+export function reviewInvitation(value: string, invitation: Invitation) {
+  for (const receive of chatInvites) receive({ kind: 'invite', value, invitation })
+}
+
 // Install the live listener first. A second launch can supersede the initial
 // URL while the main window is still reading the saved server directory.
 export async function listenForAppLinks(received: (link: AppLink) => void) {
@@ -44,5 +50,9 @@ export async function listenForAppLinks(received: (link: AppLink) => void) {
   }).catch(() => undefined)
   const initial = await invokeBridge<string | null>('current_app_link').catch(() => null)
   if (initial && !delivered) deliver(initial)
-  return stop
+  chatInvites.add(received)
+  return () => {
+    chatInvites.delete(received)
+    stop?.()
+  }
 }

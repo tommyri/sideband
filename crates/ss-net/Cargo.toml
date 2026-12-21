@@ -13,6 +13,7 @@ ss-proto.workspace = true
 arc-swap.workspace = true
 base64.workspace = true
 bytes.workspace = true
+nostr = { workspace = true, optional = true }
 parking_lot.workspace = true
 prost.workspace = true
 quinn.workspace = true

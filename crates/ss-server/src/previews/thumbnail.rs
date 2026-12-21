@@ -65,8 +65,10 @@ impl Thumbnails {
             .client
             .get_or_init(|| async {
                 let cfg = load_config(pool).await;
-                cfg.enabled
-                    .then(|| Fetcher::new(cfg.lookup, cfg.allow_loopback, cfg.allow, cfg.deny))
+                cfg.enabled.then(|| {
+                    Fetcher::new(cfg.lookup, cfg.allow_loopback, cfg.allow, cfg.deny)
+                        .with_relays(cfg.relays, cfg.discovery)
+                })
             })
             .await
             .as_ref()?;

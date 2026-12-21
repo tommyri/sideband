@@ -616,3 +616,114 @@ async fn link_removed_during_fetch_never_reappears_in_history_or_events() {
     assert_eq!(link_previews::links(&mut conn, id).await.unwrap(), []);
     assert!(events.try_recv().is_err());
 }
+
+/// Live smoke test. Supply public links as one "label URL" per line. Run
+/// explicitly with --ignored --nocapture. Never use private invitations.
+#[tokio::test]
+#[ignore = "contacts live providers, requires SIDEBAND_PREVIEW_CASES"]
+async fn live_preview_providers() {
+    let cases = std::env::var("SIDEBAND_PREVIEW_CASES").expect("supply public test cases");
+    let world = World::new().await;
+    let config = crate::config::parse("").unwrap();
+    super::configure_relays(&mut *world.pool.write().await, &config.previews)
+        .await
+        .unwrap();
+    let cfg = super::load_config(&world.pool).await;
+    let client =
+        Fetcher::new(Lookup::System, false, vec![], vec![]).with_relays(cfg.relays, cfg.discovery);
+    let thumbs = super::Thumbnails::default();
+    let mut misses = Vec::new();
+    for line in cases.lines().filter(|s| !s.is_empty()) {
+        let (label, url) = line.split_once(' ').unwrap();
+        let id = world.say(url).await;
+        let bus = EventBus::new();
+        let mut events = bus.subscribe();
+        enrich(&world.pool, &bus, &client, &job(id, url))
+            .await
+            .unwrap();
+        let stored = {
+            let mut conn = world.pool.read().await.unwrap();
+            let message = messages::get(&mut conn, id).await.unwrap().unwrap();
+            crate::handlers::messages::to_proto(&mut conn, &message)
+                .await
+                .unwrap()
+        };
+        let Some(card) = stored.link_previews.first() else {
+            println!("MISS {label}");
+            misses.push(label);
+            continue;
+        };
+        assert_eq!(&first_preview(&events.try_recv().unwrap()), card);
+        let mut images = Vec::new();
+        for image in card.image_url.iter().chain(
+            card.details
+                .iter()
+                .flat_map(|d| d.images.iter().chain(d.avatar.iter())),
+        ) {
+            let jpeg = thumbs.get(&world.pool, &card.url, image).await;
+            images.push(jpeg.map_or(0, |data| data.len()));
+        }
+        println!("CARD {label} · thumbnail bytes {images:?}");
+    }
+    assert_eq!(misses, Vec::<&str>::new());
+}
+
+#[tokio::test]
+async fn adding_a_relay_retries_misses_but_preserves_ready_and_unrelated_cards() {
+    let world = World::new().await;
+    let mut config = crate::config::PreviewsConfig::default();
+    config.nostr_relays.push("wss://one.example/".into());
+    let mut conn = world.pool.write().await;
+    super::configure_relays(&mut conn, &config).await.unwrap();
+    let now = ss_core::Timestamp::now();
+    let expires = ss_core::Timestamp::from_millis(now.as_millis() + 60_000);
+    let cases = [
+        ("nostr:note1missing", PreviewStatus::Failed),
+        ("https://njump.me/note1missing", PreviewStatus::Failed),
+        ("nostr:note1ready", PreviewStatus::Ready),
+        ("https://example.org/other", PreviewStatus::Failed),
+    ];
+    for (url, status) in cases {
+        link_previews::upsert(
+            &mut conn,
+            db::NewLinkPreview {
+                url: url.to_owned(),
+                status,
+                title: (status == PreviewStatus::Ready).then(|| "Cached note".into()),
+                description: None,
+                image_url: None,
+                site_name: None,
+                details: None,
+                expires_at: expires,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    super::configure_relays(&mut conn, &config).await.unwrap();
+    assert_eq!(
+        link_previews::get(&mut conn, "nostr:note1missing")
+            .await
+            .unwrap()
+            .unwrap()
+            .expires_at,
+        expires
+    );
+    config.nostr_relays.push("wss://two.example/Path".into());
+    super::configure_relays(&mut conn, &config).await.unwrap();
+    for (url, status) in cases {
+        let row = link_previews::get(&mut conn, url).await.unwrap().unwrap();
+        let retry = status == PreviewStatus::Failed && !url.contains("example.org");
+        assert_eq!(row.expires_at <= now, retry, "{url}");
+    }
+    drop(conn);
+    let loaded = super::load_config(&world.pool).await;
+    assert_eq!(
+        loaded
+            .relays
+            .into_iter()
+            .map(String::from)
+            .collect::<Vec<_>>(),
+        config.nostr_relays
+    );
+}

@@ -86,7 +86,18 @@ export function parseMessageLink(value: string) {
     return null
   }
 }
+// Only recognize the public NIP-21 forms locally. The Rust opener and server
+// both decode the payload, validate its checksum and restrict the event kind.
+export function nostrLink(value: string) {
+  if (value.length > 2054) return ''
+  return /^nostr:(?:(?:npub|note)1[023456789acdefghjklmnpqrstuvwxyz]{58}|(?:nevent|nprofile|naddr)1[023456789acdefghjklmnpqrstuvwxyz]{61,})$/i.test(
+    value,
+  )
+    ? value.toLowerCase()
+    : ''
+}
 export function safeLink(value: string): string {
+  if (/^nostr:/i.test(value)) return nostrLink(value)
   if (parseMessageLink(value)) return value
   try {
     const url = new URL(value)

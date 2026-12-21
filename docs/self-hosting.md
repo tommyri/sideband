@@ -302,6 +302,37 @@ Settings people usually change:
   level (default `info`). Logs go to standard error and to daily files in
   `<data dir>/logs/`.
 
+### Nostr previews
+
+Public Nostr previews work out of the box. The `[previews]` section
+uses these defaults when the settings are absent.
+
+```toml
+nostr_relays = ["wss://nos.lol", "wss://relay.damus.io", "wss://relay.primal.net"]
+nostr_discovery = true
+```
+
+Sideband queries up to eight relays in parallel. A note, its author profile and
+its quoted post can come from different relays. Each contacted relay can
+see the server address and the public identifiers requested. The preview
+switch and host rules apply to all relays and image hosts.
+
+**Discovery can contact relays outside the configured list.** If a link
+includes the author's key and the configured relays miss, Sideband checks
+the author's signed [NIP-65 relay list](https://github.com/nostr-protocol/nips/blob/master/65.md)
+and tries up to three additional public write relays. Links with only an
+event ID stay on the configured relays.
+
+Set `nostr_discovery = false` to use only your chosen relays. Set
+`nostr_relays = []` to disable all relay lookups, including discovery.
+Restart the server after changing these settings. Existing explicit
+values, including an empty list, override the defaults.
+
+Environment overrides are `SS_LINK_PREVIEW_NOSTR_RELAYS` (comma-separated)
+and `SS_LINK_PREVIEW_NOSTR_DISCOVERY` (`true` or `false`). Existing `nostr_relay`
+entries still work. Replace the singular key when adding a list.
+After changing relays, share a previously missed link again to retry it.
+
 ### Optional GIF search
 
 Sideband can search [Gifbox](https://gifbox.me/dev/docs/compat/overview)

@@ -29,6 +29,8 @@ pub struct NewLinkPreview {
     pub image_url: Option<String>,
     /// Site name.
     pub site_name: Option<String>,
+    /// Additional structured metadata from a public preview.
+    pub details: Option<ss_proto::v1::LinkDetails>,
     /// When the cache should be refreshed.
     pub expires_at: Timestamp,
 }
@@ -39,7 +41,7 @@ pub fn url_hash(url: &str) -> [u8; 32] {
     Sha256::digest(url.as_bytes()).into()
 }
 
-const BY_HASH: &str = "SELECT url_hash, url, status, title, description, image_url, site_name, fetched_at, expires_at FROM link_previews WHERE url_hash = ?";
+const BY_HASH: &str = "SELECT url_hash, url, status, title, description, image_url, site_name, details, fetched_at, expires_at FROM link_previews WHERE url_hash = ?";
 
 /// Inserts or replaces the preview for `preview.url`.
 pub async fn upsert(
@@ -50,8 +52,8 @@ pub async fn upsert(
     let fetched_at = Timestamp::now().as_millis();
     db(sqlx::query(
         "INSERT INTO link_previews
-         (url_hash, url, status, title, description, image_url, site_name, fetched_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (url_hash, url, status, title, description, image_url, site_name, details, fetched_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (url_hash) DO UPDATE SET
             url = excluded.url,
             status = excluded.status,
@@ -59,6 +61,7 @@ pub async fn upsert(
             description = excluded.description,
             image_url = excluded.image_url,
             site_name = excluded.site_name,
+            details = excluded.details,
             fetched_at = excluded.fetched_at,
             expires_at = excluded.expires_at",
     )
@@ -69,6 +72,7 @@ pub async fn upsert(
     .bind(&preview.description)
     .bind(&preview.image_url)
     .bind(&preview.site_name)
+    .bind(preview.details.as_ref().map(serde_json::to_string).transpose().map_err(|_| Error::Corrupt("link details"))?)
     .bind(fetched_at)
     .bind(preview.expires_at.as_millis())
     .execute(&mut *conn)
@@ -83,6 +87,19 @@ pub async fn get(conn: &mut SqliteConnection, url: &str) -> Result<Option<LinkPr
         .fetch_optional(&mut *conn)
         .await)?;
     row.map(PreviewRow::into_preview).transpose()
+}
+
+/// Retry cached Nostr failures on the next share after a relay change.
+pub(crate) async fn expire_nostr_misses(conn: &mut SqliteConnection) -> Result<(), Error> {
+    db(sqlx::query(
+        "UPDATE link_previews SET expires_at = 0 WHERE status = ? AND
+         (url LIKE 'nostr:%' OR url LIKE 'https://njump.me/%' OR url LIKE 'https://primal.net/%'
+          OR url LIKE 'https://nostr.band/%' OR url LIKE 'https://nostrudel.ninja/%')",
+    )
+    .bind(PreviewStatus::Failed as i64)
+    .execute(conn)
+    .await)?;
+    Ok(())
 }
 
 /// Deletes a preview. Linked messages must be unlinked first.
@@ -131,7 +148,7 @@ pub async fn ready_for_message(
     message_id: Id,
 ) -> Result<Vec<LinkPreview>, Error> {
     let rows = db(sqlx::query_as::<_, PreviewRow>(
-        "SELECT p.url_hash, p.url, p.status, p.title, p.description, p.image_url, p.site_name, p.fetched_at, p.expires_at
+        "SELECT p.url_hash, p.url, p.status, p.title, p.description, p.image_url, p.site_name, p.details, p.fetched_at, p.expires_at
          FROM message_links l
          JOIN link_previews p ON p.url_hash = l.url_hash
          WHERE l.message_id = ? AND p.status = 1
@@ -163,6 +180,7 @@ struct PreviewRow {
     description: Option<String>,
     image_url: Option<String>,
     site_name: Option<String>,
+    details: Option<String>,
     fetched_at: i64,
     expires_at: i64,
 }
@@ -177,6 +195,12 @@ impl PreviewRow {
             description: self.description,
             image_url: self.image_url,
             site_name: self.site_name,
+            details: self
+                .details
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()
+                .map_err(|_| Error::Corrupt("link details"))?,
             fetched_at: stamp(self.fetched_at),
             expires_at: stamp(self.expires_at),
         })
@@ -222,6 +246,7 @@ mod tests {
                 description: None,
                 image_url: None,
                 site_name: Some("Example".into()),
+                details: None,
                 expires_at: ss_core::Timestamp::from_millis(100),
             },
         )
@@ -237,6 +262,7 @@ mod tests {
                 description: None,
                 image_url: None,
                 site_name: None,
+                details: None,
                 expires_at: ss_core::Timestamp::from_millis(200),
             },
         )

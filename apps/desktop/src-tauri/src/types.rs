@@ -549,4 +549,22 @@ pub struct BridgePreview {
     pub description: Option<String>,
     pub image_url: Option<String>,
     pub site_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional, inline)]
+    pub details: Option<BridgeLinkDetails>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeLinkDetails {
+    pub author: Option<String>,
+    pub handle: Option<String>,
+    pub published: Option<String>,
+    pub duration: Option<u32>,
+    pub count: Option<u32>,
+    pub images: u8,
+    pub avatar: bool,
+    pub kind: Option<String>,
+    pub quote: Option<String>,
+    pub quote_author: Option<String>,
 }

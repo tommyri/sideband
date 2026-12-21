@@ -47,6 +47,32 @@ message LinkPreview {
   optional string image_url = 4;
   // Site name.
   optional string site_name = 5;
+  // Additional public metadata when available.
+  LinkDetails details = 6;
+}
+
+// Structured metadata. All images are fetched by slot through the server.
+message LinkDetails {
+  // Creator display name.
+  optional string author = 1;
+  // Public account identifier.
+  optional string handle = 2;
+  // ISO 8601 publication time.
+  optional string published = 3;
+  // Media length in seconds.
+  optional uint32 duration = 4;
+  // Number of items in an album.
+  optional uint32 count = 5;
+  // Additional images, up to two. Slots 1 and 2 follow the primary image.
+  repeated string images = 6;
+  // Author portrait, slot 3.
+  optional string avatar = 7;
+  // Image, video, article, profile or other publisher type.
+  optional string kind = 8;
+  // One quoted post, as plain text.
+  optional string quote = 9;
+  // Display name on the quoted post.
+  optional string quote_author = 10;
 }
 
 // A shortcode in the stored UTF-8 body. No ID means keep the literal text.

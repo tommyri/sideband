@@ -3,7 +3,7 @@
 //! DNS answers are filtered before the socket opens, and the connection is
 //! pinned to one permitted address. Proxy variables (`HTTP_PROXY` and the
 //! like) are ignored, since a proxy would resolve the name itself. Redirects
-//! are followed by hand so each hop is checked again. Text stops at 1 MiB. Images have their own ceiling.
+//! are followed by hand so each hop is checked again. Text stops at 1 MiB, or 2 MiB for Photos shares. Images have their own ceiling.
 //! At most one fetch per host runs at a time; the gate forgets a host when
 //! nobody is fetching it.
 
@@ -41,6 +41,8 @@ pub(crate) struct Document {
     pub body: String,
     /// Whether the response said it was JSON.
     pub json: bool,
+    /// A supported direct media response. Never parse its bytes as HTML.
+    pub media: Option<&'static str>,
 }
 
 /// Shared client, address policy, and per-host gate.
@@ -50,6 +52,8 @@ pub(crate) struct Fetcher {
     allow: Vec<String>,
     deny: Vec<String>,
     gate: HostGate,
+    relays: Vec<Url>,
+    pub(super) discovery: bool,
 }
 
 impl Fetcher {
@@ -66,7 +70,40 @@ impl Fetcher {
             allow,
             deny,
             gate: HostGate::default(),
+            relays: Vec::new(),
+            discovery: false,
         }
+    }
+
+    pub(super) fn with_relays(mut self, mut relays: Vec<Url>, discovery: bool) -> Self {
+        relays.retain(|url| self.relay_allowed(url));
+        self.relays = relays;
+        self.discovery = discovery && !self.relays.is_empty();
+        self
+    }
+
+    pub(super) fn relays(&self) -> &[Url] {
+        &self.relays
+    }
+
+    pub(super) fn relay_allowed(&self, url: &Url) -> bool {
+        url.host_str()
+            .is_some_and(|host| host_allowed(host, &self.allow, &self.deny))
+    }
+
+    pub(super) async fn relay_permit(&self, url: &Url) -> Option<HostPermit<'_>> {
+        if !self.relay_allowed(url) {
+            return None;
+        }
+        Some(self.gate.enter(url.host_str()?).await)
+    }
+
+    pub(super) async fn relay_socket(&self, url: &Url) -> Option<tokio::net::TcpStream> {
+        let address = self
+            .checked_address(url.host_str()?, url.port_or_known_default()?)
+            .await
+            .ok()?;
+        tokio::net::TcpStream::connect(address).await.ok()
     }
 
     /// Fetches `start`, following at most three redirects before `deadline`.
@@ -95,16 +132,31 @@ impl Fetcher {
             if !response.status().is_success() {
                 return Err(());
             }
-            let json = response
+            let mime = response
                 .headers()
                 .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .is_some_and(|value| value.to_ascii_lowercase().contains("json"));
-            let body = read_capped(response).await?;
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.split(';').next())
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            let json = mime.contains("json");
+            let media = match mime.as_str() {
+                "image/jpeg" | "image/png" | "image/webp" | "image/gif" => Some("image"),
+                "video/mp4" | "video/webm" => Some("video"),
+                _ if mime.starts_with("image/") || mime.starts_with("video/") => return Err(()),
+                _ => None,
+            };
+            let body = if media.is_some() {
+                String::new()
+            } else {
+                read_capped(response).await?
+            };
             return Ok(Document {
                 url: current,
                 body,
                 json,
+                media,
             });
         }
         Err(())
@@ -112,6 +164,9 @@ impl Fetcher {
 
     /// Checks policy before both cached and uncached reads.
     pub(super) fn allows(&self, value: &str) -> bool {
+        if value.starts_with("nostr:") {
+            return !self.relays.is_empty() && ss_net::public_nostr_filter(value).is_some();
+        }
         Url::parse(value).is_ok_and(|url| self.allowed_url(&url))
     }
 
@@ -179,11 +234,7 @@ impl Fetcher {
             return Err(());
         }
         let port = url.port_or_known_default().ok_or(())?;
-        let ips = self.addresses(&host, port).await?;
-        let ip = *ips.first().ok_or(())?;
-        if !ips.iter().all(|ip| self.permits(*ip)) {
-            return Err(());
-        }
+        let address = self.checked_address(&host, port).await?;
         let permit = self.gate.enter(&host).await;
         let remaining = deadline.checked_duration_since(Instant::now()).ok_or(())?;
         ss_net::tls::install_default_crypto_provider();
@@ -193,7 +244,7 @@ impl Fetcher {
             .timeout(remaining)
             .connect_timeout(remaining)
             .user_agent(USER_AGENT)
-            .resolve(&host_raw, SocketAddr::new(ip, port))
+            .resolve(&host_raw, address)
             .build()
             .map_err(|_| ())?;
         let response = tokio::time::timeout(remaining, async {
@@ -207,6 +258,14 @@ impl Fetcher {
         .await
         .map_err(|_| ())??;
         Ok((response, permit))
+    }
+
+    async fn checked_address(&self, host: &str, port: u16) -> Result<SocketAddr, ()> {
+        let ips = self.addresses(host, port).await?;
+        if !ips.iter().all(|ip| self.permits(*ip)) {
+            return Err(());
+        }
+        Ok(SocketAddr::new(*ips.first().ok_or(())?, port))
     }
 
     async fn addresses(&self, host: &str, port: u16) -> Result<Vec<IpAddr>, ()> {
@@ -265,7 +324,7 @@ impl HostGate {
 
 /// The turn for one host. Dropping it lets the next fetch in, and removes the
 /// host when no one else holds or awaits it.
-struct HostPermit<'a> {
+pub(super) struct HostPermit<'a> {
     gate: &'a HostGate,
     host: String,
     sem: Arc<Semaphore>,
@@ -301,12 +360,23 @@ async fn system_lookup(host: &str, port: u16) -> Result<Vec<IpAddr>, ()> {
 }
 
 async fn read_capped(mut response: reqwest::Response) -> Result<String, ()> {
+    // Google Photos puts the head metadata after >1 MiB of inline styles.
+    // Limit the larger allowance to the final HTTPS share page.
+    let url = response.url();
+    let cap = if url.scheme() == "https"
+        && url.host_str() == Some("photos.google.com")
+        && url.path().starts_with("/share/")
+    {
+        MAX_BODY * 2
+    } else {
+        MAX_BODY
+    };
     let mut body = Vec::new();
-    while body.len() < MAX_BODY {
+    while body.len() < cap {
         let Some(chunk) = response.chunk().await.map_err(|_| ())? else {
             break;
         };
-        let room = MAX_BODY.saturating_sub(body.len());
+        let room = cap.saturating_sub(body.len());
         let take = room.min(chunk.len());
         body.extend(chunk.iter().take(take).copied());
         if take < chunk.len() {

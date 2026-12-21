@@ -30,6 +30,8 @@ pub struct FileRequest {
 }
 #[derive(Deserialize)]
 struct Preview {
+    #[serde(default)]
+    slot: u8,
     message: Id,
     url: String,
 }
@@ -182,7 +184,7 @@ async fn transfer(
     };
     if let Some(preview) = &request.preview {
         let bytes = session
-            .thumbnail(preview.message, &preview.url)
+            .thumbnail(preview.message, &preview.url, preview.slot)
             .await
             .map_err(transfer_error)?;
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);

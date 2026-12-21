@@ -599,14 +599,20 @@ site and release manifests have no role in establishing server trust.
 
 ### 8.2 Desktop webview
 
-The webview gets no bearer or bot token, no server URL and no network
-access. Its content security policy (`apps/desktop/src-tauri/tauri.conf.json`)
+The webview gets no bearer or bot token and no server URL for API requests. Its content security policy (`apps/desktop/src-tauri/tauri.conf.json`)
 is `default-src 'self'`, with images also from `asset:`, `data:`, `blob:`
 and, for custom emoji (T-121), `sideband-emoji:` and
 `http://sideband-emoji.localhost` (the form WebView2 uses on Windows);
 `connect-src` allows only `'self'` and Tauri's IPC. History, attachments,
 previews, uploads and emoji images go through Rust, which keeps the pinned
 certificate and the token.
+
+The only remote frame allowed by `frame-src` is
+`https://www.youtube-nocookie.com/embed/`. Choosing Play on an eligible
+YouTube link can load that sandboxed player, disclosing the viewer’s IP
+address and the app origin to YouTube. The app constructs the player URL
+from the shared video ID and a numeric start time. A page cannot supply
+embed markup or a frame address. Reading a chat does not load any player.
 
 The `sideband-emoji:` handler serves
 `sideband-emoji://localhost/<url-encoded server id>/<attachment id>` (and a
@@ -626,13 +632,20 @@ even while the app is offline.
 
 ## 9. Link previews (SSRF)
 
-The server fetches the first three distinct HTTP or HTTPS URLs in a new
-message, skipping those enclosed in angle brackets. Editing a message can
+The server considers the first three distinct HTTP, HTTPS or public `nostr:` links in a new
+message, skipping those enclosed in angle brackets and links with a
+`/join` path and a fragment. Sideband invitation cards use local parsing. Editing a message can
 remove cards or change their order. It does not initiate new fetches. A
 worker rechecks the message before it attaches any results. Public metadata
 expires after 24 hours and failed lookups after one hour. Each page and
-discovered oEmbed document is limited to 1 MiB. They share a five-second
-deadline and each may follow up to three redirects.
+oEmbed document is limited to 1 MiB, except that Google Photos share
+pages can use up to 2 MiB. They share a five-second
+deadline and each may follow up to three redirects. When a page omits
+oEmbed discovery, the server can query a known endpoint for YouTube, X or
+Bluesky using the public resource identifier. Host restrictions apply to
+these requests too. The server reads selected fields from Open Graph,
+Twitter cards and JSON-LD. It sends post excerpts and a single level of
+quoted text as plain text.
 
 The server rejects credentials in URLs and checks host policy and DNS at
 each hop. Any non-public answer blocks the entire lookup. The connection is
@@ -644,6 +657,35 @@ The following addresses are excluded. IPv4 0/8, 10/8, 100.64/10, 127/8,
 `64:ff9b::/96` judged by its IPv4 address, `64:ff9b:1::/48`, `100::/64`,
 `2001::/32` (Teredo), `2001:db8::/32`, `2002::/16` judged by its embedded
 IPv4 address, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`.
+
+### Public Nostr lookups
+
+With link previews enabled, the server queries `nos.lol`, `relay.damus.io`
+and `relay.primal.net` in parallel by default. This includes
+recognized resource links on njump.me, primal.net, nostr.band and
+nostrudel.ninja. Each contacted relay can see the server address and
+which events, authors and quoted posts it requests. Sideband ignores
+embedded relay hints and never authenticates or publishes.
+
+Discovery is enabled by default. It allows a single additional hop after
+a miss for a link that includes the author's key. Sideband asks the
+configured relays for the author's signed kind 10002 list and may query
+up to three public write relays outside the configured set. Discovered
+relays require WSS on port 443. All relays are subject to the same
+host rules, public DNS checks and connection pinning. Set
+`previews.nostr_discovery = false` to restrict queries to configured
+relays or `previews.nostr_relays = []` to disable relay lookups entirely.
+
+The server checks the public reference, event ID, signature and query
+match. Only profiles, text notes and long-form articles are eligible.
+Events marked protected, expiring or carrying a content warning are
+skipped. An exact ID lookup accepts the first verified match. For
+profiles, addressed articles and relay lists, the newest verified
+response in the collection window wins. Equal timestamps favor the
+lowest event ID. Each query reads at most eight messages per relay,
+each limited to 128 KiB. All queries share the five-second preview
+deadline. A verified signature establishes
+authorship by a key. Profile names and pictures are self-reported.
 
 ### Preview images
 
@@ -657,7 +699,8 @@ For a visible card, the app sends the message ID and shared page URL to
 the signed-in Sideband server. The server checks the session, conversation
 access and current message links before lookup and again before returning
 the image. The page URL only selects an existing card. The server chooses
-the image address from stored metadata. The preview switch and host rules
+the image address from stored metadata. The requested slot can only
+select the main image, two additional images or the author portrait. The preview switch and host rules
 on the server apply to this request as well.
 
 Images require public HTTPS on port 443 with no redirects. The server

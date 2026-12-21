@@ -165,3 +165,43 @@ mod tests {
 
 /// Public-network address and hostname policy for untrusted URLs.
 pub mod public_address;
+
+/// Construct a bounded public NIP-01 query from a NIP-21 URI. Relay hints
+/// in the identifier must never select network destinations inside Sideband.
+#[cfg(feature = "nostr")]
+pub fn public_nostr_filter(uri: &str) -> Option<nostr::filter::Filter> {
+    use nostr::prelude::{Filter, FromBech32, Kind, Nip19};
+    let value = uri.strip_prefix("nostr:")?;
+    if value.len() > 2048
+        || !["npub1", "nprofile1", "note1", "nevent1", "naddr1"]
+            .iter()
+            .any(|p| value.starts_with(p))
+    {
+        return None;
+    }
+    let query = Filter::new().limit(1);
+    let posts = [Kind::TextNote, Kind::LongFormTextNote];
+    match Nip19::from_bech32(value).ok()? {
+        Nip19::Pubkey(key) => Some(query.author(key).kind(Kind::Metadata)),
+        Nip19::Profile(p) => Some(query.author(p.public_key).kind(Kind::Metadata)),
+        Nip19::EventId(id) => Some(query.id(id).kinds(posts)),
+        Nip19::Event(e) => {
+            let mut query = query.id(e.event_id);
+            if let Some(key) = e.author {
+                query = query.author(key);
+            }
+            match e.kind {
+                Some(kind) if posts.contains(&kind) => Some(query.kind(kind)),
+                None => Some(query.kinds(posts)),
+                _ => None,
+            }
+        }
+        Nip19::Coordinate(a) if a.coordinate.kind == Kind::LongFormTextNote => Some(
+            query
+                .author(a.coordinate.public_key)
+                .kind(a.coordinate.kind)
+                .identifier(a.coordinate.identifier),
+        ),
+        _ => None,
+    }
+}

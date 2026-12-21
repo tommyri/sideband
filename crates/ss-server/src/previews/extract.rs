@@ -1,12 +1,12 @@
 //! URLs worth a preview card.
 //!
-//! The first three distinct http(s) URLs are kept. A URL wrapped in `<...>`
+//! The first three distinct HTTP(S) and public Nostr URLs are kept. A URL wrapped in `<...>`
 //! is a deliberate opt-out and is skipped. Fragments and userinfo are dropped.
 
 use reqwest::Url;
 
 const MAX_URLS: usize = 3;
-const SCHEMES: [&str; 2] = ["https://", "http://"];
+const SCHEMES: [&str; 3] = ["https://", "http://", "nostr:"];
 
 /// Normalized preview URLs, in the order they appear.
 #[must_use]
@@ -92,12 +92,34 @@ fn url_end(content: &str, start: usize) -> usize {
 }
 
 fn normalize(raw: &str) -> Option<String> {
+    if raw
+        .get(..6)
+        .is_some_and(|s| s.eq_ignore_ascii_case("nostr:"))
+    {
+        let uri = raw.to_ascii_lowercase();
+        ss_net::public_nostr_filter(&uri)?;
+        return Some(uri);
+    }
     let mut url = Url::parse(raw).ok()?;
     if url.scheme() != "http" && url.scheme() != "https" {
         return None;
     }
     if !url.username().is_empty() || url.password().is_some() {
         return None;
+    }
+    // The client renders Sideband invitations locally. Even the host
+    // should not receive a request for a join page just because it was shared.
+    if url.path() == "/join" && url.fragment().is_some() {
+        return None;
+    }
+    // noStrudel also uses a fragment router. Normalize only a verified
+    // public profile ID. Never send fragment contents to a web server.
+    if let Some(id) = raw.strip_prefix("https://nostrudel.ninja/#/u/") {
+        if !id.starts_with("npub1") && !id.starts_with("nprofile1") {
+            return None;
+        }
+        ss_net::public_nostr_filter(&format!("nostr:{id}"))?;
+        return Some(format!("https://nostrudel.ninja/u/{id}"));
     }
     url.set_fragment(None);
     url.host_str()?;
@@ -107,6 +129,12 @@ fn normalize(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::preview_urls;
+
+    #[test]
+    fn invitation_fragments_are_never_fetched() {
+        let text = "https://chat.example.org/join#abc sideband://join?address=example.org#p.abc";
+        assert_eq!(preview_urls(text), Vec::<String>::new());
+    }
 
     #[test]
     fn keeps_three_unique_urls_and_skips_angle_brackets() {

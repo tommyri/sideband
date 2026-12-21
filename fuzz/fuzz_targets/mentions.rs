@@ -35,7 +35,7 @@ fuzz_target!(|data: &[u8]| {
     let urls = preview_urls(content);
     assert!(urls.len() <= 3);
     for (index, url) in urls.iter().enumerate() {
-        assert!(url.starts_with("https://") || url.starts_with("http://"), "{url}");
+        assert!(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("nostr:"), "{url}");
         assert!(!url.contains('#'), "fragments are dropped: {url}");
         assert!(!urls[..index].contains(url), "unique: {url}");
     }

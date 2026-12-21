@@ -36,7 +36,7 @@ ss-video = { workspace = true, features = ["render"] }
 wgpu = "30"
 font8x8 = "0.3"
 ss-core.workspace = true
-ss-net.workspace = true
+ss-net = { workspace = true, features = ["nostr"] }
 tauri = { version = "2", features = ["tray-icon", "image-png", "unstable"] }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-store = "2"

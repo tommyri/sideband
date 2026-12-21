@@ -9,10 +9,40 @@ mod extract;
 mod fetch;
 mod guard;
 mod parse;
+mod relay;
 mod thumbnail;
 mod worker;
 
 pub(crate) use thumbnail::Thumbnails;
+
+/// Bound per-message fan-out and collapse equivalent endpoints before connecting.
+pub(crate) fn relay_urls(values: &[String]) -> Option<Vec<reqwest::Url>> {
+    let mut urls = Vec::new();
+    for raw in values {
+        let url = relay_url(raw)?;
+        if !urls.contains(&url) {
+            urls.push(url);
+            if urls.len() > 8 {
+                return None;
+            }
+        }
+    }
+    Some(urls)
+}
+
+fn relay_url(raw: &str) -> Option<reqwest::Url> {
+    if raw.len() > 2048 || raw.contains(char::is_whitespace) {
+        return None;
+    }
+    let url = reqwest::Url::parse(raw).ok()?;
+    (url.scheme() == "wss"
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none())
+    .then_some(url)
+}
 
 pub(crate) use extract::preview_urls;
 pub(crate) use parse::{merge_oembed, parse_html};
@@ -65,6 +95,9 @@ pub(crate) struct PreviewConfig {
     pub allow_loopback: bool,
     /// Resolver. Production uses the system resolver.
     pub lookup: Lookup,
+    /// Operator-selected native Nostr endpoints.
+    pub relays: Vec<reqwest::Url>,
+    pub discovery: bool,
 }
 
 impl Default for PreviewConfig {
@@ -75,6 +108,8 @@ impl Default for PreviewConfig {
             deny: Vec::new(),
             allow_loopback: false,
             lookup: Lookup::System,
+            relays: Vec::new(),
+            discovery: false,
         }
     }
 }
@@ -111,12 +146,15 @@ async fn serve(
     config: PreviewConfig,
 ) {
     let enabled = config.enabled;
-    let fetcher = Arc::new(Fetcher::new(
-        config.lookup,
-        config.allow_loopback,
-        config.allow,
-        config.deny,
-    ));
+    let fetcher = Arc::new(
+        Fetcher::new(
+            config.lookup,
+            config.allow_loopback,
+            config.allow,
+            config.deny,
+        )
+        .with_relays(config.relays, config.discovery),
+    );
     let incoming = Arc::new(tokio::sync::Mutex::new(rx));
     let mut workers = tokio::task::JoinSet::new();
     for _ in 0..2 {
@@ -143,6 +181,31 @@ async fn serve(
     while workers.join_next().await.is_some() {}
 }
 
+const RELAYS: &str = "link_preview_nostr_relays";
+const DISCOVERY: &str = "link_preview_nostr_discovery";
+
+/// Persist atomically with the other server settings. After adding relays,
+/// a fresh share should retry a previous miss without invalidating good cards.
+pub(crate) async fn configure_relays(
+    conn: &mut sqlx::SqliteConnection,
+    config: &crate::config::PreviewsConfig,
+) -> Result<(), db::Error> {
+    let urls = config.nostr_relays.join("\n");
+    let discovery = if config.nostr_discovery { "on" } else { "off" };
+    let changed = settings::get(conn, RELAYS)
+        .await?
+        .is_none_or(|s| s.value != urls)
+        || settings::get(conn, DISCOVERY)
+            .await?
+            .is_none_or(|s| s.value != discovery);
+    if changed && !urls.is_empty() {
+        db::link_previews::expire_nostr_misses(conn).await?;
+    }
+    settings::set(conn, RELAYS, &urls).await?;
+    settings::set(conn, DISCOVERY, discovery).await?;
+    Ok(())
+}
+
 async fn load_config(pool: &db::Pool) -> PreviewConfig {
     let mut config = PreviewConfig {
         enabled: false,
@@ -158,6 +221,17 @@ async fn load_config(pool: &db::Pool) -> PreviewConfig {
     ) else {
         return config;
     };
+    config.relays = settings::get(&mut conn, RELAYS)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|s| relay_urls(&s.value.lines().map(str::to_owned).collect::<Vec<_>>()))
+        .unwrap_or_default();
+    config.discovery = settings::get(&mut conn, DISCOVERY)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|s| s.value == "on");
     config.enabled = enabled.is_none_or(|s| s.value != "off");
     config.allow = allow.map_or_else(Vec::new, |s| split_hosts(&s.value));
     config.deny = deny.map_or_else(Vec::new, |s| split_hosts(&s.value));

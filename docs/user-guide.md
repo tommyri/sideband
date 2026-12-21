@@ -796,11 +796,30 @@ server sends search terms to Gifbox and delivers the clips. This requires
 permission to attach files and a [configured server](self-hosting.md#optional-gif-search).
 If a GIF disappears from Gifbox, the rest of the message stays readable.
 
-**Links.** Sideband shows public titles, descriptions and thumbnails when
-available. Your Sideband server fetches images. Select the title to open the
-site. To see plain links on this computer, turn off **Settings → Privacy →
+**Links.** Paste a link to see its source in the composer. Sideband waits
+until you send the message to look up public information. Choose **Remove
+preview** before sending to keep the link and skip its card for everyone.
+**Undo** restores it. You can also wrap the URL in angle brackets.
+
+Up to three different links can have previews. Select a card to open the
+shared address. **View invite** opens the invitation for review. For YouTube,
+the play button loads the player where supported or opens the video in your
+browser. The player can contact YouTube when you choose to load it.
+Private pages or sites that share little information may show only the link.
+
+**Nostr.** Paste a full `nostr:` link to a public profile (`npub` or
+`nprofile`), note (`note` or `nevent`) or article (`naddr`). A card appears
+when your server finds the signed event on a relay. The note, author
+profile and quoted post can come from different relays. By default the
+server can also ask relays listed by the author. Choose **Remove preview**
+before sending to skip the lookup. Opening a `nostr:` link requires a
+Nostr app registered on your computer. Shared web links still open their original website. Never
+paste a secret key (`nsec`) into chat.
+
+Hover over a preview or focus it with Tab and choose **Hide link preview**
+to hide that card for this session. Choose **Show link preview** to bring
+it back. To see plain links on this computer, turn off **Settings → Privacy →
 Show link previews**. The server may still fetch previews for other readers.
-Wrap a link in angle brackets to suppress its card for everyone.
 
 **Files.** Choose **Download** to save a file in **Downloads → Sideband
 downloads**. Cancel stops a transfer in progress. After saving, choose

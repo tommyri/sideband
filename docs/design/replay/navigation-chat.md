@@ -6,7 +6,7 @@ In [Sideband workspace.figcraft](../Sideband%20workspace.figcraft), use **Chat a
 
 - **Direct messages (#209)**. Start at **Inbox · Channels**. Choose **Direct messages**, then **Mina**. Two of the three unread messages belong to Mina. The list stays beside chat on desktop. On compact, use **Back** to see the remaining unread group. Open **Raid crew**. Compare with the initial list, select the search field to simulate filtering or try **New message** and choose Mina. Opening the list leaves the conversation unread. No message snippets appear in the list.
 - **Move channels and categories (#213)**. Start at **Arrange · Original order**. Select **maps** to simulate dragging the row. Click the line below **Backstage** to drop there or select **maps** again to highlight **Shared**. Select **Shared** to drop inside it. Select **Shared** again to move the entire category, then click the line above **Game night** to drop it. Try Escape while moving. The compact example starts scrolled to the channel list. In the app these are direct drags, with no handles. A click on its own keeps the usual navigation or category toggle.
-- **Link previews (#204)**. Start at **Privacy · Show link previews on**. Close to see the YouTube card with an automatically loaded thumbnail. Use the desktop gear to return or start the frame again. Turn the switch off and close for **Link · Previews off**. Compare **Link · X post**, **Link · Text only**, **Link · Private post** and **Link · Image unavailable**. Try **Try again**. Select the thumbnail area in **Link · Fetching thumbnail** to simulate completion.
+- **Link previews (#204)**. Start at **Privacy · Show link previews on**. Close to see **YouTube at 2:14**. Use the desktop gear to return. Turn the switch off and close for **Previews off**. Use Escape in either conversation for the [rich links walkthrough](rich-links.md). Earlier examples remain under **Archive · Link previews · #204**.
 - **GIFs (#211)**. Start at **GIF · Reply draft**. Select **GIF**, the first illustration, **Pause** or **Play**, **Add to message** and the send arrow. Select **Remove** to keep the reply without the GIF. Search simulates an empty result. Escape backs out of preview or closes the picker.
 - **GIF playback (#211)**. Open **Display · Autoplay GIFs on**, switch autoplay off and close. Try **Play → Pause** in chat, then **GIF → first still → Play → Add to message → Send**. **Display · Reduced motion** keeps the saved switch on and shows why motion waits for Play. The Display examples are scrolled to the message controls.
 - **Independent preferences**. Turn off previews in Privacy, select Display, turn off autoplay and return to Privacy. Each section keeps its choice during the visit. Closing a section opens the relevant sample conversation for review. The numbered flows simulate a session, with no changes to saved preferences.
@@ -48,7 +48,7 @@ The GIF search trial uses Gifbox through the Sideband server. All artwork comes 
 | Arrange · Category moved · desktop | Arrange · Category moved · compact |
 | Arrange · Permission lost · desktop | Arrange · Permission lost · compact |
 
-### Chat and voice · Link previews · #204
+### Chat and voice · Archive · Link previews · #204
 
 | Desktop | Compact |
 | --- | --- |
