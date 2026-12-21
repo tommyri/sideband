@@ -216,10 +216,10 @@ impl SearchSession {
                 return Err(Error::Protocol("invalid search date"));
             }
             if text_only
-                && (!state
+                && (state
                     .channels
                     .get(&channel)
-                    .is_some_and(|c| c.kind == i32::from(crate::v1::ChannelKind::Text))
+                    .is_none_or(|c| c.kind != i32::from(crate::v1::ChannelKind::Text))
                     || crate::authority::ChatRights::of(&state, channel).is_none())
             {
                 continue;
