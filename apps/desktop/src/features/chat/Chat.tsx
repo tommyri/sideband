@@ -459,6 +459,9 @@ export function Chat({
               ? members.get(canonicalId(message.authorId) ?? message.authorId)
               : undefined
             const author = message.authorName || message.username || 'Unknown author'
+            const original = message.replyTo ? byId.get(message.replyTo) : undefined
+            const quote = original && !original.deleted ? replyPreview(original) : null
+            const quotedAuthor = quote && (quote.authorName || original?.username)
             return (
               <article
                 role="listitem"
@@ -521,10 +524,16 @@ export function Chat({
                   )}
                   {message.replyTo && (
                     <button className="chat-reply" onClick={() => void jump(message.replyTo!)}>
-                      ↳{' '}
-                      {byId.get(message.replyTo)?.content.slice(0, 100) ||
-                        byId.get(message.replyTo)?.attachments[0]?.filename ||
-                        (byId.get(message.replyTo)?.gifId ? 'GIF' : 'Reply to an earlier message')}
+                      <span aria-hidden="true">↳</span>
+                      {quotedAuthor && (
+                        <>
+                          <span className="sr-only">Reply to</span>{' '}
+                          <strong>{quotedAuthor}</strong>{' '}
+                        </>
+                      )}
+                      <span className="chat-reply-excerpt">
+                        {quote?.content.slice(0, 100) || 'Reply to an earlier message'}
+                      </span>
                     </button>
                   )}
                   {message.deleted ? (

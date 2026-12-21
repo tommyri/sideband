@@ -2254,6 +2254,11 @@ test('open dock Audio by keyboard, return to the reply, and send it in the call'
   assert.equal(await input.inputValue(), '')
   assert.equal(leaves, 0)
   await assertReachable(leave)
+  const quote = page.getByRole('button', { name: 'Reply to Mina Who can bring a recorder?' })
+  await quote.press('Enter')
+  await page.locator('[data-message-id="01"]:focus').waitFor()
+  await page.keyboard.press('Escape')
+  assert.ok(await input.evaluate((el) => el === document.activeElement))
 })
 
 test('leave the call while keeping the two-line reply ready to send', async (t) => {

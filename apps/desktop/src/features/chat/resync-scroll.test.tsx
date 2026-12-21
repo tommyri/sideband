@@ -152,6 +152,21 @@ it('leaves the position to the virtualizer when the row being read is kept', asy
   expect(virtual.scrollToIndex).not.toHaveBeenCalled()
 })
 
+it('updates the quoted author and excerpt with the original and hides them when unavailable', async () => {
+  const original = { ...messages[0]!, authorName: 'Ole', username: 'ole1', content: 'Paninis' }
+  const reply = { ...messages[1]!, replyTo: original.id, authorId: 'other', content: 'test' }
+  messages = [original, reply]
+  render(<Chat server="s" channel="c" name="general" connected />)
+  const preview = (name: string) => screen.findByRole('button', { name })
+  expect(await preview('Reply to Ole Paninis')).toBeVisible()
+  await resync([{ ...original, authorName: null, content: '', gifId: 'gif' }, reply])
+  expect(await preview('Reply to ole1 GIF')).toBeVisible()
+  await resync([{ ...original, deleted: true }, reply])
+  expect(await preview('Reply to an earlier message')).toBeVisible()
+  await resync([reply])
+  expect(await preview('Reply to an earlier message')).toBeVisible()
+})
+
 it('keeps Reply direct and returns focus to the originating row after Escape or copying', async () => {
   messages = [
     { ...run('01')[0]!, createdAt: Date.now() },

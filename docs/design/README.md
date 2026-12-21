@@ -16,6 +16,7 @@ The page list starts with **Chat and voice** and **Join a server**. Every page g
 
 | Editor page | Where to look |
 |---|---|
+| Chat and voice → Sent replies | Present **Read a reply** from [Reply to Mina · sent](reply-author-preview.png). Select Mina’s name or the excerpt to focus her message. Press Escape to return. **Compact · reply in voice** starts with a reply to Jules. Send it or cancel the reply to send the draft on its own. See **Interaction plan → Chat and voice → Voice and keyboard states**. [Replay](replay/reply-author.py) |
 | Settings → Release history · #169 | Start at **History · Updates · compact**. Expand [Release history](release-history-preview.png), then open [the installed release](release-notes-preview.png) or alpha.2. [Walkthrough and frame names](replay/release-history.md) |
 | Drafts · Profile switching (#60, #206) | Earlier exploration. **From invitation to switching** preserves the original Settings proposal. Use **Home · Your servers** for the approved per-server controls. [Walkthrough and frame names](replay/profile-switching.md) · [Replay](replay/profile-switching.py) |
 | Join a server → Server home · Saved servers · #60 | Present **Home · Your servers**. [Cards](server-home-cards-preview.png) open first. Switch to the [compact list](server-home-list-preview.png) or try a [small window](server-home-compact-preview.png). Review [first launch](server-home-first-preview.png), [manage a server](server-home-manage-preview.png) and [switch a live account](server-home-switch-preview.png) under **Chat and voice**. See [Home and profile choices](server-home-interaction-preview.png) in **Interaction plan** and **Compare server layouts** in **Walkthrough index**. [All frames](replay/server-home.md) · [Replay](replay/server-home.py) |
@@ -289,6 +290,7 @@ figcraft-cli export "$workspace" --node 'Server settings · Reactions · edited 
 figcraft-cli export "$workspace" --node 'Emoji and reactions · components' -o docs/design/emoji-reactions-components-preview.png
 figcraft-cli export "$workspace" --node 'Foundations' -o docs/design/foundations.png
 figcraft-cli export "$workspace" --node 'Original message unavailable · compact' -o docs/design/reply-draft-preview.png
+figcraft-cli export "$workspace" --node 'Reply to Mina · sent' -o docs/design/reply-author-preview.png
 figcraft-cli export "$workspace" --node 'Reply during a call · 760 × 600' -o docs/design/compact-call-preview.png
 figcraft-cli export "$workspace" --page 'Join a server' --node 'Invitation · Direct link · compact' -o docs/design/onboarding-preview.png
 figcraft-cli export "$workspace" --page 'Join a server' --node 'Profile · Ready · compact' -o docs/design/guest-invitation-preview.png

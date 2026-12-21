@@ -198,6 +198,25 @@
   opacity: 0.45;
   cursor: default;
 }
+.chat-reply {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.chat-reply strong {
+  flex: none;
+  max-width: 50%;
+  color: var(--text);
+  font-weight: 600;
+}
+.chat-reply strong,
+.chat-reply-excerpt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .chat-reply:hover {
   text-decoration: underline;
 }
