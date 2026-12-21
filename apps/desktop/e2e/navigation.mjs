@@ -75,7 +75,8 @@ export async function checkNavigation(page, url, member, openGeneral) {
   const maps = button('Open text channel maps')
   const shared = page.locator('.live-category').filter({ hasText: 'Shared' })
   const games = page.locator('.live-category').filter({ hasText: 'Game night' })
-  await shared.scrollIntoViewIfNeeded()
+  // Keep the drop point outside the sidebar's edge autoscroll zone.
+  await shared.evaluate((row) => row.scrollIntoView({ block: 'center' }))
   await maps.dragTo(shared)
   await page.waitForFunction(() => window.channelMoves?.length === 1)
   await capture('dropped')
