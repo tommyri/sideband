@@ -200,7 +200,7 @@ Use a disposable community and a profile whose name differs from its server user
 
 ## Mac and Windows · customize Welcome
 
-Use a disposable server, two managers and a member. Check the [Welcome editor](user-guide.md#customize-welcome) at 760 × 600 and the [published layout](design/welcome-custom-preview.png) at 1440 × 900.
+Use a disposable server, two managers and a member. Check the [Welcome editor](user-guide.md#customize-welcome) at 760 × 600 and the published layout at 1440 × 900. Compare the latter with **Chat and voice → Night Shift Welcome · T-152 → Night Shift · desktop** in the [FigCraft workspace](design/Sideband%20workspace.figcraft).
 
 | Check | What to do | Expected result |
 | --- | --- | --- |
@@ -455,7 +455,7 @@ and a DM. Choose public test links without invitation codes or private tokens.
 
 ## Mac and Windows · Return to a reply draft
 
-Run on each desktop at **760 × 600** and **1440 × 900**. Keep the second computer signed into the same test channel so you can inspect the posted message and delete an original while the first computer is browsing. [FigCraft preview](design/reply-draft-preview.png)
+Run on each desktop at **760 × 600** and **1440 × 900**. Keep the second computer signed into the same test channel so you can inspect the posted message and delete an original while the first computer is browsing. In the [FigCraft workspace](design/Sideband%20workspace.figcraft), compare **Chat and voice → Preserve a reply draft · #69 → Original message unavailable · compact** and its wide counterpart.
 
 | Check | What to do | Expected result |
 |---|---|---|

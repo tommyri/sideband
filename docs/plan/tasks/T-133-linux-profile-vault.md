@@ -58,8 +58,9 @@ check the descriptor and creation response for raw and encoded seeds.
 Provider errors are redacted. The test output contained no credentials.
 Injected prompt cancellation left the previous descriptor and key usable.
 
-The maintainer approved **Join a server → Profile access · #133**. Compared
-the running compact view with the [approved states](../../design/profile-access-preview.png).
+The maintainer approved **Join a server → Profile access · #133** in the
+[FigCraft workspace](../../design/Sideband%20workspace.figcraft). Compared
+the running compact view with all four approved frames.
 No Secret Service, Locked keyring, Missing key and Cancelled request all
 keep the server and certificate visible and allow an explicit retry.
 All 55 compact browser checks passed. The macOS desktop suite passed.

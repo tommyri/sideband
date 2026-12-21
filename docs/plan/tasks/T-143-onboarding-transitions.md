@@ -49,9 +49,11 @@ The baseline onboarding and profile suites passed 76 tests across eight
 files. A new regression test reproduced two native join requests from
 two submissions in the same render.
 
-On 14 December the maintainer approved both [unsupported platform
-frames](../../design/unsupported-profiles-preview.png) and the
-[interaction plan](../../design/profile-first-interaction-preview.png).
+On 14 December the maintainer approved both frames in the
+[FigCraft workspace](../../design/Sideband%20workspace.figcraft) under
+**Join a server → Unsupported profiles · #143** (**Unsupported profiles · First launch**
+and **Unsupported profiles · Saved server**) and the board now under
+**Interaction plan → Join a server → Archive · Profile-first join**.
 The active workspace now includes both entry points. Temporary access
 failures keep Try again. A permanent platform limitation offers Close.
 

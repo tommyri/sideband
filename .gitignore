@@ -21,6 +21,7 @@ apps/desktop/src-tauri/gen
 /.worktrees/
 /.codebase-memory/
 /.codex/
+/.impeccable/critique/
 /recordings/
 /reports/
 /logs/

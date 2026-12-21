@@ -17,7 +17,9 @@ gap or have an improvement in mind, explain it to the maintainer and ask for
 confirmation. After approval, update the FigCraft workspace, then implement
 the revised design. Compare the running UI with the approved frame before
 calling the work complete. When implementation lands, clean up the affected
-FigCraft flows and update their entry points, previews, and design guide.
+FigCraft flows and update their entry points and the design guide.
+Refer to designs by page, section and frame. Keep temporary review exports
+out of Git. Select screenshots of the finished app before the final release.
 Preserve approved states and decision history. [FigCraft workflow](docs/design/README.md#implementing-a-design)
 
 Keep all design work in `docs/design/Sideband workspace.figcraft`; never add

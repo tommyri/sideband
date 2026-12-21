@@ -15,8 +15,8 @@ desktop frames 1440 × 900, as elsewhere in the workspace. Settings sheets reuse
 ## Writing with server emoji · #157
 
 The [approved editor walkthrough](../plan/tasks/T-164-inline-composer-emoji.md#figcraft-review)
-starts in **Chat and voice → Inline emoji · #157**. See the [desktop selection](composer-emoji-preview.png)
-and [compact edit](composer-edit-preview.png). Move the caret across a custom emoji in
+starts in **Chat and voice → Inline emoji · #157**. See **Inline emoji · Selection · desktop**
+and **Writing on compact screens · #157 → Inline emoji · Edit · compact**. Move the caret across a custom emoji in
 one step. Copy, cut and send preserve the spelling of each shortcode. Code, mentions
 and standard shortcodes stay literal in the draft. A removed image returns to its
 original text even when a later upload uses the same name.
@@ -111,7 +111,6 @@ These were not in the answers or the specs. They were approved with the drawings
 All on **Design system → Emoji and reactions · components**, and summarised in [DESIGN.md](../../DESIGN.md#components). Custom emoji, picker cells, reaction counters,
 the add chip, the toolbar and toasts in the chat and settings frames are instances of these. Buttons and a few
 overlays are still drawn frames; see Known rough edges.
-[Components preview](emoji-reactions-components-preview.png)
 
 - **Custom emoji / name**: seven sample server images drawn as vectors (`tapeloop`, `nightshift`, `mic_drop`,
   `vinyl_spin`, `lgtm`, `green_room`, `soundcheck`). `:lgtm:` is 2:1 to show a non-square image centred in its square
@@ -180,13 +179,6 @@ On **Server administration → Custom emoji · #78** (Manage emoji only):
 | Emoji limits · saved · compact | “Emoji limits saved.” beside Save limits |
 | Discard the emoji limit changes? · compact | The Settings leave guard, Keep editing focused |
 
-Previews: [inline](custom-emoji-inline-preview.png) · [suggestions](custom-emoji-suggestions-preview.png) ·
-[management page](custom-emoji-settings-preview.png) · [crop kept square](custom-emoji-add-preview.png) ·
-[crop unlocked](custom-emoji-crop-unlocked-preview.png) · [validation copy](custom-emoji-validation-preview.png) ·
-[role editor](emoji-permissions-preview.png) · [picker at the limit](emoji-limit-picker-preview.png) ·
-[picker at the limit, compact](emoji-limit-picker-compact-preview.png) · [limit dialog](emoji-limit-dialog-preview.png) ·
-[limit dialog, compact](emoji-limit-dialog-compact-preview.png)
-
 ## #99 · Emoji picker
 
 On **Chat and voice → Emoji picker · #99**. The picker is 352 × 420 and opens above the composer's Emoji tool. Night
@@ -211,11 +203,6 @@ Shift is the first tab and section, then Recently used and the standard categori
 | Emoji picker · after adding :tapeloop: | The picker back after Add emoji, keyboard position on the new emoji, “Night Shift · Added by you” |
 | Note · Reduced motion | First frame of animated emoji |
 | Note · Tab order | The tabs in order, and when Recently used and Night Shift are hidden |
-
-Previews: [desktop](emoji-picker-preview.png) · [compact](emoji-picker-compact-preview.png) ·
-[right-click your own](emoji-picker-remove-preview.png) · [right-click someone else’s](emoji-picker-copy-preview.png) ·
-[without Create emoji](emoji-picker-no-create-preview.png) ·
-[after adding](emoji-picker-after-adding-preview.png)
 
 ## #79 · Reactions
 
@@ -254,13 +241,6 @@ On **Server administration → Reactions · #79**, the Reactions section of the 
 it: **Server settings · Reactions · nothing changed · compact**, **· edited**, **· saving**, **· saved**,
 **· save failed**, **· value above the maximum** (120 refused with “Enter a number from 1 to 100.”), **· loading**
 and **· could not load**, with **Note · Who sees this**.
-
-Previews: [desktop](reactions-preview.png) · [compact wrapping and focus](reactions-compact-preview.png) ·
-[add reaction](add-reaction-preview.png) · [toast](reaction-toast-preview.png) ·
-[toast, desktop](reaction-toast-desktop-preview.png) · [who reacted, more than 10](who-reacted-preview.png) ·
-[everyone who reacted](who-reacted-everyone-preview.png) ·
-[everyone who reacted, desktop](who-reacted-everyone-desktop-preview.png) ·
-[reaction limits](reaction-limits-preview.png)
 
 ## Copy used
 
@@ -430,7 +410,7 @@ settled:
 The frames this replaced, with what each superseded, are listed in
 [decisions.md](decisions.md#emoji-and-reactions-as-built-2026-12-11).
 
-## Rebuilding the sections and previews
+## Rebuilding the sections
 
 [`replay/emoji-and-reactions/run.py`](replay/emoji-and-reactions/run.py) rebuilds the sections, like the other
 scripts in `replay/`. It drives the FigCraft CLI (0.18) through its MCP server:
@@ -465,38 +445,7 @@ workspace from before it and refuses one it has already changed:
 python3 -I docs/design/replay/emoji-rate-limit-wording.py BEFORE.figcraft "docs/design/Sideband workspace.figcraft"
 ```
 
-The previews are exported with:
-
-```sh
-workspace="docs/design/Sideband workspace.figcraft"
-figcraft-cli export "$workspace" --node 'Custom emoji in messages · desktop' -o docs/design/custom-emoji-inline-preview.png
-figcraft-cli export "$workspace" --node 'Custom emoji · : suggestions · compact' -o docs/design/custom-emoji-suggestions-preview.png
-figcraft-cli export "$workspace" --node 'Emoji · Manage emoji · compact' -o docs/design/custom-emoji-settings-preview.png
-figcraft-cli export "$workspace" --node 'Add emoji · crop kept square' -o docs/design/custom-emoji-add-preview.png
-figcraft-cli export "$workspace" --node 'Add emoji · crop unlocked, image keeps its shape' -o docs/design/custom-emoji-crop-unlocked-preview.png
-figcraft-cli export "$workspace" --node 'Add emoji · validation messages' -o docs/design/custom-emoji-validation-preview.png
-figcraft-cli export "$workspace" --node 'Create role · emoji and reaction permissions' -o docs/design/emoji-permissions-preview.png
-figcraft-cli export "$workspace" --node 'Emoji picker · server at its emoji limit · desktop' -o docs/design/emoji-limit-picker-preview.png
-figcraft-cli export "$workspace" --node 'Emoji picker · server at its emoji limit · compact' -o docs/design/emoji-limit-picker-compact-preview.png
-figcraft-cli export "$workspace" --node 'Add emoji · server at its emoji limit · desktop' -o docs/design/emoji-limit-dialog-preview.png
-figcraft-cli export "$workspace" --node 'Add emoji · server at its emoji limit · compact' -o docs/design/emoji-limit-dialog-compact-preview.png
-figcraft-cli export "$workspace" --node 'Emoji picker · from the composer · desktop' -o docs/design/emoji-picker-preview.png
-figcraft-cli export "$workspace" --node 'Emoji picker · from the composer · compact' -o docs/design/emoji-picker-compact-preview.png
-figcraft-cli export "$workspace" --node 'Emoji picker · right-click your own emoji' -o docs/design/emoji-picker-remove-preview.png
-figcraft-cli export "$workspace" --node 'Emoji picker · right-click someone else’s emoji' -o docs/design/emoji-picker-copy-preview.png
-figcraft-cli export "$workspace" --node 'Emoji picker · without Create emoji' -o docs/design/emoji-picker-no-create-preview.png
-figcraft-cli export "$workspace" --node 'Emoji picker · after adding :tapeloop:' -o docs/design/emoji-picker-after-adding-preview.png
-figcraft-cli export "$workspace" --node 'Reactions · counters and hover · desktop' -o docs/design/reactions-preview.png
-figcraft-cli export "$workspace" --node 'Reactions · wrapping and keyboard focus · compact' -o docs/design/reactions-compact-preview.png
-figcraft-cli export "$workspace" --node 'Add reaction · picker from the message · desktop' -o docs/design/add-reaction-preview.png
-figcraft-cli export "$workspace" --node 'Reaction not added · toast · compact' -o docs/design/reaction-toast-preview.png
-figcraft-cli export "$workspace" --node 'Reaction not added · toast · desktop' -o docs/design/reaction-toast-desktop-preview.png
-figcraft-cli export "$workspace" --node 'Who reacted · more than 10 names · desktop' -o docs/design/who-reacted-preview.png
-figcraft-cli export "$workspace" --node 'Who reacted · everyone, grouped by emoji · compact' -o docs/design/who-reacted-everyone-preview.png
-figcraft-cli export "$workspace" --node 'Who reacted · everyone, grouped by emoji · desktop' -o docs/design/who-reacted-everyone-desktop-preview.png
-figcraft-cli export "$workspace" --node 'Server settings · Reactions · edited · compact' -o docs/design/reaction-limits-preview.png
-figcraft-cli export "$workspace" --node 'Emoji and reactions · components' -o docs/design/emoji-reactions-components-preview.png
-```
+For a temporary comparison, [export a frame for review](README.md#export-a-frame-for-review).
 
 ## Known rough edges
 

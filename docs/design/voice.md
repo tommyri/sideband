@@ -55,18 +55,24 @@ within that picker. Begin capture only after Share. A window includes its
 app’s other windows. A display includes computer audio across all displays.
 Exclude Sideband in both cases. If that cannot be guaranteed, use video
 only. Never broaden a window capture when its app is silent or unavailable.
-In the [live row](live-share-preview.png), LIVE opens [share details](live-details-preview.png)
+In the live row, LIVE opens share details
 with the viewer count, sound scope, quality, frame rate, bitrate and
 connection status. The compact row uses labeled icons for both stop
 actions and voice controls. Stop sound releases capture until a new
 share. Stop sharing ends both. Keep permission and quality warnings
 visible even with details closed.
 
-On the [viewer](share-volume-preview.png), the first share with sound
+In the viewer, the first share with sound
 starts at 50%. Each additional share starts muted. Keep volume, mute and
 **Lower sound during conversation** with that share while it moves
 between the room, fullscreen, mini player and pop-out. Escape closes the
 volume panel before leaving fullscreen. Video-only shares have no speaker.
+
+In the [FigCraft workspace](Sideband%20workspace.figcraft), open **Chat and voice**.
+Under **One row · #198**, compare **One row · Sharing screen · desktop** and
+**One row · Details screen · desktop**. The volume strip is in **Room sound · #210 →
+Room · Sound at 50% · desktop**. The earlier overlay is in **Listening to a share · #198 →
+Room · Volume · 50% · desktop**.
 
 Use an independent music encoder and receiver for each such publication.
 Skip mic processing and local speaking gates. The [app audio datagram](../plan/02-protocol.md#42-screen-share-audio-kind-2)

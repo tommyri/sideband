@@ -235,5 +235,6 @@ mode. Shortened the compact name tabs to leave room for Prefer full
 quality and kept the thumbnail volume menu clear of the main picture.
 The maintainer approved the designs and interaction plan. The sections
 now live on the two themed pages. All 173 screens remain reachable from
-the 13 entry points after promotion. The [desktop](../../design/watching-together-preview.png)
-and [compact](../../design/watching-compact-preview.png) previews show Focus.
+the 13 entry points after promotion. For the original layout, open
+**Chat and voice → Archive · Watching together · #200** and compare
+**Focus · Mina · desktop** with **Focus · Mina · compact**.
