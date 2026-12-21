@@ -482,12 +482,12 @@ it('retries a failed check without sharing, offers help and uses the only workin
   expect(screen.queryByText('Get help')).toBeNull()
   fireEvent.click(screen.getByRole('switch'))
   fireEvent.click(screen.getByText('Try again'))
-  expect(api.sources).toHaveBeenLastCalledWith('server', true, 'display:1')
+  expect(api.sources).toHaveBeenLastCalledWith('server', true, 'display:1', undefined)
   expect(await screen.findByText('Get help')).toBeVisible()
   expect(screen.getByRole('radio')).toBeChecked()
   fireEvent.click(screen.getByText('Try again'))
   expect(await screen.findByText(/only available quality/)).toBeVisible()
-  expect(api.sources).toHaveBeenLastCalledWith('server', true, 'second')
+  expect(api.sources).toHaveBeenLastCalledWith('server', true, 'second', undefined)
   expect(screen.getByLabelText('Quality')).not.toHaveAttribute('aria-haspopup')
   expect(screen.getByRole('switch')).not.toBeChecked()
   expect(share).toBeEnabled()
@@ -539,6 +539,42 @@ it('keeps the live quality on rejection and remembers only a successful retry', 
     state: 'sharing',
     sound: 'on',
   })
+})
+
+it('keeps minimized quality private until the original window successfully resumes', async () => {
+  publish({
+    state: 'paused',
+    display: false,
+    source: 'Studio',
+    sound: 'off',
+    reason: 'minimized',
+    resumeSound: true,
+  })
+  vi.mocked(api.change).mockResolvedValueOnce()
+  render(<StreamControls server="server" channel="room" connected />)
+  fireEvent.click(screen.getByRole('button', { name: /Share details/ }))
+  fireEvent.click(screen.getByLabelText('Quality'))
+  fireEvent.click(screen.getByRole('menuitemradio', { name: /720p/ }))
+  await waitFor(() => expect(screen.getByLabelText('Quality')).toHaveTextContent('720p'))
+  const pending = useStreams.getState().views.server!.share!
+  expect(pending).toMatchObject({
+    state: 'paused',
+    sound: 'off',
+    resumeSound: true,
+    viewers: 2,
+    preset: '1080p30',
+    resumePreset: '720p30',
+  })
+  act(() => publish({ ...pending, reason: null }))
+  expect(api.privacy).not.toHaveBeenCalled()
+  vi.mocked(api.privacy).mockRejectedValueOnce(new Error('could not start encoder'))
+  fireEvent.click(screen.getByRole('button', { name: 'Resume Studio' }))
+  expect(await screen.findByText('Studio couldn’t start')).toBeVisible()
+  expect(screen.getByLabelText('Quality')).toHaveTextContent('720p')
+  expect(localStorage.getItem('sideband.share.server')).toBeNull()
+  act(() => publish({ id: 'replacement', source: 'Screen 2' }))
+  expect(screen.getByLabelText('Quality')).toHaveTextContent('Quality')
+  expect(localStorage.getItem('sideband.share.server')).toBeNull()
 })
 
 it('isolates pending quality requests and delayed replies across source changes', async () => {
@@ -609,6 +645,7 @@ it('opens previews only after Pause, preserves an explicit opt-out and never res
     pause({ ...live, state: 'paused', id: 'paused', sound: 'off', resumeSound: true }),
   )
   fireEvent.click(await screen.findByLabelText('Studio, Other'))
+  expect(api.sources).toHaveBeenCalledWith('server', false, undefined, 'paused')
   const sound = screen.getByRole('switch', { name: 'Share sound' })
   expect(sound).toBeChecked()
   fireEvent.click(screen.getByLabelText('Studio, Restarted'))

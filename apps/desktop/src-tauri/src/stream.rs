@@ -35,7 +35,9 @@ pub struct ShareView {
     id: String,
     sound: sound::Live,
     reason: Option<&'static str>,
+    pause_origin: Option<privacy::PauseOrigin>,
     resume_sound: bool,
+    resume_preset: Option<&'static str>,
     preview_error: Option<&'static str>,
     #[serde(skip)]
     preview: Option<preview::Target>,
@@ -194,8 +196,16 @@ pub async fn screen_sources(
     server_id: String,
     refresh: bool,
     retry: Option<String>,
+    previous_share: Option<String>,
 ) -> Result<Vec<SourceView>, ApiError> {
     let server = parse_server_id(&server_id)?;
+    if let Some(id) = &previous_share {
+        let active = lock(&state.active);
+        let active = active
+            .as_ref()
+            .ok_or_else(|| error("The share has ended."))?;
+        lock(&active.status).begin_switch(&server_id, id)?;
+    }
     let (revision, previous) = {
         let mut picker = lock(&state.sources);
         let previous = retry
@@ -219,7 +229,11 @@ pub async fn screen_sources(
     let mut prepared = BTreeMap::new();
     let consent = lock(&state.active).as_ref().and_then(|active| {
         let s = lock(&active.status);
-        (s.server == server_id && s.state == "paused" && s.resume_sound).then(|| s.consent.clone())
+        (s.server == server_id
+            && previous_share.as_ref() == Some(&s.id)
+            && s.state == "paused"
+            && s.resume_sound)
+            .then(|| s.consent.clone())
     });
     for view in &mut views {
         if let Some(source) = registry.remove(&view.id) {

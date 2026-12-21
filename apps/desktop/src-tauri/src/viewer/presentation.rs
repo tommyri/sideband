@@ -80,10 +80,17 @@ impl Viewer {
                 child.route_clicks(&lock(&self.stats).label)?;
             }
             child.place(rect)?;
-            self.output.send_modify(|out| {
-                out.target = Some(child);
+            // The worker may have closed while the UI thread created the child.
+            if !self.output.send_if_modified(|out| {
+                if out.closed {
+                    return false;
+                }
+                out.target = Some(child.clone());
                 out.paused = false;
-            });
+                true
+            }) {
+                child.place(None)?;
+            }
         } else if old.paused {
             self.output.send_modify(|out| out.paused = false);
         }

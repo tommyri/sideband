@@ -1,5 +1,5 @@
 //! Sender recommendations and live controls. No capture handles cross IPC.
-use super::{ApiError, Sharing, error, lock, native};
+use super::{ApiError, ShareView, Sharing, error, lock, native};
 use serde::Serialize;
 use ss_video::{
     EncoderConfig, EncoderProbe, Preset, PresetSupport, ProbeResult, Size, Source, rate::RateReason,
@@ -143,6 +143,21 @@ pub(super) struct Change {
     pub done: oneshot::Sender<Result<(), String>>,
 }
 
+impl ShareView {
+    fn queue_for_resume(&mut self, preset: Preset) -> Result<(), ApiError> {
+        let eligible = match self.reason {
+            Some("minimized") => true,
+            None | Some("failed") => self.resume_preset.is_some(),
+            _ => false,
+        };
+        if self.state != "paused" || !eligible {
+            return Err(error("That quality is unavailable."));
+        }
+        self.resume_preset = Some(name(preset));
+        Ok(())
+    }
+}
+
 #[tauri::command]
 pub async fn change_share_quality(
     state: tauri::State<'_, Sharing>,
@@ -157,14 +172,16 @@ pub async fn change_share_quality(
         let active = active
             .as_ref()
             .ok_or_else(|| error("The share has ended."))?;
-        let status = lock(&active.status);
+        let mut status = lock(&active.status);
         if status.transition.is_some()
-            || status.state != "sharing"
             || status.id != id
             || status.server != server_id
             || !status.quality.available.contains(&name(preset))
         {
             return Err(error("That quality is unavailable."));
+        }
+        if status.state != "sharing" {
+            return status.queue_for_resume(preset);
         }
         active
             .changes
@@ -208,7 +225,7 @@ impl Meter {
     }
     pub fn sample(
         &mut self,
-        status: &mut super::ShareView,
+        status: &mut ShareView,
         reason: RateReason,
         performance: &Performance,
     ) {
@@ -256,7 +273,26 @@ impl Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stream::ShareView;
+
+    #[test]
+    fn minimized_quality_is_pending_until_resume() {
+        let mut status = ShareView {
+            state: "paused".into(),
+            preset: "1080p30",
+            ..ShareView::default()
+        };
+        assert!(status.queue_for_resume(Preset::Hd30).is_err());
+        status.reason = Some("minimized");
+        status.queue_for_resume(Preset::Hd30).unwrap();
+        assert_eq!(status.resume_preset, Some("720p30"));
+        assert_eq!(status.preset, "1080p30");
+        assert_eq!(status.state, "paused");
+        status.reason = None;
+        status.queue_for_resume(Preset::FullHd60).unwrap();
+        status.reason = Some("closed");
+        assert!(status.queue_for_resume(Preset::Hd30).is_err());
+        assert_eq!(status.resume_preset, Some("1080p60"));
+    }
 
     #[tokio::test]
     async fn caches_working_presets_only_until_retry_expiry_or_failure() {

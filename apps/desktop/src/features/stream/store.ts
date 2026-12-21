@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { useVoiceStore } from '../voice/store'
 import { isTauri } from '../../lib/tauri'
-import { snapshot, start, watch, type Share, type Snapshot, type Watching } from './api'
+import { remember, snapshot, start, watch, type Share, type Snapshot, type Watching } from './api'
 
 export const useStreams = create<{
   views: Record<string, Snapshot>
@@ -61,11 +61,15 @@ export function replaceShare(previousId: string, share: Share) {
   useStreams.setState(({ views }) => ({ views: { ...views, [server]: { ...current, share } } }))
   return true
 }
-export function updateShare(share: Share, patch: Partial<Pick<Share, 'sound' | 'preset'>>) {
+export function updateShare(
+  share: Share,
+  patch: Partial<Pick<Share, 'sound' | 'preset'>> | Pick<Share, 'resumePreset'>,
+) {
   const { server, id } = share
   const view = useStreams.getState().views[server]
   const active = view?.share
-  if (!view || active?.id !== id || active.state !== 'sharing') return false
+  const state = 'resumePreset' in patch ? 'paused' : 'sharing'
+  if (!view || active?.id !== id || active.state !== state) return false
   epochs.set(server, (epochs.get(server) ?? 0) + 1)
   useStreams.setState(({ views }) => ({
     views: { ...views, [server]: { ...view, share: { ...active, ...patch } } },
@@ -141,7 +145,18 @@ export function useStreamPolling(server?: string) {
         const revision = captureRevision
         try {
           const view = await snapshot(server)
-          if (live && generation === current && epoch === epochs.get(server))
+          if (live && generation === current && epoch === epochs.get(server)) {
+            // Automatic resume completes on the capture worker, without a button reply.
+            const previous = useStreams.getState().views[server]?.share
+            const next = view.share
+            if (
+              previous?.pauseOrigin === 'minimized' &&
+              previous.server === server &&
+              next?.server === server &&
+              next.state === 'sharing' &&
+              previous.resumePreset === next.preset
+            )
+              remember(server, next.preset, next.cursor)
             useStreams.setState((s) => {
               const broadcasting =
                 starting || revision !== captureRevision
@@ -152,6 +167,7 @@ export function useStreamPolling(server?: string) {
                 ? s
                 : { views: { ...s.views, [server]: view }, broadcasting }
             })
+          }
         } catch {
           if (live && generation === current && epoch === epochs.get(server))
             useStreams.setState((s) => {

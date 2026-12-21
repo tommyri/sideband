@@ -68,12 +68,15 @@ function miniBounds(root: HTMLElement) {
 /** Only placement crosses IPC. No frame data is exposed to the webview. */
 export function useVideoLayout(labels: string[], report: (message: string) => void) {
   const ref = useRef<HTMLDivElement>(null)
+  const active = useRef(new Set<string>())
   const failure = useEffectEvent(report)
   const key = labels.join(' ')
   useLayoutEffect(() => {
     const root = ref.current
     if (!root || !key) return
     const tracks = key.split(' ')
+    const mounted = active.current
+    for (const label of tracks) mounted.add(label)
     const previous = new Map<string, string>()
     let live = true
     let composer: Element | null = null
@@ -160,11 +163,13 @@ export function useVideoLayout(labels: string[], report: (message: string) => vo
       window.removeEventListener('resize', sync)
       document.removeEventListener('scroll', schedule, true)
       document.removeEventListener('visibilitychange', sync)
-      // A changing list of watches reuses the same root and subscriptions.
-      // Only a genuine unmount should suspend the entire room.
+      // The stage can outlive one of its native pictures. Let the next
+      // layout reclaim surviving labels before hiding the removed ones.
+      for (const label of tracks) mounted.delete(label)
       queueMicrotask(() => {
-        if (root.isConnected) return
-        for (const label of tracks) void position(label, null, true, false).catch(() => {})
+        for (const label of tracks) {
+          if (!mounted.has(label)) void position(label, null, true, false).catch(() => {})
+        }
       })
     }
   }, [key])

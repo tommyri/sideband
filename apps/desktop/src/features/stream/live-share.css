@@ -200,6 +200,15 @@
   font-size: 13px;
   font-weight: 400;
 }
+.resume-quality {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+.resume-quality + .recovery-actions {
+  margin-top: 8px;
+}
 .recovery-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 200px;

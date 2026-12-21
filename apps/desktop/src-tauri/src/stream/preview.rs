@@ -3,7 +3,7 @@
 use super::{ShareView, Sharing, lock};
 use crate::{
     viewer::renderer,
-    viewer_gpu::{Gpu, Target as _},
+    viewer_gpu::Gpu,
     viewer_host::{Child, Rect},
 };
 use std::{
@@ -132,12 +132,7 @@ impl<'a> Preview<'a> {
     fn hide(&self) {
         let child = self.target.borrow().clone();
         if let Some(child) = child {
-            let _ = child.parent().run_on_main_thread({
-                let child = child.clone();
-                move || {
-                    let _ = child.place(None);
-                }
-            });
+            child.hide();
         }
     }
 }

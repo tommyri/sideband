@@ -53,6 +53,8 @@ export function StreamControls({
       const next = paused && changeSource ? share : await api.privacy(share.id, !paused)
       if (next.state !== 'paused' && next.state !== 'sharing') return
       if (!replaceShare(share.id, next)) return
+      if (next.state === 'sharing' && share.resumePreset === next.preset)
+        api.remember(server, next.preset, next.cursor)
       if (changeSource && next.state === 'paused') setSwitching(next)
     } catch (e) {
       if (paused)

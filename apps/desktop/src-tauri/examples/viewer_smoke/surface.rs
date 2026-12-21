@@ -189,7 +189,15 @@ fn check_popup(app: &tauri::AppHandle) {
 }
 
 fn check_layout(gpu: &mut Gpu, child: &Arc<Child>, rect: Rect) {
-    position(child, None);
+    child.hide();
+    let until = Instant::now() + Duration::from_secs(2);
+    while child.size().unwrap().width != 0 {
+        assert!(
+            Instant::now() < until,
+            "picture survived while the GPU held its surface"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(!gpu.draw_timed(None, None, None).unwrap());
     position(
         child,

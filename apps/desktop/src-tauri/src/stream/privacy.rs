@@ -7,16 +7,36 @@ use ss_client_core::media::ScreenShareSession;
 use ss_video::{PublisherConfig, SourceKind};
 use std::time::Duration;
 use tauri::{Manager, State};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 type Reply = oneshot::Sender<Result<(), String>>;
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum PauseOrigin {
+    Minimized,
+    Interrupted,
+    User,
+}
+
+/// A recoverable interruption keeps the track paused. None ends publication.
+fn pause_reason(
+    kind: SourceKind,
+    unavailable: Option<&'static str>,
+    error: Option<&ss_video::Error>,
+) -> Option<&'static str> {
+    match (kind, unavailable, error) {
+        // Capture can end before the OS reports a minimize. Keep checking
+        // the original window while paused. A portal has no window identity.
+        (SourceKind::Window, Some("closed"), _)
+        | (SourceKind::Portal, None, Some(ss_video::Error::SourceEnded)) => None,
+        (_, reason, _) => Some(reason.unwrap_or("failed")),
+    }
+}
+
 pub(super) enum Command {
     Pause(Reply),
-    Resume(
-        Option<Box<Selection>>,
-        Reply,
-        tokio::sync::watch::Receiver<bool>,
-    ),
+    Resume(Option<Box<Selection>>, Reply, watch::Receiver<bool>),
 }
 
 #[derive(Clone)]
@@ -80,9 +100,11 @@ impl Selection {
         status.display = source.kind == SourceKind::Display;
         status.source = source.app.clone().unwrap_or_else(|| source.label.clone());
         status.preset = quality::name(self.config.preset);
+        status.resume_preset = None;
         status.quality = self.quality.clone();
         status.cursor = self.config.cursor;
         status.reason = None;
+        status.pause_origin = None;
         status.resume_sound = false;
         status.sound = sound::Live::attach(session);
         status.consent = self.audio.clone();
@@ -124,7 +146,7 @@ pub async fn share_privacy(
     replacement: Option<Replacement>,
 ) -> Result<ShareView, ApiError> {
     let (done, reply) = oneshot::channel();
-    let (cancel, cancelled) = tokio::sync::watch::channel(false);
+    let (cancel, cancelled) = watch::channel(false);
     let request = if paused {
         Command::Pause(done)
     } else {
@@ -167,6 +189,76 @@ pub async fn share_privacy(
     Ok(status.clone())
 }
 
+impl ShareView {
+    fn paused(&mut self, reason: Option<&'static str>) {
+        self.id = Id::generate().to_string();
+        self.state = "paused".into();
+        self.reason = reason;
+        // Keep the cause even when restoring the window clears the notice.
+        self.pause_origin = Some(match reason {
+            // A Pause command can arrive while the relay acknowledges an
+            // automatic pause. The user's request takes precedence.
+            _ if self.transition.is_some() => PauseOrigin::User,
+            None => PauseOrigin::User,
+            Some("minimized") if self.kind == Some(SourceKind::Window) => PauseOrigin::Minimized,
+            Some(_) => PauseOrigin::Interrupted,
+        });
+    }
+
+    /// Opening Change source turns even an automatic pause into a deliberate one.
+    pub(super) fn begin_switch(&mut self, server: &str, id: &str) -> Result<(), ApiError> {
+        if self.server != server
+            || self.id != id
+            || self.state != "paused"
+            || self.transition.is_some()
+        {
+            return Err(error("The share changed."));
+        }
+        self.pause_origin = Some(PauseOrigin::User);
+        Ok(())
+    }
+
+    fn should_end_on_loss(&self, reason: Option<&str>) -> bool {
+        matches!(
+            self.pause_origin,
+            Some(PauseOrigin::Minimized | PauseOrigin::Interrupted)
+        ) && self.kind == Some(SourceKind::Window)
+            && reason == Some("closed")
+    }
+
+    /// Only a minimize that interrupted a live window can restart capture.
+    /// Reserve the transition under the same lock used by Change source.
+    fn observe_source(&mut self, reason: Option<&'static str>) -> Option<watch::Receiver<bool>> {
+        if self.state != "paused" || self.reason == Some("closed") {
+            return None;
+        }
+        if self.pause_origin == Some(PauseOrigin::Minimized) {
+            if reason.is_none() && self.transition.is_none() {
+                // Keep Resume disabled until the first picture is published.
+                let (cancel, cancelled) = watch::channel(false);
+                self.transition = Some(cancel);
+                return Some(cancelled);
+            }
+            // Regranting access or recovering from an error requires Resume.
+            if reason.is_some() && reason != Some("minimized") {
+                self.pause_origin = Some(PauseOrigin::Interrupted);
+            }
+        }
+        self.reason = reason.or(self.reason.filter(|r| *r == "failed"));
+        None
+    }
+
+    fn restore_failed(&mut self, unavailable: Option<&'static str>) {
+        self.transition = None;
+        self.reason = unavailable.or(Some("failed"));
+        // Minimizing again while the first picture is loading is still
+        // recoverable. Never loop on an encoder or permission failure.
+        if unavailable != Some("minimized") {
+            self.pause_origin = Some(PauseOrigin::Interrupted);
+        }
+    }
+}
+
 impl Publisher {
     pub(super) async fn publish(
         &self,
@@ -188,11 +280,17 @@ impl Publisher {
                 if status.state == "stopping" {
                     return Ok(());
                 }
+                if ready.is_none() {
+                    // Automatic restoration has no IPC caller to release the transition.
+                    status.transition = None;
+                }
                 selection.live(&mut status, &session);
             }
             if let Some(reply) = ready.take() {
                 let _ = reply.send(Ok(()));
             }
+            let kind = selection.config.source.kind;
+            let mut capture_ended = false;
             let (reason, ack) = tokio::select! {
                 biased;
                 cmd = actions.recv() => match cmd {
@@ -203,14 +301,21 @@ impl Publisher {
                     }
                     None => return Ok(()),
                 },
-                reason = selection.loss() => (Some(reason), None),
+                reason = selection.loss() => (pause_reason(kind, Some(reason), None), None),
                 result = self.frames(&mut session, &mut changes) => match result {
-                    Err(ScreenShareError::Video(_)) =>
-                        (Some(selection.unavailable().unwrap_or("failed")), None),
+                    Err(ScreenShareError::Video(e)) => {
+                        capture_ended = matches!(e, ss_video::Error::SourceEnded);
+                        (pause_reason(kind, selection.unavailable(), Some(&e)), None)
+                    },
                     Err(other) => return Err(other.to_string()),
                     Ok(()) => return Ok(()),
                 },
             };
+            if reason.is_none() && ack.is_none() {
+                // Exit through the same ordered StopStream as Stop sharing.
+                lock(&self.status).state = "stopping".into();
+                return Ok(());
+            }
             {
                 let mut status = lock(&self.status);
                 selection.config.preset =
@@ -225,20 +330,26 @@ impl Publisher {
                 status.fps = 0.;
                 status.bitrate = 0.;
                 status.limit = None;
-                status.reason = reason;
             }
             drop(session);
             self.handle
                 .pause_stream(track)
                 .await
                 .map_err(|e| e.to_string())?;
+            // Capture can report loss just before the window manager
+            // reports the minimize. Recheck after the relay round trip.
+            let reason = if capture_ended && reason == Some("failed") && kind == SourceKind::Window
+            {
+                selection.unavailable().or(reason)
+            } else {
+                reason
+            };
             {
                 let mut status = lock(&self.status);
                 if status.state == "stopping" {
                     return Ok(());
                 }
-                status.id = Id::generate().to_string();
-                status.state = "paused".into();
+                status.paused(reason);
                 // Only share_privacy clears its transition after the reply.
                 // Otherwise the old pause can clear a newer resume's cancel token.
             }
@@ -248,8 +359,12 @@ impl Publisher {
             if let Some(reply) = ack {
                 let _ = reply.send(Ok(()));
             }
-            (session, selection, ready) =
-                self.wait_for_resume(track, selection, &mut actions).await?;
+            let Some((resumed, next, reply)) =
+                self.wait_for_resume(track, selection, &mut actions).await?
+            else {
+                return Ok(());
+            };
+            (session, selection, ready) = (resumed, next, reply);
         }
     }
 
@@ -275,21 +390,21 @@ impl Publisher {
         if !permitted() {
             return Err("The source is unavailable.".into());
         }
-        let mut session = tokio::select! {
+        // The source may close after publication but before the first encoded frame.
+        tokio::select! {
             biased;
-            _ = selection.loss() => return Err("The source is unavailable.".into()),
-            session = selection.audio.start(
-                self.handle.clone(), selection.config.clone(), resume, permitted,
-            ) => session.inspect_err(|_| self.app.state::<Sharing>().capabilities.invalidate()).map_err(|e| e.to_string())?,
-        };
-        while session.stats().frames == 0 {
-            session
-                .publish_next()
-                .await
-                .inspect_err(|_| self.app.state::<Sharing>().capabilities.invalidate())
-                .map_err(|e| e.to_string())?;
+            _ = selection.loss() => Err("The source is unavailable.".into()),
+            result = async {
+                let mut session = selection.audio.start(
+                    self.handle.clone(), selection.config.clone(), resume, permitted,
+                ).await?;
+                while session.stats().frames == 0 {
+                    session.publish_next().await?;
+                }
+                Ok::<_, ScreenShareError>(session)
+            } => result.inspect_err(|_| self.app.state::<Sharing>().capabilities.invalidate())
+                .map_err(|e| e.to_string()),
         }
-        Ok(session)
     }
 
     async fn wait_for_resume(
@@ -297,7 +412,7 @@ impl Publisher {
         track: u32,
         selection: Selection,
         actions: &mut mpsc::Receiver<Command>,
-    ) -> Result<(ScreenShareSession, Selection, Option<Reply>), String> {
+    ) -> Result<Option<(ScreenShareSession, Selection, Option<Reply>)>, String> {
         let mut events = self
             .app
             .state::<crate::state::AppState>()
@@ -306,8 +421,14 @@ impl Publisher {
             .subscribe();
         let mut timer = tokio::time::interval(Duration::from_millis(300));
         loop {
-            let action = tokio::select! {
-                cmd = actions.recv() => cmd.ok_or("Share ended.")?,
+            let (next, reply, mut cancel) = tokio::select! {
+                cmd = actions.recv() => match cmd.ok_or("Share ended.")? {
+                    Command::Pause(reply) => {
+                        let _ = reply.send(Ok(()));
+                        continue;
+                    }
+                    Command::Resume(next, reply, cancel) => (next, Some(reply), cancel),
+                },
                 event = events.recv() => {
                     match event {
                         Ok(ss_client_core::ClientEvent::SubscriberHint { track: id, viewer_count, .. }) if track == id =>
@@ -321,45 +442,55 @@ impl Publisher {
                     if !self.store.read().tracks.contains_key(&track) { return Err("Share ended.".into()); }
                     let reason = selection.unavailable();
                     let mut status = lock(&self.status);
-                    if status.reason != Some("closed") {
-                        status.reason = reason.or(status.reason.filter(|r| *r == "failed"));
+                    // Games can minimize or stop producing frames just before exiting.
+                    if status.should_end_on_loss(reason) {
+                        status.state = "stopping".into();
+                        return Ok(None);
                     }
-                    continue;
+                    let Some(cancel) = status.observe_source(reason) else { continue };
+                    (None, None, cancel)
                 }
             };
-            let (next, reply, mut cancel) = match action {
-                Command::Pause(reply) => {
-                    let _ = reply.send(Ok(()));
-                    continue;
-                }
-                Command::Resume(next, reply, cancel) => (next, reply, cancel),
-            };
-            if next.is_none()
-                && (lock(&self.status).reason == Some("closed")
+            let next = if let Some(replacement) = next {
+                *replacement
+            } else {
+                if (lock(&self.status).reason == Some("closed")
                     || selection.unavailable().is_some())
-            {
-                let _ = reply.send(Err("Choose another source.".into()));
-                continue;
-            }
-            let next = next.map_or_else(|| selection.clone(), |next| *next);
+                    && let Some(reply) = reply
+                {
+                    let _ = reply.send(Err("Choose another source.".into()));
+                    continue;
+                }
+                // Keep the original selection intact if opening it fails.
+                let mut original = selection.clone();
+                if let Some(preset) = lock(&self.status).resume_preset {
+                    original.config.preset = quality::parse(preset).map_err(|e| e.message)?;
+                }
+                original
+            };
             let result = tokio::select! {
                 biased;
                 _ = cancel.changed() => Err("Cancelled.".into()),
                 result = self.open(&next, Some(track)) => result,
             };
             match result {
-                Ok(session) => return Ok((session, next, Some(reply))),
+                Ok(session) => return Ok(Some((session, next, reply))),
                 Err(e) => {
                     // The resume request may already have reached the relay.
                     self.handle
                         .pause_stream(track)
                         .await
                         .map_err(|e| e.to_string())?;
-                    let mut status = lock(&self.status);
-                    if status.reason.is_none() && !*cancel.borrow() {
-                        status.reason = Some("failed");
+                    if let Some(reply) = reply {
+                        let mut status = lock(&self.status);
+                        if status.reason.is_none() && !*cancel.borrow() {
+                            status.reason = Some("failed");
+                        }
+                        let _ = reply.send(Err(e));
+                    } else {
+                        let reason = selection.unavailable();
+                        lock(&self.status).restore_failed(reason);
                     }
-                    let _ = reply.send(Err(e));
                 }
             }
         }
@@ -406,5 +537,125 @@ impl Publisher {
             meter.sample(&mut status, session.rate_reason(), &sharing.performance);
             status.renditions = renditions(&status.encoder, session.low_viewers());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_closure_ends_publication() {
+        assert_eq!(pause_reason(SourceKind::Window, Some("closed"), None), None);
+        assert_eq!(
+            pause_reason(
+                SourceKind::Window,
+                Some("closed"),
+                Some(&ss_video::Error::MissingKeyframe)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn capture_ending_before_the_minimize_event_keeps_the_window_share() {
+        let ended = Some(&ss_video::Error::SourceEnded);
+        let reason = pause_reason(SourceKind::Window, None, ended);
+        assert_eq!(reason, Some("failed"));
+        let mut status = ShareView {
+            kind: Some(SourceKind::Window),
+            ..Default::default()
+        };
+        status.paused(reason);
+        assert!(!status.should_end_on_loss(Some("minimized")));
+        assert!(!status.should_end_on_loss(None));
+        assert!(status.should_end_on_loss(Some("closed")));
+        assert_eq!(pause_reason(SourceKind::Portal, None, ended), None);
+    }
+
+    #[test]
+    fn recoverable_capture_loss_still_pauses() {
+        let ended = Some(&ss_video::Error::SourceEnded);
+        for reason in ["minimized", "access"] {
+            assert_eq!(
+                pause_reason(SourceKind::Window, Some(reason), ended),
+                Some(reason)
+            );
+        }
+        assert_eq!(
+            pause_reason(SourceKind::Display, Some("closed"), ended),
+            Some("closed")
+        );
+        assert_eq!(
+            pause_reason(
+                SourceKind::Window,
+                None,
+                Some(&ss_video::Error::MissingKeyframe)
+            ),
+            Some("failed")
+        );
+    }
+
+    #[test]
+    fn only_restoring_an_automatically_minimized_window_requests_resume() {
+        let mut status = ShareView {
+            kind: Some(SourceKind::Window),
+            ..Default::default()
+        };
+        for reason in [None, Some("access"), Some("failed")] {
+            status.paused(reason);
+            assert!(status.observe_source(Some("minimized")).is_none());
+            assert!(status.observe_source(None).is_none());
+        }
+        status.paused(Some("minimized"));
+        assert!(status.observe_source(Some("access")).is_none());
+        assert!(status.observe_source(None).is_none());
+        status.paused(Some("minimized"));
+        status.resume_preset = Some("720p30");
+        assert!(status.observe_source(Some("minimized")).is_none());
+        assert!(status.observe_source(None).is_some());
+        assert_eq!(status.resume_preset, Some("720p30"));
+        assert!(status.transition.is_some());
+        assert!(status.observe_source(None).is_none());
+        status.restore_failed(Some("minimized"));
+        assert!(status.observe_source(None).is_some());
+        status.restore_failed(None);
+        assert!(status.observe_source(None).is_none());
+        assert_eq!(status.reason, Some("failed"));
+        assert!(status.transition.is_none());
+    }
+
+    #[test]
+    fn a_pause_requested_during_minimization_wins_over_restore() {
+        let mut status = ShareView {
+            kind: Some(SourceKind::Window),
+            transition: Some(watch::channel(false).0),
+            ..Default::default()
+        };
+        status.paused(Some("minimized"));
+        status.transition = None;
+        assert!(status.observe_source(None).is_none());
+        assert!(!status.should_end_on_loss(Some("closed")));
+    }
+
+    #[test]
+    fn window_closure_during_an_automatic_pause_stops_unless_switching() {
+        let mut status = ShareView {
+            server: "night".into(),
+            kind: Some(SourceKind::Window),
+            ..Default::default()
+        };
+        status.paused(None);
+        assert!(!status.should_end_on_loss(Some("closed")));
+        let old = status.id.clone();
+        status.paused(Some("minimized"));
+        let current = status.id.clone();
+        assert!(!status.should_end_on_loss(Some("minimized")));
+        assert!(status.begin_switch("night", &old).is_err());
+        assert!(status.begin_switch("day", &current).is_err());
+        assert!(status.should_end_on_loss(Some("closed")));
+        status.begin_switch("night", &current).unwrap();
+        assert!(status.observe_source(None).is_none());
+        assert!(!status.should_end_on_loss(Some("closed")));
     }
 }

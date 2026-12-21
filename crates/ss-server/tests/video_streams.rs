@@ -614,6 +614,20 @@ async fn client_viewers_demux_two_tracks_and_release() {
     // Reopening a closed viewer is allowed without starting another accept loop.
     let reopened = viewer.prepare_video(a).unwrap();
     reopened.subscribe().await.unwrap();
+    // Closing the shared window sends StopStream without another picture.
+    // The viewer must leave that track while voice and the other share continue.
+    publisher.call(Cmd::StopStream(v1::StopStream {})).await;
+    assert!(
+        timeout(WAIT, reopened.next_group())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!reopened.valid());
+    assert!(other.valid());
+    send_keyframe(&mut send_b, 96_000, 5).await;
+    let mut group = timeout(WAIT, other.next_group()).await.unwrap().unwrap();
+    assert_eq!(group.next_frame().await.unwrap().unwrap().payload[0], 5);
     viewer.leave_voice(v1::LeaveVoice {}).await.unwrap();
     timeout(WAIT, async {
         while reopened.valid() || other.valid() {
@@ -1400,6 +1414,9 @@ async fn privacy_pause_retires_picture_and_sound_routes_without_a_second_watch()
         .unwrap();
     assert!(matches!(wrong.msg, Some(Event::Error(_))));
     resume.resume = true;
+    // A minimized publisher can choose a new quality before resuming.
+    resume.renditions = vec![rendition(0, 1280, 720, 30)];
+    resume.renditions[0].codec.clone_from(&resume.codec);
     assert_eq!(
         sender.call(Cmd::StartStream(resume.clone())).await,
         v1::ack::Result::TrackId(id)
@@ -1413,6 +1430,7 @@ async fn privacy_pause_retires_picture_and_sound_routes_without_a_second_watch()
     .unwrap();
     let route = watch.media_id();
     assert_ne!(route, id);
+    assert_eq!(watch.current_track().unwrap().renditions[0].height, 720);
     assert_rejected(&world, &sender, id).await;
     publish_group(&sender, header(id, 9), 19).await;
     publish_group(&sender, header(route, 0), 20).await;

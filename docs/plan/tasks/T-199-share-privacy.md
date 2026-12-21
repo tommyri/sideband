@@ -72,8 +72,17 @@ window mode and shortcut backend for each run.
    LIVE → Change source. Check same-app windows, a restarted app and a
    display. Cancel, then switch window → display → window. Sound starts
    off when the scope changes. No new Watch should be needed.
-3. Minimize, restore, close and revoke recording access. Check that only
-   a valid original source can resume. Test Stop, Cancel, a room move,
+3. Minimize a live game. Both viewers should see **Sharing paused**
+   and hear no game sound. Choose a lower quality under PAUSED.
+   Restore the game. Both viewers should get the game back automatically
+   at the chosen quality without another Watch. Repeat after Pause and
+   after Change source → Cancel. Both should wait for Resume.
+   Close a live game, then repeat after minimizing it. Both viewers
+   should lose the picture, shared audio and Watch action. Check the
+   other share and voice continue. Repeat after choosing Pause or Change
+   source. The share should stay paused and allow a replacement.
+   Restore a minimized window or revoke recording access and check that
+   only a valid source can resume. Test Stop, Cancel, a room move,
    permission removal and disconnect during a slow switch. Confirm the
    old source stays private and the user can still end the share.
 4. Repeat with the room, fullscreen, mini player and pop-out. Check
@@ -157,7 +166,8 @@ cargo test --locked -p ss-server --features ss-client-core/screen-share --test v
 
 ### Confirmed interactions
 
-- Pause stays one click away in the existing row. Only a deliberate Resume
+- Restoring the same window resumes a live share paused by minimization.
+  After Pause, Change source, access loss or failed recovery, only Resume
   or the configured toggle can resume the same share.
 - Change source under LIVE pauses before showing the picker. Cancel,
   failure, minimization, closure or access loss leave viewers on the slate.
@@ -187,7 +197,8 @@ and media delivery.
 3. Open **Watching · Two shares · compact**. Mina has paused. Stop
    watching either share. From **Watching · Room · desktop**, open
    #general, return to the room or move the player to a separate window.
-4. Open **Window · Minimized · compact**. Try Change source and Cancel.
+4. Open **Auto pause · Window · Minimized · compact**. Select the notice
+   to restore and resume automatically. Repeat with Change source and Cancel.
    Select the notice text to simulate restoring the window. It stays
    paused. Access lost also simulates restored permission this way.
 5. Start at **Share shortcut · Unassigned**. Set shortcut, select

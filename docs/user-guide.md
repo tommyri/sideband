@@ -427,11 +427,22 @@ dock to end the stream. Sharing video leaves microphone settings alone.
 
 ### Pause or change what you share
 
+Closing a window you’re sharing, or quitting its app, ends the share.
+The picture and shared sound disappear for everyone. Your voice call
+continues.
+
+Minimizing a live window pauses the picture and shared sound. Viewers
+stay connected and see **Sharing paused**. Sharing resumes automatically
+when you restore that window. To change the quality before restoring it,
+open **PAUSED** and choose **Quality on resume**. Closing the minimized
+window ends the share.
+
 Select **Pause** in the voice dock to hide your picture and silence
 shared audio together. Everyone watching sees **Sharing paused**. Your
 voice call continues. Choose **Resume** to return to the same source.
-If the window is minimized, restore it first. Restoring a window or
-granting screen recording access won’t resume the share by itself.
+If you chose **Pause** or **Change source**, restoring the window keeps
+the share paused until you select **Resume**. You also need to select
+**Resume** after granting screen recording access again.
 
 Open **LIVE** or **PAUSED** → **Change source**. Sharing pauses before
 you see local previews. Choose a source, check sound and select
@@ -440,7 +451,8 @@ running app. A different app or a screen starts silent. Cancel and
 Escape keep the original share paused. If switching fails, the picture
 and shared sound stay paused. Choose **Resume** for the original source,
 **Choose another source** or **Stop sharing**. If the original source is
-gone, you can still replace it or stop. On Wayland, confirm the source
+gone after you chose **Pause** or **Change source**, the share stays
+paused so you can replace it or stop. On Wayland, confirm the source
 in the system picker again.
 
 To set a key for both actions, open **Settings → Audio → Keyboard

@@ -55,6 +55,14 @@ impl Child {
         self.returning.store(true, Ordering::Release);
     }
 
+    /// Remove the picture on the UI thread even if the GPU still owns the surface.
+    pub fn hide(self: &Arc<Self>) {
+        let child = self.clone();
+        let _ = self.window.run_on_main_thread(move || {
+            let _ = child.place(None);
+        });
+    }
+
     #[cfg(target_os = "linux")]
     pub fn is_subsurface(&self) -> bool {
         self.view.wayland
@@ -62,8 +70,11 @@ impl Child {
 
     /// Fail closed during resize. A subsequent layout supplies the new bounds.
     pub fn place(&self, rect: Option<Rect>) -> Result<(), String> {
-        let viewport = self.window.inner_size().map_err(|e| e.to_string())?;
-        let rect = rect.filter(|r| r.fits(viewport));
+        // Hiding must work even if the parent can no longer report its size.
+        let rect = match rect {
+            Some(r) if r.fits(self.window.inner_size().map_err(|e| e.to_string())?) => Some(r),
+            _ => None,
+        };
         self.view.place(rect)?;
         let size = rect.map_or(0, |r| (u64::from(r.width) << 32) | u64::from(r.height));
         self.extent.store(size, Ordering::Release);

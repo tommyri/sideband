@@ -154,6 +154,11 @@ impl Viewer {
 
     fn summary(&self, server: &str) -> Option<Watching> {
         let sub = self.subscription.upgrade();
+        // A snapshot can remove the controls before the decoder exits.
+        if sub.as_ref().is_some_and(|s| !s.valid()) {
+            self.close();
+            return None;
+        }
         let track = sub.as_ref().and_then(|s| s.current_track());
         let stats = lock(&self.stats);
         (stats.server == server && !self.output.borrow().closed).then(|| Watching {
@@ -198,7 +203,13 @@ impl Viewer {
     }
 
     fn close(&self) {
-        self.output.send_modify(|out| out.closed = true);
+        let last = self.output.send_replace(Output {
+            closed: true,
+            ..Default::default()
+        });
+        if let Some(child) = last.target {
+            child.hide();
+        }
     }
 }
 
@@ -324,6 +335,7 @@ pub async fn open_stream_viewer(
         .spawn(move || {
             let mut ready = Some(ready);
             let result = play(&subscription, &worker, &mut ready);
+            worker.close();
             if let Some(ready) = ready {
                 let _ = ready.send(result.clone());
             }
@@ -336,10 +348,6 @@ pub async fn open_stream_viewer(
                 } else {
                     "Share playback interrupted"
                 });
-            worker.output.send_replace(Output {
-                closed: true,
-                ..Default::default()
-            });
             if let Some(window) = handle.get_window(&name) {
                 let _ = window.destroy();
             }

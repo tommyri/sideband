@@ -63,21 +63,26 @@ export function LiveShare({
   setOpen: (open: boolean) => void
 }) {
   const paused = share.state === 'paused'
+  const minimized = share.reason === 'minimized'
+  const autoResume = minimized && share.pauseOrigin === 'minimized'
   const unavailable = !!(share.reason && share.reason !== 'failed')
+  const canQueueQuality = minimized || (!unavailable && !!share.resumePreset)
   const title = share.display ? share.source.split(' · ')[0] : share.source
   const action = paused ? 'Resume' : 'Pause'
-  const notice =
-    share.reason === 'minimized'
-      ? title + ' is minimized. Restore its window to resume.'
-      : share.reason === 'closed'
-        ? title + ' closed. Choose another source to resume.'
-        : share.reason === 'access'
-          ? 'Screen recording access was lost. Check permissions before sharing.'
-          : failedSource
-            ? failedSource + ' couldn’t start. ' + title + ' is still paused.'
-            : share.reason === 'failed'
-              ? 'Couldn’t resume. ' + title + ' is still paused.'
-              : ''
+  const notice = minimized
+    ? title +
+      (autoResume
+        ? ' is minimized. Sharing resumes when you restore it.'
+        : ' is minimized. Restore it, then select Resume.')
+    : share.reason === 'closed'
+      ? title + ' closed. Choose another source to resume.'
+      : share.reason === 'access'
+        ? 'Screen recording access was lost. Check permissions before sharing.'
+        : failedSource
+          ? failedSource + ' couldn’t start. ' + title + ' is still paused.'
+          : share.reason === 'failed'
+            ? 'Couldn’t resume. ' + title + ' is still paused.'
+            : ''
   function changePicker() {
     close()
     changeSource()
@@ -155,7 +160,8 @@ export function LiveShare({
     setRequest(pending)
     try {
       await api.change(share.server, share.id, preset)
-      if (updateShare(share, { preset })) api.remember(share.server, preset, share.cursor)
+      if (paused) updateShare(share, { resumePreset: preset })
+      else if (updateShare(share, { preset })) api.remember(share.server, preset, share.cursor)
       setRequest((last) => (last === pending ? null : last))
     } catch {
       setRequest((last) => (last === pending ? { id: share.id, failed: preset } : last))
@@ -206,20 +212,44 @@ export function LiveShare({
           {paused ? (
             <>
               <strong className="recovery-title" role="status">
-                {unavailable
-                  ? title + ' is unavailable'
-                  : failedSource
-                    ? failedSource + ' couldn’t start'
-                    : title + ' is paused'}
+                {minimized
+                  ? title + ' is minimized'
+                  : unavailable
+                    ? title + ' is unavailable'
+                    : failedSource
+                      ? failedSource + ' couldn’t start'
+                      : title + ' is paused'}
               </strong>
               <p>
-                Picture and sound are paused.{' '}
-                {unavailable
-                  ? 'Choose another source or stop sharing.'
-                  : 'Your call is still connected.'}
+                {autoResume
+                  ? (share.resumeSound ? 'Picture and sound resume' : 'Sharing resumes') +
+                    ' when you restore this window.'
+                  : 'Picture and sound are paused. ' +
+                    (minimized
+                      ? 'Restore the window, then select Resume.'
+                      : unavailable
+                        ? 'Choose another source or stop sharing.'
+                        : 'Your call is still connected.')}
               </p>
-              {!unavailable && (
-                <p className="recovery-quality">Quality can be changed after you resume.</p>
+              {canQueueQuality ? (
+                <div className="resume-quality">
+                  Quality on resume
+                  <ShareQuality
+                    quality={share.quality}
+                    value={share.resumePreset ?? share.preset}
+                    disabled={changing}
+                    choose={(next) => void change(next)}
+                  />
+                </div>
+              ) : (
+                !unavailable && (
+                  <p className="recovery-quality">Quality can be changed after you resume.</p>
+                )
+              )}
+              {canQueueQuality && failed && (
+                <div className="quality-failure" role="alert">
+                  Couldn’t set quality for resume. Try again.
+                </div>
               )}
               <div className="recovery-actions" data-unavailable={unavailable || undefined}>
                 {!unavailable && (

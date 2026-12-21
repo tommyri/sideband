@@ -207,7 +207,7 @@ export function SourcePicker({
   useEffect(() => {
     let live = true
     void api
-      .sources(server, !!request, request?.retry)
+      .sources(server, !!request, request?.retry, previous?.id)
       .then((sources) => {
         if (!live) return
         setItems(sources)
@@ -230,7 +230,7 @@ export function SourcePicker({
     return () => {
       live = false
     }
-  }, [request, server])
+  }, [request, server, previous?.id])
 
   const portal = items[0]?.kind === 'portal' ? items[0] : null
   const choices = useMemo(() => items.filter((s) => s.kind === tab), [items, tab])

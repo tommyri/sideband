@@ -656,11 +656,13 @@ export async function checkGroup(page, url, member) {
   await listen([7])
   await page.keyboard.press('Escape')
   await stage.waitFor()
+  await page.waitForFunction(() => !!window.placement['viewer-7'].bounds)
   await page.evaluate(() => {
     window.video.watching = window.video.watching.filter((v) => v.track !== 7)
     window.video.tracks = window.video.tracks.filter((v) => v.track !== 7)
   })
   await page.getByText('Mina stopped sharing.').waitFor()
+  assert.equal(await page.evaluate(() => window.placement['viewer-7'].bounds), null)
   await button('Focus Sam’s screen').waitFor()
   await listen([8])
   assert.equal(await page.evaluate(() => window.video.watching[0].sound.volume), 25)

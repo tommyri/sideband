@@ -772,6 +772,36 @@ for (const viewport of [
     await checkViewer(page, 'http://127.0.0.1:' + server.httpServer.address().port, member)
   })
 
+  test(`closing a shared window clears fullscreen and keeps voice at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await setupViewer(page, member, 1)
+    await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await button('Members').waitFor()
+    if (await button('Channels').isVisible()) await button('Channels').click()
+    await button('Watch Mina’s screen').click()
+    await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
+    await button('Fullscreen Mina’s screen').click()
+    await button('Exit fullscreen').waitFor()
+    await page.waitForFunction(() => window.placement['viewer-7']?.bounds)
+    // The track can disappear before the native playback worker exits.
+    await page.evaluate(() => {
+      window.video.tracks = []
+    })
+    await page.getByText('Mina stopped sharing.').waitFor()
+    assert.equal(await page.evaluate(() => window.placement['viewer-7'].bounds), null)
+    assert.deepEqual(await page.evaluate(() => window.actions), ['fullscreen', 'exitFullscreen'])
+    await page.locator('.viewer-notice').getByRole('button', { name: 'Close' }).click()
+    await page.evaluate(() => {
+      window.video.watching = []
+    })
+    await button('Room chat').waitFor()
+    assert.equal(await page.locator('[data-picture]').count(), 0)
+    assert.ok(await button('Leave voice').first().isVisible())
+  })
+
   test(`watch a screen from Channels and Members at ${viewport.width} × ${viewport.height}`, async (t) => {
     const page = await browser.newPage({ viewport })
     t.after(() => page.close())

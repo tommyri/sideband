@@ -85,7 +85,7 @@ impl Publisher {
     /// with a control command, unlike an encode or a partially written group.
     pub async fn read(&mut self) -> Result<crate::Frame, Error> {
         loop {
-            let frame = self.capture.read().await?.ok_or(Error::SourceEnded)?;
+            let frame = captured_frame(self.capture.read().await)?;
             let at = frame.timestamp.as_micros();
             let fps = self.encoders.renditions()[0].fps;
             if fps == 60 || accept_picture(&mut self.next_at, at) {
@@ -116,6 +116,18 @@ impl Publisher {
     }
 }
 
+// WGC reports a closed capture item and PipeWire a disconnected stream as
+// SourceUnavailable. Only normalize reads from an already open capture.
+fn captured_frame(
+    read: Result<Option<crate::Frame>, moq_video::Error>,
+) -> Result<crate::Frame, Error> {
+    match read {
+        Ok(Some(frame)) => Ok(frame),
+        Ok(None) | Err(moq_video::Error::SourceUnavailable(_)) => Err(Error::SourceEnded),
+        Err(error) => Err(error.into()),
+    }
+}
+
 // Allow half a capture tick for timestamp jitter and displays at 59.94 Hz.
 fn accept_picture(next: &mut Option<u128>, at: u128) -> bool {
     if next.is_some_and(|deadline| at + 8_333 < deadline) {
@@ -130,6 +142,22 @@ fn accept_picture(next: &mut Option<u128>, at: u128) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn window_closure_from_native_capture_is_end_of_stream() {
+        use crate::Error;
+        use moq_video::Error::{PermissionDenied, SourceUnavailable};
+        for read in [Ok(None), Err(SourceUnavailable("window closed".into()))] {
+            assert!(matches!(
+                super::captured_frame(read),
+                Err(Error::SourceEnded)
+            ));
+        }
+        assert!(matches!(
+            super::captured_frame(Err(PermissionDenied("screen recording".into()))),
+            Err(Error::Video(PermissionDenied(_)))
+        ));
+    }
+
     #[test]
     fn capture_cadence_tracks_jitter_and_recovers_without_bursts() {
         let mut next = None;

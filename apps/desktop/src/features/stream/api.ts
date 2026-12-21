@@ -42,7 +42,9 @@ export interface Source {
 export interface Share {
   previewError?: string | null
   reason?: 'minimized' | 'access' | 'closed' | 'failed' | null
+  pauseOrigin?: 'minimized' | 'interrupted' | 'user' | null
   resumeSound?: boolean
+  resumePreset?: Preset | null
   id: string
   display: boolean
   sound: 'on' | 'off' | 'lost' | 'denied' | 'restricted'
@@ -92,8 +94,12 @@ export interface Snapshot {
   share: Share | null
   watching: Watching[]
 }
-export const sources = (serverId: string, refresh: boolean, retry?: string) =>
-  invokeBridge<Source[]>('screen_sources', { serverId, refresh, retry })
+export const sources = (
+  serverId: string,
+  refresh: boolean,
+  retry?: string,
+  previousShare?: string,
+) => invokeBridge<Source[]>('screen_sources', { serverId, refresh, retry, previousShare })
 export const change = (serverId: string, id: string, preset: Preset) =>
   invokeBridge<void>('change_share_quality', { serverId, id, preset })
 export const playback = (label: string, quality: Playback) =>

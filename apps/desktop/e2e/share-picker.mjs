@@ -20,6 +20,27 @@ export async function openPicker(page, images = []) {
     window.startedShares = []
     window.placements = {}
     let share = null
+    window.minimizeSource = () => {
+      if (share.state === 'sharing') {
+        share.id += '+'
+        share.resumeSound = share.sound === 'on'
+        share.state = 'paused'
+        share.pauseOrigin = 'minimized'
+        share.sound = 'off'
+      }
+      share.reason = 'minimized'
+    }
+    window.restoreSource = () => {
+      share.reason = null
+      if (share.pauseOrigin === 'minimized') {
+        share.pauseOrigin = null
+        share.state = 'sharing'
+        share.sound = share.resumeSound ? 'on' : 'off'
+        share.preset = share.resumePreset ?? share.preset
+        share.resumePreset = null
+        share.id += '+'
+      }
+    }
     const quality = {
       available: ['720p30', '1080p30', '1080p60', '1440p30', '1440p60'],
       recommended: '1080p60',
@@ -31,6 +52,7 @@ export async function openPicker(page, images = []) {
         return
       }
       if (command === 'screen_sources') {
+        if (share && args.previousShare === share.id) share.pauseOrigin = 'user'
         return [
           ['Screen 1 · Built-in display', '3024 × 1964'],
           ['Screen 2 · Studio Display', '5120 × 2880'],
@@ -85,6 +107,10 @@ export async function openPicker(page, images = []) {
       if (command === 'screen_snapshot' && share)
         return structuredClone({ canShare: true, share, watching: [], tracks: [] })
       if (command === 'change_share_quality') {
+        if (share?.id === args.id && share.reason === 'minimized') {
+          share.resumePreset = args.preset
+          return
+        }
         if (!share || args.id !== share.id || share.state !== 'sharing')
           throw new Error('Stale quality change')
         if (args.preset === '1440p60') throw new Error('Test encoder failure')
@@ -97,6 +123,7 @@ export async function openPicker(page, images = []) {
       if (command === 'share_privacy') {
         if (!share || args.id !== share.id) throw new Error('Stale action')
         if (args.paused) {
+          share.pauseOrigin = 'user'
           share.resumeSound = share.sound === 'on'
           share.state = 'paused'
           share.sound = 'off'
@@ -105,9 +132,10 @@ export async function openPicker(page, images = []) {
             share.reason = window.lostOriginal ? 'closed' : 'failed'
             throw new Error('Display capture failed')
           }
-          if (share.reason === 'closed' && !args.replacement)
+          if (['closed', 'minimized'].includes(share.reason) && !args.replacement)
             throw new Error('Display disconnected')
           share.reason = null
+          share.pauseOrigin = null
           share.sound = (args.replacement?.sound ?? share.resumeSound) ? 'on' : 'off'
           share.state = 'sharing'
           if (args.replacement) {
@@ -115,7 +143,8 @@ export async function openPicker(page, images = []) {
             share.source = share.display ? 'Screen 1' : 'Studio'
             share.preset = args.replacement.preset
             share.limit = null
-          }
+          } else if (share.resumePreset) share.preset = share.resumePreset
+          share.resumePreset = null
         }
         share.id += '+'
         return structuredClone(share)
@@ -312,6 +341,40 @@ export async function checkLiveQuality(page, url) {
   await page.keyboard.press('Escape')
   assert.ok(await details.evaluate((el) => document.activeElement === el))
   assert.ok(await button('Sound off').isDisabled())
+  await page.evaluate(() => window.minimizeSource())
+  await page.getByText(/Sharing resumes when you restore it/).waitFor()
+  await button('Share details for Studio, paused').click()
+  const recovery = panelPaused(page)
+  await recovery.getByText('Studio is minimized').waitFor()
+  await recovery.getByText(/Sharing resumes when you restore this window/).waitFor()
+  await quality.click()
+  await page.getByRole('menuitemradio', { name: /720p · 30/ }).click()
+  await recovery.getByText('720p · 30 FPS').waitFor()
+  assert.ok(await button('Resume').isDisabled())
+  assert.equal(await saved(), '1080p60')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.restoreSource())
+  await details.click()
+  await panel.getByText('720p', { exact: true }).waitFor()
+  assert.equal(await saved(), '720p30')
+  assert.equal(await page.evaluate(() => window.startedShares.length), 1)
+  await page.keyboard.press('Escape')
+  await button('Pause').click()
+  await button('Resume').waitFor()
+  await page.evaluate(() => window.minimizeSource())
+  await page.getByText(/Restore it, then select Resume/).waitFor()
+  await page.evaluate(() => window.restoreSource())
+  await button('Resume').click()
+  await details.waitFor()
+  await page.evaluate(() => window.minimizeSource())
+  await page.getByText(/Sharing resumes when you restore it/).waitFor()
+  await button('Change source').click()
+  await page.getByRole('dialog', { name: 'Change source' }).getByRole('radio').first().waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByText(/Restore it, then select Resume/).waitFor()
+  await page.evaluate(() => window.restoreSource())
+  await button('Resume').click()
+  await details.waitFor()
   const stop = await button('Stop sharing').boundingBox()
   const pause = await button('Pause').boundingBox()
   assert.ok(Math.abs(stop.y - pause.y) < 3, 'Pause and Stop stay together in the voice dock')
