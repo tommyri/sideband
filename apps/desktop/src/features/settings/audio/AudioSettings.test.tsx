@@ -194,6 +194,8 @@ describe('audio preferences', () => {
     fireEvent.click(button('Stop test'))
     await screen.findByRole('button', { name: 'Test mic' })
     expect(unlisten).toHaveBeenCalledOnce()
+    // The level resets in effect cleanup after the stop button changes.
+    await waitFor(() => expect(screen.getByRole('meter')).toHaveAttribute('value', '-96'))
     sample(-20)
     expect(screen.queryByText(/^Mic .*dBFS/)).toBeNull()
     expect(screen.getByRole('meter')).toHaveAttribute('value', '-96')

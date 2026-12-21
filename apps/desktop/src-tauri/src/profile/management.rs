@@ -285,7 +285,7 @@ mod tests {
         let path = selection::path_for(&state.profile_path, &slot).unwrap();
         let other = record(&path).unwrap().unwrap().profile;
         assert_ne!(primary, other.key_id);
-        assert!(other.memberships.is_empty());
+        assert_eq!(other.memberships, []);
         assert_eq!(other.name, "Studio");
         assert!(add_profile(&state, "Studio", &before.revision, &vault).is_err());
         assert_eq!(list(&state).unwrap().profiles.len(), 2);
