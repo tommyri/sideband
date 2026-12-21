@@ -3445,7 +3445,7 @@ dependencies = [
 
 [[package]]
 name = "ss-server"
-version = "0.1.4-alpha.5"
+version = "0.1.4-alpha.6"
 dependencies = [
  "anyhow",
  "arc-swap",

@@ -246,7 +246,7 @@ If the upgrade fails, restore the pre-upgrade data before restarting the old
 version. An older server cannot undo the migrations.
 
 Write `docs/releases/<version>.md` in the release commit. Follow the
-[alpha.5 example](releases/0.1.4-alpha.5.md). Start with one short `#` headline
+[alpha.6 example](releases/0.1.4-alpha.6.md). Start with one short `#` headline
 about what someone can do, then the publication date on its own line
 (`21 December 2026`). Use `##` headings for features people recognize and
 one `- ` bullet per change. Separate blocks with blank lines. Name the setting
@@ -261,7 +261,7 @@ image tag to the release page. From a matching checkout of `main`, this
 command queues the same workflow.
 
 ```sh
-gh workflow run release-alpha.yml --ref main -f version=0.1.4-alpha.5
+gh workflow run release-alpha.yml --ref main -f version=0.1.4-alpha.6
 ```
 
 The workflow runs preflight and platform CI once, packages Windows x64 and
@@ -282,14 +282,14 @@ Install the first alpha from its GitHub release. **Settings → Updates and buil
 on Windows. The version signed by the updater includes the alpha suffix.
 From the 0.1.4 series, native MSI and macOS build numbers allocate 100 slots per
 patch (alpha 1 through 99, followed by the final). The patch range is 0–654.
-To test an in-app upgrade, start on alpha.4 with the Alpha channel selected.
-After alpha.5 is published, choose **Install and restart** on each machine.
+To test an in-app upgrade, start on alpha.5 with the Alpha channel selected.
+After alpha.6 is published, choose **Install and restart** on each machine.
 
 On the VPS, put the exact tag in the existing Compose environment, for example
-`SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:0.1.4-alpha.5`. Use your usual
+`SIDEBAND_IMAGE=ghcr.io/tommyri/sideband-server:0.1.4-alpha.6`. Use your usual
 Compose files, service name and port overrides. The stock service uses
 `docker compose pull socialspeak` and `docker compose up -d socialspeak`.
-If you pin by digest, replace the old digest with the verified alpha.5
+If you pin by digest, replace the old digest with the verified alpha.6
 digest too. Reuse the existing data volume.
 
 After installing the matching builds, run the [desktop alpha test checklist](alpha-test-checklist.md) and record the results for that release.
