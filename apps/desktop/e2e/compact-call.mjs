@@ -637,6 +637,29 @@ async function startReply(t, options = roomName, viewport = { width: 760, height
   return { page, dock, input, target, send, leave, audio: button('More voice actions', dock) }
 }
 
+test('a long unbroken room name keeps the call bar and composer inside a compact window', async (t) => {
+  const page = await browser.newPage({ viewport: { width: 608, height: 480 } })
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  const name = 'W'.repeat(64)
+  await page.addInitScript(connectRoom, { roomName: name })
+  await page.goto('http://127.0.0.1:' + server.httpServer.address().port)
+  await openGeneral(page)
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill(draft)
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [608, 760]) {
+    await page.setViewportSize({ width, height: width === 608 ? 480 : 600 })
+    const room = page.getByRole('button', { name: 'Return to ' + name, exact: true })
+    await assertReachable(page.getByRole('button', { name: 'Send', exact: true }))
+    await assertReachable(page.getByRole('button', { name: 'Leave voice', exact: true }))
+    await room.focus()
+    await page.getByRole('tooltip', { name }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('tooltip').waitFor({ state: 'hidden' })
+    await room.blur()
+  }
+})
+
 test('an invitation leaves the call and unsent reply intact', async (t) => {
   const { page, input, leave, target } = await startReply(t)
   await page.evaluate(() =>

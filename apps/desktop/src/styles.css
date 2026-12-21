@@ -131,6 +131,8 @@ textarea:focus-visible {
   --action-padding: 12px;
   --row-inset: 16px;
   display: grid;
+  /* A long call title must truncate within the window instead of widening both rows. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
   color: var(--text);
