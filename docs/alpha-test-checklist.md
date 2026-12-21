@@ -1,40 +1,37 @@
 # Desktop alpha test checklist
 
-## First session with 0.1.4-alpha.6
+## First session with 0.1.4-alpha.7
 
 Start on a Windows gaming PC with a friend on a second computer. Repeat on
-Apple silicon. Read the [alpha.6 release notes](releases/0.1.4-alpha.6.md)
+Apple silicon. Read the [alpha.7 release notes](releases/0.1.4-alpha.7.md)
 and record the exact build and results below.
 
 1. **Before upgrading**, check that the owner can sign in. Save a
    [server backup](../deploy/README.md#backup-and-restore), configuration
    and TLS identity. Keep the previous image and installers. If upgrading
    from alpha.2, link password-only accounts while both sides still run alpha.2.
-2. **Check the match.** Update from alpha.5 on the Alpha channel. Compare
+2. **Check the match.** Update from alpha.6 on the Alpha channel. Compare
    both desktop revisions with the image revision for
-   `ghcr.io/tommyri/sideband-server:0.1.4-alpha.6`. Check existing
+   `ghcr.io/tommyri/sideband-server:0.1.4-alpha.7`. Check existing
    memberships, roles, history and uploads.
-3. **Try both Home layouts.** Check that cards open first, switch to
-   the compact list and restart. Confirm the list returns. Connect to a
-   server with one account and verify that no profile picker appears.
-4. **Try a second account.** Create a profile in Your profiles. Join
-   with it from the server menu. Keep a draft and a call open on the
-   first account. Change the default, cancel a switch and then confirm
-   it. Verify the original draft stays with that account, the call ends
-   only on confirmation and other servers stay connected. Reconnect
-   with Ask each time and check the separate startup preference.
-5. **Test voice.** Compare the mic level and voice activation threshold
-   before a call. Adjust a speaker’s volume during the call and check
-   the saved level after reconnecting with the same profile.
-6. **Share a window.** Minimize, restore and close it. Check that viewers
-   see the pause, automatic return and end of the share. Repeat with a
-   deliberate pause and confirm it stays paused on restore.
-7. **Review channel access.** Check a role on a test server. Change its
-   permissions from another client while editing and verify the first
-   client asks you to review the change.
-8. **Check updates.** Try downloading the update during voice on a
-   machine that supports it. Confirm the restart is explicit and rejoin
-   muted. Open Release history offline on alpha.6.
+3. **Check Welcome.** Compare Recent chat and In voice with the other
+   computer. Check that restricted channels and private messages stay out.
+   On a new server, open a suggested channel. On a customized server, check
+   that the published content and shortcuts appear in order above the overview.
+4. **Keep a draft.** Open a room chat without joining. Type a reply, choose
+   Join voice and then Resume draft. Switch rooms and confirm who can hear you.
+5. **Recover a call.** Mute, interrupt the connection and keep typing.
+   As soon as chat returns, send a message. Check that voice rejoins muted
+   or offers Rejoin voice. Repeat and leave during recovery.
+6. **Try the compact layout.** At 760 × 600 and 125% scaling, tab from a
+   channel heading to Jump to message box. Check that Send and Leave voice
+   stay accessible. Share a window and confirm Welcome hides chat previews.
+7. **Review settings.** Change a notification switch and try closing Settings.
+   Keep editing, save, then reopen to confirm the choice. Change Startup
+   and restart. Check that voice stays off.
+8. **Try an invitation.** Verify the server name and address. Join with a
+   new profile or link an existing one. Send a reply and follow its author
+   back to the original message. Check Release history offline on alpha.7.
 
 ## Before testing
 
@@ -582,7 +579,8 @@ Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for e
 
 | Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Display DSP1–DSP4 (Mac / Windows) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P8 (when available, Mac / Windows) | Join J1–J6 (Mac / Windows) | Channels C1–C5 (Mac / Windows) | Members R1–R4 (Mac / Windows) | Channel delegation D1–D7 (Mac / Windows) | Private rooms I1–I6 (Mac / Windows) | Moderator roles MR1–MR6 (Mac / Windows) | Server profiles SP1–SP13 (when available) | Backup BK1–BK4 (Mac / Windows) | Microphone MIC0–MIC7 (Mac / Windows) | Avatar AV1–AV5 (Mac / Windows) | Reply drafts RP1–RP4 (Mac / Windows) | Invitations INV1–INV7 and startup START1–START4 (Mac / Windows) | Help HLP1–HLP5 (Mac / Windows) | Fonts FT1–FT4 (Mac / Windows) | Failures or follow-up |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pending | `v0.1.4-alpha.6` (commit pending) | Pending | `0.1.4-alpha.6` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Pending | `v0.1.4-alpha.7` (commit pending) | Pending | `0.1.4-alpha.7` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Pending | `v0.1.4-alpha.6` (`acddcbc`) | Pending | `0.1.4-alpha.6` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
 | Pending | `v0.1.4-alpha.5` (`50afd91`) | Pending | `0.1.4-alpha.5` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
 | Pending | `v0.1.4-alpha.3` (`0dcca8d`) | Pending | `0.1.4-alpha.3` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
 | 2026-11-29 / user report | `v0.1.4-alpha.2` (`930e7de`) | Pending | Pending | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | **Mac U4 Pass** — updated in-app from `0.1.4-alpha.1` to `0.1.4-alpha.2`. Mac U1–U3, U5 and Windows EXE/MSI tests pending. | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
