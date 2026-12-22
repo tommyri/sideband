@@ -28,6 +28,18 @@ use tokio::time::timeout;
 
 const DEADLINE: Duration = Duration::from_secs(10);
 
+// DM pages sort by the latest message ID, or the channel ID for an empty
+// conversation. Use one sequence for both since random ULIDs created in the
+// same millisecond can sort in either order.
+struct ActivityIds(u128);
+
+impl ActivityIds {
+    fn next(&mut self) -> Id {
+        self.0 += 1;
+        Id::from_bytes(self.0.to_be_bytes())
+    }
+}
+
 struct World {
     endpoint: Endpoint,
     port: u16,
@@ -37,6 +49,7 @@ struct World {
     pool: Arc<db::Pool>,
     code: String,
     owner: Option<Id>,
+    activity: ActivityIds,
     _dir: tempfile::TempDir,
 }
 
@@ -67,6 +80,7 @@ impl World {
             pool,
             code,
             owner: None,
+            activity: ActivityIds(0),
             _dir: dir,
         }
     }
@@ -135,7 +149,7 @@ impl World {
     /// Writes `count` group conversations straight into the database, the way
     /// an attacker would have left them before any cap existed. Oldest first.
     async fn seed_groups(
-        &self,
+        &mut self,
         count: usize,
         created_by: Id,
         members: &[Id],
@@ -149,7 +163,7 @@ impl World {
             format!("INSERT INTO channel_members (channel_id, user_id) VALUES {rows}");
         let mut ids = Vec::with_capacity(count);
         for _ in 0..count {
-            let id = Id::generate();
+            let id = self.activity.next();
             sqlx::query(
                 "INSERT INTO channels (id, kind, name, position, created_by, created_at)
                  VALUES (?, ?, ?, 0, ?, ?)",
@@ -199,7 +213,7 @@ async fn a_member_in_thousands_of_group_dms_still_logs_in() {
         messages::insert(
             &mut conn,
             NewMessage {
-                id: Id::generate(),
+                id: world.activity.next(),
                 channel_id: busiest,
                 author_id: Some(crowd[1]),
                 webhook_id: None,
@@ -259,7 +273,7 @@ async fn a_member_in_thousands_of_group_dms_still_logs_in() {
 #[tokio::test]
 async fn client_core_loads_the_conversations_a_welcome_left_out() {
     use ss_client_core::{Client, ServerAddr};
-    let world = World::new().await;
+    let mut world = World::new().await;
     let client = Client::connect(
         ServerAddr::new("127.0.0.1", world.port).unwrap(),
         common::credentials(
@@ -282,7 +296,7 @@ async fn client_core_loads_the_conversations_a_welcome_left_out() {
             messages::insert(
                 &mut conn,
                 NewMessage {
-                    id: Id::generate(),
+                    id: world.activity.next(),
                     channel_id: group,
                     author_id: Some(author),
                     webhook_id: None,
@@ -317,6 +331,7 @@ async fn client_core_loads_the_conversations_a_welcome_left_out() {
         limits::WELCOME_DMS
     );
     assert!(client.state().read().direct_messages_next.is_some());
+    assert!(!client.state().read().direct_messages.contains_key(&group));
     assert_eq!(client.state().read().older_dm_unread, Some(2));
     assert!(!client.list_dms().await.unwrap(), "one page holds the rest");
     assert_eq!(client.state().read().direct_messages.len(), total);
@@ -422,8 +437,7 @@ async fn an_older_conversation_is_announced_before_its_new_message() {
     let groups = world
         .seed_groups(limits::WELCOME_DMS + 5, bea, &[ada, bea, cyd], "")
         .await;
-    // Seeded in the same millisecond, so the smallest id is the least active.
-    let old = id_to_bytes(*groups.iter().min().unwrap());
+    let old = id_to_bytes(groups[0]);
 
     let (_ada_conn, mut ada_stream) = world.connect().await;
     let welcome = token_hello(&mut ada_stream, &ada_token).await;
