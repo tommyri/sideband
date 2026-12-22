@@ -3,6 +3,10 @@ name: Frontend checks
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      repeat_viewer:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,5 +40,21 @@ jobs:
         run: |
           pnpm exec playwright install --with-deps --only-shell chromium
           pnpm run test:compact
+      - name: Repeat Cinema keyboard and placement checks on Linux
+        if: inputs.repeat_viewer
+        working-directory: apps/desktop
+        run: |
+          for attempt in 1 2; do
+            echo "Cinema at both sizes $attempt/2"
+            node --test --test-name-pattern='room player, mini player and fullscreen at' e2e/compact-call.mjs
+          done
       - name: Packaging script tests
-        run: node --test scripts/build-test-desktop.test.mjs scripts/release-desktop.test.mjs scripts/check-desktop-toolchain.test.mjs
+        run: node --test scripts/build-test-desktop.test.mjs scripts/release-desktop.test.mjs scripts/check-desktop-toolchain.test.mjs scripts/check-alpha.test.mjs
+      - name: Preserve viewer failure traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: viewer-traces-${{ github.run_attempt }}
+          path: reports/viewer-*.zip
+          if-no-files-found: ignore
+          retention-days: 7

@@ -23,9 +23,12 @@ concurrency:
 jobs:
   preflight:
     uses: ./.github/workflows/preflight.yml
+    with:
+      repeat_viewer: true
 
+  # Standalone CI collects failures together. Release builds still wait
+  # for both preflight checks in their own fail-fast workflows.
   ci:
-    needs: preflight
     uses: ./.github/workflows/check-platforms.yml
     with:
       benchmarks: ${{ inputs.benchmarks }}

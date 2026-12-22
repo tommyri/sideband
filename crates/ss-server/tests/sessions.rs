@@ -215,15 +215,26 @@ async fn signed_out(client: &Client, events: &mut broadcast::Receiver<ClientEven
 async fn deleting_an_account_ends_every_session_on_quic_and_https() {
     let world = World::new().await;
     let (client, token) = world.owner().await;
-    let (_second, second_token) = world.login("owner").await.unwrap();
+    let (second, second_token) = world.login("owner").await.unwrap();
     let mut events = client.subscribe();
-    assert_eq!(world.https(&token).await, StatusCode::OK);
+    let mut second_events = second.subscribe();
+    // Complete a control round trip on each client before deleting the
+    // account. Two database rows alone don't establish two live sessions.
+    let first_id = current_session(&client).await;
+    let second_id = current_session(&second).await;
+    assert_ne!(first_id, second_id);
+    let live = || [first_id, second_id].map(|id| world.server.sessions().connections(id));
+    for valid in [&token, &second_token] {
+        assert_eq!(world.https(valid).await, StatusCode::OK);
+    }
+    assert_eq!(live(), [1, 1], "live connections before account deletion");
     let old_id = client.state().read().own_user.as_ref().unwrap().id.clone();
 
     let deleted = ss_server::handlers::delete_account(&world.pool, "owner")
         .await
         .unwrap();
     assert_eq!(deleted.sessions, 2);
+    let after_delete = live();
     // The rows are gone: new requests fail at once.
     for stale in [&token, &second_token] {
         assert_eq!(world.https(stale).await, StatusCode::UNAUTHORIZED);
@@ -231,8 +242,18 @@ async fn deleting_an_account_ends_every_session_on_quic_and_https() {
     }
     // The delete ran outside the server (the CLI does); its sweep closes the
     // connections still open with those tokens.
-    assert_eq!(world.server.sessions().sweep().await.unwrap(), 2);
-    signed_out(&client, &mut events).await;
+    let before_sweep = live();
+    let swept = world.server.sessions().sweep().await.unwrap();
+    assert_eq!(
+        swept,
+        2,
+        "live connections by client after deletion {after_delete:?}, before sweep {before_sweep:?}, after sweep {:?}",
+        live()
+    );
+    tokio::join!(
+        signed_out(&client, &mut events),
+        signed_out(&second, &mut second_events)
+    );
 
     // The profile no longer belongs to an account, so it cannot sign in.
     assert!(world.login("owner").await.is_err());

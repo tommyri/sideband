@@ -99,6 +99,13 @@ URLs are not checked) and `just proto-doc-check` (the
 [message reference](docs/protocol/messages.md) matches the `.proto`
 comments; regenerate it with `just proto-doc`).
 
+Before preparing a release, run standalone CI on the integration branch.
+For a matched alpha, run [`just check-alpha`](docs/release.md#check-an-alpha-candidate)
+on the prepared revision. It includes the full production browser suite.
+When adding an HTTP route, add its policy to `ROUTES` in
+`crates/ss-server/tests/authorization_audit.rs` in the same change and run
+`cargo test --locked -p ss-server --test authorization_audit`.
+
 Describe OS, relevant hardware, commands run, and any manual tests not performed.
 Use the app's guided evidence export for hearing/device/game observations; do not
 mark those checks passed on the strength of a mock or synthetic audio test.

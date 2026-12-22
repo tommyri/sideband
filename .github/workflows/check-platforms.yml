@@ -58,9 +58,20 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo +nightly fmt --all -- --check
       - name: Workspace lints
+        id: lints
         run: cargo clippy --locked ${{ inputs.only == '' && '--keep-going' || '' }} --workspace --all-targets -- -D warnings
       - name: Workspace tests (includes desktop)
+        # A lint failure in standalone CI must not hide an independent test failure.
+        if: success() || (!cancelled() && inputs.only == '' && steps.lints.outcome == 'failure')
         run: cargo test --locked --workspace ${{ inputs.only == '' && '--no-fail-fast' || '' }}
+      - name: Repeat two-client session revocation on Windows
+        if: runner.os == 'Windows' && inputs.only == ''
+        shell: bash
+        run: |
+          for attempt in {1..10}; do
+            echo "Session revocation $attempt/10"
+            cargo test --locked -p ss-server --test sessions deleting_an_account_ends_every_session_on_quic_and_https -- --exact
+          done
       - name: Profile recovery and device pairing with native credentials
         if: runner.os == 'Windows' || runner.os == 'macOS'
         run: |

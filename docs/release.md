@@ -1,7 +1,7 @@
 # Packaging, signed updates and server releases
 
-All GitHub Actions remain manually triggered. No push, pull-request, tag, or
-schedule starts a build. [Release desktop installers](https://github.com/tommyri/sideband/actions/workflows/release-desktop.yml)
+CI and publication start manually. The Windows test dependency cache has
+separate maintenance triggers. [Release desktop installers](https://github.com/tommyri/sideband/actions/workflows/release-desktop.yml)
 calls the reusable packaging workflow only after **Run workflow**.
 
 ## Release gates
@@ -15,7 +15,7 @@ approved the publication.
 | Dispatch on | `main` only | a `server-vX.Y.Z` tag whose commit is on `main` |
 | Version | the `version` input (mutable during development) | from the tag; must equal the `ss-server` crate version |
 | Tested | Frontend, dependency audit and platform CI in the release run | Frontend, dependency audit and platform CI in the release run |
-| Approval | Development installers require two reviews in `desktop-release`. Matched alphas require one review in `publish-alpha`. | `server-release` environment, before `publish` |
+| Approval | For matched alphas, approve the `publish-alpha` job once in `desktop-release`. Development installers use two reviews in `desktop-release`. | `server-release` environment, before `publish` |
 | Secrets | The publication job uses the updater key in **Sign updater payloads**. The `desktop-signing` environment supplies Apple credentials to `macos-signing` and the Windows certificate to `windows-signing`. | none; `GITHUB_TOKEN` only |
 | Overwrites | same-version assets are replaced; feeds never move backwards | an existing version tag or release fails unless `force` is set; `latest` only moves forward |
 | Provenance | `SHA256SUMS` per platform and a build provenance attestation for every asset | `SHA256SUMS` and attestations for the binaries and the image |
@@ -230,6 +230,49 @@ assets: installed clients may have cached a previous feed. Regular human-facing
 installer names remain replaceable. Feeds upload last, after all referenced
 payloads succeed; publication is not transactional, so rerun a failed publication.
 Source identity/checksums remain attached to each platform download.
+
+## Check an alpha candidate
+
+1. During integration, push the working branch and run
+   [CI](https://github.com/tommyri/sideband/actions/workflows/ci.yml)
+   on that branch before merging. For example, run
+   `gh workflow run ci.yml --ref "$(git branch --show-current)"`.
+   Verify the run's commit. Frontend, dependency and platform checks start
+   independently. A failed lint still lets workspace tests report failures.
+   Windows repeats two-client revocation ten times and Linux repeats Cinema
+   at both sizes twice. The first error fails the job. This workflow cannot
+   publish.
+2. Prepare the version and notes as described below. Follow the
+   [development setup](../CONTRIBUTING.md#development-setup). Install
+   `cargo-deny` and Bash, then run `pnpm exec playwright install --only-shell chromium`
+   in `apps/desktop` after installing dependencies. Linux hosts may need
+   `--with-deps`. Run `just check-alpha` from the repository root.
+3. Read the combined failure list. The command checks release inputs, format,
+   workspace lint, route authorization, docs, dependencies, packaging scripts,
+   frontend checks, the production Chromium suite and workspace tests. It uses
+   locked Cargo and frozen pnpm dependencies. It needs network access for the
+   advisory database and any missing packages. It uses no signing credentials.
+4. Use the passing **clean** commit for publication. Results with local edits
+   are provisional. Recheck after changes, run the
+   [public repository checks](https://github.com/tommyri/sideband/actions/workflows/public-repo.yml)
+   and confirm `main` matches the checked revision. The release repeats its
+   own checks, packaging, signing and approval.
+
+### Investigate a failed attempt
+
+Find the first failing assertion and save its log before a retry. For a
+volume placement timeout, inspect the reported geometry and focus, then
+download the `viewer-traces-<attempt>` artifact within seven days. Open
+the zip with `pnpm exec playwright show-trace /path/to/trace.zip` from
+`apps/desktop`. Local traces go under `reports/`. For session revocation,
+compare live counts after deletion and around the sweep. Each position
+represents one client. Keep tokens out of reports.
+
+Fix reproducible failures and rerun checks on the new revision. For an
+unexplained intermittent failure, retry failed and canceled jobs once on the
+same revision after reviewing evidence. If it repeats, investigate before
+retrying. For the next three alphas record local check duration, dispatch to
+review time, attempt count and total time in canceled jobs separately.
 
 ## Publish a matched alpha
 

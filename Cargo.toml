@@ -154,6 +154,9 @@ pbjson = "0.9"
 pbjson-build = "0.9"
 prost = "0.14"
 prost-build = "0.14"
+# Test-only Rust function boundaries for the server authorization audit.
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full", "visit"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 proptest = "1"
 # Custom emoji: read a PNG's IHDR without inflating it. The same version

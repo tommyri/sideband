@@ -3,6 +3,9 @@ name: CI preflight
 on:
   workflow_call:
     inputs:
+      repeat_viewer:
+        type: boolean
+        default: false
       only:
         description: Release matrix entry. Standalone checks run both jobs.
         type: string
@@ -15,6 +18,8 @@ jobs:
   frontend:
     if: inputs.only == '' || inputs.only == 'frontend'
     uses: ./.github/workflows/check-frontend.yml
+    with:
+      repeat_viewer: ${{ inputs.repeat_viewer }}
 
   dependencies:
     if: inputs.only == '' || inputs.only == 'dependencies'

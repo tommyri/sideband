@@ -63,6 +63,8 @@ tower.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+proc-macro2.workspace = true
+syn.workspace = true
 nostr = { workspace = true, features = ["os-rng"] }
 # Custom emoji tests build GIF fixtures and apply colour profiles.
 gif.workspace = true

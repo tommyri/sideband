@@ -2,6 +2,10 @@
 
 check: fmt-check clippy test plan-check
 
+# Collect all local release failures without dispatching or publishing.
+check-alpha:
+    node scripts/check-alpha.mjs
+
 # `imports_granularity` is still a rustfmt nightly option. Compilation stays
 # on the stable toolchain in rust-toolchain.toml.
 fmt:

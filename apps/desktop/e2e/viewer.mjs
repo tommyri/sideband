@@ -119,29 +119,51 @@ export async function setupViewer(page, member, count = 2, extra = 0) {
 async function openMix(page, button, labels = ['viewer-7']) {
   await page.evaluate(() => {
     window.positions = []
+    window.mixSample = null
   })
-  await button.press('Enter')
-  await page.waitForFunction((labels) => {
-    const strip = document.querySelector('.share-volume')
-    if (!strip || strip.scrollWidth > strip.clientWidth) return false
-    const panel = strip.getBoundingClientRect()
-    return (
-      panel.bottom <= innerHeight &&
-      labels.every((label) => {
-        const { bounds, pause } = window.placement?.[label] ?? window.layout
+  const trace = page.context().tracing
+  await trace.start({ snapshots: true })
+  try {
+    await button.press('Enter')
+    await page.waitForFunction((labels) => {
+      const strip = document.querySelector('.share-volume')
+      const panel = strip?.getBoundingClientRect()
+      const problems = []
+      if (!panel) problems.push('volume panel missing')
+      if (strip && strip.scrollWidth > strip.clientWidth) problems.push('horizontal overflow')
+      if (panel?.bottom > innerHeight) problems.push('panel below viewport')
+      const pictures = labels.map((label) => {
+        const { bounds, pause } = window.placement?.[label] ?? window.layout ?? {}
         const rect = document
           .querySelector('[data-picture="' + label + '"]')
-          .getBoundingClientRect()
-        return (
-          bounds &&
-          !pause &&
-          bounds.bottom * innerHeight <= panel.top &&
-          Math.abs(bounds.bottom * innerHeight - rect.bottom) < 1 &&
-          rect.height > 0
-        )
+          ?.getBoundingClientRect()
+        const bottom = bounds && bounds.bottom * innerHeight
+        if (!Number.isFinite(bottom) || pause) problems.push(label + ' hidden or paused')
+        if (!rect || rect.height <= 0) problems.push(label + ' missing or collapsed')
+        if (bounds && panel && bottom > panel.top) problems.push(label + ' overlaps panel')
+        if (bounds && rect && Math.abs(bottom - rect.bottom) >= 1)
+          problems.push(label + ' bounds differ')
+        return { label, bounds, pause, bottom, rect: rect?.toJSON() }
       })
-    )
-  }, labels)
+      window.mixSample = {
+        problems,
+        viewport: [innerWidth, innerHeight, devicePixelRatio],
+        focus: document.activeElement?.getAttribute('aria-label'),
+        panel: panel?.toJSON(),
+        widths: strip && [strip.clientWidth, strip.scrollWidth],
+        pictures,
+      }
+      return problems.length === 0
+    }, labels)
+  } catch (error) {
+    const sample = await page.evaluate(() => window.mixSample)
+    const path = '../../reports/viewer-' + page.viewportSize().width + '-' + Date.now() + '.zip'
+    await trace.stop({ path })
+    throw new Error('Volume placement ' + JSON.stringify(sample) + ' · trace ' + path, {
+      cause: error,
+    })
+  }
+  await trace.stop()
   assert.equal(
     await page.evaluate(
       (labels) => window.positions.some((p) => labels.includes(p.label) && (!p.bounds || p.pause)),
@@ -222,6 +244,9 @@ export async function checkViewer(page, url, member) {
   await button('Cinema').click()
   const cinema = page.getByRole('dialog', { name: 'Cinema', exact: true })
   await cinema.waitFor()
+  // Cinema restores focus on the next frame. If it lands between focusing
+  // Volume and pressing Enter, the key closes Cinema instead of opening the mix.
+  await cinema.locator('[data-tool=cinema]:focus').waitFor()
   await page.waitForFunction(() => window.placement['viewer-7'].bounds?.right > 0.9)
   assert.ok((await cinema.boundingBox()).width === page.viewportSize().width)
   await openMix(page, button('Volume for Mina’s share'))

@@ -22,6 +22,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use syn::visit::Visit;
 
 /// What a handler must reach.
 #[derive(Clone, Copy)]
@@ -1465,6 +1466,38 @@ fn the_scanner_follows_or_patterns() {
 }
 
 #[test]
+fn route_policy_uses_the_function_body_after_destructured_parameters() {
+    let policy = perms_and(&["VIEW_CHANNEL"], &["caller(", "authorized_image("]);
+    for query in ["Query(query)", "Query(ThumbnailQuery { slot })"] {
+        let source = format!(
+            "async fn thumbnail({query}: Query<ThumbnailQuery>, bytes: [u8; 8]) {{
+                 caller();
+                 authorized_image();
+             }}
+             fn authorized_image() {{ perms.check(actor, None, Permissions::VIEW_CHANNEL); }}"
+        );
+        let file = SourceFile::new(&source);
+        let failures = policy_failures("thumbnail", policy, &file.reachable("thumbnail"));
+        assert!(failures.is_empty(), "{query}: {failures:?}");
+
+        // Leave a real check in the next function. It must not count after
+        // removing the call that connects it to the handler.
+        let missing = SourceFile::new(&source.replace("authorized_image();", ""));
+        let failures = policy_failures("thumbnail", policy, &missing.reachable("thumbnail"));
+        assert!(
+            failures
+                .iter()
+                .any(|f| f.contains("never calls a permission check"))
+        );
+        assert!(
+            failures
+                .iter()
+                .any(|f| f.contains("never reaches `authorized_image("))
+        );
+    }
+}
+
+#[test]
 fn the_scanner_sees_through_helpers_and_ignores_strings() {
     let source = r##"
         fn handler(&self) {
@@ -1478,8 +1511,7 @@ fn the_scanner_sees_through_helpers_and_ignores_strings() {
         fn helper() { guard_call(); }
         fn require(&self) { self.perms.check(actor, None, permission) }
     "##;
-    let stripped = strip(source);
-    let file = SourceFile::new(stripped);
+    let file = SourceFile::new(source);
     let reached = file.reachable("handler");
     assert!(reached.contains("Permissions::MANAGE_ROLES"));
     assert!(reached.contains("guard_call("));
@@ -1551,13 +1583,18 @@ struct Sources {
 }
 
 impl Sources {
-    fn load() -> Self {
+    fn load() -> &'static Self {
+        static SOURCES: std::sync::OnceLock<Sources> = std::sync::OnceLock::new();
+        SOURCES.get_or_init(Self::read)
+    }
+
+    fn read() -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut raw = BTreeMap::new();
         walk(&root, &root, &mut raw);
         let stripped = raw
             .iter()
-            .map(|(name, text)| (name.clone(), SourceFile::new(strip(text))))
+            .map(|(name, text)| (name.clone(), SourceFile::new(text)))
             .collect();
         Self { raw, stripped }
     }
@@ -1730,36 +1767,55 @@ struct SourceFile {
     functions: BTreeMap<String, String>,
 }
 
-impl SourceFile {
-    fn new(text: String) -> Self {
-        let mut functions = BTreeMap::new();
-        let mut from = 0;
-        while let Some(found) = text[from..].find("fn ") {
-            let at = from + found;
-            from = at + 3;
-            let boundary = at == 0
-                || !text[..at]
-                    .chars()
-                    .next_back()
-                    .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
-            if !boundary {
-                continue;
-            }
-            let name: String = text[at + 3..]
-                .chars()
-                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-                .collect();
-            if name.is_empty() {
-                continue;
-            }
-            if let Some(body) = body_after(&text[at..]) {
-                functions
-                    .entry(name)
-                    .and_modify(|existing: &mut String| existing.push_str(body))
-                    .or_insert_with(|| body.to_owned());
-            }
+// A signature may itself contain blocks or semicolons. Take the parser's
+// body span from the original source before stripping literals and comments.
+struct Bodies<'a> {
+    source: &'a str,
+    functions: BTreeMap<String, String>,
+}
+
+impl Bodies<'_> {
+    fn record(&mut self, name: &syn::Ident, block: &syn::Block) {
+        let range = block.brace_token.span.join().byte_range();
+        self.functions
+            .entry(name.to_string())
+            .or_default()
+            .push_str(&strip(&self.source[range]));
+    }
+}
+
+impl Visit<'_> for Bodies<'_> {
+    fn visit_item_fn(&mut self, item: &syn::ItemFn) {
+        self.record(&item.sig.ident, &item.block);
+        syn::visit::visit_item_fn(self, item);
+    }
+
+    fn visit_impl_item_fn(&mut self, item: &syn::ImplItemFn) {
+        self.record(&item.sig.ident, &item.block);
+        syn::visit::visit_impl_item_fn(self, item);
+    }
+
+    fn visit_trait_item_fn(&mut self, item: &syn::TraitItemFn) {
+        if let Some(body) = &item.default {
+            self.record(&item.sig.ident, body);
         }
-        Self { text, functions }
+        syn::visit::visit_trait_item_fn(self, item);
+    }
+}
+
+impl SourceFile {
+    fn new(source: &str) -> Self {
+        let mut bodies = Bodies {
+            source,
+            functions: BTreeMap::new(),
+        };
+        bodies.visit_file(
+            &syn::parse_file(source).expect("parse server source for authorization audit"),
+        );
+        Self {
+            text: strip(source),
+            functions: bodies.functions,
+        }
     }
 
     /// The bodies of `function` and of every same-file function it calls.
@@ -1797,8 +1853,7 @@ fn calls(body: &str, name: &str) -> bool {
     })
 }
 
-/// From `fn name ...` to the matching close brace of its body. `None` for a
-/// declaration without a body (a trait method signature).
+/// The braced block after the `else` in a stripped let-else statement.
 fn body_after(text: &str) -> Option<&str> {
     let open = text.find(['{', ';'])?;
     if text.as_bytes()[open] == b';' {
