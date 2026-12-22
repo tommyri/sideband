@@ -387,7 +387,7 @@ async fn reconnecting_within(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn audio_timing_a_slow_ack_does_not_pause_datagrams_in_either_direction() {
+async fn a_slow_ack_does_not_pause_datagrams_in_either_direction() {
     let mut peer = Peer::new(Duration::from_millis(500), 1).await;
     let client = peer.client().await;
     let session = peer.session().await;
@@ -431,7 +431,7 @@ async fn a_slow_ack_does_not_reconnect_a_healthy_connection() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn audio_timing_reconnect_resumes_audio_before_a_slow_resync_and_drains_events() {
+async fn reconnect_resumes_audio_before_a_slow_resync_and_drains_events() {
     // History requests are accepted and never answered.
     let history = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let history_port = history.local_addr().unwrap().port();
@@ -834,6 +834,28 @@ async fn a_send_older_than_the_nonce_window_is_not_replayed() {
     until_connected(&client, &mut events).await;
     let outcome = timeout(WAIT, send).await.unwrap().unwrap();
     assert!(matches!(outcome, Err(Error::Timeout)), "{outcome:?}");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn resync_builds_history_off_the_media_worker_and_reports_setup_failure() {
+    let worker = std::thread::current().id();
+    let (started, builder) = tokio::sync::oneshot::channel();
+    let (events, mut notices) = broadcast::channel(1);
+    let mut resync = Resync::start(
+        move || {
+            started.send(std::thread::current().id()).unwrap();
+            Err(Error::Timeout)
+        },
+        1,
+        vec![(ss_core::Id::generate(), ss_core::Id::generate())],
+        events,
+    );
+    assert_ne!(timeout(WAIT, builder).await.unwrap().unwrap(), worker);
+    assert!(matches!(
+        timeout(WAIT, notices.recv()).await.unwrap().unwrap(),
+        ClientEvent::Notice(text) if text.contains("Message resync deferred")
+    ));
+    assert!(timeout(WAIT, resync.pages.recv()).await.unwrap().is_none());
 }
 
 #[test]

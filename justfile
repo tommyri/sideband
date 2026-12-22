@@ -18,7 +18,7 @@ clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
 test:
-    bash scripts/test-rust.sh --workspace
+    cargo test --workspace
 
 run-server:
     cargo run -p ss-server -- spike

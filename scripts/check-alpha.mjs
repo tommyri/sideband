@@ -68,7 +68,7 @@ export async function checkAlpha({ execute = run, inputs = releaseInputs, head =
     await step('pnpm', 'check')
     await step('pnpm', 'run', 'test:compact')
   }
-  await step('bash', 'scripts/test-rust.sh', '--workspace', '--no-fail-fast')
+  await step('cargo', 'test', '--locked', '--workspace', '--no-fail-fast')
   await step('cargo', 'deny', '--locked', 'check')
 
   const end = head()

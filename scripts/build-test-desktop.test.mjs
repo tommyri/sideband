@@ -518,8 +518,7 @@ test('parallel release jobs retain the platform and media gates', async () => {
   assert.doesNotMatch(platforms + media, /continue-on-error:/)
   for (const mode of ['--features dred', '--features rnnoise', '--features aec', '--all-features', '--features screen-share', '--no-default-features']) {
     const commands = media.split('\n').filter(line => line.includes(mode))
-    assert(commands.some(line => line.includes(mode === '--features screen-share'
-      ? 'bash scripts/test-rust.sh -p ss-client-core' : 'cargo test')), mode)
+    assert(commands.some(line => line.includes('cargo test')), mode)
     assert(commands.some(line => line.includes('cargo clippy')), mode)
   }
 })
@@ -532,7 +531,7 @@ test('desktop releases omit package tests only for targets in the same-run works
   const workspace = jobText(platforms, 'check')
   const targets = [...workspace.matchAll(/^\s+target: ([\w-]+)$/gm)].map((match) => match[1])
   assert(targets.length > 0)
-  assert.match(workspace, /run: bash scripts\/test-rust\.sh --workspace/)
+  assert.match(workspace, /run: cargo test --locked --workspace/)
   assert.match(jobText(release, 'ci'), /uses: .\/\.github\/workflows\/check-platforms.yml/)
   const covered = jobText(release, 'build').match(/workspace_test_targets: '([^']+)'/)
   assert(covered, 'release packaging must declare the targets already tested')

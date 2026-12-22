@@ -63,8 +63,7 @@ jobs:
       - name: Workspace tests (includes desktop)
         # A lint failure in standalone CI must not hide an independent test failure.
         if: success() || (!cancelled() && inputs.only == '' && steps.lints.outcome == 'failure')
-        shell: bash
-        run: bash scripts/test-rust.sh --workspace ${{ inputs.only == '' && '--no-fail-fast' || '' }}
+        run: cargo test --locked --workspace ${{ inputs.only == '' && '--no-fail-fast' || '' }}
       - name: Repeat two-client session revocation on Windows
         if: runner.os == 'Windows' && inputs.only == ''
         shell: bash

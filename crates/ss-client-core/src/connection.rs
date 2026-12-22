@@ -888,17 +888,17 @@ impl Runner {
         floors: Vec<(ss_core::Id, ss_core::Id)>,
     ) -> Option<Resync> {
         // History pages take a session bearer; a bot keeps its cache.
-        if self.bot() {
+        if self.bot() || floors.is_empty() {
             return None;
         }
-        Resync::start(
-            &self.address,
-            trust,
-            &self.auth.read().as_ref()?.http_token,
+        let address = self.address.clone();
+        let token = self.auth.read().as_ref()?.http_token.clone();
+        Some(Resync::start(
+            move || crate::history::History::new(&address, trust, &token),
             self.store.read().generation,
             floors,
             self.events.clone(),
-        )
+        ))
     }
     /// Serve one live connection until it ends. A message send whose Ack
     /// never arrived is queued for replay with its nonce.
@@ -1557,27 +1557,24 @@ struct Resync {
 
 impl Resync {
     fn start(
-        address: &ServerAddr,
-        trust: ss_net::pins::TrustPolicy,
-        token: &str,
+        build_history: impl FnOnce() -> Result<crate::history::History, Error> + Send + 'static,
         generation: u64,
         floors: Vec<(ss_core::Id, ss_core::Id)>,
         events: broadcast::Sender<ClientEvent>,
-    ) -> Option<Self> {
-        if floors.is_empty() {
-            return None;
-        }
-        let history = crate::history::History::new(address, trust, token);
+    ) -> Self {
         let (sender, pages) = mpsc::channel(1);
         let task = tokio::spawn(async move {
-            let deferred = |error: Error| {
+            let deferred = |error: &dyn std::fmt::Display| {
                 let _ = events.send(ClientEvent::Notice(format!(
                     "Message resync deferred: {error}"
                 )));
             };
-            let history = match history {
-                Ok(history) => history,
-                Err(error) => return deferred(error),
+            // Building the HTTPS client synchronously here can stall the
+            // newly spawned media pump on the same runtime worker.
+            let history = match tokio::task::spawn_blocking(build_history).await {
+                Ok(Ok(history)) => history,
+                Ok(Err(error)) => return deferred(&error),
+                Err(_) => return deferred(&"history setup failed"),
             };
             for (channel, floor) in floors {
                 let mut before = None;
@@ -1585,7 +1582,7 @@ impl Resync {
                     let (messages, partial) = match resync_page(&history, channel, before).await {
                         Ok(page) => (page.messages, page.partial),
                         Err(error) => {
-                            deferred(error);
+                            deferred(&error);
                             break;
                         }
                     };
@@ -1620,12 +1617,12 @@ impl Resync {
                 }
             }
         });
-        Some(Self {
+        Self {
             generation,
             pages,
             task,
             live: HashMap::new(),
-        })
+        }
     }
 
     fn observe(&mut self, event: &v1::ServerEnvelope) {

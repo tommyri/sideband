@@ -273,10 +273,10 @@ The session sweep test waits for both clients to receive their roster pages.
 A page requested after deletion can discover the revocation and sign a
 client out before the sweep. The separate paging tests cover that path.
 
-The Rust runner measures QUIC audio latency after the parallel suite, one
-case at a time. To reproduce just those measurements, run
-`cargo test --locked --workspace ::audio_timing_ -- --test-threads=1`.
-Compare sender tick delay with the packet samples if a case fails. The
+To investigate audio stalls after reconnect, run
+`cargo test --locked -p ss-client-core --lib reconnect_resumes_audio`.
+Compare sender tick delay with the packet samples. A group of early packets
+arriving together can indicate blocking setup on the media worker. The
 95th percentile must stay below 20 ms and the maximum below 60 ms in
 each direction, with at most two missing datagrams per direction.
 
