@@ -381,6 +381,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn username_migration_preserves_existing_members_and_lookup() {
+        use sqlx::{Connection, SqliteConnection};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("upgrade.db");
+        let mut old = SqliteConnection::connect_with(&super::options(&path, true))
+            .await
+            .unwrap();
+        super::migrator().run_to(24, &mut old).await.unwrap();
+        let id = super::testing::id(1);
+        sqlx::query(
+            "INSERT INTO users(id, username, display_name, kind, created_at)
+                     VALUES(?, 'desk.mix_2', 'Desk Mix', 0, 0)",
+        )
+        .bind(id)
+        .execute(&mut old)
+        .await
+        .unwrap();
+        old.close().await.unwrap();
+
+        let pool = Pool::open(&path).await.unwrap();
+        let mut conn = pool.read().await.unwrap();
+        let user = super::users::get_by_username(&mut conn, "DESK.MIX_2")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(user.id, id);
+        assert_eq!(user.username, "desk.mix_2");
+        assert_eq!(user.display_name, "Desk Mix");
+    }
+
+    #[tokio::test]
     async fn upgrading_adds_room_appointments_without_changing_existing_authority() {
         use super::{NewRole, roles, testing};
         use sqlx::{Connection, SqliteConnection};
@@ -537,7 +569,8 @@ mod tests {
                 "kind",
                 "created_at",
                 "disabled_at",
-                "deleted_at"
+                "deleted_at",
+                "username_key"
             ]
         );
         let accounts = users::list(&mut conn).await.unwrap();

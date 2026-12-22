@@ -296,7 +296,7 @@ async fn sign_in_attempts_are_limited_per_address() {
 #[tokio::test]
 async fn usernames_follow_the_rules() {
     let accounts = Accounts::new().await;
-    for username in ["ab", "Ada", "has space", &"n".repeat(33)] {
+    for username in ["ab", "👩🏾‍💻🎮", "has space", "ab\u{200b}c", &"n".repeat(33)] {
         let error = accounts
             .attempt(&register(&accounts.code, username), 1)
             .await
@@ -307,8 +307,12 @@ async fn usernames_follow_the_rules() {
         );
     }
     assert_eq!(user_count(&accounts).await, 0);
-    let boundary = "a".repeat(32);
-    accounts.register(&accounts.code, &boundary).await;
+    let boundary = "👩🏾‍💻".repeat(32);
+    let registered = accounts
+        .attempt(&register(&accounts.code, &boundary), 2)
+        .await
+        .unwrap();
+    assert_eq!(registered.user.username, boundary);
 }
 
 #[tokio::test]
@@ -791,11 +795,44 @@ fn succeed(args: &[&str]) -> String {
 }
 
 #[tokio::test]
+async fn unicode_usernames_keep_case_but_lookup_and_registration_fold_it() {
+    let accounts = Accounts::new().await;
+    let owner = accounts
+        .register(&accounts.code, "A\u{30a}seStraße🎮")
+        .await;
+    assert_eq!(owner.user.username, "ÅseStraße🎮");
+    assert_eq!(owner.user.display_name, owner.user.username);
+    let mut conn = accounts.pool.read().await.unwrap();
+    let found = users::get_by_username(&mut conn, "åseSTRASSE🎮")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.id, owner.user.id);
+    assert!(
+        users::get_by_username(&mut conn, "ÅseStraßе🎮")
+            .await
+            .unwrap()
+            .is_none()
+    ); // Cyrillic е
+    drop(conn);
+    insert_invite(&accounts, owner.user.id, "unicode", None, None).await;
+    for name in ["ÅseStraße🎮", "åseSTRASSE🎮", "ÅseStraßе🎮"] {
+        assert!(matches!(
+            accounts.attempt(&register("unicode", name), 2).await,
+            Err(auth::Error::Conflict)
+        ));
+    }
+}
+
+#[tokio::test]
 async fn confusable_usernames_cannot_register() {
     let accounts = Accounts::new().await;
     let owner = accounts.register(&accounts.code, "mike").await;
     insert_invite(&accounts, owner.user.id, "lookalikes", None, None).await;
-    for (index, lookalike) in ["rnike", "m1ke", "mlke"].into_iter().enumerate() {
+    for (index, lookalike) in ["rnike", "m1ke", "mlke", "MIKE", "mіke"]
+        .into_iter()
+        .enumerate()
+    {
         let error = accounts
             .attempt(
                 &register("lookalikes", lookalike),

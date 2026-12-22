@@ -39,9 +39,6 @@ use crate::db::{
 /// `server_settings` key for the unused owner bootstrap code.
 pub const OWNER_INVITE: &str = "owner_invite";
 
-/// Longest accepted username, in bytes. Usernames are ASCII.
-const MAX_USERNAME_BYTES: usize = 32;
-
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Idle lifetime: a token unused for 90 days stops working. Each use pushes
 /// expiry forward again, up to [`SESSION_MAX_AGE_MS`].
@@ -464,9 +461,10 @@ pub(crate) fn bot_token() -> Result<(zeroize::Zeroizing<String>, String), Error>
 pub(crate) async fn check_bot_username(
     conn: &mut sqlx::SqliteConnection,
     username: &str,
-) -> Result<(), Error> {
-    validate_username(username)?;
-    ensure_distinct(conn, username).await
+) -> Result<String, Error> {
+    let name = validate_username(username)?;
+    ensure_distinct(conn, &name).await?;
+    Ok(name)
 }
 
 /// A new unguessable invite or webhook token.
@@ -577,8 +575,8 @@ pub(crate) fn session_alive(session: &db::Session, now: Timestamp) -> bool {
 }
 
 /// Rejects a username that reads like an existing one, such as `rnike` next
-/// to `mike` or `adm1n` next to `admin`. Exact (case-insensitive) duplicates
-/// are left to the `UNIQUE COLLATE NOCASE` index.
+/// to `mike` or `adm1n` next to `admin`. The writer transaction covers both
+/// this check and the insert. Never use a skeleton to look up an account.
 async fn ensure_distinct(conn: &mut sqlx::SqliteConnection, username: &str) -> Result<(), Error> {
     let wanted = username_skeleton(username);
     let taken = users::list(conn)
@@ -588,52 +586,27 @@ async fn ensure_distinct(conn: &mut sqlx::SqliteConnection, username: &str) -> R
     if taken { Err(Error::Conflict) } else { Ok(()) }
 }
 
-/// Folds ASCII look-alikes so confusable usernames compare equal.
-///
-/// Usernames are restricted to `a-z 0-9 _ .`, so NFC normalization is the
-/// identity on every accepted name and only these ASCII confusables remain:
-/// `rn`/`m`, `vv`/`w`, `cl`/`d`, `0`/`o`, `1`/`i`/`l`, and `_`/`.`.
+/// Unicode confusables plus Sideband's existing ASCII look-alike rules.
+/// Compatibility normalization catches styled letters and full-width forms.
 #[must_use]
 pub fn username_skeleton(username: &str) -> String {
-    let lower = username.to_ascii_lowercase();
-    let bytes = lower.as_bytes();
-    let mut out = String::with_capacity(bytes.len());
-    let mut index = 0;
-    while let Some(&byte) = bytes.get(index) {
-        let folded_pair = match bytes.get(index..index.saturating_add(2)) {
-            Some(b"rn") => Some('m'),
-            Some(b"vv") => Some('w'),
-            Some(b"cl") => Some('d'),
-            _ => None,
-        };
-        if let Some(folded) = folded_pair {
-            out.push(folded);
-            index = index.saturating_add(2);
-            continue;
-        }
-        out.push(match byte {
-            b'0' => 'o',
-            b'1' | b'i' => 'l',
-            b'_' => '.',
-            other => char::from(other),
-        });
-        index = index.saturating_add(1);
-    }
-    out
+    let compatible = icu_normalizer::ComposingNormalizerBorrowed::new_nfkc().normalize(username);
+    let key = users::username_key(&compatible);
+    let skeleton: String = unicode_security::skeleton(&key).collect();
+    skeleton
+        .to_ascii_lowercase()
+        .replace("rn", "m")
+        .replace("vv", "w")
+        .replace("cl", "d")
+        .replace('0', "o")
+        .replace(['1', 'i'], "l")
+        .replace('_', ".")
 }
 
-fn validate_username(username: &str) -> Result<(), Error> {
-    let length = username.chars().count();
-    let charset = username.bytes().all(|byte| {
-        byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'.')
-    });
-    if (3..=MAX_USERNAME_BYTES).contains(&length) && charset {
-        Ok(())
-    } else {
-        Err(Error::Invalid(
-            "username must be 3-32 characters of a-z, 0-9, underscore, or dot",
-        ))
-    }
+fn validate_username(username: &str) -> Result<String, Error> {
+    ss_core::username::normalize(username).ok_or(Error::Invalid(
+        "username must be 3-32 letters, numbers, emoji, underscores or dots",
+    ))
 }
 
 fn device_name(hello: &v1::Hello) -> String {
@@ -647,7 +620,7 @@ fn device_name(hello: &v1::Hello) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{username_skeleton, validate_username};
+    use super::username_skeleton;
 
     #[test]
     fn confusable_usernames_share_a_skeleton() {
@@ -660,6 +633,12 @@ mod tests {
             ("dave", "clave"),
             ("john.doe", "john_doe"),
             ("Alice", "alice"),
+            ("Bjørn", "BJØRN"),
+            ("Straße", "STRASSE"),
+            ("admin", "аdmin"), // Cyrillic а
+            ("alice", "ａｌｉｃｅ"),
+            ("Åse", "A\u{30a}se"),
+            ("owl❤", "owl❤️"),
         ] {
             assert_eq!(
                 username_skeleton(left),
@@ -673,21 +652,6 @@ mod tests {
                 username_skeleton(right),
                 "{left} {right}"
             );
-        }
-    }
-
-    #[test]
-    fn usernames_are_short_ascii() {
-        assert!(validate_username("ada.l_33").is_ok());
-        for bad in [
-            "ab",
-            "Ada",
-            "ad a",
-            "caf\u{e9}",
-            "cafe\u{301}",
-            &"a".repeat(33),
-        ] {
-            assert!(validate_username(bad).is_err(), "{bad:?}");
         }
     }
 }

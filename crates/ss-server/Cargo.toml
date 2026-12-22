@@ -27,6 +27,7 @@ governor.workspace = true
 hmac.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
+icu_casemap.workspace = true
 icu_normalizer.workspace = true
 icu_properties.workspace = true
 image.workspace = true
@@ -60,6 +61,7 @@ tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 tower.workspace = true
+unicode-security.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]

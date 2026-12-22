@@ -14,7 +14,7 @@ import "socialspeak/v1/common.proto";
 // Create a bot account and its first token. Requires `MANAGE_SERVER`; a bot
 // cannot create bots. The token is returned once, on the ack.
 message CreateBot {
-  // Unique name: 3 to 32 characters of a-z, 0-9, underscore, or dot.
+  // Unique on this server, ignoring case. Use 3–32 Unicode letters, numbers, emoji, underscores or dots.
   string username = 1;
   // Name shown in the member list. Empty uses the username.
   string display_name = 2;

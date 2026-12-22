@@ -143,8 +143,8 @@ async fn enroll(
     register: &v1::ProfileRegister,
     device_name: &str,
 ) -> Result<(db::User, Id), Error> {
-    validate_username(&register.username)?;
-    let user = insert_member(conn, &register.username, &register.invite_code).await?;
+    let username = validate_username(&register.username)?;
+    let user = insert_member(conn, &username, &register.invite_code).await?;
     sqlx::query("INSERT INTO profile_memberships (membership_key, user_id) VALUES (?, ?)")
         .bind(auth.membership_key.as_ref())
         .bind(user.id)

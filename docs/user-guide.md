@@ -57,8 +57,11 @@ or refreshed the invitation page, reopen the original link from your host.
    profile. If these checks fail, stop and ask the host in a chat you trust.
 4. On the join screen, enter your **Profile name** for your devices and backups.
    Choose your **Username** for this server. Friends see this name when you
-   join. Use 3–32 lowercase letters, digits, underscores or dots. For example,
-   your profile could be Åse Lund and your username could be nightowl.
+   join. Use 3–32 letters, numbers, emoji, underscores or dots. Letters from
+   any language are welcome. Each emoji counts once, including combinations
+   like 👩🏾‍💻. A profile named Åse Lund could use `Åse🌸` on one server and
+   `NightOwl` on another. Sideband keeps your capitalization. On the same
+   server, `NightOwl` and `nightowl` count as the same username.
    If you already use Sideband, choose **I already have a profile** to link
    another computer or [restore a backup](#use-a-sideband-profile-on-mac-or-windows).
    With several profiles, choose the one you want to use here.
@@ -68,8 +71,9 @@ or refreshed the invitation page, reopen the original link from your host.
    [check your headset](#check-your-headset) or join voice whenever you’re
    ready. Nothing starts automatically.
 
-If someone has that username, choose another and try again. If the code
-expires or the server rejects it, ask the host for a fresh invitation.
+If that username is taken or looks too similar to another one, try a different
+name. If the code expires or the server rejects it, ask the host for a fresh
+invitation.
 You can retry with the profile you just created. If the system keyring
 is locked, unlock it and retry.
 

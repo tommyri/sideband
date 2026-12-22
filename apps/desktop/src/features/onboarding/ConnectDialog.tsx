@@ -20,6 +20,7 @@ import {
   InvalidHttpsPort,
   parseAddress,
   profileNameIssue,
+  USERNAME_HINT,
   usernameTypingIssue,
   type AccountField,
 } from './validation'
@@ -689,7 +690,7 @@ function Onboarding({
                   : {}),
               }
             : {}),
-          username: returning ? '' : username.trim(),
+          username: returning ? '' : username.normalize(),
           mode: member || knownUsername ? 'linkedProfile' : 'profile',
           inviteCode: !returning && needsInvite ? invite.trim() : '',
         }
@@ -1246,11 +1247,7 @@ function Onboarding({
                   onChange={(value) => setUsernames((names) => ({ ...names, [profileId]: value }))}
                   disabled={pending}
                   issue={errors.username ?? usernameTypingError}
-                  hint={
-                    errors.invite || error || failure
-                      ? undefined
-                      : '3–32 lowercase letters, digits, underscores or dots.'
-                  }
+                  hint={errors.invite || error || failure ? undefined : USERNAME_HINT}
                 />
                 {(errors.invite || error) && (
                   <p className="join-error" role="alert" id="join-account-error">

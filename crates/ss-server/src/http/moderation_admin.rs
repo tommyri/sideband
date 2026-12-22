@@ -106,13 +106,13 @@ async fn members(
          EXISTS(SELECT 1 FROM bans WHERE user_id = u.id AND lifted_at IS NULL
                 AND (expires_at IS NULL OR expires_at > ?)) AS banned
          FROM users u WHERE u.deleted_at IS NULL AND (? IS NULL OR u.id < ?)
-         AND (instr(lower(u.username),lower(?)) > 0 OR instr(lower(u.display_name),lower(?)) > 0)
+         AND (instr(u.username_key,?) > 0 OR instr(lower(u.display_name),lower(?)) > 0)
          ORDER BY u.id DESC LIMIT 51",
     )
     .bind(Timestamp::now().as_millis())
     .bind(before)
     .bind(before)
-    .bind(&q)
+    .bind(crate::db::users::username_key(&q))
     .bind(&q)
     .fetch_all(&mut *tx)
     .await
@@ -165,13 +165,13 @@ async fn bans(
          JOIN users u ON u.id=b.user_id JOIN users moderator ON moderator.id=b.banned_by
          WHERE b.lifted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?)
          AND (? IS NULL OR b.id < ?)
-         AND (instr(lower(u.username),lower(?)) > 0 OR instr(lower(u.display_name),lower(?)) > 0)
+         AND (instr(u.username_key,?) > 0 OR instr(lower(u.display_name),lower(?)) > 0)
          ORDER BY b.id DESC LIMIT 51",
     )
     .bind(Timestamp::now().as_millis())
     .bind(before)
     .bind(before)
-    .bind(&q)
+    .bind(crate::db::users::username_key(&q))
     .bind(&q)
     .fetch_all(&mut *tx)
     .await

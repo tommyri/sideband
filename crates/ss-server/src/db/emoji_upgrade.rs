@@ -360,7 +360,17 @@ mod tests {
             .unwrap();
         db::migrator().run_to(18, &mut c).await.unwrap();
         for n in 1..=5 {
-            testing::user(&mut c, n).await;
+            // Seed the v18 schema before username keys were added.
+            sqlx::query(
+                "INSERT INTO users(id, username, display_name, kind, created_at)
+                 VALUES(?, ?, ?, 0, 0)",
+            )
+            .bind(id(n))
+            .bind(format!("user{n}"))
+            .bind(format!("User {n}"))
+            .execute(&mut c)
+            .await
+            .unwrap();
         }
         let _ = testing::legacy_text_channel(&mut c, 10, id(1)).await;
         sqlx::query(

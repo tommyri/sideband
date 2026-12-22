@@ -22,6 +22,7 @@ pub mod reaction;
 mod timestamp;
 pub mod uploads;
 mod user;
+pub mod username;
 mod voice;
 
 pub use channel::ChannelKind;

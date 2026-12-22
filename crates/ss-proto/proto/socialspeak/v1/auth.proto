@@ -25,7 +25,7 @@ message ProfileAuth {
 
 // Register a new membership and authorize its first device.
 message ProfileRegister {
-  // Desired unique name on this server.
+  // Unique on this server, ignoring case. Use 3–32 Unicode letters, numbers, emoji, underscores or dots.
   string username = 1;
   // Bootstrap or regular invite. Validated by the normal registration policy.
   string invite_code = 2;

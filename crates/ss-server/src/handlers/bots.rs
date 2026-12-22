@@ -313,26 +313,27 @@ pub async fn create_account(
     display_name: &str,
     scopes: Permissions,
 ) -> Result<(db::User, db::BotToken, Zeroizing<String>), Error> {
-    let display_name = if display_name.trim().is_empty() {
-        username.to_owned()
-    } else {
-        display(display_name)?
-    };
     let (token, hash) = auth::bot_token().map_err(|_| db::Error::Corrupt("random"))?;
     let mut guard = pool.write().await;
     let mut tx = guard.begin().await.map_err(db::Error::from)?;
-    auth::check_bot_username(&mut tx, username)
-        .await
-        .map_err(|error| match error {
-            auth::Error::Conflict => Error::Invalid("username is not available"),
-            auth::Error::Invalid(message) => Error::Invalid(message),
-            _ => Error::Database(db::Error::Corrupt("username check")),
-        })?;
+    let username =
+        auth::check_bot_username(&mut tx, username)
+            .await
+            .map_err(|error| match error {
+                auth::Error::Conflict => Error::Invalid("username is not available"),
+                auth::Error::Invalid(message) => Error::Invalid(message),
+                _ => Error::Database(db::Error::Corrupt("username check")),
+            })?;
+    let display_name = if display_name.trim().is_empty() {
+        username.clone()
+    } else {
+        display(display_name)?
+    };
     let user = users::insert(
         &mut tx,
         NewUser {
             id: Id::generate(),
-            username: username.to_owned(),
+            username,
             display_name,
             kind: UserKind::Bot,
         },

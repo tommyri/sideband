@@ -250,7 +250,7 @@ enum BotAction {
     /// Create a bot account and print its token once. The operator is the
     /// issuer, so the scopes are not limited to a member's bits.
     Create {
-        /// 3 to 32 characters of a-z, 0-9, underscore, or dot.
+        /// Unique on this server, ignoring case. Use 3–32 Unicode letters, numbers, emoji, underscores or dots.
         #[arg(long)]
         username: String,
         /// Name shown in the member list. Defaults to the username.

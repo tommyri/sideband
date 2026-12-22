@@ -70,7 +70,7 @@ impl Membership {
             || self.https_port == 0
             || self.host.len() > 255
             || !valid_name(&self.name, 256)
-            || !valid_name(&self.username, 32)
+            || ss_core::username::normalize(&self.username).is_none()
             || self.user_id.parse::<ss_core::Id>().is_err()
         {
             return Err(PolicyError::InvalidProfile);
@@ -239,5 +239,26 @@ impl ProfileState {
         self.memberships
             .retain(|m| m.server_id().ok().as_ref() != Some(id));
         count != self.memberships.len() || pending
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_username_counts_whole_emoji() {
+        let mut member = Membership {
+            host: "friends.example".into(),
+            port: 443,
+            https_port: 443,
+            name: "Friday Games".into(),
+            username: "👨‍💻".repeat(32),
+            user_id: ss_core::Id::from_bytes([1; 16]).to_string(),
+            trust: TrustPolicy::PublicCertificate,
+        };
+        assert!(member.validate().is_ok());
+        member.username.push('a');
+        assert!(member.validate().is_err());
     }
 }

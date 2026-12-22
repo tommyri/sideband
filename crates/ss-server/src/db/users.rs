@@ -36,19 +36,29 @@ pub struct UserProfile {
 pub const DELETED_NAME: &str = "Deleted member";
 
 const BY_ID: &str = "SELECT id, username, display_name, avatar_attachment_id, kind, created_at, disabled_at, deleted_at FROM users WHERE id = ?";
-const BY_USERNAME: &str = "SELECT id, username, display_name, avatar_attachment_id, kind, created_at, disabled_at, deleted_at FROM users WHERE username = ?";
+const BY_USERNAME: &str = "SELECT id, username, display_name, avatar_attachment_id, kind, created_at, disabled_at, deleted_at FROM users WHERE username_key = ?";
 const ALL_USERS: &str = "SELECT id, username, display_name, avatar_attachment_id, kind, created_at, disabled_at, deleted_at FROM users ORDER BY username, id";
+
+/// Case-insensitive identity for uniqueness, exact lookup and member search.
+/// Canonical equivalents match, but look-alikes never select another user.
+pub(crate) fn username_key(name: &str) -> String {
+    let folded = icu_casemap::CaseMapper::new()
+        .fold_string(&crate::text::nfc(name))
+        .into_owned();
+    crate::text::nfc(&folded)
+}
 
 /// Inserts a user.
 pub async fn insert(conn: &mut SqliteConnection, user: NewUser) -> Result<User, Error> {
     let kind = user.kind.as_i64();
     let created_at = Timestamp::now().as_millis();
     db(sqlx::query(
-        "INSERT INTO users (id, username, display_name, kind, created_at)
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO users (id, username, username_key, display_name, kind, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(user.id)
     .bind(&user.username)
+    .bind(username_key(&user.username))
     .bind(&user.display_name)
     .bind(kind)
     .bind(created_at)
@@ -113,7 +123,7 @@ pub async fn get_by_username(
     username: &str,
 ) -> Result<Option<User>, Error> {
     let row = db(sqlx::query_as::<_, UserRow>(BY_USERNAME)
-        .bind(username)
+        .bind(username_key(username))
         .fetch_optional(&mut *conn)
         .await)?;
     row.map(UserRow::into_user).transpose()
@@ -214,12 +224,14 @@ pub async fn count_members(conn: &mut SqliteConnection) -> Result<i64, Error> {
 /// take, no avatar, disabled, and marked deleted at `now`. The row and
 /// everything that references it stay.
 pub async fn tombstone(conn: &mut SqliteConnection, id: Id, now: Timestamp) -> Result<User, Error> {
+    let deleted = format!("deleted-{}", id.to_string().to_ascii_lowercase());
     changed(db(sqlx::query(
-        "UPDATE users SET username = ?, display_name = ?, avatar_attachment_id = NULL,
+        "UPDATE users SET username = ?, username_key = ?, display_name = ?, avatar_attachment_id = NULL,
          disabled_at = COALESCE(disabled_at, ?), deleted_at = ?
          WHERE id = ? AND deleted_at IS NULL",
     )
-    .bind(format!("deleted-{}", id.to_string().to_ascii_lowercase()))
+    .bind(&deleted)
+    .bind(&deleted)
     .bind(DELETED_NAME)
     .bind(now.as_millis())
     .bind(now.as_millis())

@@ -84,6 +84,7 @@ hmac = "0.13.0"
 # `serve` sets neither. Both crates are already in the graph through axum.
 hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", default-features = false, features = ["http1", "http2", "server-auto", "service", "tokio"] }
+icu_casemap = { version = "2", default-features = false, features = ["compiled_data"] }
 # NFC for display, channel, role, and webhook names. Already compiled in
 # through `url`'s IDNA support; this adds no crate to the graph.
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
@@ -212,6 +213,8 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 ulid = { version = "3", features = ["serde"] }
+unicode-security = "0.1"
+unicode-segmentation = "1.13"
 libc = "0.2"
 windows-core = "0.62"
 windows-version = "0.1.7"

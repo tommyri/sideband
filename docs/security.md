@@ -118,10 +118,18 @@ what the server learns, how it authorizes a device and how to revoke one.
   admitting the connection. Settings responses, conflict history and audit
   details contain no secret or verifier. Removing protection allows existing
   members to return with their ordinary credentials under any mode.
-- **Usernames**: 3 to 32 of `a-z 0-9 _ .`. ASCII only, so NFC is the identity
-  on every accepted name. A new name is refused when its confusable skeleton
-  (`rn`→`m`, `vv`→`w`, `cl`→`d`, `0`→`o`, `1`/`i`→`l`, `_`→`.`) matches an
-  existing account (`auth::username_skeleton`).
+- **Usernames** contain 3–32 extended grapheme clusters after NFC normalization.
+  Letters and numbers can include attached accents and vowel marks. Dots,
+  underscores and [Unicode emoji sequences](../crates/ss-core/data/username-emoji.txt)
+  are also allowed. Only recognized emoji may include invisible joiners,
+  selectors or tags. A 1,120-byte cap bounds combining marks and still fits
+  32 of the longest emoji. The original case is preserved.
+  The unique `users.username_key` stores the Unicode case fold in NFC for
+  lookup. Migration 25 backfills earlier ASCII usernames without renaming them.
+  Registration also rejects matches under compatibility normalization, case
+  folding, [Unicode confusable mapping](https://www.unicode.org/reports/tr39/#Confusable_Detection)
+  and Sideband’s ASCII rules (`rn`→`m`, `vv`→`w`, `cl`→`d`, `0`→`o`,
+  `1`/`i`→`l`, `_`→`.`). Look-alike checks never resolve a name to an account.
 - **Session tokens**: 32 bytes from the OS RNG, base64url. Only the SHA-256
   hex digest is stored. Two lifetimes (T-093): a token unused for 90 days
   expires, and every token expires 180 days after the sign-in that issued it
@@ -408,8 +416,8 @@ channels) closed every other session. Each has a test in
 | Field | Limit |
 |---|---|
 | Control frame | 1 MiB protobuf, length-prefixed |
-| Username | 3–32 of `a-z 0-9 _ .`, confusable skeleton unique |
-| Display name | 1–64, trimmed, NFC, no hidden characters (below); changing it needs `CHANGE_NICKNAME` |
+| Username | 3–32 graphemes, at most 1,120 UTF-8 bytes, unique ignoring case and checked for look-alikes (section 4) |
+| Display name | Initially the username. Changes need `CHANGE_NICKNAME` and accept 1–64 scalar values, trimmed, NFC, no hidden characters (below) |
 | Channel and group-DM name | 1–64, same rules |
 | Channel topic | ≤ 1024 |
 | Role name | 1–100, same rules |
@@ -442,8 +450,8 @@ channels) closed every other session. Each has a test in
 | Custom emoji fields | exactly `name` (≤ 256 bytes read), then `file`; any other first field is refused without reading its body |
 | `ListEmoji` page | ≤ 500; zero or more means 500 |
 
-Lengths count Unicode scalar values after normalization. "Hidden" is decided
-by Unicode property, not a list (`ss_server::text`, data from
+Except for usernames, text lengths count Unicode scalar values after
+normalization. Hidden characters are identified by Unicode property (`ss_server::text`, data from
 `icu_properties`): general categories Cc, Cf, Zl, Zp, Co (private use), and Cn
 (unassigned), plus every `Default_Ignorable_Code_Point`. That covers bidi
 marks, overrides and isolates, tag characters, zero-width space and
@@ -487,8 +495,9 @@ sequence holds a transaction open between requests.
 
 The [size tests](../crates/ss-server/tests/welcome_bound.rs) measure individual
 costs with the production builder. The long example uses four-byte characters
-where permitted, avatars and full activities. The typical example uses short
-ASCII names, no topics, no avatars and no activity. Field sizes vary with
+for display names, 32-byte ASCII usernames, avatars and full activities.
+Long emoji usernames can take more space and require more roster pages.
+The typical example uses short ASCII names, no topics, no avatars and no activity. Field sizes vary with
 the data and protobuf length prefixes.
 
 | Item | Long example | Typical example |
@@ -844,7 +853,7 @@ ship code inside a signed release, but it cannot use or take the key.
   error; a page of 100 hits, the most a request may ask for, passes it
   sooner. Bots have no search route.
 - Members and role grants are not capped, so a guild past the bound in
-  section 7 (about 1,000 members with the longest strings, 8,000 typical)
+  section 7 (about 1,000 long profiles with 32-byte usernames, 8,000 typical)
   refuses every `Hello` until it shrinks. Roles and channels are capped so
   that no member can reach the bound by creating them (T-109, T-112);
   member paging, a protocol change, would lift the rest.

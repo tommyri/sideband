@@ -44,7 +44,7 @@ Register a new membership and authorize its first device.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
-| `username` | 1 | `string` |  | Desired unique name on this server. |
+| `username` | 1 | `string` |  | Unique on this server, ignoring case. Use 3–32 Unicode letters, numbers, emoji, underscores or dots. |
 | `invite_code` | 2 | `string` |  | Bootstrap or regular invite. Validated by the normal registration policy. |
 | `membership_signature` | 3 | `bytes` |  | Membership signature authorizing this device public key. |
 
@@ -269,7 +269,7 @@ cannot create bots. The token is returned once, on the ack.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
-| `username` | 1 | `string` |  | Unique name: 3 to 32 characters of a-z, 0-9, underscore, or dot. |
+| `username` | 1 | `string` |  | Unique on this server, ignoring case. Use 3–32 Unicode letters, numbers, emoji, underscores or dots. |
 | `display_name` | 2 | `string` |  | Name shown in the member list. Empty uses the username. |
 | `scopes` | 3 | `uint64` |  | Permission bits the token may use. The bot holds only the bits that are both here and granted by its roles. Only bits the creator holds. |
 

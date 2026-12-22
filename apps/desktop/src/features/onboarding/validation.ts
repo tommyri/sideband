@@ -1,3 +1,4 @@
+import sequences from '../../../../../crates/ss-core/data/username-emoji.txt?raw'
 import type { ApiError, ProbeInput } from '../../lib/bindings'
 
 /** `ss_net::DEFAULT_PORT`: QUIC on UDP and HTTPS on TCP, as `ss-server init` writes. */
@@ -32,28 +33,36 @@ export function profileNameIssue(value: string): string | undefined {
   if (/\p{Cc}/u.test(name)) return 'Remove control characters from your profile name.'
 }
 
-/**
- * What is wrong with a new username while it is still being typed.
- *
- * A name that is merely too short is left for submit, so the first keystroke
- * is not an error.
- */
-export function usernameTypingIssue(username: string): string | undefined {
-  const name = username.trim()
-  const rejected = [...new Set(name.replace(/[a-z0-9_.]/g, ''))]
-  if (rejected.length) {
-    // One reason at a time, so the message stays short as the name is corrected.
-    if (rejected.some((char) => /\p{Lu}/u.test(char)))
-      return 'Use lowercase letters. Capital letters aren’t allowed.'
-    if (rejected.some((char) => /\s/.test(char))) return 'Usernames can’t contain spaces.'
-    const shown = rejected
-      .slice(0, 3)
-      .map((char) => `“${char}”`)
-      .join(' ')
-    return `${shown} can’t be used. Use lowercase letters, digits, underscores or dots.`
+export const USERNAME_HINT = '3–32 letters, numbers, emoji, underscores or dots.'
+const emoji = new Set(sequences.trim().split(/\r?\n/))
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const wordCluster = /^[\p{L}\p{N}][\p{L}\p{N}\p{Mn}\p{Mc}]*$/u
+const hidden = /[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}]/u
+
+// Mirror ss_core::username. Match whole emoji before checking for invisible
+// characters so joiners and presentation selectors only work in context.
+function usernameIssue(username: string, typing: boolean): string | undefined {
+  const name = username.normalize()
+  if (new TextEncoder().encode(name).length > 32 * 35) return 'Use a shorter username.'
+  const rejected = new Set<string>()
+  let count = 0
+  for (const { segment } of graphemes.segment(name)) {
+    if (++count > 32) return 'Use 32 characters or fewer.'
+    if (segment === '_' || segment === '.' || emoji.has(segment)) continue
+    if (hidden.test(segment)) return 'Remove hidden characters from your username.'
+    if (/\s/u.test(segment)) return 'Usernames can’t contain spaces.'
+    if (!wordCluster.test(segment) && rejected.size < 3) rejected.add(segment)
   }
-  if (name.length > 32) return 'Use 32 characters or fewer.'
-  return undefined
+  if (rejected.size) {
+    const shown = [...rejected].map((char) => `“${char}”`).join(' ')
+    return `${shown} can’t be used. Use letters, numbers, emoji, underscores or dots.`
+  }
+  if (!typing && count < 3) return `Use ${USERNAME_HINT}`
+}
+
+/** Wait until submit to flag a short name. */
+export function usernameTypingIssue(username: string): string | undefined {
+  return usernameIssue(username, true)
 }
 export type AccountField = 'username' | 'invite'
 /** Problems with the username and invite code of a new member, by field. */
@@ -66,9 +75,10 @@ export function accountErrors(
   const errors: Partial<Record<AccountField, string>> = {}
   if (!username.trim())
     errors.username = server ? `Enter your username on ${server}.` : 'Enter your username.'
-  else if (!/^[a-z0-9_.]{3,32}$/.test(username.trim()))
-    errors.username =
-      usernameTypingIssue(username) ?? 'Use 3–32 lowercase letters, digits, underscores or dots.'
+  else {
+    const issue = usernameIssue(username, false)
+    if (issue) errors.username = issue
+  }
   if (inviteRequired && !invite.trim()) errors.invite = 'Enter the invite code from your host.'
   return errors
 }

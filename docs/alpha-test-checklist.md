@@ -377,7 +377,11 @@ at 760 × 600 with the keyboard and 1440 × 900 with a pointer. Give an
 unaided guest a private test invitation. Count each field entry as one
 action. Record actions to Welcome and through the first delivered message.
 Ask which name a friend sees, and how the guest would sign in on a new
-computer. Repeat with a non-Latin profile name. Use INV5 for error recovery.
+computer. Repeat with a non-Latin profile name. Enter `👨‍💻🔥` and check that
+Join stays disabled. Add `🎮` and check that Join becomes available. On a
+separate account, register `Åse🌸`, reconnect and verify the spelling. Try
+`åse🌸` on the same server with a fresh profile and check that it is taken.
+Use INV5 for error recovery.
 Keep codes, profile keys and recovery words out of the report.
 
 ## First headset check

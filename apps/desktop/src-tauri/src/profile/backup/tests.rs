@@ -349,7 +349,8 @@ fn paired_profiles_resolve_offline_choices_and_v2_restores_only_its_own_claim() 
     install_portable(&mac, &[7; 32], a, &vault).unwrap();
     let mut b = sample();
     b.profile.name = "Studio".into();
-    b.profile.memberships[0].username = "desk.mix".into();
+    let username = format!("Åse.{}", "👩🏾‍💻".repeat(28));
+    b.profile.memberships[0].username.clone_from(&username);
     b.profile.memberships[0].user_id = Id::generate().to_string();
     install_portable(&studio, &[8; 32], b, &vault).unwrap();
     let bytes = transfer(&studio, &vault).unwrap();
@@ -394,7 +395,7 @@ fn paired_profiles_resolve_offline_choices_and_v2_restores_only_its_own_claim() 
     restore(&restored, &file, &words, &vault).unwrap();
     let restored = choices(&restored, &server).unwrap();
     assert_eq!(restored.profiles.len(), 1);
-    assert_eq!(restored.profiles[0].username.as_deref(), Some("desk.mix"));
+    assert_eq!(restored.profiles[0].username.as_ref(), Some(&username));
     assert_eq!(restored.default_id.as_deref(), Some("primary"));
     check_relink(&mac, &server, &a[1].1, &b[1].1, &vault, dir.path());
     choose_at(&pc, None);
