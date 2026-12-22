@@ -1,3 +1,7 @@
 # Synthetic App Store Connect identifiers and PEM text in the notarization test fixture.
 3de60685e08b6d332ecf40427cf7b5f014f8d00e:scripts/build-test-desktop.test.mjs:generic-api-key:117
 3de60685e08b6d332ecf40427cf7b5f014f8d00e:scripts/build-test-desktop.test.mjs:private-key:118
+# Emoji rate-limit field name (addsPer10Minutes).
+5e189410aaace68a8f55109e2ee7ea7a0c4a6d6b:apps/desktop/src/features/admin/emoji/model.ts:generic-api-key:49
+# Deliberately malformed Nostr links in the preview rejection test.
+a9e3dbffa2a1b2ca47581cf21d761a0cf9d58834:apps/desktop/src/features/chat/rich-links.test.tsx:generic-api-key:127
