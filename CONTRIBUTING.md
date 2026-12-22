@@ -46,7 +46,7 @@ All platforms need:
 - the Rust version pinned in [rust-toolchain.toml](rust-toolchain.toml);
 - nightly Rust, only for formatting:
   `rustup toolchain install nightly --profile minimal --component rustfmt`;
-- [just](https://github.com/casey/just), CMake, a C/C++ toolchain and
+- [just](https://github.com/casey/just), Bash, CMake, a C/C++ toolchain and
   Python 3 (the repository checks use only its standard library);
 - for the desktop app, Node and pnpm at the versions in
   [`apps/desktop/package.json`](apps/desktop/package.json) (`engines` and
@@ -93,6 +93,9 @@ node --test scripts/build-test-desktop.test.mjs
 ```
 
 `just check` is formatting, clippy, the workspace tests and `just plan-check`.
+The [Rust test runner](scripts/test-rust.sh) runs tests whose names start with
+`audio_timing_` serially after the parallel suite. Use this prefix for new
+real-time QUIC latency checks. Plain `cargo test` still includes these tests.
 `plan-check` also runs the documentation checks: `just doc-links` (every
 relative link and `#anchor` in the repository's Markdown resolves; external
 URLs are not checked) and `just proto-doc-check` (the

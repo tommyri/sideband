@@ -237,6 +237,7 @@ async fn serve(endpoint: Endpoint, script: Script) {
 struct Exchange {
     upstream: Vec<Duration>,
     downstream: Vec<Duration>,
+    max_tick_delay: Duration,
 }
 
 impl Exchange {
@@ -306,8 +307,10 @@ async fn exchange<T>(
     let media = client.media.clone();
     let senders = tokio::spawn(async move {
         let mut tick = tokio::time::interval(FRAME);
+        let mut max_tick_delay = Duration::ZERO;
         for seq in 0..frames {
-            tick.tick().await;
+            let due = tick.tick().await;
+            max_tick_delay = max_tick_delay.max(due.elapsed());
             let packet = Bytes::copy_from_slice(&seq.to_be_bytes());
             let now = StdInstant::now();
             up_sent.lock().insert(seq, now);
@@ -315,16 +318,18 @@ async fn exchange<T>(
             media.send(packet.clone());
             let _ = server.send_datagram(packet);
         }
+        max_tick_delay
     });
     tokio::time::sleep(FRAME * 10).await;
     let output = during.await;
-    senders.await.unwrap();
+    let max_tick_delay = senders.await.unwrap();
     let upstream = timeout(WAIT, upstream).await.unwrap().unwrap();
     let downstream = timeout(WAIT, downstream).await.unwrap().unwrap();
     (
         Exchange {
             upstream,
             downstream,
+            max_tick_delay,
         },
         output,
     )
@@ -347,7 +352,9 @@ fn assert_no_gap(exchange: &Exchange, frames: u32) {
         let (p95, max) = Exchange::spread(delays);
         assert!(
             p95 < FRAME && max < FRAME * 3,
-            "{direction} datagrams were held back: p95 {p95:?}, max {max:?}"
+            "{direction} datagrams were held back: p95 {p95:?}, max {max:?}, \
+             maximum sender tick delay {:?}, samples {delays:?}",
+            exchange.max_tick_delay
         );
     }
 }
@@ -380,7 +387,7 @@ async fn reconnecting_within(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_slow_ack_does_not_pause_datagrams_in_either_direction() {
+async fn audio_timing_a_slow_ack_does_not_pause_datagrams_in_either_direction() {
     let mut peer = Peer::new(Duration::from_millis(500), 1).await;
     let client = peer.client().await;
     let session = peer.session().await;
@@ -424,7 +431,7 @@ async fn a_slow_ack_does_not_reconnect_a_healthy_connection() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn reconnect_resumes_audio_before_a_slow_resync_and_drains_events() {
+async fn audio_timing_reconnect_resumes_audio_before_a_slow_resync_and_drains_events() {
     // History requests are accepted and never answered.
     let history = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let history_port = history.local_addr().unwrap().port();

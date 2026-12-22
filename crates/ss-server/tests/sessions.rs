@@ -99,6 +99,37 @@ impl World {
         Ok((client, saved(&storage, &self.address)))
     }
 
+    /// Deleting a session during Welcome can sign the client out through a
+    /// rejected roster page before the sweep. A deleted author appears only on
+    /// the single roster page in this fixture and never counts as an owner.
+    async fn two_settled_sessions(&self) -> ((Client, String), (Client, String)) {
+        let author = Id::generate();
+        {
+            let mut conn = self.pool.write().await;
+            db::users::insert(
+                &mut conn,
+                db::NewUser {
+                    id: author,
+                    username: "former".into(),
+                    display_name: "Former".into(),
+                    kind: ss_core::UserKind::User,
+                },
+            )
+            .await
+            .unwrap();
+            db::users::tombstone(&mut conn, author, Timestamp::now())
+                .await
+                .unwrap();
+        }
+        let first = self.owner().await;
+        let second = self.login("owner").await.unwrap();
+        tokio::join!(
+            wait_for_member(&first.0, author),
+            wait_for_member(&second.0, author)
+        );
+        (first, second)
+    }
+
     async fn guest(&self, owner: &Client) -> Client {
         let invite = owner
             .create_invite(v1::CreateInvite {
@@ -181,6 +212,18 @@ async fn current_session(client: &Client) -> Id {
     Id::try_from(current.id.as_ref()).unwrap()
 }
 
+async fn wait_for_member(client: &Client, id: Id) {
+    let state = client.state();
+    let mut changes = state.subscribe_views();
+    timeout(WAIT, async {
+        while !state.read().members.contains_key(&id) {
+            changes.recv().await.unwrap();
+        }
+    })
+    .await
+    .expect("roster page with the deleted author");
+}
+
 /// Waits for the server to end `client`'s session, then for the client to
 /// stop without trying to reconnect.
 async fn signed_out(client: &Client, events: &mut broadcast::Receiver<ClientEvent>) {
@@ -214,8 +257,7 @@ async fn signed_out(client: &Client, events: &mut broadcast::Receiver<ClientEven
 #[tokio::test]
 async fn deleting_an_account_ends_every_session_on_quic_and_https() {
     let world = World::new().await;
-    let (client, token) = world.owner().await;
-    let (second, second_token) = world.login("owner").await.unwrap();
+    let ((client, token), (second, second_token)) = world.two_settled_sessions().await;
     let mut events = client.subscribe();
     let mut second_events = second.subscribe();
     // Complete a control round trip on each client before deleting the
@@ -270,15 +312,8 @@ async fn deleting_an_account_ends_every_session_on_quic_and_https() {
     let state = fresh.state();
     // The replacement account is in Welcome. The deleted author arrives
     // on a roster page, possibly before we subscribe to the view feed.
-    let mut changes = state.subscribe_views();
     let old = Id::try_from(old_id.as_ref()).unwrap();
-    timeout(WAIT, async {
-        while !state.read().members.contains_key(&old) {
-            changes.recv().await.unwrap();
-        }
-    })
-    .await
-    .expect("roster page with the deleted author");
+    wait_for_member(&fresh, old).await;
     let state = state.read();
     assert_eq!(state.connection, ConnectionState::Connected);
     let own = state.own_user.as_ref().unwrap();
@@ -377,8 +412,7 @@ async fn members_list_and_revoke_only_their_own_sessions() {
 #[tokio::test]
 async fn the_operator_lists_and_revokes_sessions_from_the_cli() {
     let world = World::new().await;
-    let (client, token) = world.owner().await;
-    let (_second, second_token) = world.login("owner").await.unwrap();
+    let ((client, token), (_second, second_token)) = world.two_settled_sessions().await;
     let mut events = client.subscribe();
     let session = current_session(&client).await;
 

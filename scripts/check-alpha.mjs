@@ -54,6 +54,8 @@ export async function checkAlpha({ execute = run, inputs = releaseInputs, head =
   const step = (cmd, ...args) => check([cmd, ...args].join(' '), () => execute(cmd, args))
 
   await check('Alpha version and notes', inputs)
+  await step('python3', 'scripts/check-public-repo.test.py')
+  await step('python3', 'scripts/check-public-repo.py')
   await step('just', 'fmt-check')
   await step('cargo', 'clippy', '--locked', '--workspace', '--all-targets', '--keep-going', '--', '-D', 'warnings')
   await step('cargo', 'test', '--locked', '-p', 'ss-server', '--test', 'authorization_audit')
@@ -66,7 +68,7 @@ export async function checkAlpha({ execute = run, inputs = releaseInputs, head =
     await step('pnpm', 'check')
     await step('pnpm', 'run', 'test:compact')
   }
-  await step('cargo', 'test', '--locked', '--workspace', '--no-fail-fast')
+  await step('bash', 'scripts/test-rust.sh', '--workspace', '--no-fail-fast')
   await step('cargo', 'deny', '--locked', 'check')
 
   const end = head()

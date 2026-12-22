@@ -41,7 +41,7 @@ runs:
       run: cargo bench -p ss-audio --all-features --bench processing
     - name: Optional screen-share pipeline
       shell: bash
-      run: cargo test -p ss-client-core --features screen-share
+      run: bash scripts/test-rust.sh -p ss-client-core --features screen-share
     - name: Optional screen-share lints
       shell: bash
       run: cargo clippy -p ss-client-core --all-targets --features screen-share -- -D warnings

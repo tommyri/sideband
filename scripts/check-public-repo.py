@@ -5,8 +5,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+WORKSPACE = "docs/design/Sideband workspace.figcraft"
+MIB = 1024 * 1024
 
-def violation(name: str) -> str | None:
+
+def violation(name: str, size: int = 0) -> str | None:
     path = Path(name)
     if any(part in {".worktrees", ".codex", ".codebase-memory", "node_modules", "target"}
            for part in path.parts):
@@ -19,6 +22,13 @@ def violation(name: str) -> str | None:
     if path.name in {"sessions.json", "identity.json"} or path.name.endswith("pins.json"):
         return "local identity or session data"
     suffix = path.suffix.lower()
+    # The editable workspace already contains 59.6 MiB of compressed design
+    # data. Keep a bounded allowance for that one source, never its exports.
+    if suffix == ".figcraft" and name != WORKSPACE:
+        return f"additional FigCraft file; use {WORKSPACE}"
+    limit = 64 if name == WORKSPACE else 10
+    if size > limit * MIB:
+        return f"asset exceeds {limit} MiB; review before publishing"
     if suffix == ".wav" and _is_test_fixture(path):
         return None
     if suffix in {".wav", ".zip"}:
@@ -37,10 +47,8 @@ def main() -> int:
     names = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
     failures = []
     for name in filter(None, names):
-        reason = violation(name)
         path = root / name
-        if not reason and path.is_file() and path.stat().st_size > 10 * 1024 * 1024:
-            reason = "asset exceeds 10 MiB; review before publishing"
+        reason = violation(name, path.stat().st_size if path.is_file() else 0)
         if reason:
             failures.append(f"{name}: {reason}")
     if failures:

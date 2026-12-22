@@ -247,7 +247,8 @@ Source identity/checksums remain attached to each platform download.
    `cargo-deny` and Bash, then run `pnpm exec playwright install --only-shell chromium`
    in `apps/desktop` after installing dependencies. Linux hosts may need
    `--with-deps`. Run `just check-alpha` from the repository root.
-3. Read the combined failure list. The command checks release inputs, format,
+3. Read the combined failure list. The command checks release inputs,
+   [tracked-file hygiene](publishing.md), formatting,
    workspace lint, route authorization, docs, dependencies, packaging scripts,
    frontend checks, the production Chromium suite and workspace tests. It uses
    locked Cargo and frozen pnpm dependencies. It needs network access for the
@@ -267,6 +268,17 @@ the zip with `pnpm exec playwright show-trace /path/to/trace.zip` from
 `apps/desktop`. Local traces go under `reports/`. For session revocation,
 compare live counts after deletion and around the sweep. Each position
 represents one client. Keep tokens out of reports.
+
+The session sweep test waits for both clients to receive their roster pages.
+A page requested after deletion can discover the revocation and sign a
+client out before the sweep. The separate paging tests cover that path.
+
+The Rust runner measures QUIC audio latency after the parallel suite, one
+case at a time. To reproduce just those measurements, run
+`cargo test --locked --workspace ::audio_timing_ -- --test-threads=1`.
+Compare sender tick delay with the packet samples if a case fails. The
+95th percentile must stay below 20 ms and the maximum below 60 ms in
+each direction, with at most two missing datagrams per direction.
 
 Fix reproducible failures and rerun checks on the new revision. For an
 unexplained intermittent failure, retry failed and canceled jobs once on the

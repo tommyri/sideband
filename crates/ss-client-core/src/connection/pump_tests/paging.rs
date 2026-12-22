@@ -244,7 +244,7 @@ fn live_changes(s: &Session, client: &Client, channels: &[Id], other: Id, gone: 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn resumed_audio_chat_and_a_move_win_while_the_last_page_waits() {
+async fn audio_timing_resumed_audio_chat_and_a_move_win_while_the_last_page_waits() {
     let mut peer = Peer::start(Duration::ZERO, 3, true).await;
     let client = peer.client().await;
     let mut first = peer.session().await;

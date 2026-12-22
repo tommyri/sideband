@@ -47,3 +47,8 @@ Installed signing/upgrade acceptance and complete binary dependency notices rema
 Local worktrees, recordings, runtime databases, credentials and evidence exports
 are ignored. Do not force-add them. The repository path checker is a guardrail,
 not a substitute for reviewing diffs and running the secret scanner.
+
+The tracked-file check limits individual files to 10 MiB. The single
+[editable FigCraft workspace](design/Sideband%20workspace.figcraft) has a
+64 MiB budget for its compressed design pages and history. The checker rejects
+other FigCraft files even below 10 MiB. Keep previews and exports outside Git.
