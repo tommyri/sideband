@@ -3872,7 +3872,7 @@ dependencies = [
  "infer",
  "metrics",
  "metrics-exporter-prometheus",
- "miniz_oxide 0.8.9",
+ "miniz_oxide 0.9.1",
  "nostr",
  "notify",
  "parking_lot 0.13.0",
