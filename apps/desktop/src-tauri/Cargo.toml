@@ -54,7 +54,7 @@ tauri = { version = "2", features = ["test"] }
 moq-video = { workspace = true, features = ["openh264"] }
 moq-net.workspace = true
 tempfile.workspace = true
-ss-server = { path = "../../../crates/ss-server", version = "0.1.4-alpha.7" }
+ss-server = { path = "../../../crates/ss-server", version = "0.1.4-alpha.8" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = { workspace = true, features = ["objc2"] }

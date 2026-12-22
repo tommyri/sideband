@@ -1,18 +1,18 @@
 # Desktop alpha test checklist
 
-## First session with 0.1.4-alpha.7
+## First session with 0.1.4-alpha.8
 
 Start on a Windows gaming PC with a friend on a second computer. Repeat on
-Apple silicon. Read the [alpha.7 release notes](releases/0.1.4-alpha.7.md)
+Apple silicon. Read the [alpha.8 release notes](releases/0.1.4-alpha.8.md)
 and record the exact build and results below.
 
 1. **Before upgrading**, check that the owner can sign in. Save a
    [server backup](../deploy/README.md#backup-and-restore), configuration
    and TLS identity. Keep the previous image and installers. If upgrading
    from alpha.2, link password-only accounts while both sides still run alpha.2.
-2. **Check the match.** Update from alpha.6 on the Alpha channel. Compare
+2. **Check the match.** Update from alpha.7 on the Alpha channel. Compare
    both desktop revisions with the image revision for
-   `ghcr.io/tommyri/sideband-server:0.1.4-alpha.7`. Check existing
+   `ghcr.io/tommyri/sideband-server:0.1.4-alpha.8`. Check existing
    memberships, roles, history and uploads.
 3. **Check Welcome.** Compare Recent chat and In voice with the other
    computer. Check that restricted channels and private messages stay out.
@@ -20,7 +20,10 @@ and record the exact build and results below.
    that the published content and shortcuts appear in order above the overview.
 4. **Keep a draft.** Open a room chat without joining. Type a reply, choose
    Join voice and then Resume draft. Switch rooms and confirm who can hear you.
-5. **Recover a call.** Mute, interrupt the connection and keep typing.
+5. **Recover a call.** Interrupt the connection while talking. Have your
+   friend send several messages. When voice reconnects, speak in both
+   directions while chat catches up. Check for clipped words or a burst
+   of delayed audio. Repeat while muted and keep typing.
    As soon as chat returns, send a message. Check that voice rejoins muted
    or offers Rejoin voice. Repeat and leave during recovery.
 6. **Try the compact layout.** At 760 × 600 and 125% scaling, tab from a
@@ -31,7 +34,7 @@ and record the exact build and results below.
    and restart. Check that voice stays off.
 8. **Try an invitation.** Verify the server name and address. Join with a
    new profile or link an existing one. Send a reply and follow its author
-   back to the original message. Check Release history offline on alpha.7.
+   back to the original message. Check Release history offline on alpha.8.
 
 ## Before testing
 
@@ -579,7 +582,8 @@ Copy this row for each alpha tested. Use **Pass**, **Fail** or **Not run** for e
 
 | Date / tester | Desktop tag and commit | macOS / Windows versions | VPS image tag | Windows W1–W5 | Mac M1–M4 and prompt counts | Settings S1–S3 (Mac / Windows) | Build B1–B3 (Mac / Windows) | Alignment A1–A3 (Mac / Windows, theme and scale) | Display DSP1–DSP4 (Mac / Windows) | Updates U1–U5 (Mac / Windows EXE or MSI, feed versions) | Profile P1–P8 (when available, Mac / Windows) | Join J1–J6 (Mac / Windows) | Channels C1–C5 (Mac / Windows) | Members R1–R4 (Mac / Windows) | Channel delegation D1–D7 (Mac / Windows) | Private rooms I1–I6 (Mac / Windows) | Moderator roles MR1–MR6 (Mac / Windows) | Server profiles SP1–SP13 (when available) | Backup BK1–BK4 (Mac / Windows) | Microphone MIC0–MIC7 (Mac / Windows) | Avatar AV1–AV5 (Mac / Windows) | Reply drafts RP1–RP4 (Mac / Windows) | Invitations INV1–INV7 and startup START1–START4 (Mac / Windows) | Help HLP1–HLP5 (Mac / Windows) | Fonts FT1–FT4 (Mac / Windows) | Failures or follow-up |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pending | `v0.1.4-alpha.7` (commit pending) | Pending | `0.1.4-alpha.7` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Pending | `v0.1.4-alpha.8` (commit pending) | Pending | `0.1.4-alpha.8` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
+| Pending | `v0.1.4-alpha.7` (`a50f494`) | Pending | `0.1.4-alpha.7` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
 | Pending | `v0.1.4-alpha.6` (`acddcbc`) | Pending | `0.1.4-alpha.6` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
 | Pending | `v0.1.4-alpha.5` (`50afd91`) | Pending | `0.1.4-alpha.5` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
 | Pending | `v0.1.4-alpha.3` (`0dcca8d`) | Pending | `0.1.4-alpha.3` | Not run | Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | Not run / Not run | |
