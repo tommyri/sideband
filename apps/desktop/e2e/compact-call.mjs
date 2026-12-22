@@ -3079,14 +3079,26 @@ for (const [width, height] of [
     await assertReachable(item)
     await item.click()
     const dialog = page.getByRole('dialog', { name: 'Room settings', exact: true })
+    async function reopenWithKeyboard() {
+      await dialog.waitFor({ state: 'hidden' })
+      await opener.press('Shift+F10')
+      // Closing the dialog can restore focus on the next frame. Pressing
+      // Enter through the locator would refocus the item and hide a race.
+      const focused = await item.evaluate(async (element) => {
+        await new Promise(requestAnimationFrame)
+        return document.activeElement === element
+      })
+      assert.ok(focused, 'Room settings must keep keyboard focus after reopening the menu')
+      await page.keyboard.press('Enter')
+      await dialog.waitFor()
+    }
     await dialog.getByText('Green Room · Night Shift').waitFor()
     await assertReachable(button('Save changes'))
     assert.equal(await button('Room admins').count(), 0)
     await button('Access').click()
     await dialog.getByRole('combobox', { name: 'Speak', exact: true }).selectOption('deny')
     await button('Save access').click()
-    await opener.press('Shift+F10')
-    await item.press('Enter')
+    await reopenWithKeyboard()
     await button('Access').click()
     assert.equal(
       await dialog.getByRole('combobox', { name: 'Speak', exact: true }).inputValue(),
@@ -3095,8 +3107,7 @@ for (const [width, height] of [
     await dialog.getByRole('button', { name: 'Settings', exact: true }).click()
     await dialog.getByLabel('Topic').fill('Field recording')
     await button('Save changes').click()
-    await opener.press('Shift+F10')
-    await item.press('Enter')
+    await reopenWithKeyboard()
     assert.equal(await dialog.getByLabel('Topic').inputValue(), 'Field recording')
     await button('Delete room…').click()
     const confirmation = dialog.getByLabel('Type the room name to confirm deletion.')

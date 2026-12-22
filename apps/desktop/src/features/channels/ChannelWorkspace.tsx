@@ -516,6 +516,9 @@ export function ChannelWorkspace({ server }: { server: string }) {
               const { opener, room } = roomSettings
               setRoomSettings(null)
               requestAnimationFrame(() => {
+                // Native dialog close may already have restored focus. Don't
+                // take it back from a menu opened by Shift+F10 in this frame.
+                if (document.activeElement !== document.body) return
                 const row = document.getElementById(`room-row-${room.id}`)
                 for (const target of [
                   opener,
