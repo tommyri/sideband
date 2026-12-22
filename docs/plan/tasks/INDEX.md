@@ -86,11 +86,10 @@ devices and the [first-time guest trial](../notes/invitation-trial.md#how-to-run
 Keep the trial results separate from the scripted walkthroughs.
 
 For new integration work, follow [Sideband Apps](../07-sideband-apps.md).
-Start [T-166](T-166-app-author-guide.md) (author guide),
-[T-167](T-167-webhook-recipes.md) (Komplett and Jellyfin) and
-[T-169](T-169-app-installations.md) (ownership and grants)
-in parallel. The [Phase 6 table](#phase-6--sideband-apps) tracks the
-whole sequence. Existing installed acceptance and release gates stay open.
+Its scope and status live in GitHub issues, starting with announcements.
+Don't start T-166 to T-191. They describe an
+[earlier plan](../07-sideband-apps.md#the-earlier-task-files).
+Existing installed acceptance and release gates stay open.
 
 Follow [From invitation to a reliable call](../06-architecture-review.md).
 T-131, T-132, T-133, T-135, T-137 and T-138 are done. Prioritize the
@@ -327,9 +326,9 @@ on 17 December 2026.
 
 ## Phase 6 — Sideband Apps
 
-Use the [implementation plan](../07-sideband-apps.md) for priorities,
-[issue mapping](../07-sideband-apps.md#github-issue-map) and shared checks.
-The [architecture review](../notes/bot-platform-architecture.md) records
+**T-166 to T-191 are background, not work to pick up.** GitHub issues hold
+the current work. Use the [Apps plan](../07-sideband-apps.md) for the order,
+the [issue map](../07-sideband-apps.md#github-issue-map) and shared checks. The [architecture review](../notes/bot-platform-architecture.md) records
 the baseline. T-080 shipped bot accounts and transports. GitHub #80 maps
 to T-172. T-031 and T-056C already provide single-channel webhooks.
 

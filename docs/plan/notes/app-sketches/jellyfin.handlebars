@@ -1,0 +1,13 @@
+{
+  "id": "{{ServerId}}:{{ItemId}}",
+{{#if_equals ItemType 'Episode'}}
+  {{#if_exist SeasonNumber}}"season": {{SeasonNumber}},{{/if_exist}}
+  {{#if_exist EpisodeNumber}}"episode": {{EpisodeNumber}},{{/if_exist}}
+  "series": "{{ServerId}}:{{SeriesId}}",
+  "batch": "{{ServerId}}:{{SeriesId}}:{{SeasonNumber}}",
+  "title": "{{{SeriesName}}}"
+{{else}}
+  "batch": "{{ServerId}}:{{ItemId}}",
+  "title": "{{{Name}}}"
+{{/if_equals}}
+}

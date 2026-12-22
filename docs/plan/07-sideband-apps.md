@@ -1,194 +1,280 @@
-# Sideband Apps implementation plan
+# Sideband Apps plan
 
-16 December 2026 · Phase 6 · [Task status and dependencies](tasks/INDEX.md#phase-6--sideband-apps)
+22 December 2026 · Phase 6
 
-**Start with the person who built the Komplett alert for Slack.** They should
-be able to give a coding agent one link, add a Sideband destination, inspect
-a private preview and deliver a test alert. A Jellyfin administrator should
-be able to do the same through configuration alone.
+**The goal.** Anyone can build an app for their Sideband server or their own
+client, and enjoy doing it. That includes things we haven't thought of, so we
+build general tools, not features for the apps we have in mind. Krillion is the
+first public example, built only with the public SDK.
 
-This is the active delivery order for integrations. It replaces the rollout
-in the [November proposal](notes/bot-platform-proposal.md) and the
-[bot architecture review](notes/bot-platform-architecture.md). Keep the
-[product exploration](notes/sideband-apps.md) for use cases and research.
-The [installed call checks](06-architecture-review.md) and release gates
-continue independently. All new tasks start as `todo`.
+This page holds the design and the order. GitHub issues hold the scope and
+status of each piece of work. The reasoning is in
+[the direction](notes/app-platform-direction.md).
+[Twelve small apps](notes/app-platform-sketches.md) show the tools in use, and
+[sixty ideas from elsewhere](notes/app-platform-ideas.md) test them.
 
-## First three assignments
+## Decided
 
-| Start together | Owns | First proof |
+| Decision | Why |
+|---|---|
+| Announcements first, then commands, then shared activities | Each step is useful alone, and the next one builds on it |
+| The tools are general. Special things, such as playing cards, are packages anyone can write | People should be able to build what we didn't think of |
+| Apps are made from elements that Sideband draws. No embedded web pages | Every app should feel at home in Sideband |
+| The elements include a drawing surface | Reddit tried this without one, then replaced it with web apps |
+| Most apps need no server. Their code runs isolated on each member's device | An author shouldn't have to host anything |
+| The server keeps shared data and enforces who sees it | A mistake in an app can't reveal a secret |
+| Sealed data opens for everyone when its round closes | Late or missing players can still see the day |
+| Moderators, administrators and the owner can't open sealed data early | Friends must be able to trust the seal |
+| Apps spread through chat, as one file or a link. No store | Friends are already there, and an author needs no hosting |
+| Installing never starts a program on the server | A bot isn't isolated, so one bad click could expose the whole machine |
+| Our own apps use the public SDK only | It shows us what is missing |
+
+Whoever runs the server machine can still read its database. Say so wherever
+seals are explained.
+
+## Three ways to build
+
+| You want to | Use | You need |
 |---|---|---|
-| [T-166](tasks/T-166-app-author-guide.md) | Author guide, machine-readable contract and check for drift | A person or agent can send a synthetic event from one revision-specific link, with secrets supplied locally. Target 15 minutes. |
-| [T-167](tasks/T-167-webhook-recipes.md) | Two recipes against today's webhooks | A Slack script can add a second output. A Jellyfin template can announce an addition. Neither needs access to chat. |
-| [T-169](tasks/T-169-app-installations.md) | Installation records, CLI and migration | Open an existing server with no new powers or lost attribution. A manifest alone cannot authorize a worker. |
+| Announce something from a script or a service | A **post** to a channel's webhook | One address and one template |
+| Build a game, a tool or a ritual for the group | An **app** | One TypeScript file |
+| Connect something that Sideband can't reach | A **bot** that connects out to the server | A program you run |
 
-T-166 owns the entry point and contract. T-167 owns examples and raw fixtures.
-Agree on a simple webhook payload and a fake destination at the start.
-Use separate test files. T-169 owns storage and grants. There is no need
-to wait for a real stream, library import, FigCraft review or participant
-to test the first implementations locally.
+A bot and an app can work together. Minecraft would use a bot to fetch the
+server's status and an app to show it.
 
-## Delivery sequence
+## Order
 
-Priorities are local to Apps. Pick the highest-priority ready task in an
-area. The [index](tasks/INDEX.md#phase-6--sideband-apps) gives exact
-prerequisites, including implemented work awaiting hands-on checks. These
-milestones describe usable outcomes. A slower integration does not block
-another independent one.
+### 1. Announcements
 
-| Priority | Work in order | Demonstration |
-|---|---|---|
-| P0 · First post | T-166 and T-167 → [T-168](tasks/T-168-app-playground.md) | Preview a sample, copy instructions for AI, repair an invalid post and deliberately send one test. |
-| P0 · Access | T-169 → [T-170](tasks/T-170-app-access.md) | The same restricted credential sees only authorized data over HTTPS, SSE and QUIC. Upgrade existing installations safely. |
-| P1 · Administration | [T-171](tasks/T-171-manage-apps.md) after both P0 tracks | An admin imports a manifest, reviews effective rights and revokes a worker while a member checks what it reads. |
-| P1 · Announcements | [T-173](tasks/T-173-app-cards.md) → [T-174](tasks/T-174-jellyfin-feed.md) → [T-175](tasks/T-175-app-subscriptions.md) | Extend the T-168 preview to rich cards. A season import becomes one Jellyfin post. Members follow different series. |
-| P1 · Actions | [T-172](tasks/T-172-app-replay.md) and [T-176](tasks/T-176-app-actions.md) → [T-177](tasks/T-177-app-replies.md) | Recover a dropped stream and answer a typed action once. A worker can reply privately without channel history. |
-| P1 · Developer tools | [T-178](tasks/T-178-app-test-room.md) | An author runs a disposable room, inspects permitted events, recreates a denial and shares a scrubbed failure case. |
-| P1 · Shared views | [T-179](tasks/T-179-app-controls.md) and [T-180](tasks/T-180-app-activities.md) | Exercise the same action from a command and a form. Two members see different private state on one live object. |
-| P2 · Daily game | [T-181](tasks/T-181-krillion-board.md) → [T-182](tasks/T-182-krillion-season.md) | Submit a Krillion score, correct it, play across a week and receive an optional spoiler-free recap. |
-| P2 · Channel panels | [T-183](tasks/T-183-channel-panels.md) → [T-184](tasks/T-184-minecraft-status.md) → [T-185](tasks/T-185-minecraft-actions.md) | Attach a Minecraft panel to a channel, see it recover after a disconnect and operate a disposable world with role checks. |
-| P3 · Additional access | [T-186](tasks/T-186-bot-resource-access.md) | An explicitly approved reader can recover history and handle files while a command worker still cannot. |
-| P3 · Voice | [T-187](tasks/T-187-bot-speaking.md) → [T-188](tasks/T-188-bot-audio-pipe.md) | A moderated audio source can play from Rust or a pipe while receiving no participant audio. |
-| P3 · Bring a tool | [T-189](tasks/T-189-one-more.md) → [T-190](tasks/T-190-personal-tools.md) and [T-191](tasks/T-191-activity-templates.md) | Fill a roster, pair a personal control and share the setup across servers without exporting data or grants. |
+**Done when** a new season in Jellyfin becomes one tidy card, and two members
+can follow different series in the same channel. Setup is pasting one template.
 
-Run the Krillion worker and channel panel work in parallel after the shared
-controls and activity state land. The panel team can use a synthetic view
-until a second real app is ready. Coordinate changes to shared protocol
-definitions and the FigCraft workspace. Keep the game and media integrations
-in examples so the server remains usable without them.
+| Work | Issue |
+|---|---|
+| A guide that a person or a coding agent can follow from one link, with working Jellyfin and script examples | [#237](https://github.com/tommyri/sideband/issues/237) |
+| Cards: text, pictures and link buttons, with a private preview | [#89](https://github.com/tommyri/sideband/issues/89) |
+| Group a burst of posts into one, ignore repeats and let members follow a topic | [#238](https://github.com/tommyri/sideband/issues/238) |
 
-## The contract a developer gets
+Cards use the first elements of the app kit, sent as data. The first release has
+no posters from private addresses, because Sideband won't fetch from those.
 
-The deliverable of T-166 is a stable `docs/apps/README.md` at the matching
-revision, readable as plain text through a single link or offline. The
-entry point describes the shortest path for each goal. A checked contract
-file (`docs/apps/contract.json`) and executable examples carry the exact
-field names. An agent can write and test the first program without access
-to a private server.
+### 2. Commands
 
-| Author's goal | Use | What travels |
-|---|---|---|
-| Announce a giveaway or library addition | Existing channel webhook | A bounded post going in and a receipt coming back. No stream, bot account or member list. |
-| Respond to a command | Approved worker using HTTPS and server-sent events or native QUIC | A named request with authorized inputs, expiry and a scoped response. |
-| Build a game or live control | Activity views and named actions | A public view and separate participant views. A panel points at the same object. |
-| Participate in a room | Optional bot identity | Approved independent posts or, later, an explicitly allowed speaking position. |
-| Act on my own device | Locally paired tool | Only the approved indicator and local action for the selected profile. |
+**Done when** a friend writes a one-file app and posts it in a channel, someone
+tries it and installs it from there, and another member runs its command from the
+message box.
 
-For every new capability, update the guide, manifest fields, positive
-and rejected payloads, permissions, deadlines, retry instructions and a
-working test together. The desktop generates a short set of instructions
-for the authorized subset with placeholder variables. It never copies a
-live posting URL, token, host, member list or message history. Keep test
-credentials out of the AI conversation. A person can run every step
-without using an AI product.
+| Work | Issue |
+|---|---|
+| Limit what each app and bot can read | [#86](https://github.com/tommyri/sideband/issues/86) |
+| Run app code safely on each device | [#239](https://github.com/tommyri/sideband/issues/239) |
+| Install apps for a server or only for yourself, and see in plain words what they can do | [#87](https://github.com/tommyri/sideband/issues/87) |
+| Post an app in chat, try it and install it from there | [#241](https://github.com/tommyri/sideband/issues/241) |
+| Connect a bot with one link and one approval | [#242](https://github.com/tommyri/sideband/issues/242) |
+| Commands and buttons that share one action, also on a chosen message | [#88](https://github.com/tommyri/sideband/issues/88) |
+| Try an app alone as a whole group of friends | [#240](https://github.com/tommyri/sideband/issues/240) |
 
-## How the pieces fit
+The isolation work can start alongside announcements. It has the most unknowns.
 
-- **Definition and installation.** A data-only definition declares actions
-  and requested access. An installation records the approving server,
-  responsible manager or operator, allowed destinations, grants, revision
-  and optional expiry. A worker connects out to the server. The credential
-  is replaceable. An installation may use a bot account when attribution
-  or a voice seat calls for one. A built-in activity needs no bot.
-- **Existing accounts.** Keep the T-080 identity and token rules for stored
-  accounts. A persistent token remains valid until rotation or revocation
-  under T-106. A time-limited installation or request can independently
-  cease to authorize it. Preserve existing powers without silently adding
-  stored history, new channels or audio. Keep bot and webhook posts within
-  their existing destinations. Room chat visibility never joins audio.
-- **Authority.** Calculate current rights in the server using installation
-  grants, roles, overrides, credential scope, actor, target and applicable
-  moderation. Filter before serialization. Reading future messages,
-  querying stored history, accessing media and answering a single command
-  are separate rights. Revalidate before delayed delivery and at execution.
-- **State.** One activity has a stable ID, revision, audience and lifetime.
-  Save a request and pending delivery together in SQLite. Avoid holding a
-  transaction open while another program works. Deduplicate requests and
-  reject stale destructive actions. After a gap refresh permitted state.
-  For uncertain external effects reconcile before retrying. A card in
-  history, a panel and a personal key are views of state, never competing
-  copies of the roster or server status.
-- **Ownership of data.** The app owns its game logic or host state. Sideband
-  owns admission, delivery and who receives each view. A worker can see
-  inputs intentionally sent to it. Withdrawal stops future disclosure.
-  Explain the operator's retention before sharing. Independent processes
-  and local credentials remain outside the webview and the media path.
+### 3. Shared activities
 
-### Four decisions to verify during implementation
+**Done when** three people outside the project have each built something we
+didn't think of, and the group has played Krillion for a week without going back
+to screenshots.
 
-1. **Komplett.** Keep the existing detection logic. Verify its actual output
-   and timestamp rules with the author. A repeated notification for the
-   same giveaway should go quiet. Two different giveaways should survive.
-2. **Jellyfin.** Validate the [plugin template](https://github.com/jellyfin/jellyfin-plugin-webhook)
-   on a shared library. Start with a single item. Test private artwork and
-   grouped imports before recommending a rich feed. Following a series
-   does not change the channel audience.
-3. **Krillion.** Verify actual browser result samples and daily reset rules.
-   [The Discord Activity has separate progress](https://krillion.io/privacy).
-   Start with explicit self-reporting. Keep answers out of history, and
-   standings off other members' devices until eligible. Collect a week's
-   evidence before expanding the game formats.
-4. **Minecraft.** Confirm hosting, edition and supported actions before
-   binding a connector. [Java 1.21.9 introduced server management](https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-9).
-   A stopped process needs an independent host controller for startup.
-   A manager adding a panel to **#minecraft** changes that channel's
-   layout. A member collapsing it changes their view only. Decide exact
-   placement, rights, confirmation and compact states in FigCraft.
+| Work | Issue |
+|---|---|
+| Shared data: lists and values, who can see and change them, rounds, reminders and chance | [#243](https://github.com/tommyri/sideband/issues/243) |
+| Scenes: draw anything, with people in it, in a room or a card | [#244](https://github.com/tommyri/sideband/issues/244) |
+| Live play: frames, keys, dragging, free drawing, sound, and seeing each other move | [#245](https://github.com/tommyri/sideband/issues/245) |
+| Krillion | [#246](https://github.com/tommyri/sideband/issues/246) |
+| Read news from outside without a program | [#247](https://github.com/tommyri/sideband/issues/247) |
+| Remix an app, and take it to another server | [#248](https://github.com/tommyri/sideband/issues/248) |
+| Let other people build with it, and fix what stops them | [#249](https://github.com/tommyri/sideband/issues/249) |
+
+The trial includes a card game built as a package, with no card features in
+Sideband.
+
+## How it works
+
+### One format for everything drawn
+
+A card sent by a webhook, a view returned by an app and a scene in a room are all
+the same kind of data. That format is the promise to authors, not React and not
+our components.
+
+- An unknown element shows the author's fallback, never an error.
+- Members' typing stays in Sideband until they submit it.
+- Controls look like Sideband. Inside a scene the author is free, including
+  colours. Sideband keeps text readable, handles focus and reduces motion.
+- A scene never covers Sideband's own controls.
+- Everything a member can press has a name, so it works by keyboard and can be
+  read aloud.
+- Add general parts, not special ones. If it can be built from what exists, it is
+  a package.
+
+### Running app code
+
+An [isolation test](notes/app-platform-direction.md#prove-these-first) passed in a
+packaged build on one Mac on 22 December. The test code isn't on `main` yet. These parts are required, not optional:
+
+1. A worker for each app, with a policy that allows only that app's own script.
+2. A starter script that removes everything but plain JavaScript first.
+3. Size limits inside the worker, and a check of every view on the page.
+4. A time limit and a memory limit, measured in native code. The system has
+   no memory limit of its own.
+5. The same protection in development mode, which skips it today.
+
+Test it during a real voice session and on macOS 13 before anyone outside the
+project installs an app. If either fails, move app code to a separate helper
+program. Keep the contract simple enough to allow that: data in, view out,
+named actions back.
+
+### Who checks what
+
+| The server | Every member's device |
+|---|---|
+| Who may act, whose turn it is, who owns a card, when a seal opens | Whether a move follows the rules of the game |
+
+App code doesn't run on the server. Actions take data and return changes, nothing
+else, so that small trusted rules could move there later. A modified client could
+make a move that breaks a game's rules, and the others' devices can flag it. That
+suits friends. It doesn't suit prizes or strangers, and the guide must say so.
+
+Everyone in a round uses the same version of an app. An update waits for the
+next round.
+
+### Seals
+
+Apply the seal after permissions, as a separate check, because administrators
+hold every permission. One filter feeds views, live updates, history, search,
+notifications, exports, bots and error messages. While something is sealed,
+nothing about it changes on the wire: no counts, no ordering, no identifiers
+that carry a time. An app must ask openly to show who has submitted.
+
+Reveals never reverse, and an update can't loosen a seal that is already in
+place.
+
+### Access
+
+- An app starts with nothing. The person installing it sees what it asks for in
+  plain words and approves it.
+- Reading live messages, reading history, getting files and answering a command
+  are separate rights.
+- An app gets no access to chats, voice, files or the network by default.
+- Updates must come from the same author. Asking for more asks the installer
+  again, and the old version keeps working until they answer.
+- Existing bots and webhooks keep the access they have today.
+
+### Sharing and installing apps
+
+An app is **one file**: its code, source, picture, what it asks for and its author's
+signature. The same file works in chat, from a link and from disk.
+
+1. **Share.** Post the file or a link to it. It becomes a card with **Try** and
+   **Install**, and later **Remix**.
+2. **Try.** The app opens with pretend friends and pretend data. Nothing from a
+   posted app runs until someone presses this.
+3. **Install.** **For this server** needs **Manage server**. **Only for me** needs no
+   rights, and nobody else sees it.
+4. **Keep.** The server stores its own copy, so the app outlives the message, the
+   link and its author.
+
+**Updates** arrive when someone posts a newer file, or from one address that the app
+names. They must be signed with the same author's key. Sideband asks before updating. The
+installer can turn on automatic updates for one app, and go back to the previous
+version. An update that asks for more always waits for an answer.
+
+A signature shows who made an app, not that it is safe. The isolation limits the
+damage.
+
+### Connecting a bot
+
+A bot is a program, so someone has to run it. Connecting it should still be easy:
+
+1. In Sideband, choose **Add bot** and copy a link. It works once and expires after ten
+   minutes.
+2. Give the link to the bot. The bot says who it is and what it asks for.
+3. Approve that in Sideband. The bot receives its token directly.
+
+The link carries the server's address and identity, as invitations do. Nobody copies
+a token or a fingerprint. An app that needs a bot says that it is waiting for it
+until the bot is connected.
+
+The server never downloads or starts a bot from the app. An operator can choose to
+run bots beside the server
+([#92](https://github.com/tommyri/sideband/issues/92)).
+
+## Still open
+
+| Question | Suggested answer |
+|---|---|
+| When does a Krillion day close? | At Krillion's own reset. Confirm the time first |
+| Can someone add a dive late? | No |
+| Can a shared dive be corrected? | Words yes, points no, marked as edited |
+| Where does the evening recap go? | `#krillion`, unless the group picks another channel |
+| Should small trusted rules run on the server? | [Not at first](notes/app-platform-ideas.md#trusted-rules). Test it before shared data is built |
+| What happens when a player leaves mid-game? | Keep their seat and hidden cards, and skip their turns |
+| Can the server see the source of the apps it installs? | Yes. Remixing depends on it |
+| What may a personal app show in a shared room? | Nothing, at first |
+| What if an author loses their key? | Keep it in the profile backup. Without it, they publish a new app and each server chooses to switch |
+| When do we need a public list of apps? | At around 20 good ones |
+
+The Krillion screens are a draft in FigCraft that isn't on `main` yet. They need
+approval before any interface work.
 
 ## GitHub issue map
 
-The [filed dependency table](notes/bot-platform-architecture.md#where-the-issues-fit)
-records the earlier sequence. The local tasks below govern implementation.
-A row can split an issue across several deliveries. A related moderation
-issue stays on its own track. No issue edit, closure or new task number on
-GitHub is implied.
+| Issue | Place in the plan |
+|---|---|
+| [#89](https://github.com/tommyri/sideband/issues/89) | Announcements. Cards only. Buttons that do something move to #88, forms to shared data |
+| [#86](https://github.com/tommyri/sideband/issues/86) | Commands. Comes before #81, which it used to wait for |
+| [#87](https://github.com/tommyri/sideband/issues/87) | Commands. Covers apps as well as bots |
+| [#88](https://github.com/tommyri/sideband/issues/88) | Commands. One action behind commands and buttons |
+| [#80](https://github.com/tommyri/sideband/issues/80) | Useful for bots. Apps don't need it, so it no longer blocks #88 |
+| [#81](https://github.com/tommyri/sideband/issues/81) | Later. History and files for bots, once #86 can limit them |
+| [#82](https://github.com/tommyri/sideband/issues/82), [#91](https://github.com/tommyri/sideband/issues/91) | Later. Bots that speak, and an audio pipe |
+| [#90](https://github.com/tommyri/sideband/issues/90), [#92](https://github.com/tommyri/sideband/issues/92), [#95](https://github.com/tommyri/sideband/issues/95) | Deferred. Each needs its own decision |
+| [#83](https://github.com/tommyri/sideband/issues/83), [#84](https://github.com/tommyri/sideband/issues/84), [#85](https://github.com/tommyri/sideband/issues/85), [#93](https://github.com/tommyri/sideband/issues/93), [#94](https://github.com/tommyri/sideband/issues/94) | Moderation, on its own track |
 
-| GitHub | Local owner | Change from the filed plan |
-|---|---|---|
-| [#80](https://github.com/tommyri/sideband/issues/80) · Event replay | [T-172](tasks/T-172-app-replay.md) | Compare both mechanisms under the new read policy. Keep request deduplication separate from cursor replay. |
-| [#81](https://github.com/tommyri/sideband/issues/81) · History and files | [T-186](tasks/T-186-bot-resource-access.md) | Move reads, typing, uploads and rate headers behind policy. The four examples do not require broad reading. |
-| [#82](https://github.com/tommyri/sideband/issues/82) · Speaking | [T-187](tasks/T-187-bot-speaking.md) | Require explicit new approval. Demonstrate zero received audio before enabling speaking. |
-| [#83](https://github.com/tommyri/sideband/issues/83) · Text moderation | [T-165](tasks/T-165-text-moderation.md) | Implemented, installed acceptance open. Reuse enforcement on app posts. |
-| [#84](https://github.com/tommyri/sideband/issues/84) · Reports | First-party moderation backlog | Reports can use T-165. Do not send reports to third parties by default. |
-| [#85](https://github.com/tommyri/sideband/issues/85) · Join controls | First-party moderation backlog | Keep invitation and approval authority with the server. |
-| [#86](https://github.com/tommyri/sideband/issues/86) · Subscriptions | [T-169](tasks/T-169-app-installations.md), [T-170](tasks/T-170-app-access.md), [T-171](tasks/T-171-manage-apps.md), [T-186](tasks/T-186-bot-resource-access.md) | Split policy from routes. New apps start with the minimum approved access. Separate mentions, live events, history and personal notification follows. |
-| [#87](https://github.com/tommyri/sideband/issues/87) · Management | [T-169](tasks/T-169-app-installations.md), [T-171](tasks/T-171-manage-apps.md) | Broaden bot settings to installations, ownership, operator disclosure, connection health and review. Keep webhook setup lightweight in T-168. |
-| [#88](https://github.com/tommyri/sideband/issues/88) · Commands | [T-176](tasks/T-176-app-actions.md), [T-177](tasks/T-177-app-replies.md), [T-179](tasks/T-179-app-controls.md) | Reuse one invocation for commands, card actions and panel controls. Directed actions do not imply access to mentions. |
-| [#89](https://github.com/tommyri/sideband/issues/89) · Interactive messages | [T-173](tasks/T-173-app-cards.md), [T-179](tasks/T-179-app-controls.md), [T-180](tasks/T-180-app-activities.md), [T-183](tasks/T-183-channel-panels.md) | Ship read-only cards first. Add actions, public and private activity views, then persistent placement. |
-| [#90](https://github.com/tommyri/sideband/issues/90) · Listening | Deferred after [T-187](tasks/T-187-bot-speaking.md) | Separate consent decision, operator switch, revocation and visible participant indication before any incoming media is allowed. |
-| [#91](https://github.com/tommyri/sideband/issues/91) · Audio pipe | [T-188](tasks/T-188-bot-audio-pipe.md) | Use the same headless source and typed actions from the worker examples. |
-| [#92](https://github.com/tommyri/sideband/issues/92) · Managed processes | Deferred after [T-171](tasks/T-171-manage-apps.md) | Start with externally operated workers. Revisit with deployment evidence, process isolation, restart budgets and redacted logs. |
-| [#93](https://github.com/tommyri/sideband/issues/93) · Built-in rules | First-party moderation after T-165 | Decide exemptions, holds, dry run and audit retention in the server. |
-| [#94](https://github.com/tommyri/sideband/issues/94) · Rules editor | First-party moderation after #93 | Keep rule testing and import separate from installing apps. |
-| [#95](https://github.com/tommyri/sideband/issues/95) · External verdicts | Deferred after #93, [T-170](tasks/T-170-app-access.md) and [T-172](tasks/T-172-app-replay.md) | Require evidence of unmet needs, separate message access, a measured deadline and explicit outage behavior. Keep it out of normal delivery. |
+Minecraft, controls for your own device and other later ideas are in the
+[backlog](tasks/BACKLOG.md#sideband-apps).
 
-The [backlog](tasks/BACKLOG.md#sideband-apps) holds optional work. Revisit
-it with examples that exceed the public contract, including evidence of
-what a native card, activity or external worker cannot do.
+### The earlier task files
+
+T-166 to T-191 describe the plan from 16 December, where most apps were
+programs run by their author. None has started. Don't pick work from them. They
+stay as background for now.
+
+| Earlier tasks | Now |
+|---|---|
+| T-166, T-167 | [#237](https://github.com/tommyri/sideband/issues/237) |
+| T-168, T-173 | #89 |
+| T-174, T-175 | [#238](https://github.com/tommyri/sideband/issues/238) |
+| T-169, T-170, T-171 | #86 and #87 |
+| T-172 | #80 |
+| T-176, T-177, T-179 | #88 |
+| T-178 | [#240](https://github.com/tommyri/sideband/issues/240) |
+| T-180, T-183 | [#243](https://github.com/tommyri/sideband/issues/243) and [#244](https://github.com/tommyri/sideband/issues/244) |
+| T-181, T-182 | [#246](https://github.com/tommyri/sideband/issues/246) |
+| T-186, T-187, T-188 | #81, #82 and #91 |
+| T-189 | [#249](https://github.com/tommyri/sideband/issues/249) |
+| T-191 | [#241](https://github.com/tommyri/sideband/issues/241) and [#248](https://github.com/tommyri/sideband/issues/248) |
+| T-184, T-185, T-190 | Backlog |
 
 ## Delivery checks
 
-- **Every task.** Record implementation notes and exact checks in its task
-  file. Follow [engineering conventions](04-conventions.md). Regenerate
-  the task graph when dependencies change. Use `just plan-check` for
-  planning work and `just check` for implementations. Record remaining
-  hands-on work in the [acceptance matrix](tasks/ACCEPTANCE.md) when
-  moving to `awaiting-acceptance`. Mock runs do not count as live trials.
-- **Interfaces.** Change clients, server, examples and author material
-  together at one revision. Preserve persisted data through append-only
-  migrations. Update protocol, data and security references with the
-  code. Avoid mixed-version paths. Add integration tests against a
-  temporary server and negative checks for each grant on every applicable
-  transport. Test that invalid data stays out of events and diagnostics.
-- **Desktop.** These are product requirements. Confirm design decisions,
-  draft and review the relevant frames and interaction plans under the
-  [FigCraft workflow](../design/README.md#implementing-a-design). Approval
-  is still required before UI implementation. Compare the running app
-  at 760 × 600 and 1440 × 900, light and dark, keyboard-only and enlarged
-  display. Verify the approved states, clean up the flows and run
-  `just check-desktop`.
-- **Operations.** Keep work bounded by installation, destination and
-  request. Exercise fresh install, upgrade, lost access, revoked token,
-  worker outage, restart, duplicate action and invalid input as applicable.
-  Use synthetic data, disposable worlds and test channels. Keep real
-  credentials out of shared examples, fixtures, prompts and reports.
+- **Interfaces need an approved design.** Draft and review in
+  [FigCraft](../design/README.md#implementing-a-design) before code. Compare
+  the running app at 760 × 600 and 1440 × 900, in light and dark, by keyboard
+  and with a screen reader. Run `just check-desktop`.
+- **Test what must not happen.** Every new right needs a test that refuses it,
+  on every way in. Every seal needs a test that the bytes don't change.
+- **Change it all together.** Server, client, SDK, guide and examples move in
+  the same change. Keep saved data through migrations. Old and new versions
+  don't need to work together during the alpha.
+- **No secrets in examples.** The guide, fixtures, copied instructions and
+  screenshots use invented people and test addresses.
+- **Follow [the engineering conventions](04-conventions.md)** and run
+  `just check`. A simulated run is not a live trial, so say which one it was.
