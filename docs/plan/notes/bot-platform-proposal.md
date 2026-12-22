@@ -3,7 +3,9 @@
 The [Sideband Apps plan](../07-sideband-apps.md) replaces the delivery
 sequence below. The [16 December architecture review](bot-platform-architecture.md)
 records what shipped at `bd78460`. The November decisions and estimates
-below are preserved for context.
+below are preserved for context. One conclusion has changed: this proposal rejected
+running app code in the client. The [app direction](app-platform-direction.md)
+now does so in isolation. Plugins with access to the client are still rejected.
 
 Date: 2026-11-29. Proposal only. No task files, index rows or code were
 changed. Evidence and sources are in

@@ -26,16 +26,29 @@ Ideas and deferred items. Promote to a `T-xxx` task when scheduled.
 
 ## Sideband Apps
 
-Use the [issue map](../07-sideband-apps.md#github-issue-map) for the
-remaining dependencies. Promote these only after a concrete need and
-the corresponding access, operational or product decision.
+Use the [issue map](../07-sideband-apps.md#github-issue-map) for current
+work. Promote these only after a concrete need.
 
-- Listening bots (#90), server-managed worker processes (#92) and
+- Listening bots (#90), server-managed bot processes (#92) and
   external moderation verdicts (#95) each need a separate decision.
-- A directory, hosted execution, embedded web apps and visual automation
-  editing can follow evidence from real authors and shared setups.
-- Outgoing callbacks for tools that cannot open a worker stream, synchronized
-  playback, clips and additional devices need their own trials.
+- Minecraft status and controls: a bot that fetches the status and an app that
+  shows it. The notes are in [T-184](T-184-minecraft-status.md) and
+  [T-185](T-185-minecraft-actions.md).
+- Controls for your own device, such as a Stream Deck button
+  ([T-190](T-190-personal-tools.md)).
+- A helper that uploads posters from a private Jellyfin server.
+- More general parts for apps, such as trusted rules, camera clips, a pixel
+  surface and sound in step for everyone. The
+  [list](../notes/app-platform-ideas.md#what-to-add-next) shows what each opens.
+- A public list of apps, at around 20 good ones: links with automatic checks, and
+  a signed block list for harmful apps. A server fetches the whole list and
+  never says what it has installed.
+- Hosted bots and visual automation editing can follow evidence from real
+  authors.
+
+Embedded web pages were considered and rejected. The
+[direction](../notes/app-platform-direction.md#the-warning-from-reddit) says
+what would make us look again.
 
 ## Moderation
 

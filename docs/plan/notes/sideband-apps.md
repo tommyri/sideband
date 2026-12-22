@@ -2,8 +2,8 @@
 
 16 December 2026 · Product exploration
 
-For implementation, follow the [Sideband Apps plan](../07-sideband-apps.md)
-and [Phase 6 tasks](../tasks/INDEX.md#phase-6--sideband-apps). The scenarios
+For implementation, follow the [Sideband Apps plan](../07-sideband-apps.md).
+The scenarios
 below explain the direction. Exact UI states still require FigCraft review.
 
 **Starting a shared activity should be as easy as sharing a screen.**

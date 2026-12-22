@@ -5,6 +5,7 @@
 **Planning update.** Follow the [Sideband Apps plan](../07-sideband-apps.md)
 and its [issue map](../07-sideband-apps.md#github-issue-map) for delivery.
 This review preserves the implementation findings and earlier recommendations.
+It covers bots that run as separate programs. Most apps no longer need one.
 
 The [November proposal](bot-platform-proposal.md) established the direction.
 Bots run as separate programs. The server owns permissions, delivery and
