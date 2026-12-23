@@ -214,6 +214,27 @@ impl PttStateMachine {
         edges.into_iter().find(|edge| *edge == PttEvent::Released)
     }
 
+    /// Count an input as held without pressing it. It was already down when
+    /// the backend began to see input, so ignore it until the matching up.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn suppress(&mut self, event: InputEvent) {
+        match event {
+            InputEvent::Key {
+                code,
+                pressed: true,
+            } if !self.keys.contains(&code) => {
+                self.suppressed_keys.insert(code);
+            }
+            InputEvent::Mouse {
+                button,
+                pressed: true,
+            } if !self.buttons.contains(&button) => {
+                self.suppressed_buttons.insert(button);
+            }
+            _ => {}
+        }
+    }
+
     /// Emit a delayed release if `now` has reached [`Self::release_deadline`].
     #[must_use]
     pub fn poll(&mut self, now: Instant) -> Option<PttEvent> {

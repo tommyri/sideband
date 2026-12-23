@@ -1,6 +1,7 @@
 //! Listen-only macOS push-to-talk. Input Monitoring is requested only by
 //! start/capture; capability queries never prompt. Recheck on app focus.
 //! A dedicated thread owns the tap, state machine, timer, and user handler.
+//! Secure input pauses a running listener; losing the permission stops it.
 mod keys;
 mod native;
 
@@ -127,6 +128,8 @@ impl Listener for MacListener {
 #[derive(Default)]
 struct Health {
     stop: AtomicBool,
+    /// Secure input is on. The loop keeps running and discards input.
+    paused: AtomicBool,
     error: Mutex<Option<Error>>,
 }
 struct Worker {
@@ -208,7 +211,8 @@ impl Worker {
             .and_then(|error| error.clone())
             .unwrap_or(Error::NotRunning)
     }
-    fn status(&self) -> Result<(), Error> {
+    /// Whether the loop still runs, paused or not.
+    fn alive(&self) -> Result<(), Error> {
         if let Some(error) = self.health.error.lock()?.clone() {
             return Err(error);
         }
@@ -217,11 +221,20 @@ impl Worker {
         }
         Ok(())
     }
+    /// [`Error::SecureInput`] is temporary: it clears when the pause ends.
+    /// Any other error means the listener has stopped.
+    fn status(&self) -> Result<(), Error> {
+        self.alive()?;
+        if self.health.paused.load(Ordering::Acquire) {
+            return Err(Error::SecureInput);
+        }
+        Ok(())
+    }
     fn command(&self, command: Command) -> Result<(), Error> {
         if thread::current().id() == self.thread_id {
             return Err(Error::ReentrantControl);
         }
-        self.status()?;
+        self.alive()?;
         let (response, result) = mpsc::sync_channel(1);
         self.commands
             .send(Request { command, response })
@@ -307,6 +320,13 @@ impl Session {
             Self::Capture { session, .. } => *session = CaptureSession::new(true),
         }
     }
+    /// Input held since before the listener could see it stays silent until
+    /// it is released and pressed again.
+    fn hold_back(&mut self, event: InputEvent) {
+        if let Self::Running { machine, .. } = self {
+            machine.suppress(event);
+        }
+    }
     fn check_held(
         &mut self,
         decoder: &mut keys::Decoder,
@@ -344,8 +364,24 @@ impl Session {
         Ok(())
     }
 }
+/// What the listener loop reads from macOS, so tests can script it.
+trait Source {
+    fn permitted(&self) -> bool;
+    fn secure_input(&self) -> bool;
+    /// Wait briefly for input, then queue what arrived.
+    fn poll(&mut self);
+    fn next(&mut self) -> Option<native::Raw>;
+    /// Whether the queue dropped input since the last check.
+    fn overflowed(&mut self) -> bool;
+    fn enable(&self);
+    fn key_down(&self, code: u16) -> bool;
+    fn mouse_down(&self, button: u8) -> bool;
+    fn discard(&mut self) {
+        while self.next().is_some() {}
+    }
+}
 fn run(
-    tap: &mut native::Tap,
+    tap: &mut impl Source,
     session: &mut Session,
     commands: &Receiver<Request>,
     health: &Health,
@@ -369,8 +405,30 @@ fn run(
         }
         let check_due = now.duration_since(last_health) >= Duration::from_millis(250);
         if check_due {
-            native::health()?;
+            if !tap.permitted() {
+                return Err(native::permission_error());
+            }
             last_health = now;
+        }
+        // Cheap enough for every pass, so the microphone closes at once.
+        if tap.secure_input() {
+            if matches!(session, Session::Capture { .. }) {
+                return Err(Error::SecureInput);
+            }
+            // Set before the release edge, so its receiver can see why.
+            if !health.paused.swap(true, Ordering::AcqRel) {
+                session.release();
+                tracing::debug!("secure input paused the input listener");
+            }
+            tap.poll();
+            tap.overflowed();
+            tap.discard();
+            continue;
+        }
+        if health.paused.load(Ordering::Acquire) {
+            resume(tap, session, &mut decoder);
+            health.paused.store(false, Ordering::Release);
+            tracing::debug!("the input listener resumed after secure input");
         }
         if let Session::Running { machine, handler } = session
             && let Some(edge) = machine.poll(now)
@@ -402,15 +460,28 @@ fn run(
             session.check_held(
                 &mut decoder,
                 Instant::now(),
-                native::Tap::key_down,
-                native::Tap::mouse_down,
+                |code| tap.key_down(code),
+                |button| tap.mouse_down(button),
             );
         }
     }
     Ok(())
 }
+/// Listen again after secure input. The pause hid every release and press, so
+/// repair the releases and let only a fresh press open the microphone.
+fn resume(tap: &mut impl Source, session: &mut Session, decoder: &mut keys::Decoder) {
+    session.check_held(
+        decoder,
+        Instant::now(),
+        |code| tap.key_down(code),
+        |button| tap.mouse_down(button),
+    );
+    decoder.resumed = true;
+    // macOS may have disabled the tap, and that notice was discarded.
+    tap.enable();
+}
 fn recover(
-    tap: &mut native::Tap,
+    tap: &mut impl Source,
     session: &mut Session,
     decoder: &mut keys::Decoder,
 ) -> Result<(), Error> {
@@ -419,12 +490,14 @@ fn recover(
     if matches!(session, Session::Capture { .. }) {
         return Err(Error::CaptureCancelled);
     }
-    native::health()?;
+    if !tap.permitted() {
+        return Err(native::permission_error());
+    }
     session.check_held(
         decoder,
         Instant::now(),
-        native::Tap::key_down,
-        native::Tap::mouse_down,
+        |code| tap.key_down(code),
+        |button| tap.mouse_down(button),
     );
     tap.enable();
     Ok(())
@@ -432,8 +505,18 @@ fn recover(
 
 fn process_raw(session: &mut Session, decoder: &mut keys::Decoder, raw: native::Raw) -> bool {
     let mut captured = false;
-    decoder.modifiers(raw.flags, |event| {
-        captured |= session.event(event, raw.at);
+    // Every event lists the modifiers that are down. On the first one after a
+    // pause, only the modifier it reports can be a fresh press.
+    let resumed = std::mem::take(&mut decoder.resumed);
+    let changed = (raw.kind == CGEventType::FlagsChanged)
+        .then(|| u16::try_from(raw.code).ok().and_then(keys::key))
+        .flatten();
+    decoder.modifiers(raw.flags, |event| match event {
+        InputEvent::Key {
+            code,
+            pressed: true,
+        } if resumed && changed != Some(code) => session.hold_back(event),
+        _ => captured |= session.event(event, raw.at),
     });
     let event = match raw.kind {
         CGEventType::KeyDown if !raw.repeat => u16::try_from(raw.code)
@@ -466,6 +549,11 @@ fn process_raw(session: &mut Session, decoder: &mut keys::Decoder, raw: native::
 mod tests {
     use super::*;
     use crate::{DEBOUNCE, ModifierSet, MouseButton, PttEvent};
+    use std::{
+        cell::Cell,
+        collections::{HashSet, VecDeque},
+        rc::Rc,
+    };
 
     fn running(binding: Binding) -> (Session, Receiver<PttEvent>) {
         let (tx, rx) = mpsc::channel();
@@ -689,7 +777,329 @@ mod tests {
             worker.command(Command::Release),
             Err(Error::ReentrantControl)
         );
+        health.paused.store(true, Ordering::Release);
+        assert_eq!(worker.status(), Err(Error::SecureInput));
+        assert_eq!(worker.alive(), Ok(()), "a paused listener takes commands");
         *health.error.lock().unwrap() = Some(native::permission_error());
         assert_eq!(worker.status(), Err(native::permission_error()));
+    }
+
+    /// A scripted source. Each poll runs the next step, and the loop stops
+    /// when the script ends.
+    struct Script {
+        steps: VecDeque<Step>,
+        health: Arc<Health>,
+        mac: Mac,
+    }
+    type Step = Box<dyn FnOnce(&mut Mac)>;
+    struct Mac {
+        permitted: bool,
+        secure: bool,
+        overflow: bool,
+        enabled: Cell<bool>,
+        queue: VecDeque<native::Raw>,
+        keys: HashSet<u16>,
+        buttons: HashSet<u8>,
+    }
+    impl Mac {
+        fn send(&mut self, kind: CGEventType, code: i64, flags: u64) {
+            self.queue.push_back(raw(kind, code, flags, Instant::now()));
+        }
+        fn repeat(&mut self, code: i64) {
+            let mut repeat = raw(CGEventType::KeyDown, code, 0, Instant::now());
+            repeat.repeat = true;
+            self.queue.push_back(repeat);
+        }
+    }
+    impl Source for Script {
+        fn permitted(&self) -> bool {
+            self.mac.permitted
+        }
+        fn secure_input(&self) -> bool {
+            self.mac.secure
+        }
+        fn poll(&mut self) {
+            match self.steps.pop_front() {
+                Some(step) => step(&mut self.mac),
+                None => self.health.stop.store(true, Ordering::Release),
+            }
+        }
+        fn next(&mut self) -> Option<native::Raw> {
+            self.mac.queue.pop_front()
+        }
+        fn overflowed(&mut self) -> bool {
+            std::mem::take(&mut self.mac.overflow)
+        }
+        fn enable(&self) {
+            self.mac.enabled.set(true);
+        }
+        fn key_down(&self, code: u16) -> bool {
+            self.mac.keys.contains(&code)
+        }
+        fn mouse_down(&self, button: u8) -> bool {
+            self.mac.buttons.contains(&button)
+        }
+    }
+    /// Longer than the interval between permission and held-key checks.
+    const CHECK: Duration = Duration::from_millis(260);
+
+    /// Run the real loop over `steps`, on a Mac with secure input off.
+    fn play(session: &mut Session, steps: Vec<Step>) -> Result<(), Error> {
+        play_from(session, false, steps)
+    }
+    fn play_from(session: &mut Session, secure: bool, steps: Vec<Step>) -> Result<(), Error> {
+        let (_commands, requests) = mpsc::channel();
+        let health = Arc::new(Health::default());
+        let mut script = Script {
+            steps: steps.into(),
+            health: Arc::clone(&health),
+            mac: Mac {
+                permitted: true,
+                secure,
+                overflow: false,
+                enabled: Cell::new(true),
+                queue: VecDeque::new(),
+                keys: HashSet::new(),
+                buttons: HashSet::new(),
+            },
+        };
+        run(&mut script, session, &requests, &health, &Shared::default())
+    }
+    fn drain(events: &Receiver<PttEvent>) -> Vec<PttEvent> {
+        events.try_iter().collect()
+    }
+
+    #[test]
+    fn secure_input_releases_at_once_and_resumes_without_a_restart() {
+        let (mut session, events) = running(Binding::key(Code::F13));
+        let events = Rc::new(events);
+        let paused = Rc::clone(&events);
+        let resumed = Rc::clone(&events);
+        play(
+            &mut session,
+            vec![
+                Box::new(|mac| {
+                    mac.keys.insert(105);
+                    mac.send(CGEventType::KeyDown, 105, 0);
+                }),
+                Box::new(|mac| mac.secure = true),
+                Box::new(move |mac| {
+                    assert_eq!(drain(&paused), [PttEvent::Pressed, PttEvent::Released]);
+                    // The up is never delivered. Anything else is discarded,
+                    // also when the queue overflows or macOS disables the tap.
+                    mac.keys.clear();
+                    mac.send(CGEventType::KeyDown, 105, 0);
+                    mac.send(CGEventType::TapDisabledByUserInput, 0, 0);
+                    mac.overflow = true;
+                    mac.enabled.set(false);
+                }),
+                Box::new(|_| thread::sleep(CHECK)),
+                Box::new(|mac| mac.secure = false),
+                Box::new(move |mac| {
+                    assert_eq!(drain(&resumed), [], "the pause must stay silent");
+                    assert!(mac.enabled.get(), "resuming turns the tap on again");
+                    mac.send(CGEventType::KeyDown, 105, 0);
+                }),
+            ],
+        )
+        .unwrap();
+        assert_eq!(drain(&events), [PttEvent::Pressed]);
+    }
+    #[test]
+    fn a_key_held_through_secure_input_needs_a_fresh_press() {
+        let (mut session, events) = running(Binding::key(Code::F13));
+        let events = Rc::new(events);
+        let held = Rc::clone(&events);
+        play(
+            &mut session,
+            vec![
+                Box::new(|mac| {
+                    mac.keys.insert(105);
+                    mac.send(CGEventType::KeyDown, 105, 0);
+                }),
+                Box::new(|mac| mac.secure = true),
+                Box::new(|mac| mac.secure = false),
+                Box::new(|mac| mac.repeat(105)),
+                Box::new(|mac| {
+                    thread::sleep(CHECK);
+                    mac.repeat(105);
+                }),
+                Box::new(move |mac| {
+                    assert_eq!(drain(&held), [PttEvent::Pressed, PttEvent::Released]);
+                    // Released and pressed again, so it is still down.
+                    mac.send(CGEventType::KeyUp, 105, 0);
+                    mac.send(CGEventType::KeyDown, 105, 0);
+                }),
+            ],
+        )
+        .unwrap();
+        assert_eq!(drain(&events), [PttEvent::Pressed]);
+    }
+    #[test]
+    fn a_key_first_pressed_during_secure_input_needs_a_fresh_press() {
+        let control = (1 << 18) | 1;
+        // A modifier shows up in the flags of every later event.
+        let (mut session, events) = running(Binding::key(Code::ControlLeft));
+        let events = Rc::new(events);
+        let held = Rc::clone(&events);
+        play(
+            &mut session,
+            vec![
+                Box::new(|mac| mac.secure = true),
+                Box::new(|mac| {
+                    mac.keys.insert(59);
+                }),
+                Box::new(|mac| mac.secure = false),
+                Box::new(move |mac| mac.send(CGEventType::LeftMouseDown, 0, control)),
+                Box::new(move |mac| {
+                    assert_eq!(drain(&held), []);
+                    mac.keys.clear();
+                    mac.send(CGEventType::FlagsChanged, 59, 0);
+                    mac.send(CGEventType::FlagsChanged, 59, control);
+                }),
+            ],
+        )
+        .unwrap();
+        assert_eq!(drain(&events), [PttEvent::Pressed]);
+
+        // The first event after the pause can itself be the fresh press.
+        let (mut session, events) = running(Binding::key(Code::ControlLeft));
+        play(
+            &mut session,
+            vec![
+                Box::new(|mac| mac.secure = true),
+                Box::new(|mac| mac.secure = false),
+                Box::new(move |mac| mac.send(CGEventType::FlagsChanged, 59, control)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(drain(&events), [PttEvent::Pressed]);
+
+        // Another modifier held since the pause does not undo that press.
+        let (mut session, events) = running(Binding::key(Code::ControlLeft));
+        play(
+            &mut session,
+            vec![
+                Box::new(|mac| mac.secure = true),
+                Box::new(|mac| {
+                    mac.keys.insert(56);
+                }),
+                Box::new(|mac| mac.secure = false),
+                Box::new(move |mac| {
+                    mac.send(CGEventType::FlagsChanged, 59, control | (1 << 17) | 2);
+                }),
+            ],
+        )
+        .unwrap();
+        assert_eq!(drain(&events), [PttEvent::Pressed]);
+
+        // An ordinary key only repeats.
+        let (mut session, events) = running(Binding::key(Code::F13));
+        play(
+            &mut session,
+            vec![
+                Box::new(|mac| mac.secure = true),
+                Box::new(|mac| {
+                    mac.keys.insert(105);
+                }),
+                Box::new(|mac| mac.secure = false),
+                Box::new(|mac| mac.repeat(105)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(drain(&events), []);
+    }
+    #[test]
+    fn a_listener_started_during_secure_input_recovers() {
+        let (mut session, events) = running(Binding::mouse(MouseButton::Mouse4));
+        play_from(
+            &mut session,
+            true,
+            vec![
+                Box::new(|mac| {
+                    thread::sleep(CHECK);
+                    // Mouse input still arrives while keys are withheld.
+                    mac.send(CGEventType::OtherMouseDown, 3, 0);
+                    mac.send(CGEventType::OtherMouseUp, 3, 0);
+                }),
+                Box::new(|mac| mac.secure = false),
+                Box::new(|mac| mac.send(CGEventType::OtherMouseDown, 3, 0)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(drain(&events), [PttEvent::Pressed]);
+    }
+    #[test]
+    fn a_paused_listener_can_be_stopped() {
+        // Sideband stops it when one of its own password fields has focus.
+        let (mut session, events) = running(Binding::key(Code::F13));
+        assert_eq!(
+            play_from(&mut session, true, vec![Box::new(|_| {})]),
+            Ok(())
+        );
+        session.close(Ok(()));
+        assert_eq!(drain(&events), []);
+    }
+    #[test]
+    fn losing_permission_stops_the_listener_also_during_secure_input() {
+        for secure in [false, true] {
+            let (mut session, events) = running(Binding::key(Code::F13));
+            let result = play(
+                &mut session,
+                vec![
+                    Box::new(|mac| {
+                        mac.keys.insert(105);
+                        mac.send(CGEventType::KeyDown, 105, 0);
+                    }),
+                    Box::new(move |mac| mac.secure = secure),
+                    Box::new(|mac| {
+                        mac.permitted = false;
+                        thread::sleep(CHECK);
+                    }),
+                    Box::new(|_| {}),
+                ],
+            );
+            assert_eq!(result, Err(native::permission_error()));
+            session.close(result);
+            assert_eq!(drain(&events), [PttEvent::Pressed, PttEvent::Released]);
+        }
+    }
+    #[test]
+    fn a_disabled_tap_that_meets_secure_input_does_not_stop_the_listener() {
+        let (mut session, events) = running(Binding::key(Code::F13));
+        play(
+            &mut session,
+            vec![
+                Box::new(|mac| {
+                    mac.secure = true;
+                    mac.enabled.set(false);
+                    mac.send(CGEventType::TapDisabledByUserInput, 0, 0);
+                }),
+                Box::new(|mac| mac.secure = false),
+                Box::new(|mac| mac.send(CGEventType::KeyDown, 105, 0)),
+            ],
+        )
+        .unwrap();
+        assert_eq!(drain(&events), [PttEvent::Pressed]);
+    }
+    #[test]
+    fn capture_ends_without_a_shortcut_when_secure_input_starts() {
+        let (result, captured) = mpsc::sync_channel(1);
+        let mut session = Session::Capture {
+            session: CaptureSession::new(true),
+            result,
+            deadline: Instant::now() + Duration::from_secs(5),
+        };
+        let ended = play(
+            &mut session,
+            vec![
+                Box::new(|mac| mac.send(CGEventType::FlagsChanged, 59, (1 << 18) | 1)),
+                Box::new(|mac| mac.secure = true),
+                Box::new(|mac| mac.send(CGEventType::FlagsChanged, 59, 0)),
+            ],
+        );
+        assert_eq!(ended, Err(Error::SecureInput));
+        session.close(ended);
+        assert_eq!(captured.recv().unwrap(), Err(Error::SecureInput));
     }
 }
