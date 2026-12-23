@@ -1,7 +1,7 @@
 import type { ExportFile } from '../testing/api'
 import { missing, redact } from '../testing/report'
 import schema from '../testing/report.schema.json'
-import { metrics, report, type Sample, type Snapshot } from './model'
+import { metrics, report, type History, type Sample, type Snapshot } from './model'
 import type { SystemInfo } from './useDiagnostics'
 import type { timeFormats } from '../display/time'
 
@@ -68,11 +68,15 @@ function system(app?: Snapshot['app']) {
   return [os ?? 'Unknown system', arch].filter(Boolean).join(' ')
 }
 
-function readings(s: Snapshot, span: string) {
-  const values = metrics.map(({ read, unit }) => {
+function measured(s: Snapshot) {
+  return metrics.map(({ read, unit }) => {
     const n = read(s)
     return n === null || !Number.isFinite(n) ? 'unavailable' : Math.round(n) + ' ' + unit
   })
+}
+
+function readings(s: Snapshot, span: string) {
+  const values = measured(s)
   const sharing = s.sending?.source === 'Window' ? 'Sharing one window.' : 'Sharing one screen.'
   const watching =
     'Watching ' + s.watching.length + (s.watching.length === 1 ? ' share.' : ' shares.')
@@ -154,6 +158,19 @@ export function captureProblem(
   const details = [time.expiry.format(at), version, revision, system(app)].join('    ·    ')
   return {
     title: 'Sideband problem report',
+    at: at.getTime(),
+    now: latest
+      ? 'Now: round trip ' +
+        measured(latest)[0] +
+        '. ' +
+        (latest.voice
+          ? 'Voice encoder ' + measured(latest)[1] + '. Speaker buffer ' + measured(latest)[2] + '.'
+          : 'No voice readings.')
+      : offline
+        ? 'Now: offline.'
+        : 'Now: no connection readings.',
+    offline,
+    period: null as string | null,
     captured: time.clock.format(at),
     details,
     summary,
@@ -165,6 +182,61 @@ export function captureProblem(
 }
 
 export type Capture = ReturnType<typeof captureProblem>
+
+const minute = 60_000
+// The app keeps 12 hours, so Everything asks for exactly that.
+export const ranges = [
+  { name: '15 minutes', length: 15 * minute },
+  { name: '1 hour', length: 60 * minute },
+  { name: '6 hours', length: 6 * 60 * minute },
+  { name: 'Everything', length: 12 * 60 * minute },
+] as const
+export type Range = (typeof ranges)[number]
+
+// Trim the history frozen with this capture. report.json keeps the detailed
+// last minute, and everything else comes from the same moment.
+export function withHistory(
+  capture: Capture,
+  history: History,
+  range: Range,
+  time: ReturnType<typeof timeFormats>,
+): Capture {
+  const { at } = capture
+  const start = at - range.length
+  const within = (entry: { atMs: number }) => entry.atMs >= start && entry.atMs <= at
+  const events = history.events
+    .map((e, i) => ({ ...e, message: redact(e.message), notable: !!history.notable[i] }))
+    .filter(within)
+  const measurements = history.readings.filter(within)
+  const oldest = Math.min(at, ...[...history.events, ...history.readings].map((e) => e.atMs))
+  const today = time.shortDay.format(at)
+  const stamp = (ms: number) => {
+    const day = time.shortDay.format(ms)
+    return (day === today ? '' : day + ', ') + time.clock.format(ms)
+  }
+  const period = stamp(Math.max(start, oldest)) + ' to ' + time.clock.format(at)
+  const problems = events.filter((e) => e.notable).slice(-4)
+  const log = [
+    ...events.map(({ atMs, atSeconds, message }) => ({ kind: 'event', atMs, atSeconds, message })),
+    ...measurements.map((m) => ({ kind: 'reading', ...m, connection: redact(m.connection) })),
+  ].sort((a, b) => a.atMs - b.atMs)
+  return {
+    ...capture,
+    period,
+    coverage:
+      (capture.offline ? 'You’re offline. ' : '') +
+      ('Your report covers ' + period + '.') +
+      // Allow for the time between two readings.
+      (oldest > start + minute ? ' There is no earlier history.' : ''),
+    summary: [
+      'Covers ' + period + '. ' + (problems.length ? 'Latest problems:' : 'No problems recorded.'),
+      ...problems.map((e) => stamp(e.atMs) + '   ' + e.message),
+      capture.now,
+    ].join('\n'),
+    hasEvents: log.length > 0,
+    files: { ...capture.files, 'diagnostics.log': log.map((e) => JSON.stringify(e)).join('\n') },
+  }
+}
 
 export function reviewProblem(capture: Capture, note: string, include: boolean) {
   const words = include && note.trim() ? redact(note) : ''

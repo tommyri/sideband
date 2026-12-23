@@ -120,7 +120,8 @@ Compare **Report · notes.txt · Private · desktop** with
    first available reading. Preserve the capture time, build, report ID
    and data through edits, retries and connection changes. Keep live
    collection independent. No new background recorder or server request
-   for problem submission.
+   for problem submission. [#288](https://github.com/tommyri/sideband/issues/288)
+   later added a local recorder and a time range, still without server requests.
 3. Keep the draft in memory. Start with inclusion off and reset it
    whenever the note changes. Limit the text to 4,000 characters per the
    [schema](../../../apps/desktop/src/features/testing/report.schema.json),

@@ -110,7 +110,7 @@ pub async fn stop(state: &AppState, only_server: Option<&str>) -> Result<(), Api
     active.session.release_ptt();
     // Close the microphone synchronously, without playing an extra Mute cue.
     active.session.mute_for_leave();
-    state.diagnostics.record("Voice disconnected");
+    state.diagnostics.record(crate::diagnostics::VOICE_LEFT);
     let client = state.client(&active.server);
     let connected = client
         .as_ref()

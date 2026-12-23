@@ -51,7 +51,26 @@ async function setup(page) {
         attachments: 'Previews are held in memory',
         logs: 'No file logs on this device',
       }
+      snapshot.storage.logBytes = 838861
       window.reading = { snapshot, local }
+      const ago = (minutes) => Date.now() - minutes * 60000
+      const event = (minutes, message) => ({ atMs: ago(minutes), atSeconds: 1, message })
+      window.history12h = {
+        events: [
+          event(719, 'App started, version 0.1.4-alpha.8 (469fc4f6)'),
+          event(534, 'Connection interrupted'),
+          event(533, 'Connection restored'),
+          event(42, 'Audio output failed: device not available'),
+          event(41, 'Microphone open; audio output open'),
+        ],
+        notable: [false, true, true, true, true],
+        readings: [718, 60, 1].map((minutes) => ({
+          atMs: ago(minutes),
+          connection: 'Connected',
+          link: { rttMs: 24 },
+          voice: { outputRateHz: 48000, underruns: 0 },
+        })),
+      }
       const callbacks = new Map()
       let handler = 0
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
@@ -84,6 +103,7 @@ async function setup(page) {
             window.saved = args.files
             return true
           }
+          if (command === 'diagnostics_history') return structuredClone(window.history12h)
           if (command === 'diagnostics_snapshot') return structuredClone(window.reading)
           if (command === 'test_build_identity')
             return { version: '0.1.3', channel: 'Alpha', commit: '9a509b0' }
@@ -114,6 +134,7 @@ export async function checkDiagnostics(page, url, capture = async () => {}) {
       await page.getByText(/skew -6 ms/).waitFor()
     }
     if (tab === 'Storage') {
+      await page.getByText(/^Events and readings from the last 12 hours/).waitFor()
       await button('Open folder').nth(1).click()
       assert.equal(await page.evaluate(() => window.folder), 'cache')
     }
@@ -207,9 +228,24 @@ export async function checkProblemReport(page, url) {
   await page.goto(url + '/#diagnostics')
   await page.getByText('24 ms').waitFor()
   await button('Report a problem').click()
+  await note.waitFor()
+  const range = (name) => page.getByRole('radio', { name, exact: true })
+  assert.ok(await range('Everything').isChecked())
+  await capture('start')
   await note.fill(words)
   assert.ok(!(await include.isChecked()))
+  // One Tab stop for the group, and arrows move the choice.
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  assert.ok(await range('1 hour').isChecked())
   await capture('draft')
+  await button('Review report').click()
+  assert.ok(!(await preview.textContent()).includes('Connection interrupted'))
+  assert.match(await preview.textContent(), /Audio output failed: device not available/)
+  await button('Edit').click()
+  await range('Everything').check()
+  assert.equal(await note.inputValue(), words)
   // A disconnected session and a second request from Help must not replace the draft.
   await page.evaluate(() => {
     const { local, snapshot } = window.reading
@@ -260,10 +296,12 @@ export async function checkProblemReport(page, url) {
   for (const filename of ['report.json', 'schema.json', 'diagnostics.log', 'notes.txt']) {
     await button('View ' + filename).click()
     expected[filename] = await page.getByLabel(filename + ' preview').textContent()
+    if (filename === 'diagnostics.log') await capture('log')
     await button('Back to files').click()
     for (const value of Object.values(local).flat()) assert.ok(!expected[filename].includes(value))
     assert.equal(expected[filename].includes(words), filename === 'notes.txt')
   }
+  assert.equal(expected['diagnostics.log'].split('\n').length, 8)
   assert.equal(JSON.parse(expected['report.json']).finalContext.latest.transport.rttMs, 24)
   await page.evaluate(() => {
     window.save = 'denied'

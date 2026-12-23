@@ -1,11 +1,12 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invokeBridge } from '../../lib/tauri'
+import { useDisplay } from '../display/preferences'
 import type { ExportFile } from '../testing/api'
 import { DiagnosticsPanel } from './DiagnosticsPanel'
 import { fixture, local } from './fixture'
-import type { LocalInfo, Snapshot } from './model'
+import type { History, LocalInfo, Snapshot } from './model'
 
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn(), isTauri: () => true }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'diagnostics' }) }))
@@ -20,6 +21,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 let reading: { snapshot: Snapshot; local: LocalInfo } | null
 let requested: boolean
+let recorded: History | null
 let build: Promise<unknown>
 const save = vi.fn<(files: ExportFile[]) => Promise<boolean>>()
 const writeText = vi.fn<(text: string) => Promise<void>>()
@@ -34,6 +36,7 @@ beforeEach(() => {
   history.replaceState(null, '', '#diagnostics')
   vi.useFakeTimers()
   requested = false
+  recorded = null
   build = Promise.resolve({ version: '0.1.3', commit: '3ecee3b', private: 'private-build-field' })
   reading = { snapshot: fixture, local }
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
@@ -50,6 +53,9 @@ beforeEach(() => {
         return
       case 'diagnostics_snapshot':
         return reading
+      case 'diagnostics_history':
+        if (!recorded) throw new Error('History unavailable')
+        return recorded
       case 'test_build_identity':
         return build
       case 'audio_environment':
@@ -71,6 +77,13 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+function offline() {
+  reading = {
+    local: { ...local, sessionKey: null, serverName: null, room: null },
+    snapshot: { ...fixture, connection: null },
+  }
+}
+
 function extract(index = 0) {
   return Object.fromEntries(
     save.mock.calls[index]![0].map(({ name, bytes }) => [
@@ -82,10 +95,7 @@ function extract(index = 0) {
 
 it('opens from Help offline with no earlier readings, then discards without exporting', async () => {
   history.replaceState(null, '', '#diagnostics/report')
-  reading = {
-    local: { ...local, sessionKey: null, serverName: null, room: null },
-    snapshot: { ...fixture, connection: null },
-  }
+  offline()
   const panel = render(<DiagnosticsPanel />)
   await tick()
   expect(location.hash).toBe('#diagnostics')
@@ -162,6 +172,7 @@ it('keeps the same report through repeated Help requests, failed reads, reconnec
   click('Done')
   expect(screen.getByText('87 ms')).toBeVisible()
   click('Report a problem')
+  await tick()
   expect(description()).toHaveValue('')
   click('Review report')
   expect(copyRegion()).toHaveTextContent('Round trip 87 ms')
@@ -183,6 +194,7 @@ it('shows the exact clipboard text and ZIP files, isolating opted-in words and r
   }
   await tick(500)
   click('Report a problem')
+  await tick()
   const note = 'The stream froze.\nDetails ' + secret + ' token=secret-token'
   fireEvent.change(description(), { target: { value: note } })
   fireEvent.click(consent())
@@ -233,6 +245,7 @@ it('supports manual clipboard fallback, cancellation, retry and keyboard return 
   render(<DiagnosticsPanel />)
   await tick()
   click('Report a problem')
+  await tick()
   fireEvent.change(description(), { target: { value: 'x'.repeat(4050) } })
   expect(description()).toHaveValue('x'.repeat(4000))
   click('Review report')
@@ -279,4 +292,142 @@ it('uses the first available sample when Help starts before build metadata arriv
   click('Review report')
   expect(copyRegion()).toHaveTextContent('24 ms')
   expect(copyRegion()).toHaveTextContent('3ecee3b')
+})
+
+describe('with the recorded history', () => {
+  const hour = 60 * 60 * 1000
+  const now = new Date(2026, 11, 23, 20, 14).getTime()
+  const at = (hours: number, minutes: number) => new Date(2026, 11, 23, hours, minutes).getTime()
+  const event = (atMs: number, message: string) => ({ atMs, atSeconds: 1, message })
+  const reading = (atMs: number) => ({ atMs, connection: 'Connected', link: { rttMs: 24 } })
+  const range = (name: string) => screen.getByRole('radio', { name })
+  const log = () => {
+    click('ZIP contents')
+    click('View diagnostics.log')
+    const text = screen.getByLabelText('diagnostics.log preview').textContent!
+    click('Back to files')
+    return text.split('\n').map((line) => JSON.parse(line) as { kind: string; atMs: number })
+  }
+
+  beforeEach(() => {
+    vi.setSystemTime(now)
+    useDisplay.setState({ clock: '24-hour' })
+    recorded = {
+      events: [
+        event(at(8, 14), 'App started, version 0.1.4-alpha.8 (469fc4f6)'),
+        event(at(11, 20), 'Connection interrupted'),
+        event(at(11, 21), 'Connection restored'),
+        event(at(19, 32), 'Audio output failed: device not available'),
+        event(at(19, 33), 'Microphone open; audio output open'),
+      ],
+      notable: [false, true, true, true, true],
+      readings: [reading(at(8, 15)), reading(at(19, 20)), reading(at(20, 13))],
+    }
+  })
+  afterEach(() => useDisplay.setState(useDisplay.getInitialState(), true))
+
+  it('starts on everything and trims the frozen history without losing the note', async () => {
+    render(<DiagnosticsPanel />)
+    await tick()
+    click('Report a problem')
+    await tick()
+    expect(description()).toHaveFocus()
+    expect(range('Everything')).toBeChecked()
+    expect(screen.getByText('Your report covers 08:14 to 20:14.')).toBeVisible()
+    click('Review report')
+    expect(copyRegion().textContent).toContain(
+      [
+        'Covers 08:14 to 20:14. Latest problems:',
+        '11:20   Connection interrupted',
+        '11:21   Connection restored',
+        '19:32   Audio output failed: device not available',
+        '19:33   Microphone open; audio output open',
+        'Now: round trip 24 ms. Voice encoder 32 kbps. Speaker buffer unavailable.',
+      ].join('\n'),
+    )
+    expect(log().map((entry) => entry.kind)).toEqual([
+      'event',
+      'reading',
+      'event',
+      'event',
+      'reading',
+      'event',
+      'event',
+      'reading',
+    ])
+    click('Edit')
+    fireEvent.change(description(), { target: { value: 'The sound was gone.' } })
+    fireEvent.click(consent())
+    // Later events belong to the next report.
+    recorded!.events.push(event(now + 1000, 'Connection failed'))
+    recorded!.notable.push(true)
+    await tick(2000)
+    fireEvent.click(range('1 hour'))
+    expect(screen.getByText('Your report covers 19:14 to 20:14.')).toBeVisible()
+    expect(description()).toHaveValue('The sound was gone.')
+    expect(consent()).toBeChecked()
+    click('Review report')
+    expect(copyRegion()).not.toHaveTextContent('Connection')
+    expect(copyRegion()).toHaveTextContent('19:32 Audio output failed')
+    expect(log().map((entry) => entry.atMs)).toEqual([
+      at(19, 20),
+      at(19, 32),
+      at(19, 33),
+      at(20, 13),
+    ])
+    click('Edit')
+    fireEvent.click(range('15 minutes'))
+    click('Review report')
+    expect(copyRegion()).toHaveTextContent('Covers 19:59 to 20:14. No problems recorded.')
+    click('Save ZIP')
+    await tick()
+    expect(extract()['notes.txt']).toBe('The sound was gone.')
+    expect(JSON.parse(extract()['report.json']!).finalContext.latest.transport.rttMs).toBe(24)
+  })
+
+  it('says when the history is shorter or began on an earlier day', async () => {
+    vi.setSystemTime(now + 6 * hour)
+    render(<DiagnosticsPanel />)
+    await tick()
+    click('Report a problem')
+    await tick()
+    expect(screen.getByText('Your report covers 23 Dec, 14:14 to 02:14.')).toBeVisible()
+    fireEvent.click(range('6 hours'))
+    expect(screen.getByText('Your report covers 23 Dec, 20:14 to 02:14.')).toBeVisible()
+    click('Discard')
+    recorded!.events = [event(now + 6 * hour - 40 * 60000, 'App started, version 1')]
+    recorded!.notable = [false]
+    recorded!.readings = []
+    click('Report a problem')
+    await tick()
+    const short = 'Your report covers 01:34 to 02:14. There is no earlier history.'
+    expect(screen.getByText(short)).toBeVisible()
+    fireEvent.click(range('1 hour'))
+    expect(screen.getByText(short)).toBeVisible()
+    fireEvent.click(range('15 minutes'))
+    expect(screen.getByText('Your report covers 01:59 to 02:14.')).toBeVisible()
+    click('Review report')
+    click('ZIP contents')
+    expect(screen.getByText('Empty. No events available.')).toBeVisible()
+  })
+
+  it('covers the time before a lost connection and masks secrets in a changed file', async () => {
+    const seed = 'https://private.example/join#Qj5aBXoMRZ0rjx2-D4_Gww'
+    recorded!.events.push(event(at(20, 0), 'Connection failed ' + seed))
+    recorded!.notable.push(true)
+    recorded!.readings.push({ ...reading(at(20, 1)), connection: seed })
+    history.replaceState(null, '', '#diagnostics/report')
+    offline()
+    render(<DiagnosticsPanel />)
+    await tick()
+    await tick()
+    expect(screen.getByText('You’re offline. Your report covers 08:14 to 20:14.')).toBeVisible()
+    click('Review report')
+    expect(copyRegion()).toHaveTextContent('Now: offline.')
+    expect(copyRegion()).toHaveTextContent('20:00 Connection failed [redacted URL]')
+    expect(copyRegion()).not.toHaveTextContent('11:20')
+    const text = JSON.stringify(log())
+    expect(text).toContain('version 0.1.4-alpha.8 (469fc4f6)')
+    expect(text).not.toContain('private.example')
+  })
 })

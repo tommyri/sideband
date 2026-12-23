@@ -19,10 +19,59 @@ use std::{
     borrow::Cow,
     path::Path,
     sync::{Arc, Mutex},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, Window};
 use tauri_plugin_opener::OpenerExt;
+
+// Messages that `notable` recognizes again.
+const RESTORED: &str = "Connection restored";
+const INTERRUPTED: &str = "Connection interrupted";
+const CONNECTION_FAILED: &str = "Connection failed";
+const PERMISSION_DENIED: &str = "Microphone permission denied";
+const SILENT: &str = "Silent microphone input";
+const REMOVED: &str = "Session removed";
+pub(crate) const VOICE_LEFT: &str = "Voice disconnected";
+const STARTED: &str = "App started, ";
+const FAILED: &str = " failed: ";
+const MISSING: &str = "not open, retrying";
+const ROUTES: &str = "; audio output ";
+
+/// Which events a short report lists: problems, and the recovery from one.
+/// The same recovery messages also follow a normal join or connection.
+fn notable(events: &[Event]) -> Vec<bool> {
+    let (mut offline, mut silent) = (false, false);
+    let check = |event: &Event| match &*event.message {
+        INTERRUPTED | CONNECTION_FAILED => {
+            offline = true;
+            true
+        }
+        RESTORED => std::mem::take(&mut offline),
+        PERMISSION_DENIED => {
+            silent = true;
+            true
+        }
+        SILENT | REMOVED => true,
+        VOICE_LEFT => {
+            silent = false;
+            false
+        }
+        message if message.starts_with(STARTED) => {
+            (offline, silent) = (false, false);
+            false
+        }
+        message if message.contains(FAILED) => {
+            silent = true;
+            true
+        }
+        // A failed stream was already listed when it failed.
+        message if message.contains(ROUTES) => {
+            !message.contains(MISSING) && std::mem::take(&mut silent)
+        }
+        _ => false,
+    };
+    events.iter().map(check).collect()
+}
 
 /// Events the live window lists. The history keeps more.
 const LOG_LIMIT: usize = 64;
@@ -66,7 +115,7 @@ impl Diagnostics {
             opening: tokio::sync::Mutex::default(),
         };
         // The history can span an update.
-        log.log(format!("App started, {}", crate::build_identity::short()).into());
+        log.log(format!("{STARTED}{}", crate::build_identity::short()).into());
         log
     }
 
@@ -100,17 +149,17 @@ impl Diagnostics {
             ClientEvent::Connection(status) => match status {
                 ConnectionState::Disconnected => "Server disconnected",
                 ConnectionState::Connecting => "Connecting to server",
-                ConnectionState::Connected => "Connection restored",
+                ConnectionState::Connected => RESTORED,
                 // One line per outage. Every retry of a long one would push
                 // the hours before it out of the history.
                 ConnectionState::Reconnecting { attempt, .. } if *attempt > 1 => return,
-                ConnectionState::Reconnecting { .. } => "Connection interrupted",
+                ConnectionState::Reconnecting { .. } => INTERRUPTED,
                 ConnectionState::Restoring => "Restoring session",
-                ConnectionState::Failed(_) => "Connection failed",
+                ConnectionState::Failed(_) => CONNECTION_FAILED,
             },
             ClientEvent::VoiceDevice(device) => match device {
-                VoiceDeviceState::PermissionDenied => "Microphone permission denied",
-                VoiceDeviceState::SilentInput { .. } => "Silent microphone input",
+                VoiceDeviceState::PermissionDenied => PERMISSION_DENIED,
+                VoiceDeviceState::SilentInput { .. } => SILENT,
                 VoiceDeviceState::LowQualityInput { .. } => "Low input sample rate",
                 VoiceDeviceState::AppleVoiceProcessing { .. } => "Apple voice processing active",
                 VoiceDeviceState::Unavailable {
@@ -121,21 +170,20 @@ impl Diagnostics {
                         Some(DeviceDirection::Playback) => "Audio output",
                         None => "Microphone and audio output",
                     };
-                    return self.log(format!("{device} failed: {cause}").into());
+                    return self.log(format!("{device}{FAILED}{cause}").into());
                 }
                 VoiceDeviceState::Routes { capture, playback } => {
                     let route = |route: &DeviceRoute| match route {
                         DeviceRoute::Wanted => "open",
                         DeviceRoute::Fallback => "on the system default instead",
-                        DeviceRoute::Missing => "not open, retrying",
+                        DeviceRoute::Missing => MISSING,
                     };
                     let (capture, playback) = (route(capture), route(playback));
-                    return self
-                        .log(format!("Microphone {capture}; audio output {playback}").into());
+                    return self.log(format!("Microphone {capture}{ROUTES}{playback}").into());
                 }
                 VoiceDeviceState::MutedSpeech { .. } => return,
             },
-            ClientEvent::Removed { .. } => "Session removed",
+            ClientEvent::Removed { .. } => REMOVED,
             _ => return,
         };
         self.record(message);
@@ -204,23 +252,20 @@ fn voice_reading(stats: &VoiceStats, rates: (Option<u32>, Option<u32>)) -> histo
     }
 }
 
-/// Events and readings of the last `minutes`, or everything kept.
+/// The events and readings kept, oldest first. `notable` marks the events
+/// that a short report lists.
 #[tauri::command]
 #[allow(
     clippy::needless_pass_by_value,
     reason = "Tauri injects the window and state by value"
 )]
-pub fn diagnostics_history(
-    window: Window,
-    state: State<'_, AppState>,
-    minutes: Option<u32>,
-) -> Result<Value, ApiError> {
+pub fn diagnostics_history(window: Window, state: State<'_, AppState>) -> Result<Value, ApiError> {
     if window.label() != "diagnostics" {
         return Err(ApiError::new("diagnostics", "Expected Diagnostics window."));
     }
-    let period = minutes.map_or(Duration::MAX, |m| Duration::from_mins(m.into()));
-    let (events, readings) = state.diagnostics.history.recent(period);
-    Ok(json!({ "events": events, "readings": readings }))
+    let (events, readings) = state.diagnostics.history.kept();
+    let notable = notable(&events);
+    Ok(json!({ "events": events, "readings": readings, "notable": notable }))
 }
 
 // The main window owns navigation. The diagnostics webview has no directory
@@ -464,6 +509,7 @@ pub async fn open_diagnostics_folder(app: AppHandle, folder: Folder) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn speaker_stats_keep_measurements_without_the_account() {
@@ -543,7 +589,7 @@ mod tests {
 
         let next = Diagnostics::new();
         next.restore(folder.path());
-        let events = next.history.recent(Duration::MAX).0;
+        let events = next.history.kept().0;
         let messages: Vec<_> = events.iter().map(|e| &*e.message).collect();
         assert_eq!(
             messages[1..5],
@@ -555,6 +601,52 @@ mod tests {
             ]
         );
         assert_eq!(messages.len(), 6, "and one start for each run");
+    }
+
+    #[test]
+    fn a_short_report_lists_problems_and_their_recovery_only() {
+        let d = Diagnostics::new();
+        let voice = |state| d.observe(&ClientEvent::VoiceDevice(state));
+        let connection = |state| d.observe(&ClientEvent::Connection(state));
+        let routes = |playback| VoiceDeviceState::Routes {
+            capture: DeviceRoute::Wanted,
+            playback,
+        };
+        connection(ConnectionState::Connected);
+        voice(routes(DeviceRoute::Wanted));
+        voice(VoiceDeviceState::Unavailable {
+            direction: Some(DeviceDirection::Playback),
+            cause: "device busy",
+            message: String::new(),
+        });
+        voice(routes(DeviceRoute::Missing));
+        voice(routes(DeviceRoute::Fallback));
+        voice(routes(DeviceRoute::Wanted));
+        connection(ConnectionState::Reconnecting {
+            attempt: 1,
+            delay: Duration::ZERO,
+        });
+        connection(ConnectionState::Restoring);
+        connection(ConnectionState::Connected);
+        voice(VoiceDeviceState::PermissionDenied);
+        d.record(VOICE_LEFT);
+        voice(routes(DeviceRoute::Wanted));
+        let events = d.history.kept().0;
+        let listed: Vec<_> = notable(&events)
+            .into_iter()
+            .zip(&events)
+            .filter_map(|(notable, event)| notable.then_some(&*event.message))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                "Audio output failed: device busy",
+                "Microphone open; audio output on the system default instead",
+                "Connection interrupted",
+                "Connection restored",
+                "Microphone permission denied",
+            ]
+        );
     }
 
     #[test]

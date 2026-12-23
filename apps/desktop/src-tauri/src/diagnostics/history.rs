@@ -184,23 +184,13 @@ impl History {
             .collect()
     }
 
-    /// Everything kept from the last `period`, oldest first.
-    pub(super) fn recent(&self, period: Duration) -> (Vec<Event>, Vec<Reading>) {
-        let period = u64::try_from(period.min(KEEP).as_millis()).unwrap_or(u64::MAX);
-        let now = now_ms();
-        let recent = |at: u64| now.checked_sub(at).is_some_and(|age| age <= period);
-        let log = lock(&self.log);
+    /// Everything kept from the last [`KEEP`], oldest first.
+    pub(super) fn kept(&self) -> (Vec<Event>, Vec<Reading>) {
+        let mut log = lock(&self.log);
+        log.expire(now_ms());
         (
-            log.events
-                .iter()
-                .filter(|event| recent(event.at_ms))
-                .cloned()
-                .collect(),
-            log.readings
-                .iter()
-                .filter(|reading| recent(reading.at_ms))
-                .cloned()
-                .collect(),
+            log.events.iter().cloned().collect(),
+            log.readings.iter().cloned().collect(),
         )
     }
 
@@ -314,8 +304,8 @@ mod tests {
         history
     }
 
-    fn messages(history: &History, period: Duration) -> Vec<String> {
-        let events = history.recent(period).0;
+    fn messages(history: &History) -> Vec<String> {
+        let events = history.kept().0;
         events.into_iter().map(|e| e.message.into_owned()).collect()
     }
 
@@ -335,9 +325,8 @@ mod tests {
         let second = History::default();
         second.event(event(now, "started"));
         second.restore(folder.path());
-        assert_eq!(messages(&second, KEEP), ["failed", "started"]);
-        assert_eq!(messages(&second, Duration::from_hours(1)), ["started"]);
-        assert_eq!(second.recent(KEEP).1, [reading(now - 2 * HOUR)]);
+        assert_eq!(messages(&second), ["failed", "started"]);
+        assert_eq!(second.kept().1, [reading(now - 2 * HOUR)]);
         // The live log lists this run alone.
         assert_eq!(second.latest_events(now, 64).len(), 1);
         second.save();
@@ -362,10 +351,10 @@ mod tests {
         .concat();
         fs::write(&path, damaged).unwrap();
         let history = opened(folder.path());
-        assert_eq!(messages(&history, KEEP), ["kept"]);
+        assert_eq!(messages(&history), ["kept"]);
         history.event(event(now, "next"));
         history.save();
-        assert_eq!(messages(&opened(folder.path()), KEEP), ["kept", "next"]);
+        assert_eq!(messages(&opened(folder.path())), ["kept", "next"]);
     }
 
     #[test]
@@ -376,7 +365,7 @@ mod tests {
         let history = opened(&blocked);
         history.event(event(now_ms(), "recorded"));
         history.save();
-        assert_eq!(messages(&history, KEEP), ["recorded"]);
+        assert_eq!(messages(&history), ["recorded"]);
     }
 
     #[test]
@@ -391,7 +380,7 @@ mod tests {
         assert!(!path.exists(), "waits before trying again");
         lock(&history.disk).as_mut().unwrap().rewrite_at = Instant::now();
         history.save();
-        assert_eq!(messages(&opened(folder.path()), KEEP), ["recorded"]);
+        assert_eq!(messages(&opened(folder.path())), ["recorded"]);
     }
 
     #[test]
@@ -409,7 +398,7 @@ mod tests {
             history.save();
             assert!(lock(&history.log).pending.is_empty(), "round {round}");
         }
-        let (events, readings) = history.recent(KEEP);
+        let (events, readings) = history.kept();
         assert_eq!(events.len(), EVENT_LIMIT);
         assert!(readings.len() <= READING_LIMIT);
         let bytes = fs::metadata(folder.path().join(FILE_NAME)).unwrap().len();

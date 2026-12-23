@@ -138,22 +138,26 @@ message to your host. **Back** or Escape returns to the failed step.
 
 Choose **Settings → Help → Report a problem** or open **Diagnostics** and choose
 **Report a problem**. You can do this offline. Keep playing or talking
-while you write. The report keeps the readings available when you opened
+while you write. The report keeps what Sideband had recorded when you opened
 it, even if you disconnect.
 
-1. Describe the problem if you like. Your words stay private unless you
+1. Under **How far back**, keep **Everything** or choose 15 minutes, 1 hour or
+   6 hours. The times above show what the report covers, up to the last 12
+   hours. Choose a time from before the problem started.
+2. Describe the problem if you like. Your words stay private unless you
    check **Include my note when copying or saving**. Editing the note
    clears that choice. Remove any names or private details yourself.
-2. Choose **Review report**. **Text to copy** shows the message you can
+3. Choose **Review report**. **Text to copy** shows the message you can
    paste. Under **ZIP contents**, choose **View** beside a file to read it.
    An included note goes at the end of the message and in `notes.txt`.
-3. Choose **Copy text** for a short message or **Save ZIP** to choose a
+4. Choose **Copy text** for a short message or **Save ZIP** to choose a
    filename and location. Use a new filename. Share it yourself with
    someone you trust. Sideband sends nothing automatically.
 
 Sideband keeps connection and sound measurements from the last 12 hours in a
-file on your computer. It holds no names, addresses or messages. Reports do
-not include it yet. See [what it holds and where it is](testing-app.md#diagnostics-history).
+file on your computer. You don’t need to keep Diagnostics open. The file holds
+no names, addresses or messages, and leaves your computer only when you share
+a report. See [what it holds and where it is](testing-app.md#diagnostics-history).
 
 **Discard** clears the draft. It leaves previously saved files and
 clipboard contents alone. See [testing instructions](testing-app.md#live-diagnostics)

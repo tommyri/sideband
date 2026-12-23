@@ -3,10 +3,12 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { showToast } from '../../components/toast-store'
 import { invokeBridge, isTauri } from '../../lib/tauri'
 import type { ExportFile } from '../testing/api'
-import type { LocalInfo, Snapshot } from './model'
+import type { History, LocalInfo, Snapshot } from './model'
 
 export const readDiagnostics = () =>
   invokeBridge<{ snapshot: Snapshot; local: LocalInfo }>('diagnostics_snapshot')
+
+export const readHistory = () => invokeBridge<History>('diagnostics_history')
 
 export const openDiagnosticsFolder = (folder: 'data' | 'cache' | 'logs') =>
   invokeBridge<void>('open_diagnostics_folder', { folder })
