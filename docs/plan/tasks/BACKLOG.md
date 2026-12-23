@@ -37,18 +37,18 @@ work. Promote these only after a concrete need.
 - Controls for your own device, such as a Stream Deck button
   ([T-190](T-190-personal-tools.md)).
 - A helper that uploads posters from a private Jellyfin server.
-- More general parts for apps, such as trusted rules, camera clips, a pixel
+- More general parts for apps, such as trusted code on the server, camera clips, a pixel
   surface and sound in step for everyone. The
   [list](../notes/app-platform-ideas.md#what-to-add-next) shows what each opens.
 - A public list of apps, at around 20 good ones: links with automatic checks, and
   a signed block list for harmful apps. A server fetches the whole list and
   never says what it has installed.
+- Apps that let members choose roles by themselves, limited to roles a manager picked.
 - Hosted bots and visual automation editing can follow evidence from real
   authors.
 
-Embedded web pages were considered and rejected. The
-[direction](../notes/app-platform-direction.md#the-warning-from-reddit) says
-what would make us look again.
+Web pages as a way to draw an app's room were first rejected, then
+[put off until they can be made safe on every system](../07-sideband-apps.md#web-pages-later).
 
 ## Moderation
 
