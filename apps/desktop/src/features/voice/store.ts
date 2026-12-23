@@ -30,6 +30,8 @@ interface VoiceStore extends Workspace {
   joining: Pick<ActiveVoiceView, 'serverId' | 'channelId'> | null
   error: string
   deviceNotice: string
+  /** The notice reports a stream that did not open, so reopening it ends it. */
+  deviceFailed: boolean
   deviceRoute: string
 }
 
@@ -43,6 +45,7 @@ export const useVoiceStore = create<VoiceStore>((set) => ({
   joining: null,
   error: '',
   deviceNotice: '',
+  deviceFailed: false,
   deviceRoute: '',
 }))
 

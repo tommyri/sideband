@@ -85,10 +85,13 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
             }
             if (payload.event.kind === 'voiceDevice') {
               const device = payload.event.state
-              if (device.kind === 'routes')
-                useVoiceStore.setState({
+              if (device.kind === 'routes') {
+                const open = device.capture !== 'missing' && device.playback !== 'missing'
+                useVoiceStore.setState((s) => ({
                   deviceRoute: deviceRouteText(device.capture, device.playback),
-                })
+                  ...(open && s.deviceFailed && { deviceNotice: '', deviceFailed: false }),
+                }))
+              }
               const message =
                 device.kind === 'permissionDenied'
                   ? 'Microphone access was denied. Allow it in system settings and rejoin voice.'
@@ -99,7 +102,11 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
                       : device.kind === 'lowQualityInput'
                         ? 'The microphone opened in low-quality hands-free mode.'
                         : ''
-              if (message) useVoiceStore.setState({ deviceNotice: message })
+              if (message)
+                useVoiceStore.setState({
+                  deviceNotice: message,
+                  deviceFailed: device.kind === 'unavailable' || device.kind === 'permissionDenied',
+                })
             }
             if (
               !scoped &&
