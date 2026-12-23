@@ -1,4 +1,6 @@
-//! Export-safe live measurements. Private display text never enters the exportable snapshot.
+//! Export-safe measurements. Private display text never enters the exportable
+//! snapshot or the history on disk.
+mod history;
 mod storage;
 
 use crate::{
@@ -9,28 +11,39 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use ss_client_core::{Client, ClientEvent, ConnectionState, VoiceDeviceState, VoiceStats};
+use ss_client_core::{
+    Client, ClientEvent, ConnectionState, DeviceDirection, DeviceRoute, VoiceDeviceState,
+    VoiceStats,
+};
 use std::{
-    collections::VecDeque,
+    borrow::Cow,
+    path::Path,
     sync::{Arc, Mutex},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, Window};
 use tauri_plugin_opener::OpenerExt;
 
+/// Events the live window lists. The history keeps more.
 const LOG_LIMIT: usize = 64;
 
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Event {
-    at_ms: u128,
+    at_ms: u64,
     at_seconds: u64,
-    message: &'static str,
+    message: Cow<'static, str>,
+}
+
+fn now_ms() -> u64 {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
+    u64::try_from(elapsed.unwrap_or_default().as_millis()).unwrap_or(u64::MAX)
 }
 
 pub(crate) struct Diagnostics {
     started: Instant,
-    events: Mutex<VecDeque<Event>>,
+    started_ms: u64,
+    history: history::History,
     storage: Mutex<storage::Cache>,
     selected: Mutex<Option<String>>,
     opening: tokio::sync::Mutex<ReportWindow>,
@@ -46,30 +59,40 @@ impl Diagnostics {
     pub(crate) fn new() -> Self {
         let log = Self {
             started: Instant::now(),
-            events: Mutex::default(),
+            started_ms: now_ms(),
+            history: history::History::default(),
             storage: Mutex::default(),
             selected: Mutex::default(),
             opening: tokio::sync::Mutex::default(),
         };
-        log.record("App started");
+        // The history can span an update.
+        log.log(format!("App started, {}", crate::build_identity::short()).into());
         log
     }
 
     /// Only fixed strings belong in the support log. Never log user-provided
     /// values, raw events, error details, keys, messages or device names.
     pub(crate) fn record(&self, message: &'static str) {
-        let mut events = lock(&self.events);
-        if events.len() == LOG_LIMIT {
-            events.pop_front();
-        }
-        events.push_back(Event {
-            at_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis(),
+        self.log(message.into());
+    }
+
+    /// `message` must be made of fixed strings alone; see [`Self::record`].
+    fn log(&self, message: Cow<'static, str>) {
+        self.history.event(Event {
+            at_ms: now_ms(),
             at_seconds: self.started.elapsed().as_secs(),
             message,
         });
+    }
+
+    /// Continue the history of earlier runs, kept in `folder`.
+    pub(crate) fn restore(&self, folder: &Path) {
+        self.history.restore(folder);
+    }
+
+    /// Write what is not on disk yet. Blocks.
+    pub(crate) fn save(&self) {
+        self.history.save();
     }
 
     pub(crate) fn observe(&self, event: &ClientEvent) {
@@ -78,6 +101,9 @@ impl Diagnostics {
                 ConnectionState::Disconnected => "Server disconnected",
                 ConnectionState::Connecting => "Connecting to server",
                 ConnectionState::Connected => "Connection restored",
+                // One line per outage. Every retry of a long one would push
+                // the hours before it out of the history.
+                ConnectionState::Reconnecting { attempt, .. } if *attempt > 1 => return,
                 ConnectionState::Reconnecting { .. } => "Connection interrupted",
                 ConnectionState::Restoring => "Restoring session",
                 ConnectionState::Failed(_) => "Connection failed",
@@ -87,8 +113,26 @@ impl Diagnostics {
                 VoiceDeviceState::SilentInput { .. } => "Silent microphone input",
                 VoiceDeviceState::LowQualityInput { .. } => "Low input sample rate",
                 VoiceDeviceState::AppleVoiceProcessing { .. } => "Apple voice processing active",
-                VoiceDeviceState::Unavailable(_) => "Voice device unavailable",
-                VoiceDeviceState::Routes { .. } => "Voice routes updated",
+                VoiceDeviceState::Unavailable {
+                    direction, cause, ..
+                } => {
+                    let device = match direction {
+                        Some(DeviceDirection::Capture) => "Microphone",
+                        Some(DeviceDirection::Playback) => "Audio output",
+                        None => "Microphone and audio output",
+                    };
+                    return self.log(format!("{device} failed: {cause}").into());
+                }
+                VoiceDeviceState::Routes { capture, playback } => {
+                    let route = |route: &DeviceRoute| match route {
+                        DeviceRoute::Wanted => "open",
+                        DeviceRoute::Fallback => "on the system default instead",
+                        DeviceRoute::Missing => "not open, retrying",
+                    };
+                    let (capture, playback) = (route(capture), route(playback));
+                    return self
+                        .log(format!("Microphone {capture}; audio output {playback}").into());
+                }
                 VoiceDeviceState::MutedSpeech { .. } => return,
             },
             ClientEvent::Removed { .. } => "Session removed",
@@ -96,6 +140,87 @@ impl Diagnostics {
         };
         self.record(message);
     }
+}
+
+/// Record a reading every [`history::READING_EVERY`] while a server is known,
+/// and write new events soon after they happen.
+pub(crate) async fn watch(app: AppHandle) {
+    let mut tick = tokio::time::interval(history::READING_EVERY);
+    // After sleep, take one reading instead of every missed one.
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let state = app.state::<AppState>();
+        tokio::select! {
+            _ = tick.tick() => {
+                if let Some(reading) = read(&state).await {
+                    state.diagnostics.history.reading(reading);
+                }
+            }
+            () = state.diagnostics.history.changed.notified() => {}
+        }
+        let app = app.clone();
+        let saved = tauri::async_runtime::spawn_blocking(move || {
+            app.state::<AppState>().diagnostics.save();
+        });
+        let _ = saved.await;
+    }
+}
+
+/// A reading of the voice server, or else the selected or first one. `None`
+/// without a server. Makes no request, so it adds no traffic.
+async fn read(state: &AppState) -> Option<history::Reading> {
+    let (server, voice) = {
+        let active = state.voice.lock().await;
+        let voice = active
+            .as_ref()
+            .map(|v| voice_reading(&v.session.stats(), v.session.device_rates()));
+        (active.as_ref().map(|v| v.server.as_str().to_owned()), voice)
+    };
+    let selected = lock(&state.diagnostics.selected).clone();
+    let client =
+        select(state, server.as_deref().or(selected.as_deref())).or_else(|| select(state, None))?;
+    Some(history::Reading {
+        at_ms: now_ms(),
+        connection: client.connection_diagnostics().status.into(),
+        link: client.link_counters(),
+        voice,
+    })
+}
+
+fn voice_reading(stats: &VoiceStats, rates: (Option<u32>, Option<u32>)) -> history::Voice {
+    let speakers = &stats.speakers;
+    let delay = speakers.iter().map(|s| s.jitter_delay).max();
+    history::Voice {
+        input_rate_hz: rates.0.map(u64::from),
+        output_rate_hz: rates.1.map(u64::from),
+        encoder_bitrate: stats.encoder_bitrate,
+        underruns: stats.underruns,
+        overruns: stats.overruns,
+        processing_over_budget: stats.processing_over_budget,
+        speakers: speakers.len(),
+        jitter_delay_ms: u64::try_from(delay.unwrap_or_default().as_millis()).unwrap_or(u64::MAX),
+        lost: speakers.iter().map(|s| s.lost).sum(),
+        plc: speakers.iter().map(|s| s.plc).sum(),
+    }
+}
+
+/// Events and readings of the last `minutes`, or everything kept.
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects the window and state by value"
+)]
+pub fn diagnostics_history(
+    window: Window,
+    state: State<'_, AppState>,
+    minutes: Option<u32>,
+) -> Result<Value, ApiError> {
+    if window.label() != "diagnostics" {
+        return Err(ApiError::new("diagnostics", "Expected Diagnostics window."));
+    }
+    let period = minutes.map_or(Duration::MAX, |m| Duration::from_mins(m.into()));
+    let (events, readings) = state.diagnostics.history.recent(period);
+    Ok(json!({ "events": events, "readings": readings }))
 }
 
 // The main window owns navigation. The diagnostics webview has no directory
@@ -260,11 +385,10 @@ pub async fn diagnostics_snapshot(
         .as_ref()
         .map(|s| viewers.diagnostics(s.as_str()))
         .unwrap_or_default();
-    let events: Vec<_> = lock(&state.diagnostics.events)
-        .iter()
-        .rev()
-        .cloned()
-        .collect();
+    let events = state
+        .diagnostics
+        .history
+        .latest_events(state.diagnostics.started_ms, LOG_LIMIT);
     let (storage, names) = storage::snapshot(&app, &state);
     let snapshot = json!({
         "app":{"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
@@ -369,21 +493,92 @@ mod tests {
                 "secret token".into(),
             )));
         }
-        d.observe(&ClientEvent::VoiceDevice(VoiceDeviceState::Unavailable(
-            "/private/path".into(),
-        )));
+        d.observe(&ClientEvent::VoiceDevice(VoiceDeviceState::Unavailable {
+            direction: Some(DeviceDirection::Playback),
+            cause: "device not available",
+            message: "/private/path".into(),
+        }));
         d.observe(&ClientEvent::Notice("private message".into()));
         d.observe(&ClientEvent::Removed {
             banned: false,
             reason: "private reason".into(),
         });
-        let events = lock(&d.events);
+        let events = d.history.latest_events(d.started_ms, LOG_LIMIT);
         assert_eq!(events.len(), LOG_LIMIT);
-        let text = serde_json::to_string(&*events).unwrap();
-        assert!(text.contains("Connection failed") && text.contains("Voice device unavailable"));
+        let text = serde_json::to_string(&events).unwrap();
+        assert!(
+            text.contains("Connection failed")
+                && text.contains("Audio output failed: device not available")
+        );
         assert!(
             !text.contains("App started") && !text.contains("secret") && !text.contains("private")
         );
+    }
+
+    #[test]
+    fn an_audio_failure_and_its_recovery_are_on_disk_for_the_next_run() {
+        let folder = tempfile::tempdir().unwrap();
+        let routes = |playback| {
+            ClientEvent::VoiceDevice(VoiceDeviceState::Routes {
+                capture: DeviceRoute::Wanted,
+                playback,
+            })
+        };
+        let d = Diagnostics::new();
+        d.restore(folder.path());
+        d.observe(&ClientEvent::VoiceDevice(VoiceDeviceState::Unavailable {
+            direction: Some(DeviceDirection::Playback),
+            cause: "stream no longer valid",
+            message: "Pat's headphones".into(),
+        }));
+        d.observe(&routes(DeviceRoute::Missing));
+        d.observe(&routes(DeviceRoute::Wanted));
+        for attempt in 1..=50 {
+            d.observe(&ClientEvent::Connection(ConnectionState::Reconnecting {
+                attempt,
+                delay: Duration::ZERO,
+            }));
+        }
+        d.save();
+
+        let next = Diagnostics::new();
+        next.restore(folder.path());
+        let events = next.history.recent(Duration::MAX).0;
+        let messages: Vec<_> = events.iter().map(|e| &*e.message).collect();
+        assert_eq!(
+            messages[1..5],
+            [
+                "Audio output failed: stream no longer valid",
+                "Microphone open; audio output not open, retrying",
+                "Microphone open; audio output open",
+                "Connection interrupted",
+            ]
+        );
+        assert_eq!(messages.len(), 6, "and one start for each run");
+    }
+
+    #[test]
+    fn a_voice_reading_has_totals_without_accounts() {
+        let speaker = |delay, lost| ss_client_core::SpeakerStats {
+            track: 7,
+            user: ss_core::Id::generate(),
+            jitter_delay: Duration::from_millis(delay),
+            lost,
+            plc: 1,
+            speaking: true,
+        };
+        let stats = VoiceStats {
+            speakers: vec![speaker(40, 2), speaker(60, 3)],
+            ..Default::default()
+        };
+        let reading = voice_reading(&stats, (Some(48_000), None));
+        assert_eq!((reading.speakers, reading.jitter_delay_ms), (2, 60));
+        assert_eq!((reading.lost, reading.plc), (5, 2));
+        let text = serde_json::to_string(&reading).unwrap();
+        assert!(text.contains(r#""outputRateHz":null"#));
+        for speaker in &stats.speakers {
+            assert!(!text.contains(&speaker.user.to_string()));
+        }
     }
 
     #[test]

@@ -69,6 +69,6 @@ pub use events::{ClientEvent, ConnectionState};
 pub use ss_proto::{v1, welcome};
 pub use state::{State, StateStore};
 pub use voice::{
-    AudioConfig, AudioSource, Cue, DeviceRoute, SpeakerStats, TalkGate, VoiceDeviceState,
-    VoiceSession, VoiceStats,
+    AudioConfig, AudioSource, Cue, DeviceDirection, DeviceRoute, SpeakerStats, TalkGate,
+    VoiceDeviceState, VoiceSession, VoiceStats,
 };

@@ -3,7 +3,7 @@ use crate::{state::AppState, stream::Sharing};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
-/// The longest a quit waits, even if the cleanup itself is stuck.
+/// The longest a quit waits for servers, even if the cleanup itself is stuck.
 const LIMIT: Duration = Duration::from_millis(1500);
 /// How much of [`LIMIT`] the share and the voice room may use. The rest is
 /// for closing connections, which frees a voice seat by itself.
@@ -11,6 +11,8 @@ const LEAVE_LIMIT: Duration = Duration::from_millis(1200);
 /// Time for the QUIC endpoints to send their close packets. The process exit
 /// would otherwise drop them, and the server would hold the seat for a resume.
 const FLUSH: Duration = Duration::from_millis(100);
+/// Extra time for the diagnostics history, which a slow disk must not extend.
+const SAVE_LIMIT: Duration = Duration::from_millis(250);
 
 /// Runs on `RunEvent::Exit`, the one event every way of quitting reaches.
 /// Cmd+Q, the Dock and a logout on macOS, the Exit menu item on Windows and
@@ -18,11 +20,20 @@ const FLUSH: Duration = Duration::from_millis(100);
 /// ignores a prevented exit. Blocking here also means that a second quit
 /// request cannot start another cleanup.
 pub fn before_exit(app: &AppHandle) {
-    let app = app.clone();
+    let task = app.clone();
     run_within(LIMIT, async move {
         // Missing when setup failed.
+        if let Some(state) = task.try_state::<AppState>() {
+            leave_servers(&state, end_share(&task)).await;
+        }
+    });
+    // Last, so that it includes leaving voice, and even if that ran out of time.
+    let app = app.clone();
+    run_within(SAVE_LIMIT, async move {
         if let Some(state) = app.try_state::<AppState>() {
-            leave_servers(&state, end_share(&app)).await;
+            // Its absence before the next start means a crash or a power loss.
+            state.diagnostics.record("App closed");
+            state.diagnostics.save();
         }
     });
 }

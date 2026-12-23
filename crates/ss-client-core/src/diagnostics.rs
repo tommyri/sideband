@@ -1,6 +1,6 @@
 //! On-demand diagnostics shared by desktop and headless hosts. No identities or secrets.
 use crate::{Client, ConnectionState, v1};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -122,7 +122,41 @@ pub struct TransportDiagnostics {
     pub max_datagram_bytes: Option<usize>,
 }
 
+/// Cumulative counters for a slow background reading of the current path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkCounters {
+    /// Smoothed network round trip, in milliseconds.
+    pub rtt_ms: f64,
+    /// Packets lost on the current path.
+    pub lost_packets: u64,
+    /// Packets sent on the current path.
+    pub sent_packets: u64,
+    /// Sent UDP bytes including transport overhead.
+    pub sent_bytes: u64,
+    /// Received UDP bytes including transport overhead.
+    pub received_bytes: u64,
+}
+
 impl Client {
+    /// Counters without a rate or a server request. Unlike
+    /// [`Self::diagnostics`] this leaves the previous rate sample alone, so
+    /// a second, slower reader does not disturb the live rates.
+    pub fn link_counters(&self) -> Option<LinkCounters> {
+        let connection = self.media.quic()?;
+        if connection.close_reason().is_some() {
+            return None;
+        }
+        let stats = connection.stats();
+        Some(LinkCounters {
+            rtt_ms: stats.path.rtt.as_secs_f64() * 1000.0,
+            lost_packets: stats.path.lost_packets,
+            sent_packets: stats.path.sent_packets,
+            sent_bytes: stats.udp_tx.bytes,
+            received_bytes: stats.udp_rx.bytes,
+        })
+    }
+
     /// Read connection state without exposing the text of an authentication failure.
     pub fn connection_diagnostics(&self) -> ConnectionDiagnostics {
         let status = match self.store.read().connection {

@@ -349,10 +349,8 @@ to build something that the elements can't do, not before.
 
 | Question | Suggested answer |
 |---|---|
-| When does a Krillion day close? | At Krillion's own reset. Confirm the time first |
-| Can someone add a dive late? | No |
+| When exactly does Krillion reset? | Confirm the time before building |
 | Can a shared dive be corrected? | Words yes, points no, marked as edited |
-| Where does the evening recap go? | `#krillion`, unless the group picks another channel |
 | Should small trusted code run on the server? | Not at first. [Declared rules](#what-the-server-decides) cover what the test apps needed. Test it if three real apps need more |
 | Who can cancel a round? | Whoever may start one |
 | Should a list have a limit for each member, so nobody can fill it for the others? | Yes, by default |
@@ -364,8 +362,9 @@ to build something that the elements can't do, not before.
 | How many nudges may an app send someone? | Five a day |
 | When do we need a public list of apps? | At around 20 good ones |
 
-The Krillion screens are a draft in FigCraft that isn't on `main` yet. They need
-approval before any interface work.
+The [Krillion screens](../design/README.md#desktop-prototypes) are approved in FigCraft. They
+show Krillion under **Apps**, below the channels. A day closes when Krillion itself resets, and a
+dive can't be added after that. Whoever installs Krillion chooses where the recap goes.
 
 ## GitHub issue map
 
