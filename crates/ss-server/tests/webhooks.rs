@@ -1,6 +1,8 @@
 //! Incoming webhooks: create over QUIC, post over HTTP, fan out the message.
 
 mod common;
+#[path = "webhooks/examples.rs"]
+mod examples;
 
 use std::{sync::Arc, time::Duration};
 
@@ -33,7 +35,7 @@ struct World {
     task: tokio::task::JoinHandle<()>,
     pool: Arc<db::Pool>,
     code: String,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 struct Hook {
@@ -69,7 +71,7 @@ impl World {
             task,
             pool,
             code,
-            _dir: dir,
+            dir,
         }
     }
 

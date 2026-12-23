@@ -20,7 +20,7 @@ use std::{
 };
 
 use ss_client_core::{Credentials, ServerAddr, profile::ProfileCredentials};
-use ss_net::{control::ClientStream, pins::ServerId};
+use ss_net::{control::ClientStream, pins::ServerId, tls};
 use ss_proto::v1;
 use ss_server::{
     auth::{self, Auth, Authenticated},
@@ -217,4 +217,28 @@ impl DerefMut for Stream {
     fn deref_mut(&mut self) -> &mut ClientStream {
         &mut self.inner
     }
+}
+
+/// The public routes over TLS, with the self-signed certificate in `dir`.
+pub async fn https(
+    server: &Arc<ss_server::connection::Server>,
+    dir: &std::path::Path,
+) -> (u16, tokio::task::JoinHandle<()>) {
+    let identity = tls::generate_self_signed(dir).await.unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(tls::crypto_provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(identity.certificates, identity.private_key)
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = ss_server::http::hardening::harden(server.public_routes());
+    let task = tokio::spawn(ss_server::http::hardening::serve_tls(
+        listener,
+        app,
+        Arc::new(config),
+        std::future::pending(),
+    ));
+    (port, task)
 }

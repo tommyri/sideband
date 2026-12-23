@@ -1022,7 +1022,7 @@ your edits before disconnecting.
 | **Server settings** | Manage server | Name, description, icon, **Show logo before people join**, [registration](#who-can-join) and, on servers with reactions, the **Reactions** limits: different emoji per message and reactions per member, each up to the maximum the operator sets |
 | **Welcome page** | Manage server | Customize the [page members see when they connect](#customize-welcome) |
 | **Storage** | Manage server | Review uploads and configure cleanup and retention |
-| **Webhooks** | Manage server | Incoming webhooks that let another service post into a channel |
+| **Webhooks** | Manage server | Incoming webhooks that let another service post into a channel. See [posting from a script or Jellyfin](apps/README.md) |
 | **Audit log** | View audit log | Filtered history of administrative actions |
 
 Open a member’s profile for **Server mute**, **Kick** or **Ban**.

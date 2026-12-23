@@ -12,6 +12,9 @@ of a profile. It can talk two ways:
   [`examples/bot-python/`](../examples/bot-python/), which uses only the
   Python standard library.
 
+To only post messages, from a script or from Jellyfin, you don't need a bot.
+See [Post to Sideband](apps/README.md).
+
 Both examples answer `!echo <text>` and `!roll 2d6`. Bots cannot join voice
 channels in this version.
 
