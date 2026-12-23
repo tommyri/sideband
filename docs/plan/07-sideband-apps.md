@@ -30,6 +30,7 @@ status of each piece of work. The reasoning is in
 | Anything people could gain from faking is decided by the server, through rules the author declares | All four test apps could be cheated by a changed Sideband, and the rules gave their authors no way to stop it |
 | Sealed data opens for everyone when its round closes. If the round is [cancelled](#rounds-that-end-and-rounds-that-are-cancelled), it stays sealed | Late or missing players can still see the day |
 | Moderators, administrators and the owner can't open sealed data early | Friends must be able to trust the seal |
+| Anything a member adds in an app can be reported and removed, whatever the app says | Moderation can't depend on each author remembering it |
 | Apps spread through chat, as one file or a link. No store | Friends are already there, and an author needs no hosting |
 | Installing never starts a program on the server | A bot isn't isolated, so one bad click could expose the whole machine |
 | Our own apps use the public SDK only | It shows us what is missing |
@@ -45,8 +46,8 @@ seals are explained.
 | Build a game, a tool or a ritual for the group | An **app** | One TypeScript file |
 | Connect something that Sideband can't reach | A **bot** that connects out to the server | A program you run |
 
-A bot and an app can work together. Minecraft would use a bot to fetch the
-server's status and an app to show it.
+A bot and an app can [work together](#a-bot-and-an-app-together). Minecraft would use a
+bot to fetch the server's status and an app to show it.
 
 ## Order
 
@@ -74,7 +75,7 @@ message box.
 |---|---|
 | Limit what each app and bot can read | [#86](https://github.com/tommyri/sideband/issues/86) |
 | Run app code safely on each device | [#239](https://github.com/tommyri/sideband/issues/239) |
-| Install apps for a server or only for yourself, and see in plain words what they can do | [#87](https://github.com/tommyri/sideband/issues/87) |
+| Install apps for a server or only for yourself, choose their settings, and see in plain words what they can do | [#87](https://github.com/tommyri/sideband/issues/87) |
 | Post an app in chat, try it and install it from there | [#241](https://github.com/tommyri/sideband/issues/241) |
 | Connect a bot with one link and one approval | [#242](https://github.com/tommyri/sideband/issues/242) |
 | Commands and buttons that share one action, also on a chosen message | [#88](https://github.com/tommyri/sideband/issues/88) |
@@ -93,6 +94,9 @@ to screenshots.
 |---|---|
 | Shared data: lists and values, who can see and change them, rounds, reminders and chance | [#243](https://github.com/tommyri/sideband/issues/243) |
 | Let the server draw, deal, compare, swap, pick and count | [#277](https://github.com/tommyri/sideband/issues/277) |
+| Report and remove things in apps, and what a timeout means there | [#282](https://github.com/tommyri/sideband/issues/282) |
+| Tell one person that something is waiting for them | [#283](https://github.com/tommyri/sideband/issues/283) |
+| Let a bot fill an app and answer it | [#284](https://github.com/tommyri/sideband/issues/284) |
 | Scenes: draw anything, with people in it, in a room or a card | [#244](https://github.com/tommyri/sideband/issues/244) |
 | Live play: frames, keys, dragging, free drawing, sound, and seeing each other move | [#245](https://github.com/tommyri/sideband/issues/245) |
 | Krillion | [#246](https://github.com/tommyri/sideband/issues/246) |
@@ -209,6 +213,36 @@ that carry a time. An app must ask openly to show who has submitted.
 Reveals never reverse, and an update can't loosen a seal that is already in
 place.
 
+### Moderation in apps
+
+It belongs to Sideband, so it works the same in every app and an author builds nothing.
+
+- **Report** puts a thing from an app in the same queue as messages.
+- **Remove** takes away the words, picture or drawing and leaves "Removed by a moderator".
+  The thing itself stays, so a game or a count doesn't break.
+- **A timeout means you can look, not take part.** Your seat and your cards stay.
+- **A seal holds for moderators too.** A report about something still sealed says which app
+  and when it opens, not what it says. A moderator can remove it unseen, or wait.
+
+This must work before people outside the project share apps.
+
+### Nudges
+
+An app can tell one person that something is waiting, such as "It's your turn". The server
+sends it, so nobody needs to have the app open.
+
+- Only people who have joined in can get one, and only a few a day.
+- The words come from the author, never from another member.
+- Members can turn them off for each app. Mutes and Do not disturb win.
+- It disappears when it no longer applies, and never gives away a secret.
+
+### Settings
+
+An author can let whoever installs the app choose things, such as which day movie night is.
+Every setting has a value from the start, so installing stays one press. A change takes
+effect in the next round, so it can't open a seal or move a deadline. Every member can see
+the settings.
+
 ### Access
 
 - An app starts with nothing. The person installing it sees what it asks for in
@@ -258,6 +292,22 @@ until the bot is connected.
 The server never downloads or starts a bot from the app. An operator can choose to
 run bots beside the server
 ([#92](https://github.com/tommyri/sideband/issues/92)).
+
+### A bot and an app together
+
+The app declares which of its lists a bot may fill, and which it may hear about. A manager
+chooses the bot, and it gets access to that app only.
+
+| Step | What happens |
+|---|---|
+| The bot checks the game server | It updates the status in the app |
+| Someone presses **Start the world** | The app adds a request. Its rules decide who may |
+| The bot sees the request | It starts the world and marks the request as done |
+
+Asking a bot for something is ordinary data, so an app needs no special code for it. A
+bot never counts as a member of the app, and sealed data stays sealed for it. A script that
+only needs to fill a list can use a webhook instead
+([#247](https://github.com/tommyri/sideband/issues/247)).
 
 ### Bots that welcome people
 
@@ -310,6 +360,8 @@ to build something that the elements can't do, not before.
 | Can the server see the source of the apps it installs? | Yes. Remixing depends on it |
 | What may a personal app show in a shared room? | Nothing, at first |
 | What if an author loses their key? | Keep it in the profile backup. Without it, they publish a new app and each server chooses to switch |
+| What if something sealed is harmful? | A moderator removes it unseen, or waits. Nobody gets to read it early |
+| How many nudges may an app send someone? | Five a day |
 | When do we need a public list of apps? | At around 20 good ones |
 
 The Krillion screens are a draft in FigCraft that isn't on `main` yet. They need
@@ -330,6 +382,9 @@ approval before any interface work.
 | [#278](https://github.com/tommyri/sideband/issues/278) | Commands. Can start now, as bots exist today. #86 limits it further |
 | [#277](https://github.com/tommyri/sideband/issues/277) | Shared activities. After #243, and before others build with it in #249 |
 | [#279](https://github.com/tommyri/sideband/issues/279) | Later. Web pages as a way to draw a room, under the conditions above |
+| [#282](https://github.com/tommyri/sideband/issues/282) | Shared activities. After #243 and #84, and before others build with it in #249 |
+| [#283](https://github.com/tommyri/sideband/issues/283) | Shared activities. After #243, together with following a topic in #238 |
+| [#284](https://github.com/tommyri/sideband/issues/284) | Shared activities. After #243 and #242 |
 | [#83](https://github.com/tommyri/sideband/issues/83), [#84](https://github.com/tommyri/sideband/issues/84), [#85](https://github.com/tommyri/sideband/issues/85), [#93](https://github.com/tommyri/sideband/issues/93), [#94](https://github.com/tommyri/sideband/issues/94) | Moderation, on its own track |
 
 Minecraft, controls for your own device and other later ideas are in the
