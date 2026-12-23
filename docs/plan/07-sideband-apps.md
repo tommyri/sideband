@@ -1,6 +1,6 @@
 # Sideband Apps plan
 
-22 December 2026 · Phase 6
+22 December 2026, updated 23 December · Phase 6
 
 **The goal.** Anyone can build an app for their Sideband server or their own
 client, and enjoy doing it. That includes things we haven't thought of, so we
@@ -12,6 +12,7 @@ status of each piece of work. The reasoning is in
 [the direction](notes/app-platform-direction.md).
 [Twelve small apps](notes/app-platform-sketches.md) show the tools in use, and
 [sixty ideas from elsewhere](notes/app-platform-ideas.md) test them.
+[Two tests](notes/app-platform-tests.md) on 23 December led to the latest changes.
 
 ## Decided
 
@@ -19,12 +20,15 @@ status of each piece of work. The reasoning is in
 |---|---|
 | Announcements first, then commands, then shared activities | Each step is useful alone, and the next one builds on it |
 | The tools are general. Special things, such as playing cards, are packages anyone can write | People should be able to build what we didn't think of |
-| Apps are made from elements that Sideband draws. No embedded web pages | Every app should feel at home in Sideband |
+| Apps are made from elements that Sideband draws | Every app should feel at home in Sideband |
+| Web pages may come later, as one more way to draw an app's room. Not in the first version | They open 3D, video players and ready-made games. They are only safe under [conditions we haven't met](#web-pages-later) |
 | The elements include a drawing surface | Reddit tried this without one, then replaced it with web apps |
 | Whatever the SDK offers works the same on Windows, macOS and Linux, or it isn't offered | An app must work for everyone in the group. We ship one implementation rather than use what one system happens to have |
+| People build with coding agents, so docs and commands are part of the product | Four agents built working apps from the docs alone |
 | Most apps need no server. Their code runs isolated on each member's device | An author shouldn't have to host anything |
 | The server keeps shared data and enforces who sees it | A mistake in an app can't reveal a secret |
-| Sealed data opens for everyone when its round closes | Late or missing players can still see the day |
+| Anything people could gain from faking is decided by the server, through rules the author declares | All four test apps could be cheated by a changed Sideband, and the rules gave their authors no way to stop it |
+| Sealed data opens for everyone when its round closes. If the round is [cancelled](#rounds-that-end-and-rounds-that-are-cancelled), it stays sealed | Late or missing players can still see the day |
 | Moderators, administrators and the owner can't open sealed data early | Friends must be able to trust the seal |
 | Apps spread through chat, as one file or a link. No store | Friends are already there, and an author needs no hosting |
 | Installing never starts a program on the server | A bot isn't isolated, so one bad click could expose the whole machine |
@@ -74,7 +78,8 @@ message box.
 | Post an app in chat, try it and install it from there | [#241](https://github.com/tommyri/sideband/issues/241) |
 | Connect a bot with one link and one approval | [#242](https://github.com/tommyri/sideband/issues/242) |
 | Commands and buttons that share one action, also on a chosen message | [#88](https://github.com/tommyri/sideband/issues/88) |
-| Try an app alone as a whole group of friends | [#240](https://github.com/tommyri/sideband/issues/240) |
+| Bots that welcome new members and give out roles | [#278](https://github.com/tommyri/sideband/issues/278) |
+| Try an app alone as a whole group of friends, by hand or from a script | [#240](https://github.com/tommyri/sideband/issues/240) |
 
 The isolation work can start alongside announcements. It has the most unknowns.
 
@@ -87,6 +92,7 @@ to screenshots.
 | Work | Issue |
 |---|---|
 | Shared data: lists and values, who can see and change them, rounds, reminders and chance | [#243](https://github.com/tommyri/sideband/issues/243) |
+| Let the server draw, deal, compare, swap, pick and count | [#277](https://github.com/tommyri/sideband/issues/277) |
 | Scenes: draw anything, with people in it, in a room or a card | [#244](https://github.com/tommyri/sideband/issues/244) |
 | Live play: frames, keys, dragging, free drawing, sound, and seeing each other move | [#245](https://github.com/tommyri/sideband/issues/245) |
 | Krillion | [#246](https://github.com/tommyri/sideband/issues/246) |
@@ -127,6 +133,8 @@ packaged build on one Mac on 22 December. The test code isn't on `main` yet. The
    no memory limit of its own.
 5. The same protection in development mode, which skips it today.
 
+**Web pages need more than this.** See [below](#web-pages-later).
+
 Test it during a real voice session, and on Windows, Linux and macOS 13, before
 anyone outside the project installs an app. If any of these fails, move app code
 to a separate helper program. Keep the contract simple enough to allow that:
@@ -136,15 +144,59 @@ data in, view out, named actions back.
 
 | The server | Every member's device |
 |---|---|
-| Who may act, whose turn it is, who owns a card, when a seal opens | Whether a move follows the rules of the game |
+| Who may act, whose turn it is, who owns a card, when a seal opens, and [everything in the next section](#what-the-server-decides) | Whether a move follows the rules of the game |
 
 App code doesn't run on the server. Actions take data and return changes, nothing
-else, so that small trusted rules could move there later. A modified client could
+else, so that small trusted rules could move there later. A changed Sideband could
 make a move that breaks a game's rules, and the others' devices can flag it. That
 suits friends. It doesn't suit prizes or strangers, and the guide must say so.
 
 Everyone in a round uses the same version of an app. An update waits for the
 next round.
+
+### What the server decides
+
+An app's code runs on members' devices, so whatever it sends could be made up. An
+author therefore declares these, and the server does them:
+
+| The server can | So that | For example |
+|---|---|---|
+| **Draw** a number into a field that nobody can fill in | Nobody chooses their own luck | Dice, a creature in a pack |
+| **Stamp** the day or time | One a day means one a day | Packs, answers, chores |
+| **Deal** from a pile that whoever starts it can't see, and never give someone their own | The organiser knows as little as everyone else | Secret Santa, a hand of cards |
+| **Compare** a guess with something hidden, and mark it right or wrong | Nobody has to be sent the answer, or be trusted to confirm it | Draw and guess, a quiz |
+| **Swap** two things at once, when both owners have said yes | Nobody ends up with both | Trades |
+| **Pick** one from a list at a set time or when a round starts | Nobody knows it beforehand | A daily question |
+| **Count** how many rounds someone took part in, and how many in a row | A streak can't be faked | Streaks, attendance |
+
+Names are for the design of the SDK. Each part must be useful to very different apps.
+
+**The defaults are strict**, because an author won't think of everything:
+
+- Editing, giving away, shuffling and dealing are separate rights. Being allowed to
+  hold a card doesn't mean being allowed to rewrite it.
+- What someone adds always belongs to them, so limits for each member always count.
+- While nobody has the turn, nobody may act. An app says so if anyone may take it.
+- An app says who may start a new round. If it doesn't, only a manager can.
+- A rule follows data everywhere: when it's added, edited, moved, given away or looked at
+  from another round.
+
+**What this doesn't cover.** A Secret Santa where couples can't draw each other, a
+guess that is almost right, and whether a move follows the rules of a game. If three real
+apps need something this list can't do, test
+[small trusted code on the server](notes/app-platform-ideas.md#trusted-rules) before adding
+more to the list.
+
+### Rounds that end, and rounds that are cancelled
+
+| | A round that **ends** | A round that is **cancelled** |
+|---|---|---|
+| Timed posts and changes that are left | Still happen | Stop |
+| Sealed data | Opens as the app said, at the latest when the round closes | Stays sealed |
+| What members see | The result | That it was cancelled, and by whom |
+
+Cancelling never opens a seal, so nobody can cancel to look. It needs the same right
+as starting a round.
 
 ### Seals
 
@@ -207,6 +259,42 @@ The server never downloads or starts a bot from the app. An operator can choose 
 run bots beside the server
 ([#92](https://github.com/tommyri/sideband/issues/92)).
 
+### Bots that welcome people
+
+Welcoming new members and giving out roles are among the most common jobs for a bot. Most
+of it exists: a connected bot is told when someone joins, and a bot with the right
+role and scope can already change roles over QUIC. What's missing:
+
+- The same over HTTPS, which most bots use, one role at a time.
+- Finding out who joined while the bot was away.
+- A limit to the roles its manager chose. It can never give out one that
+  manages the server, its members or other roles.
+
+An app that lets members choose roles by themselves can come later, with the same limit.
+
+### Web pages, later
+
+Sideband's own elements come first. They look right, work by keyboard and can be read
+aloud without the author doing anything. A web page would be one more way to draw an
+app's **room**, for what the elements can't do. The line in the channel list, the card, the
+data and the rules stay the same.
+
+It's safe on the one Mac we [tested](notes/app-platform-tests.md#can-sideband-show-a-web-page-that-anyone-wrote),
+under these conditions. Start only when all of them can be met on every system:
+
+1. The page gets a view of its own, with a sandboxed frame inside. Never a frame in
+   Sideband's own page, because one stuck page freezes all of Sideband.
+2. Nothing gets out, name lookups and WebRTC included. The same hostile page is tried on
+   Windows, macOS and Linux.
+3. Sideband notices a stuck or greedy page and kills its process.
+4. Keyboard focus, resizing, screen readers and Sideband's own menus on top all work.
+5. Showing several views in one window is no longer marked as unfinished in Tauri, or we
+   accept that risk openly.
+6. The page comes from the app's file, never from an address.
+
+Members see that such a room is drawn by its author. We begin when people have tried
+to build something that the elements can't do, not before.
+
 ## Still open
 
 | Question | Suggested answer |
@@ -215,7 +303,9 @@ run bots beside the server
 | Can someone add a dive late? | No |
 | Can a shared dive be corrected? | Words yes, points no, marked as edited |
 | Where does the evening recap go? | `#krillion`, unless the group picks another channel |
-| Should small trusted rules run on the server? | [Not at first](notes/app-platform-ideas.md#trusted-rules). Test it before shared data is built |
+| Should small trusted code run on the server? | Not at first. [Declared rules](#what-the-server-decides) cover what the test apps needed. Test it if three real apps need more |
+| Who can cancel a round? | Whoever may start one |
+| Should a list have a limit for each member, so nobody can fill it for the others? | Yes, by default |
 | What happens when a player leaves mid-game? | Keep their seat and hidden cards, and skip their turns |
 | Can the server see the source of the apps it installs? | Yes. Remixing depends on it |
 | What may a personal app show in a shared room? | Nothing, at first |
@@ -237,6 +327,9 @@ approval before any interface work.
 | [#81](https://github.com/tommyri/sideband/issues/81) | Later. History and files for bots, once #86 can limit them |
 | [#82](https://github.com/tommyri/sideband/issues/82), [#91](https://github.com/tommyri/sideband/issues/91) | Later. Bots that speak, and an audio pipe |
 | [#90](https://github.com/tommyri/sideband/issues/90), [#92](https://github.com/tommyri/sideband/issues/92), [#95](https://github.com/tommyri/sideband/issues/95) | Deferred. Each needs its own decision |
+| [#278](https://github.com/tommyri/sideband/issues/278) | Commands. Can start now, as bots exist today. #86 limits it further |
+| [#277](https://github.com/tommyri/sideband/issues/277) | Shared activities. After #243, and before others build with it in #249 |
+| [#279](https://github.com/tommyri/sideband/issues/279) | Later. Web pages as a way to draw a room, under the conditions above |
 | [#83](https://github.com/tommyri/sideband/issues/83), [#84](https://github.com/tommyri/sideband/issues/84), [#85](https://github.com/tommyri/sideband/issues/85), [#93](https://github.com/tommyri/sideband/issues/93), [#94](https://github.com/tommyri/sideband/issues/94) | Moderation, on its own track |
 
 Minecraft, controls for your own device and other later ideas are in the
@@ -273,10 +366,13 @@ stay as background for now.
 - **Check every system.** An SDK feature is done when the same example gives the
   same result on Windows, macOS and Linux. Record any that hasn't been run.
 - **Test what must not happen.** Every new right needs a test that refuses it,
-  on every way in. Every seal needs a test that the bytes don't change.
+  on every way in. Try it as a changed Sideband that sends whatever it likes. Every seal needs a test that the bytes don't change.
 - **Change it all together.** Server, client, SDK, guide and examples move in
   the same change. Keep saved data through migrations. Old and new versions
   don't need to work together during the alpha.
+- **The docs are checked like code.** Every example is built and run, and every claim
+  about behaviour has a test. Now and then, give a new coding agent only the docs and see
+  where it gets stuck.
 - **No secrets in examples.** The guide, fixtures, copied instructions and
   screenshots use invented people and test addresses.
 - **Follow [the engineering conventions](04-conventions.md)** and run
