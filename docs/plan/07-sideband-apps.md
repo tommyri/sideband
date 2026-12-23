@@ -21,6 +21,7 @@ status of each piece of work. The reasoning is in
 | The tools are general. Special things, such as playing cards, are packages anyone can write | People should be able to build what we didn't think of |
 | Apps are made from elements that Sideband draws. No embedded web pages | Every app should feel at home in Sideband |
 | The elements include a drawing surface | Reddit tried this without one, then replaced it with web apps |
+| Whatever the SDK offers works the same on Windows, macOS and Linux, or it isn't offered | An app must work for everyone in the group. We ship one implementation rather than use what one system happens to have |
 | Most apps need no server. Their code runs isolated on each member's device | An author shouldn't have to host anything |
 | The server keeps shared data and enforces who sees it | A mistake in an app can't reveal a secret |
 | Sealed data opens for everyone when its round closes | Late or missing players can still see the day |
@@ -126,10 +127,10 @@ packaged build on one Mac on 22 December. The test code isn't on `main` yet. The
    no memory limit of its own.
 5. The same protection in development mode, which skips it today.
 
-Test it during a real voice session and on macOS 13 before anyone outside the
-project installs an app. If either fails, move app code to a separate helper
-program. Keep the contract simple enough to allow that: data in, view out,
-named actions back.
+Test it during a real voice session, and on Windows, Linux and macOS 13, before
+anyone outside the project installs an app. If any of these fails, move app code
+to a separate helper program. Keep the contract simple enough to allow that:
+data in, view out, named actions back.
 
 ### Who checks what
 
@@ -269,6 +270,8 @@ stay as background for now.
   [FigCraft](../design/README.md#implementing-a-design) before code. Compare
   the running app at 760 × 600 and 1440 × 900, in light and dark, by keyboard
   and with a screen reader. Run `just check-desktop`.
+- **Check every system.** An SDK feature is done when the same example gives the
+  same result on Windows, macOS and Linux. Record any that hasn't been run.
 - **Test what must not happen.** Every new right needs a test that refuses it,
   on every way in. Every seal needs a test that the bytes don't change.
 - **Change it all together.** Server, client, SDK, guide and examples move in

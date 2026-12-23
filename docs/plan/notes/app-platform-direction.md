@@ -271,9 +271,15 @@ How the FigCraft draft, which isn't on `main` yet, maps to it:
 A recap picture and earlier days aren't in the sketch yet.
 
 Two parts need work beyond the kit. Reading text from a pasted picture must be
-a Sideband feature, because the app shouldn't get your clipboard. The sealed
-chat depends on the message system, search and notifications obeying the same
-seal.
+a Sideband feature, because the app shouldn't get your clipboard. It must also
+work on every system, so Sideband ships its own reader instead of using the one
+in macOS. In a prototype on 22 December, small PaddleOCR models read the dive,
+score, answers and points correctly from two real screenshots, in both Chromium
+and WebKit on one Mac. They add about 30 MB. Windows, Linux and a model that
+knows letters such as æ, ø and å are still to be tested.
+
+The sealed chat depends on the message system, search and notifications obeying
+the same seal.
 
 ## How it would run
 
