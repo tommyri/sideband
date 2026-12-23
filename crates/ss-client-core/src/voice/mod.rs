@@ -213,8 +213,15 @@ pub enum VoiceDeviceState {
         /// `true` when speech began and `false` when it ended.
         active: bool,
     },
-    /// A stream could not be reopened.
-    Unavailable(String),
+    /// A stream could not be opened, or stopped working.
+    Unavailable {
+        /// The stream; `None` when one unit carries both.
+        direction: Option<DeviceDirection>,
+        /// A fixed category ([`ss_audio::device::Error::category`]), safe to log.
+        cause: &'static str,
+        /// The full error, for the person using the app.
+        message: String,
+    },
     /// Where the capture and playback streams are. Sent when the call's
     /// devices open and whenever either changes: a missing device is
     /// [`DeviceRoute::Missing`] while it is retried, a missing selected
@@ -229,6 +236,8 @@ pub enum VoiceDeviceState {
     },
 }
 
+/// Microphone or output; see [`VoiceDeviceState::Unavailable`].
+pub use ss_audio::device::Direction as DeviceDirection;
 /// Where one direction's stream is; see [`VoiceDeviceState::Routes`].
 pub use ss_audio::device::Route as DeviceRoute;
 
@@ -686,6 +695,15 @@ impl VoiceSession {
     /// Latest 500 ms diagnostics snapshot.
     pub fn stats(&self) -> VoiceStats {
         self.stats.read().clone()
+    }
+
+    /// Hardware rates of the open microphone and output streams; `None` for
+    /// one that is not open. Apple's voice processing reports neither.
+    pub fn device_rates(&self) -> (Option<u32>, Option<u32>) {
+        self.worker.as_ref().map_or((None, None), |worker| {
+            let stats = worker.shared.stats.read();
+            (stats.input_rate, stats.output_rate)
+        })
     }
 
     /// Extended diagnostics without account identifiers. Reads the same worker

@@ -107,6 +107,35 @@ impl Error {
             Self::Backend(error)
         }
     }
+
+    /// A fixed category for support logs. Unlike the message or the source,
+    /// it never contains text from the operating system or a device name.
+    #[must_use]
+    pub fn category(&self) -> &'static str {
+        use cpal::ErrorKind;
+        match self {
+            Self::NoDevice => "no device",
+            Self::Channels | Self::Unsupported | Self::SampleFormat => "unsupported format",
+            Self::Resampler => "resampler",
+            Self::Worker => "audio thread",
+            Self::PermissionDenied => "permission denied",
+            #[cfg(all(target_os = "macos", feature = "macos-voiceio"))]
+            Self::VoiceProcessing(_) => "Apple voice processing",
+            Self::Backend(error) => match error.kind() {
+                ErrorKind::DeviceBusy => "device busy",
+                ErrorKind::DeviceNotAvailable => "device not available",
+                ErrorKind::HostUnavailable => "audio service not available",
+                ErrorKind::PermissionDenied => "permission denied",
+                ErrorKind::ResourceExhausted => "out of system resources",
+                ErrorKind::StreamInvalidated => "stream no longer valid",
+                ErrorKind::UnsupportedConfig | ErrorKind::UnsupportedOperation => {
+                    "unsupported format"
+                }
+                ErrorKind::BackendError => "operating system error",
+                _ => "other error",
+            },
+        }
+    }
 }
 
 /// The microphone decision the operating system has stored for this process.
@@ -136,5 +165,18 @@ mod tests {
         assert!(matches!(Error::backend(denied), Error::PermissionDenied));
         let busy = cpal::Error::new(cpal::ErrorKind::DeviceBusy);
         assert!(matches!(Error::backend(busy), Error::Backend(_)));
+    }
+
+    #[test]
+    fn a_category_never_repeats_host_text() {
+        let host = |kind| Error::backend(cpal::Error::with_message(kind, "Pat's headphones"));
+        let lost = host(cpal::ErrorKind::DeviceNotAvailable);
+        assert_eq!(lost.category(), "device not available");
+        assert_eq!(
+            host(cpal::ErrorKind::BackendError).category(),
+            "operating system error"
+        );
+        assert_eq!(host(cpal::ErrorKind::Other).category(), "other error");
+        assert_eq!(Error::NoDevice.category(), "no device");
     }
 }

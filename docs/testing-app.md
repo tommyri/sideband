@@ -74,8 +74,12 @@ are requested. The built-in deafen shortcut remains **Ctrl/Cmd+Shift+Alt+D**.
   popped out. Check a second stream while switching between conversations.
 - **Storage** measures file sizes in the background. Choose **Open folder**
   to inspect a location. Desktop settings use files and attachment previews
-  stay in memory. **Logs** retains up to 64 categorized events. Copy logs
-  copies the displayed lines.
+  stay in memory. **Logs** shows the last 64 categorized events since the app
+  started. Copy logs copies the displayed lines.
+
+Sideband also keeps a [history of the last 12 hours](#diagnostics-history)
+while this window is closed. Reports do not include it yet
+([#288](https://github.com/tommyri/sideband/issues/288)).
 
 For a fault you just noticed, choose **Report a problem** here or in
 **Help**. The report uses up to a minute of available readings from the
@@ -99,6 +103,34 @@ with the T-076 report, schema, diagnostic events and an empty notes file.
 The report excludes server names and addresses, paths, device identities,
 messages, credentials, arbitrary log text and recordings. Review before
 sharing. A report leaves listening outcomes unscored.
+
+### Diagnostics history
+
+`diagnostics-history.jsonl` in the log folder holds up to 2,000 events and one
+reading every 10 seconds while a server is connected or reconnecting. Each
+line is one JSON object:
+
+- An `event` has a time and a fixed description, such as **Audio output
+  failed: device not available** or **Microphone open; audio output open**. A
+  start without **App closed** before it follows a crash or a power loss.
+- A `reading` has the connection phase, round trip, packet and byte counters
+  and, in voice, sample rates, bitrate, buffer counters and speaker totals. A
+  sample rate is empty while that stream is not open.
+
+New events are written as they happen. Lines older than 12 hours are removed
+at startup and once an hour. If Sideband is not started again, the file stays.
+On macOS and Linux only the owner's account can read it. On Windows it
+inherits the access of the user's own folder. The history has no names,
+addresses, device names, messages or operating system error text. Readings
+make no server requests and nothing is uploaded.
+
+| System | Log folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\com.socialspeak.desktop\logs` |
+| macOS | `~/Library/Logs/com.socialspeak.desktop` |
+| Linux | `~/.local/share/com.socialspeak.desktop/logs` |
+
+You can also open it from **Diagnostics → Storage → Logs → Open folder**.
 
 For the installed performance check, repeat the same voice and screen sharing
 sequence with Diagnostics closed, open and closed again. Record process CPU,

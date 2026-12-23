@@ -203,7 +203,9 @@ fn voice_device(state: VoiceDeviceState) -> VoiceDevicePayload {
             }
         }
         VoiceDeviceState::MutedSpeech { active } => VoiceDevicePayload::MutedSpeech { active },
-        VoiceDeviceState::Unavailable(message) => VoiceDevicePayload::Unavailable { message },
+        VoiceDeviceState::Unavailable { message, .. } => {
+            VoiceDevicePayload::Unavailable { message }
+        }
         VoiceDeviceState::Routes { capture, playback } => VoiceDevicePayload::Routes {
             capture: device_route(capture),
             playback: device_route(playback),
