@@ -115,8 +115,9 @@ const { app, list, value, number, text, at, moment, every, submitted, member, ro
 app({ name: 'Fact', posts: true, data: { ${data} }, room: () => null, ${more} })`
 const add = (key, item, more) => ({ op: 'add', key, item, ...more })
 
-await fact('safety.md: things without an owner get past perMember', small(`a: list({ n: number() }, { perMember: 1 })`), async (r) => {
-  await r.mina.force(add('a', { n: 1 })); await r.mina.force(add('a', { n: 2 }, { unowned: true })); assert.equal(r.you.data().a.count, 2)
+await fact('rules: where members have a limit, everything belongs to someone', small(`a: list({ n: number() }, { perMember: 1 }), b: list({ n: number() })`), async (r) => {
+  await refused(r.mina.force(add('a', { n: 2 }, { unowned: true })), /must belong to someone/); await r.mina.force(add('a', { n: 1 })); await refused(r.mina.force({ op: 'give', key: 'a', id: r.mina.data().a.mine[0].id, to: null }), /must belong to someone/)
+  await r.mina.force(add('b', { n: 2 }, { unowned: true })); assert.equal(r.you.data().b.count, 1)
 })
 await fact('rules.md: any member can start a round', small('', `round: { every: 'manual' }`), async (r) => { await r.mina.force({ op: 'newRound' }); assert.equal(r.you.look().round.number, 2) })
 await fact('rounds: on happens once without a round', small(`t: value(moment(), { starts: null })`, `on: [{ when: at('t'), post: 'Now' }]`), async (r) => {
@@ -159,7 +160,7 @@ await fact('rounds: a time still comes after the round, unless it is emptied', s
 })
 await fact('rounds: newRound comes last', small(`a: list({ n: number() })`, `round: { every: 'manual' }`), async (r) => { await refused(r.mina.force({ op: 'newRound' }, add('a', { n: 1 })), /round has closed/); await r.mina.force(add('a', { n: 1 }), { op: 'newRound' }); assert.equal(r.you.look().round.number, 2) })
 await fact('rounds: days pass without a date', small(`a: list({ n: number() })`, `round: { every: 'day' }`), async (r) => { await r.later(24 * 60); assert.equal(r.you.look().round.number, 2); await r.later(24 * 60); assert.equal(r.you.look().round.number, 3) })
-await fact('rules: deal does not look at perMember, give does', small(`a: list({ n: number() }, { starts: [{ n: 1 }, { n: 2 }, { n: 3 }], perMember: 1, change: 'anyone' })`), async (r) => { await r.mina.force({ op: 'deal', key: 'a', to: ['mina'], each: 2 }); assert.equal(r.mina.data().a.mine.length, 2); await refused(r.mina.force({ op: 'give', key: 'a', id: r.mina.data().a.all.find((x) => !x.owner).id, to: 'mina' }), /already added yours/) })
+await fact('rules: deal and give follow perMember', small(`a: list({ n: number() }, { starts: [{ n: 1 }, { n: 2 }, { n: 3 }], perMember: 1, change: 'anyone' })`), async (r) => { const deal = (to, each) => r.mina.force({ op: 'deal', key: 'a', to, each }); await refused(deal(['mina'], 2), /already added yours/); await deal(['mina', 'owen'], 1); assert.equal(r.mina.data().a.mine.length, 1); await refused(r.mina.force({ op: 'give', key: 'a', id: r.mina.data().a.all.find((x) => !x.owner).id, to: 'mina' }), /already added yours/) })
 await fact('safety: a roll in a list, and a number instead of a roll', small(`a: list({ n: number() })`), async (r) => { await r.mina.force(add('a', { n: { chance: 6 } })); await r.mina.force(add('a', { n: 6 })); const [x, y] = r.you.data().a.all; assert(x.n >= 1 && x.n <= 6); assert.equal(y.n, 6) })
 await fact('safety: anyone can add while the turn is empty', small(`turn: value(member(), { starts: null, change: { only: 'turn' } }), a: list({ n: number() }, { add: { only: 'turn' } })`), async (r) => { await r.jules.force(add('a', { n: 1 })); await r.mina.force({ op: 'set', key: 'turn', to: 'mina' }); await refused(r.jules.force(add('a', { n: 2 })), /can't add/) })
 

@@ -7,7 +7,7 @@ use crate::{
 use chrono::{NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Member {
@@ -146,10 +146,15 @@ impl App {
         self.room_for(key, kept, n, owner)?;
         self.once(key, kept, n, owner, value, "")
     }
+    /// What belongs to nobody isn't counted, so it can't be made where counting matters.
+    fn counted(&self, key: &str, kept: &Kept) -> Result<(), String> {
+        if kept.rules.per_member.is_none() && kept.rules.once.is_none() { return Ok(()) }
+        Err(format!("Everything in “{key}” must belong to someone, because it has a limit for each member."))
+    }
     /// `but` is the thing itself, when it's already there.
     fn once(&self, key: &str, kept: &Kept, n: i64, owner: Option<&str>, value: &Value, but: &str) -> Result<(), String> {
         let (Some(field), Some(_)) = (&kept.rules.once, owner) else { return Ok(()) };
-        if self.items(key, n).iter().any(|i| i.id != but && i.owner.as_deref() == owner && i.value[field] == value[field]) { return Err("You've already added that one.".into()) }
+        if self.items(key, n).iter().any(|i| i.id != but && i.owner.as_deref() == owner && i.value[field] == value[field]) { return Err(ONCE.into()) }
         Ok(())
     }
     fn holds(&self, when: &When, round: i64, viewer: &str, env: &Env) -> bool {
@@ -301,6 +306,7 @@ impl App {
                 let mut value = c["item"].clone();
                 fits(&kept.shape, &mut value, &ids)?;
                 let owner = (!c["unowned"].as_bool().unwrap_or(false)).then(|| by.to_owned());
+                if owner.is_none() { self.counted(&key, &kept)? }
                 self.takes(&key, &kept, n, by, owner.as_deref(), &value, env)?;
                 let item = Item { id: new_id(), owner, at: env.now, value };
                 self.list(&kept, n, &key).push(item);
@@ -314,6 +320,7 @@ impl App {
                     "remove" => { self.list(&kept, n, &key).remove(i); }
                     "give" => {
                         let to = person_id(&c["to"], &ids)?;
+                        if to.is_none() { self.counted(&key, &kept)? }
                         self.room_for(&key, &kept, n, to.as_deref())?;
                         self.once(&key, &kept, n, to.as_deref(), &self.items(&key, n)[i].value, &id)?;
                         self.list(&kept, n, &key)[i].owner = to;
@@ -352,8 +359,24 @@ impl App {
                     let each = c["each"].as_u64().unwrap_or(1) as usize;
                     let mut free: Vec<usize> = self.items(&key, n).iter().enumerate().filter(|(_, i)| i.owner.is_none()).map(|(i, _)| i).collect();
                     if free.len() < each.saturating_mul(to.len()) { return Err("There aren't enough left to deal.".into()) }
+                    // Without this, dealing nothing to nobody could go on for ever.
+                    if to.is_empty() { return Ok(()) }
+                    let once = kept.rules.once.clone();
                     let list = self.list(&kept, n, &key);
-                    for _ in 0..each { for who in &to { let i = free.pop().expect("counted"); list[i].owner.clone_from(who) } }
+                    let (mut has, mut seen) = (HashMap::<String, usize>::new(), HashSet::<(String, String)>::new());
+                    for i in list.iter() { if let Some(o) = &i.owner {
+                        *has.entry(o.clone()).or_default() += 1;
+                        if let Some(f) = &once { seen.insert((o.clone(), i.value[f].to_string())); }
+                    } }
+                    for _ in 0..each { for who in &to {
+                        let i = free.pop().expect("counted");
+                        let who = who.clone().ok_or("Expected members.")?;
+                        let count = has.entry(who.clone()).or_default();
+                        *count += 1;
+                        if let Some(max) = kept.rules.per_member.filter(|max| *count > *max) { return Err(too_many(max)) }
+                        if let Some(f) = &once { if !seen.insert((who.clone(), list[i].value[f].to_string())) { return Err(ONCE.into()) } }
+                        list[i].owner = Some(who);
+                    } }
                 }
             }
             _ => return Err(format!("{op}() doesn't work on “{key}”.")),
@@ -364,7 +387,7 @@ impl App {
         let items = self.items(key, n);
         if items.len() >= kept.rules.limit.unwrap_or(2000).min(5000) { return Err("There's no more room here.".into()) }
         if let (Some(max), Some(owner)) = (kept.rules.per_member, owner) {
-            if items.iter().filter(|i| i.owner.as_deref() == Some(owner)).count() >= max { return Err(if max == 1 { "You've already added yours.".into() } else { format!("You can only have {max} of these.") }) }
+            if items.iter().filter(|i| i.owner.as_deref() == Some(owner)).count() >= max { return Err(too_many(max)) }
         }
         Ok(())
     }
@@ -423,6 +446,10 @@ fn person_id(v: &Value, ids: &[&str]) -> Result<Option<String>, String> {
     let mut v = v.clone();
     valid(&Kind { t: "member".into(), a: Value::Null, b: Value::Null }, &mut v, ids)?;
     Ok(v.as_str().map(str::to_owned))
+}
+const ONCE: &str = "You've already added that one.";
+fn too_many(max: usize) -> String {
+    if max == 1 { "You've already added yours.".into() } else { format!("You can only have {max} of these.") }
 }
 /// Text, or parts of text where `{ chance: 6 }` is drawn here.
 fn words(v: &Value) -> Result<String, String> {

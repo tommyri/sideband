@@ -45,6 +45,7 @@ The member sees these. Nothing was saved.
 | You've already added yours. | `perMember: 1` |
 | You can only have 3 of these. | `perMember: 3` |
 | You've already added that one. | `once` |
+| Everything in “cards” must belong to someone, because it has a limit for each member. | `perMember` or `once`. Don't use `{ unowned: true }` there, or give something to nobody |
 | This has closed. | `closes` |
 | This round has closed. | It belongs to an earlier [round](rounds-and-time.md) |
 | There is no such round. | A round that hasn't been |

@@ -85,7 +85,7 @@ Every view and command gets `keep`:
 | | |
 |---|---|
 | `keep.add('scores', { points: 3 })` | Adds a thing. It belongs to whoever pressed |
-| `keep.add('scores', { points: 3 }, { unowned: true })` | Adds a thing that belongs to nobody |
+| `keep.add('scores', { points: 3 }, { unowned: true })` | Adds a thing that belongs to nobody. Not where there's a limit [for each member](rules.md#how-many-and-until-when) |
 | `keep.edit('scores', id, { points: 4 })` | Changes some of its fields |
 | `keep.remove('scores', id)` | Removes it |
 | `keep.give('scores', id, member)` | Gives it to someone else, or to nobody with `null` |
@@ -93,7 +93,7 @@ Every view and command gets `keep`:
 | `keep.set('turn', member)` | Changes a value |
 | `keep.more('cups', 1)` | Adds to a number. Two people at once both count |
 | `keep.shuffle('deck')` | Mixes a list, on the server. `{ again: true }` first takes everything back |
-| `keep.deal('deck', members, 3)` | Gives each member three of what nobody owns. It doesn't look at `perMember`, and can give someone what they put in themselves |
+| `keep.deal('deck', members, 3)` | Gives each member three of what nobody owns. It can give someone what they put in themselves |
 | `keep.newRound()` | [Starts the next round](rounds-and-time.md) |
 
 Three things worth knowing:

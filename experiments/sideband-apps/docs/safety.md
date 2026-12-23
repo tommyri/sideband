@@ -56,13 +56,11 @@ You can often move a check into the rules:
 | the card came from the deck | `from: 'deck'` |
 | it isn't too late | `closes: at('closes')` |
 
-Five things a changed Sideband can do today, that we want to fix before apps are
+Four things a changed Sideband can do today, that we want to fix before apps are
 released:
 
 - Rewrite a card in its own hand, because
   [one rule covers both](rules.md#shuffling-and-dealing).
-- Add things that belong to nobody, past `perMember` and `once`. Where it counts,
-  ignore things without an `owner`.
 - Start a new round, also when your app doesn't show the button.
 - Send a number of its own where your app sends `roll()`. The server draws honest
   rolls, but doesn't know that a field must be one.

@@ -174,6 +174,7 @@ impl Server {
             std::env::var_os("SIDEBAND_POC_APPS").map(Into::into),
             Arc::clone(&auth),
             Arc::clone(&perms),
+            messages.posting(),
             bus.clone(),
         );
         let bots = Arc::new(Bots::new(Arc::clone(&perms), Arc::clone(&sessions)));

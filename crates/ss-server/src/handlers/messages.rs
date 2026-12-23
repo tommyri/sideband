@@ -3,7 +3,7 @@
 //! The server stores raw text. Mentions are `<@ULID>` plus an authorized
 //! `@everyone`. History pages live on the HTTP routes.
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use ss_core::{ChannelKind, Id, Permissions, Timestamp};
 use ss_proto::{
@@ -33,11 +33,94 @@ const NONCE_WINDOW_MS: i64 = 5 * 60 * 1000;
 const SEND_BURST: u32 = 5;
 const EVERYONE: &str = "@everyone";
 
+/// How often and when a member may post. One for each process, so writing
+/// through an app is no way around a timeout, slow mode or the send limit.
+pub(crate) struct Posting {
+    perms: Arc<PermissionService>,
+    sends: KeyedLimiter<Id>,
+    /// When each member last wrote through an app, by channel. Those messages
+    /// carry the app's name, so slow mode can't find them by author.
+    through_apps: std::sync::Mutex<HashMap<(Id, Id), i64>>,
+}
+
+impl Posting {
+    /// Checks a post through an app, and counts it. The app's own timed posts
+    /// don't come here.
+    pub(crate) async fn through_app(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        actor: Id,
+        channel_id: Id,
+        posts: usize,
+    ) -> Result<(), Error> {
+        for need in [Permissions::VIEW_CHANNEL, Permissions::SEND_MESSAGES] {
+            self.perms
+                .check(actor, Some(channel_id), need)
+                .map_err(|_| Error::Forbidden("missing send messages"))?;
+        }
+        let channel = channels::get(conn, channel_id)
+            .await?
+            .filter(|channel| channel.deleted_at.is_none() && channel.kind == ChannelKind::Text)
+            .ok_or(Error::Invalid("not a text channel"))?;
+        self.check(conn, actor, &channel).await?;
+        let slow = channel.slow_mode_seconds > 0
+            && !self.perms.holds(actor, Some(channel_id), Permissions::MANAGE_MESSAGES);
+        if slow && posts > 1 {
+            return Err(Error::Invalid("slow mode allows one message at a time"));
+        }
+        for _ in 0..posts {
+            self.sends
+                .check(&actor)
+                .map_err(|wait| Error::RateLimited("sending messages too quickly", wait))?;
+        }
+        let now = Timestamp::now().as_millis();
+        let mut last = self.through_apps.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Slow mode never lasts longer than a day.
+        last.retain(|_, at| now - *at < 24 * 60 * 60 * 1000);
+        last.insert((actor, channel_id), now);
+        Ok(())
+    }
+
+    async fn check(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        actor: Id,
+        channel: &db::Channel,
+    ) -> Result<(), Error> {
+        if channel.kind.is_direct() {
+            return Ok(());
+        }
+        moderation::require_no_timeout(conn, actor).await?;
+        let now = Timestamp::now().as_millis();
+        if let Some(until) =
+            moderation::slow_mode_until(conn, &self.perms, actor, channel, now)
+                .await?
+                .max(self.slow_after_app(actor, channel, now))
+        {
+            return Err(Error::RateLimited(
+                "slow mode is enabled in this channel",
+                Duration::from_millis(until.abs_diff(now)),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Until when slow mode holds back someone who last wrote through an app.
+    fn slow_after_app(&self, actor: Id, channel: &db::Channel, now: i64) -> Option<i64> {
+        if self.perms.holds(actor, Some(channel.id), Permissions::MANAGE_MESSAGES) {
+            return None;
+        }
+        let last = self.through_apps.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let until = last.get(&(actor, channel.id))? + i64::from(channel.slow_mode_seconds) * 1000;
+        (until > now).then_some(until)
+    }
+}
+
 /// Text commands for one process.
 pub struct Messages {
     perms: Arc<PermissionService>,
     bus: EventBus,
-    sends: KeyedLimiter<Id>,
+    posting: Arc<Posting>,
     typing: KeyedLimiter<(Id, Id)>,
     previews: PreviewQueue,
     pub(crate) gifbox: Option<Arc<crate::http::gifs::Provider>>,
@@ -48,13 +131,22 @@ impl Messages {
     #[must_use]
     pub fn new(perms: Arc<PermissionService>, pool: Arc<db::Pool>, bus: EventBus) -> Self {
         Self {
+            posting: Arc::new(Posting {
+                perms: Arc::clone(&perms),
+                sends: KeyedLimiter::new(quota(SEND_BURST, Duration::from_secs(5))),
+                through_apps: std::sync::Mutex::default(),
+            }),
             perms,
             bus: bus.clone(),
-            sends: KeyedLimiter::new(quota(SEND_BURST, Duration::from_secs(5))),
             typing: KeyedLimiter::new(quota(1, Duration::from_secs(5))),
             previews: PreviewQueue::new(pool, bus),
             gifbox: None,
         }
+    }
+
+    /// The posting limits, shared with what members write through apps.
+    pub(crate) fn posting(&self) -> Arc<Posting> {
+        Arc::clone(&self.posting)
     }
 
     /// Preview workers shared with webhook posts.
@@ -136,11 +228,12 @@ impl Messages {
         }
         // Check after nonce recovery, under the same writer as insertion.
         // A retry of an accepted post must return its original message ID.
-        self.check_posting(&mut conn, actor, &channel).await?;
+        self.posting.check(&mut conn, actor, &channel).await?;
         let reply_to = reply_target(&mut conn, channel_id, command.reply_to.as_deref()).await?;
         let mentions = known_users(&mut conn, &mentioned).await?;
         let files = claimable_files(&mut conn, actor, &command.attachment_ids).await?;
-        self.sends
+        self.posting
+            .sends
             .check(&actor)
             .map_err(|wait| Error::RateLimited("sending messages too quickly", wait))?;
         // From the commit to the publish, so a session signing in either
@@ -217,28 +310,6 @@ impl Messages {
             Permissions::ATTACH_FILES,
             "missing attach files",
         )
-    }
-
-    async fn check_posting(
-        &self,
-        conn: &mut sqlx::SqliteConnection,
-        actor: Id,
-        channel: &db::Channel,
-    ) -> Result<(), Error> {
-        if channel.kind.is_direct() {
-            return Ok(());
-        }
-        moderation::require_no_timeout(conn, actor).await?;
-        let now = Timestamp::now().as_millis();
-        if let Some(until) =
-            moderation::slow_mode_until(conn, &self.perms, actor, channel, now).await?
-        {
-            return Err(Error::RateLimited(
-                "slow mode is enabled in this channel",
-                Duration::from_millis(until.abs_diff(now)),
-            ));
-        }
-        Ok(())
     }
 
     async fn edit(&self, actor: Id, command: &v1::EditMessage) -> Result<CommandReply, Error> {

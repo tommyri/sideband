@@ -4,9 +4,9 @@
 //! stored and handed out here: it never runs on the server.
 use crate::{
     auth::Auth,
-    db::{self, NewMessage, channels, messages, users},
+    db::{self, NewAuditEntry, NewMessage, audit_log, channels, messages, users},
     events::EventBus,
-    handlers::to_proto,
+    handlers::{self, messages::Posting, to_proto},
     limits::{KeyedLimiter, quota},
     perms::PermissionService,
 };
@@ -39,6 +39,7 @@ pub struct Apps {
     dir: Option<PathBuf>,
     auth: Arc<Auth>,
     perms: Arc<PermissionService>,
+    posting: Arc<Posting>,
     bus: EventBus,
     posts: KeyedLimiter<String>,
     all: Mutex<BTreeMap<String, Installed>>,
@@ -58,7 +59,7 @@ type Reply = Result<Json<Value>, Refused>;
 
 impl Apps {
     /// Loads what is installed. Without a directory nothing is kept on disk.
-    pub fn open(dir: Option<PathBuf>, auth: Arc<Auth>, perms: Arc<PermissionService>, bus: EventBus) -> Arc<Self> {
+    pub(crate) fn open(dir: Option<PathBuf>, auth: Arc<Auth>, perms: Arc<PermissionService>, posting: Arc<Posting>, bus: EventBus) -> Arc<Self> {
         let mut all = BTreeMap::new();
         for entry in dir.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten() {
             let path = entry.path();
@@ -68,7 +69,7 @@ impl Apps {
                 Err(e) => tracing::warn!("app {} can't be read: {e}", path.display()),
             }
         }
-        let apps = Arc::new(Self { dir, auth, perms, bus, posts: KeyedLimiter::new(quota(20, Duration::from_secs(3))), all: Mutex::new(all) });
+        let apps = Arc::new(Self { dir, auth, perms, posting, bus, posts: KeyedLimiter::new(quota(20, Duration::from_secs(3))), all: Mutex::new(all) });
         let weak = Arc::downgrade(&apps);
         tokio::spawn(async move {
             loop {
@@ -123,10 +124,10 @@ impl Apps {
                 if let Some(channel) = installed.channel { say.extend(posts.into_iter().map(|p| (id.clone(), installed.app.manifest.name.clone(), channel, p))); }
             }
         }
-        for (id, name, channel, post) in say { let _ = self.say(&id, &name, channel, post).await; }
+        for (id, name, channel, post) in say { let _ = self.say(&id, &name, channel, post, None).await; }
     }
-    /// Writes a message as the app. The marker lets the desktop app draw its card.
-    async fn say(&self, id: &str, name: &str, channel: Id, post: Post) -> Result<(), Refused> {
+    /// Writes a message as the app. `by` is the member whose words they are. The marker lets the desktop app draw its card.
+    async fn say(&self, id: &str, name: &str, channel: Id, post: Post, by: Option<Id>) -> Result<(), Refused> {
         self.posts.check(&id.to_owned()).map_err(|_| no("This app is writing too much. Wait a moment."))?;
         let mark = match post.card { Some(round) => format!("[[app:{id}/{round}]]"), None => String::new() };
         let content = [post.text.trim(), &mark].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
@@ -135,6 +136,11 @@ impl Apps {
         self.text_channel(&mut conn, channel).await?;
         let hold = self.bus.hold().await;
         let stored = messages::insert(&mut conn, NewMessage { id: Id::generate(), channel_id: channel, author_id: None, webhook_id: None, webhook_name: Some(name.to_owned()), content, reply_to: None, mentions: Vec::new(), mentions_everyone: false }).await.map_err(broken)?;
+        if let Some(by) = by {
+            // The message has the app's name, so moderators find the member here.
+            let details = json!({ "app": id, "channel": channel.to_string() }).to_string();
+            audit_log::insert(&mut conn, NewAuditEntry { id: Id::generate(), actor_id: Some(by), action: "app.message.send".into(), target_kind: "message".into(), target_id: Some(stored.id), details }).await.map_err(broken)?;
+        }
         let wire = to_proto(&mut conn, &stored).await.map_err(|_| broken("message"))?;
         self.bus.publish(None, Msg::MessageCreated(v1::MessageCreated { message: Some(wire), nonce: None }));
         drop(hold);
@@ -232,32 +238,106 @@ async fn remove(State(s): State<Arc<Apps>>, h: HeaderMap, Path(id): Path<String>
 }
 async fn change(State(s): State<Arc<Apps>>, h: HeaderMap, Path(id): Path<String>, Json(c): Json<Change>) -> Reply {
     let me = s.caller(&h).await?;
-    // A command answers where it was used, if this member may write there.
-    let here = c.channel.map(|c| c.parse::<Id>().map_err(|_| no("Unknown channel."))).transpose()?;
-    if let Some(here) = here { s.perms.check(me, Some(here), Permissions::SEND_MESSAGES).map_err(|_| no("You can’t write in this channel."))?; }
-    let members = s.members().await.map_err(broken)?;
-    let (now, zone) = ss_apps::clock();
-    let env = Env { now, zone, members: &members };
-    let (look, posts, name, channel) = {
-        let mut all = s.all.lock().await;
-        let i = all.get_mut(&id).ok_or_else(|| no("This app isn’t installed any more."))?;
-        let mut next = i.clone();
-        let posts = next.app.change(&env, &me.to_string(), c.round, &c.changes).map_err(no)?;
-        // These words come from the member, so an app is no way around a channel's
-        // rules. What the app's own rules write below was allowed when installing.
-        if let (false, None, Some(to)) = (posts.is_empty(), here, i.channel) {
-            s.perms.check(me, Some(to), Permissions::SEND_MESSAGES).map_err(|_| no("You can’t write in this app’s channel."))?;
+    s.change(me, &id, c).await
+}
+impl Apps {
+    /// A command answers where it was used, if this member may write there.
+    async fn change(&self, me: Id, id: &str, c: Change) -> Reply {
+        let here = c.channel.map(|c| c.parse::<Id>().map_err(|_| no("Unknown channel."))).transpose()?;
+        let members = self.members().await.map_err(broken)?;
+        let (now, zone) = ss_apps::clock();
+        let env = Env { now, zone, members: &members };
+        let (look, posts, name, channel) = {
+            let mut all = self.all.lock().await;
+            let i = all.get_mut(id).ok_or_else(|| no("This app isn’t installed any more."))?;
+            let mut next = i.clone();
+            let posts = next.app.change(&env, &me.to_string(), c.round, &c.changes).map_err(no)?;
+            // These words come from the member, so an app is no way around a channel's rules,
+            // a timeout or slow mode. What the app's own rules write below was allowed when
+            // installing.
+            if let (false, Some(to)) = (posts.is_empty(), here.or(i.channel)) {
+                let mut conn = self.perms.pool().read().await.map_err(broken)?;
+                self.posting.through_app(&mut conn, me, to, posts.len()).await.map_err(|e| match e {
+                    handlers::Error::RateLimited(_, wait) => Refused(StatusCode::TOO_MANY_REQUESTS, format!("You can write here again in {} seconds.", wait.as_secs() + 1)),
+                    handlers::Error::Forbidden(why) if why.contains("timed out") => no("You can’t write right now, because you’re timed out."),
+                    handlers::Error::Invalid(why) if why.contains("slow mode") => no("Slow mode is on here, so an app can only write one message at a time."),
+                    handlers::Error::Forbidden(_) => no("You can’t write in this channel."),
+                    handlers::Error::Invalid(_) => no("Choose a text channel."),
+                    e => broken(e),
+                })?;
+            }
+            // Something may have opened because of this, such as when everyone is in.
+            let (_, more) = next.app.tick(&env);
+            self.save(id, Some(&next)).map_err(broken)?;
+            *i = next;
+            self.changed(id);
+            (i.app.view(&env, &me.to_string(), c.round), (posts, more), i.app.manifest.name.clone(), i.channel)
+        };
+        if !posts.0.is_empty() { tracing::info!(actor = %me, app = %id, "member wrote through an app"); }
+        for (post, to, by) in posts.0.into_iter().map(|p| (p, here.or(channel), Some(me))).chain(posts.1.into_iter().map(|p| (p, channel, None))) {
+            if let Some(to) = to { self.say(id, &name, to, post, by).await?; }
         }
-        // Something may have opened because of this, such as when everyone is in.
-        let (_, more) = next.app.tick(&env);
-        s.save(&id, Some(&next)).map_err(broken)?;
-        *i = next;
-        s.changed(&id);
-        (i.app.view(&env, &me.to_string(), c.round), (posts, more), i.app.manifest.name.clone(), i.channel)
-    };
-    if !posts.0.is_empty() { tracing::info!(actor = %me, app = %id, "member wrote through an app"); }
-    for (post, to) in posts.0.into_iter().map(|p| (p, here.or(channel))).chain(posts.1.into_iter().map(|p| (p, channel))) {
-        if let Some(to) = to { s.say(&id, &name, to, post).await?; }
+        Ok(Json(look))
     }
-    Ok(Json(look))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{db::{posting, testing}, handlers::Messages};
+
+    async fn setup() -> ((tempfile::TempDir, Arc<db::Pool>), Arc<Apps>, Messages, Id, Id) {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = Arc::new(db::Pool::open(dir.path().join("t.db")).await.unwrap());
+        let (user, room) = {
+            let mut w = pool.write().await;
+            let user = testing::user(&mut w, 1).await.id;
+            (user, testing::text_channel(&mut w, 2, user).await.id)
+        };
+        let perms = Arc::new(PermissionService::open(Arc::clone(&pool)).await.unwrap());
+        let bus = EventBus::new();
+        let messages = Messages::new(Arc::clone(&perms), Arc::clone(&pool), bus.clone());
+        let apps = Apps::open(None, Arc::new(Auth::new(Arc::clone(&pool))), perms, messages.posting(), bus);
+        let manifest = serde_json::from_value(json!({ "project": "a", "name": "A", "posts": true, "data": {}, "views": [], "version": 1 })).unwrap();
+        let app = App::new(manifest, &Env { now: 0, zone: 0, members: &[] });
+        apps.all.lock().await.insert("a".into(), Installed { app, file: String::new(), previous: None, channel: Some(room) });
+        ((dir, pool), apps, messages, user, room)
+    }
+    async fn write(apps: &Apps, user: Id, times: usize) -> Result<(), String> {
+        let changes = vec![json!({ "op": "post", "text": "hello" }); times];
+        apps.change(user, "a", Change { round: None, changes, channel: None }).await.map(|_| ()).map_err(|r| r.1)
+    }
+    async fn plain(messages: &Messages, user: Id, room: Id) -> Result<(), String> {
+        let send = v1::SendMessage { channel_id: ss_proto::validate::id_to_bytes(room), content: "hi".into(), ..Default::default() };
+        messages.dispatch(user, Id::generate(), &v1::client_envelope::Msg::SendMessage(send)).await.unwrap().map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    #[tokio::test]
+    async fn an_app_is_no_way_around_a_timeout() {
+        let ((_dir, pool), apps, _, user, _) = setup().await;
+        write(&apps, user, 1).await.unwrap();
+        posting::set_timeout(&mut *pool.write().await, user, i64::MAX, None).await.unwrap();
+        assert!(write(&apps, user, 1).await.unwrap_err().contains("timed out"));
+    }
+    #[tokio::test]
+    async fn slow_mode_counts_apps_and_messages_together() {
+        for app_first in [true, false] {
+            let ((_dir, pool), apps, messages, user, room) = setup().await;
+            sqlx::query("UPDATE channels SET slow_mode_seconds = 60").execute(&mut *pool.write().await).await.unwrap();
+            assert!(write(&apps, user, 2).await.unwrap_err().contains("one message"));
+            if app_first { write(&apps, user, 1).await.unwrap() } else { plain(&messages, user, room).await.unwrap() }
+            assert!(write(&apps, user, 1).await.is_err());
+            assert!(plain(&messages, user, room).await.is_err());
+        }
+    }
+    #[tokio::test]
+    async fn the_send_limit_is_shared_and_moderators_can_see_who_wrote() {
+        let ((_dir, pool), apps, messages, user, room) = setup().await;
+        write(&apps, user, 4).await.unwrap();
+        plain(&messages, user, room).await.unwrap();
+        assert!(write(&apps, user, 1).await.is_err());
+        assert!(plain(&messages, user, room).await.is_err());
+        let wrote: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_log WHERE actor_id = ? AND action = 'app.message.send'").bind(user).fetch_one(&mut *pool.write().await).await.unwrap();
+        assert_eq!(wrote, 4);
+    }
 }

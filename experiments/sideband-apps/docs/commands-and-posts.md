@@ -40,6 +40,10 @@ Two apps on the same server can't have the same command.
 An app can write in a channel when it has `posts: true`. Whoever installs it
 chooses the channel. The app never reads what others write.
 
+What a member writes through your app follows the same limits as their own messages: a
+timeout, slow mode and how many they can send. Moderators can see who it was. What the
+app writes [by itself](rounds-and-time.md#things-that-happen-by-themselves) isn't held back by those.
+
 | | |
 |---|---|
 | `post('Words')` | Writes a message as the app |

@@ -123,8 +123,10 @@ By default an app doesn't know that hidden things exist. `count`, `who` and
 | `from: 'deck'` | Things only get here by being [moved](data.md#changing-things) from `deck`. Nobody can invent one |
 | `lasts: 'forever'` | [Keep it between rounds](rounds-and-time.md#what-lasts) |
 
-`perMember` and `once` count things that have an owner. They stop someone who adds
-or is given one with `keep.give`, but not `keep.deal`.
+`perMember` and `once` hold however someone gets a thing: by adding it, or with
+`keep.give`, `keep.move` or `keep.deal`. If one person would get too many, nobody is
+dealt anything. Everything in such a list belongs to someone, so `{ unowned: true }` and
+giving something to nobody are refused.
 
 `closes` works on a `value` too, and the time can be the value itself. Then it can
 be moved until it has passed, and never after:

@@ -216,3 +216,37 @@ fn once_also_holds_for_editing_and_giving() {
     assert!(a.change(&env, "owen", None, &[json!({ "op": "give", "key": "days", "id": first, "to": "mina" })]).is_err());
     a.change(&env, "owen", None, &[json!({ "op": "give", "key": "days", "id": second, "to": "mina" })]).unwrap();
 }
+
+#[test]
+fn a_limit_for_each_member_has_no_way_around() {
+    let m = members();
+    let mut a = app(json!({ "one": { "kind": "list", "shape": { "n": { "t": "number" } }, "rules": { "perMember": 1, "change": "anyone" }, "starts": [{ "n": 1 }, { "n": 2 }, { "n": 3 }, { "n": 4 }] } }), json!({}));
+    let env = at(NOON, &m);
+    let deal = |to: Value, each: Value| vec![json!({ "op": "deal", "key": "one", "to": to, "each": each })];
+    // Belonging to nobody, so it wouldn't count.
+    assert!(a.change(&env, "owen", None, &[json!({ "op": "add", "key": "one", "item": { "n": 9 }, "unowned": true })]).is_err());
+    // Two at once, or the same person twice.
+    assert!(a.change(&env, "owen", None, &deal(json!(["mina"]), json!(2))).unwrap_err().contains("already added yours"));
+    assert!(a.change(&env, "owen", None, &deal(json!(["mina", "mina"]), json!(1))).is_err());
+    a.change(&env, "owen", None, &deal(json!(["mina", "owen"]), json!(1))).unwrap();
+    assert!(a.change(&env, "owen", None, &deal(json!(["owen"]), json!(1))).is_err());
+    // Giving yours to nobody, to make room for another.
+    let mine = a.view(&env, "owen", None)["data"]["one"]["mine"][0]["id"].clone();
+    assert!(a.change(&env, "owen", None, &[json!({ "op": "give", "key": "one", "id": mine, "to": null })]).is_err());
+}
+
+#[test]
+fn dealing_once_holds_and_an_endless_deal_ends() {
+    let m = members();
+    let mut a = app(json!({ "cards": { "kind": "list", "shape": { "n": { "t": "number" } }, "rules": { "once": "n", "change": "anyone" }, "starts": [{ "n": 1 }, { "n": 1 }] } }), json!({}));
+    let env = at(NOON, &m);
+    let deal = |to: Value, each: Value| vec![json!({ "op": "deal", "key": "cards", "to": to, "each": each })];
+    assert!(a.change(&env, "owen", None, &deal(json!(["mina"]), json!(2))).unwrap_err().contains("already added that one"));
+    a.change(&env, "owen", None, &deal(json!(["mina", "owen"]), json!(1))).unwrap();
+    // Nobody to deal to, eighteen quintillion times.
+    let (done, wait) = std::sync::mpsc::channel();
+    let mut b = a.clone();
+    let changes = deal(json!([]), json!(u64::MAX));
+    std::thread::spawn(move || { let m = members(); let _ = done.send(b.change(&at(NOON, &m), "owen", None, &changes).is_ok()); });
+    assert_eq!(wait.recv_timeout(std::time::Duration::from_secs(5)), Ok(true), "the deal never ended");
+}
