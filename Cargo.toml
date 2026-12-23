@@ -248,6 +248,12 @@ missing_panics_doc = "allow"
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
 
+# Error traces keep files and line numbers, without the variable details that
+# fill `target/`. Tests inherit this. To step through code in a debugger, build
+# with `CARGO_PROFILE_DEV_DEBUG=full`.
+[profile.dev]
+debug = "line-tables-only"
+
 # Optimize across crate boundaries on the packet-forwarding path.
 [profile.release]
 lto = "thin"
