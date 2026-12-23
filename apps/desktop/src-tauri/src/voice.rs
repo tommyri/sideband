@@ -231,7 +231,7 @@ pub async fn join_voice(
     join_with_config(&state, server_id, channel_id, config, rejoin).await
 }
 
-async fn join_with_config(
+pub(crate) async fn join_with_config(
     state: &AppState,
     server_id: String,
     channel_id: String,
