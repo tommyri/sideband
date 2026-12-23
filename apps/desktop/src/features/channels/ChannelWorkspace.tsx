@@ -16,6 +16,9 @@ import {
   Volume2,
 } from 'lucide-react'
 import { People } from './People'
+import { isAppPage } from '../apps/api'
+import { AppPage } from '../apps/AppPage'
+import { Guard, SidebarApps } from '../apps/InSideband'
 import { draftKey, useChatDraft } from '../chat/navigation'
 import { hasUploadDraft } from '../chat/useUploads'
 import { RoomPreview } from './RoomPreview'
@@ -69,6 +72,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const currentDm = view?.directMessages.find((dm) => dm.id === selected)
   const inbox = selected === inboxPage || !!currentDm
   const chatChannel = currentDm ?? current
+  const appPage = isAppPage(selected) ? selected : undefined
   const user = view?.ownUserId
   const summary = useAppStore((s) => s.servers.find((item) => item.id === server))
   const status = summary?.status
@@ -615,8 +619,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
           {serverHeader}
           <div className="live-channel-scroll" data-menu-boundary="" onDragOver={reorder.scroll}>
             <button
-              className={`live-channel welcome-link ${!inbox && !chatChannel ? 'selected' : ''}`}
-              aria-current={!inbox && !chatChannel ? 'page' : undefined}
+              className={`live-channel welcome-link ${!inbox && !chatChannel && !appPage ? 'selected' : ''}`}
+              aria-current={!inbox && !chatChannel && !appPage ? 'page' : undefined}
               onClick={() => openDestination('')}
             >
               <House size={18} aria-hidden="true" /> Welcome
@@ -753,6 +757,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 </div>
               )
             })}
+            <SidebarApps server={server} selected={appPage} connected={connected} open={openDestination} />
           </div>
           {!compact && (
             <PanelDivider
@@ -792,7 +797,16 @@ export function ChannelWorkspace({ server }: { server: string }) {
             create={() => setDmDialog('create')}
           />
         )}
+        {appPage && (
+          <main className="live-channel-main text-workspace" inert={showChannels}>
+            <Guard key={appPage}>
+              <AppPage server={server} page={appPage} toggle={channelToggle} />
+            </Guard>
+          </main>
+        )}
         <main
+          hidden={!!appPage}
+          style={appPage ? { display: 'none' } : undefined}
           className="live-channel-main text-workspace"
           inert={showChannels || (compact && !!panel && panel !== 'chat' && !watching)}
         >

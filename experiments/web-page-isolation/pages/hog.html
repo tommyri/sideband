@@ -1,0 +1,1 @@
+<!doctype html><script>const keep = []; onload = () => { const f = () => { for (let i = 0; i < 4; i++) { const b = new Uint8Array(16 << 20); for (let j = 0; j < b.length; j += 4096) b[j] = Math.random() * 255; crypto.getRandomValues(b.subarray(0, 65536)); keep.push(b) } if (keep.length < 400) setTimeout(f, 5) }; f() }</script>

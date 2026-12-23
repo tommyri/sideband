@@ -1,0 +1,4 @@
+.local/
+my-apps/
+node_modules/
+*.sideband

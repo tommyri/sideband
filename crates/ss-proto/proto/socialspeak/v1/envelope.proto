@@ -146,7 +146,15 @@ message ServerEnvelope {
     // Refresh the period shown alongside pending message uploads.
     Empty upload_period_changed = 42;
     MemberTimeoutChanged member_timeout_changed = 43;
+    // PROOF OF CONCEPT. Refetch what this member may see of an app.
+    AppChanged app_changed = 44;
   }
+}
+
+// PROOF OF CONCEPT. An app was installed, removed, or its data changed.
+message AppChanged {
+  // The app's id.
+  string app = 1;
 }
 
 // Positive response to a client request.

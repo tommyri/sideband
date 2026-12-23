@@ -1,3 +1,4 @@
+import { commandInChannel, suggestCommands } from '../apps/commands'
 import { DraftLinks } from './LinkCards'
 import { previewLinks, suppressLinks } from './link-model'
 import { GifPicker } from './GifPicker'
@@ -77,7 +78,10 @@ export function Composer({
   const [cursor, setCursor] = useState(draft.length)
   const [activeOption, setActiveOption] = useState(0)
   const [dismissed, setDismissed] = useState(false)
-  const completion = completionAt(draft, cursor)
+  const commands = target ? [] : suggestCommands(server, draft)
+  const completion = commands.length
+    ? { kind: '/' as never, query: '', start: 0, end: draft.length }
+    : completionAt(draft, cursor)
   const catalog = useEmojiSet(server)
   const customEmoji = catalog.list
   const [editRefs, setEditRefs] = useState(() =>
@@ -90,7 +94,9 @@ export function Composer({
   const tone = useDefaultSkinTone(server, user)
   const options =
     !dismissed && !disabled && !busy && completion
-      ? completeOptions(completion.kind, completion.query, members, customEmoji, tone)
+      ? commands.length
+        ? commands
+        : completeOptions(completion.kind, completion.query, members, customEmoji, tone)
       : []
   const emojiList = completion?.kind === ':'
   const change = (value: string, position: number, refs: BridgeEmojiRef[]) => {
@@ -183,6 +189,8 @@ export function Composer({
           selections,
           revision: target.message.editedAt ?? 0,
         })
+      } else if (!uploads.items.length && !gif && (await commandInChannel(server, channel, draft))) {
+        // An installed app answered.
       } else {
         // Recheck text from older drafts and drafts typed while the
         // catalog was loading. An already selected ID always wins.

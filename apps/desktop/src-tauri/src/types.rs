@@ -380,6 +380,9 @@ pub enum ClientEventPayload {
     ReactionLimitsChanged,
     WelcomePageChanged,
     UploadPeriodChanged,
+    AppChanged {
+        app: String,
+    },
     MemberTimeoutChanged {
         user: String,
     },

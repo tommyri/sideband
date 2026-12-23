@@ -52,8 +52,14 @@ answer is a small piece of the app's own code that runs on the server, without n
 access and with strict limits. That is a real cost and a new risk.
 
 **Suggestion:** keep app code off the server at first. Write every action so that it could
-move there later: data in, changes out, nothing else. Test the idea before shared
-data is built, because that is the last cheap moment to choose it.
+move there later: data in, changes out, nothing else.
+
+**Update, 23 December.** Four agents built apps from our docs, and
+[their problems](app-platform-tests.md#what-would-have-closed-each-hole) fell into a few
+groups. So we start with
+[seven things the server can do](../07-sideband-apps.md#what-the-server-decides), and look at
+trusted code again if three real apps need more. On paper, the list covers the guess and the
+trade above. It doesn't cover couples in Secret Santa, or a deadline for each match.
 
 ## Where we say no
 
@@ -61,8 +67,8 @@ data is built, because that is the last cheap moment to choose it.
   not only the person who installs the app.
 - **Changing Sideband itself** (32, 33, 59) or drawing over other programs (60). An
   app that can redraw the client can also imitate it.
-- **Pages, players and large games from elsewhere** (11, 13, 15). This is the price of
-  not embedding web pages.
+- **Pages, players and large games from elsewhere** (11, 13, 15). Not in the first version.
+  [Web pages](../07-sideband-apps.md#web-pages-later) could open some of these later.
 - **Live music between homes** (45). Distance alone adds too much delay.
 
 ## All sixty

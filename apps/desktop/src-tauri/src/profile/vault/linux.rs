@@ -1,6 +1,6 @@
 //! One item per installation, identified by the random id in profile.json.
 //! Queries never unlock the keyring. The user can unlock it and retry.
-use super::{ApiError, System, Vault, Zeroizing};
+use super::{ApiError, Native, Vault, Zeroizing};
 use secret_service::{
     EncryptionType, Error,
     blocking::{Collection, Item, SecretService},
@@ -89,7 +89,7 @@ pub(in crate::profile) fn available(id: Option<&str>) -> Result<(), ApiError> {
     Ok(())
 }
 
-impl Vault for System {
+impl Vault for Native {
     fn put(&self, id: &str, secret: &[u8]) -> Result<(), ApiError> {
         let service = connect()?;
         let password = id.starts_with(super::super::server_password::PREFIX);
@@ -156,13 +156,13 @@ mod tests {
             "profile_locked"
         );
         assert_eq!(
-            System.read(&current.key_id).unwrap_err().code,
+            Native.read(&current.key_id).unwrap_err().code,
             "profile_locked"
         );
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("profile.json");
         assert_eq!(
-            create(&path, "River", &System).unwrap_err().code,
+            create(&path, "River", &Native).unwrap_err().code,
             "profile_locked"
         );
         assert!(!path.exists());
@@ -223,14 +223,14 @@ mod tests {
         let path = test_path();
         assert!(record(&path).unwrap().is_none());
         available(None).unwrap();
-        let response = create(&path, "River", &System).unwrap();
+        let response = create(&path, "River", &Native).unwrap();
         let key_id = record(&path).unwrap().unwrap().profile.key_id;
         available(Some(&key_id)).unwrap();
-        let first = System.read(&key_id).unwrap();
+        let first = Native.read(&key_id).unwrap();
         assert_eq!(first.len(), 64);
         // Don't print the key even on a failed assertion.
         assert!(
-            System
+            Native
                 .read(&key_id)
                 .unwrap()
                 .as_slice()
@@ -258,10 +258,10 @@ mod tests {
         let current = record(&path).unwrap().unwrap().profile;
         let key_id = current.key_id;
         available(Some(&key_id)).unwrap();
-        let roots = System.read(&key_id).unwrap();
+        let roots = Native.read(&key_id).unwrap();
         assert_eq!(current.identity, Some(local_identity(&roots[..32])));
         let descriptor = std::fs::read(&path).unwrap();
-        System.remove(&key_id).unwrap();
+        Native.remove(&key_id).unwrap();
         assert_eq!(
             available(Some(&key_id)).unwrap_err().code,
             "profile_key_missing"

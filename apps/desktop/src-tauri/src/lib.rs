@@ -1,4 +1,5 @@
 mod admin;
+mod apps;
 mod attachments;
 mod audio;
 mod audit;
@@ -73,6 +74,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 }
 
 pub fn run() {
+    let _ = apps::root();
     ss_net::tls::install_default_crypto_provider();
     let mut builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -89,6 +91,7 @@ pub fn run() {
         .manage(viewer::Viewers::default())
         .manage(stream::Sharing::default())
         .manage(attachments::Downloads::default())
+        .manage(apps::Apps::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init())
@@ -103,13 +106,29 @@ pub fn run() {
         .invoke_handler(ipc_handler())
         .setup(setup)
         .on_window_event(window_event)
-        .run(tauri::generate_context!())
+        .run({
+            // Its own identity, so a real Sideband can run at the same time.
+            let mut context = tauri::generate_context!();
+            context.config_mut().identifier = apps::identifier();
+            context
+        })
         .expect("failed to run Sideband desktop");
 }
 
 #[allow(clippy::too_many_lines, reason = "flat list of IPC commands")]
 fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        apps::apps_file,
+        apps::apps_request,
+        apps::apps_install,
+        apps::apps_bytes,
+        apps::apps_remix,
+        apps::apps_room,
+        apps::apps_projects,
+        apps::apps_join,
+        apps::apps_joined,
+        apps::apps_invite,
+        apps::apps_answer,
         apply_display,
         stream::screen_sources,
         stream::screen_preview,
@@ -291,9 +310,11 @@ fn apply_display(
 
 /// App state, background tasks, the app menu and the tray.
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let state = AppState::open(&app.path().app_data_dir()?)?;
+    std::fs::create_dir_all(apps::home())?;
+    let state = AppState::open(&apps::home())?;
     profile::management::resume_cleanup(&state);
     app.manage(state);
+    apps::window(app)?;
     // macOS dispatches URL opens to the running app without a second
     // process. The main window may be minimized or hidden in the tray.
     #[cfg(target_os = "macos")]

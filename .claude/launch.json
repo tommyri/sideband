@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "krillion",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "experiments/krillion-prototype",
+        "dev"
+      ],
+      "port": 5199
+    },
+    {
+      "name": "guide-pictures",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5198",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "experiments/sideband-apps/.local/pictures"
+      ],
+      "port": 5198
+    }
+  ]
+}

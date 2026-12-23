@@ -33,6 +33,7 @@ mod tests {
 }
 
 pub mod attachments;
+mod apps;
 mod audit;
 pub mod authority;
 mod commands;

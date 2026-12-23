@@ -1,0 +1,9 @@
+{
+  "name": "daily-question",
+  "private": true,
+  "type": "module",
+  "sideband": {
+    "id": "28134c5202e8851b",
+    "version": 1
+  }
+}

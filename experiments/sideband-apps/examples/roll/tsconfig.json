@@ -1,0 +1,1 @@
+{ "compilerOptions": { "strict": true, "target": "es2023", "lib": ["es2023"], "module": "esnext", "moduleResolution": "bundler", "jsx": "react-jsx", "jsxImportSource": "sideband", "noEmit": true, "skipLibCheck": true, "types": [] }, "include": ["**/*.ts", "**/*.tsx"] }

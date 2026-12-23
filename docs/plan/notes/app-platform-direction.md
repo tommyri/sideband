@@ -9,6 +9,9 @@ SDK as everyone else, with no Krillion code in Sideband.
 **Decided.** No embedded web pages, because quality would vary. Developers
 program interfaces from elements that Sideband draws.
 
+**Update, 23 December.** Web pages may come later, as one more way to draw a room. See
+[the plan](../07-sideband-apps.md#web-pages-later) and [what we tested](app-platform-tests.md).
+
 The sources, measurements and unverified points behind this note are in
 [the evidence file](app-platform-evidence.md). "Judgement" marks our own
 reasoning. [Twelve small apps](app-platform-sketches.md) and
@@ -331,7 +334,7 @@ real voice and older systems.
 |---|---|
 | **Isolation.** Run hostile app code in the packaged desktop app | No network request gets out, a stuck app stops within two seconds, and voice never stutters |
 | **Scene.** Draw the Krillion ocean and the drawing wall from descriptions alone | The ocean matches the FigCraft draft, both run smoothly, and both work by keyboard and VoiceOver |
-| **Trusted rules.** Run one small rule on the server, such as a Secret Santa draw | It can't reach anything, always stops, and costs little enough to maintain |
+| **Trusted rules** (now only if three real apps need it). Run one small rule on the server, such as a Secret Santa draw | It can't reach anything, always stops, and costs little enough to maintain |
 | **Seal.** Compare what the server sends someone who hasn't submitted | The bytes are the same whatever the hidden scores are |
 
 Isolation came first because everything else depends on it. The
@@ -367,5 +370,6 @@ need become the first step of the kit.
 4. The sketches raise [three more](app-platform-sketches.md#decisions-this-raises),
    on corrections, leaving mid-game and Jellyfin posters.
 5. Should small trusted rules ever run on the server?
-   [We suggest](app-platform-ideas.md#trusted-rules) not at first, and testing it before
-   shared data is built.
+   Not at first. The plan now lists
+   [what the server decides](../07-sideband-apps.md#what-the-server-decides), and when to
+   look at this again.

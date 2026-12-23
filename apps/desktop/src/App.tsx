@@ -12,6 +12,7 @@ import { isTauri } from './lib/tauri'
 import { ServerDirectory } from './features/home/ServerDirectory'
 import { ServerHome } from './features/onboarding/ServerHome'
 import { openOnLaunch, stopLaunch, useLaunch, watchLaunch } from './features/startup/launch'
+import { joinLocalServer } from './features/apps/join'
 import { StartupConnection } from './features/startup/StartupConnection'
 import { ChannelWorkspace } from './features/channels/ChannelWorkspace'
 import { ShortcutGuard } from './features/settings/shortcuts/ShortcutGuard'
@@ -61,6 +62,9 @@ export default function App() {
           return listener?.then(() => {
             if (!live) return
             openOnLaunch()
+            void joinLocalServer().catch((e: unknown) =>
+              setStartupError(`Could not join the local server. ${JSON.stringify(e)}`),
+            )
             void takeReturn().then((target) => {
               if (live && target && !useVoiceStore.getState().active) setVoiceReturn(target)
             })

@@ -1,0 +1,11 @@
+{
+  "productName": "Sideband web page test",
+  "version": "0.0.1",
+  "identifier": "com.socialspeak.webpagetest",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "windows": [],
+    "security": { "csp": "default-src 'self'; frame-src sbapp:; img-src 'self' asset: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost" }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}

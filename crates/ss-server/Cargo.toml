@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+ss-apps.workspace = true
 ss-core = { workspace = true, features = ["sqlx"] }
 ss-net = { workspace = true, features = ["nostr"] }
 ss-proto = { workspace = true, features = ["json"] }

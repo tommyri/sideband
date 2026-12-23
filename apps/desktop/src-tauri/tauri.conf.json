@@ -20,13 +20,14 @@
         "minHeight": 600,
         "center": true,
         "visible": false,
+        "create": false,
         "decorations": true,
         "transparent": false,
         "dragDropEnabled": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; frame-src https://www.youtube-nocookie.com/embed/; img-src 'self' asset: data: blob: sideband-emoji: http://sideband-emoji.localhost; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; frame-src https://www.youtube-nocookie.com/embed/; img-src 'self' asset: data: blob: sideband-emoji: http://sideband-emoji.localhost; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "plugins": { "deep-link": { "desktop": { "schemes": ["sideband"] } } },

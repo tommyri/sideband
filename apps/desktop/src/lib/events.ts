@@ -1,3 +1,4 @@
+import { appChanged, refreshApps } from '../features/apps/api'
 import { refreshProfileDetails } from '../features/profile/details'
 import { receiveRoomMessage, type RoomMessage } from '../features/channels/roomMessages'
 import { locateViewer, updateWatching, useStreams } from '../features/stream/store'
@@ -76,6 +77,8 @@ export function subscribeToClientEvents(): Promise<UnlistenFn> {
               voiceConnectionChanged(payload.serverId, payload.event.status.kind)
             receiveChatEvent(payload)
             receiveNotice(payload)
+            if (payload.event.kind === 'appChanged') appChanged(payload.serverId, payload.event.app)
+            if (payload.event.kind === 'resynced') void refreshApps(payload.serverId)
             observe(payload, useVoiceStore.getState().active?.serverId)
             useAppStore.getState().receiveEvent(payload)
             if (scoped && payload.event.kind === 'resynced') recoverViews(payload.serverId)

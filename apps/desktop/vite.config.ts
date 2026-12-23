@@ -22,6 +22,8 @@ export default defineConfig({
     },
   },
   envPrefix: ['VITE_', 'TAURI_ENV_'],
+  assetsInclude: ['**/*.onnx'],
+  worker: { format: 'es' },
   build: {
     // macOS 13 ships Safari 16; permission bitsets require BigInt support.
     target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari16',

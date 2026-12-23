@@ -1,3 +1,4 @@
+import { AppCard, cardIn } from '../apps/InSideband'
 import { GifMedia } from './GifMedia'
 import { MemberPhoto } from '../profile/MemberPhoto'
 import { PostingNotice } from '../channels/PostingNotice'
@@ -541,7 +542,7 @@ export function Chat({
                   ) : (
                     <div className="chat-body">
                       <RichMessage
-                        content={message.content}
+                        content={cardIn(message.content, !message.authorId)?.text ?? message.content}
                         members={members}
                         own={own}
                         refs={message.emojiRefs}
@@ -549,6 +550,9 @@ export function Chat({
                       />
                       {message.editedAt !== null && <small> (edited)</small>}
                     </div>
+                  )}
+                  {!message.deleted && cardIn(message.content, !message.authorId) && (
+                    <AppCard server={server} {...cardIn(message.content, !message.authorId)!} />
                   )}
                   {!message.deleted && message.gifId && (
                     <GifMedia

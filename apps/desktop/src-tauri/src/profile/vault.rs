@@ -1,7 +1,32 @@
 use super::{ApiError, Vault, Zeroizing};
 
 #[derive(Clone, Copy)]
+struct Native;
+
+/// PROOF OF CONCEPT: keys live in the throwaway folder, never in the real store.
+#[derive(Clone, Copy)]
 pub(super) struct System;
+fn file(id: &str) -> std::path::PathBuf {
+    use sha2::{Digest, Sha256};
+    let name: String = Sha256::digest(id).iter().take(12).map(|b| format!("{b:02x}")).collect();
+    crate::apps::home().join("keys").join(name)
+}
+impl Vault for System {
+    fn put(&self, id: &str, secret: &[u8]) -> Result<(), ApiError> {
+        let _ = Native;
+        let path = file(id);
+        std::fs::create_dir_all(path.parent().expect("in keys"))
+            .and_then(|()| std::fs::write(path, secret))
+            .map_err(|_| super::locked())
+    }
+    fn read(&self, id: &str) -> Result<Zeroizing<Vec<u8>>, ApiError> {
+        std::fs::read(file(id)).map(Zeroizing::new).map_err(|_| super::locked())
+    }
+    fn remove(&self, id: &str) -> Result<(), ApiError> {
+        let _ = std::fs::remove_file(file(id));
+        Ok(())
+    }
+}
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -26,7 +51,7 @@ fn unsupported() -> ApiError {
 }
 
 #[cfg(target_os = "macos")]
-impl Vault for System {
+impl Vault for Native {
     fn put(&self, id: &str, secret: &[u8]) -> Result<(), ApiError> {
         security_framework::passwords::set_generic_password("Sideband/local-profile/v1", id, secret)
             .map_err(|_| super::locked())
@@ -54,7 +79,7 @@ impl Vault for System {
     reason = "Windows Credential Manager's buffer allocation and UTF-16 APIs require FFI."
 )]
 mod windows_store {
-    use super::{ApiError, System, Vault, Zeroizing};
+    use super::{ApiError, Native, Vault, Zeroizing};
     use windows::{
         Win32::Security::Credentials::{
             CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
@@ -67,7 +92,7 @@ mod windows_store {
         HSTRING::from(format!("Sideband/local-profile/v1/{id}"))
     }
 
-    impl Vault for System {
+    impl Vault for Native {
         fn put(&self, id: &str, secret: &[u8]) -> Result<(), ApiError> {
             let name = target(id);
             let credential = CREDENTIALW {
@@ -124,7 +149,7 @@ mod windows_store {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-impl Vault for System {
+impl Vault for Native {
     fn put(&self, _: &str, _: &[u8]) -> Result<(), ApiError> {
         available(None)
     }

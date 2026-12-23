@@ -1,0 +1,10 @@
+{
+  "name": "doodle",
+  "private": true,
+  "type": "module",
+  "author": "Sideband",
+  "sideband": {
+    "id": "sideband-example-doodle",
+    "version": 2
+  }
+}

@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0}canvas{display:block}</style><canvas id="c" width="1800" height="1200" style="width:900px;height:600px"></canvas><script>
+const M = new URLSearchParams(location.search).get('mark'), say = (o) => fetch('/__say?' + encodeURIComponent(JSON.stringify(o)))
+const run = (ms, step) => new Promise((ok) => { const gaps = []; let from, last; const f = (now) => { from ??= now; if (last) gaps.push(now - last); last = now; step(now / 1000); now - from < ms ? requestAnimationFrame(f) : (gaps.sort((a, b) => a - b), ok({ perSecond: Math.round(gaps.length / ms * 1000), slowest5: +(gaps[Math.floor(gaps.length * 0.95)] ?? 0).toFixed(1) })) }; requestAnimationFrame(f) })
+let clicked = false; addEventListener('mousedown', () => { clicked = true })
+onload = async () => {
+  const out = {}, c = document.getElementById('c'), g = c.getContext('webgl2')
+  if (g) {
+    const s = (k, src) => { const x = g.createShader(k); g.shaderSource(x, src); g.compileShader(x); return x }, p = g.createProgram()
+    g.attachShader(p, s(g.VERTEX_SHADER, `#version 300 es
+in vec3 a; uniform float t; out vec3 v; void main(){ float i=float(gl_InstanceID); float r=t+i; vec3 q=vec3(a.x*cos(r)-a.z*sin(r),a.y,a.x*sin(r)+a.z*cos(r))*.02; q.xy+=vec2(sin(i*12.9+t*.3),cos(i*78.2+t*.2)); gl_Position=vec4(q.xy,q.z,1.); v=fract(vec3(i*.13,i*.37,i*.71)); }`))
+    g.attachShader(p, s(g.FRAGMENT_SHADER, `#version 300 es
+precision mediump float; in vec3 v; out vec4 o; void main(){ o=vec4(v,1.); }`)); g.linkProgram(p); g.useProgram(p)
+    const cube = []; for (const [a, b, d] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) for (const z of [-1, 1]) for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) { const k = []; k[a] = x; k[b] = y; k[d] = z; cube.push(...k) }
+    g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array(cube), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.bindAttribLocation(p, 0, 'a'); g.linkProgram(p); g.useProgram(p); g.vertexAttribPointer(0, 3, g.FLOAT, false, 0, 0); g.enable(g.DEPTH_TEST)
+    const at = g.getUniformLocation(p, 't'); out.cubes20000 = await run(3000, (t) => { g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.uniform1f(at, t); g.drawArraysInstanced(g.TRIANGLES, 0, 36, 20000) }); out.glError = g.getError()
+  } else out.cubes20000 = 'no WebGL'
+  const d = document.createElement('canvas'); d.width = 1800; d.height = 1200; d.style.cssText = c.style.cssText; c.replaceWith(d); const h = d.getContext('2d')
+  out.circles5000 = await run(3000, (t) => { h.clearRect(0, 0, 1800, 1200); for (let i = 0; i < 5000; i++) { h.fillStyle = `hsl(${i % 360} 80% 60%)`; h.beginPath(); h.arc(900 + 800 * Math.sin(i * 12.9 + t * 0.3), 600 + 500 * Math.cos(i * 78.2 + t * 0.2), 6, 0, 7); h.fill() } })
+  const trip = async (n, f) => { const a = performance.now(); for (let i = 0; i < n; i++) await f(i); return +((performance.now() - a) / n).toFixed(3) } // average ms, the clock is too coarse for single ones
+  out.askRust = await trip(2000, () => fetch('/__ask').then((r) => r.text()))
+  if (parent !== window) out.askPage = await trip(2000, (i) => new Promise((ok) => { onmessage = () => ok(); parent.postMessage({ echo: i }, '*') }))
+  out.clicked = clicked; say({ mark: M, draw: out })
+}
+</script>

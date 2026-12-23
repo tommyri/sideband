@@ -8,6 +8,7 @@
 //! fans domain events out to other sessions. [`voice`] and [`media`] also
 //! serve the authenticated membership and its datagram router.
 
+pub mod apps;
 pub mod auth;
 pub mod backup;
 pub mod config;

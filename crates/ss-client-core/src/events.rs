@@ -164,6 +164,8 @@ pub enum ClientEvent {
     WelcomePageChanged,
     /// Refetch the period when the composer or Storage is open.
     UploadPeriodChanged,
+    /// PROOF OF CONCEPT. An app was installed, removed, or its data changed.
+    AppChanged(String),
     /// Refresh posting status for this member, without logging the reason.
     MemberTimeoutChanged {
         /// Member whose timeout was applied or lifted.

@@ -120,6 +120,7 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         ClientEvent::ServerSettingsChanged(_) => ClientEventPayload::ServerSettingsChanged,
         ClientEvent::WelcomePageChanged => ClientEventPayload::WelcomePageChanged,
         ClientEvent::UploadPeriodChanged => ClientEventPayload::UploadPeriodChanged,
+        ClientEvent::AppChanged(app) => ClientEventPayload::AppChanged { app },
         ClientEvent::MemberTimeoutChanged { user } => ClientEventPayload::MemberTimeoutChanged {
             user: user.to_string(),
         },

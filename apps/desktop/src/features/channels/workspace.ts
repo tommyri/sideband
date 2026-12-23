@@ -21,6 +21,7 @@ const requested = new Map<string, { id: string; user: string }>()
 function visible(view: ServerView, id: string) {
   return (
     id === inboxPage ||
+    /^(app|dev|try|make):/.test(id) ||
     view.channels.some((c) => c.id === id && (c.kind === 2 || c.roomChat)) ||
     view.directMessages.some((dm) => dm.id === id)
   )

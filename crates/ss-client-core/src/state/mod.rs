@@ -878,6 +878,7 @@ impl State {
             }
             Msg::WelcomePageChanged(_) => E::WelcomePageChanged,
             Msg::UploadPeriodChanged(_) => E::UploadPeriodChanged,
+            Msg::AppChanged(event) => E::AppChanged(event.app),
             Msg::MemberTimeoutChanged(event) => E::MemberTimeoutChanged {
                 user: id(&event.user_id)?,
             },

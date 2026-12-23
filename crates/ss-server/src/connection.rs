@@ -107,6 +107,7 @@ pub struct Server {
     channels: Channels,
     messages: Messages,
     webhooks: Arc<Webhooks>,
+    apps: Arc<crate::apps::Apps>,
     bots: Arc<Bots>,
     profiles: Profiles,
     emoji: EmojiCommands,
@@ -169,6 +170,12 @@ impl Server {
         ));
         let auth = Arc::new(Auth::new(Arc::clone(&pool)));
         let sessions = Arc::clone(&auth.sessions);
+        let apps = crate::apps::Apps::open(
+            std::env::var_os("SIDEBAND_POC_APPS").map(Into::into),
+            Arc::clone(&auth),
+            Arc::clone(&perms),
+            bus.clone(),
+        );
         let bots = Arc::new(Bots::new(Arc::clone(&perms), Arc::clone(&sessions)));
         Ok(Self {
             pool: Arc::clone(&pool),
@@ -180,6 +187,7 @@ impl Server {
             channels: Channels::new(Arc::clone(&perms)),
             messages,
             webhooks,
+            apps,
             profiles: Profiles::new(Arc::clone(&perms), Arc::clone(&registry)),
             emoji: EmojiCommands::new(Arc::clone(&perms), files.clone()),
             reactions: crate::handlers::Reactions::new(
@@ -297,6 +305,7 @@ impl Server {
                 uploads.clone(),
             ))
             .merge(self.webhook_routes())
+            .merge(crate::apps::router(Arc::clone(&self.apps)))
             .merge(crate::http::bots::router(Arc::clone(self)))
             .merge(crate::http::emoji::router(Arc::clone(self), uploads))
     }

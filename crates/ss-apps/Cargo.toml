@@ -1,0 +1,17 @@
+[package]
+name = "ss-apps"
+description = "PROOF OF CONCEPT. The rules behind Sideband Apps: data, seals, rounds and signed app files."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+base64.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+getrandom.workspace = true
+ring.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true

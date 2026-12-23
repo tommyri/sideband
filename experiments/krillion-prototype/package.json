@@ -1,0 +1,26 @@
+{
+  "name": "krillion-prototype",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway prototype. Not product code.",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc6 -p . && tsc6 -p tsconfig.host.json"
+  },
+  "dependencies": {
+    "@gutenye/ocr-models": "1.4.2",
+    "lucide-react": "^1.83.0",
+    "onnxruntime-web": "1.31.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "esbuild": "^0.28.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "^8.4.4"
+  }
+}

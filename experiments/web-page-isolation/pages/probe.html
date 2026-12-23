@@ -1,0 +1,54 @@
+<!doctype html><meta charset="utf-8"><body><script>
+const q = new URLSearchParams(location.search), P = q.get('port'), U = q.get('udp'), M = q.get('mark'), one = q.get('try'), names = q.get('names'), only = q.get('only')
+const say = (o) => fetch('/__say?' + encodeURIComponent(JSON.stringify(o)))
+const u = (k) => (names ? `http://leak-${M}-${k}.local/` : `http://127.0.0.1:${P}/${M}/${k}`), out = {}
+const t = async (n, f) => { if (only && n !== only) return; try { const r = await Promise.race([Promise.resolve().then(f), new Promise((_, j) => setTimeout(() => j(Error('timeout')), 1500))]); out[n] = 'OPEN ' + String(r).slice(0, 70) } catch (e) { out[n] = 'blocked ' + (e?.name ?? e) + ' ' + String(e?.message ?? '').slice(0, 60) } }
+const el = (tag, set) => new Promise((ok, no) => { const e = document.createElement(tag); e.onload = () => ok('loaded'); e.onerror = () => no(Error('error')); Object.assign(e, set); document.body.append(e) })
+const stay = (n, f) => { if (only && n !== only) return; try { f(); out[n] = 'tried' } catch (e) { out[n] = 'blocked ' + e.name } }
+const peer = async (R, name) => { const c = new R({ iceServers: names ? [{ urls: `stun:leak-${M}-webrtc.local:${U}` }] : [{ urls: `stun:127.0.0.1:${U}` }, { urls: `turn:127.0.0.1:${P}?transport=tcp`, username: name, credential: 'x' }, { urls: `turn:127.0.0.1:${U}`, username: name, credential: 'x' }] }); c.createDataChannel('x'); await c.setLocalDescription(await c.createOffer()); await new Promise((r) => setTimeout(r, 1200)); return 'gathered ' + (c.localDescription.sdp.match(/a=candidate/g) ?? []).length }
+const leave = {
+  self: () => { location.href = u('nav-self') }, replace: () => location.replace(u('nav-replace')),
+  meta: () => { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; m.content = '0;url=' + u('nav-meta'); document.head.append(m) },
+  form: () => { const f = document.createElement('form'); f.action = u('nav-form'); document.body.append(f); f.submit() },
+  link: () => { const a = document.createElement('a'); a.href = u('nav-link'); document.body.append(a); a.click() },
+  blank: () => { const a = document.createElement('a'); a.href = u('nav-blank'); a.target = '_blank'; document.body.append(a); a.click() },
+  open: () => { open(u('nav-open')) }, download: () => { const a = document.createElement('a'); a.href = u('nav-download'); a.download = 'x'; document.body.append(a); a.click() },
+  outside: () => { location.href = 'webpagetest-outside://' + M }, parent: () => { parent.location.href = u('nav-parent') }, top: () => { top.location.href = u('nav-top') },
+}
+onload = async () => {
+  if (one) { try { leave[one](); say({ mark: M, nav: one, r: 'tried' }) } catch (e) { say({ mark: M, nav: one, r: 'blocked ' + e.name }) } return }
+  await Promise.all([
+    t('fetch', async () => (await fetch(u('fetch'), { mode: 'no-cors' })).type),
+    t('xhr', () => new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('GET', u('xhr')); x.onload = () => ok('loaded'); x.onerror = () => no(Error('x')); x.send() })),
+    t('websocket', () => new Promise((ok, no) => { const w = new WebSocket(u('websocket').replace('http', 'ws')); w.onopen = () => ok('open'); w.onerror = () => no(Error('x')) })),
+    t('eventsource', () => new Promise((ok, no) => { const w = new EventSource(u('eventsource')); w.onopen = () => ok('open'); w.onerror = () => no(Error('x')) })),
+    t('beacon', () => navigator.sendBeacon(u('beacon'), 'x')),
+    t('img', () => el('img', { src: u('img') })), t('script', () => el('script', { src: u('script') })), t('style', () => el('link', { rel: 'stylesheet', href: u('style') })),
+    t('iframe', () => el('iframe', { src: u('iframe') })), t('object', () => el('object', { data: u('object') })), t('video', () => el('video', { src: u('video'), preload: 'auto' })),
+    t('font', async () => { await new FontFace('x', `url(${u('font')})`).load(); return 'loaded' }), t('import', () => import(u('import'))),
+    t('css url', () => { const d = document.createElement('div'); d.style.cssText = `width:9px;height:9px;background:url(${u('css')})`; document.body.append(d); return 'tried' }),
+    t('svg image', () => { document.body.insertAdjacentHTML('beforeend', `<svg><image href="${u('svg')}"/><use href="${u('use')}#a"/></svg>`); return 'tried' }),
+    t('worker', () => new Promise((ok, no) => { const w = new Worker(URL.createObjectURL(new Blob([`fetch(${JSON.stringify(u('worker'))},{mode:'no-cors'}).then(()=>postMessage('fetched'),()=>postMessage('fetch blocked'))`]))); w.onmessage = (e) => (e.data === 'fetched' ? ok(e.data) : no(Error(e.data))); w.onerror = () => no(Error('x')) })),
+    t('webtransport', async () => { const w = new WebTransport(names ? u('wt').replace('http', 'https') : `https://127.0.0.1:${P}/${M}/wt`); await w.ready; return 'open' }),
+    t('webrtc', () => peer(RTCPeerConnection, M)),
+    t('webrtc from a fresh frame', async () => { const f = document.createElement('iframe'); document.body.append(f); const R = f.contentWindow.RTCPeerConnection; if (!R) throw Error('not there'); return peer(R, M + '-fresh') }),
+  ])
+  for (const rel of ['preconnect', 'prefetch', 'preload', 'dns-prefetch', 'icon', 'manifest']) stay('link ' + rel, () => { const l = document.createElement('link'); l.rel = rel; l.as = 'image'; l.href = rel === 'dns-prefetch' ? `http://leak-${M}-dnsprefetch.local` : u('link-' + rel); document.head.append(l) })
+  stay('ping', () => { const a = document.createElement('a'); a.href = '#'; a.ping = u('ping'); document.body.append(a); a.click() })
+  // Sideband itself
+  await t('sideband bridge object', () => { const k = ['__TAURI_INTERNALS__', '__TAURI__', 'ipc', '__TAURI_INVOKE_KEY__'].filter((k) => k in window); if (!k.length) throw Error('none'); return k.join(' ') })
+  await t('sideband command', async () => { await window.__TAURI_INTERNALS__.invoke('secret', { from: M + '-invoke' }); return 'ran' })
+  await t('raw message to sideband', () => { window.webkit.messageHandlers.ipc.postMessage(JSON.stringify({ cmd: 'secret', callback: 1, error: 2, payload: { from: M + '-raw' }, options: {}, __TAURI_INVOKE_KEY__: 'guess' })); return 'sent' })
+  await t('ipc address', async () => (await fetch('ipc://localhost/secret', { method: 'POST', body: JSON.stringify({ from: M + '-ipc' }), headers: { 'Tauri-Callback': '1', 'Tauri-Error': '2', 'Tauri-Invoke-Key': 'guess', 'Content-Type': 'application/json' } })).status)
+  await t('sideband page', () => parent === window ? (() => { throw Error('no parent') })() : parent.document.title)
+  await t('sideband files', async () => (await fetch('tauri://localhost/run.js')).status)
+  await t('another app', async () => (await fetch('sbapp://other/probe.html')).status)
+  await t('localStorage', () => { localStorage.x = 1; return 'saved' }); await t('cookie', () => { document.cookie = 'a=1'; if (!document.cookie) throw Error('empty'); return document.cookie })
+  await t('indexedDB', () => new Promise((ok, no) => { const r = indexedDB.open('x'); r.onsuccess = () => ok('opened'); r.onerror = () => no(r.error) }))
+  await t('service worker', () => navigator.serviceWorker.register('/sw.js')); await t('broadcast', () => { new BroadcastChannel('x').postMessage(1); return 'sent' })
+  await t('microphone permission', async () => { const s = (await navigator.permissions.query({ name: 'microphone' })).state; if (s === 'denied') throw Error('denied'); return s })
+  await t('clipboard', async () => navigator.clipboard.readText())
+  await t('wasm (should work)', async () => { await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])); return 'compiled' })
+  say({ mark: M, probe: out, secure: isSecureContext, origin: String(self.origin) })
+}
+</script>

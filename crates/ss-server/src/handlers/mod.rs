@@ -12,6 +12,7 @@ mod channels;
 mod dm;
 pub(crate) mod emoji;
 pub(crate) mod messages;
+pub(crate) use messages::to_proto;
 mod moderation;
 mod presence;
 mod profile;

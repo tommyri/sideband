@@ -1,0 +1,20 @@
+[package]
+name = "web-page-isolation"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = { version = "=2.12.7", features = ["unstable", "macos-proxy"] }
+serde_json = "1"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+libc = "0.2"

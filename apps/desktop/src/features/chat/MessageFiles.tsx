@@ -5,6 +5,7 @@ import { DownloadScope, mediaKind } from './attachments'
 import { FileCard } from './FileDownload'
 import { ImageGallery } from './ImageGallery'
 import { Playable } from './Playable'
+import { AppFile, isAppFile } from '../apps/InSideband'
 import './attachments.css'
 
 export function MessageFiles({
@@ -35,6 +36,7 @@ export function MessageFiles({
                 return file === images[0] ? (
                   <ImageGallery key={server + '/gallery'} server={server} files={images} />
                 ) : null
+              if (isAppFile(file)) return <AppFile key={key} server={server} file={file} />
               if (kind) return <Playable key={key} server={server} file={file} kind={kind} />
               return <FileCard key={key} server={server} file={file} />
             })}

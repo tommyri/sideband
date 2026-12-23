@@ -1,0 +1,1 @@
+{ "compilerOptions": { "strict": true, "noUncheckedIndexedAccess": true, "target": "es2023", "lib": ["es2023"], "module": "esnext", "moduleResolution": "bundler", "jsx": "react-jsx", "jsxImportSource": "sideband", "noEmit": true, "types": [] }, "include": ["app", "sdk/sideband.d.ts"] }

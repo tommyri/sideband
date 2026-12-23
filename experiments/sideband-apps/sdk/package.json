@@ -1,0 +1,14 @@
+{
+  "name": "sideband",
+  "version": "0.0.1",
+  "description": "PROOF OF CONCEPT. Build apps for Sideband.",
+  "private": true,
+  "type": "module",
+  "types": "./sideband.d.ts",
+  "exports": {
+    ".": { "types": "./sideband.d.ts", "default": "./runtime.js" },
+    "./jsx-runtime": { "types": "./jsx-runtime.d.ts", "default": "./runtime.js" }
+  },
+  "bin": { "sideband": "./bin/sideband.mjs" },
+  "dependencies": { "esbuild": "*", "typescript": "*" }
+}
