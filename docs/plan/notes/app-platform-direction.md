@@ -261,9 +261,9 @@ app({
 })
 ```
 
-How the FigCraft draft, which isn't on `main` yet, maps to it:
+How the approved FigCraft design maps to it:
 
-| In the draft | Made with |
+| In the design | Made with |
 |---|---|
 | Ocean, lines and divers | `Scene`, `Picture`, `Box`, `Person` |
 | Catch | `Table`, with members as columns |
