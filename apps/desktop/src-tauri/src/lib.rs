@@ -19,6 +19,7 @@ mod notifications;
 mod onboarding;
 mod persistence;
 mod profile;
+mod quit;
 mod reactions;
 mod role_admin;
 mod search;
@@ -42,7 +43,7 @@ mod webhooks;
 use state::AppState;
 use std::sync::atomic::Ordering;
 use tauri::{
-    Manager, WindowEvent,
+    Manager, RunEvent, WindowEvent,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
 };
@@ -103,8 +104,37 @@ pub fn run() {
         .invoke_handler(ipc_handler())
         .setup(setup)
         .on_window_event(window_event)
-        .run(tauri::generate_context!())
-        .expect("failed to run Sideband desktop");
+        .build(tauri::generate_context!())
+        .expect("failed to run Sideband desktop")
+        .run(|app, event| run_event(app, &event));
+}
+
+fn run_event(app: &tauri::AppHandle, event: &RunEvent) {
+    match event {
+        RunEvent::Exit => quit::before_exit(app),
+        // A click on the Dock icon, or opening the running app from Spotlight.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows,
+            ..
+        } => {
+            let hidden = app.get_webview_window("main").is_some_and(|window| {
+                !window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+            });
+            if reopens_main(*has_visible_windows, hidden) {
+                show_main_window(app);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether a reopen should bring the main window forward. A pop-out stream
+/// counts as a visible window, so a hidden main window is checked separately.
+/// Otherwise a visible pop-out keeps the focus it had.
+#[cfg(any(target_os = "macos", test))]
+fn reopens_main(any_visible: bool, main_hidden: bool) -> bool {
+    main_hidden || !any_visible
 }
 
 #[allow(clippy::too_many_lines, reason = "flat list of IPC commands")]
@@ -384,5 +414,13 @@ mod tests {
         assert!(rechecks_input("main", &WindowEvent::Focused(true)));
         assert!(!rechecks_input("main", &WindowEvent::Focused(false)));
         assert!(!rechecks_input("viewer-1", &WindowEvent::Focused(true)));
+    }
+
+    #[test]
+    fn reopening_shows_a_hidden_main_window_even_beside_a_pop_out() {
+        assert!(reopens_main(false, true));
+        assert!(reopens_main(true, true), "a pop-out stream is visible");
+        assert!(reopens_main(false, false), "the main window is minimized");
+        assert!(!reopens_main(true, false));
     }
 }

@@ -302,13 +302,15 @@ fn start(app: &tauri::AppHandle, rt: &mut Runtime) -> Result<(), ApiError> {
                     .store(true, Ordering::Release);
             }
         }))
-        .map_err(error)?;
+        .map_err(|e| start_failed(rt, &e))?;
     // The audio worker owns the configured tail. Native input only debounces.
-    handle.set_release_delay(Duration::ZERO).map_err(error)?;
+    handle
+        .set_release_delay(Duration::ZERO)
+        .map_err(|e| start_failed(rt, &e))?;
     if !caps.binding_set_by_system {
         handle
             .update_bindings(&rt.preferences.bindings())
-            .map_err(error)?;
+            .map_err(|e| start_failed(rt, &e))?;
     }
     rt.handle = Some(handle);
     rt.retry_on_focus = false;
@@ -318,6 +320,19 @@ fn start(app: &tauri::AppHandle, rt: &mut Runtime) -> Result<(), ApiError> {
     rt.error.clear();
     record(rt, "Listener started");
     Ok(())
+}
+/// Keep the focus retry when macOS access went away during the start, after
+/// the capability check. Secure input does not end up here: the listener
+/// starts paused and resumes by itself.
+fn start_failed(rt: &mut Runtime, e: &ss_input::Error) -> ApiError {
+    rt.retry_on_focus |= matches!(
+        e,
+        ss_input::Error::PermissionRequired {
+            permission: ss_input::Permission::InputMonitoring,
+            ..
+        }
+    );
+    error(e)
 }
 /// Whether regaining window focus should start the listener again: it
 /// stopped for want of access, and the capability check, which never
@@ -460,12 +475,18 @@ async fn drive(app: tauri::AppHandle, mut rx: tokio::sync::mpsc::Receiver<(u64, 
                 match event {
                     PttEvent::Pressed | PttEvent::Released => {
                         let state = app.state::<AppState>();
+                        // Secure input started after this press was queued: count it as a release.
+                        let paused = listener_paused(&app);
                         // A capture or save can retire this listener while the voice lock is busy.
-                        apply_ptt(&state, &mut arming, event == PttEvent::Pressed, || {
+                        apply_ptt(&state, &mut arming, event == PttEvent::Pressed && !paused, || {
                             let manager = app.state::<InputManager>();
                             let rt = manager.lock();
                             !manager.inhibited.load(Ordering::Acquire) && rt.previous.is_none() && rt.generation == generation
                         }).await;
+                        if paused {
+                            // Close at once, without the release delay.
+                            release(&app).await;
+                        }
                     }
                     PttEvent::ToggleSharing=>{
                         if let Some(id)=app.state::<crate::stream::Sharing>().shortcut_target(){
@@ -477,9 +498,14 @@ async fn drive(app: tauri::AppHandle, mut rx: tokio::sync::mpsc::Receiver<(u64, 
                 }
             }
             _ = tick.tick() => {
-                if listener_failed(&app) {
-                    release(&app).await;
-                    arming.disarm();
+                match listener_condition(&app) {
+                    Condition::Listening => {}
+                    // The listener itself asks for a fresh press afterwards.
+                    Condition::Paused => release(&app).await,
+                    Condition::Failed(_) => {
+                        release(&app).await;
+                        arming.disarm();
+                    }
                 }
                 let state = app.state::<AppState>();
                 let voice = state.voice.lock().await;
@@ -515,30 +541,49 @@ fn accept(app: &tauri::AppHandle, generation: u64, event: PttEvent) -> bool {
     }
     allowed
 }
-/// Stop the listener after a queue overflow or backend error.
-fn listener_failed(app: &tauri::AppHandle) -> bool {
+#[derive(Debug, PartialEq, Eq)]
+enum Condition {
+    Listening,
+    /// Secure input is on: a password field in any app, or a terminal with
+    /// Secure Keyboard Entry. The listener resumes by itself.
+    Paused,
+    Failed(String),
+}
+fn condition(overflow: bool, status: Result<(), ss_input::Error>) -> Condition {
+    if overflow {
+        return Condition::Failed("Input queue overflow; shortcuts stopped".to_owned());
+    }
+    match status {
+        Ok(()) => Condition::Listening,
+        Err(ss_input::Error::SecureInput) => Condition::Paused,
+        Err(e) => Condition::Failed(e.to_string()),
+    }
+}
+fn listener_status(rt: &Runtime) -> Result<(), ss_input::Error> {
+    rt.handle.as_ref().map_or(Ok(()), Handle::status)
+}
+fn listener_paused(app: &tauri::AppHandle) -> bool {
+    let manager = app.state::<InputManager>();
+    let rt = manager.lock();
+    condition(false, listener_status(&rt)) == Condition::Paused
+}
+/// Check the listener, and stop it after a queue overflow or backend error.
+fn listener_condition(app: &tauri::AppHandle) -> Condition {
     let manager = app.state::<InputManager>();
     let mut rt = manager.lock();
     let overflow = manager.overflow.swap(false, Ordering::AcqRel);
-    let failure = overflow
-        .then(|| "Input queue overflow; shortcuts stopped".to_owned())
-        .or_else(|| {
-            rt.handle
-                .as_ref()
-                .and_then(|h| h.status().err())
-                .map(|e| e.to_string())
-        });
-    if let Some(e) = &failure {
-        // The backend stops the tap when access is revoked or secure input
-        // starts; regaining focus starts it again once access is back. A
-        // portal session is the compositor's, and restarting one can prompt.
+    let condition = condition(overflow, listener_status(&rt));
+    if let Condition::Failed(e) = &condition {
+        // The backend stops the tap when access is revoked; regaining focus
+        // starts it again once access is back. A portal session is the
+        // compositor's, and restarting one can prompt.
         rt.retry_on_focus = !overflow && !rt.preferences.portal;
         manager.inhibited.store(true, Ordering::Release);
         stop(&mut rt);
         rt.error.clone_from(e);
         record(&mut rt, "Listener stopped after backend error");
     }
-    failure.is_some()
+    condition
 }
 pub struct TrayControls {
     pub mute: tauri::menu::CheckMenuItem<tauri::Wry>,
@@ -1032,5 +1077,52 @@ mod tests {
             !restarts_on_focus(&rt, &granted),
             "other start failures are not retried on every focus"
         );
+    }
+    #[test]
+    fn secure_input_pauses_the_listener_and_other_errors_stop_it() {
+        let missing = || ss_input::Error::PermissionRequired {
+            permission: ss_input::Permission::InputMonitoring,
+            settings_url: None,
+        };
+        assert_eq!(condition(false, Ok(())), Condition::Listening);
+        assert_eq!(
+            condition(false, Err(ss_input::Error::SecureInput)),
+            Condition::Paused,
+            "it resumes by itself"
+        );
+        assert_eq!(
+            condition(false, Err(missing())),
+            Condition::Failed(missing().to_string())
+        );
+        for status in [Ok(()), Err(ss_input::Error::SecureInput)] {
+            assert!(
+                matches!(condition(true, status), Condition::Failed(_)),
+                "a lost event stops shortcuts, paused or not"
+            );
+        }
+    }
+    #[test]
+    fn a_start_that_loses_access_midway_is_retried_on_focus() {
+        // Access can be revoked after the capability check found it.
+        let mut rt = Runtime {
+            preferences: Preferences {
+                ptt: Some(Binding::key(Code::KeyV)),
+                ..Preferences::default()
+            },
+            ..Runtime::default()
+        };
+        let failed = start_failed(
+            &mut rt,
+            &ss_input::Error::PermissionRequired {
+                permission: ss_input::Permission::InputMonitoring,
+                settings_url: None,
+            },
+        );
+        assert!(failed.message.contains("Input Monitoring"));
+        assert!(restarts_on_focus(&rt, &ss_input::Caps::mock()));
+
+        rt.retry_on_focus = false;
+        start_failed(&mut rt, &ss_input::Error::Unavailable("no tap".into()));
+        assert!(!restarts_on_focus(&rt, &ss_input::Caps::mock()));
     }
 }

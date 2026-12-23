@@ -24,6 +24,8 @@ use tokio::time::timeout;
 
 const DEADLINE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_millis(400);
+/// How long the server lets a sender stay over the media budget.
+const OVER_BUDGET_LIMIT: Duration = Duration::from_secs(5);
 
 struct World {
     endpoint: Endpoint,
@@ -288,16 +290,17 @@ async fn over_bitrate_sender_is_disconnected_without_stopping_other_audio() {
     let _ = own_track(&mut cyr_stream, user_id(&cyr)).await;
     drain(&mut ada_stream).await;
 
-    let flood = packet_with_payload(ada_track, 1_000);
+    // About five times the budget, until the server closes the connection.
     // Paced so the flood leaves ada: a burst larger than the client's small
     // datagram send buffer would be cut down to its newest entries locally.
-    for _ in 0..24 {
-        if ada_conn.send_datagram(flood.clone()).is_err() {
-            break;
+    let flood = packet_with_payload(ada_track, 1_000);
+    let started = tokio::time::Instant::now();
+    let flooding = tokio::spawn(async move {
+        while ada_conn.send_datagram(flood.clone()).is_ok() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-    let notice = timeout(DEADLINE, async {
+    });
+    let notice = timeout(OVER_BUDGET_LIMIT + DEADLINE, async {
         loop {
             let frame = ada_stream.recv().await.unwrap();
             if matches!(frame.msg, Some(Event::Error(_))) {
@@ -307,6 +310,11 @@ async fn over_bitrate_sender_is_disconnected_without_stopping_other_audio() {
     })
     .await
     .unwrap();
+    assert!(
+        started.elapsed() >= OVER_BUDGET_LIMIT,
+        "a short excess must only drop packets"
+    );
+    timeout(DEADLINE, flooding).await.unwrap().unwrap();
     assert_eq!(error_code(&notice), i32::from(v1::ErrorCode::RateLimited));
     assert!(world.server.media_stats().rate_limited >= 3);
 

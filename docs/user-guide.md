@@ -710,9 +710,19 @@ first start listening; you can also grant it in **System Settings → Privacy &
 Security → Input Monitoring**, or with **Open system shortcut
 permissions/settings**. Grant it only if you want global shortcuts. Test
 builds are ad-hoc signed, so a new build can need the permission granted
-again. If you revoke the permission, or a password field takes secure input
-while you hold the key, push-to-talk is released. The game and permission
-checks are still open ([T-049](plan/tasks/T-049-input-macos.md)).
+again. If you revoke the permission, push-to-talk is released and stops until
+you grant it again and return to Sideband.
+
+macOS hides the keyboard from other apps while you type in a password field,
+and while a terminal with **Secure Keyboard Entry** is in front. Push-to-talk
+is then released at once, without the release delay, and all global shortcuts
+pause, including those on mouse buttons. They resume by themselves when you
+leave the field or the terminal. You don’t need to focus Sideband. If you held
+your key the whole time, release it and press it again to speak. You can’t set
+a new key during the pause.
+
+The game, permission and password field checks are still open
+([T-049](plan/tasks/T-049-input-macos.md)).
 
 ### Linux **(unverified)**
 

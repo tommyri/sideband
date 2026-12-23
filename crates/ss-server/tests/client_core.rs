@@ -10,7 +10,7 @@ use ss_client_core::{
 };
 use ss_core::{Id, Permissions};
 use ss_net::{
-    pins::{MemoryPinStore, PinStore},
+    pins::{MemoryPinStore, PinStore, ServerId},
     server::Endpoint,
     tls,
 };
@@ -1322,6 +1322,166 @@ async fn delayed_follow_cannot_take_a_seat_back_from_another_device() {
     assert_eq!(seats(&guest.state().read(), user), seat);
     assert_eq!(active.reconcile(), Membership::Seated);
     active.leave().await.unwrap();
+}
+
+/// Storage whose saved playback settings become unreadable on request.
+#[derive(Default)]
+struct LockedStorage {
+    inner: MemoryStorage,
+    locked: std::sync::atomic::AtomicBool,
+}
+impl LockedStorage {
+    fn lock(&self) {
+        self.locked.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+impl Storage for LockedStorage {
+    fn session(&self, server: &ServerId) -> Result<Option<String>, Error> {
+        self.inner.session(server)
+    }
+    fn save_session(&self, server: &ServerId, token: &str) -> Result<(), Error> {
+        self.inner.save_session(server, token)
+    }
+    fn last_server(&self) -> Result<Option<ServerAddr>, Error> {
+        self.inner.last_server()
+    }
+    fn save_last_server(&self, server: &ServerAddr) -> Result<(), Error> {
+        self.inner.save_last_server(server)
+    }
+    fn user_volume(&self, server: &ServerId, user: Id) -> Result<Option<f32>, Error> {
+        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Error::Storage("settings are locked".into()));
+        }
+        self.inner.user_volume(server, user)
+    }
+}
+/// The guest account signed in again, with its settings in `storage`.
+async fn guest_with(world: &World, storage: Arc<LockedStorage>) -> Client {
+    Client::connect_with_storage(
+        world.address.clone(),
+        common::credentials(&world.address, "guest", ""),
+        world.pins.clone(),
+        storage,
+    )
+    .await
+    .unwrap()
+}
+/// Drops the client's connection, then checks that the automatic return did
+/// not take a voice seat.
+async fn returns_without_a_seat(world: &World, client: &Client) {
+    let mut events = client.subscribe();
+    drop_without_lease(world, client.state().read().own_conn.unwrap());
+    until(client, &mut events, |s| {
+        matches!(s.connection, ConnectionState::Reconnecting { .. })
+    })
+    .await;
+    until(client, &mut events, |s| {
+        s.connection == ConnectionState::Connected
+    })
+    .await;
+    assert_eq!(seats(&client.state().read(), own_id(client)), []);
+}
+
+/// The server grants the seat, then reading the other member's volume fails.
+#[tokio::test]
+async fn a_join_that_fails_after_its_seat_was_granted_leaves_the_room() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    world.guest(&owner).await.close().await;
+    let storage = Arc::new(LockedStorage::default());
+    let guest = guest_with(&world, storage.clone()).await;
+    let user = own_id(&guest);
+    let general = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut watching = owner.subscribe();
+    let present = VoiceSession::start(&owner, general, silent())
+        .await
+        .unwrap();
+    let mut events = guest.subscribe();
+    until(&guest, &mut events, |s| !s.tracks.is_empty()).await;
+
+    storage.lock();
+    assert!(matches!(
+        VoiceSession::start(&guest, general, silent()).await,
+        Err(Error::Storage(_))
+    ));
+    assert_eq!(world.server.voice_members(), 1, "only the owner is left");
+    until(&owner, &mut watching, |s| seats(s, user).is_empty()).await;
+    returns_without_a_seat(&world, &guest).await;
+    assert_eq!(world.server.voice_members(), 1);
+    present.leave().await.unwrap();
+}
+
+/// The old audio is gone once a follow starts, so a failed one gives up the
+/// seat wherever the moderator put it.
+#[tokio::test]
+async fn a_follow_that_fails_leaves_the_room_it_was_moved_to() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    world.guest(&owner).await.close().await;
+    let storage = Arc::new(LockedStorage::default());
+    let guest = guest_with(&world, storage.clone()).await;
+    let user = own_id(&guest);
+    let general = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut events = guest.subscribe();
+    let other = voice_channel(&owner, "Other").await;
+    until(&guest, &mut events, |s| s.channels.contains_key(&other)).await;
+    let present = VoiceSession::start(&owner, other, silent()).await.unwrap();
+    let session = Arc::new(
+        VoiceSession::start(&guest, general, silent())
+            .await
+            .unwrap(),
+    );
+    owner
+        .move_user(v1::MoveUser {
+            user_id: wire(user),
+            channel_id: wire(other),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        changed(&session).await,
+        Membership::Follow { channel: other }
+    );
+
+    storage.lock();
+    assert!(matches!(
+        session.follow(&guest, other, silent()).await,
+        Err(Error::Storage(_))
+    ));
+    assert_eq!(world.server.voice_members(), 1, "only the owner is left");
+    returns_without_a_seat(&world, &guest).await;
+    present.leave().await.unwrap();
+}
+
+/// The server cannot be told while the connection retries. The seat must not
+/// come back with the connection when no audio is left to use it.
+#[tokio::test]
+async fn a_follow_that_fails_offline_does_not_rejoin_after_the_reconnect() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let general = named(&owner.state().read(), "General", v1::ChannelKind::Voice);
+    let mut events = guest.subscribe();
+    let session = Arc::new(
+        VoiceSession::start(&guest, general, silent())
+            .await
+            .unwrap(),
+    );
+    drop_without_lease(&world, session.connection());
+    until(&guest, &mut events, |s| {
+        matches!(s.connection, ConnectionState::Reconnecting { .. })
+    })
+    .await;
+    assert!(matches!(
+        session.follow(&guest, general, silent()).await,
+        Err(Error::Disconnected)
+    ));
+    until(&guest, &mut events, |s| {
+        s.connection == ConnectionState::Connected
+    })
+    .await;
+    assert_eq!(seats(&guest.state().read(), own_id(&guest)), []);
+    assert_eq!(world.server.voice_members(), 0);
 }
 
 /// The call ends when its seat goes while the connection stays up (the

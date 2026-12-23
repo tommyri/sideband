@@ -42,7 +42,7 @@ pub(super) fn require_permission() -> Result<(), Error> {
         let _ = CGRequestListenEventAccess();
         return Err(permission_error());
     }
-    health()
+    Ok(())
 }
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
@@ -51,15 +51,6 @@ unsafe extern "C" {
 pub(super) fn secure_input() -> bool {
     // SAFETY: process-wide Carbon query has no pointer or thread preconditions.
     unsafe { IsSecureEventInputEnabled() != 0 }
-}
-pub(super) fn health() -> Result<(), Error> {
-    if !permitted() {
-        Err(permission_error())
-    } else if secure_input() {
-        Err(Error::SecureInput)
-    } else {
-        Ok(())
-    }
 }
 
 pub(super) struct Tap {
@@ -127,31 +118,32 @@ impl Tap {
             queue,
         })
     }
-    #[allow(
-        clippy::unused_self,
-        reason = "keep the live tap borrowed while callbacks can run"
-    )]
-    pub fn poll(&mut self) {
+}
+impl super::Source for Tap {
+    fn permitted(&self) -> bool {
+        permitted()
+    }
+    fn secure_input(&self) -> bool {
+        secure_input()
+    }
+    fn poll(&mut self) {
         // SAFETY: immutable Core Foundation mode; only this thread runs its loop.
         CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 0.01, true);
     }
-    pub fn next(&mut self) -> Option<Raw> {
+    fn next(&mut self) -> Option<Raw> {
         self.queue.pop().ok()
     }
-    pub fn overflowed(&mut self) -> bool {
+    fn overflowed(&mut self) -> bool {
         // SAFETY: callback only runs synchronously inside poll on this thread.
         std::mem::take(&mut unsafe { &mut *self.callback.get() }.overflow)
     }
-    pub fn discard(&mut self) {
-        while self.next().is_some() {}
-    }
-    pub fn enable(&self) {
+    fn enable(&self) {
         CGEvent::tap_enable(&self.port, true);
     }
-    pub fn key_down(code: u16) -> bool {
+    fn key_down(&self, code: u16) -> bool {
         CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, code)
     }
-    pub fn mouse_down(button: u8) -> bool {
+    fn mouse_down(&self, button: u8) -> bool {
         CGEventSource::button_state(
             CGEventSourceStateID::CombinedSessionState,
             CGMouseButton(u32::from(button)),

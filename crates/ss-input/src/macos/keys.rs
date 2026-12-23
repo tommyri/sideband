@@ -148,12 +148,15 @@ const MODIFIERS: [(u16, u64, u64); 8] = [
 pub(super) struct Decoder {
     keys: [bool; 128],
     buttons: [bool; 5],
+    /// The next event is the first since a pause.
+    pub resumed: bool,
 }
 impl Default for Decoder {
     fn default() -> Self {
         Self {
             keys: [false; 128],
             buttons: [false; 5],
+            resumed: false,
         }
     }
 }
