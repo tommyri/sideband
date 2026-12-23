@@ -364,8 +364,8 @@ to build something that the elements can't do, not before.
 | How many nudges may an app send someone? | Five a day |
 | When do we need a public list of apps? | At around 20 good ones |
 
-The Krillion screens are a draft in FigCraft that isn't on `main` yet. They need
-approval before any interface work.
+The [Krillion screens](../design/README.md#desktop-prototypes) are approved in FigCraft. They
+show Krillion under **Apps**, below the channels.
 
 ## GitHub issue map
 
