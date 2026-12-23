@@ -41,6 +41,11 @@ use self::{
     worker::{Shared, Update, WorkerHandle},
 };
 
+/// Pause before a track list that did not reach the worker is tried again. It
+/// doubles up to [`TRACK_RETRY_MAX`].
+const TRACK_RETRY_FIRST: Duration = Duration::from_millis(20);
+const TRACK_RETRY_MAX: Duration = Duration::from_secs(2);
+
 type AckReceiver = oneshot::Receiver<Result<v1::Ack, Error>>;
 
 /// Where capture samples come from. Test and silent sources avoid hardware.
@@ -274,11 +279,16 @@ impl VoiceSession {
                 self_deaf: config.start_deafened,
             })
             .await?;
-        Self::attach(client, channel, config, events, None).await
+        let session = Self::attach(client, channel, config, events, None).await;
+        if session.is_err() {
+            release_seat(client).await;
+        }
+        session
     }
 
     /// Bind audio to a seat already granted by the server. Only an explicit
     /// join may wait for a new seat. A follow stays on the same connection.
+    /// The caller releases the seat if this fails.
     async fn attach(
         client: &Client,
         mut channel: Id,
@@ -286,6 +296,7 @@ impl VoiceSession {
         mut events: broadcast::Receiver<ClientEvent>,
         following: Option<Id>,
     ) -> Result<Self, Error> {
+        let server = client.address.id()?;
         let deadline = tokio::time::Instant::now() + super::connection::DEADLINE;
         let (initial, connection) = loop {
             if let Some(conn) = following {
@@ -294,7 +305,7 @@ impl VoiceSession {
             let tracks = load_tracks(
                 &client.store,
                 client.storage.clone(),
-                client.address.id()?,
+                server.clone(),
                 channel,
             )
             .await?;
@@ -313,10 +324,16 @@ impl VoiceSession {
             if let Some(conn) = tracks.own_conn {
                 break (tracks, conn);
             }
-            tokio::time::timeout_at(deadline, events.recv())
+            match tokio::time::timeout_at(deadline, events.recv())
                 .await
                 .map_err(|_| Error::Timeout)?
-                .map_err(|_| Error::Disconnected)?;
+            {
+                // After a lag the missed events are in the state already.
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => return Err(Error::Disconnected),
+            }
+            // The next look at the state covers everything queued so far.
+            events = events.resubscribe();
         };
         let (profile, bitrate) = channel_profile(&client.store, channel)?;
         let requested = Arc::new(Mutex::new(SelfState {
@@ -324,7 +341,7 @@ impl VoiceSession {
             deaf: config.start_deafened,
             revision: 0,
         }));
-        let worker = match worker::start(
+        let worker = worker::start(
             profile,
             bitrate,
             config,
@@ -332,28 +349,22 @@ impl VoiceSession {
             client.events.clone(),
         )
         .await
-        {
-            Ok(worker) => worker,
-            Err(error) => {
-                let _ = client.leave_voice(v1::LeaveVoice {}).await;
-                return Err(Error::Voice(error));
-            }
-        };
+        .map_err(Error::Voice)?;
         client.media.video.lock().bind_deafen(&worker.shared.deaf);
         let _ = worker.updates.try_send(Update::Tracks {
             own: initial.own,
             remote: initial.remote,
         });
         let stats = Arc::new(RwLock::new(VoiceStats::default()));
-        let mut tasks = spawn_tasks(
-            client,
+        let mut tasks = spawn_tasks(client, &worker, Arc::clone(&stats), profile, bitrate);
+        tasks.push(tokio::spawn(forward_tracks(
+            client.store.clone(),
+            client.storage.clone(),
+            server.clone(),
             channel,
-            &worker,
-            Arc::clone(&stats),
+            worker.updates.clone(),
             events,
-            profile,
-            bitrate,
-        );
+        )));
         tasks.push(watch_speaking_rights(
             client,
             channel,
@@ -365,7 +376,7 @@ impl VoiceSession {
             commands: client.commands.clone(),
             store: client.store.clone(),
             storage: client.storage.clone(),
-            server: client.address.id()?,
+            server,
             worker: Some(worker),
             tasks,
             stats,
@@ -379,6 +390,11 @@ impl VoiceSession {
     /// its profile and bitrate. Keep live deafen and the host's cue switches.
     ///
     /// Devices are released first when no one else holds the session.
+    ///
+    /// The previous session is used up either way, so a failed follow leaves
+    /// voice, also when the member was moved again meanwhile: no audio is left
+    /// for the seat in any room. Leaving covers this connection only. A seat
+    /// that another device took over stays.
     pub async fn follow(
         self: Arc<Self>,
         client: &Client,
@@ -388,6 +404,20 @@ impl VoiceSession {
         if !self.commands.same_channel(&client.commands) {
             return Err(Error::Protocol("follow needs the call's own client"));
         }
+        let session = self.rebind(client, channel, config).await;
+        if session.is_err() {
+            release_seat(client).await;
+        }
+        session
+    }
+
+    /// The steps of [`Self::follow`], which releases the seat if one fails.
+    async fn rebind(
+        self: Arc<Self>,
+        client: &Client,
+        channel: Id,
+        config: AudioConfig,
+    ) -> Result<Self, Error> {
         let connection = self.connection();
         let _ = current_seat(&client.store, connection)?;
         let config = AudioConfig {
@@ -793,6 +823,15 @@ impl Drop for VoiceSession {
     }
 }
 
+/// Give up this connection's seat after its audio failed. If the server cannot
+/// be told now, the connection worker releases the seat when it can, and does
+/// not rejoin after a reconnect.
+async fn release_seat(client: &Client) {
+    if client.leave_voice(v1::LeaveVoice {}).await.is_err() {
+        client.defer_voice_leave();
+    }
+}
+
 /// Queue a voice command for the current connection without awaiting it.
 fn send_command(
     store: &StateStore,
@@ -1045,13 +1084,57 @@ async fn load_tracks(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Keep the worker's track list equal to the store's until either side stops.
+///
+/// Every attempt reads the current state, so one reload covers all the events
+/// queued before it, and a retry delivers the newest list. The audio worker
+/// is never waited for: a full queue is tried again after a pause.
+async fn forward_tracks(
+    store: StateStore,
+    storage: Arc<dyn Storage>,
+    server: ss_net::pins::ServerId,
+    channel: Id,
+    updates: std::sync::mpsc::SyncSender<Update>,
+    mut events: broadcast::Receiver<ClientEvent>,
+) {
+    loop {
+        match events.recv().await {
+            Ok(ClientEvent::VoiceChanged | ClientEvent::Resynced)
+            | Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Ok(_) => continue,
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+        let mut pause = TRACK_RETRY_FIRST;
+        loop {
+            // Before the read, so a change during it still wakes this task.
+            events = events.resubscribe();
+            match load_tracks(&store, storage.clone(), server.clone(), channel).await {
+                Ok(tracks) => match updates.try_send(Update::Tracks {
+                    own: tracks.own,
+                    remote: tracks.remote,
+                }) {
+                    Ok(()) => break,
+                    Err(std::sync::mpsc::TrySendError::Full(_)) => {
+                        tracing::debug!("voice worker queue is full; retrying the track list");
+                    }
+                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return,
+                },
+                // Once per change. A lasting failure must not fill the log.
+                Err(error) if pause == TRACK_RETRY_FIRST => {
+                    tracing::warn!(%error, "could not load voice tracks; retrying");
+                }
+                Err(_) => {}
+            }
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(TRACK_RETRY_MAX);
+        }
+    }
+}
+
 fn spawn_tasks(
     client: &Client,
-    channel: Id,
     worker: &WorkerHandle,
     published: Arc<RwLock<VoiceStats>>,
-    mut events: broadcast::Receiver<ClientEvent>,
     profile: VoiceProfile,
     bitrate: u32,
 ) -> Vec<JoinHandle<()>> {
@@ -1065,25 +1148,6 @@ fn spawn_tasks(
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => break,
-            }
-        }
-    });
-
-    let store = client.store.clone();
-    let storage = client.storage.clone();
-    let server = client.address.id().ok();
-    let updates = worker.updates.clone();
-    let track_task = tokio::spawn(async move {
-        while let Ok(event) = events.recv().await {
-            if !matches!(event, ClientEvent::VoiceChanged | ClientEvent::Resynced) {
-                continue;
-            }
-            let Some(server) = server.clone() else { break };
-            if let Ok(tracks) = load_tracks(&store, storage.clone(), server, channel).await {
-                let _ = updates.try_send(Update::Tracks {
-                    own: tracks.own,
-                    remote: tracks.remote,
-                });
             }
         }
     });
@@ -1138,7 +1202,7 @@ fn spawn_tasks(
             let _ = event_tx.send(ClientEvent::VoiceStats(snapshot));
         }
     });
-    vec![media_task, track_task, stats_task]
+    vec![media_task, stats_task]
 }
 
 fn public_stats(stats: &worker::WorkerStats, transport: TransportStats) -> VoiceStats {
@@ -1258,5 +1322,172 @@ mod tests {
         let mut remote: Vec<_> = tracks.remote.iter().map(|spec| spec.id).collect();
         remote.sort_unstable();
         assert_eq!(remote, [6, 7], "the other device is heard like anyone else");
+    }
+
+    /// Storage whose saved playback settings can be made unreadable.
+    #[derive(Default)]
+    struct FlakyStorage {
+        failures: std::sync::atomic::AtomicUsize,
+        reads: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Storage for FlakyStorage {
+        fn session(&self, _: &ss_net::pins::ServerId) -> Result<Option<String>, Error> {
+            Ok(None)
+        }
+        fn save_session(&self, _: &ss_net::pins::ServerId, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+        fn last_server(&self) -> Result<Option<crate::ServerAddr>, Error> {
+            Ok(None)
+        }
+        fn save_last_server(&self, _: &crate::ServerAddr) -> Result<(), Error> {
+            Ok(())
+        }
+        fn user_volume(&self, _: &ss_net::pins::ServerId, _: Id) -> Result<Option<f32>, Error> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            let failed = self
+                .failures
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                });
+            if failed.is_ok() {
+                return Err(Error::Storage("settings are busy".into()));
+            }
+            Ok(None)
+        }
+    }
+
+    /// The track task alone, against a store and a stand-in for the worker.
+    struct TrackFeed {
+        store: StateStore,
+        storage: Arc<FlakyStorage>,
+        channel: Id,
+        events: broadcast::Sender<ClientEvent>,
+        updates: std::sync::mpsc::SyncSender<Update>,
+        worker: std::sync::mpsc::Receiver<Update>,
+        task: JoinHandle<()>,
+    }
+
+    impl TrackFeed {
+        /// The event queue holds `events` entries and the worker's one.
+        fn new(events: usize) -> Self {
+            let store = StateStore::default();
+            store
+                .welcome(&v1::Welcome {
+                    user: Some(v1::User {
+                        id: wire(Id::generate()),
+                        ..Default::default()
+                    }),
+                    conn_id: wire(Id::generate()),
+                    snapshot: Some(v1::Snapshot::default()),
+                    ..Default::default()
+                })
+                .unwrap();
+            let storage = Arc::new(FlakyStorage::default());
+            let channel = Id::generate();
+            let (events, receiver) = broadcast::channel(events);
+            let (updates, worker) = std::sync::mpsc::sync_channel(1);
+            let task = tokio::spawn(forward_tracks(
+                store.clone(),
+                storage.clone(),
+                ss_net::pins::ServerId::new("example.test", 443).unwrap(),
+                channel,
+                updates.clone(),
+                receiver,
+            ));
+            Self {
+                store,
+                storage,
+                channel,
+                events,
+                updates,
+                worker,
+                task,
+            }
+        }
+
+        /// Another member joins, as the connection worker reports it.
+        fn join(&self, track_id: u32) {
+            let event = self
+                .store
+                .apply(v1::server_envelope::Msg::TrackAdded(v1::TrackAdded {
+                    track_id,
+                    media_id: track_id,
+                    user_id: wire(Id::generate()),
+                    conn_id: wire(Id::generate()),
+                    kind: v1::TrackKind::Audio.into(),
+                    channel_id: wire(self.channel),
+                    ..Default::default()
+                }))
+                .unwrap();
+            let _ = self.events.send(event);
+        }
+
+        /// The next track list the worker gets, by track id.
+        async fn next(&self) -> Vec<u32> {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match self.worker.try_recv() {
+                        Ok(Update::Tracks { remote, .. }) => {
+                            let mut ids: Vec<_> = remote.iter().map(|track| track.id).collect();
+                            ids.sort_unstable();
+                            return ids;
+                        }
+                        Ok(_) => {}
+                        Err(_) => tokio::time::sleep(Duration::from_millis(5)).await,
+                    }
+                }
+            })
+            .await
+            .expect("the worker never got the track list")
+        }
+    }
+
+    impl Drop for TrackFeed {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lagged_track_task_reloads_once_and_hears_the_next_member() {
+        let feed = TrackFeed::new(4);
+        // Nothing yields here, so the task wakes to an overrun queue.
+        feed.join(1);
+        for _ in 0..20 {
+            let _ = feed.events.send(ClientEvent::VoiceChanged);
+        }
+        assert_eq!(feed.next().await, [1]);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(feed.worker.try_recv().is_err());
+        assert_eq!(
+            feed.storage.reads.load(Ordering::SeqCst),
+            1,
+            "queued events must share one storage read"
+        );
+        feed.join(2);
+        assert_eq!(feed.next().await, [1, 2]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_track_read_is_retried_without_another_event() {
+        let feed = TrackFeed::new(16);
+        feed.storage.failures.store(2, Ordering::SeqCst);
+        feed.join(1);
+        assert_eq!(feed.next().await, [1]);
+    }
+
+    /// The list that arrives once there is room is the newest one.
+    #[tokio::test]
+    async fn a_full_worker_queue_gets_the_newest_tracks_later() {
+        let feed = TrackFeed::new(16);
+        feed.updates.try_send(Update::Bitrate(1)).unwrap();
+        feed.join(1);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        feed.join(2);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(matches!(feed.worker.try_recv(), Ok(Update::Bitrate(1))));
+        assert_eq!(feed.next().await, [1, 2]);
     }
 }
