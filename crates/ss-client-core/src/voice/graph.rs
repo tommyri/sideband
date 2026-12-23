@@ -146,7 +146,14 @@ impl VoiceGraph {
         self.quantum
     }
 
+    /// Send on `track_id`, or send nothing while it is 0. Every voice change
+    /// repeats the current id, which must leave a running burst alone. On a
+    /// new id the old burst is abandoned, because its track is gone, and
+    /// speech that continues opens a burst of its own.
     pub fn set_track_id(&mut self, track_id: u32) {
+        if track_id == self.track_id {
+            return;
+        }
         self.track_id = track_id;
         self.talking = false;
     }
@@ -736,6 +743,84 @@ pub(super) mod tests {
         assert!(graph.snapshot().talking);
     }
 
+    fn push(graph: &mut VoiceGraph, gate: bool, quanta: usize) {
+        let speech = vec![0.1; graph.quantum()];
+        for _ in 0..quanta {
+            graph.push_capture(&speech, gate).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_unchanged_track_id_leaves_the_burst_running() {
+        let mut graph = VoiceGraph::new(VoiceProfile::Voice, 64_000).unwrap();
+        graph.set_track_id(1);
+        // Once between frames and once with half a frame pending.
+        push(&mut graph, true, 4);
+        graph.set_track_id(1);
+        push(&mut graph, true, 3);
+        graph.set_track_id(1);
+        push(&mut graph, true, 1);
+        assert!(graph.snapshot().talking);
+        assert_eq!(
+            flags(&mut graph),
+            [(TALK_START, 0), (0, 960), (0, 1920), (0, 2880)]
+        );
+    }
+
+    #[test]
+    fn a_burst_still_ends_when_the_gate_closes_after_an_unchanged_track_id() {
+        let mut graph = VoiceGraph::new(VoiceProfile::Voice, 64_000).unwrap();
+        graph.set_track_id(1);
+        push(&mut graph, true, 8);
+        graph.set_track_id(1);
+        push(&mut graph, false, 4);
+        assert!(!graph.snapshot().talking);
+        assert_eq!(
+            flags(&mut graph),
+            [
+                (TALK_START, 0),
+                (0, 960),
+                (0, 1920),
+                (0, 2880),
+                (TALK_END, 3840)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_changed_track_id_starts_a_new_burst() {
+        let mut graph = VoiceGraph::new(VoiceProfile::Voice, 64_000).unwrap();
+        graph.set_track_id(1);
+        push(&mut graph, true, 4);
+        assert_eq!(flags(&mut graph), [(TALK_START, 0), (0, 960)]);
+
+        graph.set_track_id(2);
+        push(&mut graph, true, 4);
+        let packets = graph.pop_outgoing();
+        assert!(
+            packets
+                .iter()
+                .all(|packet| DatagramHeader::parse(packet).unwrap().0.track_id == 2)
+        );
+        graph.outgoing = packets;
+        assert_eq!(flags(&mut graph), [(TALK_START, 1920), (0, 2880)]);
+
+        // Without a track nothing is sent, but the capture clock runs on. The
+        // next track opens with its own start, even under the earlier id.
+        graph.set_track_id(0);
+        push(&mut graph, true, 4);
+        assert_eq!(flags(&mut graph), []);
+        graph.set_track_id(2);
+        push(&mut graph, true, 2);
+        assert_eq!(flags(&mut graph), [(TALK_START, 5760)]);
+
+        // Nothing was sent on the new track, so there is no burst to end.
+        graph.set_track_id(3);
+        push(&mut graph, false, 4);
+        assert_eq!(flags(&mut graph), []);
+        assert!(!graph.snapshot().talking);
+    }
+
     fn tone(frame: &mut [f32], channels: usize, start: usize) {
         for index in 0..frame.len() / channels {
             #[allow(clippy::cast_precision_loss)]
@@ -810,6 +895,49 @@ pub(super) mod tests {
             *clock += Duration::from_millis(10);
         }
         peak
+    }
+
+    /// Joins, leaves and mutes in any voice channel repeat the speaker's own
+    /// track id. Listeners must not hear them, even on a jittery network.
+    #[test]
+    fn repeated_track_updates_cause_no_dropouts_under_jitter() {
+        for seed in 1..=3_u64 {
+            let mut sender = VoiceGraph::new(VoiceProfile::Voice, 80_000).unwrap();
+            let mut receiver = VoiceGraph::new(VoiceProfile::Voice, 80_000).unwrap();
+            sender.set_track_id(1);
+            receiver.set_track_id(2);
+            receiver.sync_tracks(&[spec(1, Id::generate())], Duration::ZERO);
+            let mut frame = vec![0.0; sender.quantum()];
+            let mut in_flight: Vec<(Duration, Bytes)> = Vec::new();
+            let mut random = seed;
+            let mut silent = Vec::new();
+            for index in 0..1000_usize {
+                let now = Duration::from_millis(10) * u32::try_from(index).unwrap();
+                if index % 50 == 49 {
+                    sender.set_track_id(1);
+                }
+                tone(&mut frame, sender.channels(), index * 480);
+                sender.push_capture(&frame, true).unwrap();
+                for packet in sender.pop_outgoing() {
+                    random = random
+                        .wrapping_mul(6_364_136_223_846_793_005)
+                        .wrapping_add(1);
+                    let delay = Duration::from_millis((random >> 33) % 31);
+                    in_flight.push((now + delay, packet));
+                }
+                in_flight.sort_by_key(|(arrival, _)| *arrival);
+                let due = in_flight.partition_point(|(arrival, _)| *arrival <= now);
+                for (arrival, packet) in in_flight.drain(..due) {
+                    receiver.push_datagram(&packet, arrival);
+                }
+                receiver.render(now, false);
+                // The first half second covers the start of playback.
+                if index >= 50 && receiver.snapshot().output_rms < 0.01 {
+                    silent.push(index);
+                }
+            }
+            assert!(silent.is_empty(), "seed {seed}: silent blocks {silent:?}");
+        }
     }
 
     #[test]
