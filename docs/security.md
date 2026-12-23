@@ -385,7 +385,15 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Outbound control queues | connection | 32 frames for replies and bus events (the session waits for room); frames other tasks address to it (moves, stream hints, keyframe requests) held past 32 for a 10 s grace, at most 1024, with one pending `SubscriberHint`, one `SubscriberStats` and one `RequestKeyframe` per track and rendition; event bus 1024 behind; one write stalled 10 s | `ServerNotice`, close with code 2; never a dropped frame on an open connection |
 | Guild channel-view diff | session | at most once per 100 ms for a burst of role, override or guild channel changes; DM events never trigger it | — |
 | Session `last_seen_at` write | session token | at most once per 60 s; a token Hello or HTTP request within that reads only | — |
-| Media datagrams | connection | header, track ownership, `SPEAK`, server mute validated; 1.5× the channel profile maximum over 1 s; full send buffers drop | excess dropped and counted; repeated excess gets `RATE_LIMITED` then close; never awaited |
+| Media datagrams | connection | header, track ownership, `SPEAK`, server mute validated; microphone and shared app audio each get a token bucket of 1.5× the profile maximum (headers count) with a 2 s burst; full send buffers drop | excess dropped and counted; still dropping after 5 s, with no 1 s pause between drops, gets `RATE_LIMITED` then close; never awaited |
+
+The media burst lets a sender whose packets were held for up to 2 s, by a
+Wi-Fi stall for example, deliver them all at once and keep talking. A longer
+stall loses the excess, not the connection. In any period of `t` seconds one
+bucket forwards at most `t + 2` seconds of its rate to each listener: 18 kB/s
+for `voice`, 36 kB/s for `music` and app audio, 12 kB/s for `low_latency`.
+A flood at twice that rate or more is disconnected within 7 s, and in about
+5 s when it is much faster.
 
 There is no per-username quota. A token `Hello` uses the general address
 quota. When protected, both token and profile sign-ins also use the shared
