@@ -1055,3 +1055,83 @@ async fn authenticated_resume_accepts_a_reply_before_voice_is_ready() {
     assert_eq!(client.state().read().connection, ConnectionState::Restoring);
     until_connected(&client, &mut events).await;
 }
+
+/// More events than the channel holds arrive while a join waits for its own
+/// track. The join looks at the state again instead of failing.
+#[tokio::test]
+async fn a_voice_join_survives_lagging_behind_the_events() {
+    let mut peer = Peer::new(Duration::ZERO, 1).await;
+    let client = peer.client().await;
+    let mut session = peer.session().await;
+    let mut events = client.subscribe();
+    let room = ss_core::Id::generate();
+    let event = |msg| v1::ServerEnvelope {
+        request_id: 0,
+        msg: Some(msg),
+    };
+    session
+        .events
+        .send(event(Event::ChannelCreated(v1::ChannelCreated {
+            channel: Some(v1::Channel {
+                id: room.as_bytes().to_vec().into(),
+                kind: v1::ChannelKind::Voice.into(),
+                name: "room".into(),
+                effective_permissions: Some(ss_core::Permissions::EVERYONE.bits()),
+                ..Default::default()
+            }),
+        })))
+        .unwrap();
+    timeout(WAIT, async {
+        while !client.state().read().channels.contains_key(&room) {
+            let _ = events.recv().await;
+        }
+    })
+    .await
+    .unwrap();
+    let joining = crate::VoiceSession::start(
+        &client,
+        room,
+        crate::AudioConfig {
+            source: crate::AudioSource::Silent,
+            ..Default::default()
+        },
+    );
+    let seated = async {
+        assert!(matches!(
+            timeout(WAIT, session.commands.recv())
+                .await
+                .unwrap()
+                .unwrap()
+                .msg,
+            Some(Msg::JoinVoice(_))
+        ));
+        // Let the join reach its wait, then overrun it without yielding.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        for _ in 0..300 {
+            let _ = client.events.send(ClientEvent::VoiceChanged);
+        }
+        let (user, conn) = {
+            let state = client.state();
+            let state = state.read();
+            (
+                state.own_user.as_ref().unwrap().id.clone(),
+                state.own_conn.unwrap(),
+            )
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        session
+            .events
+            .send(event(Event::TrackAdded(v1::TrackAdded {
+                track_id: 7,
+                media_id: 7,
+                user_id: user,
+                conn_id: conn.as_bytes().to_vec().into(),
+                kind: v1::TrackKind::Audio.into(),
+                channel_id: room.as_bytes().to_vec().into(),
+                ..Default::default()
+            })))
+            .unwrap();
+    };
+    let (voice, ()) = tokio::join!(joining, seated);
+    voice.unwrap().leave().await.unwrap();
+}

@@ -481,7 +481,11 @@ impl ScreenShareHandle {
                 .get(&track)
                 .is_none_or(|t| (t.media_id == 0) != paused)
             {
-                if !self.valid() || events.recv().await.is_err() {
+                if !self.valid() {
+                    return false;
+                }
+                // After a lag the missed events are in the state already.
+                if let Err(broadcast::error::RecvError::Closed) = events.recv().await {
                     return false;
                 }
             }
@@ -636,6 +640,30 @@ mod tests {
         assert!(handle.wait_for_track(42, false).await);
         handle.store.welcome(&welcome()).unwrap();
         assert!(!handle.wait_for_track(42, false).await);
+    }
+
+    #[tokio::test]
+    async fn waiting_for_a_track_survives_a_lagged_receiver() {
+        let (handle, _receive) = control();
+        let announced = async {
+            // More than the channel holds, before the track is there.
+            for _ in 0..10 {
+                handle.events.send(ClientEvent::VoiceChanged).unwrap();
+            }
+            tokio::task::yield_now().await;
+            let event = handle
+                .store
+                .apply(v1::server_envelope::Msg::TrackAdded(v1::TrackAdded {
+                    track_id: 42,
+                    media_id: 42,
+                    kind: v1::TrackKind::Screen.into(),
+                    ..Default::default()
+                }))
+                .unwrap();
+            let _ = handle.events.send(event);
+        };
+        let (ready, ()) = tokio::join!(biased; handle.wait_for_track(42, false), announced);
+        assert!(ready);
     }
 
     #[tokio::test]
