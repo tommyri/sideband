@@ -167,6 +167,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         notifications::test_notification,
         notifications::preview_notification_sound,
         diagnostics::diagnostics_snapshot,
+        diagnostics::diagnostics_history,
         diagnostics::diagnostics_selection,
         diagnostics::open_diagnostics,
         diagnostics::open_problem_report,
@@ -323,6 +324,9 @@ fn apply_display(
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState::open(&app.path().app_data_dir()?)?;
     profile::management::resume_cleanup(&state);
+    if let Ok(folder) = app.path().app_log_dir() {
+        state.diagnostics.restore(&folder);
+    }
     app.manage(state);
     // macOS dispatches URL opens to the running app without a second
     // process. The main window may be minimized or hidden in the tray.
@@ -338,6 +342,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     notifications::init(app.handle());
     tauri::async_runtime::spawn(profile::relay::watch(app.handle().clone()));
     tauri::async_runtime::spawn(voice::watch(app.handle().clone()));
+    tauri::async_runtime::spawn(diagnostics::watch(app.handle().clone()));
     let about = PredefinedMenuItem::about(
         app,
         Some("About this test build"),

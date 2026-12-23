@@ -426,9 +426,11 @@ impl Devices {
             match stream.set_muted(muted) {
                 Ok(()) => self.voice_muted = muted,
                 Err(error) => {
-                    let _ = events.send(ClientEvent::VoiceDevice(VoiceDeviceState::Unavailable(
-                        error,
-                    )));
+                    let _ = events.send(ClientEvent::VoiceDevice(VoiceDeviceState::Unavailable {
+                        direction: None,
+                        cause: "Apple voice processing",
+                        message: error,
+                    }));
                 }
             }
         }
@@ -485,7 +487,12 @@ impl Devices {
         events: &tokio::sync::broadcast::Sender<ClientEvent>,
     ) {
         if !std::mem::replace(&mut self.notified[slot], true) {
-            send_device_error(events, error);
+            let direction = match (&self.recover, slot) {
+                (Recover::Duplex { .. }, _) => None,
+                (Recover::Portable { .. }, 0) => Some(Direction::Capture),
+                (Recover::Portable { .. }, _) => Some(Direction::Playback),
+            };
+            send_device_error(events, direction, error);
         }
     }
 
@@ -725,14 +732,14 @@ fn open_portable(
     let capture = match host.open_capture(config.input_device.as_ref(), capture_config) {
         Ok(capture) => capture,
         Err(error) => {
-            send_device_error(events, &error);
+            send_device_error(events, Some(Direction::Capture), &error);
             return Err(error.to_string());
         }
     };
     let playback = match host.open_playback(config.output_device.as_ref(), GraphConfig::STEREO) {
         Ok(playback) => playback,
         Err(error) => {
-            send_device_error(events, &error);
+            send_device_error(events, Some(Direction::Playback), &error);
             return Err(error.to_string());
         }
     };
@@ -807,7 +814,7 @@ fn open_previous(
                 capture_config,
                 previous.start_muted,
             )
-            .inspect_err(|error| send_device_error(events, error))
+            .inspect_err(|error| send_device_error(events, None, error))
             .ok();
             let missing = unit.is_none();
             let mut devices = Devices::from_duplex(
@@ -843,7 +850,7 @@ fn open_voice_processing_devices(
         config.start_muted,
     )
     .map_err(|error| {
-        send_device_error(events, &error);
+        send_device_error(events, None, &error);
         error.to_string()
     })?;
     let voice_mode = device::microphone_mode_status().active;
@@ -1646,11 +1653,20 @@ fn notify_device_event(events: &tokio::sync::broadcast::Sender<ClientEvent>, eve
     let _ = events.send(ClientEvent::VoiceDevice(state));
 }
 
-fn send_device_error(events: &tokio::sync::broadcast::Sender<ClientEvent>, error: &device::Error) {
+/// `direction` is `None` for Apple's unit, which carries both.
+fn send_device_error(
+    events: &tokio::sync::broadcast::Sender<ClientEvent>,
+    direction: Option<Direction>,
+    error: &device::Error,
+) {
     let state = if matches!(error, device::Error::PermissionDenied) {
         VoiceDeviceState::PermissionDenied
     } else {
-        VoiceDeviceState::Unavailable(error.to_string())
+        VoiceDeviceState::Unavailable {
+            direction,
+            cause: error.category(),
+            message: error.to_string(),
+        }
     };
     let _ = events.send(ClientEvent::VoiceDevice(state));
 }
@@ -2608,15 +2624,22 @@ mod tests {
         /// Route changes and stream errors the worker reported, in order.
         fn reported(
             events: &mut tokio::sync::broadcast::Receiver<ClientEvent>,
-        ) -> (Vec<(Route, Route)>, usize) {
+        ) -> (Vec<(Route, Route)>, Vec<Option<Direction>>) {
             let mut routes = Vec::new();
-            let mut errors = 0;
+            let mut errors = Vec::new();
             while let Ok(event) = events.try_recv() {
                 match event {
                     ClientEvent::VoiceDevice(VoiceDeviceState::Routes { capture, playback }) => {
                         routes.push((capture, playback));
                     }
-                    ClientEvent::VoiceDevice(VoiceDeviceState::Unavailable(_)) => errors += 1,
+                    ClientEvent::VoiceDevice(VoiceDeviceState::Unavailable {
+                        direction,
+                        cause,
+                        ..
+                    }) => {
+                        assert_eq!(cause, "no device");
+                        errors.push(direction);
+                    }
                     _ => {}
                 }
             }
@@ -2692,7 +2715,11 @@ mod tests {
                 ],
                 "{label}"
             );
-            assert_eq!(errors, 1, "{label}: one notice, not one per retry");
+            assert_eq!(
+                errors,
+                [Some(direction)],
+                "{label}: one notice, not one per retry"
+            );
         }
 
         #[test]
@@ -2761,7 +2788,7 @@ mod tests {
                 ],
                 "{label}"
             );
-            assert_eq!(errors, 0, "{label}");
+            assert_eq!(errors, [], "{label}");
         }
 
         #[test]
@@ -2828,7 +2855,7 @@ mod tests {
                 [(wanted, wanted), (missing, missing), (wanted, wanted)],
                 "announce={announce}"
             );
-            assert_eq!(errors, 1, "announce={announce}");
+            assert_eq!(errors, [None], "announce={announce}");
         }
 
         #[test]

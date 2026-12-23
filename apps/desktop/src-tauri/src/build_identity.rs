@@ -27,6 +27,13 @@ pub(crate) fn alpha() -> bool {
     embedded().channel == "alpha"
 }
 
+/// Version and commit, for the support log.
+pub(crate) fn short() -> String {
+    let build = embedded();
+    let commit = build.commit.get(..8).unwrap_or(&build.commit);
+    format!("version {} ({commit})", build.version)
+}
+
 pub(crate) fn about() -> AboutMetadata<'static> {
     let build = embedded();
     let details = format!(

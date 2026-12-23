@@ -151,6 +151,10 @@ it, even if you disconnect.
    filename and location. Use a new filename. Share it yourself with
    someone you trust. Sideband sends nothing automatically.
 
+Sideband keeps connection and sound measurements from the last 12 hours in a
+file on your computer. It holds no names, addresses or messages. Reports do
+not include it yet. See [what it holds and where it is](testing-app.md#diagnostics-history).
+
 **Discard** clears the draft. It leaves previously saved files and
 clipboard contents alone. See [testing instructions](testing-app.md#live-diagnostics)
 for the measurements and guided tests.
