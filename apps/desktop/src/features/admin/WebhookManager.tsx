@@ -61,7 +61,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
   const { rows, loading, hasMore } = list
   const paused = !connected || list.waiting || !!lost
   // Without the first list, a lost answer can't be told from an older webhook.
-  const starting = loading && !rows.length
+  const starting = !list.known
   const error = failed || list.error
   useAdminChanges(server, list.refreshInBackground)
   useEffect(() => {

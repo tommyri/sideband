@@ -1,8 +1,6 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from 'react'
 import { onChatEvent } from '../chat/api'
-import { useWaiting } from './useWrite'
-
-const retryMs = 5000
+import { useRetry, useWaiting } from './useWrite'
 
 type Updates<T> = {
   server: string
@@ -49,7 +47,8 @@ export function useSettingsUpdates<T>({
   }
   // Compare with the revision and edits at *completion*. An icon download
   // can take long enough to let an editor start typing during a clean read.
-  const { waiting, checked, recheck } = useWaiting(enabled)
+  const { waiting, failures, checked, failed: retry, recheck } = useWaiting(enabled)
+  useRetry(failures, refresh)
   const held = busy || (covered && !waiting)
   const accept = useEffectEvent((next: T) => {
     if (waiting) {
@@ -62,7 +61,8 @@ export function useSettingsUpdates<T>({
   })
   const reject = useEffectEvent((error: unknown) => {
     failed(error)
-    return waiting
+    // Nothing can be saved before this has been read again.
+    retry()
   })
   useEffect(() => {
     completed.current = -1
@@ -80,7 +80,6 @@ export function useSettingsUpdates<T>({
   useEffect(() => {
     if (!enabled || held || completed.current === request) return
     let active = true
-    let retry: ReturnType<typeof setTimeout> | undefined
     void read(server).then(
       (snapshot) => {
         if (!active) return
@@ -90,13 +89,11 @@ export function useSettingsUpdates<T>({
       (error) => {
         if (!active) return
         completed.current = request
-        // Nothing can be saved before this has been read again.
-        if (reject(error)) retry = setTimeout(refresh, retryMs)
+        reject(error)
       },
     )
     return () => {
       active = false
-      clearTimeout(retry)
     }
   }, [held, enabled, read, request, server])
   const uncover = useEffectEvent(() => {

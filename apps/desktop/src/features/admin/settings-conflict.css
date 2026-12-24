@@ -36,7 +36,8 @@ dialog.settings-review > p,
 .server-settings-fields > .settings-conflict {
   margin-bottom: -6px;
 }
-section.reaction-limits .settings-conflict {
+section.reaction-limits .settings-conflict,
+.emoji-limits .settings-conflict {
   margin: 22px 0 -8px;
 }
 

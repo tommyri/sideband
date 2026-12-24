@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { AdminChannel } from '../../lib/generated/AdminChannel'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
+import { channelMoved, channelStale } from './channels'
 export function ChannelMove({
   channel,
   channels,
   busy,
   paused,
+  connected,
   save,
   cancel,
 }: {
@@ -13,18 +15,26 @@ export function ChannelMove({
   channels: AdminChannel[]
   busy: boolean
   paused: boolean
+  connected: boolean
   save: (action: ChannelAdminAction) => Promise<void>
   cancel: () => void
 }) {
   const [parent, setParent] = useState(channel.parentId ?? '')
   const [position, setPosition] = useState(channel.position + 1)
   const [error, setError] = useState('')
-  const unavailable = !channels.some((c) => c.id === channel.id)
+  const current = channels.find((c) => c.id === channel.id)
+  // Its own move can be in the list before the answer arrives.
+  const moved = !busy && !paused && channelMoved(channel, channels)
+  const unavailable = !current || moved
   const invalidPosition = !Number.isInteger(position) || position < 1 || position > 2147483647
   return (
     <section className="channel-editor channel-move" aria-label="Move channel">
       <h3>Move {channel.name}</h3>
-      {unavailable && <p role="alert">This channel is no longer available.</p>}
+      {moved ? (
+        <p role="alert">{channelStale}</p>
+      ) : (
+        !current && <p role="alert">This channel is no longer available.</p>
+      )}
       <form
         noValidate
         onSubmit={(e) => {
@@ -95,7 +105,7 @@ export function ChannelMove({
           <button
             type="button"
             className="button secondary"
-            disabled={busy || paused}
+            disabled={busy || !connected}
             onClick={cancel}
           >
             Cancel

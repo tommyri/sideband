@@ -131,8 +131,17 @@ pub(super) fn settings_error(error: ss_client_core::Error) -> ApiError {
         {
             ApiError::new("conflict", message)
         }
+        ss_client_core::Error::Http(http) if unanswered(&http) => {
+            ApiError::new("unanswered", http.to_string())
+        }
         other => api_error(other),
     }
+}
+
+/// The request may have reached the server, but no answer came back. A change
+/// may have been made. Not so when it was never sent, or was answered.
+fn unanswered(error: &reqwest::Error) -> bool {
+    !(error.is_builder() || error.is_connect() || error.is_redirect() || error.is_status())
 }
 
 async fn project(
@@ -247,7 +256,10 @@ pub async fn upload_server_icon(
         .client(&server)
         .ok_or_else(|| ApiError::new("disconnected", "Server is disconnected"))?;
     let session = client.attachment_session().await.map_err(api_error)?;
-    session.upload_server_icon(bytes).await.map_err(api_error)
+    session
+        .upload_server_icon(bytes)
+        .await
+        .map_err(settings_error)
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -292,4 +304,75 @@ pub async fn welcome_page(
         change: snapshot.change.map(Into::into),
         field_changes: snapshot.field_changes.into_iter().map(Into::into).collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::settings_error;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn put(port: u16, client: reqwest::ClientBuilder) -> Result<(), ss_client_core::Error> {
+        client
+            .no_proxy()
+            .build()?
+            .put(format!("http://127.0.0.1:{port}/"))
+            .body("{}")
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await?;
+        Ok(())
+    }
+
+    /// Reads the request, sends `reply` and closes, or keeps the connection
+    /// open without a word when there is none.
+    async fn code(reply: Option<&'static str>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = [0; 1024];
+            assert!(stream.read(&mut request).await.unwrap() > 0);
+            match reply {
+                Some(reply) => stream.write_all(reply.as_bytes()).await.unwrap(),
+                None => std::future::pending().await,
+            }
+        });
+        let client = reqwest::Client::builder().timeout(Duration::from_millis(500));
+        let error = put(port, client).await.unwrap_err();
+        server.abort();
+        settings_error(error).code
+    }
+
+    #[tokio::test]
+    async fn only_a_request_without_an_answer_is_unanswered() {
+        assert_eq!(code(None).await, "unanswered");
+        assert_eq!(code(Some("")).await, "unanswered");
+        assert_eq!(
+            code(Some("HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\n{")).await,
+            "unanswered"
+        );
+        // Answered.
+        assert_eq!(
+            code(Some(
+                "HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n"
+            ))
+            .await,
+            "client"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_request_that_was_never_sent_is_a_plain_failure() {
+        // Nothing listens on a port that was just given back.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let error = put(port, reqwest::Client::builder()).await.unwrap_err();
+        assert_eq!(settings_error(error).code, "client");
+        let refused = ss_client_core::Error::Protocol("Choose an image up to 2 MiB");
+        assert_eq!(settings_error(refused).code, "client");
+    }
 }

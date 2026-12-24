@@ -5,7 +5,7 @@ import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { errorText } from '../chat/api'
 import { useSettingsUpdates, settingsConflict } from '../admin/useSettingsUpdates'
-import { interrupted, interruption, sameValue, useWrite } from '../admin/useWrite'
+import { interrupted, interruption, sameValue, stillFailed, useWrite } from '../admin/useWrite'
 import { uploadServerIcon } from '../admin/serverSettingsApi'
 import { AdminSurface } from '../settings/AdminSurface'
 import { Dialog } from './Dialog'
@@ -167,7 +167,7 @@ export function WelcomeEditor({
     },
     failed: (e) => setError(errorText(e)),
     returned: (next) => {
-      setError('')
+      setError(stillFailed)
       if (!lost || !opening) return false
       settle()
       if (lost.reset ? !hasContent(next.page) : sameValue(lost.page, next.page)) {
@@ -247,30 +247,28 @@ export function WelcomeEditor({
   }
   async function save(reset = false) {
     if (!draft || !opening || busy || paused || newer || (!reset && !validate())) return
-    const change = { reset, page: draft.page }
+    const { coverImage, page } = draft
+    const { revision } = opening
+    const { cover } = page
+    const upload = async () => {
+      if (!coverImage) throw new Error('Choose the cover image again.')
+      const id = await uploadServerIcon(server.id, coverImage.slice(coverImage.indexOf(',') + 1))
+      return { reset, page: { ...page, cover: { ...cover!, id } } }
+    }
     setError('')
     setPopup(null)
     try {
-      const reply = await send(change, async (live) => {
-        const { revision } = opening
-        const { cover } = change.page
-        if (!reset && cover && !cover.id) {
-          if (!draft.coverImage) throw new Error('Choose the cover image again.')
-          const id = await uploadServerIcon(
+      const reply = await send(
+        { reset, page },
+        ({ page }) => {
+          if (!reset) setDraft({ ...draft, page })
+          return welcomePage(
             server.id,
-            draft.coverImage.slice(draft.coverImage.indexOf(',') + 1),
+            reset ? { action: 'reset', revision } : { action: 'publish', revision, page },
           )
-          live()
-          change.page = { ...change.page, cover: { ...cover, id } }
-          setDraft({ ...draft, page: change.page })
-        }
-        return welcomePage(
-          server.id,
-          reset
-            ? { action: 'reset', revision }
-            : { action: 'publish', revision, page: change.page },
-        )
-      })
+        },
+        !reset && cover && !cover.id ? upload : undefined,
+      )
       if (reply) published(reply.answer, reset)
       else recheck()
     } catch (e) {

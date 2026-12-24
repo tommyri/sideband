@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react'
 import { errorText } from '../../lib/errors'
-import { interrupted, interruption, useWrite } from '../admin/useWrite'
+import { interrupted, interruption, useReviewing, useWrite } from '../admin/useWrite'
 import {
   applyUploads,
   formatBytes,
@@ -65,17 +65,15 @@ export function Cleanup(props: Props) {
   const reviewAction = useRef<HTMLButtonElement>(null)
   const nextFocus = useRef<'start' | 'review' | null>(null)
   const formId = useId()
-  const live = useRef(props.connected)
-  useLayoutEffect(() => {
-    live.current = props.connected
-  }, [props.connected])
   const [draft, setDraft] = useState(() => newDraft('largerThan'))
   const { connected, waiting, recheck } = props
-  const [reviewing, setReviewing] = useState(false)
+  const { reviewing, begin } = useReviewing(connected)
   const { send, saving, lost, settle } = useWrite<Removal>(connected)
   const busy = connected && (reviewing || saving)
   const paused = !connected || waiting || !!lost
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+  // The result before this removal says that nothing was removed. That isn't known now.
+  if (lost && outcome) setOutcome(null)
 
   // Review actions are disabled while awaiting the dialog. Restore focus
   // after it closes and the destination controls can accept it again.
@@ -136,12 +134,12 @@ export function Cleanup(props: Props) {
     nextFocus.current = 'review'
     const { rule, description } = proposal
     const change: Change = { kind: 'cleanup', rule }
-    setReviewing(true)
+    const step = begin()
     setNotice('')
     let confirmed = false
     try {
       const preview = await reviewUploads(serverId, change)
-      if (!content.current || content.current.closest('[hidden]')) return
+      if (!step.live() || !content.current || content.current.closest('[hidden]')) return
       const count = preview.usage.files
       if (!count) {
         setOutcome({ kind: 'none' })
@@ -152,7 +150,7 @@ export function Cleanup(props: Props) {
         description,
         usage: preview.usage,
       })
-      if (!content.current) return
+      if (!step.live() || !content.current) return
       if (!confirmed) {
         if (outcome?.kind === 'stale') setOutcome(null)
         return
@@ -170,9 +168,9 @@ export function Cleanup(props: Props) {
         setOutcome({ kind: 'done', usage, detail: byRule ? description : '' })
       }
       // A read failure after commit must never offer to apply the change again.
-      await refresh().catch((e) => setNotice(errorText(e)))
+      await refresh().catch((e) => step.live() && setNotice(errorText(e)))
     } catch (error) {
-      if (!live.current || !content.current || content.current.closest('[hidden]')) return
+      if (!step.live() || !content.current || content.current.closest('[hidden]')) return
       if (!isConflict(error)) setNotice(errorText(error))
       else if (!confirmed && rule.kind === 'selection') {
         // The server won't identify a missing or newly hidden file. Reload
@@ -183,7 +181,7 @@ export function Cleanup(props: Props) {
         await refresh().catch((e) => setNotice(errorText(e)))
       } else setOutcome({ kind: 'stale', proposal })
     } finally {
-      setReviewing(false)
+      step.end()
     }
   }
 

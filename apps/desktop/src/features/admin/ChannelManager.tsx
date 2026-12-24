@@ -5,12 +5,18 @@ import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { errorText } from '../chat/api'
 import { refreshVoice } from '../voice/store'
-import { channelAction, channelChanged, channelOutcome, channelSnapshot } from './channels'
+import {
+  channelAction,
+  channelChanged,
+  channelMoved,
+  channelOutcome,
+  channelSnapshot,
+} from './channels'
 import { ChannelEditor } from './ChannelEditor'
 import { ChannelMove } from './ChannelMove'
 import { ChannelManagerTable, type ChannelChoice, type ChannelDrag } from './ChannelManagerTable'
 import { accessDenied, useAdminChanges } from './useAdminChanges'
-import { interrupted, interruption, useOutcome, useWaiting, useWrite } from './useWrite'
+import { interrupted, interruption, useOutcome, useRetry, useWaiting, useWrite } from './useWrite'
 import './admin.css'
 import './channel-manager.css'
 type Props = { server: string; view: ServerView; connected: boolean; close: () => void }
@@ -49,7 +55,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
   const [data, setData] = useState<ChannelAdminSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
   const { send, saving: busy, lost, settle } = useWrite<Change>(connected)
-  const { waiting, checked, recheck } = useWaiting(connected)
+  const { waiting, failures, checked, failed, recheck } = useWaiting(connected)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
@@ -79,13 +85,13 @@ function ChannelPanel({ server, view, connected, close }: Props) {
           setData(null)
           setMode(null)
           setDrag(null)
-        }
+        } else failed()
         setLoadError(errorText(e))
       } finally {
         if (alive.current && revision === generation.current) setLoading(false)
       }
     },
-    [server, permitted, connected, checked],
+    [server, permitted, connected, checked, failed],
   )
   useEffect(() => {
     alive.current = true
@@ -102,6 +108,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
       requests.current++
     }
   }, [load])
+  useRetry(failures, () => void load(true))
   useAdminChanges(server, () => void load(true), { kinds: ['channelsChanged'] })
   const mutate = async (action: ChannelAdminAction) => {
     if (!permitted || busy || paused || !data) return
@@ -165,7 +172,11 @@ function ChannelPanel({ server, view, connected, close }: Props) {
           mode.kind !== 'create' &&
           (mode.kind === 'edit'
             ? channelChanged(mode.channel, data)
-            : !data.channels.some((c) => c.id === mode.channel.id)))
+            : !data.channels.some((c) => c.id === mode.channel.id) ||
+              (mode.kind === 'move' &&
+                !busy &&
+                !paused &&
+                channelMoved(mode.channel, data.channels))))
       }
       onEscape={drag ? () => setDrag(null) : undefined}
     >
@@ -216,6 +227,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               snapshot={data}
               busy={busy}
               paused={paused}
+              connected={connected}
               save={mutate}
               cancel={() => setMode(null)}
             />
@@ -227,6 +239,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               snapshot={data}
               busy={busy}
               paused={paused}
+              connected={connected}
               save={mutate}
               cancel={() => setMode(null)}
             />
@@ -238,6 +251,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               channels={data.channels}
               busy={busy}
               paused={paused}
+              connected={connected}
               save={mutate}
               cancel={() => setMode(null)}
             />
@@ -280,7 +294,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               </button>
               <button
                 className="button secondary"
-                disabled={busy || paused}
+                disabled={busy || !connected}
                 onClick={() => setMode(null)}
               >
                 Cancel

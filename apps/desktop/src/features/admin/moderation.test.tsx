@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MemberManager } from './MemberManager'
 import { invokeBridge } from '../../lib/tauri'
@@ -209,4 +209,31 @@ it('keeps the confirmation when an interrupted ban was not made', async () => {
   await screen.findByText('Couldn’t save.')
   expect(screen.getByRole('button', { name: 'Confirm action' })).toBeEnabled()
   expect(calls).toHaveLength(1)
+})
+it('can always leave an action after reconnecting, and reads again by itself', async () => {
+  const ui = render(panel(true))
+  await screen.findByText('Guest')
+  const ban = () =>
+    fireEvent.click(
+      within(screen.getByText('Guest').closest('tr')!).getByRole('button', { name: 'Ban' }),
+    )
+  ban()
+  fireEvent.change(screen.getByLabelText('Type guest to confirm'), { target: { value: 'guest' } })
+  ui.rerender(panel(false))
+  vi.useFakeTimers()
+  try {
+    vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+    ui.rerender(panel(true))
+    await act(async () => {})
+    expect(screen.getByRole('button', { name: 'Confirm action' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancel action' })).toBeEnabled()
+    await act(async () => vi.advanceTimersByTime(5000))
+    expect(screen.getByRole('button', { name: 'Confirm action' })).toBeEnabled()
+    expect(screen.queryByRole('alert')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel action' }))
+  expect(screen.queryByLabelText('Type guest to confirm')).toBeNull()
+  expect(calls).toHaveLength(0)
 })

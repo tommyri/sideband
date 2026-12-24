@@ -119,6 +119,8 @@ export function usePages<T extends { id: string }>({
   return {
     rows: current?.rows ?? [],
     hasMore: !!current?.hasMore,
+    /** The list was read at least once, however old it is. */
+    known: !!current,
     loading: enabled && !!read && (busy || (!current && !error)),
     error: enabled ? error : '',
     waiting,

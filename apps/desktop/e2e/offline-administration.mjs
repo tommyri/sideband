@@ -81,6 +81,10 @@ export async function checkOfflineAdministration(page, url) {
     const webhooks = []
     window.changeRole = (permissions) => (roles[1].permissions = permissions)
     window.roleSaves = 0
+    window.emojiLimits = { imageBytes: 131072, frames: 50, emoji: 1000, addsPer10Minutes: 30 }
+    window.emojiSaves = []
+    /** Where another administrator moved a channel. */
+    window.moved = {}
     const install = () => {
       const { invoke } = window.__TAURI_INTERNALS__
       window.__TAURI_INTERNALS__.invoke = async (command, args) => {
@@ -111,6 +115,25 @@ export async function checkOfflineAdministration(page, url) {
               revokedAt: null,
             })
             return { id: webhooks[0].id, url: 'https://nightshift.example/hooks/one-time-secret' }
+          case 'get_emoji':
+            return structuredClone({
+              supported: true,
+              current: true,
+              emoji: [],
+              limits: window.emojiLimits,
+              ceilings: { imageBytes: 524288, frames: 100, emoji: 5000, addsPer10Minutes: 100 },
+            })
+          case 'set_emoji_limits': {
+            const { serverId: _, ...limits } = args.input
+            window.emojiSaves.push(limits)
+            return { ...Object.assign(window.emojiLimits, limits) }
+          }
+          case 'channel_admin_snapshot': {
+            const snapshot = await invoke(command, args)
+            for (const channel of snapshot.channels)
+              Object.assign(channel, window.moved[channel.id])
+            return snapshot
+          }
           default:
             return invoke(command, args)
         }
@@ -277,6 +300,45 @@ export async function checkOfflineAdministration(page, url) {
   await shot('Invite-Back_online')
   await button('Dismiss').click()
   await dialog.getByText(/no longer shown/).waitFor({ state: 'detached' })
+
+  // What someone else changed meanwhile is never overwritten without a review.
+  await chooseTool(page, 'Emoji')
+  await button('Limits').click()
+  const frames = dialog.getByLabel('Animation frames', { exact: true })
+  await frames.fill('40')
+  await connection('reconnecting')
+  await lost.waitFor()
+  await page.evaluate(() => (window.emojiLimits.frames = 20))
+  await connection('connected')
+  await dialog.getByText('Emoji limits changed. Editor unknown.').waitFor()
+  assert.equal(await frames.inputValue(), '40')
+  assert.ok(await button('Save limits').isDisabled())
+  await fits()
+  await shot('Changed-Emoji_limits')
+  await button('Review changes').click()
+  const review = page.getByRole('dialog', { name: 'Review emoji limits' })
+  await review.getByRole('radio', { name: 'Mine · 40' }).check()
+  await shot('Changed-Review_emoji_limits')
+  await review.getByRole('button', { name: 'Apply choices' }).click()
+  assert.deepEqual(await page.evaluate(() => window.emojiSaves), [])
+  await button('Save limits').click()
+  await dialog.getByText('Emoji limits saved.').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.emojiSaves), [{ frames: 40 }])
+
+  await chooseTool(page, 'Manage channels')
+  await dialog
+    .getByRole('row', { name: /Green Room/ })
+    .getByRole('button', { name: 'Move', exact: true })
+    .click()
+  await connection('reconnecting')
+  await lost.waitFor()
+  await page.evaluate(() => (window.moved.voice = { position: 7 }))
+  await connection('connected')
+  await dialog.getByText(/^This channel changed or was removed on the server\./).waitFor()
+  assert.ok(await button('Move channel').isDisabled())
+  await fits()
+  await shot('Changed-Move_channel')
+  await button('Cancel').click()
 
   // Lost access discards the edits at once. Nothing brings them back.
   await chooseTool(page, 'Roles and permissions')

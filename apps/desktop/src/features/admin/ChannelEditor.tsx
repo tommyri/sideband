@@ -3,7 +3,7 @@ import type { AdminChannel } from '../../lib/generated/AdminChannel'
 import type { ChannelFields } from '../../lib/generated/ChannelFields'
 import type { ChannelAdminSnapshot } from '../../lib/generated/ChannelAdminSnapshot'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
-import { channelChanged, channelKind, validFields } from './channels'
+import { channelChanged, channelKind, channelStale, validFields } from './channels'
 import { errorText } from '../chat/api'
 export function ChannelEditor({
   original,
@@ -11,6 +11,7 @@ export function ChannelEditor({
   snapshot,
   busy,
   paused,
+  connected,
   save,
   cancel,
 }: {
@@ -20,6 +21,7 @@ export function ChannelEditor({
   busy: boolean
   /** Offline, or not read again since. The text can still be selected. */
   paused: boolean
+  connected: boolean
   save: (action: ChannelAdminAction) => Promise<void>
   cancel: () => void
 }) {
@@ -59,12 +61,7 @@ export function ChannelEditor({
   return (
     <section className="channel-editor" aria-label={title}>
       <h3>{title}</h3>
-      {stale && (
-        <p role="alert">
-          This channel changed or was removed on the server. Cancel and reopen the editor to load
-          its latest settings.
-        </p>
-      )}
+      {stale && <p role="alert">{channelStale}</p>}
       <form
         onSubmit={(event) => {
           event.preventDefault()
@@ -218,7 +215,7 @@ export function ChannelEditor({
           <button
             type="button"
             className="button secondary"
-            disabled={busy || paused}
+            disabled={busy || !connected}
             onClick={cancel}
           >
             Cancel

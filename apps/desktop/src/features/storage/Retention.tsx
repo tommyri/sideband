@@ -1,8 +1,15 @@
 import { useAdminEdits } from '../settings/adminSection'
 import { ChevronDown } from 'lucide-react'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { errorText } from '../../lib/errors'
-import { interrupted, interruption, sameValue, useOutcome, useWrite } from '../admin/useWrite'
+import {
+  interrupted,
+  interruption,
+  sameValue,
+  useOutcome,
+  useReviewing,
+  useWrite,
+} from '../admin/useWrite'
 import {
   applyUploads,
   formatPeriod,
@@ -31,12 +38,8 @@ export function Retention({
 }: StorageProps) {
   const { policy } = overview
   const content = useRef<HTMLDivElement>(null)
-  const live = useRef(connected)
-  useLayoutEffect(() => {
-    live.current = connected
-  }, [connected])
   const feedbackId = useId()
-  const [reviewing, setReviewing] = useState(false)
+  const { reviewing, begin } = useReviewing(connected)
   const { send, saving, lost, settle } = useWrite<Sent>(connected)
   const busy = connected && (reviewing || saving)
   const [failed, setFailed] = useState('')
@@ -83,12 +86,12 @@ export function Retention({
   async function save() {
     const period = forever ? null : { value, unit }
     const change: Change = { kind: 'retention', period, revision }
-    setReviewing(true)
+    const step = begin()
     setNotice('')
     setFailed('')
     try {
       const review = await reviewUploads(serverId, change)
-      if (!content.current || content.current.closest('[hidden]')) return
+      if (!step.live() || !content.current || content.current.closest('[hidden]')) return
       if (period) {
         const next = formatPeriod(period)
         const confirmed = await confirmReview({
@@ -97,22 +100,22 @@ export function Retention({
           usage: review.usage,
           retention: true,
         })
-        if (!confirmed || !content.current) return
+        if (!confirmed || !step.live() || !content.current) return
       }
-      const reply = await send({ period, revision }, () =>
-        applyUploads(serverId, change, review.token),
-      )
+      const reply = await send({ period, revision }, async () => {
+        await applyUploads(serverId, change, review.token)
+        return refresh().then(() => '', errorText)
+      })
       if (!reply) {
         // Keep the edits as they were sent, whatever the server has now.
         setDraft(fields)
         recheck()
         return
       }
-      setNotice('Changes saved')
-      await refresh().catch((error) => setNotice(errorText(error)))
+      setNotice(reply.answer || 'Changes saved')
       setDraft(null)
     } catch (error) {
-      if (!live.current) return
+      if (!step.live()) return
       if (!isConflict(error)) return setNotice(errorText(error))
       // A match can change during review even if the period did not.
       setDraft(fields)
@@ -120,7 +123,7 @@ export function Retention({
       if (latest && latest.policy.revision === revision)
         setNotice('Uploads changed. Review changes again.')
     } finally {
-      setReviewing(false)
+      step.end()
     }
   }
 
@@ -180,7 +183,7 @@ export function Retention({
             {!invalid && <p>Measured from the upload date.</p>}
           </div>
         )}
-        {lost || failed ? (
+        {lost || (failed && !stale) ? (
           <div className="retention-note" role="alert">
             <strong>{lost ? interruption(connected) : failed}</strong>
           </div>

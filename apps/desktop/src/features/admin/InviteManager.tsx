@@ -61,7 +61,7 @@ export function InviteManager({
   const { rows, loading, hasMore } = list
   const paused = !connected || list.waiting || !!lost
   // Without the first list, a lost answer can't be told from an older invite.
-  const starting = loading && !rows.length
+  const starting = !list.known
   useOutcome(lost, connected && !list.waiting, (change) => {
     settle()
     if (change.kind === 'revoke') {

@@ -153,10 +153,15 @@ export function roleOutcome(
     case 'delete':
       return judge(!ids(after).includes(action.role), true)
     case 'move': {
-      const order = ids(before).filter((id) => id !== action.role)
-      const place = action.before === null ? order.length : order.indexOf(action.before)
-      order.splice(place, 0, action.role)
-      return judge(order.join() === ids(after).join(), ids(before).join() === ids(after).join())
+      const wanted = ids(before).filter((id) => id !== action.role)
+      const place = action.before === null ? wanted.length : wanted.indexOf(action.before)
+      wanted.splice(place, 0, action.role)
+      // Someone may have added or deleted other roles meanwhile.
+      const shared = (list: string[], other: RoleSnapshot) =>
+        list.filter((id) => ids(other).includes(id)).join()
+      const now = shared(ids(after), before)
+      const untouched = shared(ids(before), after) === now
+      return judge(!untouched && shared(wanted, after) === now, untouched)
     }
     case 'assign': {
       const member = after.members.find((m) => m.id === action.member)

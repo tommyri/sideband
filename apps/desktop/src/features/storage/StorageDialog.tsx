@@ -1,5 +1,5 @@
 import { AdminSection } from '../settings/adminSection'
-import { useWaiting } from '../admin/useWrite'
+import { useRetry, useWaiting } from '../admin/useWrite'
 import { X } from 'lucide-react'
 import {
   useContext,
@@ -36,7 +36,7 @@ export function StorageDialog({ server, view, connected = true, initial, close }
   const dialog = useRef<HTMLDialogElement>(null)
   const request = useRef(0)
   const [overview, setOverview] = useState(initial)
-  const { waiting, checked, recheck } = useWaiting(connected)
+  const { waiting, failures, checked, failed, recheck } = useWaiting(connected)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [tab, setTab] = useState<StorageTab>(initial ? 'retention' : 'overview')
@@ -63,12 +63,16 @@ export function StorageDialog({ server, view, connected = true, initial, close }
         }
         return next
       } catch (err) {
-        if (background && sequence === request.current) setError(errorText(err))
+        if (sequence === request.current) {
+          if (background) setError(errorText(err))
+          failed()
+        }
         throw err
       }
     },
-    [server.id, checked],
+    [server.id, checked, failed],
   )
+  useRetry(failures, () => void refresh(true).catch(() => {})) // Already shown in the panel.
 
   useLayoutEffect(() => {
     if (embedded) return

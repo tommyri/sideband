@@ -1,10 +1,10 @@
 import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ModerationPage } from '../../lib/generated/ModerationPage'
 import { moderateMember, moderationPage } from './moderation'
 import { errorText } from '../chat/api'
-import { interrupted, interruption, useWaiting, useWrite } from './useWrite'
+import { interrupted, interruption, useRetry, useWaiting, useWrite } from './useWrite'
 import './admin.css'
 type Props = { server: string; connected: boolean; permitted: boolean; close: () => void }
 type Target = { kind: 'kick' | 'ban' | 'unban'; id: string; username: string; banned?: boolean }
@@ -42,7 +42,6 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
   const [cursors, setCursors] = useState<(string | null)[]>([null])
   const [loading, setLoading] = useState(true)
   const { send, saving: busy, lost, settle } = useWrite<Target>(connected)
-  const { waiting, checked, recheck } = useWaiting(connected)
   const [error, setError] = useState('')
   const [uncertain, setUncertain] = useState('')
   const [notice, setNotice] = useState('')
@@ -51,6 +50,9 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
   const [duration, setDuration] = useState('86400')
   const [confirmation, setConfirmation] = useState('')
   const [revision, setRevision] = useState(0)
+  const again = useCallback(() => setRevision((v) => v + 1), [])
+  const { waiting, failures, checked, failed, recheck } = useWaiting(connected)
+  useRetry(failures, again)
   const allowed = connected && permitted
   const paused = !connected || waiting || !!lost
   const before = cursors[cursors.length - 1]
@@ -76,12 +78,14 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
         checked()
       })
       .catch((e) => {
-        if (alive.current && generation.current === current) setError(errorText(e))
+        if (!alive.current || generation.current !== current) return
+        setError(errorText(e))
+        failed()
       })
       .finally(() => {
         if (alive.current && generation.current === current) setLoading(false)
       })
-  }, [server, allowed, bans, before, search, revision, checked])
+  }, [server, allowed, bans, before, search, revision, checked, failed])
   // The answer to an action was lost. Ask the server; never send it again.
   useEffect(() => {
     if (!lost || !allowed || waiting) return
@@ -110,7 +114,7 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
     setError('')
     setUncertain('')
     setPage(null)
-    setRevision((v) => v + 1)
+    again()
   }
   const select = (next: Target) => {
     setTarget(next)
@@ -147,7 +151,7 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
       if (!alive.current) return
       if (!reply) {
         recheck()
-        setRevision((v) => v + 1)
+        again()
         return
       }
       setNotice(done[target.kind](target.username))
@@ -452,7 +456,7 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                 <button
                   type="button"
                   className="button secondary"
-                  disabled={busy || paused}
+                  disabled={busy || !connected}
                   onClick={() => {
                     setTarget(null)
                     setUncertain('')

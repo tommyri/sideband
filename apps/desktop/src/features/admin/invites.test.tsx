@@ -420,3 +420,12 @@ it('keeps the list when a background refresh fails', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Timed out')
   expect(screen.getByText('00000001')).toBeInTheDocument()
 })
+it('creates nothing until the list was read, so an older invite is not taken for it', async () => {
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+  render(<InviteManager server={server} view={view} connected close={() => {}} />)
+  await screen.findByText('Timed out')
+  expect(screen.getByRole('button', { name: 'Create invite' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await screen.findByText('00000001')
+  expect(screen.getByRole('button', { name: 'Create invite' })).toBeEnabled()
+})

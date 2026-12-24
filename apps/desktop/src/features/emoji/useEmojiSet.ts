@@ -125,8 +125,9 @@ const arrive = (server: string): Wait => {
  * there are no limits to show, and an answer without them later leaves the
  * set shown as it was. A failed read, or no fetched set within
  * `LOAD_TIMEOUT_MS` of arriving or of `retry`, gives `failed`; `retry` reads
- * the set again at once. While not `connected` the last set stays as it was,
- * and `waiting` lasts until the shell has the server's own set again.
+ * the set again at once. `waiting` starts when no longer `connected` and lasts
+ * until the shell has the server's own set again. Until then the last set
+ * stays as it was, also when a read fails.
  */
 export function useManagedEmojiSet(
   server: string,
@@ -169,8 +170,8 @@ export function useManagedEmojiSet(
     // An unchanged set sends no event, so ask until the shell has it.
     const check = () => {
       const now = emojiSetState(server)
-      if (now.answers === answers || now.error) return
-      if (loaded(now.set) && now.set.current) checked()
+      if (now.answers === answers) return
+      if (!now.error && loaded(now.set) && now.set.current) checked()
       else timer ??= setTimeout(() => setAsked((n) => n + 1), RECHECK_MS)
     }
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -183,7 +184,7 @@ export function useManagedEmojiSet(
   }, [waiting, connected, server, checked, asked])
   const timedOut: ManagedEmoji = { state: 'failed', error: null }
   const emoji: ManagedEmoji =
-    !connected && wait.shown
+    (!connected || waiting) && wait.shown
       ? { state: 'ready', ...wait.shown }
       : wait.since !== null && state.answers === wait.since
         ? wait.timedOut
@@ -196,5 +197,14 @@ export function useManagedEmojiSet(
             : wait.timedOut
               ? timedOut
               : { state: 'loading' }
-  return { emoji, retry, waiting, recheck }
+  return {
+    emoji,
+    retry,
+    waiting,
+    // Ask again even when it was still waiting.
+    recheck: () => {
+      recheck()
+      setAsked((n) => n + 1)
+    },
+  }
 }

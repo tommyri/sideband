@@ -453,6 +453,32 @@ it('compares every kind of lost change with the roles the server has now', () =>
       after((d) => d.roles.reverse()),
     ),
   ).toBe('changed')
+  // Someone added or deleted another role meanwhile.
+  const added = { ...data.roles[1]!, id: 'added' }
+  const up = (d: RoleSnapshot) => d.roles.unshift(d.roles.splice(1, 1)[0]!)
+  expect(
+    roleOutcome(
+      move,
+      data,
+      after((d) => (up(d), d.roles.splice(1, 0, added))),
+    ),
+  ).toBe('saved')
+  expect(
+    roleOutcome(
+      move,
+      data,
+      after((d) => d.roles.splice(1, 0, added)),
+    ),
+  ).toBe('unsaved')
+  const four = after((d) => d.roles.splice(2, 0, added))
+  const without = (id: string, from: RoleSnapshot) => ({
+    ...from,
+    roles: from.roles.filter((r) => r.id !== id),
+  })
+  expect(roleOutcome(move, four, without('added', after(up)))).toBe('saved')
+  expect(roleOutcome(move, four, without('added', data))).toBe('unsaved')
+  // Nothing that is left shows whether it was moved past the deleted role.
+  expect(roleOutcome(move, data, without('manager', data))).toBe('unsaved')
   const assign = { kind: 'assign' as const, member: 'guest', roles: ['helper'], expected: [] }
   expect(roleOutcome(assign, data, data)).toBe('unsaved')
   expect(

@@ -28,6 +28,32 @@ export function channelChanged(original: AdminChannel, { channels }: ChannelAdmi
     )
   )
 }
+export const channelStale =
+  'This channel changed or was removed on the server. Cancel and reopen the editor to load its latest settings.'
+/** The channel is no longer where the Move form found it. */
+export function channelMoved(original: AdminChannel, channels: AdminChannel[]) {
+  const current = channels.find((channel) => channel.id === original.id)
+  return (
+    !!current && (current.parentId !== original.parentId || current.position !== original.position)
+  )
+}
+/** The server puts a position past the end last. Channels hidden from this
+ * account may follow the last one shown, so being last here proves nothing:
+ * the channel must also have moved, past every channel it was shown with. */
+function movedToEnd(channel: AdminChannel, before: AdminChannel[], after: AdminChannel[]) {
+  const siblings = (channels: AdminChannel[]) =>
+    channels
+      .filter((c) => c.parentId === channel.parentId)
+      .sort((a, b) => a.position - b.position)
+      .map((c) => c.id)
+  const was = before.find(({ id }) => id === channel.id)
+  const order = siblings(before).filter((id) => id !== channel.id)
+  return (
+    !!was &&
+    (was.parentId !== channel.parentId || channel.position > was.position) &&
+    [...order, channel.id].join() === siblings(after).join()
+  )
+}
 const hasFields = (channel: AdminChannel, fields: ChannelFields) =>
   channel.name === fields.name &&
   channel.topic === fields.topic &&
@@ -54,12 +80,10 @@ export function channelOutcome(
   if (!channel) return false
   if (action.kind === 'edit') return hasFields(channel, action.fields)
   if (action.kind !== 'move') return false
-  // The server puts a position past the end last.
-  const last = Math.max(
-    ...channels.filter((c) => c.parentId === channel.parentId).map((c) => c.position),
-  )
+  if (channel.parentId !== action.parentId) return false
   return (
-    channel.parentId === action.parentId && channel.position === Math.min(action.position, last)
+    channel.position === action.position ||
+    (channel.position < action.position && movedToEnd(channel, before.channels, channels))
   )
 }
 export function validFields(

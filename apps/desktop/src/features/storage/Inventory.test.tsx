@@ -378,3 +378,57 @@ it.each([
     )
   expect(applyUploads).toHaveBeenCalledTimes(1)
 })
+
+function reconnecting() {
+  const props = {
+    serverId: 'server',
+    overview,
+    channelKinds: new Map([['general', 2]]),
+    recheck: vi.fn(),
+    selectTab: vi.fn(),
+    close: vi.fn(),
+    refresh: vi.fn<StorageProps['refresh']>().mockResolvedValue(overview),
+    confirmReview: vi.fn<StorageProps['confirmReview']>().mockResolvedValue(true),
+    setNotice: vi.fn(),
+  }
+  const show = (connected: boolean) => (
+    <Inventory {...props} tab="files" connected={connected} waiting={!connected} />
+  )
+  const ui = render(show(true))
+  return { ...props, online: (connected: boolean) => ui.rerender(show(connected)) }
+}
+
+it('stops a review when the connection drops', async () => {
+  let answer!: (value: typeof review) => void
+  vi.mocked(reviewUploads).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+  const { online, confirmReview } = reconnecting()
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Live set/ }))
+  remove()
+  online(false)
+  online(true)
+  expect(button('Review removal')).toBeEnabled()
+  await act(async () => answer(review))
+  expect(confirmReview).not.toHaveBeenCalled()
+  expect(applyUploads).not.toHaveBeenCalled()
+})
+
+it('does not say that nothing was removed after an interrupted second review', async () => {
+  const { online, setNotice } = reconnecting()
+  vi.mocked(applyUploads)
+    .mockRejectedValueOnce({ code: 'conflict' })
+    .mockReturnValueOnce(new Promise(() => {}))
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Live set/ }))
+  remove()
+  fireEvent.click(await screen.findByRole('button', { name: 'Review again' }))
+  await waitFor(() => expect(applyUploads).toHaveBeenCalledTimes(2))
+  online(false)
+  await waitFor(() => expect(screen.queryByText(/No files were removed/)).toBeNull())
+  expect(screen.getByRole('alert')).toHaveTextContent('Your changes may have been saved.')
+  vi.mocked(reviewUploads).mockRejectedValue({ code: 'conflict' })
+  online(true)
+  await waitFor(() =>
+    expect(setNotice).toHaveBeenLastCalledWith('The matching files have changed.'),
+  )
+  expect(screen.queryByText(/No files were removed/)).toBeNull()
+  expect(applyUploads).toHaveBeenCalledTimes(2)
+})

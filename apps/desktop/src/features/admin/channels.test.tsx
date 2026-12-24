@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ChannelManager } from './ChannelManager'
-import { validFields } from './channels'
+import { channelOutcome, validFields } from './channels'
 import { channelDrop } from './channelDrop'
 import { invokeBridge } from '../../lib/tauri'
 import { receiveChatEvent } from '../chat/api'
@@ -502,4 +502,87 @@ it.each(['refused', 'revoked'])('removes the channels and an open editor when %s
   expect(screen.queryByLabelText('Name')).toBeNull()
   expect(screen.queryByRole('table')).toBeNull()
   expect(screen.getByRole('alert')).toBeInTheDocument()
+})
+
+const manager = (connected: boolean) => (
+  <ChannelManager server="server" view={view} connected={connected} close={() => {}} />
+)
+it.each([
+  ['New channel', 'Create channel', 'Cancel'],
+  ['Edit', 'Save changes', 'Cancel'],
+  ['Move', 'Move channel', 'Cancel'],
+])(
+  'can always leave %s after reconnecting, and reads again by itself',
+  async (open, save, leave) => {
+    const ui = render(manager(true))
+    await screen.findByText('Lounge')
+    const scope = open === 'New channel' ? screen : within(row('Lounge'))
+    fireEvent.click(scope.getByRole('button', { name: open }))
+    ui.rerender(manager(false))
+    vi.useFakeTimers()
+    try {
+      vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+      ui.rerender(manager(true))
+      await act(async () => {})
+      expect(screen.getByRole('button', { name: save })).toBeDisabled()
+      expect(screen.getByRole('button', { name: leave })).toBeEnabled()
+      await act(async () => vi.advanceTimersByTime(5000))
+      expect(screen.getByRole('button', { name: save })).toBeEnabled()
+    } finally {
+      vi.useRealTimers()
+    }
+    fireEvent.click(screen.getByRole('button', { name: leave }))
+    expect(screen.queryByRole('button', { name: save })).toBeNull()
+  },
+)
+
+it('does not undo a move made by someone else while offline', async () => {
+  let list = snapshot.channels
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'channel_admin_snapshot' ? { ...snapshot, channels: list } : undefined,
+  )
+  const ui = render(manager(true))
+  await screen.findByText('Lounge')
+  fireEvent.click(within(row('Lounge')).getByRole('button', { name: 'Move' }))
+  ui.rerender(manager(false))
+  list = [category, text, { ...voice, parentId: null, position: 1 }]
+  ui.rerender(manager(true))
+  await screen.findByText(/^This channel changed or was removed on the server/)
+  expect(screen.getByRole('button', { name: 'Move channel' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  fireEvent.click(within(row('Lounge')).getByRole('button', { name: 'Move' }))
+  expect(screen.getByLabelText('Category')).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Move channel' })).toBeEnabled()
+  expect(actionCalls()).toHaveLength(0)
+})
+
+it('tells an unsent move past the end from one that was made', () => {
+  const at = (...positions: [string, number][]) => ({
+    ...snapshot,
+    channels: positions.map(([id, position]) => ({ ...text, id, position })),
+  })
+  const before = at(['a', 0], ['b', 1])
+  const end = (channel: string) => ({
+    kind: 'move' as const,
+    channel,
+    parentId: 'category',
+    position: 9,
+  })
+  // Hidden channels may follow the last one shown.
+  expect(channelOutcome(end('b'), before, before)).toBe(false)
+  expect(channelOutcome(end('b'), before, at(['a', 0], ['b', 3]))).toBe(true)
+  expect(channelOutcome(end('a'), before, before)).toBe(false)
+  expect(channelOutcome(end('a'), before, at(['b', 0], ['a', 1]))).toBe(true)
+  // Another channel was deleted above it, or added below it.
+  expect(channelOutcome(end('b'), before, at(['b', 0]))).toBe(false)
+  expect(channelOutcome(end('b'), before, at(['a', 0], ['b', 1], ['c', 2]))).toBe(false)
+  const exact = { ...end('b'), position: 0 }
+  expect(channelOutcome(exact, before, at(['b', 0], ['a', 1]))).toBe(true)
+  expect(channelOutcome(exact, before, before)).toBe(false)
+  const root = { ...end('b'), parentId: null }
+  const moved = {
+    ...before,
+    channels: [before.channels[0]!, { ...before.channels[1]!, parentId: null, position: 4 }],
+  }
+  expect(channelOutcome(root, before, moved)).toBe(true)
 })

@@ -619,6 +619,81 @@ describe('Emoji limits', () => {
     },
   )
 
+  it('asks for a review when someone else changed the same limit while offline', async () => {
+    const saves: unknown[] = []
+    const read = vi.mocked(invokeBridge).getMockImplementation()!
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+      if (command !== 'set_emoji_limits') return read(command, args)
+      const { input } = args as { input: { frames: number } }
+      saves.push(input)
+      return { ...set.limits!, frames: input.frames }
+    })
+    const page = (connected: boolean) => (
+      <EmojiAdmin server={summary} view={view} connected={connected} />
+    )
+    const ui = render(page(true))
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Limits' }))
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '40' } })
+    ui.rerender(page(false))
+    set.limits = { ...limits, frames: 20 }
+    ui.rerender(page(true))
+    await screen.findByText('Emoji limits changed. Editor unknown.')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Review changes' })).toBeEnabled(),
+    )
+    expect(screen.getByRole('button', { name: 'Save limits' })).toBeDisabled()
+    expect(screen.getByLabelText('Animation frames')).toHaveValue('40')
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+    const review = within(screen.getByRole('dialog', { name: 'Review emoji limits' }))
+    expect(review.getByText('Both changed · Was 50')).toBeInTheDocument()
+    expect(review.getByRole('radio', { name: 'Server · 20' })).toBeInTheDocument()
+    fireEvent.click(review.getByRole('radio', { name: 'Mine · 40' }))
+    fireEvent.click(review.getByRole('button', { name: 'Apply choices' }))
+    expect(saves).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Save limits' }))
+    await screen.findByText('Emoji limits saved.')
+    expect(saves).toEqual([{ serverId: 'a', frames: 40 }])
+    expect(screen.queryByText('Review changes')).toBeNull()
+  })
+
+  it('keeps the edits when the first read after reconnecting fails, and reads again', async () => {
+    const page = (connected: boolean) => (
+      <EmojiAdmin server={summary} view={view} connected={connected} />
+    )
+    const ui = render(page(true))
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Limits' }))
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '40' } })
+    ui.rerender(page(false))
+    const read = vi.mocked(invokeBridge).getMockImplementation()!
+    let failures = 0
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+      if (command !== 'get_emoji' || failures) return read(command, args)
+      failures++
+      throw { code: 'client', message: 'Could not be read' }
+    })
+    ui.rerender(page(true))
+    await waitFor(() => expect(failures).toBe(1))
+    expect(screen.getByLabelText('Animation frames')).toHaveValue('40')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save limits' })).toBeEnabled(), {
+      timeout: 3000,
+    })
+    expect(screen.getByLabelText('Animation frames')).toHaveValue('40')
+  })
+
+  it('compares only with limits that changed after they were edited', async () => {
+    await openLimits()
+    fireEvent.change(screen.getByLabelText('Animation frames'), { target: { value: '40' } })
+    set.limits = { ...limits, imageBytes: 65536 }
+    emit({ serverId: 'a', change: { kind: 'limits', limits: set.limits, ceilings } })
+    await waitFor(() => expect(screen.getByLabelText('Image size')).toHaveValue('64'))
+    // This edit starts from the value that is shown now.
+    fireEvent.change(screen.getByLabelText('Image size'), { target: { value: '32' } })
+    expect(screen.queryByText('Review changes')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Save limits' })).toBeEnabled()
+  })
+
   it('leaves without asking when nothing is unsaved', async () => {
     await openLimits()
     fireEvent.click(screen.getByRole('button', { name: 'Back to Emoji' }))

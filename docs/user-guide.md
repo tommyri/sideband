@@ -1162,7 +1162,8 @@ in an animated GIF, the most emoji on the server and how many emoji one
 member can add in 10 minutes. Each takes a whole number from 1 up to the
 maximum the server operator set, shown under the field. The limits apply to
 new emoji; lowering one keeps the emoji the server already has. Changes are
-recorded in the audit log.
+recorded in the audit log. If someone else changes a limit you are editing,
+choose **Review changes** to compare the two before saving.
 
 ### Move members between voice rooms
 

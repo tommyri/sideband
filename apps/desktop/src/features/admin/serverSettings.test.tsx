@@ -396,3 +396,38 @@ it('adds a write-only password, then confirms before removing it', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Remove password' }))
   await waitFor(() => expect(current.fields.serverPasswordRequired).toBe(false))
 })
+
+it.each(['the connection drops', 'the upload gets no answer'])(
+  'keeps a new icon that was never saved because %s',
+  async (how) => {
+    const ui = mount()
+    await screen.findByDisplayValue('Friends')
+    fireEvent.change(screen.getByLabelText(/^Choose icon/), {
+      target: { files: [new File(['mine'], 'icon.png', { type: 'image/png' })] },
+    })
+    const icon = async () => (await screen.findByAltText('Server icon preview')).getAttribute('src')
+    const chosen = await icon()
+    const answer = vi.mocked(invokeBridge).getMockImplementation()!
+    vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+      if (command !== 'upload_server_icon') return answer(command, args)
+      if (how === 'the connection drops') return new Promise(() => {})
+      throw { code: 'timeout', message: 'Timed out' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    if (how === 'the connection drops') {
+      ui.rerender(<ServerSettings server="server" connected={false} permitted close={() => {}} />)
+      expect(screen.queryByText(/may have been saved/)).toBeNull()
+      ui.rerender(<ServerSettings server="server" connected permitted close={() => {}} />)
+    }
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled())
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Couldn’t save. Your changes are still here.',
+    )
+    expect(screen.queryByText('Server settings saved.')).toBeNull()
+    expect(await icon()).toBe(chosen)
+    vi.mocked(invokeBridge).mockImplementation(answer)
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await screen.findByText('Server settings saved.')
+    expect(current.fields.iconId).toBe('uploaded-icon')
+  },
+)

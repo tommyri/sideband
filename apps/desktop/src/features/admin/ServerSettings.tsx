@@ -8,7 +8,7 @@ import { ReactionLimits } from './reactions/ReactionLimits'
 import { SettingsConflict } from './SettingsConflict'
 import { compareSettings, type SettingsKey, type StagedIcon } from './settingsMerge'
 import { settingsConflict, useSettingsUpdates } from './useSettingsUpdates'
-import { interrupted, interruption, sameValue, useWrite } from './useWrite'
+import { interrupted, interruption, sameValue, stillFailed, useWrite } from './useWrite'
 import { AdminSurface } from '../settings/AdminSurface'
 import { Registration, AccessConfirmation } from './Registration'
 import './admin.css'
@@ -72,7 +72,7 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
     },
     failed: (error) => setError(errorText(error)),
     returned: (next) => {
-      setError('')
+      setError(stillFailed)
       if (!lost || !snapshot) return false
       settle()
       // The server never shows a password, so a save with one can't be confirmed.
@@ -165,19 +165,22 @@ function SettingsPanel({ server, connected, permitted, close, reactions = false 
         fields: { ...fields, name: fields.name.trim() },
         password: !!needsPassword,
       }
-      const reply = await send(change, async (live) => {
-        if (icon) {
-          const iconId = icon.uploadedId ?? (await uploadServerIcon(server, icon.data))
-          live()
-          change.fields = { ...change.fields, iconId }
-          setIcon({ ...icon, uploadedId: iconId })
-        }
-        return saveServerSettings(
-          server,
-          change.fields,
-          needsPassword ? (password ?? undefined) : undefined,
-        )
-      })
+      const upload = async () => {
+        const iconId = icon!.uploadedId ?? (await uploadServerIcon(server, icon!.data))
+        return { ...change, fields: { ...change.fields, iconId } }
+      }
+      const reply = await send(
+        change,
+        ({ fields }) => {
+          if (icon) setIcon({ ...icon, uploadedId: fields.iconId! })
+          return saveServerSettings(
+            server,
+            fields,
+            needsPassword ? (password ?? undefined) : undefined,
+          )
+        },
+        icon ? upload : undefined,
+      )
       if (!alive.current) return
       if (reply) {
         apply(reply.answer)
