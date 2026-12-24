@@ -622,6 +622,20 @@ fn is_new_live_message(view: &crate::State, message: &v1::Message) -> bool {
         .is_none_or(|channel| channel.last_message_id.as_ref() != Some(&message.id))
 }
 
+/// The message this event deleted or gave a new text. An update also brings a
+/// link preview or drops an expired file, which leaves `edited_at` as it was:
+/// absent unless the message was edited before. An edited message then counts
+/// again, which is harmless. The cached text cannot tell them apart, because a
+/// history page can overtake the event.
+fn revised_message(event: &Event) -> Option<ss_core::Id> {
+    let message = match event {
+        Event::MessageUpdated(update) => update.message.as_ref().filter(|m| m.edited_at.is_some()),
+        Event::MessageDeleted(delete) => delete.message.as_ref(),
+        _ => None,
+    }?;
+    ss_core::Id::try_from(message.id.as_ref()).ok()
+}
+
 struct Runner {
     pages: Option<WelcomePages>,
     address: ServerAddr,
@@ -674,6 +688,7 @@ impl Runner {
                 .cloned(),
             _ => None,
         };
+        let revised = revised_message(&message);
         let route = match &message {
             Event::TrackAdded(t) => Some((t.track_id, t.media_id, t.app_audio)),
             Event::TrackRemoved(t) => Some((t.track_id, 0, false)),
@@ -685,6 +700,9 @@ impl Runner {
         }
         let removed = matches!(event, ClientEvent::Removed { .. });
         let _ = self.events.send(event);
+        if let Some(message) = revised {
+            let _ = self.events.send(ClientEvent::MessageRevised { message });
+        }
         if let Some(message) = received
             && let (Ok(channel), Ok(message)) = (
                 ss_core::Id::try_from(message.channel_id.as_ref()),
@@ -1928,6 +1946,48 @@ mod pump_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_edits_and_deletions_revise_a_message() {
+        let key = ss_core::Id::generate();
+        let message = |edited_at| {
+            Some(v1::Message {
+                id: key.as_bytes().to_vec().into(),
+                edited_at,
+                ..Default::default()
+            })
+        };
+        let updated = |edited_at| {
+            Event::MessageUpdated(v1::MessageUpdated {
+                message: message(edited_at),
+                nonce: None,
+            })
+        };
+        assert_eq!(revised_message(&updated(Some(1))), Some(key));
+        assert_eq!(
+            revised_message(&Event::MessageDeleted(v1::MessageDeleted {
+                message: message(None),
+                nonce: None,
+            })),
+            Some(key)
+        );
+        // A late link preview, a new message and a reaction.
+        assert_eq!(revised_message(&updated(None)), None);
+        assert_eq!(
+            revised_message(&Event::MessageCreated(v1::MessageCreated {
+                message: message(None),
+                nonce: None,
+            })),
+            None
+        );
+        assert_eq!(
+            revised_message(&Event::ReactionAdded(v1::ReactionAdded {
+                message_id: key.as_bytes().to_vec().into(),
+                ..Default::default()
+            })),
+            None
+        );
+    }
 
     #[test]
     fn live_notifications_reject_cached_echoes_and_snapshot_overlap() {

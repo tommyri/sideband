@@ -4037,6 +4037,9 @@ mod voice_room_chat;
 #[path = "client_core/catch_up.rs"]
 mod catch_up;
 
+#[path = "client_core/revisions.rs"]
+mod revisions;
+
 #[tokio::test]
 #[allow(
     clippy::too_many_lines,

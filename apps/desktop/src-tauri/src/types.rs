@@ -331,6 +331,9 @@ pub enum ClientEventPayload {
     MessagesChanged {
         channel: String,
     },
+    MessageRevised {
+        message: String,
+    },
     VoiceChanged,
     VoiceStats {
         stats: VoiceStatsPayload,
