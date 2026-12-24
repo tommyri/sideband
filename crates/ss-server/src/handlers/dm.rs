@@ -1,9 +1,11 @@
 //! `CreateDm`, `LeaveDm`, `AddDmMembers`, `ListDms`, and group-DM renames.
 //!
-//! A 1:1 conversation is unique per unordered pair. A group conversation is
-//! created fresh and holds the caller plus two to nine other people. Members
-//! receive `VIEW|SEND|ATTACH` from [`ss_core::Permissions::resolve`]; roles
-//! do not apply. Disabled and banned users cannot be added.
+//! A 1:1 conversation is unique per unordered pair. Naming only yourself opens
+//! your own conversation: a DM whose one member is you, also unique. A group
+//! conversation is created fresh and holds the caller plus two to nine other
+//! people. Members receive `VIEW|SEND|ATTACH` from
+//! [`ss_core::Permissions::resolve`]; roles do not apply. Disabled and banned
+//! users cannot be added.
 //!
 //! Every DM a member is in goes into their `Welcome`, so group DMs are capped
 //! per creator and per member ([`limits::GROUP_DMS_PER_CREATOR`],
@@ -68,9 +70,9 @@ impl DirectMessages {
         }
     }
 
-    /// Opens a 1:1 DM or creates a group DM.
+    /// Opens a 1:1 DM or the caller's own conversation, or creates a group DM.
     ///
-    /// Reopening an existing 1:1 conversation is answered from a read
+    /// Reopening an existing one of the first two is answered from a read
     /// connection and costs no quota. Anything that would insert a channel
     /// spends one cell of the creation quota first.
     async fn create(&self, actor: Id, command: &v1::CreateDm) -> Result<CommandReply, Error> {
@@ -293,7 +295,7 @@ async fn insert_conversation(
     )
     .await?;
     channels::add_member(conn, id, actor).await?;
-    for person in people {
+    for person in people.iter().filter(|person| **person != actor) {
         channels::add_member(conn, id, *person).await?;
     }
     audit(conn, actor, "dm.create", id).await?;
@@ -374,6 +376,8 @@ async fn audit(
     Ok(())
 }
 
+/// The distinct people `ids` names. The caller is implied, so their own id
+/// counts only when nobody else is named.
 fn participants(actor: Id, ids: &[bytes::Bytes]) -> Result<Vec<Id>, Error> {
     let mut people = Vec::new();
     for bytes in ids {
@@ -383,7 +387,10 @@ fn participants(actor: Id, ids: &[bytes::Bytes]) -> Result<Vec<Id>, Error> {
         }
     }
     if people.is_empty() {
-        return Err(Error::Invalid("a conversation needs another person"));
+        if ids.is_empty() {
+            return Err(Error::Invalid("a conversation needs at least one person"));
+        }
+        people.push(actor);
     }
     if people.len() > MAX_OTHERS {
         return Err(Error::Invalid(

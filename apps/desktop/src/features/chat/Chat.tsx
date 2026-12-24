@@ -56,6 +56,7 @@ export function Chat({
   direct = false,
   slowMode = false,
   place = name,
+  ownConversation = false,
   position,
 }: {
   server: string
@@ -68,6 +69,8 @@ export function Chat({
   slowMode?: boolean
   /** The conversation in copy, such as “#general” or a DM's name. */
   place?: string
+  /** The member's direct message with themselves. */
+  ownConversation?: boolean
   position?: RefObject<ReadingPosition | null>
 }) {
   const time = useTime()
@@ -377,6 +380,8 @@ export function Chat({
   })
   const firstUnread = messages.findIndex(
     (m) =>
+      // Your own notes are never new to you.
+      !ownConversation &&
       initialRead.current !== undefined &&
       (initialRead.current === null || m.id > initialRead.current),
   )
@@ -478,9 +483,19 @@ export function Chat({
           void markRead()
         }}
       >
-        {!loading && !messages.length && (
-          <p className="chat-empty">No messages yet. Start the conversation.</p>
-        )}
+        {!loading &&
+          !messages.length &&
+          (ownConversation ? (
+            <div className="dm-placeholder own-dm-empty">
+              <h2>{name}</h2>
+              <p>
+                Only you can open this conversation on{' '}
+                {summary ? serverName(summary) : 'this server'}.
+              </p>
+            </div>
+          ) : (
+            <p className="chat-empty">No messages yet. Start the conversation.</p>
+          ))}
         <div
           role="list"
           aria-label="Messages"
