@@ -252,8 +252,19 @@ async fn concurrent_transfers_are_capped_per_account() {
     );
     drop(again);
     drop(open);
-    let fresh = get(&router, Some(&rig.owner_token), &uri).await;
-    assert_eq!(fresh.status(), StatusCode::OK);
+    // Each transfer ends once its task notices the dropped body, a moment later.
+    tokio::time::timeout(DEADLINE, async {
+        loop {
+            let fresh = get(&router, Some(&rig.owner_token), &uri).await;
+            if fresh.status() == StatusCode::OK {
+                break;
+            }
+            assert_eq!(fresh.status(), StatusCode::TOO_MANY_REQUESTS);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("dropped downloads free their slots");
 }
 
 #[tokio::test]

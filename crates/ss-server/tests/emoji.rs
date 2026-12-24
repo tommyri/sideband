@@ -2297,15 +2297,23 @@ async fn the_image_route_has_its_own_transfer_allowance() {
         .await,
     );
     drop(open);
-    let again = reply(
-        routes
-            .clone()
-            .oneshot(image_request(&auth, &attachment))
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(again.status, StatusCode::OK);
+    // Each transfer ends once its task notices the dropped body, a moment later.
+    timeout(DEADLINE, async {
+        loop {
+            let again = routes
+                .clone()
+                .oneshot(image_request(&auth, &attachment))
+                .await
+                .unwrap();
+            if again.status() == StatusCode::OK {
+                break;
+            }
+            assert_eq!(again.status(), StatusCode::TOO_MANY_REQUESTS);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("dropped images free their transfers");
 }
 
 /// A bot's server-sent event stream, read one `data:` line at a time.
