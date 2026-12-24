@@ -1,11 +1,11 @@
 import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
 import { AudioLines, ChevronRight, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InviteView } from '../../lib/generated/InviteView'
 import type { CreatedInvite } from '../../lib/generated/CreatedInvite'
 import type { ServerView } from '../../lib/generated/ServerView'
-import { errorText, onChatEvent } from '../chat/api'
+import { errorText } from '../chat/api'
 import {
   canRevoke,
   createInvite,
@@ -16,6 +16,8 @@ import {
 } from './invites'
 import { InvitationResult } from './InvitationResult'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
+import { useAdminChanges } from './useAdminChanges'
+import { usePages } from './usePages'
 import './admin.css'
 import { serverName } from '../../lib/serverName'
 export function InviteManager({
@@ -31,64 +33,33 @@ export function InviteManager({
 }) {
   const time = useTime()
   const createButton = useRef<HTMLButtonElement>(null)
-  const [rows, setRows] = useState<InviteView[]>([])
-  const [loading, setLoading] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [failed, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [uses, setUses] = useState('1')
   const [expiry, setExpiry] = useState('24')
   const [created, setCreated] = useState<CreatedInvite | null>(null)
   const [pending, setPending] = useState<InviteView | null>(null)
   const [now, setNow] = useState(Date.now)
-  const generation = useRef(0)
   const alive = useRef(true)
   const confirmation = useRef<HTMLButtonElement>(null)
-  const refresh = useRef<() => void>(() => {})
-  const load = async (before: string | null = null) => {
-    const revision = ++generation.current
-    setLoading(true)
-    try {
-      const page = await invitePage(server.id, before)
-      if (!alive.current || revision !== generation.current) return
-      setRows((old) =>
-        before ? [...old.filter((i) => !page.some((p) => p.id === i.id)), ...page] : page,
-      )
-      setHasMore(page.length === 50)
-    } catch (e) {
-      if (alive.current && revision === generation.current) {
-        setRows([])
-        setHasMore(false)
-        setError(errorText(e))
-      }
-    } finally {
-      if (alive.current && revision === generation.current) setLoading(false)
-    }
-  }
-  useEffect(() => {
-    refresh.current = () => {
-      void load()
-    }
+  const read = useCallback((before: string | null) => invitePage(server.id, before), [server.id])
+  const list = usePages<InviteView>({ read, enabled: connected })
+  const { rows, loading, hasMore } = list
+  const error = failed || list.error
+  // No event says that an invite was used, but a new member may have used one.
+  useAdminChanges(server.id, list.refreshInBackground, {
+    kinds: ['invitesChanged'],
+    members: view.members,
   })
   useEffect(() => {
     alive.current = true
-    generation.current++
-    if (connected) refresh.current()
-    const stop = onChatEvent(({ serverId, event }) => {
-      if (
-        serverId === server.id &&
-        ['invitesChanged', 'resynced', 'membersChanged', 'rolesChanged'].includes(event.kind)
-      )
-        refresh.current()
-    })
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => {
       alive.current = false
-      stop()
       clearInterval(timer)
     }
-  }, [server.id, connected])
+  }, [])
   const create = async () => {
     if (busy || !connected || !view.canCreateInvites) return
     setError('')
@@ -111,7 +82,7 @@ export function InviteManager({
       setUses('1')
       setExpiry('24')
       setCreated(result)
-      await load()
+      await list.refresh()
     } catch (e) {
       if (alive.current)
         setError(
@@ -138,7 +109,7 @@ export function InviteManager({
       if (created?.id === pending.id) setCreated(null)
       setPending(null)
       setNotice('Invite revoked. It can no longer be used.')
-      await load()
+      await list.refresh()
     } catch (e) {
       if (alive.current) setError(errorText(e))
     } finally {
@@ -237,7 +208,7 @@ export function InviteManager({
               disabled={loading || busy || !connected}
               onClick={() => {
                 setError('')
-                void load()
+                void list.refresh()
               }}
             >
               Refresh
@@ -304,7 +275,7 @@ export function InviteManager({
             <button
               className="button secondary"
               disabled={loading || busy || !connected}
-              onClick={() => void load(rows.at(-1)?.id ?? null)}
+              onClick={() => void list.older()}
             >
               Load older invites
             </button>

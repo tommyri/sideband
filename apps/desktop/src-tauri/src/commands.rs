@@ -52,6 +52,23 @@ pub(crate) fn api_error(error: ClientError) -> ApiError {
     }
 }
 
+/// For administration lists read over HTTPS. A page keeps its rows when a
+/// refresh fails, but must drop them when the member may no longer read them.
+pub(crate) fn admin_read_error(error: ClientError) -> ApiError {
+    use reqwest::StatusCode as Status;
+    match &error {
+        ClientError::Http(http)
+            if matches!(
+                http.status(),
+                Some(Status::UNAUTHORIZED | Status::FORBIDDEN)
+            ) =>
+        {
+            ApiError::new("forbidden", error.to_string())
+        }
+        _ => api_error(error),
+    }
+}
+
 /// Only classify evidence from discovery or the initial sign-in. In particular,
 /// a closed control stream is not a missing saved session (`disconnected`).
 pub(crate) fn connection_error(error: ClientError) -> ApiError {
@@ -854,7 +871,27 @@ pub(crate) async fn history(
 
 #[cfg(test)]
 mod tests {
-    use super::{ClientEvent, broadcast, next_event, parse_server_id};
+    use super::{
+        ClientError, ClientEvent, admin_read_error, broadcast, next_event, parse_server_id,
+    };
+
+    #[test]
+    fn a_refused_admin_read_differs_from_a_failed_one() {
+        for (status, expected) in [(401, "forbidden"), (403, "forbidden"), (500, "client")] {
+            let response = tauri::http::Response::builder()
+                .status(status)
+                .body(Vec::<u8>::new())
+                .unwrap();
+            let refused = reqwest::Response::from(response)
+                .error_for_status()
+                .unwrap_err();
+            assert_eq!(admin_read_error(refused.into()).code, expected);
+        }
+        assert_eq!(
+            admin_read_error(ClientError::Disconnected).code,
+            "disconnected"
+        );
+    }
 
     #[test]
     fn connection_failures_use_evidence_not_error_text() {

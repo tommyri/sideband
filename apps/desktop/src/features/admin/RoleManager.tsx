@@ -4,9 +4,18 @@ import type { ServerView } from '../../lib/generated/ServerView'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
 import type { RoleAction } from '../../lib/generated/RoleAction'
 import type { AdminRole } from '../../lib/generated/AdminRole'
-import { errorText, onChatEvent } from '../chat/api'
+import { errorText } from '../chat/api'
 import { refreshVoice } from '../voice/store'
-import { roleSnapshot, roleAction, modMask, channelName, memberName, type Editor } from './roles'
+import {
+  roleSnapshot,
+  roleAction,
+  modMask,
+  channelName,
+  memberName,
+  withCurrentNames,
+  type Editor,
+} from './roles'
+import { useAdminChanges } from './useAdminChanges'
 import { RoleEditor } from './RoleEditor'
 import { MemberRoles } from './MemberRoles'
 import { ChannelOverrides } from './ChannelOverrides'
@@ -43,7 +52,11 @@ export function RoleManager(props: Props) {
 
 function RolePanel({ server, view, connected, close }: Props) {
   const generation = useRef(0)
-  const [data, setData] = useState<RoleSnapshot>()
+  const [snapshot, setSnapshot] = useState<RoleSnapshot>()
+  const data = useMemo(
+    () => snapshot && withCurrentNames(snapshot, view.members),
+    [snapshot, view.members],
+  )
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -56,39 +69,40 @@ function RolePanel({ server, view, connected, close }: Props) {
   const [pending, setPending] = useState<() => void>()
   const [revision, setRevision] = useState(0)
   const permitted = connected && (view.canManageRoles || view.canManageChannels)
-  const load = useCallback(async () => {
-    if (!permitted) return
-    const revision = ++generation.current
-    setLoading(true)
-    try {
-      const next = await roleSnapshot(server)
-      if (generation.current === revision) {
-        setData(next)
-        setError('')
-        return next
+  // Reading in the background doesn't disable the editor. Its conflict checks
+  // run against the new snapshot, and a failure pauses it until a refresh.
+  const load = useCallback(
+    async (background = false) => {
+      if (!permitted) return
+      const revision = ++generation.current
+      if (!background) setLoading(true)
+      try {
+        const next = await roleSnapshot(server)
+        if (generation.current === revision) {
+          setSnapshot(next)
+          setError('')
+          return next
+        }
+      } catch (e) {
+        if (generation.current === revision) setError(errorText(e))
+      } finally {
+        if (generation.current === revision) setLoading(false)
       }
-    } catch (e) {
-      if (generation.current === revision) setError(errorText(e))
-    } finally {
-      if (generation.current === revision) setLoading(false)
-    }
-  }, [server, permitted])
+    },
+    [server, permitted],
+  )
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load()
     const requests = generation
-    const stop = onChatEvent((e) => {
-      if (
-        e.serverId === server &&
-        ['membersChanged', 'channelsChanged', 'resynced'].includes(e.event.kind)
-      )
-        void load()
-    })
     return () => {
       requests.current++
-      stop()
     }
-  }, [load, server])
+  }, [load])
+  useAdminChanges(server, () => void load(true), {
+    kinds: ['channelsChanged'],
+    members: view.members,
+  })
   const avatars = useMemo(
     () => new Map(view.members.map((m) => [m.id, m.avatarId])),
     [view.members],
@@ -159,7 +173,7 @@ function RolePanel({ server, view, connected, close }: Props) {
       setBusy(false)
     }
   }
-  if (!permitted || !data)
+  if (!permitted || !snapshot || !data)
     return (
       <AdminSurface
         title="Roles and permissions"
@@ -169,7 +183,7 @@ function RolePanel({ server, view, connected, close }: Props) {
         {!permitted ? (
           <p role="alert">Connect to the server with Manage roles or Manage channels permission.</p>
         ) : error ? (
-          <RefreshError error={error} busy={loading} retry={load} />
+          <RefreshError error={error} busy={loading} retry={() => void load()} />
         ) : (
           <p role="status">Loading permissions…</p>
         )}
@@ -177,6 +191,7 @@ function RolePanel({ server, view, connected, close }: Props) {
     )
   const editor: Editor = {
     data,
+    snapshot,
     busy: blocked,
     dirty,
     conflict,
@@ -207,7 +222,7 @@ function RolePanel({ server, view, connected, close }: Props) {
       busy={busy}
       dirty={dirty}
     >
-      {error && <RefreshError error={error} busy={busy || loading} retry={load} />}
+      {error && <RefreshError error={error} busy={busy || loading} retry={() => void load()} />}
       <div className="role-browser" data-selected={!!mode}>
         <nav aria-label="Permission settings">
           {(['Members', 'Roles', 'Channels'] as const).map((t) => (

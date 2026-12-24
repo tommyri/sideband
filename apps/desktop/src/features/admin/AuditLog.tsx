@@ -1,10 +1,12 @@
 import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { AuditEntryView } from '../../lib/generated/AuditEntryView'
-import { errorText, onChatEvent } from '../chat/api'
+import { errorText } from '../chat/api'
 import { auditFilters, auditPage, emptyFilters, type AuditFilters } from './audit'
+import { useAdminChanges } from './useAdminChanges'
+import { usePages } from './usePages'
 import './admin.css'
 
 export function AuditLog({
@@ -19,68 +21,30 @@ export function AuditLog({
   close: () => void
 }) {
   const time = useTime()
-  const generation = useRef(0)
-  const [rows, setRows] = useState<AuditEntryView[]>([])
-  const [loading, setLoading] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
-  const [error, setError] = useState('')
+  const [invalid, setInvalid] = useState('')
   const [actor, setActor] = useState('')
   const [action, setAction] = useState('')
   const [since, setSince] = useState('')
   const [until, setUntil] = useState('')
   const [filters, setFilters] = useState<AuditFilters>(emptyFilters)
   const permitted = connected && view.canViewAuditLog
-  const load = useCallback(
-    async (before: string | null = null) => {
-      if (!permitted) return
-      const revision = ++generation.current
-      setLoading(true)
-      setError('')
-      if (!before) {
-        setRows([])
-        setHasMore(false)
-      }
-      try {
-        const page = await auditPage({ serverId: server, before, ...filters })
-        if (revision !== generation.current) return
-        setRows((old) =>
-          before ? [...old, ...page.filter((row) => !old.some((r) => r.id === row.id))] : page,
-        )
-        setHasMore(page.length === 50)
-      } catch (e) {
-        if (revision !== generation.current) return
-        setRows([])
-        setHasMore(false)
-        setError(errorText(e))
-      } finally {
-        if (revision === generation.current) setLoading(false)
-      }
-    },
+  const read = useMemo(
+    () =>
+      permitted
+        ? (before: string | null) => auditPage({ serverId: server, before, ...filters })
+        : null,
     [server, permitted, filters],
   )
-  useEffect(() => {
-    const requests = generation
-    // Synchronize the page with the remote server when its query or connection changes.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load()
-    const stop = onChatEvent(({ serverId, event }) => {
-      if (
-        serverId === server &&
-        ['resynced', 'membersChanged', 'rolesChanged'].includes(event.kind)
-      )
-        void load()
-    })
-    return () => {
-      requests.current++
-      stop()
-    }
-  }, [load, server])
+  const log = usePages<AuditEntryView>({ read, appendOnly: true })
+  const { rows, loading, hasMore } = log
+  useAdminChanges(server, log.refreshInBackground)
+  const error = invalid || log.error
   const apply = () => {
     try {
       setFilters(auditFilters(actor, action, since, until))
-      setError('')
+      setInvalid('')
     } catch (e) {
-      setError(errorText(e))
+      setInvalid(errorText(e))
     }
   }
   const reset = () => {
@@ -88,6 +52,7 @@ export function AuditLog({
     setAction('')
     setSince('')
     setUntil('')
+    setInvalid('')
     setFilters({ ...emptyFilters })
   }
   return (
@@ -148,7 +113,10 @@ export function AuditLog({
             type="button"
             className="button secondary"
             disabled={!permitted || loading}
-            onClick={() => void load()}
+            onClick={() => {
+              setInvalid('')
+              void log.refresh()
+            }}
           >
             Refresh
           </button>
@@ -212,7 +180,7 @@ export function AuditLog({
             <button
               className="button secondary"
               disabled={loading}
-              onClick={() => void load(rows.at(-1)!.id)}
+              onClick={() => void log.older()}
             >
               Load older events
             </button>

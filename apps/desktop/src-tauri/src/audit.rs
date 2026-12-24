@@ -1,6 +1,6 @@
 //! Native audit-log bridge. Bearer credentials stay in the core client.
 use crate::{
-    commands::{api_error, parse_server_id},
+    commands::{admin_read_error, parse_server_id},
     state::AppState,
     types::ApiError,
 };
@@ -77,7 +77,7 @@ pub async fn audit_page(
     Ok(client
         .audit_page(before, &filter)
         .await
-        .map_err(api_error)?
+        .map_err(admin_read_error)?
         .into_iter()
         .map(AuditEntryView::from)
         .collect())
