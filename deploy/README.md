@@ -423,3 +423,7 @@ Every run starts from new volumes and removes its containers, volumes and
 log afterwards. Override the host ports with `SMOKE_HEALTH_PORT`,
 `SMOKE_QUIC_PORT`, `SMOKE_SPIKE_PORT`, `SMOKE_COMPOSE_HEALTH_PORT` and
 `SMOKE_COMPOSE_PORT` when the defaults are taken.
+
+`python3 deploy/check-nginx-events.py` checks that a bot event passes through
+`nginx-sideband.conf` within a second. It runs a built `ss-server` on
+localhost and NGINX in a container, and needs Docker Desktop. CI does not run it.
