@@ -64,7 +64,7 @@ export function MemberRoles({
   const disabled = busy || stale || editor.conflict || !member.editable || !data.manageRoles
   const preview = useRoleAccess(
     server,
-    data,
+    editor.snapshot,
     (checking || dirty) && !stale && !editor.conflict ? member : undefined,
     roles,
   )

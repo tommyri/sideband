@@ -489,12 +489,12 @@ pub async fn pair_update(
     let view = match (&mut session.role, action) {
         (Role::Source(s), PairAction::Check) => s.check(slot).await?,
         (Role::Source(s), PairAction::Approve) => {
-            let _op = state.operations.lock().await;
+            let _op = state.profile_writes.lock().await;
             s.approve(slot, session.until).await?
         }
         (Role::Destination(d), PairAction::Check) => d.check(slot).await?,
         (Role::Destination(d), PairAction::Install) => {
-            let _op = state.operations.lock().await;
+            let _op = state.profile_writes.lock().await;
             let installed = d.install(slot, path, session.until).await?;
             state.directory_changed();
             installed

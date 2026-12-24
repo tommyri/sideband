@@ -21,7 +21,7 @@ import { RoleAccess } from './RoleAccess'
 import { useRoleAccess } from './useRoleAccess'
 import { Back, MemberAvatar, RoleFooter, RoleHeading, RoleSearch } from './RoleControls'
 
-type Read = { data: RoleSnapshot; rows?: Override[]; error?: string }
+type Read = { snapshot: RoleSnapshot; rows?: Override[]; error?: string }
 type Draft = { original: Override; value: Proposal; role: AdminRole }
 const same = (a: Override, b: Override) => a.allow === b.allow && a.deny === b.deny
 
@@ -40,7 +40,7 @@ export function ChannelOverrides({
   select: (id: string) => void
   avatars: Map<string, string | undefined>
 }) {
-  const { data, busy, dirty, updateDirty, save } = editor
+  const { data, snapshot, busy, dirty, updateDirty, save } = editor
   const [read, setRead] = useState<Read>()
   const [draft, setDraft] = useState<Draft>()
   const [checking, setChecking] = useState<boolean>()
@@ -50,15 +50,15 @@ export function ChannelOverrides({
     let active = true
     roleOverrides(server, channel.id)
       .then((rows) => {
-        if (active) setRead({ data, rows })
+        if (active) setRead({ snapshot, rows })
       })
       .catch((e) => {
-        if (active) setRead({ data, error: errorText(e) })
+        if (active) setRead({ snapshot, error: errorText(e) })
       })
     return () => {
       active = false
     }
-  }, [server, channel.id, data])
+  }, [server, channel.id, snapshot])
   const current =
     read?.rows && (read.rows.find((r) => r.roleId === roleId) ?? { roleId, allow: '0', deny: '0' })
   const stale =
@@ -69,7 +69,7 @@ export function ChannelOverrides({
       role.position !== draft.role.position ||
       role.name !== draft.role.name ||
       (!!current && !same(current, draft.original)))
-  const loading = read?.data !== data
+  const loading = read?.snapshot !== snapshot
   const disabled =
     busy ||
     loading ||
@@ -91,6 +91,7 @@ export function ChannelOverrides({
     return (
       <CheckMember
         data={data}
+        snapshot={snapshot}
         channel={channel}
         server={server}
         proposed={draft.value}
@@ -227,6 +228,7 @@ export function ChannelOverrides({
 
 function CheckMember({
   data,
+  snapshot,
   server,
   proposed,
   channel,
@@ -234,6 +236,7 @@ function CheckMember({
   back,
 }: {
   data: RoleSnapshot
+  snapshot: RoleSnapshot
   server: string
   proposed: Proposal
   channel: ChannelView
@@ -245,7 +248,7 @@ function CheckMember({
   const role = data.roles.find((r) => r.id === proposed.roleId)!
   const affected = (member: RoleMember) => role.isDefault || member.roleIds.includes(role.id)
   const member = data.members.find((m) => m.id === id && affected(m))
-  const preview = useRoleAccess(server, data, member, member?.roleIds, proposed)
+  const preview = useRoleAccess(server, snapshot, member, member?.roleIds, proposed)
   const selected = (m: RoleMember) =>
     data.roles.filter((r) => r.isDefault || m.roleIds.includes(r.id))
   if (member)

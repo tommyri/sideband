@@ -106,14 +106,82 @@ fn storage_error(_: impl std::fmt::Display) -> ApiError {
     )
 }
 
-fn record(path: &Path) -> Result<Option<Record>, ApiError> {
-    match fs::File::open(path) {
-        Ok(file) => serde_json::from_reader(file)
+/// Windows refuses to replace a file that is open, and the server list reads
+/// these files while a profile is being saved. Held only for the disk access.
+static FILES: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn read_file<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, ApiError> {
+    let bytes = {
+        let _reading = FILES
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        fs::read(path)
+    };
+    match bytes {
+        Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
             .map_err(storage_error),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(storage_error(error)),
     }
+}
+
+fn replace_file(file: tempfile::NamedTempFile, path: &Path) -> Result<(), ApiError> {
+    let _writing = FILES
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    file.persist(path).map(drop).map_err(storage_error)
+}
+
+fn record(path: &Path) -> Result<Option<Record>, ApiError> {
+    read_file(path)
+}
+
+/// The profile a connection attempt signs in with. The attempt holds no lock
+/// while it waits, so it checks this again before it saves or publishes.
+pub(crate) struct Chosen {
+    pub id: String,
+    pub path: PathBuf,
+    key_id: String,
+    /// Reconnects a saved membership instead of joining.
+    member: bool,
+}
+
+impl Chosen {
+    pub fn read(id: &str, path: PathBuf, member: bool) -> Result<Self, ApiError> {
+        let key_id = record(&path)?.ok_or_else(catalog::missing)?.profile.key_id;
+        Ok(Self {
+            id: id.to_owned(),
+            path,
+            key_id,
+            member,
+        })
+    }
+
+    /// Call under `AppState::profile_writes`. The slot must hold the same
+    /// profile as before. A saved membership must still be there: another
+    /// device can have removed it.
+    pub fn check(&self, server: &ServerId, joined: bool) -> Result<(), ApiError> {
+        let current = record(&self.path)?
+            .filter(|current| current.profile.key_id == self.key_id)
+            .ok_or_else(|| {
+                ApiError::new(
+                    "membership_changed",
+                    "This account changed. Review the profiles and try again.",
+                )
+            })?;
+        if (self.member || joined) && current.profile.membership(server).is_none() {
+            return Err(membership_missing());
+        }
+        Ok(())
+    }
+}
+
+fn membership_missing() -> ApiError {
+    ApiError::new(
+        "membership_missing",
+        "This server membership is no longer saved on this computer. Use Sign-in options to reconnect.",
+    )
 }
 
 fn existing(record: Record, requested: &str) -> Result<String, ApiError> {
@@ -256,9 +324,7 @@ fn unlock_credentials(
     let (username, invite) = match sign_in {
         SignIn::WithUsername { username, invite } => (username, invite),
         SignIn::SavedMembership | SignIn::Startup { .. } => {
-            let member = member.ok_or_else(|| ApiError::new(
-                "membership_missing", "This server membership is no longer saved on this computer. Use Sign-in options to reconnect."
-            ))?;
+            let member = member.ok_or_else(membership_missing)?;
             if let SignIn::Startup { user_id } = sign_in
                 && member.user_id != user_id
             {
@@ -383,7 +449,7 @@ pub async fn edit_local_profile(
     editor_revision: String,
     photo_action: Option<photos::Action>,
 ) -> Result<ProfileDetails, ApiError> {
-    let operation = state.operations.lock().await;
+    let operation = state.profile_writes.lock().await;
     let path = selection::path_for(&state.profile_path, &profile_id)?;
     let current = tokio::task::spawn_blocking(move || {
         let name = name.trim().to_owned();
@@ -436,7 +502,7 @@ pub async fn create_local_profile(
     state: State<'_, AppState>,
     name: String,
 ) -> Result<String, ApiError> {
-    let _operation = state.operations.lock().await;
+    let _operation = state.profile_writes.lock().await;
     let path = state.profile_path.clone();
     tokio::task::spawn_blocking(move || create(&path, &name, &vault::System))
         .await
@@ -494,6 +560,48 @@ mod tests {
         fn remove(&self, id: &str) -> Result<(), ApiError> {
             self.0.lock().unwrap().remove(id);
             Ok(())
+        }
+    }
+
+    #[test]
+    fn an_attempt_stops_when_its_profile_or_membership_changed_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("profile.json");
+        let vault = MemoryVault::default();
+        create(&path, "Alice", &vault).unwrap();
+        let server = ServerId::new("games.example", 443).unwrap();
+        let member = catalog::Membership {
+            host: "games.example".into(),
+            name: "Games".into(),
+            port: 443,
+            https_port: 8443,
+            username: "alice".into(),
+            user_id: ss_core::Id::generate().to_string(),
+            trust: ss_net::pins::TrustPolicy::PublicCertificate,
+        };
+        let joining = Chosen::read("primary", path.clone(), false).unwrap();
+        joining.check(&server, false).unwrap();
+        assert!(joining.check(&server, true).is_err());
+        catalog::remember(&path, member.clone()).unwrap();
+        let returning = Chosen::read("primary", path.clone(), true).unwrap();
+        returning.check(&server, false).unwrap();
+        returning.check(&server, true).unwrap();
+        // Another device removed the membership.
+        catalog::forget(&path, &server).unwrap();
+        assert_eq!(
+            returning.check(&server, false).unwrap_err().code,
+            "membership_missing"
+        );
+        // Another profile took the slot, even as a member of the same server.
+        fs::remove_file(&path).unwrap();
+        assert!(joining.check(&server, false).is_err());
+        create(&path, "Bob", &vault).unwrap();
+        catalog::remember(&path, member).unwrap();
+        for chosen in [&joining, &returning] {
+            assert_eq!(
+                chosen.check(&server, true).unwrap_err().code,
+                "membership_changed"
+            );
         }
     }
 

@@ -352,10 +352,18 @@ impl VoiceSession {
             deaf: config.start_deafened,
             revision: 0,
         }));
+        // A join reports a missing device. A moved member never asked for new
+        // devices, so theirs may be missing for now.
+        let opening = if following.is_some() {
+            worker::Opening::Available
+        } else {
+            worker::Opening::Chosen
+        };
         let worker = worker::start(
             profile,
             bitrate,
             config,
+            opening,
             client.media.clone(),
             client.events.clone(),
         )
@@ -398,7 +406,9 @@ impl VoiceSession {
 
     /// Follow a moderator move reported by [`Self::reconcile`]. The reported
     /// `channel` can already be stale. Bind to the current seat, muted, with
-    /// its profile and bitrate. Keep live deafen and the host's cue switches.
+    /// its profile and bitrate. Keep the audio settings in use, live deafen
+    /// and the host's cue switches. The system default stands in for a chosen
+    /// device that is missing, until it is back.
     ///
     /// Devices are released first when no one else holds the session.
     ///
@@ -406,16 +416,11 @@ impl VoiceSession {
     /// voice, also when the member was moved again meanwhile: no audio is left
     /// for the seat in any room. Leaving covers this connection only. A seat
     /// that another device took over stays.
-    pub async fn follow(
-        self: Arc<Self>,
-        client: &Client,
-        channel: Id,
-        config: AudioConfig,
-    ) -> Result<Self, Error> {
+    pub async fn follow(self: Arc<Self>, client: &Client, channel: Id) -> Result<Self, Error> {
         if !self.commands.same_channel(&client.commands) {
             return Err(Error::Protocol("follow needs the call's own client"));
         }
-        let session = self.rebind(client, channel, config).await;
+        let session = self.rebind(client, channel).await;
         if session.is_err() {
             release_seat(client).await;
         }
@@ -423,18 +428,17 @@ impl VoiceSession {
     }
 
     /// The steps of [`Self::follow`], which releases the seat if one fails.
-    async fn rebind(
-        self: Arc<Self>,
-        client: &Client,
-        channel: Id,
-        config: AudioConfig,
-    ) -> Result<Self, Error> {
+    async fn rebind(self: Arc<Self>, client: &Client, channel: Id) -> Result<Self, Error> {
         let connection = self.connection();
         let _ = current_seat(&client.store, connection)?;
+        let worker = self
+            .worker
+            .as_ref()
+            .ok_or_else(|| Error::Voice("voice worker is stopped".to_owned()))?;
         let config = AudioConfig {
             start_muted: true,
             start_deafened: self.self_deafened(),
-            ..config
+            ..worker.shared.config.lock().clone()
         };
         self.release_ptt();
         // SetVoiceState targets only this connection's existing seat. A

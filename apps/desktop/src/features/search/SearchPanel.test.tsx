@@ -7,6 +7,7 @@ import { navigateMessage } from '../chat/navigation'
 import { conversationChanged, revisions } from '../../lib/view-revisions'
 import { receiveChatEvent } from '../chat/api'
 import type { ServerView } from '../../lib/generated/ServerView'
+import type { ClientEventPayload } from '../../lib/generated/ClientEventPayload'
 import type { SearchResult } from '../../lib/generated/SearchResult'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 vi.mock('../chat/navigation', () => ({ navigateMessage: vi.fn() }))
@@ -78,10 +79,12 @@ it('discards delayed results after permissions change and removes existing match
     receiveChatEvent({
       serverId: 'server',
       occurredAtMs: 1,
-      event: { kind: 'messagesChanged', channel: 'channel' },
+      event: { kind: 'messageRevised', message: 'message' },
     }),
   )
   expect(screen.queryByText('Alex')).not.toBeInTheDocument()
+  // The only match is gone, but the words may match other messages.
+  expect(screen.getByRole('status')).toHaveTextContent('Search again for current results')
 })
 it('hides revoked conversations on rerender and reports invalid date filters', async () => {
   vi.mocked(invokeBridge).mockResolvedValue([row])
@@ -185,4 +188,101 @@ it('ignores a late response for a superseded query', async () => {
   await screen.findByText('No results for “other”')
   await act(async () => respond([row]))
   expect(screen.queryByRole('button', { name: 'Jump to message by Alex' })).toBeNull()
+})
+
+const receive = (event: ClientEventPayload) =>
+  receiveChatEvent({ serverId: 'server', occurredAtMs: 1, event })
+const matches = (count: number): SearchResult[] =>
+  Array.from({ length: count }, (_, i) => ({
+    ...row,
+    id: 'message-' + i,
+    authorName: 'Author ' + i,
+    excerpt: 'excerpt ' + i,
+  }))
+
+it('keeps results through new messages, reactions and changes to other messages', async () => {
+  vi.mocked(invokeBridge).mockResolvedValueOnce(matches(2))
+  render(<SearchPanel server="server" view={view} active onJump={vi.fn()} />)
+  search()
+  await screen.findByText('2 results · Newest first')
+  // A new message, a reaction and a loaded page are all the same event.
+  act(() => {
+    receive({ kind: 'messagesChanged', channel: 'channel' })
+    conversationChanged('server', 'channel')
+    receive({ kind: 'messageRevised', message: 'not listed' })
+    receiveChatEvent({
+      serverId: 'another server',
+      occurredAtMs: 1,
+      event: { kind: 'messageRevised', message: 'message-0' },
+    })
+  })
+  expect(screen.getByText('2 results · Newest first')).toBeVisible()
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+})
+
+it('removes only the edited or deleted matches, also several at once', async () => {
+  vi.mocked(invokeBridge).mockResolvedValueOnce(matches(4))
+  render(<SearchPanel server="server" view={view} active onJump={vi.fn()} />)
+  search()
+  await screen.findByText('4 results · Newest first')
+  fireEvent.click(screen.getByRole('button', { name: 'Jump to message by Author 3' }))
+  // Both arrive before the list is drawn again.
+  act(() => {
+    receive({ kind: 'messageRevised', message: 'message-0' })
+    receive({ kind: 'messageRevised', message: 'message-2' })
+  })
+  expect(screen.queryByText('excerpt 0')).toBeNull()
+  expect(screen.queryByText('excerpt 2')).toBeNull()
+  expect(screen.getByText('excerpt 1')).toBeVisible()
+  expect(screen.getByText('2 results · Newest first')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Jump to message by Author 3' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+})
+
+it('still says that there can be more matches after one of the newest 50 is removed', async () => {
+  vi.mocked(invokeBridge).mockResolvedValueOnce(matches(50))
+  render(<SearchPanel server="server" view={view} active onJump={vi.fn()} />)
+  search()
+  await screen.findByText('Newest 50 results. Narrow your filters to find more.')
+  act(() => receive({ kind: 'messageRevised', message: 'message-0' }))
+  expect(screen.getByText('Newest 49 results. Narrow your filters to find more.')).toBeVisible()
+})
+
+it('leaves out a match that was edited or deleted while the search was running', async () => {
+  let respond!: (rows: SearchResult[]) => void
+  vi.mocked(invokeBridge).mockReturnValueOnce(
+    new Promise((r) => {
+      respond = r
+    }),
+  )
+  render(<SearchPanel server="server" view={view} active onJump={vi.fn()} />)
+  search()
+  act(() => {
+    receive({ kind: 'messagesChanged', channel: 'channel' })
+    receive({ kind: 'messageRevised', message: 'message-0' })
+  })
+  await act(async () => respond(matches(2)))
+  expect(screen.getByText('1 result · Newest first')).toBeVisible()
+  expect(screen.queryByText('excerpt 0')).toBeNull()
+  // A later search has the current text of the same message.
+  vi.mocked(invokeBridge).mockResolvedValueOnce(matches(2))
+  search()
+  expect(await screen.findByText('excerpt 0')).toBeVisible()
+})
+
+it('does not bring results back when access returns', async () => {
+  vi.mocked(invokeBridge).mockResolvedValueOnce([row])
+  const props = { server: 'server', active: true, onJump: vi.fn() }
+  const { rerender } = render(<SearchPanel {...props} view={view} />)
+  search()
+  await screen.findByText('Alex')
+  act(() => conversationChanged('server', 'channel', true))
+  expect(screen.queryByText('Alex')).toBeNull()
+  rerender(<SearchPanel {...props} view={{ ...view, channels: [] }} />)
+  rerender(<SearchPanel {...props} view={view} />)
+  act(() => receive({ kind: 'channelsChanged' }))
+  expect(screen.queryByText('Alex')).toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('Search again for current results')
 })

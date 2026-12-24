@@ -18,6 +18,7 @@ import {
   useChatDraft,
   useChatNavigation,
 } from './navigation'
+import { discardEdit, openEdit, setEditAside, useOpenEdit } from './edits'
 import { useTyping } from './useTyping'
 import { useVoiceStore } from '../voice/store'
 import {
@@ -101,7 +102,7 @@ export function Chat({
   const readSent = useRef<string | null>(null)
   const readBusy = useRef(false)
   const [bottom, setBottom] = useState(true)
-  const [editing, setEditing] = useState<BridgeMessage | null>(null)
+  const editing = useOpenEdit(draftId)
   const reply = useChatDraft(draftId, (draft) => draft.reply)
   const sending = useChatDraft(draftId, (draft) => draft.sending)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -227,10 +228,16 @@ export function Chat({
   useEffect(() => {
     const element = scroll.current
     if (!element) return
-    const observer = new ResizeObserver(() => setBottom(atBottom(element)))
+    const observer = new ResizeObserver(() => {
+      // The message box takes room from the list as it grows, for example to
+      // edit a message. Whoever follows the newest messages still does.
+      const { end, top, latest } = reading.current
+      if (end && latest && element.scrollTop === top && !atBottom(element)) virtual.scrollToEnd()
+      setBottom(atBottom(element))
+    })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [virtual])
   // Read only what is actually visible in the foreground at the latest edge.
   // A delayed ack must not suppress the next message arriving while it is pending.
   const markRead = useCallback(async () => {
@@ -340,6 +347,7 @@ export function Chat({
     try {
       await chatAction(server, { kind: 'delete', message: deleting })
       setDeleting(null)
+      discardEdit(draftId, deleting)
       await refresh()
       focusComposer()
     } catch (e) {
@@ -626,7 +634,7 @@ export function Chat({
                       <button
                         disabled={sending || !connected || !view?.canSend}
                         onClick={() => {
-                          setEditing(null)
+                          setEditAside(draftId)
                           updateDraft(draftId, { reply: replyPreview(message) })
                           focusComposer()
                         }}
@@ -656,7 +664,7 @@ export function Chat({
                             label: 'Edit',
                             hidden: cannotPost || !canEdit(message, view?.ownUserId ?? null),
                             disabled: sending || !connected,
-                            onSelect: () => setEditing(message),
+                            onSelect: () => openEdit(draftId, message),
                           },
                           { label: 'Copy', onSelect: () => copy(message.content, 'Message') },
                           {
@@ -748,14 +756,14 @@ export function Chat({
       <Composer
         postingBlocked={cannotPost || !!slowWait}
         onServerRefusal={posting?.refresh}
-        key={`${draftId}:${target?.kind === 'edit' ? target.message.id : 'new'}`}
+        key={draftId}
         canAttach={connected && (view?.canAttach ?? false)}
         draftIdentity={draftId}
         members={(serverView?.members ?? []).filter((m) => !m.deleted)}
         editLast={() => {
           if (cannotPost) return
           const last = [...messages].reverse().find((m) => !m.deleted && canEdit(m, own))
-          if (last) setEditing(last)
+          if (last) openEdit(draftId, last)
         }}
         server={server}
         channel={channel}
@@ -763,7 +771,7 @@ export function Chat({
         offline={!view?.canSend || (target?.kind === 'edit' ? !connected : !acceptingSends)}
         target={target}
         cancel={() => {
-          if (editing) setEditing(null)
+          if (editing) discardEdit(draftId, editing.id)
           else updateDraft(draftId, { reply: null })
           // Sending temporarily disables the input. Refocus after it is enabled
           // unless the user has already moved to the dock or another control.
@@ -772,7 +780,9 @@ export function Chat({
           })
         }}
         sent={() => {
-          if (!editing) messageDelivered(serverView?.ownIdentity?.profileId, draftId)
+          // A saved edit leaves the reader where they are.
+          if (editing) return
+          messageDelivered(serverView?.ownIdentity?.profileId, draftId)
           toLatest()
         }}
       />

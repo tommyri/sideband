@@ -3,12 +3,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChannelAdminSnapshot } from '../../lib/generated/ChannelAdminSnapshot'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
 import type { ServerView } from '../../lib/generated/ServerView'
-import { errorText, onChatEvent } from '../chat/api'
+import { errorText } from '../chat/api'
 import { refreshVoice } from '../voice/store'
 import { channelAction, channelSnapshot } from './channels'
 import { ChannelEditor } from './ChannelEditor'
 import { ChannelMove } from './ChannelMove'
 import { ChannelManagerTable, type ChannelChoice, type ChannelDrag } from './ChannelManagerTable'
+import { accessDenied, useAdminChanges } from './useAdminChanges'
 import './admin.css'
 import './channel-manager.css'
 type Props = { server: string; view: ServerView; connected: boolean; close: () => void }
@@ -23,6 +24,13 @@ function successNotice(action: ChannelAdminAction, data: ChannelAdminSnapshot | 
     return moved?.kind === 1 ? 'Category moved.' : 'Channel moved.'
   }
   return 'Channel settings saved.'
+}
+
+// Follow the dragged channel into a new snapshot. The next dragover works out
+// the drop again from the current list.
+function continueDrag(drag: ChannelDrag | null, { channels }: ChannelAdminSnapshot) {
+  const source = channels.find((c) => c.id === drag?.source.id)
+  return source ? { source, drop: null } : null
 }
 
 export function ChannelManager(props: Props) {
@@ -40,28 +48,39 @@ function ChannelPanel({ server, view, connected, close }: Props) {
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [mode, setMode] = useState<Mode | null>(null)
   const [confirmation, setConfirmation] = useState('')
   const [drag, setDrag] = useState<ChannelDrag | null>(null)
   const permitted = connected && view.canManageChannels
-  const load = useCallback(async () => {
-    if (!permitted) return
-    const revision = ++generation.current
-    setDrag(null)
-    setLoading(true)
-    try {
-      const next = await channelSnapshot(server)
-      if (alive.current && revision === generation.current) setData(next)
-    } catch (e) {
-      if (alive.current && revision === generation.current) {
-        setData(null)
-        setError(errorText(e))
+  // A background read leaves the table, a drag and an open editor usable. Only
+  // losing access removes them; ChannelEditor reports a real conflict itself.
+  const load = useCallback(
+    async (background = false) => {
+      if (!permitted) return
+      const revision = ++generation.current
+      if (!background) setLoading(true)
+      try {
+        const next = await channelSnapshot(server)
+        if (!alive.current || revision !== generation.current) return
+        setData(next)
+        setDrag((drag) => continueDrag(drag, next))
+        setLoadError('')
+      } catch (e) {
+        if (!alive.current || revision !== generation.current) return
+        if (accessDenied(e)) {
+          setData(null)
+          setMode(null)
+          setDrag(null)
+        }
+        setLoadError(errorText(e))
+      } finally {
+        if (alive.current && revision === generation.current) setLoading(false)
       }
-    } finally {
-      if (alive.current && revision === generation.current) setLoading(false)
-    }
-  }, [server, permitted])
+    },
+    [server, permitted],
+  )
   useEffect(() => {
     alive.current = true
     return () => {
@@ -70,21 +89,14 @@ function ChannelPanel({ server, view, connected, close }: Props) {
   }, [])
   useEffect(() => {
     const requests = generation
-    // Synchronize the administration view with server snapshots and live channel changes.
+    // Read the current channels on mount and when the section is shown again.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load()
-    const stop = onChatEvent(({ serverId, event }) => {
-      if (
-        serverId === server &&
-        ['channelsChanged', 'resynced', 'rolesChanged', 'membersChanged'].includes(event.kind)
-      )
-        void load()
-    })
     return () => {
       requests.current++
-      stop()
     }
-  }, [load, server])
+  }, [load])
+  useAdminChanges(server, () => void load(true), { kinds: ['channelsChanged'] })
   const mutate = async (action: ChannelAdminAction) => {
     if (!permitted || busy) return
     setBusy(true)
@@ -138,7 +150,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
       </p>
       {!connected && <p role="status">Reconnect to manage channels.</p>}
       {!view.canManageChannels && <p role="alert">Manage channels permission is required.</p>}
-      {error && <p role="alert">{error}</p>}
+      {(error || loadError) && <p role="alert">{error || loadError}</p>}
       <div className="channel-tools">
         <button
           className="button primary"

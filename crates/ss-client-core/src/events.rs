@@ -81,7 +81,8 @@ pub enum ClientEvent {
     Resynced,
     /// Channel tree, DMs, or resolved permissions changed.
     ChannelsChanged,
-    /// Cached messages changed.
+    /// Cached messages changed: a live event, a reaction, or history that
+    /// was loaded. It does not say that any message has a new text.
     MessagesChanged {
         /// Affected channel.
         channel: Id,
@@ -91,6 +92,13 @@ pub enum ClientEvent {
         /// Destination channel.
         channel: Id,
         /// Message identifier; hosts must project the current cache before notifying.
+        message: Id,
+    },
+    /// A live event edited or deleted this message, cached or not. Text
+    /// copied from it earlier, such as a search result, is out of date.
+    /// Never sent for loaded history, new messages or reactions.
+    MessageRevised {
+        /// Message identifier.
         message: Id,
     },
     /// Voice memberships or tracks changed.

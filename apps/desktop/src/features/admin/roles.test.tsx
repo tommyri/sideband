@@ -4,9 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { RoleManager } from './RoleManager'
 import { has, toggle, setOverride, overrideValue, permissions } from './roles'
 import { invokeBridge } from '../../lib/tauri'
+import type { MemberView } from '../../lib/generated/MemberView'
 import { receiveChatEvent } from '../chat/api'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
+import { accessChanged, guest, memberEvent, scoped } from './testEvents'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 vi.mock('../voice/store', () => ({ refreshVoice: vi.fn(async () => {}), useVoiceStore: vi.fn() }))
 const data: RoleSnapshot = {
@@ -100,7 +102,10 @@ beforeEach(() => {
           : undefined,
     )
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 const mount = () => render(<RoleManager server="server" view={view} connected close={() => {}} />)
 const ready = async () => {
   await screen.findByText('Guest')
@@ -665,4 +670,96 @@ it('removes inaccessible channel details immediately', async () => {
   expect(screen.queryByRole('group', { name: 'Send messages' })).toBeNull()
   expect(screen.getByRole('alert')).toHaveTextContent('no longer available')
   expect(screen.queryByText('#chat')).toBeNull()
+})
+
+const calls = (name: string) =>
+  vi.mocked(invokeBridge).mock.calls.filter(([command]) => command === name).length
+const withMembers = (...members: MemberView[]) => (
+  <RoleManager server="server" view={{ ...view, members }} connected close={() => {}} />
+)
+
+it('leaves an open editor alone on status and profile changes, but shows the new name', async () => {
+  scoped()
+  current.members[1]!.roleIds = ['helper']
+  const app = render(withMembers(guest))
+  await screen.findByText('guest')
+  press('Roles')
+  press('Edit Helper')
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Draft' } })
+  const reads = calls('role_admin_snapshot')
+  await memberEvent()
+  app.rerender(withMembers({ ...guest, presence: 'online', displayName: 'Robin' }))
+  expect(calls('role_admin_snapshot')).toBe(reads)
+  expect(screen.getByLabelText('Name')).toHaveValue('Draft')
+  expect(screen.getByLabelText('Name')).toBeEnabled()
+  expect(screen.getByText('Members · Robin (@guest)')).toBeVisible()
+})
+it('updates the member counts after a role change and when someone joins', async () => {
+  scoped()
+  const app = render(withMembers(guest))
+  await screen.findByText('guest')
+  press('Roles')
+  const helper = () => screen.getByRole('button', { name: 'Edit Helper' })
+  expect(helper()).toHaveTextContent('Unassigned')
+  current.members[1]!.roleIds = ['helper']
+  await accessChanged()
+  expect(helper()).toHaveTextContent('1 member')
+  current.members.push({ id: 'new', name: 'New', roleIds: ['helper'], editable: true })
+  app.rerender(withMembers(guest, { ...guest, id: 'new', username: 'new' }))
+  await waitFor(() => expect(helper()).toHaveTextContent('2 members'))
+})
+it('keeps a draft usable during a background refresh and in place after a failed one', async () => {
+  scoped()
+  mount()
+  await ready()
+  press('Edit Helper')
+  const name = () => screen.getByLabelText('Name')
+  fireEvent.change(name(), { target: { value: 'Draft' } })
+  let finish!: (value: RoleSnapshot) => void
+  vi.mocked(invokeBridge).mockReturnValueOnce(new Promise((done) => (finish = done)))
+  await accessChanged()
+  expect(name()).toBeEnabled()
+  await act(async () => finish(structuredClone(current)))
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+  await accessChanged()
+  expect(screen.getByRole('alert')).toHaveTextContent('Timed out')
+  expect(name()).toHaveValue('Draft')
+  press('Refresh')
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+  expect(name()).toHaveValue('Draft')
+})
+it('does not repeat an access check or an exception read when a member changes profile', async () => {
+  scoped()
+  const app = render(withMembers(guest))
+  await screen.findByText('guest')
+  press('Channels')
+  press('#chat')
+  await screen.findByRole('group', { name: 'Send messages' })
+  expect(calls('role_overrides')).toBe(1)
+  app.rerender(withMembers({ ...guest, displayName: 'Robin' }))
+  expect(screen.getByRole('radio', { name: 'Deny', checked: true })).toBeEnabled()
+  press('Members')
+  press('Assign roles to Robin')
+  press('Check access')
+  await waitFor(() => expect(calls('role_access')).toBe(1))
+  app.rerender(withMembers({ ...guest, displayName: 'Rowan' }))
+  await memberEvent()
+  expect(calls('role_overrides')).toBe(1)
+  expect(calls('role_access')).toBe(1)
+})
+it('removes everything at once when both permissions are lost', async () => {
+  const app = mount()
+  await ready()
+  press('Edit Helper')
+  app.rerender(
+    <RoleManager
+      server="server"
+      view={{ ...view, canManageRoles: false, canManageChannels: false }}
+      connected
+      close={() => {}}
+    />,
+  )
+  expect(screen.queryByText('Helper')).toBeNull()
+  expect(screen.queryByLabelText('Name')).toBeNull()
 })

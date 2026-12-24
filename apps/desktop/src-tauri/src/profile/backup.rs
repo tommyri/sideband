@@ -244,7 +244,7 @@ pub(crate) async fn save_profile_backup(
     let Some(file) = pick(&window, true).await? else {
         return Ok(None);
     };
-    let _operation = state.operations.lock().await;
+    let _operation = state.profile_writes.lock().await;
     let path = match profile_id {
         Some(slot) => super::selection::path_for(&state.profile_path, &slot)?,
         None => super::selection::default_path(&state.profile_path)?,
@@ -317,7 +317,7 @@ pub(crate) async fn restore_profile_backup(
     if window.label() != "main" {
         return Err(file_error("window"));
     }
-    let _operation = state.operations.lock().await;
+    let _operation = state.profile_writes.lock().await;
     let bytes = lock(&pending.0)
         .as_ref()
         .filter(|(selected, _)| *selected == id)

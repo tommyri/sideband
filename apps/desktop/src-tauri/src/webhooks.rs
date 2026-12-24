@@ -1,6 +1,6 @@
 //! Webhook management bridge. Only creation reveals a credential-bearing URL.
 use crate::{
-    commands::{api_error, parse_server_id},
+    commands::{admin_read_error, api_error, parse_server_id},
     state::AppState,
     types::ApiError,
 };
@@ -60,7 +60,7 @@ pub async fn webhook_page(
     Ok(client
         .list_webhooks(before)
         .await
-        .map_err(api_error)?
+        .map_err(admin_read_error)?
         .into_iter()
         .map(WebhookView::from)
         .collect())
