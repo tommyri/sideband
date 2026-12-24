@@ -24,10 +24,23 @@ pub fn newest_message(state: &State, channel: Id) -> Option<&Bytes> {
     cached.max(known)
 }
 
+/// Whether `channel` is the user's conversation with themselves: a 1:1 DM
+/// they are the only member of. A group everyone else left is not.
+#[must_use]
+pub fn is_own_dm(state: &State, channel: Id) -> bool {
+    let own = state.own_user.as_ref().map(|user| &user.id);
+    state.direct_messages.get(&channel).is_some_and(|dm| {
+        dm.kind == i32::from(crate::v1::ChannelKind::Dm)
+            && matches!(dm.member_ids.as_slice(), [only] if Some(only) == own)
+    })
+}
+
 /// Whether a conversation has a message newer than the user's read cursor.
+/// Never for [`is_own_dm`]: the user wrote everything in it, on this device
+/// or another.
 #[must_use]
 pub fn is_unread(state: &State, channel: Id) -> bool {
-    if !crate::authority::visible_conversation(state, channel) {
+    if !crate::authority::visible_conversation(state, channel) || is_own_dm(state, channel) {
         return false;
     }
     newest_message(state, channel).is_some_and(|newest| {
@@ -137,6 +150,47 @@ mod tests {
             .last_read_message_id = newer;
         assert!(!is_unread(&state, channel));
         assert_eq!(unread_conversations(&state), 0);
+    }
+
+    #[test]
+    fn notes_to_yourself_are_never_unread() {
+        let (own, dm) = (bytes(Id::generate()), Id::generate());
+        let mut state = State {
+            own_user: Some(v1::User {
+                id: own.clone(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut unread = |kind: v1::ChannelKind, members: Vec<Bytes>| {
+            state.direct_messages.insert(
+                dm,
+                v1::Channel {
+                    id: bytes(dm),
+                    kind: kind.into(),
+                    member_ids: members,
+                    last_message_id: Some(message(1)),
+                    effective_permissions: Some(ss_core::Permissions::DIRECT_MESSAGE.bits()),
+                    ..Default::default()
+                },
+            );
+            (is_unread(&state, dm), unread_conversations(&state))
+        };
+        let other = bytes(Id::generate());
+        assert_eq!(
+            unread(v1::ChannelKind::Dm, vec![own.clone()]),
+            (false, 0),
+            "a note written on another device"
+        );
+        assert_eq!(
+            unread(v1::ChannelKind::Dm, vec![own.clone(), other]),
+            (true, 1)
+        );
+        assert_eq!(
+            unread(v1::ChannelKind::GroupDm, vec![own.clone()]),
+            (true, 1),
+            "the others left messages behind"
+        );
     }
 
     #[test]

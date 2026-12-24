@@ -23,6 +23,7 @@ mod profile;
 mod quit;
 mod reactions;
 mod role_admin;
+mod safe_write;
 mod search;
 mod server_settings;
 mod state;
@@ -101,7 +102,6 @@ pub fn run() {
                 .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
                 .build(),
         )
-        .plugin(tauri_plugin_store::Builder::default().build())
         .invoke_handler(ipc_handler())
         .setup(setup)
         .on_window_event(window_event)

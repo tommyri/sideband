@@ -199,7 +199,7 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `DeleteMessage` | `message_id` | |
 | `Typing` | `channel_id` | Rate-limited client side (1 per 5 s) |
 | `MarkRead` | `channel_id`, `message_id` | |
-| `CreateDm` | `user_ids[]` | One other user reuses that pair's DM. Two to nine others open a new group DM |
+| `CreateDm` | `user_ids[]` | One other user reuses that pair's DM. Only your own id reuses your own DM, whose one member is you. Two to nine others open a new group DM |
 | `LeaveDm` | `channel_id` | Leave a group DM |
 | `AddDmMembers` | `channel_id`, `user_ids[]` | Group-DM creator adds members, up to nine others in total |
 | `ListDms` | `cursor?`, `limit` | Older conversations than `Welcome` carried (tag 45). Acked with `DmPage` |

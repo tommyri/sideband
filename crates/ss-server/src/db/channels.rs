@@ -183,7 +183,8 @@ pub async fn remove_member(
     .await)?)
 }
 
-/// Live 1:1 DM whose members are exactly `left` and `right`.
+/// Live 1:1 DM whose members are exactly `left` and `right`, or only them when
+/// both are the same person.
 pub async fn find_pair(
     conn: &mut SqliteConnection,
     left: Id,
@@ -198,12 +199,13 @@ pub async fn find_pair(
            AND EXISTS (
              SELECT 1 FROM channel_members m WHERE m.channel_id = c.id AND m.user_id = ?
            )
-           AND (SELECT COUNT(*) FROM channel_members m WHERE m.channel_id = c.id) = 2
+           AND (SELECT COUNT(*) FROM channel_members m WHERE m.channel_id = c.id) = ?
          LIMIT 1",
     )
     .bind(ChannelKind::Dm.as_i64())
     .bind(left)
     .bind(right)
+    .bind(if left == right { 1_i64 } else { 2 })
     .fetch_optional(&mut *conn)
     .await)?;
     match id {

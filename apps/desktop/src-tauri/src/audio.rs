@@ -1,5 +1,6 @@
 //! Persisted preferences and local-only device checks. No PCM crosses IPC.
 mod preview;
+pub(crate) mod settings;
 
 use crate::{state::AppState, types::ApiError};
 use preview::TestKind;
@@ -12,7 +13,6 @@ use ss_audio::{
 use ss_client_core::{AudioConfig, TalkGate, voice::DeviceBackend};
 use std::time::Duration;
 use tauri::{Emitter, Manager, State};
-use tauri_plugin_store::StoreExt;
 use tokio::sync::{Mutex, watch};
 use ts_rs::TS;
 
@@ -199,12 +199,7 @@ fn decode(saved: Option<serde_json::Value>) -> Result<(AudioPreferences, bool), 
 }
 
 fn read_preferences(app: &tauri::AppHandle) -> Result<(AudioPreferences, bool), ApiError> {
-    let store = app
-        .store_builder("audio.json")
-        .disable_auto_save()
-        .build()
-        .map_err(error)?;
-    decode(store.get("preferences"))
+    decode(app.state::<AppState>().audio_settings.preferences())
 }
 
 pub fn load(app: &tauri::AppHandle) -> Result<AudioPreferences, ApiError> {
@@ -213,26 +208,14 @@ pub fn load(app: &tauri::AppHandle) -> Result<AudioPreferences, ApiError> {
 
 // Acknowledging the notice must neither apply other edits nor restart audio.
 #[tauri::command]
-pub async fn acknowledge_voice_activation(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<(), ApiError> {
+pub async fn acknowledge_voice_activation(state: State<'_, AppState>) -> Result<(), ApiError> {
     let _op = state.operations.lock().await;
-    let store = app
-        .store_builder("audio.json")
-        .disable_auto_save()
-        .build()
-        .map_err(error)?;
-    if let Some(previous) = store.get("preferences") {
-        let (prefs, migrated) = decode(Some(previous.clone()))?;
+    if let Some(mut saved) = state.audio_settings.preferences() {
+        let (prefs, migrated) = decode(Some(saved.clone()))?;
         if migrated {
-            let mut updated = previous.clone();
-            updated["mode"] = prefs.mode.into();
-            store.set("preferences", updated);
-            if let Err(e) = store.save() {
-                store.set("preferences", previous);
-                return Err(error(e));
-            }
+            saved["mode"] = prefs.mode.into();
+            let changes = vec![(settings::PREFERENCES, Some(saved))];
+            state.audio_settings.save(changes).await.map_err(error)?;
         }
     }
     Ok(())

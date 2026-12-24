@@ -168,11 +168,7 @@ pub(crate) fn seed_trust(path: &Path, pins: &dyn PinStore, id: &ServerId) -> Res
 }
 
 pub(super) fn persist(path: &Path, current: &Record) -> Result<(), ApiError> {
-    let dir = path.parent().ok_or_else(|| storage_error("no directory"))?;
-    let mut file = tempfile::NamedTempFile::new_in(dir).map_err(storage_error)?;
-    serde_json::to_writer(file.as_file_mut(), current).map_err(storage_error)?;
-    file.as_file().sync_all().map_err(storage_error)?;
-    super::replace_file(file, path)
+    super::save_file(path, current)
 }
 
 // Profile writes are serialized by AppState::profile_writes, shared with creation,

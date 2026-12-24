@@ -40,11 +40,8 @@ impl Channel {
             .parent()
             .ok_or_else(|| error("Missing app directory"))?;
         fs::create_dir_all(parent).map_err(error)?;
-        let mut file = tempfile::NamedTempFile::new_in(parent).map_err(error)?;
-        serde_json::to_writer(file.as_file_mut(), &self).map_err(error)?;
-        file.as_file().sync_all().map_err(error)?;
-        file.persist(path).map_err(error)?;
-        Ok(())
+        let json = serde_json::to_vec(&self).map_err(error)?;
+        crate::safe_write::replace(&path, &json).map_err(error)
     }
     fn endpoint(self, pinned: &str) -> Result<String, ApiError> {
         let (prefix, file) = pinned

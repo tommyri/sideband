@@ -20,6 +20,8 @@ These apply to every task. Sub-agents: read before writing code.
   forwarding path (use counters).
 - Async: `tokio`. No blocking calls on the runtime; use `spawn_blocking` for
   argon2, image processing, filesystem walks.
+- Desktop files that must survive a crash are written through
+  `src-tauri/src/safe_write.rs`: a synced temporary file, then a rename.
 - Real-time audio code (anything called from a `cpal` callback): no
   allocation, no locks, no `await`, no logging, no syscalls. Communicate with
   `rtrb` ring buffers and atomics. Pre-allocate in setup.

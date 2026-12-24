@@ -39,7 +39,6 @@ ss-core.workspace = true
 ss-net = { workspace = true, features = ["nostr"] }
 tauri = { version = "2", features = ["tray-icon", "image-png", "unstable"] }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
-tauri-plugin-store = "2"
 tauri-plugin-window-state = "2"
 tokio.workspace = true
 ts-rs = { version = "12.0.1", features = ["serde-compat"] }

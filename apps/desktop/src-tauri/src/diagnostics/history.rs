@@ -266,12 +266,7 @@ fn append(path: &Path, entries: &[Entry]) -> io::Result<()> {
 fn rewrite(path: &Path, entries: &[Entry]) -> io::Result<()> {
     let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(folder)?;
-    // NamedTempFile is owner-only on Unix. Windows inherits the user's folder.
-    let mut file = tempfile::NamedTempFile::new_in(folder)?;
-    file.write_all(&lines(entries)?)?;
-    file.as_file().sync_all()?;
-    file.persist(path).map_err(|error| error.error)?;
-    Ok(())
+    crate::safe_write::replace(path, &lines(entries)?)
 }
 
 #[cfg(test)]
