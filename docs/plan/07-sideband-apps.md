@@ -75,7 +75,9 @@ Building them follows four decisions:
   screen readers use the text.
 - Long cards fold after six lines, with **Show more**.
 
-The approval doesn't settle the post format. The one in the preview is an example.
+The [card format](notes/card-format.md) says what a bot or webhook sends. It is approved too. Long
+text is shortened instead of refused, empty parts are left out, and a button only opens `https://`
+addresses for now. The format shown in the preview screens is older.
 
 ### 2. Commands
 
