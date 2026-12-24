@@ -3485,6 +3485,35 @@ fn settings_icon() -> Vec<u8> {
     image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
     bytes.into_inner()
 }
+fn icon_with_profile(profile: Vec<u8>) -> Vec<u8> {
+    let mut info = png::Info::with_size(2, 2);
+    info.color_type = png::ColorType::Rgb;
+    info.icc_profile = Some(profile.into());
+    let mut out = Vec::new();
+    let mut writer = png::Encoder::with_info(&mut out, info)
+        .unwrap()
+        .write_header()
+        .unwrap();
+    writer.write_image_data(&[0x80; 12]).unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+#[tokio::test]
+async fn a_server_icon_may_have_a_colour_profile() {
+    let mut world = World::new().await;
+    let (port, task) = https(&world, false).await;
+    world.address.https_port = port;
+    let owner = world.owner().await;
+    let display_p3 = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+    owner
+        .upload_server_icon(icon_with_profile(display_p3))
+        .await
+        .unwrap();
+    owner.close().await;
+    task.abort();
+}
+
 #[tokio::test]
 async fn public_logo_is_scoped_to_the_current_opted_in_icon() {
     use axum::{
