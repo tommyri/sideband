@@ -21,9 +21,17 @@ pub struct AppState {
     pub(crate) profile_sync: crate::profile::relay::ProfileSync,
     pub relay_selection: Mutex<()>,
     pub pins: Arc<JsonPinStore>,
+    /// Serializes changes to the live session: which clients are connected,
+    /// who owns the voice seat, and the audio devices.
+    ///
+    /// Leaving voice, disconnecting and the speaking indicators wait for it.
+    /// Never hold it for a connection attempt or the credential store.
     pub operations: Mutex<()>,
-    /// Cancels a specific startup connect even while it owns the operations lock.
-    pub(crate) cancelled_startup: tokio::sync::watch::Sender<String>,
+    /// Serializes read-modify-write of the saved profiles and servers. It may
+    /// be held while the person answers a credential store prompt, so take it
+    /// before `operations`, never after.
+    pub(crate) profile_writes: Mutex<()>,
+    pub(crate) attempts: crate::connecting::Attempts,
     pub voice: Mutex<Option<crate::voice::ActiveVoice>>,
     pub(crate) audio_test: crate::audio::LocalAudioTest,
     pub close_to_tray: AtomicBool,
@@ -49,7 +57,8 @@ impl AppState {
             relay_selection: Mutex::new(()),
             pins: Arc::new(JsonPinStore::open(path.join("pins.json"))?),
             operations: Mutex::new(()),
-            cancelled_startup: tokio::sync::watch::channel(String::new()).0,
+            profile_writes: Mutex::new(()),
+            attempts: crate::connecting::Attempts::default(),
             voice: Mutex::new(None),
             audio_test: crate::audio::LocalAudioTest::default(),
             close_to_tray: AtomicBool::new(true),

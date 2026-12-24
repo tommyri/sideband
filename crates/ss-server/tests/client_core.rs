@@ -1189,7 +1189,7 @@ async fn a_moved_member_follows_muted_into_the_new_channel_and_its_profile() {
         Membership::Follow { channel: stage }
     );
     let conn = session.connection();
-    let session = session.follow(&guest, stage, tone()).await.unwrap();
+    let session = session.follow(&guest, stage).await.unwrap();
     assert_eq!(session.channel(), stage);
     assert!(session.self_muted(), "a moved member follows muted");
     assert!(
@@ -1260,7 +1260,7 @@ async fn delayed_follow_uses_the_latest_room_and_releases_held_ptt() {
     }
     // A concurrent host operation may still hold the old session.
     let previous = Arc::clone(&session);
-    let session = session.follow(&guest, first, saved).await.unwrap();
+    let session = session.follow(&guest, first).await.unwrap();
     assert!(previous.self_muted());
     assert_eq!(session.channel(), last);
     assert_eq!(session.reconcile(), Membership::Seated);
@@ -1318,7 +1318,7 @@ async fn delayed_follow_cannot_take_a_seat_back_from_another_device() {
         .unwrap();
     let seat = [(wire(active.connection()), wire(general))];
     until(&guest, &mut events, |s| seats(s, user) == seat).await;
-    assert!(session.follow(&guest, other, tone()).await.is_err());
+    assert!(session.follow(&guest, other).await.is_err());
     assert_eq!(seats(&guest.state().read(), user), seat);
     assert_eq!(active.reconcile(), Membership::Seated);
     active.leave().await.unwrap();
@@ -1445,7 +1445,7 @@ async fn a_follow_that_fails_leaves_the_room_it_was_moved_to() {
 
     storage.lock();
     assert!(matches!(
-        session.follow(&guest, other, silent()).await,
+        session.follow(&guest, other).await,
         Err(Error::Storage(_))
     ));
     assert_eq!(world.server.voice_members(), 1, "only the owner is left");
@@ -1473,7 +1473,7 @@ async fn a_follow_that_fails_offline_does_not_rejoin_after_the_reconnect() {
     })
     .await;
     assert!(matches!(
-        session.follow(&guest, general, silent()).await,
+        session.follow(&guest, general).await,
         Err(Error::Disconnected)
     ));
     until(&guest, &mut events, |s| {

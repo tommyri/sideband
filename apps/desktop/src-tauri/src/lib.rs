@@ -8,6 +8,7 @@ mod chat;
 mod commands;
 #[cfg(test)]
 mod config_tests;
+mod connecting;
 mod diagnostics;
 mod dm;
 mod emoji;

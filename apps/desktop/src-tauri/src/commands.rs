@@ -1,4 +1,7 @@
 use crate::{
+    connecting::Attempt,
+    persistence::ProfileSession,
+    profile::Chosen,
     state::AppState,
     types::{
         ApiError, AppEvent, AppSnapshot, ApproveFingerprintInput, BridgeMessage,
@@ -259,30 +262,37 @@ fn id_bytes(value: &str) -> Result<bytes::Bytes, ApiError> {
     Ok(id(value)?.as_bytes().to_vec().into())
 }
 
-pub(crate) async fn connect_client(
+/// A sign-in the server accepted. Nothing is saved or published yet.
+struct SignedIn<'a> {
+    client: Client,
+    /// `None` for a session saved outside every local profile.
+    profile: Option<Chosen>,
+    session: std::sync::Arc<ProfileSession>,
+    remember: Option<ss_client_core::profile::selection::Remember<'a>>,
+}
+
+/// Read the credentials and sign in. This can wait for the network and for
+/// the person to answer a credential store prompt, so it runs without a lock
+/// and stops when the attempt is cancelled.
+async fn authenticate<'a>(
     state: &AppState,
-    input: ConnectInput,
-) -> Result<(Client, Option<String>), ApiError> {
+    attempt: &Attempt,
+    key: &ServerId,
+    input: &'a ConnectInput,
+) -> Result<SignedIn<'a>, ApiError> {
     let address = crate::onboarding::checked_address(&input.host, input.port, input.https_port)?;
-    let key = address.id().map_err(api_error)?;
-    if let Some(startup) = &input.startup
+    if input.startup.is_some()
         && (input.mode != "linkedProfile"
             || input.profile_id.is_none()
-            || state.client(&key).is_some()
-            || *state.cancelled_startup.borrow() == startup.attempt)
+            || state.client(key).is_some())
     {
         return Err(api_error(ClientError::Disconnected));
     }
     let is_profile = matches!(input.mode.as_str(), "profile" | "linkedProfile");
     let profile_id = input.profile_id.as_deref().unwrap_or("primary");
-    let path = if is_profile {
-        crate::profile::selection::path_for(&state.profile_path, profile_id)?
-    } else {
-        state.profile_path.clone()
-    };
     let remember = if input.default_revision.is_some() || input.remember_revision.is_some() {
         crate::profile::selection::read(&state.profile_path)?
-            .choices(&key, false)?
+            .choices(key, false)?
             .resolve_sign_in(
                 is_profile.then_some(profile_id),
                 input.default_revision.as_deref(),
@@ -291,10 +301,18 @@ pub(crate) async fn connect_client(
     } else {
         None
     };
-    let credentials = match input.mode.as_str() {
-        "saved" => Credentials::Saved,
+    let (credentials, profile, session) = match input.mode.as_str() {
+        "saved" => (
+            Credentials::Saved,
+            None,
+            ProfileSession::resume(state.storage.clone(), key).map_err(api_error)?,
+        ),
         "profile" | "linkedProfile" => {
-            crate::profile::catalog::seed_trust(&path, &*state.pins, &key)?;
+            let path = crate::profile::selection::path_for(&state.profile_path, profile_id)?;
+            // Before the keys are read, so that a profile replaced meanwhile
+            // never passes for this one.
+            let chosen = Chosen::read(profile_id, path, input.mode == "linkedProfile")?;
+            crate::profile::catalog::seed_trust(&chosen.path, &*state.pins, key)?;
             let sign_in = if let Some(startup) = &input.startup {
                 crate::profile::SignIn::Startup {
                     user_id: startup.user_id.clone(),
@@ -303,64 +321,102 @@ pub(crate) async fn connect_client(
                 crate::profile::SignIn::SavedMembership
             } else {
                 crate::profile::SignIn::WithUsername {
-                    username: input.username,
-                    invite: input.invite_code,
+                    username: input.username.clone(),
+                    invite: input.invite_code.clone(),
                 }
             };
-            crate::profile::credentials(
-                state.relay_keys.clone(),
-                path.clone(),
-                key.clone(),
-                sign_in,
-            )
-            .await?
+            let credentials = attempt
+                .run(crate::profile::credentials(
+                    state.relay_keys.clone(),
+                    chosen.path.clone(),
+                    key.clone(),
+                    sign_in,
+                ))
+                .await?;
+            let mut session = ProfileSession::new(state.storage.clone());
+            session.password = Some(crate::profile::server_password::Password::new(
+                &chosen.path,
+                profile_id,
+                key,
+                input.server_password.clone(),
+                input.remember_password.unwrap_or(false),
+            )?);
+            (credentials, Some(chosen), session)
         }
         _ => return Err(ApiError::new("invalid", "Unknown authentication mode.")),
     };
-    let scoped = if is_profile {
-        let mut session = crate::persistence::ProfileSession::new(state.storage.clone());
-        session.password = Some(crate::profile::server_password::Password::new(
-            &path,
-            profile_id,
-            &key,
-            input.server_password,
-            input.remember_password.unwrap_or(false),
-        )?);
-        Some(std::sync::Arc::new(session))
-    } else {
-        None
+    let session = std::sync::Arc::new(session);
+    let client = attempt
+        .run(sign_in(
+            state,
+            address,
+            credentials,
+            session.clone(),
+            input.invitation_identity.as_deref(),
+        ))
+        .await?;
+    Ok(SignedIn {
+        client,
+        profile,
+        session,
+        remember,
+    })
+}
+
+/// Save what the server confirmed, unless the attempt was cancelled or the
+/// profile changed while it waited. The caller closes the client on failure.
+async fn save_sign_in(
+    state: &AppState,
+    attempt: &Attempt,
+    key: &ServerId,
+    signed_in: &mut SignedIn<'_>,
+) -> Result<(), ApiError> {
+    let _write = attempt.wait(state.profile_writes.lock()).await?;
+    attempt.check()?;
+    let SignedIn {
+        client,
+        profile,
+        session,
+        remember,
+    } = signed_in;
+    let Some(profile) = profile else {
+        return session.bind_saved(key).map_err(api_error);
     };
-    let store: std::sync::Arc<dyn ss_client_core::storage::Storage> = match &scoped {
-        Some(s) => s.clone(),
-        None => state.storage.clone(),
-    };
-    let client = sign_in(
-        state,
-        address,
-        credentials,
-        store,
-        input.invitation_identity.as_deref(),
-        input.startup.as_ref(),
-    )
-    .await?;
-    if let Some(scoped) = scoped {
-        let verified = async {
-            let (owner, user) = crate::profile::catalog::remember_at(&path, &client).await?;
-            state.profile_sync.nudge();
-            scoped.bind(&key, &owner, &user).map_err(api_error)?;
-            scoped.accept_password(&key).await?;
-            if let Some(change) = remember {
-                crate::profile::selection::record_success(&state.profile_path, change)?;
-            }
-            Ok::<_, ApiError>(())
+    profile.check(key, false)?;
+    // A write that has started always finishes. If the attempt is cancelled
+    // meanwhile, for example during a prompt to save the server password,
+    // only its connection ends now.
+    let save = async {
+        let (owner, user) = crate::profile::catalog::remember_at(&profile.path, client).await?;
+        state.profile_sync.nudge();
+        session.bind(key, &owner, &user).map_err(api_error)?;
+        session.clone().accept_password(key).await?;
+        if let Some(change) = remember.take() {
+            crate::profile::selection::record_success(&state.profile_path, change)?;
         }
-        .await;
-        if let Err(error) = verified {
-            client.close().await;
-            return Err(error);
+        Ok(())
+    };
+    tokio::pin!(save);
+    tokio::select! {
+        result = &mut save => result,
+        () = attempt.cancelled() => {
+            client.abort();
+            save.await
         }
     }
-    Ok((client, is_profile.then(|| profile_id.to_owned())))
+}
+
+/// Sign in and save the result, as [`connect`] does before it publishes.
+#[cfg(test)]
+pub(crate) async fn connect_client(
+    state: &AppState,
+    input: ConnectInput,
+) -> Result<(Client, Option<String>), ApiError> {
+    let key = ServerId::new(&input.host, input.port).unwrap();
+    let attempt = state.attempts.begin(&key, None);
+    let mut signed_in = authenticate(state, &attempt, &key, &input).await?;
+    save_sign_in(state, &attempt, &key, &mut signed_in).await?;
+    Ok((signed_in.client, signed_in.profile.map(|p| p.id)))
 }
 
 /// Bind the initial handshake to the reviewed invitation. Commit its
@@ -371,7 +427,6 @@ pub(crate) async fn sign_in(
     credentials: Credentials,
     store: std::sync::Arc<dyn ss_client_core::storage::Storage>,
     identity: Option<&str>,
-    startup: Option<&crate::types::StartupAttempt>,
 ) -> Result<Client, ApiError> {
     let key = address.id().map_err(api_error)?;
     let invitation = if let Some(identity) = identity {
@@ -384,19 +439,9 @@ pub(crate) async fn sign_in(
         Some(verified) => verified.clone(),
         None => state.pins.clone(),
     };
-    let request = Client::connect_with_storage(address, credentials, pins, store);
-    let client = if let Some(startup) = startup {
-        // Interrupt the network exchange, but never drop an in-progress catalog write.
-        let mut cancelled = state.cancelled_startup.subscribe();
-        tokio::select! {
-            biased;
-            _ = cancelled.wait_for(|id| *id == startup.attempt) => Err(ClientError::Disconnected),
-            result = request => result,
-        }
-    } else {
-        request.await
-    }
-    .map_err(connection_error)?;
+    let client = Client::connect_with_storage(address, credentials, pins, store)
+        .await
+        .map_err(connection_error)?;
     if let Some(verified) = invitation
         && let Err(error) = verified.remember()
     {
@@ -437,7 +482,7 @@ async fn prepare_session(
     state: &AppState,
     client: &Client,
     key: &ServerId,
-) -> Result<String, ApiError> {
+) -> Result<(String, bool), ApiError> {
     let label =
         public_server_name(&client.state()).unwrap_or_else(|| client.address().host.clone());
     let server_id = key.as_str().to_owned();
@@ -447,13 +492,14 @@ async fn prepare_session(
         .write(move |storage| storage.label(&server_id, saved))
         .await
         .map_err(api_error)?;
-    if state.storage.notifications().dnd {
+    let dnd = state.storage.notifications().dnd;
+    if dnd {
         client
             .set_presence(crate::notifications::presence(&client.state(), true))
             .await
             .map_err(api_error)?;
     }
-    Ok(label)
+    Ok((label, dnd))
 }
 
 #[tauri::command]
@@ -464,11 +510,56 @@ pub async fn connect(
     membership_only: Option<bool>,
     expected_user_id: Option<String>,
 ) -> Result<ConnectResult, ApiError> {
-    let _operation = state.operations.lock().await;
-    let enroll = membership_only.unwrap_or(false);
+    let (result, published) = connect_session(
+        &state,
+        input,
+        membership_only.unwrap_or(false),
+        expected_user_id,
+    )
+    .await?;
+    if let Some(published) = published {
+        watch_session(app, published, &result);
+    }
+    Ok(result)
+}
+
+/// A client that just replaced the active one for its server, with the
+/// streams that must not miss its first events.
+pub(crate) struct Published {
+    key: ServerId,
+    source: std::sync::Weak<Client>,
+    store: ss_client_core::StateStore,
+    events: broadcast::Receiver<ClientEvent>,
+    emoji_events: broadcast::Receiver<ClientEvent>,
+    view_events: broadcast::Receiver<ss_client_core::state::views::Change>,
+}
+
+#[cfg(test)]
+impl Published {
+    pub fn is_active(&self, state: &AppState) -> bool {
+        state
+            .client(&self.key)
+            .is_some_and(|client| self.source.ptr_eq(&std::sync::Arc::downgrade(&client)))
+    }
+}
+
+/// One connection attempt. It takes no lock while it waits for the network or
+/// the credential store. Each step that saves or publishes something checks
+/// under its lock that the attempt and the profile are still wanted. A client
+/// that comes too late is closed.
+pub(crate) async fn connect_session(
+    state: &AppState,
+    input: ConnectInput,
+    enroll: bool,
+    expected_user_id: Option<String>,
+) -> Result<(ConnectResult, Option<Published>), ApiError> {
+    let key = crate::onboarding::checked_address(&input.host, input.port, input.https_port)?
+        .id()
+        .map_err(api_error)?;
+    let startup = input.startup.as_ref().map(|s| s.attempt.clone());
+    let attempt = state.attempts.begin(&key, startup.clone());
+    let _turn = attempt.wait(state.attempts.turn(&key)).await?;
     if enroll || expected_user_id.is_some() {
-        let key = ServerId::new(&input.host, input.port)
-            .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
         let choices = crate::profile::selection::read(&state.profile_path)?.choices(&key, false)?;
         let chosen = choices
             .profiles
@@ -487,79 +578,147 @@ pub async fn connect(
             ));
         }
     }
-    let attempt = input.startup.as_ref().map(|s| s.attempt.clone());
-    let (client, profile_id) = connect_client(&state, input).await?;
-    let key = client.address().id().map_err(api_error)?;
+    let mut signed_in = authenticate(state, &attempt, &key, &input).await?;
+    if let Err(error) = save_sign_in(state, &attempt, &key, &mut signed_in).await {
+        signed_in.client.close().await;
+        return Err(error);
+    }
+    let SignedIn {
+        client, profile, ..
+    } = signed_in;
+    state.directory_changed();
     if enroll {
-        // The verified membership was saved by connect_client. Do not publish
-        // this temporary client or disturb the session, voice or share in use.
+        // The verified membership is saved. Do not publish this temporary
+        // client or disturb the session, voice or share in use.
         let label =
             public_server_name(&client.state()).unwrap_or_else(|| client.address().host.clone());
         client.close().await;
-        state.directory_changed();
         let status = state
             .client(&key)
             .map_or(ConnectionStatus::Disconnected, |c| {
                 status(&c.state().read().connection)
             });
-        return Ok(ConnectResult {
-            server_id: key.as_str().to_owned(),
-            label,
-            status,
-        });
+        return Ok((
+            ConnectResult {
+                server_id: key.as_str().to_owned(),
+                label,
+                status,
+            },
+            None,
+        ));
     }
-    let preparation = async {
-        let label = prepare_session(&state, &client, &key).await?;
-        crate::voice::stop(&state, Some(key.as_str())).await?;
-        Ok(label)
-    }
-    .await;
-    match preparation {
-        Ok(label) => publish_session(app, &state, client, profile_id, attempt, key, label).await,
+    let (label, dnd) = match attempt.run(prepare_session(state, &client, &key)).await {
+        Ok(prepared) => prepared,
         Err(error) => {
             client.close().await;
-            Err(error)
+            return Err(error);
         }
+    };
+    let published =
+        publish_session(state, &attempt, client, profile.as_ref(), startup, &key).await?;
+    // Do Not Disturb can change before the setting reaches the new client.
+    let now = state.storage.notifications().dnd;
+    if now != dnd
+        && let Some(client) = published.source.upgrade()
+    {
+        let _ = client
+            .set_presence(crate::notifications::presence(&client.state(), now))
+            .await;
     }
+    Ok((
+        ConnectResult {
+            server_id: key.as_str().to_owned(),
+            label,
+            status: ConnectionStatus::Connected,
+        },
+        Some(published),
+    ))
 }
 
-// Only a fully authenticated session can replace the active client and its event streams.
+/// Only a fully authenticated session can replace the active client and its
+/// event streams, and only while nobody has cancelled it.
 async fn publish_session(
-    app: AppHandle,
     state: &AppState,
+    attempt: &Attempt,
     client: Client,
-    profile_id: Option<String>,
-    attempt: Option<String>,
-    key: ServerId,
-    label: String,
-) -> Result<ConnectResult, ApiError> {
-    let server_id = key.as_str().to_owned();
-    let mut receiver = client.subscribe();
-    let mut saved_label = label.clone();
+    profile: Option<&Chosen>,
+    startup: Option<String>,
+    key: &ServerId,
+) -> Result<Published, ApiError> {
+    let events = client.subscribe();
     let emoji_events = client.subscribe();
-    let event_server_id = server_id.clone();
-    let notification_store = client.state();
-    let view_events = notification_store.subscribe_views();
-    let (previous, source) = {
-        let publication = state.emoji.store.publication(&key).await;
-        if attempt.as_ref() == Some(&*state.cancelled_startup.borrow()) {
-            drop(publication);
-            client.close().await;
-            return Err(api_error(ClientError::Disconnected));
+    let store = client.state();
+    let view_events = store.subscribe_views();
+    let ready = async {
+        // Removing a profile checks under this lock that no server uses it.
+        let write = attempt.wait(state.profile_writes.lock()).await?;
+        let operation = attempt.wait(state.operations.lock()).await?;
+        attempt.check()?;
+        if let Some(profile) = profile {
+            profile.check(key, true)?;
         }
-        let mut clients = state.clients();
-        let previous = clients
-            .insert_session(client, profile_id, attempt)
-            .map_err(api_error)?;
-        (
-            previous,
-            std::sync::Arc::downgrade(clients.get(&key).expect("just inserted")),
-        )
+        crate::voice::stop(state, Some(key.as_str())).await?;
+        let publication = state.emoji.store.publication(key).await;
+        Ok::<_, ApiError>((write, operation, publication))
+    }
+    .await;
+    let guards = match ready {
+        Ok(guards) => guards,
+        Err(error) => {
+            client.close().await;
+            return Err(error);
+        }
     };
-    crate::profile::photos::on_connect(&app, &key);
-    crate::views::watch_server(app.clone(), key.clone(), source.clone(), view_events);
+    let inserted = {
+        let mut clients = state.clients();
+        // Quitting takes no lock but this one, after it ends every attempt.
+        match attempt.check() {
+            Ok(()) => {
+                let previous = clients
+                    .insert_session(client, profile.map(|p| p.id.clone()), startup)
+                    .map_err(api_error)?;
+                let source = std::sync::Arc::downgrade(clients.get(key).expect("just inserted"));
+                Ok((previous, source))
+            }
+            Err(error) => Err((client, error)),
+        }
+    };
+    drop(guards);
+    let (previous, source) = match inserted {
+        Ok(inserted) => inserted,
+        Err((client, error)) => {
+            client.close().await;
+            return Err(error);
+        }
+    };
     state.diagnostics.record("Server connected");
     state.directory_changed();
+    if let Some(previous) = previous {
+        crate::state::close(previous).await;
+    }
+    Ok(Published {
+        key: key.clone(),
+        source,
+        store,
+        events,
+        emoji_events,
+        view_events,
+    })
+}
+
+fn watch_session(app: AppHandle, published: Published, result: &ConnectResult) {
+    let Published {
+        key,
+        source,
+        store: notification_store,
+        events: mut receiver,
+        emoji_events,
+        view_events,
+    } = published;
+    let event_server_id = result.server_id.clone();
+    let mut saved_label = result.label.clone();
+    crate::profile::photos::on_connect(&app, &key);
+    crate::views::watch_server(app.clone(), key.clone(), source.clone(), view_events);
     crate::emoji::watch(app.clone(), key.clone(), source.clone(), emoji_events);
     tauri::async_runtime::spawn(async move {
         while let Some(incoming) = next_event(&mut receiver).await {
@@ -621,14 +780,6 @@ async fn publish_session(
             }
         }
     });
-    if let Some(previous) = previous {
-        crate::state::close(previous).await;
-    }
-    Ok(ConnectResult {
-        server_id,
-        label,
-        status: ConnectionStatus::Connected,
-    })
 }
 
 #[tauri::command]
@@ -667,8 +818,10 @@ pub(crate) async fn disconnect_session(
     startup_attempt: Option<String>,
 ) -> Result<(), ApiError> {
     let id = parse_server_id(server_id)?;
-    if let Some(attempt) = &startup_attempt {
-        state.cancelled_startup.send_replace(attempt.clone());
+    // Never wait for an attempt to give up. It checks this before it publishes.
+    match &startup_attempt {
+        Some(attempt) => state.attempts.cancel_startup(attempt),
+        None => state.attempts.cancel(&id),
     }
     let _operation = state.operations.lock().await;
     if let Some(attempt) = startup_attempt
@@ -692,7 +845,8 @@ pub(crate) async fn disconnect_session(
 #[tauri::command]
 pub async fn get_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot, ApiError> {
     use ss_client_core::state::views::View;
-    let _operation = state.operations.lock().await;
+    // Takes no lock: a change that lands while this reads raises the revision,
+    // and the webview then reads the list again.
     let directory_revision = *state.directory.borrow();
     let index = crate::profile::selection::read(&state.profile_path)?;
     let members = index.memberships();

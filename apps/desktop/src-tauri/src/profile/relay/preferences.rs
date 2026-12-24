@@ -79,7 +79,7 @@ pub(super) async fn stage(
     path: &Path,
     vault: impl Vault + Send + 'static,
 ) -> Result<(), ApiError> {
-    let _write = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     let path = path.to_owned();
     let locked = state.profile_sync.locked.load(Ordering::Relaxed);
     let refused = tokio::task::spawn_blocking(move || {
@@ -279,7 +279,7 @@ async fn reconcile(
     }
     stage(state, path, vault).await?;
     let mut held = exchange(path, access, key, None, &key_id).await?;
-    let _write = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     let mut rec = record(path)?.ok_or_else(catalog::missing)?;
     // A response arriving after stopping sync must not apply its roster
     // or start syncing again, even if the slot has since been reused.
@@ -531,7 +531,7 @@ pub(super) async fn sync_relays(
                     let reach = reach_after(&error);
                     // Reached, but its copy could not be confirmed.
                     if reach == RelayReach::Available {
-                        let _write = state.operations.lock().await;
+                        let _write = state.profile_writes.lock().await;
                         if let Some(mut choice) = servers::load(path, &rec.profile.key_id)?
                             && choice.forget(&endpoint.id)
                         {
