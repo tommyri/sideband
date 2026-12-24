@@ -7,6 +7,7 @@ import type { usePostingStatus } from '../channels/usePostingStatus'
 import { useTime } from '../display/time'
 import { Ellipsis, Reply, SmilePlus } from 'lucide-react'
 import { ActionMenu } from '../../components/ActionMenu'
+import { AppCard } from './AppCard'
 import { MessageFiles } from './MessageFiles'
 import { RichMessage } from './RichMessage'
 import { canonicalId, messageLink } from './rich-model'
@@ -33,7 +34,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { chatAction, errorText, messageContext, replyIsMissing } from './api'
 import { useChat } from './useChat'
-import { afterTrim, atBottom, canEdit, day, dayLabel, grouped } from './model'
+import { afterTrim, atBottom, canEdit, day, dayLabel, grouped, iconTone } from './model'
 import { Composer } from './Composer'
 import { copyWithEmojiNames } from './copy'
 import { useEmojiSet } from '../emoji/useEmojiSet'
@@ -537,7 +538,8 @@ export function Chat({
                       <span
                         className="message-avatar"
                         aria-hidden="true"
-                        data-tone={(author.codePointAt(0) ?? 0) % 4}
+                        data-app={message.app || undefined}
+                        data-tone={iconTone(author)}
                       >
                         <MemberPhoto
                           server={server}
@@ -549,8 +551,8 @@ export function Chat({
                       </span>
                       <header>
                         <strong>{author}</strong>
+                        {message.app && <span className="app-tag">APP</span>}
                         {message.username && <span>@{message.username}</span>}
-                        {!message.authorId && <span>Integration</span>}
                         <time dateTime={new Date(message.createdAt).toISOString()}>
                           {time.clock.format(message.createdAt)}
                         </time>
@@ -573,6 +575,19 @@ export function Chat({
                   )}
                   {message.deleted ? (
                     <p className="chat-deleted">Message deleted</p>
+                  ) : message.card ? (
+                    <>
+                      <p className="chat-card-text sr-only">{message.content}</p>
+                      <AppCard
+                        server={server}
+                        message={message.id}
+                        author={author}
+                        parts={message.card}
+                      />
+                      {message.editedAt !== null && (
+                        <small className="chat-card-edited">(edited)</small>
+                      )}
+                    </>
                   ) : (
                     <div className="chat-body">
                       <RichMessage
@@ -601,7 +616,7 @@ export function Chat({
                       message={message.id}
                       attachments={message.attachments}
                       previews={message.previews}
-                      content={message.content}
+                      content={message.card ? '' : message.content}
                     />
                   )}
                   {reactions.row(message)}

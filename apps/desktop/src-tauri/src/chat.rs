@@ -126,6 +126,11 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
     Ok(BridgeMessage {
         emoji_refs: reference_views(message)?,
         gif_id: message.gif_id.clone(),
+        card: crate::cards::view(&message.card),
+        app: message.author.as_ref().map_or_else(
+            || message.webhook_id.is_some() || message.webhook_name.is_some(),
+            |author| author.kind == i32::from(v1::UserKind::Bot),
+        ),
         deleted: false,
         id: display(&message.id)?,
         channel_id: display(&message.channel_id)?,
@@ -883,11 +888,16 @@ mod tests {
             Some(display(message.reply_to.as_ref().unwrap()).unwrap())
         );
         assert!(view.author_id.is_some());
+        assert!(!view.app);
+        let mut bot = message.clone();
+        bot.author.as_mut().unwrap().kind = v1::UserKind::Bot.into();
+        assert!(message_view(&bot).unwrap().app);
         let mut webhook = message;
         webhook.author = None;
         webhook.webhook_name = Some("Integration".into());
         let view = message_view(&webhook).unwrap();
         assert!(view.username.is_none());
         assert_eq!(view.author_name.as_deref(), Some("Integration"));
+        assert!(view.app);
     }
 }

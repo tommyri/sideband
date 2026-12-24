@@ -3,6 +3,7 @@ mod attachments;
 mod audio;
 mod audit;
 mod build_identity;
+mod cards;
 mod channel_admin;
 mod chat;
 mod commands;

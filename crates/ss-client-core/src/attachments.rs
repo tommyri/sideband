@@ -81,8 +81,29 @@ impl AttachmentSession {
             .timeout(std::time::Duration::from_secs(15))
             .body(page.to_owned())
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
+        Self::still(response).await
+    }
+
+    /// Fetch a normalized still of the card's picture at `index`, counting
+    /// from 0. The server has its address, so none is sent.
+    pub async fn card_picture(&self, message: Id, index: u32) -> Result<Vec<u8>, Error> {
+        let url = self
+            .base
+            .join(&format!("api/v1/messages/{message}/card/pictures/{index}"))
+            .map_err(|_| Error::Protocol("invalid picture origin"))?;
+        let response = self
+            .http
+            .get(url)
+            .bearer_auth(&self.token)
+            .timeout(std::time::Duration::from_secs(15))
+            .send()
+            .await?;
+        Self::still(response).await
+    }
+
+    async fn still(response: reqwest::Response) -> Result<Vec<u8>, Error> {
+        let response = response.error_for_status()?;
         if response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)

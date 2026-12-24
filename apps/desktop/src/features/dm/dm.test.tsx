@@ -6,7 +6,15 @@ import { DmList } from './DmList'
 import { MemberAccess } from '../channels/memberAccess'
 import { useStreams } from '../stream/store'
 import { DmHeader } from './DmHeader'
-import { dmName, sortedDms, canAddMembers, dmOnline, unreadBadge, unreadLabel } from './model'
+import {
+  dmBot,
+  dmName,
+  sortedDms,
+  canAddMembers,
+  dmOnline,
+  unreadBadge,
+  unreadLabel,
+} from './model'
 import { dmAction, openDm } from './api'
 import { refreshVoice, useVoiceStore } from '../voice/store'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -451,4 +459,14 @@ it('searches older conversations and matches group participants without opening 
   ).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Open group message Raid' })).toBeNull()
   expect(props.select).not.toHaveBeenCalled()
+})
+
+it('finds the bot in a direct message, and not in a group', () => {
+  const members = new Map(
+    [member('own'), { ...member('alice'), bot: true }, member('bob')].map((m) => [m.id, m]),
+  )
+  const pair = { ...conversation, kind: 4, memberIds: ['own', 'alice'] }
+  expect(dmBot(pair, members, 'own')?.id).toBe('alice')
+  expect(dmBot({ ...pair, memberIds: ['own', 'bob'] }, members, 'own')).toBeUndefined()
+  expect(dmBot(conversation, members, 'own')).toBeUndefined()
 })

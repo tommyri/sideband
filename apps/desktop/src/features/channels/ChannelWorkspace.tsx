@@ -35,10 +35,12 @@ import { RoomSettings } from './RoomSettings'
 import { CreateChannelDialog } from './CreateChannelDialog'
 import { ChatMembers } from './ChatMembers'
 import { DmHeader } from '../dm/DmHeader'
-import { dmName, dmDetail, inboxUnread, unreadLabel, unreadBadge } from '../dm/model'
+import { dmBot, dmName, dmDetail, inboxUnread, unreadLabel, unreadBadge } from '../dm/model'
 import { inboxPage } from './workspace'
 import { useChannelDrag } from './useChannelDrag'
 import { Chat, type ReadingPosition } from '../chat/Chat'
+import { iconTone } from '../chat/model'
+import { MemberPhoto } from '../profile/MemberPhoto'
 import { createRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAppStore } from '../../store/app-store'
 import type { ChannelView } from '../../lib/generated/ChannelView'
@@ -421,6 +423,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
       ? drag
       : null
   const title = currentDm ? dmName(currentDm, members, view.ownUserId) : current?.name
+  const bot = currentDm && dmBot(currentDm, members, view.ownUserId)
   const chosenMember = view.members.find((m) => m.id === menu && !m.deleted)
   const voiceRoom = current?.kind === 3 ? current : undefined
   const showJoin = voiceRoom && activeRoom !== voiceRoom.id
@@ -813,6 +816,16 @@ export function ChannelWorkspace({ server }: { server: string }) {
                 <h1 ref={destinationHeading} tabIndex={-1} title={title}>
                   {!chatChannel ? (
                     <House aria-hidden="true" size={20} />
+                  ) : bot ? (
+                    <span
+                      aria-hidden="true"
+                      className="conversation-app"
+                      data-tone={iconTone(title ?? '')}
+                    >
+                      <MemberPhoto server={server} user={bot.id} avatar={bot.avatarId ?? null}>
+                        {Array.from((title ?? '').trim())[0]?.toLocaleUpperCase()}
+                      </MemberPhoto>
+                    </span>
                   ) : currentDm ? (
                     <MessageCircle aria-hidden="true" size={20} />
                   ) : voiceRoom ? (
