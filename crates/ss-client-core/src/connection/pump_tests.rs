@@ -837,25 +837,108 @@ async fn a_send_older_than_the_nonce_window_is_not_replayed() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn resync_builds_history_off_the_media_worker_and_reports_setup_failure() {
+async fn resync_builds_history_off_the_media_worker_and_retries_a_setup_failure() {
     let worker = std::thread::current().id();
-    let (started, builder) = tokio::sync::oneshot::channel();
+    let (started, mut builders) = unbounded_channel();
     let (events, mut notices) = broadcast::channel(1);
     let mut resync = Resync::start(
         move || {
             started.send(std::thread::current().id()).unwrap();
             Err(Error::Timeout)
         },
-        1,
+        StateStore::default(),
         vec![(ss_core::Id::generate(), ss_core::Id::generate())],
         events,
     );
-    assert_ne!(timeout(WAIT, builder).await.unwrap().unwrap(), worker);
+    assert_ne!(
+        timeout(WAIT, builders.recv()).await.unwrap().unwrap(),
+        worker
+    );
     assert!(matches!(
         timeout(WAIT, notices.recv()).await.unwrap().unwrap(),
         ClientEvent::Notice(text) if text.contains("Message resync deferred")
     ));
-    assert!(timeout(WAIT, resync.pages.recv()).await.unwrap().is_none());
+    assert!(timeout(WAIT, builders.recv()).await.unwrap().is_some());
+    assert!(resync.pages.try_recv().is_err());
+    // Dropping it, as the end of a connection does, ends the retries.
+    drop(resync);
+    assert!(timeout(WAIT, builders.recv()).await.unwrap().is_none());
+}
+
+#[test]
+fn catch_up_asks_for_the_displayed_channel_then_the_least_failed() {
+    let store = StateStore::default();
+    let mut channels: Vec<_> = (0..4).map(|_| ss_core::Id::generate()).collect();
+    channels.sort();
+    for channel in &channels {
+        let info = v1::Channel {
+            id: channel.as_bytes().to_vec().into(),
+            effective_permissions: Some(ss_core::Permissions::EVERYONE.bits()),
+            ..Default::default()
+        };
+        let message = v1::Message {
+            id: ss_core::Id::generate().as_bytes().to_vec().into(),
+            channel_id: channel.as_bytes().to_vec().into(),
+            ..Default::default()
+        };
+        for event in [
+            Event::ChannelCreated(v1::ChannelCreated {
+                channel: Some(info),
+            }),
+            Event::MessageCreated(v1::MessageCreated {
+                message: Some(message),
+                nonce: None,
+            }),
+        ] {
+            store.apply(event).unwrap();
+        }
+    }
+    let [first, second, third, fourth] = channels[..] else {
+        unreachable!()
+    };
+    let floors = store.resync_floors();
+    assert_eq!(floors.len(), 4);
+    let mut catch_up = CatchUp {
+        build_history: || Err(Error::Timeout),
+        history: None,
+        store: store.clone(),
+        pages: mpsc::channel(1).0,
+        live: LiveChanges::default(),
+        missed: floors.into_iter().map(Missed::new).collect(),
+        failures: 0,
+    };
+    // The order of a round in which every channel fails.
+    let mut round = || {
+        let mut order = Vec::new();
+        while let Some(mut missed) = catch_up.next() {
+            order.push(missed.channel);
+            missed.tried = true;
+            missed.failures += u32::from(missed.channel == first || missed.channel == third);
+            catch_up.missed.push(missed);
+        }
+        for missed in &mut catch_up.missed {
+            missed.tried = false;
+        }
+        order
+    };
+    store.retain_loaded_messages(fourth);
+    store.retain_loaded_messages(third);
+    store.retain_loaded_messages(third);
+    assert_eq!(round(), [third, fourth, first, second]);
+    // `first` failed, so it no longer goes before `second`. The displayed
+    // channel leads although it failed too.
+    assert_eq!(round(), [third, fourth, second, first]);
+    // The user moves to another channel and loses access to a third one.
+    store.retain_loaded_messages(second);
+    store
+        .apply(Event::ChannelDeleted(v1::ChannelDeleted {
+            channel: Some(v1::Channel {
+                id: fourth.as_bytes().to_vec().into(),
+                ..Default::default()
+            }),
+        }))
+        .unwrap();
+    assert_eq!(round(), [second, third, first]);
 }
 
 #[test]
@@ -868,32 +951,34 @@ fn resync_pages_yield_to_live_edits_and_deletes() {
         ..Default::default()
     };
     let (kept, edited, deleted) = (message("kept"), message("old"), message("deleted"));
-    let mut resync = Resync {
-        generation: 1,
-        pages: mpsc::channel(1).1,
-        task: tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap()
-            .spawn(async {}),
-        live: HashMap::new(),
+    let live = LiveChanges::default();
+    let deletion = v1::ServerEnvelope {
+        request_id: 0,
+        msg: Some(Event::MessageDeleted(v1::MessageDeleted {
+            message: Some(kept.clone()),
+            nonce: None,
+        })),
     };
+    // No page is outstanding: the next one is read after this change.
+    live.observe(&deletion);
+    live.begin();
     let mut newer = edited.clone();
     newer.content = "new".into();
-    resync.observe(&v1::ServerEnvelope {
+    live.observe(&v1::ServerEnvelope {
         request_id: 0,
         msg: Some(Event::MessageUpdated(v1::MessageUpdated {
             message: Some(newer),
             nonce: None,
         })),
     });
-    resync.observe(&v1::ServerEnvelope {
+    live.observe(&v1::ServerEnvelope {
         request_id: 0,
         msg: Some(Event::MessageDeleted(v1::MessageDeleted {
             message: Some(deleted.clone()),
             nonce: None,
         })),
     });
-    let page = resync.reconcile(vec![kept.clone(), edited, deleted]);
+    let page = reconcile(&live.take(), vec![kept.clone(), edited, deleted]);
     assert_eq!(
         page.iter().map(|m| m.content.as_str()).collect::<Vec<_>>(),
         ["kept", "new"]

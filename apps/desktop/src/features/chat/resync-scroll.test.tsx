@@ -11,6 +11,7 @@ const virtual = vi.hoisted(() => {
     key: (index: number): string => String(index),
     scrollOffset: 0,
     reading: '02',
+    followOnAppend: false,
     scrollToEnd: vi.fn(),
     scrollToIndex: vi.fn(),
     getTotalSize: () => 0,
@@ -29,7 +30,12 @@ const virtual = vi.hoisted(() => {
   return state
 })
 vi.mock('@tanstack/react-virtual', () => ({
-  useVirtualizer: (options: { count: number; getItemKey: (index: number) => string }) => {
+  useVirtualizer: (options: {
+    count: number
+    getItemKey: (index: number) => string
+    followOnAppend: boolean
+  }) => {
+    virtual.followOnAppend = options.followOnAppend
     virtual.count = options.count
     virtual.key = options.getItemKey
     return virtual
@@ -85,6 +91,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  virtual.scrollToEnd.mockReset()
   useDisplay.setState({ clock: '24-hour' })
   vi.clearAllMocks()
 })
@@ -150,6 +157,142 @@ it('leaves the position to the virtualizer when the row being read is kept', asy
   await screen.findByText('message 04')
   expect(virtual.scrollToEnd).not.toHaveBeenCalled()
   expect(virtual.scrollToIndex).not.toHaveBeenCalled()
+})
+
+// A server's cached runs, newest last, as `chat_snapshot` picks from them. The
+// list is 200 px high and its rows and the gap row are 100 px each.
+function reconnecting(first: BridgeMessage[]) {
+  let runs = [{ messages: first, latest: true }]
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+    if (command !== 'chat_snapshot') return []
+    const { around } = args as { around: string | null }
+    const shown = runs.find((r) => r.messages.some((m) => m.id === around)) ?? runs.at(-1)!
+    return {
+      ...shown,
+      ownUserId: 'owner',
+      lastRead: null,
+      canSend: true,
+      canManage: false,
+      canAttach: true,
+      start: false,
+    }
+  })
+  render(<Chat server="s" channel="c" name="general" connected />)
+  const list = screen.getByLabelText('Message history')
+  Object.defineProperties(list, {
+    scrollHeight: {
+      get: () =>
+        100 *
+        (within(list).queryAllByRole('listitem').length +
+          within(list).queryAllByText('Newer messages are not loaded yet.').length),
+    },
+    clientHeight: { value: 200 },
+  })
+  const scrollTo = (top: number) => {
+    list.scrollTop = top
+    virtual.reading = String(Math.floor(top / 100) + 1).padStart(2, '0')
+    // Chat also scrolls from inside a React update, where `fireEvent` cannot be used.
+    list.dispatchEvent(new Event('scroll'))
+  }
+  const end = () => list.scrollHeight - list.clientHeight
+  virtual.scrollToEnd.mockImplementation(() => scrollTo(end()))
+  return {
+    list,
+    end,
+    scrollTo: (top: number) => act(() => scrollTo(top)),
+    cache: async (...next: typeof runs) => {
+      runs = next
+      vi.mocked(invokeBridge).mockClear()
+      act(() => receiveChatEvent({ serverId: 's', occurredAtMs: 0, event: { kind: 'resynced' } }))
+      await waitFor(() =>
+        expect(invokeBridge).toHaveBeenCalledWith('chat_snapshot', expect.anything()),
+      )
+      await act(async () => {})
+    },
+  }
+}
+const gap = () => screen.queryByText('Newer messages are not loaded yet.')
+const four = ['01', '02', '03', '04']
+
+it('returns to the newest message when catch-up joins the messages missed while offline', async () => {
+  const chat = reconnecting(run(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(chat.end())
+  await chat.cache({ messages: run(...four), latest: false })
+  expect(gap()).toBeInTheDocument()
+  await chat.cache({ messages: run(...four, '05', '06'), latest: true })
+  expect(gap()).toBeNull()
+  expect(chat.list.scrollTop).toBe(400)
+  expect(virtual.followOnAppend).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull()
+})
+
+it('follows live messages that arrive before catch-up, and the joined run after it', async () => {
+  const chat = reconnecting(run(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(chat.end())
+  const old = { messages: run(...four), latest: false }
+  await chat.cache(old)
+  await chat.cache(old, { messages: run('07', '08', '09'), latest: true })
+  expect(screen.getByText('message 09')).toBeInTheDocument()
+  expect(chat.list.scrollTop).toBe(100)
+  expect(virtual.followOnAppend).toBe(true)
+})
+
+it('keeps the place of a reader who scrolled up before the connection dropped', async () => {
+  const chat = reconnecting(run(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(100)
+  virtual.scrollToEnd.mockClear()
+  const old = { messages: run(...four), latest: false }
+  await chat.cache(old)
+  // New messages alone do not replace what is being read.
+  await chat.cache(old, { messages: run('07'), latest: true })
+  expect(screen.getByText('message 02')).toBeInTheDocument()
+  expect(gap()).toBeInTheDocument()
+  await chat.cache({ messages: run(...four, '05', '06', '07'), latest: true })
+  expect(screen.getByText('message 07')).toBeInTheDocument()
+  expect(chat.list.scrollTop).toBe(100)
+  expect(virtual.scrollToEnd).not.toHaveBeenCalled()
+  expect(virtual.scrollToIndex).not.toHaveBeenCalled()
+})
+
+it('keeps the place of a reader who scrolls up while catch-up is pending', async () => {
+  const chat = reconnecting(run(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(chat.end())
+  await chat.cache({ messages: run(...four), latest: false })
+  // In small steps, as a trackpad does.
+  for (let top = 195; top >= 100; top -= 5) chat.scrollTo(top)
+  virtual.scrollToEnd.mockClear()
+  await chat.cache({ messages: run(...four, '05', '06'), latest: true })
+  expect(chat.list.scrollTop).toBe(100)
+  expect(virtual.scrollToEnd).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
+})
+
+it('keeps offering newer messages while catch-up fails and reads on from there', async () => {
+  const chat = reconnecting(run(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(chat.end())
+  const old = { messages: run(...four), latest: false }
+  await chat.cache(old)
+  await chat.cache(old)
+  expect(gap()).toBeInTheDocument()
+  virtual.scrollToEnd.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: 'Load newer messages' }))
+  await waitFor(() =>
+    expect(invokeBridge).toHaveBeenCalledWith('load_newer', {
+      serverId: 's',
+      channelId: 'c',
+      messageId: '04',
+    }),
+  )
+  await chat.cache({ messages: run(...four, '05', '06'), latest: true })
+  expect(gap()).toBeNull()
+  expect(chat.list.scrollTop).toBe(200)
+  expect(virtual.scrollToEnd).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
 })
 
 it('updates the quoted author and excerpt with the original and hides them when unavailable', async () => {

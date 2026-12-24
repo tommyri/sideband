@@ -9,10 +9,15 @@ import { chatSnapshot, errorText, loadHistory, loadNewer, onChatEvent } from './
 // The projection is one run of loaded messages with nothing missing inside:
 // the newest run, or after a jump the run around the jumped-to message
 // (`show`). `loadNewer` extends that run until it reaches the newest.
+//
+// After a reconnect the newest run can be new messages only, apart from the
+// ones already shown until catch-up joins them. `held` is the row a reader who
+// is not following the newest messages looks at: their run stays in view.
 export function useChat(
   server: string,
   channel: string,
   position?: RefObject<{ id: string } | null>,
+  held?: RefObject<string | null>,
 ) {
   const [view, setView] = useState<ChatSnapshot>()
   const [error, setError] = useState('')
@@ -37,7 +42,7 @@ export function useChat(
         while (dirty && alive) {
           dirty = false
           try {
-            const next = await chatSnapshot(server, channel, around)
+            const next = await chatSnapshot(server, channel, around ?? held?.current)
             if (!alive) break
             if (dirty || !revisions.accept(server, next.stamp)) continue
             // Once the jumped-to run reaches the newest, it is the newest run.
@@ -108,7 +113,7 @@ export function useChat(
       stop()
       stopScoped()
     }
-  }, [server, channel, position])
+  }, [server, channel, position, held])
   return {
     view,
     error,

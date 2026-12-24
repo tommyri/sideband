@@ -133,12 +133,19 @@ for each channel the newest page, then `before=` pages until one reaches
 the oldest cached message, at most 4 pages. Each page replaces the cached
 messages in its id range, so edits and deletes made while the client was
 away show; if the 4 pages do not reach the old cache, the older messages
-are dropped and load again on scroll, so no gap is left. A message a page
+are dropped and load again on scroll. The channel displayed last goes first.
+Until a channel's first page has loaded, its cached messages do not count as
+reaching the newest one: live messages start a run of their own, and what
+was missed is a gap the user can see and load. A message a page
 brought in before its own `MessageCreated` still counts as new when that
 event arrives. A page refused with `429` is asked again after its
-`Retry-After` (one second if absent), plus up to a quarter more; after three
-refusals that channel keeps its cache and the client says the resync was
-deferred.
+`Retry-After` (one second if absent), plus up to a quarter more; a fourth
+refusal is a failure. After any failure the channel keeps its cache and its
+gap, the client says once that the resync was deferred, and it tries again
+after the same growing pause as a reconnect (or the stated wait if longer),
+starting with the channel displayed last. Two failed channels end a round.
+Retries stop when the connection ends or the user loses access to the
+channel. Bots have no HTTPS session, so their gaps stay.
 
 ## 2. Control stream framing
 
