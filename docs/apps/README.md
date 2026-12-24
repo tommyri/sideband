@@ -210,9 +210,9 @@ Send a `POST` with `Content-Type: application/json` to the address.
 | `content` | The text, 1 to 2,000 characters. Markdown works, and links get previews. |
 | `username` | Optional. The name on the message, up to 80 characters. Without it, the name you gave the webhook is shown. |
 
-The server also accepts `card`, a post with a title, pictures and buttons.
-**The app doesn't draw cards yet**, so members only see `content`. The
-[card format](../plan/notes/card-format.md) shows what is coming.
+Add `card` for a post with a title, pictures and buttons. Chat shows the card,
+and notifications, search and replies use `content`. The
+[card format](../plan/notes/card-format.md) has every part and limit.
 
 Posts can't mention people, attach files or be edited afterwards. Sideband also
 understands the payloads GitHub sends for a push and Grafana sends for an alert.

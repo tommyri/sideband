@@ -1,0 +1,360 @@
+/* Cards in posts from bots and webhooks (#89). Sizes follow "Cards in chat",
+   "Card states" and "Poster in a card" in the FigCraft workspace. */
+.app-card-place {
+  container-type: inline-size;
+  margin-top: 4px;
+}
+.app-card {
+  position: relative;
+  width: min(100%, 520px);
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.chat-card-text {
+  user-select: none;
+}
+.card-parts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.card-parts > * {
+  flex: none;
+  max-width: 100%;
+  margin: 0 0 12px;
+}
+.card-parts > :is(.card-text, .card-row) {
+  width: 100%;
+}
+.card-parts > :last-child {
+  margin-bottom: 0;
+}
+
+/* Text */
+.card-text {
+  font-size: 16px;
+  line-height: 24px;
+  white-space: pre-wrap;
+}
+.card-text[data-style='title'] {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.card-text[data-style='note'] {
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.card-text[data-style='strong'] {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.card-parts > .card-text[data-style='title']:not(:last-child) {
+  margin-bottom: 4px;
+}
+.card-parts > .card-text[data-style='note']:not(:last-child) {
+  margin-bottom: 8px;
+}
+/* A note right above a value is its label. */
+.card-parts > .card-text[data-style='note']:has(+ [data-style='strong']) {
+  margin-bottom: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.card-text[data-cut] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+  overflow: hidden;
+}
+.card-text[hidden] {
+  display: none;
+}
+.card-more {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.card-parts > .card-more {
+  margin-block: -8px 8px;
+}
+.card-parts > .card-more:last-child {
+  margin-bottom: -4px;
+}
+.card-more:hover,
+.card-picture > button:not(.button):hover {
+  text-decoration: underline;
+}
+
+/* Side by side. Pictures and buttons take the room they need. */
+.card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: 8px;
+}
+.card-row > :is(.card-text, .card-column) {
+  flex: 1 1 0;
+  min-width: min(100%, 72px);
+  padding-right: 8px;
+}
+.card-row > .card-picture {
+  margin-right: 16px;
+}
+.card-row > .card-button {
+  margin-right: 8px;
+}
+.card-row > :last-child {
+  margin-right: 0;
+  padding-right: 0;
+}
+.card-parts > :is(.card-button, [data-buttons]):not(:first-child) {
+  margin-top: 4px;
+}
+
+/* Link buttons. A long site wraps: cutting it could hide where it goes. Two
+   short ones fit side by side in a compact window. Precise text keeps them as
+   wide on Linux, which otherwise rounds each letter to whole pixels. */
+.card-button {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 7px 7px 7px 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+  text-align: left;
+  text-rendering: geometricPrecision;
+  cursor: pointer;
+}
+.card-row > .card-button:last-child {
+  padding-right: 7px;
+}
+.app-card .card-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.card-button:hover {
+  background: var(--panel-hover);
+}
+.card-button-label {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.card-button-site {
+  margin: 0 3px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.card-button svg {
+  flex: none;
+  color: var(--secondary);
+}
+.card-address {
+  position: fixed;
+  z-index: 30;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 16px));
+  padding: 5px 15px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-raised);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+/* Pictures. A failed one keeps its place. */
+.card-picture {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--rail);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  overflow: hidden;
+}
+.card-picture[data-shape='wide'] {
+  width: 100%;
+  aspect-ratio: 5 / 2;
+}
+.card-picture:not([data-shape='wide']) {
+  --size: 92px;
+  flex-direction: column;
+  width: var(--size);
+  height: var(--size);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+.card-picture[data-shape='poster'] {
+  --size: 100px;
+}
+.card-picture[data-shape='poster'][data-shape] {
+  height: calc(var(--size) * 1.5);
+}
+.card-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.card-picture > button:not(.button) {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mint);
+  cursor: pointer;
+}
+.card-picture[data-state='failed'] {
+  color: var(--secondary);
+}
+.card-picture[data-shape='wide']:is([data-state='failed'], [data-state='off']) {
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--secondary);
+}
+.card-picture[data-shape='wide'][data-state='failed'] {
+  padding: 8px 16px;
+}
+.card-picture strong,
+.card-picture strong + span {
+  display: block;
+}
+.card-picture strong {
+  margin-bottom: 4px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.card-picture > .button.secondary {
+  flex: none;
+  min-width: 104px;
+  border-color: var(--border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+.card-picture[data-shape='wide'][data-state='off'] {
+  aspect-ratio: auto;
+  min-height: 44px;
+  padding: 12px 14px;
+}
+.card-picture[data-shape='wide'][data-state='off'] > button {
+  font-size: 14px;
+  font-weight: 600;
+}
+.card-picture:not([data-shape='wide'])[data-state='failed'] {
+  gap: 2px;
+}
+.card-picture:not([data-shape='wide'])[data-state='off'] {
+  padding: 4px;
+  color: var(--secondary);
+}
+.card-picture:not([data-shape='wide'])[data-state='off'] > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.card-picture[data-shape='poster'][data-state='off'] > span {
+  -webkit-line-clamp: 5;
+}
+/* A wide picture that starts the card fills its top. */
+.app-card > .card-picture[data-shape='wide']:first-child:not([data-state='off']) {
+  width: calc(100% + 30px);
+  max-width: none;
+  margin: -15px -15px 14px;
+  border-radius: 11px 11px 0 0;
+}
+.app-card > .card-picture[data-shape='wide']:only-child:not([data-state='off']) {
+  margin-bottom: -15px;
+  border-radius: 11px;
+}
+
+/* Bots and webhooks have square icons and people round ones, so an app that
+   takes someone's name still can't look like them. */
+.message-avatar[data-app],
+.conversation-app {
+  border-radius: 10px;
+}
+.message-avatar[data-app] .member-photo,
+.conversation-app .member-photo {
+  border-radius: inherit;
+}
+.chat-message header .app-tag {
+  align-self: center;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--panel-raised);
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+.conversation-title .conversation-app {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--avatar-sage);
+  color: var(--on-coral);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.chat-card-edited {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 900px) {
+  .app-card {
+    max-width: 446px;
+  }
+  .card-picture[data-shape='wide'] {
+    aspect-ratio: auto;
+    height: 132px;
+  }
+  .card-picture[data-shape='wide'][data-state='off'] {
+    height: auto;
+  }
+  .card-picture:not([data-shape='wide']) {
+    --size: 84px;
+  }
+}
+@container (max-width: 340px) {
+  .card-picture strong + span {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .chat-message header .app-tag {
+    border: 1px solid;
+  }
+}

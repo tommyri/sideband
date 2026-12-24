@@ -141,9 +141,9 @@ version. They can add custom emoji, below.
 
 ### Cards
 
-A post can carry a card with a title, text, pictures and link buttons. The
-server accepts cards now. **The app doesn't draw them yet**, so members see
-`content` until a later version.
+A post can carry a card with a title, text, pictures and link buttons. The app
+shows the card in chat. Notifications, search, replies and screen readers use
+`content`.
 
 ```json
 {

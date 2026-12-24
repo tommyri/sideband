@@ -7,6 +7,7 @@ import { MemberAccess } from '../channels/memberAccess'
 import { useStreams } from '../stream/store'
 import { DmHeader } from './DmHeader'
 import {
+  dmBot,
   dmName,
   dmDetail,
   matchesDm,
@@ -463,6 +464,15 @@ it('searches older conversations and matches group participants without opening 
   expect(props.select).not.toHaveBeenCalled()
 })
 
+it('finds the bot in a direct message, and not in a group', () => {
+  const members = new Map(
+    [member('own'), { ...member('alice'), bot: true }, member('bob')].map((m) => [m.id, m]),
+  )
+  const pair = { ...conversation, kind: 4, memberIds: ['own', 'alice'] }
+  expect(dmBot(pair, members, 'own')?.id).toBe('alice')
+  expect(dmBot({ ...pair, memberIds: ['own', 'bob'] }, members, 'own')).toBeUndefined()
+  expect(dmBot(conversation, members, 'own')).toBeUndefined()
+})
 const named = ['own', 'alice'].map((id) => ({ ...member(id), displayName: id.toUpperCase() }))
 const pair: DmView = { ...conversation, id: 'pair', kind: 4, name: '', memberIds: ['own', 'alice'] }
 const notes: DmView = { ...pair, id: 'notes', memberIds: ['own'], unread: false, mentions: 0 }

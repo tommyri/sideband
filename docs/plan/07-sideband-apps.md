@@ -66,7 +66,7 @@ Cards use the first elements of the app kit, sent as data. The first release has
 no posters from private addresses, because Sideband won't fetch from those.
 
 The [card screens](../design/README.md#desktop-prototypes) are approved in FigCraft.
-Building them follows four decisions:
+The app draws cards, and the preview comes next. Four decisions shaped them:
 
 - Bots and webhooks have a square icon and an **APP** tag, so a post can't pass for one
   from a member. The tag replaces **Integration**.

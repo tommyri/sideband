@@ -97,13 +97,13 @@
   font-size: 14px;
   font-weight: 600;
 }
-.message-avatar[data-tone='1'] {
+:is(.message-avatar, .conversation-app)[data-tone='1'] {
   background: var(--avatar-lilac);
 }
-.message-avatar[data-tone='2'] {
+:is(.message-avatar, .conversation-app)[data-tone='2'] {
   background: #ddc89c;
 }
-.message-avatar[data-tone='3'] {
+:is(.message-avatar, .conversation-app)[data-tone='3'] {
   background: #eac0ad;
 }
 .chat-message header {

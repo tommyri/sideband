@@ -28,6 +28,11 @@ export function dmName(dm: DmView, members: Map<string, MemberView>, own: string
       .join(', ') || 'Group conversation'
   )
 }
+/** The bot at the other end of a direct message, if there is one. */
+export function dmBot(dm: DmView, members: Map<string, MemberView>, own: string) {
+  const member = members.get(dmPartner(dm, own) ?? '')
+  return member?.bot ? member : undefined
+}
 export function sortedDms(dms: DmView[]) {
   return [...dms].sort((a, b) => b.lastActivity - a.lastActivity || b.id.localeCompare(a.id))
 }

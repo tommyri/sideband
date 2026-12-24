@@ -749,7 +749,13 @@ cards.
   pictures, under every rule in [Preview images](#preview-images), including
   the DNS check, the host rules and the switch that turns link previews off.
   The app asks for a picture by its place in a message it can see, never by
-  address.
+  address. With link previews off in the app, it asks only when the reader
+  chooses **Show picture**.
+- The app shows a card's text as written, without Markdown or links. A button
+  always shows the site it opens, however long, and the full address on hover
+  and keyboard focus.
+- Posts from bots and webhooks have a square icon and an **APP** tag, so one
+  using a member's name still looks different.
 
 ### GIF search and playback
 
