@@ -50,6 +50,9 @@ pub enum Error {
     /// The name, id, or permission bits are not valid.
     #[error("{0}")]
     Invalid(&'static str),
+    /// The command is not valid, with a message that says what to fix.
+    #[error("{0}")]
+    Refused(String),
     /// The editor's revision no longer matches the resource.
     #[error("{0}")]
     Conflict(&'static str),
@@ -72,7 +75,7 @@ impl Error {
         match self {
             Self::Forbidden(_) => ErrorCode::Forbidden,
             Self::NotFound(_) => ErrorCode::NotFound,
-            Self::Invalid(_) => ErrorCode::Invalid,
+            Self::Invalid(_) | Self::Refused(_) => ErrorCode::Invalid,
             Self::Conflict(_) => ErrorCode::Conflict,
             Self::RateLimited(..) => ErrorCode::RateLimited,
             Self::Limit(code, _) => *code,

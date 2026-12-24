@@ -16,7 +16,7 @@ connection lifecycle, limits and REST are in the
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo), [`SettingsChange`](#settingschange), [`SettingsFieldChange`](#settingsfieldchange), [`ServerSettingsChanged`](#serversettingschanged)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`GetConnectionStats`](#getconnectionstats), [`ConnectionStats`](#connectionstats), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
-- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
+- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`CardPart`](#cardpart), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
@@ -1160,6 +1160,26 @@ Explicit selections. Omission permits resolution at commit for text-only senders
 | `refs` | 1 | [`EmojiRef`](#emojiref) | `repeated` |  |
 | `base_edited_at` | 2 | `int64` |  | Required on an explicit edit. Zero for a never-edited message. |
 
+### `CardPart`
+
+One part of a card in a bot or webhook post. The JSON form is what authors
+write: docs/plan/notes/card-format.md. Exactly one of `text`, `picture`,
+`button`, `row` and `column` is set. A card with a part that sets none of
+them is from a newer server: show the part's `fallback`, or the message's
+`content` when it has none.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `text` | 1 | `string` | `optional` | Plain text, shown as written. No Markdown, mentions or links. |
+| `picture` | 2 | `string` | `optional` | Address of a picture. Never fetch it: use the card picture route. |
+| `button` | 3 | `string` | `optional` | Label of a link button, one line. |
+| `row` | 4 | [`CardPart`](#cardpart) | `repeated` | Parts side by side. Only directly in the card. |
+| `column` | 5 | [`CardPart`](#cardpart) | `repeated` | Parts below each other. Only in a row. |
+| `as` | 6 | `string` | `optional` | On text: `title`, `note` or `strong`, absent for a paragraph. On a picture in a row: `poster`, absent for a square. |
+| `alt` | 7 | `string` | `optional` | What the picture shows. Always set on a picture. |
+| `link` | 8 | `string` | `optional` | The button's https address, with its host in ASCII. Always set on a button. |
+| `fallback` | 9 | `string` | `optional` | Paragraph to show instead of a part the reader doesn't know. |
+
 ### `Message`
 
 A text message.
@@ -1181,6 +1201,7 @@ A text message.
 | `reactions` | 13 | [`ReactionSummary`](#reactionsummary) | `repeated` | Reactions, one per emoji, ordered by the oldest reaction each emoji still has, with `me` for the member who loaded it. Set in history pages and search results from servers advertising `reactions`; always empty in `MessageCreated`, `MessageUpdated` and `MessageDeleted`, where a client keeps the reactions it holds. |
 | `emoji_refs` | 14 | [`EmojiRef`](#emojiref) | `repeated` | Authoritative, including when empty. Never resolve history by name. |
 | `gif_id` | 15 | `string` | `optional` | Gifbox post ID. No media URL or cached metadata. |
+| `card` | 16 | [`CardPart`](#cardpart) | `repeated` | Parts of the card shown instead of `content`, top to bottom. Empty without a card. Such a message has no link previews. |
 
 ### `CreateWebhook`
 
@@ -1225,6 +1246,7 @@ Post a message. `nonce` lets the client match its own echo.
 | `nonce` | 5 | `string` | `optional` | Client dedupe token, echoed on `MessageCreated`. |
 | `emoji_bindings` | 6 | [`EmojiBindings`](#emojibindings) |  |  |
 | `gif_id` | 7 | `string` | `optional` | Selected Gifbox post. May accompany a caption or be sent alone. |
+| `card` | 8 | [`CardPart`](#cardpart) | `repeated` | Card shown instead of `content`. Bots only. `content` is then required and at most 2000 characters. |
 
 ### `EditMessage`
 
@@ -1235,6 +1257,7 @@ Replace a message body.
 | `message_id` | 1 | `bytes` |  | Message to edit. |
 | `content` | 2 | `string` |  | New body. |
 | `emoji_bindings` | 3 | [`EmojiBindings`](#emojibindings) |  |  |
+| `card` | 4 | [`CardPart`](#cardpart) | `repeated` | New card. Bots only. Empty removes the card the message had. |
 
 ### `DeleteMessage`
 

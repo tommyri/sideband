@@ -10,7 +10,9 @@
 //! and its reply is the `Ack` result, or `204` when that is `Empty`. Ids in
 //! paths are ULIDs or base64url. Actions run the QUIC command path
 //! ([`Server::bot_command`]), so permissions, scopes, quotas and events are
-//! the same. `GET /api/v1/events` is a server-sent event stream: one
+//! the same. A `card` is read and checked here first
+//! (`docs/plan/notes/card-format.md`), so a refusal lists every problem and
+//! an answer lists what was changed. `GET /api/v1/events` is a server-sent event stream: one
 //! `data:` line per `ServerEnvelope`, `Welcome` first.
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
@@ -37,6 +39,7 @@ use ss_proto::{
 
 use crate::{
     auth,
+    cards::{self, Change, Checked},
     connection::{Server, StreamFilter},
     db::{self, EVERYONE_ROLE_ID, roles, users},
     handlers::bots::StreamRefused,
@@ -90,12 +93,16 @@ async fn send(
     let Ok(channel_id) = parse_id(&channel_id) else {
         return bad_request("channel id must be a ULID or base64url");
     };
-    let mut command: v1::SendMessage = match parse_body(&headers, &body) {
-        Ok(command) => command,
+    let (mut command, card): (v1::SendMessage, _) = match parse_post(&headers, &body) {
+        Ok(post) => post,
         Err(response) => return *response,
     };
     command.channel_id = id_to_bytes(channel_id);
-    answer(server.bot_command(&bot, Msg::SendMessage(command)).await)
+    command.card = card.parts;
+    answer_post(
+        server.bot_command(&bot, Msg::SendMessage(command)).await,
+        &card.changes,
+    )
 }
 
 async fn edit(
@@ -111,12 +118,16 @@ async fn edit(
     let Ok(message_id) = parse_id(&message_id) else {
         return bad_request("message id must be a ULID or base64url");
     };
-    let mut command: v1::EditMessage = match parse_body(&headers, &body) {
-        Ok(command) => command,
+    let (mut command, card): (v1::EditMessage, _) = match parse_post(&headers, &body) {
+        Ok(post) => post,
         Err(response) => return *response,
     };
     command.message_id = id_to_bytes(message_id);
-    answer(server.bot_command(&bot, Msg::EditMessage(command)).await)
+    command.card = card.parts;
+    answer_post(
+        server.bot_command(&bot, Msg::EditMessage(command)).await,
+        &card.changes,
+    )
 }
 
 async fn remove(
@@ -550,6 +561,31 @@ fn parse_body<T: serde::de::DeserializeOwned>(
         .map_err(|_| Box::new(bad_request("body is not valid JSON for this command")))
 }
 
+/// A command with a `card`, which is taken out and checked as its author
+/// wrote it. The command's own reader would drop what it doesn't know.
+fn parse_post<T: serde::de::DeserializeOwned>(
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<(T, Checked), Box<Response>> {
+    let mut body: Value = parse_body(headers, body)?;
+    let card = body.as_object_mut().and_then(|map| map.remove("card"));
+    let checked = match card {
+        Some(card) if !cards::absent(Some(&card)) => {
+            let content = body.get("content").and_then(Value::as_str);
+            cards::check(content.unwrap_or_default(), &card).map_err(|problems| {
+                Box::new(super::webhooks::refused(
+                    &problems,
+                    Some(v1::ErrorCode::Invalid.as_str_name()),
+                ))
+            })?
+        }
+        _ => Checked::default(),
+    };
+    let command = serde_json::from_value(body)
+        .map_err(|_| Box::new(bad_request("body is not valid JSON for this command")))?;
+    Ok((command, checked))
+}
+
 fn to_json<T: serde::Serialize>(value: &T) -> Result<Value, db::Error> {
     serde_json::to_value(value).map_err(|_| db::Error::Corrupt("json"))
 }
@@ -574,6 +610,29 @@ fn answer(envelope: v1::ServerEnvelope) -> Response {
         Some(server_envelope::Msg::Error(error)) => failure(&error),
         _ => internal(),
     }
+}
+
+/// [`answer`], with what the server changed in the post's card. An edit's
+/// `204` becomes a `200` when there is something to say.
+fn answer_post(envelope: v1::ServerEnvelope, changes: &[Change]) -> Response {
+    let Some(server_envelope::Msg::Ack(v1::Ack { result, .. })) = &envelope.msg else {
+        return answer(envelope);
+    };
+    if changes.is_empty() {
+        return answer(envelope);
+    }
+    let mut value = match result {
+        Some(ack::Result::Empty(_)) | None => json!({}),
+        Some(result) => match to_json(&v1::Ack {
+            request_id: 0,
+            result: Some(result.clone()),
+        }) {
+            Ok(value) => value,
+            Err(_) => return internal(),
+        },
+    };
+    value["changes"] = json!(changes);
+    Json(value).into_response()
 }
 
 fn failure(error: &v1::Error) -> Response {

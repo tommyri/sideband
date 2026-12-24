@@ -10,6 +10,7 @@
 
 pub mod auth;
 pub mod backup;
+mod cards;
 pub mod config;
 pub mod connection;
 pub mod db;

@@ -318,6 +318,8 @@ struct Message {
     author: Option<User>,
     content: String,
     gif_id: Option<String>,
+    #[serde(default)]
+    card: Vec<v1::CardPart>,
     reply_to: Option<String>,
     #[serde(default)]
     attachments: Vec<v1::Attachment>,
@@ -350,6 +352,7 @@ impl Message {
             content: self.content,
             emoji_refs: self.emoji_refs,
             gif_id: self.gif_id,
+            card: self.card,
             reply_to: optional(self.reply_to)?,
             attachments: self.attachments,
             mentions: self
@@ -566,6 +569,24 @@ mod tests {
         ] {
             assert!(decode(row(bad).as_bytes(), channel).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn history_json_carries_a_card_and_survives_a_newer_part() {
+        let channel = Id::generate();
+        let b64 = |id: Id| base64::engine::general_purpose::STANDARD.encode(id.as_bytes());
+        let page = serde_json::json!([{
+            "id": b64(Id::generate()), "channelId": b64(channel), "content": "x", "createdAt": "1",
+            "card": [
+                {"text": "Film night", "as": "title"},
+                {"row": [{"button": "Vote", "link": "https://films.example/"}]},
+                {"poll": ["a", "b"], "fallback": "a or b?"},
+            ],
+        }]);
+        let card = &decode(page.to_string().as_bytes(), channel).unwrap()[0].card;
+        assert_eq!(card[0].r#as.as_deref(), Some("title"));
+        assert_eq!(card[1].row[0].button.as_deref(), Some("Vote"));
+        assert_eq!(card[2].fallback.as_deref(), Some("a or b?"));
     }
 
     #[test]

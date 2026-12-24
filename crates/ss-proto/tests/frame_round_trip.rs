@@ -7,19 +7,19 @@ use proptest::prelude::*;
 use ss_proto::{
     decode, encode, read_frame,
     v1::{
-        Ack, AddDmMembers, Attachment, BanUser, Banned, Channel, ChannelCreated, ChannelDeleted,
-        ChannelUpdated, ClientEnvelope, Codec, CreateChannel, CreateDm, CreateInvite, CreateRole,
-        DeleteChannel, DeleteMessage, DeleteRole, EditMessage, Error, Hello, Invite, InviteCreated,
-        InviteRevoked, JoinVoice, KickUser, Kicked, LeaveDm, LeaveVoice, LinkPreview, MarkRead,
-        Member, MemberJoined, MemberLeft, MemberRolesUpdated, MemberUpdated, Message,
-        MessageCreated, MessageDeleted, MessageUpdated, MoveChannel, MoveUser, Ping, Pong,
-        Presence, PresenceUpdated, ReadState, ReadStateUpdated, RevokeInvite, Role, RoleCreated,
-        RoleDeleted, RoleUpdated, SendMessage, ServerEnvelope, ServerInfo, ServerMuteUser,
-        ServerNotice, SetChannelOverride, SetPreferredQuality, SetPresence, SetUserRoles,
-        SetVoiceState, Snapshot, SubscribeTrack, Track, TrackAdded, TrackRemoved, Typing,
-        TypingStarted, UnbanUser, UnsubscribeTrack, UpdateChannel, UpdateProfile, UpdateRole, User,
-        VoiceSettings, VoiceState, VoiceStateUpdated, Welcome, ack, client_envelope, hello,
-        server_envelope,
+        Ack, AddDmMembers, Attachment, BanUser, Banned, CardPart, Channel, ChannelCreated,
+        ChannelDeleted, ChannelUpdated, ClientEnvelope, Codec, CreateChannel, CreateDm,
+        CreateInvite, CreateRole, DeleteChannel, DeleteMessage, DeleteRole, EditMessage, Error,
+        Hello, Invite, InviteCreated, InviteRevoked, JoinVoice, KickUser, Kicked, LeaveDm,
+        LeaveVoice, LinkPreview, MarkRead, Member, MemberJoined, MemberLeft, MemberRolesUpdated,
+        MemberUpdated, Message, MessageCreated, MessageDeleted, MessageUpdated, MoveChannel,
+        MoveUser, Ping, Pong, Presence, PresenceUpdated, ReadState, ReadStateUpdated, RevokeInvite,
+        Role, RoleCreated, RoleDeleted, RoleUpdated, SendMessage, ServerEnvelope, ServerInfo,
+        ServerMuteUser, ServerNotice, SetChannelOverride, SetPreferredQuality, SetPresence,
+        SetUserRoles, SetVoiceState, Snapshot, SubscribeTrack, Track, TrackAdded, TrackRemoved,
+        Typing, TypingStarted, UnbanUser, UnsubscribeTrack, UpdateChannel, UpdateProfile,
+        UpdateRole, User, VoiceSettings, VoiceState, VoiceStateUpdated, Welcome, ack,
+        client_envelope, hello, server_envelope,
     },
 };
 
@@ -184,10 +184,43 @@ fn emoji_bindings(sample: &Sample) -> ss_proto::v1::EmojiBindings {
     }
 }
 
+fn card(sample: &Sample) -> Vec<CardPart> {
+    let text = CardPart {
+        text: Some(sample.text.clone()),
+        r#as: sample.flag.then(|| sample.text2.clone()),
+        fallback: sample.flag.then(|| sample.text.clone()),
+        ..CardPart::default()
+    };
+    let button = CardPart {
+        button: Some(sample.text.clone()),
+        link: Some(sample.text2.clone()),
+        ..CardPart::default()
+    };
+    let picture = CardPart {
+        picture: Some(sample.text2.clone()),
+        alt: Some(sample.text.clone()),
+        ..CardPart::default()
+    };
+    let column = CardPart {
+        column: vec![text.clone(), button],
+        ..CardPart::default()
+    };
+    let row = CardPart {
+        row: vec![picture, column],
+        ..CardPart::default()
+    };
+    if sample.flag {
+        vec![text, row]
+    } else {
+        Vec::new()
+    }
+}
+
 fn message(sample: &Sample) -> Message {
     Message {
         emoji_refs: emoji_bindings(sample).refs,
         gif_id: sample.flag.then(|| sample.text2.clone()),
+        card: card(sample),
         id: sample.blob.clone(),
         channel_id: sample.blob2.clone(),
         author: sample.flag.then(|| user(sample)),
@@ -402,12 +435,14 @@ fn client_msg_low(which: u32, sample: &Sample) -> client_envelope::Msg {
             reply_to: opt_blob(sample),
             attachment_ids: sample.blobs.clone(),
             gif_id: sample.flag.then(|| sample.text2.clone()),
+            card: card(sample),
             nonce: sample.flag.then(|| sample.text2.clone()),
         }),
         7 => client_envelope::Msg::EditMessage(EditMessage {
             emoji_bindings: sample.flag.then(|| emoji_bindings(sample)),
             message_id: sample.blob.clone(),
             content: sample.text.clone(),
+            card: card(sample),
         }),
         8 => client_envelope::Msg::DeleteMessage(DeleteMessage {
             message_id: sample.blob.clone(),

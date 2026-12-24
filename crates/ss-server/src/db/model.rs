@@ -130,7 +130,7 @@ pub struct ChannelOverride {
 }
 
 /// A text message. Deleted rows stay in the table.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Message {
     /// Primary key. Also the pagination cursor.
     pub id: Id,
@@ -146,6 +146,8 @@ pub struct Message {
     pub content: String,
     /// Optional Gifbox post attached to this message.
     pub gif_id: Option<String>,
+    /// Checked card shown instead of the body. Empty without one.
+    pub card: Vec<ss_proto::v1::CardPart>,
     /// Message this one replies to.
     pub reply_to: Option<Id>,
     /// The author was allowed to ping `@everyone`.

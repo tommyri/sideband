@@ -65,6 +65,10 @@ pub(crate) async fn current_cards(
     conn: &mut sqlx::SqliteConnection,
     message: &db::Message,
 ) -> Result<Vec<db::LinkPreview>, db::Error> {
+    // The card is shown instead of the text its links are in.
+    if !message.card.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut cards = db::link_previews::ready_for_message(conn, message.id).await?;
     if !cards.is_empty() {
         let urls = preview_urls(&message.content);

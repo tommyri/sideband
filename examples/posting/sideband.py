@@ -38,7 +38,10 @@ def post(text, name=None, tries=3):
         if status == 200:
             return answer.get("id")
         if status != 429:
-            raise NotPosted(WHY.get(status, "Sideband answered %d" % status))
+            why = WHY.get(status, "Sideband answered %d" % status)
+            if status == 400 and answer.get("problems"):  # Older servers don't say what is wrong.
+                why = answer.get("error", why)
+            raise NotPosted(why)
         if left:
             time.sleep(min(wait, 60))
     raise NotPosted("too many posts. Try again in a minute")

@@ -210,6 +210,10 @@ Send a `POST` with `Content-Type: application/json` to the address.
 | `content` | The text, 1 to 2,000 characters. Markdown works, and links get previews. |
 | `username` | Optional. The name on the message, up to 80 characters. Without it, the name you gave the webhook is shown. |
 
+The server also accepts `card`, a post with a title, pictures and buttons.
+**The app doesn't draw cards yet**, so members only see `content`. The
+[card format](../plan/notes/card-format.md) shows what is coming.
+
 Posts can't mention people, attach files or be edited afterwards. Sideband also
 understands the payloads GitHub sends for a push and Grafana sends for an alert.
 
@@ -223,7 +227,7 @@ A post that worked is answered with `200` and the message's ID:
 
 | What you see | What it means | What to do |
 |---|---|---|
-| `400` | The text is empty or too long, the name is too long, or the JSON is broken | Fix the post. Sending it again won't help. |
+| `400` | The text is empty or too long, the name is too long, or the JSON is broken. The answer's `error` says which. | Fix the post. Sending it again won't help. |
 | `404` | The address is wrong or revoked, or its channel is deleted | [Create a new address](#send-one-message). |
 | `413` | The whole post is over 64 KiB | Send less. |
 | `415` | `Content-Type` isn't `application/json` | Add the header. |

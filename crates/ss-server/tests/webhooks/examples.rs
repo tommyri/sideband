@@ -166,8 +166,8 @@ async fn the_script_posts_and_explains_what_went_wrong() {
     let wrong_pin = "0".repeat(64);
     let closed = format!("https://{}{}", nothing_there().await, posting.path());
     let cases: [Case<'_>; 6] = [
-        (" ", &[], "the text is empty"),
-        (&long, &[], "over 2,000 characters"),
+        (" ", &[], "content: is empty"),
+        (&long, &[], "content: has 2001 characters"),
         ("hi", &[("SIDEBAND_WEBHOOK", "")], "set SIDEBAND_WEBHOOK"),
         ("hi", &[("SIDEBAND_FINGERPRINT", "")], "isn't trusted"),
         (
