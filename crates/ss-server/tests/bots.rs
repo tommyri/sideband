@@ -1222,7 +1222,7 @@ async fn the_python_example_answers_over_https() {
     let world = World::new().await;
     let owner = world.owner().await;
     let (bot, token) = create_bot(&owner, "echo", CHAT).await;
-    let (port, https) = https(&world).await;
+    let (port, https) = common::https(&world.server, world.dir.path()).await;
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../examples/bot-python/bot.py"
@@ -1274,27 +1274,6 @@ impl Drop for KillOnDrop {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
-}
-
-/// The public router on a TLS listener with the world's certificate.
-async fn https(world: &World) -> (u16, JoinHandle<()>) {
-    let identity = tls::generate_self_signed(world.dir.path()).await.unwrap();
-    let config = rustls::ServerConfig::builder_with_provider(tls::crypto_provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(identity.certificates, identity.private_key)
-        .unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let app = ss_server::http::hardening::harden(world.server.public_routes());
-    let task = tokio::spawn(ss_server::http::hardening::serve_tls(
-        listener,
-        app,
-        Arc::new(config),
-        std::future::pending(),
-    ));
-    (port, task)
 }
 
 fn base64_decode(text: &str) -> Vec<u8> {

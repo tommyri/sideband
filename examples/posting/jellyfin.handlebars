@@ -1,0 +1,1 @@
+{"content": "{{#if_equals ItemType 'Episode'}}New episode: {{#if_exist SeriesName}}**{{{SeriesName}}}** · {{/if_exist}}{{#if_exist SeasonNumber}}{{#if_exist EpisodeNumber}}S{{SeasonNumber00}}E{{EpisodeNumber00}} · {{/if_exist}}{{/if_exist}}{{{Name}}}{{else}}New film: **{{{Name}}}**{{#if_exist Year}} ({{Year}}){{/if_exist}}{{/if_equals}}"}
