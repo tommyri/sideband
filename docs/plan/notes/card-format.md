@@ -1,7 +1,8 @@
 # Card format
 
-Approved on 24 December 2026 for [#89](https://github.com/tommyri/sideband/issues/89), not built
-yet. The [screens](../../design/README.md#desktop-prototypes) show how cards look, and this page
+Approved on 24 December 2026 for [#89](https://github.com/tommyri/sideband/issues/89). The server
+accepts, checks and stores cards. The app doesn't draw them yet and shows `content`, and there is no
+preview. The [screens](../../design/README.md#desktop-prototypes) show how cards look, and this page
 says what a bot or webhook sends.
 
 ## Write a card
@@ -43,8 +44,9 @@ two sentences that make sense alone are enough. Searching doesn't find words tha
 - In a row, pictures and buttons take the room they need. Text and columns share the rest equally,
   and long text wraps. Buttons move to a new line when they don't fit.
 - **An empty part is left out.** That means a text, picture, button or link that is there but is
-  `null`, `""` or only spaces, and a row or column with nothing left in it. If the whole card is
-  empty, the post shows `content` as usual. A template can send every part without checking first.
+  `null`, `""` or only spaces, and a row or column with nothing left in it. An empty `as` or
+  `fallback` is ignored. If the whole card is empty, the post shows `content` as usual. A template can
+  send every part without checking first.
 
 A small picture beside text:
 
@@ -117,6 +119,7 @@ A wide picture first, and two buttons:
   `…` until the card fits. Titles, notes, labels and `content` are never cut, so a post is refused if
   they are too long. So is anything over the other limits.
 - Characters are Unicode code points, as Python's `len` counts them. Parts that are left out don't count.
+- An address is stored the way browsers write it, so `ø` becomes `%C3%B8`. It must fit in both forms.
 - Chat shows the first six lines of paragraphs, all together, and at most two lines of each title,
   note or strong text. **Show more** opens the rest. Pictures and buttons always show.
 
@@ -129,7 +132,7 @@ These limits can grow later. They can't shrink without breaking someone's bot, s
 - The server fetches pictures, never a member's device. They must be on the public internet on the
   usual port 443, without redirects, as PNG, JPEG, GIF or WebP up to 4 MiB. A GIF stands still.
 - A picture on a private address is never fetched. If the address itself shows that, as with
-  `localhost`, `nas`, `nas.local` or `192.168.1.5`, the post is refused.
+  `localhost`, `nas`, `nas.local`, `nas.lan` or `192.168.1.5`, the post is refused.
 - A picture that fails for any other reason is shown as unavailable, and the rest of the card works.
 
 ### Parts Sideband doesn't know
@@ -169,7 +172,8 @@ Nothing is posted. The answer is `400` with every problem in the card, up to 10:
 `error` is the first problem, for people reading a log. `at` counts from 0, so `card[3]` is the
 fourth part. A common name from elsewhere gets a hint, such as `unknown field "url" on a button. Use "link"`.
 
-Today every refused post says only `bad request`. That changes for all posts, not only cards.
+All refused webhook posts answer this way, not only those with a card. `at` is then a field, or
+`body` when the JSON itself is broken. A bot's answer also has the `code` its other errors have.
 
 A post that worked says so if Sideband changed the card, so nothing disappears unnoticed:
 
@@ -177,12 +181,17 @@ A post that worked says so if Sideband changed the card, so nothing disappears u
 {"id": "MESSAGE-ID", "changes": [{"at": "card[2]", "change": "shortened"}, {"at": "card[4]", "change": "left out, empty"}]}
 ```
 
+The third kind of change is `replaced by its fallback`. An answer lists up to 50 changes. A bot gets
+them next to its `messageId`. A bot's edit that changed something answers `200` with `changes`
+instead of an empty `204`.
+
 ## Who can send one
 
 - **Webhooks** send `card` next to `content` and `username`, as in the
   [posting guide](../../apps/README.md). A post can't have both `card` and `embeds`.
 - **Bots** send the same `card` in channels and DMs. Editing a message replaces both, so send
-  `content` and `card` again. Leave `card` out to remove it.
+  `content` and `card` again. Leave `card` out to remove it. A bot on the native protocol sends the
+  same parts as `CardPart` messages and is told only the first problem.
 - **Members** can't send cards.
 
 `content` in a post with a card gets no link previews, because it isn't shown. The TEST tag is
@@ -190,8 +199,9 @@ added by the preview's test button. A post can't ask for it.
 
 ## For whoever builds it
 
-- Use one checker for the server and the private preview, so they can't disagree. Return the
-  position in the text too, since the preview says **Line 8**.
+- Use one checker for the server and the private preview, so they can't disagree. It is
+  [`cards`](../../../crates/ss-server/src/cards/mod.rs) in the server. The preview says **Line 8**, so
+  it still needs the position in the text for each `at`.
 - Store and send the checked card, never the original. Drop empty parts first. Replace an unknown
   part with its fallback and don't keep the rest: a newer app would draw content nobody checked.
 - An older app that meets a part it doesn't know, with no fallback, shows `content` instead of the card.
@@ -199,7 +209,8 @@ added by the preview's test button. A post can't ask for it.
 - Treat a label like a name: no line breaks or hidden characters. Text that changes reading
   direction could otherwise disguise the site next to it. Show that site in its ASCII form.
 - A card names the picture by its place in the message. The app never asks the server for an address
-  of its own choosing.
+  of its own choosing. The route is `GET /api/v1/messages/{message_id}/card/pictures/{index}`, where
+  `index` counts the card's pictures from 0 in reading order.
 
 ## Why it looks like this
 
@@ -218,8 +229,8 @@ added by the preview's test button. A post can't ask for it.
 A throwaway checker followed these rules. Three coding agents then wrote cards from this page alone:
 a Jellyfin template, two alerts made for Discord, and a script with rankings and very long input.
 Every card they made was accepted the first time. Their questions led to the rules above for empty
-parts, long text, folding and `fallback`, and raised the limit from 30 parts to 50. Nothing has been
-sent to a real server or drawn in the app.
+parts, long text, folding and `fallback`, and raised the limit from 30 parts to 50. The server's own
+checker accepts every one of those cards too.
 
 They also ran into three things the first draft couldn't do:
 

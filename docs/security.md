@@ -437,7 +437,8 @@ channels) closed every other session. Each has a test in
 | Bot token scopes | Known permission bits only, and only bits the issuer holds |
 | Bot event-stream `prefix` | 1–32 characters |
 | Bot member page | 1–1000 members (`GET /api/v1/members`) |
-| Message body | 1–4000 after trimming; webhook bodies ≤ 2000 |
+| Message body | 1–4000 after trimming; webhook bodies and posts with a card ≤ 2000 |
+| Card in a bot or webhook post | ≤ 50 parts, 2,000 characters, 5 buttons, 4 pictures, 4 parts in a row; label 1–40 with the name rules; addresses `https://` only, ≤ 2048 |
 | Mentions per message | ≤ 50 distinct `<@ULID>` |
 | Attachments per message | ≤ 10, each listed once, uploaded by the sender, unused |
 | `SendMessage.nonce` | ≤ 128 |
@@ -728,6 +729,28 @@ in-memory cache of 96 entries. Successful images expire after 24 hours,
 failures after one second. The app never requests an image directly from
 the publisher, including on retry.
 
+### Cards from bots and webhooks
+
+Anyone with a webhook address can send a card, so nothing in one is trusted.
+The [format](plan/notes/card-format.md) has no markup, script, colour or
+size. The server checks a card in `cards::check` and keeps only what passed:
+an unknown field is never stored, even next to a fallback. Members can't send
+cards.
+
+- A webhook's token is checked before its body is read, so a stranger gets
+  the same `404` for any body. Whoever has the token is told what to fix.
+- Addresses must be `https://` without a username or password. They are stored
+  as the URL parser writes them, so the site a reader sees and the one that
+  opens can't differ. A look-alike site shows in its ASCII form.
+- A button's label can't have line breaks, hidden characters or characters
+  that change reading direction. A button may open an address on a private
+  network, because the reader's browser opens it and the server never does.
+- A picture's address is refused if it is visibly private. The server fetches
+  pictures, under every rule in [Preview images](#preview-images), including
+  the DNS check, the host rules and the switch that turns link previews off.
+  The app asks for a picture by its place in a message it can see, never by
+  address.
+
 ### GIF search and playback
 
 When the operator [enables Gifbox](self-hosting.md#optional-gif-search),
@@ -757,6 +780,7 @@ leave a message without playable media.
 | `preview_html` | fetched HTML plus oEmbed JSON | terminates, clipped fields, http(s)-only URLs |
 | `multipart_upload` | upload request bodies | size cap, file-name normalization |
 | `emoji_image` | a custom emoji upload | `ss_server::emoji::image::prepare`: no panic; whatever passes is PNG, JPEG or GIF within the size box and frame limit, and passes again unchanged |
+| `card` | the card of a bot or webhook post | `cards::check`: no panic; whatever passes keeps every limit, has only https addresses, and passes again unchanged |
 | `icc_profile` | a colour profile | `ss_server::emoji::icc::sanitize`: no panic; a kept profile is within the size its kept tags allow and passes again unchanged |
 
 Until T-101, `control_frames` read its chunks through `ss_proto::read_frame`,

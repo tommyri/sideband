@@ -13,6 +13,7 @@ use ss_proto::{
 };
 
 use crate::{
+    cards,
     db::{
         self, NewMessage, attachments, channels, custom_emoji, messages, read_states, retention,
         users,
@@ -99,6 +100,7 @@ impl Messages {
         let channel_id = required_id(&command.channel_id, "channel id must be 16 bytes")?;
         let has_media = command.gif_id.is_some() || !command.attachment_ids.is_empty();
         let content = body(&command.content, has_media)?;
+        let card = self.card(actor, &content, &command.card)?;
         let nonce = nonce(command.nonce.as_deref())?;
         let (mentioned, everyone) = parse_mentions(&content)?;
         self.allow(
@@ -171,6 +173,7 @@ impl Messages {
                 .map(|value| (actor, value, Timestamp::now())),
             selected.as_deref(),
             command.gif_id.as_deref(),
+            &card,
         )
         .await
         .map_err(binding_error)?;
@@ -187,14 +190,40 @@ impl Messages {
         self.bus.publish(Some(origin), event.clone());
         drop(hold);
         drop(conn);
-        self.previews.enqueue(PreviewJob {
-            message_id: id,
-            content,
-        });
+        if card.is_empty() {
+            self.previews.enqueue(PreviewJob {
+                message_id: id,
+                content,
+            });
+        }
         Ok(CommandReply {
             ack: ack::Result::MessageId(id_to_bytes(id)),
             events: vec![event],
         })
+    }
+
+    /// The checked card to store. Empty without one, or when every part was.
+    fn card(
+        &self,
+        actor: Id,
+        content: &str,
+        card: &[v1::CardPart],
+    ) -> Result<Vec<v1::CardPart>, Error> {
+        if card.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !self.perms.is_bot(actor) {
+            return Err(Error::Forbidden("only bots and webhooks can send cards"));
+        }
+        cards::check_parts(content, card)
+            .map(|checked| checked.parts)
+            .map_err(|problems| {
+                Error::Refused(
+                    problems
+                        .first()
+                        .map_or_else(|| "card is not valid".to_owned(), ToString::to_string),
+                )
+            })
     }
 
     fn check_media(
@@ -250,6 +279,7 @@ impl Messages {
     async fn edit(&self, actor: Id, command: &v1::EditMessage) -> Result<CommandReply, Error> {
         let message_id = required_id(&command.message_id, "message id must be 16 bytes")?;
         let content = body(&command.content, false)?;
+        let card = self.card(actor, &content, &command.card)?;
         let (mentioned, everyone) = parse_mentions(&content)?;
         let mut conn = self.perms.pool().write().await;
         let current = live_message(&mut conn, message_id).await?;
@@ -293,9 +323,12 @@ impl Messages {
         let stored = messages::edit_bound(
             &mut conn,
             message_id,
-            &content,
-            &mentions,
-            everyone,
+            messages::Body {
+                content: &content,
+                card: &card,
+                mentions: &mentions,
+                mentions_everyone: everyone,
+            },
             Timestamp::from_millis(Timestamp::now().as_millis().max(revision.saturating_add(1))),
             selected.as_deref(),
         )
@@ -523,6 +556,7 @@ pub(crate) async fn to_proto_with_refs(
         content: message.content.clone(),
         emoji_refs: wire_refs(refs),
         gif_id: message.gif_id.clone(),
+        card: message.card.clone(),
         reply_to: message.reply_to.map(id_to_bytes),
         attachments: files.into_iter().map(wire_attachment).collect(),
         mentions: mentions.into_iter().map(id_to_bytes).collect(),

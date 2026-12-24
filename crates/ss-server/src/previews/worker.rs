@@ -42,7 +42,8 @@ pub(crate) async fn enrich(
         let Some(message) = messages::get(&mut conn, job.message_id).await? else {
             return Ok(());
         };
-        if message.deleted_at.is_some() {
+        // An edit can add a card while the job waits.
+        if message.deleted_at.is_some() || !message.card.is_empty() {
             return Ok(());
         }
         let current = preview_urls(&message.content);
@@ -71,7 +72,10 @@ pub(crate) async fn enrich(
         return Ok(());
     };
     let current = preview_urls(&message.content);
-    if message.deleted_at.is_some() || !ready.iter().any(|url| current.contains(url)) {
+    if message.deleted_at.is_some()
+        || !message.card.is_empty()
+        || !ready.iter().any(|url| current.contains(url))
+    {
         return Ok(());
     }
     for (position, url) in current.iter().enumerate() {

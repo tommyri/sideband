@@ -194,8 +194,8 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `JoinVoice` | `channel_id`, `self_mute`, `self_deaf` | Join or switch voice channel |
 | `LeaveVoice` | — | |
 | `SetVoiceState` | `self_mute`, `self_deaf` | |
-| `SendMessage` | `channel_id`, `content`, `reply_to`, `attachment_ids[]`, `nonce`, `emoji_bindings?` | `nonce` lets client dedupe its own echo |
-| `EditMessage` | `message_id`, `content`, `emoji_bindings?` | Explicit bindings include the base edit timestamp |
+| `SendMessage` | `channel_id`, `content`, `reply_to`, `attachment_ids[]`, `nonce`, `emoji_bindings?`, `card[]` | `nonce` lets client dedupe its own echo. `card` (tag 8) is for bots only, see [Cards](#cards) |
+| `EditMessage` | `message_id`, `content`, `emoji_bindings?`, `card[]` | Explicit bindings include the base edit timestamp. An empty `card` (tag 4) removes the one the message had |
 | `DeleteMessage` | `message_id` | |
 | `Typing` | `channel_id` | Rate-limited client side (1 per 5 s) |
 | `MarkRead` | `channel_id`, `message_id` | |
@@ -268,7 +268,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `VoiceStateUpdated` | `user_id`, `conn_id`, `channel_id?`, `self_mute`, `self_deaf`, `server_mute` | |
 | `TrackAdded` | `track_id`, `user_id`, `conn_id`, `kind` (AUDIO/VIDEO/SCREEN), `codec{name, sample_rate, channels}`, `channel_id`, `renditions[]`, `app_audio` | Mapping for datagram demux; a video track's renditions (tag 7) with their size, frame rate and codec |
 | `TrackRemoved` | `track_id` | |
-| `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
+| `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), `card[]` (tag 16, see [Cards](#cards)), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
 | `TypingStarted` | `channel_id`, `user_id` | |
 | `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
@@ -664,6 +664,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/me/photo` | Authenticated square JPEG upload up to 128 px and 48 KiB. The server re-encodes without metadata and returns `{attachmentId}`. No signed link. Once published, members can read `photo.jpg` through the authenticated attachment route. |
 | POST | `/api/v1/attachments` | multipart upload → `{attachment_id, url, mime, size, width?, height?}` |
 | POST | `/api/v1/messages/{message_id}/thumbnail` | Session bearer. Body is the exact UTF-8 `LinkPreview.url` of a visible, current message card (16 KiB maximum). The optional `slot` query selects the primary image (0), additional images (1 and 2) or author portrait (3). Returns a static `image/jpeg` up to 256 KiB with `Cache-Control: private, no-store`. Inaccessible messages, suppressed links and unavailable images return `404`. Never request `image_url` directly. |
+| GET | `/api/v1/messages/{message_id}/card/pictures/{index}` | Session bearer. Picture number `index` (from 0, in reading order) of the card on a visible message, as a static `image/jpeg` under the same rules as a thumbnail. `404` when it can't be shown. Never request `CardPart.picture` directly. |
 | POST | `/api/v1/gifs/search` | Session bearer. Plain UTF-8 query up to 100 characters. Blank requests featured GIFs. Returns a JSON array of up to 12 `{id,title}` results. The operator configures the provider with `SIDEBAND_GIFBOX_API_KEY`. |
 | GET | `/api/v1/gifs/{variant}/{id}` | Session bearer. `preview` returns MP4 up to 2 MiB and `media` up to 5 MiB. The `x-sideband-gif-title` header contains the base64-encoded UTF-8 title. A withdrawn GIF returns `410`. |
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the active server icon and Welcome cover to signed-in members. Never a custom emoji image (`404`) |
@@ -674,7 +675,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
 | GET | `/api/v1/webhooks?before=&limit=` | Metadata only; requires `MANAGE_SERVER` |
-| POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, avatar_url?}`; no bearer needed |
+| POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, card?}`; no bearer needed → `{id, changes?}`, or `400` with `{error, problems[]{at, problem}}` |
 | GET | `/api/v1/moderation/members?before=&q=` | KICK_MEMBERS or BAN_MEMBERS; 50-row member metadata/capability page, literal search up to 100 characters |
 | GET | `/api/v1/moderation/bans?before=&q=` | BAN_MEMBERS; 50-row active ban metadata/capability page, expired/lifted bans omitted |
 | GET | `/api/v1/audit-log?before=&limit=&actor=&action=&since=&until=` | Requires `VIEW_AUDIT_LOG` |
@@ -746,6 +747,28 @@ caller can see, and DMs they belong to, are searched, and each hit is checked
 again after the query. Results are an array of `{id, channelId, authorId,
 authorName, createdAt, excerpt}` with ULID strings and a decimal `createdAt`,
 newest first, and `reactions` (in the history form) on a hit that has any.
+
+A message with a card carries `card`, the list of parts in the same form its author wrote, such as
+`[{"text": "Film night", "as": "title"}]`. The bot event stream uses that form too.
+
+### Cards
+
+A bot or webhook post can carry a card, shown instead of its `content`. The
+[card format](notes/card-format.md) is the reference for authors. On the wire
+it is a list of `CardPart`, top to bottom, and its protobuf JSON is the format
+itself.
+
+- The server checks a card before it stores it, and stores and sends only the
+  result. A client never sees more than 50 parts, 2,000 characters, five
+  buttons, four pictures or a row inside a row, and every `link` and `picture`
+  is `https://` with an ASCII host.
+- A member who sends a card gets `FORBIDDEN`. A bad card gets `INVALID` with
+  the first problem in `message`.
+- `content` is still required. Search, replies and notifications use it.
+- A message with a card has no `link_previews`.
+- A client that meets a part with none of the five names set shows that part's
+  `fallback` as a paragraph. Without one, it shows `content` instead of the
+  card.
 
 Webhook metadata pages are newest-first by ULID with an exclusive `before` cursor
 and default limit 50 (allowed 1–100). Rows contain `id`, `channelId`, `name`,

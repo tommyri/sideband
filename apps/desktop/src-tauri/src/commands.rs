@@ -789,6 +789,7 @@ pub async fn send_message(
             .map(|value| id_bytes(value))
             .collect::<Result<_, _>>()?,
         nonce: input.nonce,
+        ..Default::default()
     };
     let client = state
         .client(&server)

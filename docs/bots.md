@@ -113,8 +113,8 @@ with `-` and `_` for `+` and `/`).
 
 | Method | Path | Body | Reply |
 |---|---|---|---|
-| POST | `/api/v1/channels/{channel_id}/messages` | `SendMessage`, without `channelId`: `{"content": "hi", "replyTo"?, "nonce"?}` | `{"messageId": "…"}` |
-| PATCH | `/api/v1/messages/{message_id}` | `EditMessage`, without `messageId`: `{"content": "…"}` | `204` |
+| POST | `/api/v1/channels/{channel_id}/messages` | `SendMessage`, without `channelId`: `{"content": "hi", "replyTo"?, "nonce"?, "card"?}` | `{"messageId": "…"}`; see Cards, below |
+| PATCH | `/api/v1/messages/{message_id}` | `EditMessage`, without `messageId`: `{"content": "…", "card"?}` | `204` |
 | DELETE | `/api/v1/messages/{message_id}` | — | `204` |
 | POST | `/api/v1/dms` | `CreateDm`: `{"userIds": ["…"]}` | `{"dmChannel": Channel}`; post into it with the first route |
 | GET | `/api/v1/members?after=&limit=` | — | `{"members": [Member], "next"?}`, by user id, up to 1000 a page |
@@ -138,6 +138,36 @@ HTTP status for the protocol error code with
 
 Bots cannot upload message attachments or post in voice rooms in this
 version. They can add custom emoji, below.
+
+### Cards
+
+A post can carry a card with a title, text, pictures and link buttons. The
+server accepts cards now. **The app doesn't draw them yet**, so members see
+`content` until a later version.
+
+```json
+{
+  "content": "Film night on Saturday at 20:00",
+  "card": [
+    {"text": "Film night", "as": "title"},
+    {"text": "Saturday at 20:00"},
+    {"button": "Vote on a film", "link": "https://films.example/vote"}
+  ]
+}
+```
+
+The [card format](plan/notes/card-format.md) has every part and limit.
+
+- `content` is required next to a card, up to 2,000 characters.
+- An edit replaces both. Send `card` again to keep it, or leave it out to
+  remove it.
+- A bad card is `400` with `problems`, a list of `{"at": "card[2].link",
+  "problem": "…"}`, and nothing is posted. If the server shortened or left out
+  something, the reply has `changes`. An edit then answers `200` instead of
+  `204`.
+- Events carry the card in the same form, as the server stored it.
+- Over QUIC, set `card` on `SendMessage` or `EditMessage`. An error names the
+  first problem.
 
 ### Custom emoji
 
