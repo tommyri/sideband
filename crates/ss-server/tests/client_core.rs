@@ -1982,7 +1982,7 @@ async fn a_rate_limited_resync_waits_as_told_and_then_catches_up() {
     .await;
     let log = throttle.log.lock().clone();
     assert_eq!(
-        log.iter().map(|(_, status)| *status).collect::<Vec<_>>(),
+        log.iter().map(|(_, status, _)| *status).collect::<Vec<_>>(),
         [429, 200]
     );
     let waited = log[1].0 - log[0].0;
@@ -2595,15 +2595,22 @@ async fn ban_stops_automatic_reconnect_and_new_pins_require_approval() {
 async fn https(world: &World, wrong_certificate: bool) -> (u16, JoinHandle<()>) {
     https_with(world, wrong_certificate, None).await
 }
+type PathFilter = fn(&str) -> bool;
 /// Refuses the next `refuse` history requests with `429` and `Retry-After: 1`,
-/// as `ss-server`'s per-address limiter answers, and logs every history
-/// request's status with the time it arrived.
+/// as `ss-server`'s per-address limiter answers. Fails those whose path and
+/// query match `down` with `503`, as a proxy in front of a stopped server
+/// does. Logs every history request's status and path with the time it
+/// was answered.
 #[derive(Default)]
 struct Throttle {
     refuse: std::sync::atomic::AtomicUsize,
-    log: parking_lot::Mutex<Vec<(std::time::Instant, u16)>>,
+    down: parking_lot::Mutex<Option<PathFilter>>,
+    log: parking_lot::Mutex<Vec<(std::time::Instant, u16, String)>>,
 }
 impl Throttle {
+    fn failing(&self, path: &str) -> bool {
+        self.down.lock().is_some_and(|down| down(path))
+    }
     fn refused(&self) -> bool {
         self.refuse
             .try_update(
@@ -2666,12 +2673,14 @@ async fn https_with(
                         let history = path.contains("/messages");
                         let (status, retry, body) = if history && throttle.as_ref().is_some_and(|t| t.refused()) {
                             (429, "Retry-After: 1\r\n".to_owned(), axum::body::Bytes::from_static(b"rate limited"))
+                        } else if history && throttle.as_ref().is_some_and(|t| t.failing(path)) {
+                            (503, String::new(), axum::body::Bytes::from_static(b"unavailable"))
                         } else {
                             let response = app.oneshot(request.body(axum::body::Body::from(body)).unwrap()).await.unwrap();
                             let retry = response.headers().get(axum::http::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).map(|v| format!("Retry-After: {v}\r\n")).unwrap_or_default();
                             (response.status().as_u16(), retry, axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024).await.unwrap())
                         };
-                        if let Some(throttle) = throttle.as_ref().filter(|_| history) { throttle.log.lock().push((std::time::Instant::now(), status)); }
+                        if let Some(throttle) = throttle.as_ref().filter(|_| history) { throttle.log.lock().push((std::time::Instant::now(), status, path.to_owned())); }
                         let header = format!("HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\n{retry}Connection: close\r\n\r\n", body.len());
                         let _ = stream.write_all(header.as_bytes()).await; let _ = stream.write_all(&body).await; let _ = stream.shutdown().await;
                     });
@@ -4024,6 +4033,9 @@ mod profile_devices;
 
 #[path = "client_core/voice_room_chat.rs"]
 mod voice_room_chat;
+
+#[path = "client_core/catch_up.rs"]
+mod catch_up;
 
 #[tokio::test]
 #[allow(

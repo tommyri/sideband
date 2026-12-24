@@ -71,10 +71,12 @@ export function Chat({
   position?: RefObject<ReadingPosition | null>
 }) {
   const time = useTime()
+  const held = useRef<string | null>(null)
   const { view, error, setError, loading, hasOlder, load, loadNewer, show, refresh } = useChat(
     server,
     channel,
     position,
+    held,
   )
   // After a jump the view is the run around the target, which may not reach
   // the newest message: newer pages then load below it.
@@ -161,29 +163,49 @@ export function Chat({
     server,
     channel,
   ])
-  // Where the reader was, kept for the next change of the newest run.
-  const reading = useRef({ messages: empty, latest: true, row: null as string | null, end: true })
-  const noteReading = useCallback(() => {
-    const row = virtual.getVirtualItemForOffset(virtual.scrollOffset ?? 0)
-    reading.current = {
-      messages,
-      latest,
-      row: row ? String(row.key) : null,
-      end: scroll.current ? atBottom(scroll.current) : true,
-    }
-  }, [messages, latest, virtual])
+  // Where the reader was, kept for the next change of the shown run. `end`
+  // means they follow the newest messages. A run that does not reach those
+  // (after a reconnect, until catch-up) has no such end: whoever was
+  // following still is, until they scroll up from `top`.
+  const reading = useRef({
+    messages: empty,
+    latest: true,
+    row: null as string | null,
+    end: true,
+    top: 0,
+  })
+  const noteReading = useCallback(
+    (end: boolean, top: number) => {
+      const item = virtual.getVirtualItemForOffset(virtual.scrollOffset ?? 0)
+      const row = item ? String(item.key) : null
+      reading.current = { messages, latest, row, end, top }
+      held.current = end ? null : row
+    },
+    [messages, latest, virtual],
+  )
   useLayoutEffect(() => {
     const before = reading.current
-    if (before.messages !== messages && before.latest && latest && !pendingJump) {
-      const move = afterTrim(before.messages, messages, before.row, before.end)
-      if (move === 'end') virtual.scrollToEnd()
-      else if (move === 'start') {
+    const following = before.end && !pendingJump && !position?.current
+    let move: ReturnType<typeof afterTrim> = null
+    if (before.messages !== messages && latest && !pendingJump) {
+      move =
+        following && !before.latest
+          ? 'end'
+          : afterTrim(before.messages, messages, before.row, before.end)
+      if (move === 'end') {
+        virtual.scrollToEnd()
+        setBottom(true)
+      } else if (move === 'start') {
         virtual.scrollToIndex(0, { align: 'start' })
         setBottom(false)
-      }
+      } else if (!before.latest && scroll.current) setBottom(atBottom(scroll.current))
     }
-    noteReading()
-  }, [messages, latest, pendingJump, virtual, noteReading])
+    const element = scroll.current
+    noteReading(
+      move === 'end' || (latest ? !element || atBottom(element) : following),
+      element?.scrollTop ?? 0,
+    )
+  }, [messages, latest, pendingJump, position, virtual, noteReading])
   useLayoutEffect(() => {
     if (view && initialRead.current === undefined) {
       initialRead.current = view.lastRead
@@ -285,11 +307,14 @@ export function Chat({
     },
     [messages, server, channel, show, setError],
   )
-  const toLatest = () =>
+  const toLatest = () => {
+    reading.current.end = true
+    held.current = null
     void show(null).then(() => {
       virtual.scrollToEnd()
       setBottom(true)
     })
+  }
   useEffect(() => {
     if (navigation?.server === server && navigation.channel === channel)
       void jump(navigation.message)
@@ -430,13 +455,23 @@ export function Chat({
           }
         }}
         onScroll={() => {
-          if (scroll.current) setBottom(atBottom(scroll.current))
-          noteReading()
+          const element = scroll.current
+          if (element) {
+            const end = atBottom(element)
+            const { end: following, top } = reading.current
+            setBottom(end)
+            if (latest) noteReading(end, element.scrollTop)
+            else
+              noteReading(
+                following && (end || element.scrollTop >= top - 8),
+                Math.max(top, element.scrollTop),
+              )
+          }
           if (position) {
             const offset = virtual.scrollOffset ?? 0
             const row = virtual.getVirtualItemForOffset(offset)
             position.current =
-              row && !(latest && reading.current.end)
+              row && !reading.current.end
                 ? { id: String(row.key), offset: offset - row.start }
                 : null
           }
@@ -657,7 +692,11 @@ export function Chat({
             <button
               className="button secondary"
               disabled={loading || !connected || !messages.length}
-              onClick={() => void loadNewer(messages.at(-1)!.id)}
+              onClick={() => {
+                // They read on from here, so catch-up must not skip ahead.
+                noteReading(false, reading.current.top)
+                void loadNewer(messages.at(-1)!.id)
+              }}
             >
               {loading ? 'Loading messages…' : 'Load newer messages'}
             </button>
