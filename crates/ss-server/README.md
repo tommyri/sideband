@@ -11,7 +11,8 @@ owner invite and fingerprint. `run` serves authenticated QUIC and HTTPS;
 `/healthz`, `/metrics` and `/connections` listen on `127.0.0.1:9101`.
 `SS_WORKER_THREADS=N` (N > 1) runs N workers instead of one. Ctrl-C and SIGTERM
 notify clients, close them and checkpoint SQLite. `check-config` rejects an
-unknown key; `backup` tars the database and attachments.
+unknown key; `backup` tars the database and attachments, replaces the target
+only when the new file is complete, and exits 3 if attachment files are missing.
 
 A subcommand is required; with none, usage is printed and the exit code is 2.
 `spike --bind 127.0.0.1:4433` is the unauthenticated spike. `invite create

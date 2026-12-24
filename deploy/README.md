@@ -246,6 +246,47 @@ contains `socialspeak.db` and `attachments/`. It does not contain
 `config.toml` or `tls/` (the identity pinned clients trust); keep copies of
 those with the tar.
 
+The new backup is written to a temporary file in the target's folder, flushed
+to disk and then renamed over the target. A run that fails leaves the previous
+backup as it was. The folder needs room for both files. The server's user must
+be able to create files in it, so mount a folder into a container, not a
+single file.
+
+| Exit status | Meaning | What a scheduled job should do |
+| --- | --- | --- |
+| 0 | Everything was saved | Keep the new file |
+| 3 | The new file is in place, but some attachment files are missing from the server's disk | Keep the new file and send a warning |
+| 1 | Nothing was saved; the previous file is unchanged. This includes a server where every attachment file is missing | Send an error |
+
+With status 3, standard error names each missing file by its stored path, such
+as `attachments/26/12/01…`, and never by the name or sender of the upload. A
+file removed during the run is reported too, so run the backup again first. If
+the file is still missing, look for it in an older backup and put it back at
+the same path in the data directory, owned by the server's user. A new backup
+under the same name replaces the older one, so **keep dated copies**: one of
+them may hold the only copy of a lost file.
+
+When the database lists attachments and none of them is on the disk, the
+backup fails with status 1. The usual cause is a disk or volume that isn't
+mounted, and the previous backup may have the only copies. Mount it and run the
+backup again. The same happens when a server's only attachment is lost, since
+the two look alike. If the files really are gone, restore them from an older
+backup, or share any new file on the server: the next backup is then saved with
+status 3. A server that has no attachments backs up with status 0.
+
+**The backup holds private messages.** On Linux and macOS only its owner can
+read it, whatever the umask, and that includes the temporary file. On Windows
+it gets the permissions of its folder, so choose a folder that only you and
+the server's account can open. Copies you make follow your own settings; the
+commands below keep them private.
+
+The target must be a regular file or a new name. If it is a symbolic link, the
+link stays and the file it points at is replaced. Folders, devices, pipes and
+`/dev/stdout` are refused.
+
+If a run is killed or the machine stops, a file named `.ss-backup-….partial`
+can stay behind. The next backup into the same folder removes it.
+
 ### systemd
 
 The unit's dynamic user is named after the unit, `socialspeak`, and owns
@@ -261,8 +302,17 @@ sudo systemd-run --wait --pipe --collect \
   --property=UMask=0077 \
   /usr/local/bin/ss-server backup /var/lib/socialspeak/socialspeak.tar \
   --data-dir /var/lib/socialspeak
-sudo cat /var/lib/socialspeak/socialspeak.tar > socialspeak.tar
-sudo rm /var/lib/socialspeak/socialspeak.tar
+```
+
+`systemd-run` returns the backup's own exit status. After 0 or 3, copy the file
+out. The copy is private, and an existing `socialspeak.tar` is replaced only
+when it is complete:
+
+```sh
+rm -f socialspeak.tar.new
+(umask 077 && sudo cat /var/lib/socialspeak/socialspeak.tar > socialspeak.tar.new) &&
+  mv socialspeak.tar.new socialspeak.tar &&
+  sudo rm /var/lib/socialspeak/socialspeak.tar
 ```
 
 `User=socialspeak` matters. Without it the transient unit gets its own
@@ -293,6 +343,10 @@ If a restore was already extracted as root, give the files back to the
 directory's owner while the server is stopped:
 `sudo chown -R --reference=/var/lib/private/socialspeak /var/lib/private/socialspeak`.
 
+A backup made with status 3 restores the same way. The server starts, and
+messages keep their text and file names. Downloading a missing file answers
+"not found" until it is put back or someone uploads the same file again.
+
 ### Docker
 
 While the container is up:
@@ -300,7 +354,16 @@ While the container is up:
 ```sh
 docker compose -f deploy/docker-compose.yml exec socialspeak \
   /ss-server backup /data/socialspeak.tar --data-dir /data
-docker compose -f deploy/docker-compose.yml cp socialspeak:/data/socialspeak.tar ./socialspeak.tar
+```
+
+`docker compose exec` returns the backup's own exit status. In a scheduled job
+without a terminal, use `exec -T`. After 0 or 3, copy the file out:
+
+```sh
+rm -f socialspeak.tar.new
+docker compose -f deploy/docker-compose.yml cp socialspeak:/data/socialspeak.tar ./socialspeak.tar.new &&
+  chmod 600 socialspeak.tar.new &&
+  mv socialspeak.tar.new socialspeak.tar
 ```
 
 The copy in the volume stays until the next backup replaces it. The image
