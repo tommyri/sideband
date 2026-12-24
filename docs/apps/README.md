@@ -183,8 +183,10 @@ Copy this, and fill in the first line. Don't put the address in it.
 I want this posted in a Sideband channel: [what, and when]
 
 Read this guide first and follow it:
-https://github.com/tommyri/sideband/blob/main/docs/apps/README.md
+https://raw.githubusercontent.com/tommyri/sideband/main/docs/apps/README.md
 
+- Links in the guide are relative to that address. Download the example files it
+  names from there. Don't retype them.
 - The channel's address is a secret. Read it from the environment variable
   SIDEBAND_WEBHOOK. I set it myself. Don't ask me for it, and never print it,
   log it or save it in a file. SIDEBAND_FINGERPRINT is set too if the server
