@@ -751,7 +751,7 @@ mod tests {
             } => {}
         }
 
-        // Toggles take effect while a connect to another server holds operations.
+        // Toggles take effect while a join or another command holds operations.
         let operation = state.operations.lock().await;
         set_self_state(&state, false, None).await.unwrap();
         assert!(session.self_muted());

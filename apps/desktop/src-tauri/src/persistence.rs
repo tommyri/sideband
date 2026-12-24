@@ -393,14 +393,21 @@ impl Storage for DesktopStorage {
     }
 }
 
-/// The handshake stages the bearer in memory until the returned member ID has
-/// been checked. Only this client's reconnect worker sees the staged session.
+/// The handshake stages the bearer and the server's address in memory until
+/// the returned member ID has been checked. A cancelled sign-in therefore
+/// saves nothing. Only this client's reconnect worker sees the staged session.
 pub(crate) struct ProfileSession {
     pub(crate) password: Option<crate::profile::server_password::Password>,
     base: Arc<DesktopStorage>,
     // Roster and voice reads must never wait for a token write to finish.
-    bound: OnceLock<String>,
+    bound: OnceLock<Bound>,
     token: Mutex<Option<String>>,
+    address: Mutex<Option<ServerAddr>>,
+}
+/// Where a confirmed sign-in keeps its token and its volume levels.
+struct Bound {
+    session: String,
+    listener: String,
 }
 impl ProfileSession {
     pub fn new(base: Arc<DesktopStorage>) -> Self {
@@ -408,8 +415,15 @@ impl ProfileSession {
             base,
             bound: OnceLock::new(),
             token: Mutex::new(None),
+            address: Mutex::new(None),
             password: None,
         }
+    }
+    /// Resume the session saved for a server outside every local profile.
+    pub fn resume(base: Arc<DesktopStorage>, server: &ServerId) -> Result<Self, Error> {
+        let session = Self::new(base);
+        *lock(&session.token) = session.base.session(server)?;
+        Ok(session)
     }
     pub async fn accept_password(
         self: Arc<Self>,
@@ -428,21 +442,38 @@ impl ProfileSession {
         })?
     }
     pub fn bind(&self, server: &ServerId, profile: &str, member: &str) -> Result<(), Error> {
+        let key = format!("{}/profile/{profile}/{member}", server.as_str());
+        self.bind_to(Bound {
+            session: key.clone(),
+            listener: key,
+        })
+    }
+    /// Keep a resumed session where it was saved.
+    pub fn bind_saved(&self, server: &ServerId) -> Result<(), Error> {
+        self.bind_to(Bound {
+            session: server.as_str().to_owned(),
+            listener: format!("{}/saved", server.as_str()),
+        })
+    }
+    fn bind_to(&self, bound: Bound) -> Result<(), Error> {
         let session = lock(&self.token);
         if self.bound.get().is_some() {
             return Err(Error::Disconnected);
         }
-        let key = format!("{}/profile/{profile}/{member}", server.as_str());
         let token = session.as_ref().ok_or(Error::Disconnected)?;
+        if let Some(address) = lock(&self.address).take() {
+            self.base.save_last_server(&address)?;
+        }
         self.base.update(|data| {
-            data.sessions.insert(key.clone(), token.clone());
+            data.sessions.insert(bound.session.clone(), token.clone());
         })?;
-        self.bound.set(key).map_err(|_| Error::Disconnected)
+        self.bound.set(bound).map_err(|_| Error::Disconnected)
     }
     fn volume_key(&self, server: &ServerId, user: ss_core::Id) -> Result<String, Error> {
         let listener = self
             .bound
             .get()
+            .map(|bound| &bound.listener)
             .filter(|k| k.split_once('/').is_some_and(|(s, _)| s == server.as_str()))
             .ok_or(Error::Disconnected)?;
         Ok(format!("{listener}/{user}"))
@@ -460,9 +491,9 @@ impl Storage for ProfileSession {
     }
     fn save_session(&self, _: &ServerId, token: &str) -> Result<(), Error> {
         let mut session = lock(&self.token);
-        if let Some(key) = self.bound.get() {
+        if let Some(bound) = self.bound.get() {
             self.base.update(|data| {
-                data.sessions.insert(key.clone(), token.into());
+                data.sessions.insert(bound.session.clone(), token.into());
             })?;
         }
         *session = Some(token.into());
@@ -472,7 +503,11 @@ impl Storage for ProfileSession {
         self.base.last_server()
     }
     fn save_last_server(&self, server: &ServerAddr) -> Result<(), Error> {
-        self.base.save_last_server(server)
+        if self.bound.get().is_some() {
+            return self.base.save_last_server(server);
+        }
+        *lock(&self.address) = Some(server.clone());
+        Ok(())
     }
     fn user_volume(&self, s: &ServerId, u: ss_core::Id) -> Result<Option<f32>, Error> {
         let key = self.volume_key(s, u)?;

@@ -41,7 +41,7 @@ pub(super) async fn remove(
 ) -> Result<(), ApiError> {
     let _selection = state.relay_selection.lock().await;
     let (key_id, choice, keep) = {
-        let _write = state.operations.lock().await;
+        let _write = state.profile_writes.lock().await;
         let rec = record(path)?.ok_or_else(catalog::missing)?;
         let key_id = rec.profile.key_id;
         let mut local = servers::local(path, &key_id)?;
@@ -90,7 +90,7 @@ pub(super) async fn remove(
     }
     let access = client.relay_access().map_err(api_error)?;
     let covered = replace::confirm(path, &access, &key, &set).await?;
-    let _write = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     profile.relays = None;
     if record(path)?.is_none_or(|r| r.profile.key_id != key_id)
         || catalog::snapshot(path)? != profile
@@ -206,7 +206,7 @@ pub(super) async fn stored_copy(
             .map_err(api_error)?;
     }
     // A successful DELETE or authenticated empty GET confirms absence.
-    let _write = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     stored(path, &key_id, id.as_str())?.forget_copy(path, id.as_str())?;
     Ok(None)
 }

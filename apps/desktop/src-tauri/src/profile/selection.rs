@@ -34,20 +34,14 @@ fn primary(path: &Path) -> &Path {
 }
 
 fn load(path: &Path) -> Result<DeviceChoices, ApiError> {
-    match fs::File::open(primary(path).join("profile-defaults.json")) {
-        Ok(file) => serde_json::from_reader(file).map_err(storage_error),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(DeviceChoices::new()),
-        Err(e) => Err(storage_error(e)),
-    }
+    Ok(super::read_file(&primary(path).join("profile-defaults.json"))?.unwrap_or_default())
 }
 fn save(path: &Path, data: &DeviceChoices) -> Result<(), ApiError> {
     let dir = primary(path);
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(storage_error)?;
     serde_json::to_writer(file.as_file_mut(), data).map_err(storage_error)?;
     file.as_file().sync_all().map_err(storage_error)?;
-    file.persist(dir.join("profile-defaults.json"))
-        .map_err(storage_error)?;
-    Ok(())
+    super::replace_file(file, &dir.join("profile-defaults.json"))
 }
 pub(super) fn effective(path: &Path, rec: &Record) -> Result<Preferences, ApiError> {
     Ok(selection::effective(&load(path)?, &rec.profile)?)
@@ -56,7 +50,7 @@ pub(super) fn effective_names(path: &Path, rec: &Record) -> Result<Names, ApiErr
     Ok(selection::effective_names(&load(path)?, &rec.profile)?)
 }
 
-// Callers hold AppState::operations for read-modify-write operations.
+// Callers hold AppState::profile_writes for read-modify-write operations.
 pub(super) fn receive(path: &Path, prefs: &Preferences, names: &Names) -> Result<(), ApiError> {
     let rec = record(path)?.ok_or_else(catalog::missing)?;
     let mut all = load(path)?;
@@ -251,7 +245,7 @@ pub async fn set_server_default(
     profile_id: Option<String>,
     revision: String,
 ) -> Result<(), ApiError> {
-    let _write = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     choose(
         &state.profile_path,
         &parse_server_id(&server_id)?,

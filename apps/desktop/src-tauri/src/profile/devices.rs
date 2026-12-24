@@ -343,7 +343,7 @@ pub(crate) async fn retry_removals(state: &AppState, path: &Path) -> Result<bool
             }
         }
     }
-    let _write = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     let mut rec = record(path)?.ok_or_else(catalog::missing)?;
     let memberships = servers(&rec);
     let mut changed = false;
@@ -602,7 +602,7 @@ pub async fn profile_devices(
 /// Remove another computer of the selected profile and try each server once.
 pub(crate) async fn remove(state: &AppState, path: &Path, id: &str) -> Result<(), ApiError> {
     {
-        let _write = state.operations.lock().await;
+        let _write = state.profile_writes.lock().await;
         let mut rec = record(path)?.ok_or_else(catalog::missing)?;
         let now = u64::try_from(ss_core::Timestamp::now().as_millis()).unwrap_or_default();
         start_removal(&mut rec, id, now)?;
@@ -658,7 +658,7 @@ pub async fn remove_unrecognized_device(
     })?;
     let generation = access.remove(Some(&key)).await.map_err(api_error)?;
     {
-        let _write = state.operations.lock().await;
+        let _write = state.profile_writes.lock().await;
         let mut rec = record(&path)?
             .filter(|current| current.profile.key_id == rec.profile.key_id)
             .ok_or_else(catalog::missing)?;

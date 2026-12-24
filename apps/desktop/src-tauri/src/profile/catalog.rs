@@ -172,11 +172,10 @@ pub(super) fn persist(path: &Path, current: &Record) -> Result<(), ApiError> {
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(storage_error)?;
     serde_json::to_writer(file.as_file_mut(), current).map_err(storage_error)?;
     file.as_file().sync_all().map_err(storage_error)?;
-    file.persist(path).map_err(storage_error)?;
-    Ok(())
+    super::replace_file(file, path)
 }
 
-// Profile writes are serialized by AppState::operations, shared with creation,
+// Profile writes are serialized by AppState::profile_writes, shared with creation,
 // server removal and backup restoration.
 #[cfg(test)]
 pub(super) fn remember(path: &Path, membership: Membership) -> Result<String, ApiError> {

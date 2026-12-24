@@ -414,7 +414,7 @@ async fn save_copy(
     state.relay_keys.remember(key_id.clone(), id.clone(), key);
     // Persist success after the relay acknowledges. Reopening and retrying
     // after an interrupted response authenticates the existing copy first.
-    let _write = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     let path = selected.to_owned();
     tokio::task::spawn_blocking(move || {
         record_choice(&path, &key_id, &id, before.as_ref(), set, &server, &profile)
