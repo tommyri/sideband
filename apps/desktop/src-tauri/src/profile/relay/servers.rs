@@ -289,12 +289,8 @@ impl Local {
 }
 
 fn persist(path: &Path, local: &Local) -> Result<(), ApiError> {
-    let parent = path.parent().ok_or_else(|| storage_error("profile path"))?;
-    let mut f = tempfile::NamedTempFile::new_in(parent).map_err(storage_error)?;
-    serde_json::to_writer(f.as_file_mut(), local).map_err(storage_error)?;
-    f.as_file().sync_all().map_err(storage_error)?;
-    f.persist(file(path)).map_err(storage_error)?;
-    Ok(())
+    let json = serde_json::to_vec(local).map_err(storage_error)?;
+    crate::safe_write::replace(&file(path), &json).map_err(storage_error)
 }
 
 #[cfg(test)]

@@ -124,10 +124,7 @@ impl Cache {
     fn persist(&mut self, folder: &Path) -> io::Result<()> {
         if let Some(Some(set)) = self.set.get().filter(|_| self.dirty) {
             std::fs::create_dir_all(folder)?;
-            let mut file = tempfile::NamedTempFile::new_in(folder)?;
-            serde_json::to_writer(file.as_file_mut(), &**set)?;
-            file.as_file().sync_all()?;
-            file.persist(folder.join(SET_FILE)).map_err(|e| e.error)?;
+            crate::safe_write::replace(&folder.join(SET_FILE), &serde_json::to_vec(&**set)?)?;
             self.dirty = false;
         }
         Ok(())
@@ -274,6 +271,7 @@ impl Store {
         let images = folder.join(IMAGES);
         let index = cache.index(&images);
         std::fs::create_dir_all(&images)?;
+        // No sync, unlike `safe_write`: the server still has every image.
         let mut file = tempfile::NamedTempFile::new_in(&images)?;
         std::io::Write::write_all(file.as_file_mut(), bytes)?;
         file.persist(images.join(key.file()))

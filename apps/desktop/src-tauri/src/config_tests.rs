@@ -7,9 +7,9 @@ use std::{
 };
 
 /// Permissions each Tauri JS API import needs. App commands registered with
-/// `generate_handler!` need none. Rust-side plugin use (`StoreExt`,
-/// window-state restore, notifications, opener, updater) needs none either;
-/// a plugin's own init script may ([`INIT_SCRIPT_PERMISSIONS`]).
+/// `generate_handler!` need none. Rust-side plugin use (window-state
+/// restore, notifications, opener, updater) needs none either; a plugin's own
+/// init script may ([`INIT_SCRIPT_PERMISSIONS`]).
 const API_PERMISSIONS: &[(&str, &str, &[&str])] = &[
     ("@tauri-apps/api/core", "invoke", &[]),
     // Receives byte counts through a callback on the existing app command.

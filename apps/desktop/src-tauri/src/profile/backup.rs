@@ -14,7 +14,7 @@ use ss_net::pins::ServerId;
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -190,15 +190,13 @@ fn install_portable(
 }
 
 fn save_new(path: &Path, bytes: &[u8]) -> Result<(), ApiError> {
-    let mut file =
-        tempfile::NamedTempFile::new_in(path.parent().ok_or_else(|| file_error("path"))?)
-            .map_err(file_error)?;
-    file.write_all(bytes).map_err(file_error)?;
-    file.as_file().sync_all().map_err(file_error)?;
-    file.persist_noclobber(path).map_err(|e| if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-        ApiError::new("backup_exists","There is already a file with that name. Choose a new name to keep your earlier backup and its words.")
-    } else { file_error(e) })?;
-    Ok(())
+    crate::safe_write::create_new(path, bytes).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            ApiError::new("backup_exists", "There is already a file with that name. Choose a new name to keep your earlier backup and its words.")
+        } else {
+            file_error(e)
+        }
+    })
 }
 
 #[derive(Default)]

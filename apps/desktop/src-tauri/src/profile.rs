@@ -1,7 +1,7 @@
 //! Membership metadata lives in the app directory. The long-lived signing
 //! secrets stay in the operating system's credential store.
 
-use crate::{state::AppState, types::ApiError};
+use crate::{safe_write, state::AppState, types::ApiError};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use ss_client_core::{Credentials, profile::ProfileCredentials};
@@ -126,7 +126,9 @@ fn read_file<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, A
     }
 }
 
-fn replace_file(file: tempfile::NamedTempFile, path: &Path) -> Result<(), ApiError> {
+fn save_file(path: &Path, data: &impl Serialize) -> Result<(), ApiError> {
+    let json = serde_json::to_vec(data).map_err(storage_error)?;
+    let file = safe_write::prepare(path, &json).map_err(storage_error)?;
     let _writing = FILES
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -253,7 +255,6 @@ fn install(
         .parent()
         .ok_or_else(|| storage_error("missing directory"))?;
     fs::create_dir_all(parent).map_err(storage_error)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(storage_error)?;
     let mut id = [0; 16];
     getrandom::fill(&mut id).map_err(storage_error)?;
     let descriptor = Record {
@@ -280,8 +281,8 @@ fn install(
         removing: std::collections::BTreeMap::new(),
         backup_after_removal: false,
     };
-    serde_json::to_writer(file.as_file_mut(), &descriptor).map_err(storage_error)?;
-    file.as_file().sync_all().map_err(storage_error)?;
+    let json = serde_json::to_vec(&descriptor).map_err(storage_error)?;
+    let file = safe_write::prepare(path, &json).map_err(storage_error)?;
     vault.put(&descriptor.profile.key_id, roots)?;
     match file.persist_noclobber(path) {
         Ok(_) => Ok(descriptor.profile.name),
