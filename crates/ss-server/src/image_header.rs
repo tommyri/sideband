@@ -48,7 +48,11 @@ impl ImageHeader {
                     .ok()?;
                 limited(Cursor::new(head), format)?
             }
-            _ => limited(source, format)?,
+            // This decoder gathers metadata before it gives the size.
+            ImageFormat::Gif => (gif_size(source)?, Orientation::NoTransforms),
+            ImageFormat::Png => limited(source, format)?,
+            // The server measures no other format.
+            _ => return None,
         };
         (width != 0 && height != 0).then_some(Self {
             width,
@@ -71,9 +75,10 @@ impl ImageHeader {
     }
 }
 
-/// A decoder whose colour profile and metadata stay within [`MAX_HEADER`]. A
-/// PNG profile past it is left out. To decode the pixels, set limits for them
-/// on the result.
+/// A decoder for the pixels of a small `source`. A PNG's colour profile is left
+/// out when it needs more than [`MAX_HEADER`]; `image` offers no such limit for
+/// other formats, where only the length of `source` bounds the metadata. Set
+/// limits for the pixels on the result.
 pub(crate) fn decoder<'a>(
     source: impl BufRead + Seek + 'a,
     format: ImageFormat,
@@ -89,6 +94,20 @@ fn limited(source: impl BufRead + Seek, format: ImageFormat) -> Option<((u32, u3
     let mut decoder = decoder(source, format)?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     Some((decoder.dimensions(), orientation))
+}
+
+/// The size of the screen a GIF draws its frames on: two little-endian numbers
+/// right after the signature.
+fn gif_size(mut source: impl Read) -> Option<(u32, u32)> {
+    let mut start = [0; 10];
+    source.read_exact(&mut start).ok()?;
+    let [signature @ .., w0, w1, h0, h1] = start;
+    matches!(&signature, b"GIF87a" | b"GIF89a").then(|| {
+        (
+            u16::from_le_bytes([w0, w1]).into(),
+            u16::from_le_bytes([h0, h1]).into(),
+        )
+    })
 }
 
 fn webp(source: impl BufRead + Seek) -> Option<((u32, u32), Orientation)> {
@@ -128,6 +147,26 @@ pub(crate) mod fixtures {
     /// The colour profile phones and Macs put in their screenshots and photos.
     pub(crate) fn display_p3() -> Vec<u8> {
         moxcms::ColorProfile::new_display_p3().encode().unwrap()
+    }
+
+    /// A 3 × 2 GIF with `metadata` bytes of XMP before its one frame.
+    pub(crate) fn gif_with_xmp(metadata: usize) -> Vec<u8> {
+        let mut plain = Vec::new();
+        let mut encoder = gif::Encoder::new(&mut plain, 3, 2, &[0, 0, 0, 255, 255, 255]).unwrap();
+        encoder
+            .write_frame(&gif::Frame::from_indexed_pixels(3, 2, vec![0; 6], None))
+            .unwrap();
+        drop(encoder);
+        // The header is 13 bytes and the two-colour palette 6.
+        let mut out = plain[..19].to_vec();
+        out.extend_from_slice(b"\x21\xff\x0bXMP DataXMP");
+        for _ in 0..metadata.div_ceil(255) {
+            out.push(255);
+            out.extend_from_slice(&[b'x'; 255]);
+        }
+        out.push(0);
+        out.extend_from_slice(&plain[19..]);
+        out
     }
 
     /// A 2 × 1 WebP whose `EXIF` block says it is `declared` bytes long. The

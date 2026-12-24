@@ -906,6 +906,13 @@ mod tests {
         assert!(peak < 10 * MIB as u64, "peak {peak}");
         assert_eq!(size, Some((1, 1)));
 
+        let described = fixtures::gif_with_xmp(20 * MIB);
+        let (peak, size) = measured_size(&described);
+        println!("20 MiB of GIF metadata: peak {peak}");
+        assert!(peak < 10 * MIB as u64, "peak {peak}");
+        assert_eq!(size, Some((3, 2)));
+        assert_eq!(decode_image_size(Cursor::new(&described[..9])), None);
+
         // The declared block is not there, so there is no rotation to apply.
         let declaring = fixtures::webp_declaring_exif(256 * 1024 * 1024);
         let (peak, size) = measured_size(&declaring);
