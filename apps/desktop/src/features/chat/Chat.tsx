@@ -228,10 +228,16 @@ export function Chat({
   useEffect(() => {
     const element = scroll.current
     if (!element) return
-    const observer = new ResizeObserver(() => setBottom(atBottom(element)))
+    const observer = new ResizeObserver(() => {
+      // The message box takes room from the list as it grows, for example to
+      // edit a message. Whoever follows the newest messages still does.
+      const { end, top, latest } = reading.current
+      if (end && latest && element.scrollTop === top && !atBottom(element)) virtual.scrollToEnd()
+      setBottom(atBottom(element))
+    })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [virtual])
   // Read only what is actually visible in the foreground at the latest edge.
   // A delayed ack must not suppress the next message arriving while it is pending.
   const markRead = useCallback(async () => {
@@ -774,7 +780,9 @@ export function Chat({
           })
         }}
         sent={() => {
-          if (!editing) messageDelivered(serverView?.ownIdentity?.profileId, draftId)
+          // A saved edit leaves the reader where they are.
+          if (editing) return
+          messageDelivered(serverView?.ownIdentity?.profileId, draftId)
           toLatest()
         }}
       />

@@ -957,7 +957,8 @@ of a new message, until you save or cancel it or close Sideband. If you choose
 to get your text back. If the message changed on another device in the meantime,
 Sideband refuses to save. Choose **Edit** on it again to keep your text and
 replace the newer version. Files you were uploading for a new message keep
-uploading while you edit.
+uploading while you edit. Saving an edit keeps your place in the conversation;
+sending a new message takes you to the newest one.
 
 Choose **Members** in the conversation header to see the server roster or
 the participants in a direct message. In a text channel, members are grouped by role. Click a person or focus their row and press Enter. Choose **View profile** for their handle, status and member controls. Closing those actions returns you to the same row. Press Escape or choose **Close members**

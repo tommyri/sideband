@@ -17,7 +17,7 @@ import {
   type ReplyDraft,
 } from './navigation'
 import { completeOptions, completionAt, wrapSelection, type ChatMember } from './rich-model'
-import { useEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useRef, useState } from 'react'
 import { DraftField, type DraftInput } from './DraftField'
 import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
@@ -57,12 +57,18 @@ export function Composer(props: Props) {
   const { server, channel, target } = props
   const draftIdentity = props.draftIdentity ?? JSON.stringify([server, channel])
   const uploads = useUploads(draftIdentity, server, channel)
+  const opened = useRef(false)
+  // Runs after the effects of the first message box.
+  useEffect(() => {
+    opened.current = true
+  }, [])
   return (
     <MessageBox
       {...props}
       key={target?.kind === 'edit' ? `${target.message.id}:${target.message.editedAt}` : 'new'}
       draftIdentity={draftIdentity}
       uploads={uploads}
+      opened={opened}
     />
   )
 }
@@ -82,7 +88,12 @@ function MessageBox({
   draftIdentity,
   canAttach = false,
   uploads,
-}: Props & { draftIdentity: string; uploads: ReturnType<typeof useUploads> }) {
+  opened,
+}: Props & {
+  draftIdentity: string
+  uploads: ReturnType<typeof useUploads>
+  opened: RefObject<boolean>
+}) {
   const fileInput = useRef<HTMLInputElement>(null)
   const edited = target?.kind === 'edit' ? target.message : undefined
   const edit = useEditText(draftIdentity, edited?.id)
@@ -172,9 +183,13 @@ function MessageBox({
     const next = wrapSelection(draft, start, end, marker)
     field.replace(next.value, next.start, next.end)
   }
+  const isEdit = !!edited
   useEffect(() => {
-    input.current?.focus()
-  }, [])
+    // Opening the conversation or an edit moves focus here. When an edit
+    // closes, leave it with a control the person has moved to meanwhile.
+    if (isEdit || !opened.current || document.activeElement === document.body)
+      input.current?.focus()
+  }, [isEdit, opened])
   // Keep the same nonce when retrying an unchanged draft after an uncertain ack.
   const cannotSend =
     busy ||
