@@ -670,7 +670,7 @@ def board(group, title, rows, x):
 
 
 def plan():
-    group = section("Interaction plan · Keep administration edits · #267, #273", 2296, 1064)
+    group = section("Interaction plan · Keep administration edits · #267, #273", 2356, 1064)
     a = board(group, "Keep administration edits", [
         ("Connection lost", "Keep every section that was open and make it read-only. Text can still be selected, scrolled and previewed. Only sections that were open can be chosen. Keep the focus where it is."),
         ("Back online", "Read the open sections again before Save or Publish turns on. Show the green message for five seconds. If the server’s version changed, show the existing message about it instead."),
