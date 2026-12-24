@@ -125,13 +125,15 @@
   margin-top: 4px;
 }
 
-/* Link buttons. A long site wraps: cutting it could hide where it goes. */
+/* Link buttons. A long site wraps: cutting it could hide where it goes. Two
+   short ones fit side by side in a compact window, also on Linux, which can
+   round each letter up to a whole pixel. */
 .card-button {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
   min-height: 36px;
-  padding: 7px 8px 7px 13px;
+  padding: 7px 7px 7px 13px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-raised);
@@ -140,7 +142,7 @@
   cursor: pointer;
 }
 .card-row > .card-button:last-child {
-  padding-right: 8px;
+  padding-right: 7px;
 }
 .app-card .card-button:focus-visible {
   outline: 2px solid var(--focus);
@@ -155,7 +157,7 @@
   line-height: 20px;
 }
 .card-button-site {
-  margin: 0 4px 0 8px;
+  margin: 0 3px 0 6px;
   color: var(--muted);
   font-size: 12px;
   line-height: 18px;
