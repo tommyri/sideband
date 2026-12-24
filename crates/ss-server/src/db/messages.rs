@@ -48,6 +48,14 @@ const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name
 const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
 const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
 
+/// Looks up each unread message's own mention: `message_mentions` is indexed by
+/// message first, so finding a user's mentions would read the whole table.
+const UNREAD: &str = "SELECT COUNT(*), COALESCE(SUM(mentions_everyone != 0 OR EXISTS (
+        SELECT 1 FROM message_mentions WHERE message_id = messages.id AND user_id = ?)), 0)
+     FROM messages
+     WHERE channel_id = ? AND deleted_at IS NULL AND id > ?
+       AND (author_id IS NULL OR author_id != ?)";
+
 /// Inserts a message and its mentions.
 pub async fn insert(conn: &mut SqliteConnection, message: NewMessage) -> Result<Message, Error> {
     insert_inner(conn, message, None).await
@@ -271,19 +279,13 @@ pub async fn unread(
     user_id: Id,
     after: Id,
 ) -> Result<(u32, u32), Error> {
-    let (messages, mentions): (i64, i64) = db(sqlx::query_as(
-        "SELECT COUNT(*), COALESCE(SUM(mentions_everyone != 0 OR id IN (
-                SELECT message_id FROM message_mentions WHERE user_id = ?)), 0)
-         FROM messages
-         WHERE channel_id = ? AND deleted_at IS NULL AND id > ?
-           AND (author_id IS NULL OR author_id != ?)",
-    )
-    .bind(user_id)
-    .bind(channel_id)
-    .bind(after)
-    .bind(user_id)
-    .fetch_one(&mut *conn)
-    .await)?;
+    let (messages, mentions): (i64, i64) = db(sqlx::query_as(UNREAD)
+        .bind(user_id)
+        .bind(channel_id)
+        .bind(after)
+        .bind(user_id)
+        .fetch_one(&mut *conn)
+        .await)?;
     let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
     Ok((count(messages), count(mentions)))
 }
@@ -577,10 +579,17 @@ impl MessageRow {
 
 #[cfg(test)]
 mod tests {
+    use sqlx::Row;
     use ss_core::Id;
 
-    use super::{NewMessage, edit, get, insert, mentions, page_around, page_before, soft_delete};
-    use crate::db::{Error, testing};
+    use super::{
+        NewMessage, UNREAD, edit, get, insert, mentions, page_around, page_before, soft_delete,
+        unread,
+    };
+    use crate::db::{
+        Error, testing,
+        webhooks::{self, NewWebhook},
+    };
 
     fn message(id: Id, channel: Id, author: Id, content: &str) -> NewMessage {
         NewMessage {
@@ -712,6 +721,139 @@ mod tests {
             .await,
             Err(Error::ForeignKey)
         ));
+    }
+
+    /// One message per case, and whether it is unread and pings `me`.
+    #[tokio::test]
+    async fn unread_counts_each_kind_of_message() {
+        let db = testing::pool().await;
+        let mut conn = db.write().await;
+        let me = testing::user(&mut conn, 1).await.id;
+        let other = testing::user(&mut conn, 2).await.id;
+        let channel = testing::text_channel(&mut conn, 3, other).await.id;
+        let elsewhere = testing::text_channel(&mut conn, 4, other).await.id;
+        let empty = testing::text_channel(&mut conn, 5, other).await.id;
+        let hook = webhooks::insert(
+            &mut conn,
+            NewWebhook {
+                id: testing::id(6),
+                channel_id: channel,
+                name: "hook".into(),
+                token_hash: "hash".into(),
+                created_by: other,
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+
+        let (user, own, webhook) = (Some(other), Some(me), None);
+        let (kept, deleted) = (false, true);
+        // (case, author, channel, mentions, everyone, deleted, expected)
+        let cases = [
+            ("plain", user, channel, vec![], false, kept, (1, 0)),
+            (
+                "direct",
+                user,
+                channel,
+                vec![other, me],
+                false,
+                kept,
+                (1, 1),
+            ),
+            ("not me", user, channel, vec![other], false, kept, (1, 0)),
+            ("everyone", user, channel, vec![], true, kept, (1, 1)),
+            ("both, once", user, channel, vec![me], true, kept, (1, 1)),
+            ("webhook", webhook, channel, vec![], false, kept, (1, 0)),
+            (
+                "webhook ping",
+                webhook,
+                channel,
+                vec![me],
+                false,
+                kept,
+                (1, 1),
+            ),
+            ("own", own, channel, vec![me], true, kept, (0, 0)),
+            ("deleted", user, channel, vec![me], true, deleted, (0, 0)),
+            ("elsewhere", user, elsewhere, vec![me], true, kept, (0, 0)),
+        ];
+
+        let mut before = Id::nil();
+        let mut total = (0, 0);
+        for (n, (case, author_id, room, mentions, everyone, delete, expected)) in (10..).zip(cases)
+        {
+            let new = NewMessage {
+                author_id,
+                webhook_id: author_id.is_none().then_some(hook),
+                mentions,
+                mentions_everyone: everyone,
+                ..message(testing::id(n), room, other, case)
+            };
+            let id = insert(&mut conn, new).await.unwrap().id;
+            if delete {
+                soft_delete(&mut conn, id, ss_core::Timestamp::from_millis(9))
+                    .await
+                    .unwrap();
+            }
+            let counts = unread(&mut conn, channel, me, before).await.unwrap();
+            assert_eq!(counts, expected, "{case}");
+            before = id;
+            total = (total.0 + counts.0, total.1 + counts.1);
+        }
+        assert_eq!(total, (7, 4));
+        for (case, channel, after, expected) in [
+            ("from the first message", channel, Id::nil(), total),
+            ("part way", channel, testing::id(13), (3, 2)),
+            ("nothing unread", channel, before, (0, 0)),
+            ("no messages", empty, Id::nil(), (0, 0)),
+        ] {
+            let counts = unread(&mut conn, channel, me, after).await.unwrap();
+            assert_eq!(counts, expected, "{case}");
+        }
+    }
+
+    /// Issue 271: every lookup in `message_mentions` is by message, never a
+    /// read of the whole table. Only the `message_id=?` constraint is checked,
+    /// so index names and the rest of `SQLite`'s wording may change.
+    #[tokio::test]
+    async fn unread_looks_mentions_up_by_message() {
+        let db = testing::pool().await;
+        let mut conn = db.write().await;
+        let me = testing::user(&mut conn, 1).await.id;
+        let other = testing::user(&mut conn, 2).await.id;
+        let channel = testing::text_channel(&mut conn, 3, other).await.id;
+        for n in 10..60 {
+            let mut new = message(testing::id(n), channel, other, "text");
+            new.mentions = vec![if n % 5 == 0 { me } else { other }];
+            insert(&mut conn, new).await.unwrap();
+        }
+        assert_eq!(
+            unread(&mut conn, channel, me, Id::nil()).await.unwrap(),
+            (50, 10)
+        );
+
+        let plan: Vec<String> =
+            sqlx::query(sqlx::AssertSqlSafe(format!("EXPLAIN QUERY PLAN {UNREAD}")))
+                .bind(me)
+                .bind(channel)
+                .bind(Id::nil())
+                .bind(me)
+                .fetch_all(&mut *conn)
+                .await
+                .unwrap()
+                .iter()
+                .map(|row| row.get("detail"))
+                .collect();
+        let lookups: Vec<&String> = plan
+            .iter()
+            .filter(|step| step.contains("message_mentions"))
+            .collect();
+        assert!(!lookups.is_empty(), "no mention lookup in {plan:?}");
+        assert!(
+            lookups.iter().all(|step| step.contains("message_id=?")),
+            "reads mentions of other messages: {plan:?}"
+        );
     }
 
     fn ids_of(messages: &[super::Message]) -> Vec<Id> {
