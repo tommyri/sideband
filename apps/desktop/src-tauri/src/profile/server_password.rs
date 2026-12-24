@@ -156,7 +156,7 @@ pub async fn forget_server_password(
     server_id: String,
     profile_id: String,
 ) -> Result<(), ApiError> {
-    let _operation = state.operations.lock().await;
+    let _operation = state.profile_writes.lock().await;
     let server = crate::commands::parse_server_id(&server_id)?;
     clear(&state, server, Some(profile_id)).await?;
     state.directory_changed();

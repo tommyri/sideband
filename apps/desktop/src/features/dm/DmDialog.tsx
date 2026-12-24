@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { DmView } from '../../lib/generated/DmView'
+import type { MemberView } from '../../lib/generated/MemberView'
 import type { DmAction } from '../../lib/generated/DmAction'
 import type { DmResult } from '../../lib/generated/DmResult'
 import { dmAction } from './api'
@@ -44,14 +45,20 @@ export function DmDialog({
     mode === 'add' ? Math.max(0, 10 - (conversation?.memberIds.length ?? 10)) : group ? 9 : 1
   const minimum = mode === 'create' && group ? 2 : 1
   const picking = mode === 'create' || mode === 'add'
-  const eligible = view.members.filter(
+  const others = view.members.filter(
     (m) =>
       !m.deleted &&
       m.id !== view.ownUserId &&
       !(mode === 'add' && conversation?.memberIds.includes(m.id)),
   )
+  // You can message yourself. A group always includes you, so it leaves you out.
+  const me =
+    mode === 'create' && !group ? view.members.find((m) => m.id === view.ownUserId) : undefined
+  const eligible = me ? [...others, me] : others
+  const label = (m: MemberView) =>
+    `${m.displayName || m.username}${m.id === view.ownUserId ? ' (you)' : ''}`
   const visible = eligible.filter((m) =>
-    `${m.displayName} ${m.username}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+    `${label(m)} ${m.username}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
   )
   const valid =
     mode === 'rename'
@@ -161,7 +168,7 @@ export function DmDialog({
                     }
                   />
                   <span>
-                    {member.displayName || member.username} <small>@{member.username}</small>
+                    {label(member)} <small>@{member.username}</small>
                   </span>
                 </label>
               ))}

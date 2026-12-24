@@ -8,24 +8,25 @@ import { roleAccess, type Access, type Proposal } from './roles'
 // display a previous member's result while a new request is in flight.
 export function useRoleAccess(
   server: string,
-  data: RoleSnapshot,
-  member?: RoleMember,
+  snapshot: RoleSnapshot,
+  target?: RoleMember,
   roles?: string[],
   proposed?: Proposal,
 ): { access?: Access; error?: string } {
   const [result, setResult] = useState<{
-    data: RoleSnapshot
-    member: RoleMember
+    snapshot: RoleSnapshot
+    member: string
     roles: string[]
     proposed?: Proposal
     access?: Access
     error?: string
   }>()
+  const member = target?.id
   useEffect(() => {
     if (!member || !roles) return
     let active = true
-    const request = { data, member, roles, proposed }
-    roleAccess(server, member.id, roles, proposed)
+    const request = { snapshot, member, roles, proposed }
+    roleAccess(server, member, roles, proposed)
       .then((access) => {
         if (active) setResult({ ...request, access })
       })
@@ -35,9 +36,9 @@ export function useRoleAccess(
     return () => {
       active = false
     }
-  }, [server, data, member, roles, proposed])
+  }, [server, snapshot, member, roles, proposed])
   return result &&
-    result.data === data &&
+    result.snapshot === snapshot &&
     result.member === member &&
     result.roles === roles &&
     result.proposed === proposed

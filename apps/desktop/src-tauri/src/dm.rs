@@ -135,7 +135,7 @@ async fn perform(state: &AppState, server: &str, action: DmAction) -> Result<DmR
             if !(1..=9).contains(&user_ids.len()) {
                 return Err(ApiError::new(
                     "invalid_members",
-                    "Choose between one and nine other people.",
+                    "Choose between one and nine people.",
                 ));
             }
             let users = user_ids.iter().map(|u| id(u)).collect::<Result<_, _>>()?;
@@ -245,7 +245,7 @@ mod tests {
             v1::Channel {
                 id: bytes(channel),
                 kind: 4,
-                member_ids: vec![bytes(own)],
+                member_ids: vec![bytes(own), bytes(Id::generate())],
                 last_message_id: Some(bytes(newer)),
                 effective_permissions: Some(Permissions::VIEW_CHANNEL.bits()),
                 ..Default::default()

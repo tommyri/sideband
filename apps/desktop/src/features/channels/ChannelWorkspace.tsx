@@ -35,7 +35,15 @@ import { RoomSettings } from './RoomSettings'
 import { CreateChannelDialog } from './CreateChannelDialog'
 import { ChatMembers } from './ChatMembers'
 import { DmHeader } from '../dm/DmHeader'
-import { dmBot, dmName, dmDetail, inboxUnread, unreadLabel, unreadBadge } from '../dm/model'
+import {
+  dmBot,
+  dmName,
+  dmDetail,
+  isOwnDm,
+  inboxUnread,
+  unreadLabel,
+  unreadBadge,
+} from '../dm/model'
 import { inboxPage } from './workspace'
 import { useChannelDrag } from './useChannelDrag'
 import { Chat, type ReadingPosition } from '../chat/Chat'
@@ -464,6 +472,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
       place={
         currentDm ? 'this conversation' : voiceRoom ? voiceRoom.name : `#${title ?? 'channel'}`
       }
+      ownConversation={!!currentDm && isOwnDm(currentDm, view.ownUserId)}
       connected={connected}
     />
   )
@@ -779,7 +788,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
         )}
         {inbox && (
           <DmList
-            key={view.ownUserId}
+            // Apart from the member menu's key, which can be your own id too.
+            key={'inbox:' + view.ownUserId}
             hidden={compact && !!currentDm}
             inert={showChannels || (compact && !!panel)}
             label={label}
@@ -998,7 +1008,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
           <MemberMenu
             connected={connected}
             server={server}
-            key={chosenMember.id}
+            key={'member:' + chosenMember.id}
             timedOut={timedOut}
             serverName={label ?? 'This server'}
             member={chosenMember}

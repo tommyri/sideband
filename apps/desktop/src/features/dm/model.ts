@@ -1,8 +1,21 @@
 import type { DmView } from '../../lib/generated/DmView'
 import type { MemberView } from '../../lib/generated/MemberView'
 
+/** The user's conversation with themselves: a direct message only they are in. */
+export function isOwnDm(dm: DmView, own: string) {
+  return dm.kind === 4 && dm.memberIds.length === 1 && dm.memberIds[0] === own
+}
+/** Who a direct message is with. Yourself in your own; nobody for a group. */
+export function dmPartner(dm: DmView, own: string) {
+  if (dm.kind !== 4) return undefined
+  return isOwnDm(dm, own) ? own : dm.memberIds.find((id) => id !== own)
+}
 export function dmName(dm: DmView, members: Map<string, MemberView>, own: string) {
   if (dm.kind === 5 && dm.name.trim()) return dm.name
+  if (isOwnDm(dm, own)) {
+    const me = members.get(own)
+    return `${me?.displayName || me?.username || 'Your messages'} (you)`
+  }
   return (
     dm.memberIds
       .filter((id) => id !== own)
@@ -17,8 +30,7 @@ export function dmName(dm: DmView, members: Map<string, MemberView>, own: string
 }
 /** The bot at the other end of a direct message, if there is one. */
 export function dmBot(dm: DmView, members: Map<string, MemberView>, own: string) {
-  const other = dm.kind === 5 ? '' : dm.memberIds.find((id) => id !== own)
-  const member = members.get(other ?? '')
+  const member = members.get(dmPartner(dm, own) ?? '')
   return member?.bot ? member : undefined
 }
 export function sortedDms(dms: DmView[]) {
@@ -27,7 +39,8 @@ export function sortedDms(dms: DmView[]) {
 export function dmOnline(dm: DmView, members: Map<string, MemberView>, own: string) {
   return dm.memberIds.some(
     (id) =>
-      id !== own && ['online', 'idle', 'do not disturb'].includes(members.get(id)?.presence ?? ''),
+      (id !== own || isOwnDm(dm, own)) &&
+      ['online', 'idle', 'do not disturb'].includes(members.get(id)?.presence ?? ''),
   )
 }
 export function canAddMembers(dm: DmView, own: string) {
@@ -56,13 +69,21 @@ export function inboxUnread(dms: DmView[], older = 0): number | null {
 
 export function dmDetail(dm: DmView, members: Map<string, MemberView>, own: string) {
   if (dm.kind === 5) return dm.memberIds.length + ' people'
-  const other = members.get(dm.memberIds.find((id) => id !== own) ?? '')
+  const other = members.get(dmPartner(dm, own) ?? '')
   return other && !other.deleted ? '@' + other.username : 'Former member'
 }
 
-export function matchesDm(dm: DmView, members: Map<string, MemberView>, query: string) {
+export function matchesDm(
+  dm: DmView,
+  members: Map<string, MemberView>,
+  own: string,
+  query: string,
+) {
   if (!query || dm.name.toLowerCase().includes(query)) return true
+  if (isOwnDm(dm, own) && dmName(dm, members, own).toLowerCase().includes(query)) return true
   return dm.memberIds.some((id) => {
+    // You are in every conversation, so your own name only finds your own.
+    if (id === own && !isOwnDm(dm, own)) return false
     const member = members.get(id)
     return (
       member &&

@@ -6,6 +6,7 @@ import { webhookName } from './webhooks'
 import { invokeBridge } from '../../lib/tauri'
 import type { WebhookView } from '../../lib/generated/WebhookView'
 import type { ServerView } from '../../lib/generated/ServerView'
+import { accessChanged, guest, memberEvent, scoped } from './testEvents'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 const row: WebhookView = {
   id: 'hook',
@@ -68,7 +69,10 @@ beforeEach(() => {
           : undefined,
     )
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 it('validates names and creates with a text channel, revealing/copying the URL once', async () => {
   expect(webhookName(' Builds ')).toBe('Builds')
   expect(webhookName('😀'.repeat(80))).toHaveLength(160)
@@ -134,7 +138,7 @@ it('paginates metadata and clears it after access loss', async () => {
   vi.mocked(invokeBridge)
     .mockResolvedValueOnce(page)
     .mockResolvedValueOnce([row])
-    .mockRejectedValueOnce({ message: 'Access removed' })
+    .mockRejectedValueOnce({ code: 'forbidden', message: 'Access removed' })
   render(<WebhookManager server="server" view={view} connected close={() => {}} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Load older webhooks' }))
   await screen.findByText('Builds')
@@ -180,4 +184,91 @@ it('does not reveal a late mutation response after connection loss', async () =>
   result.rerender(<WebhookManager server="server" view={view} connected={false} close={() => {}} />)
   await act(async () => resolve({ id: 'hook', url: secret }))
   expect(screen.queryByDisplayValue(secret)).not.toBeInTheDocument()
+})
+
+async function createdWebhook() {
+  const app = render(<WebhookManager server="server" view={view} connected close={() => {}} />)
+  await screen.findByText('Builds')
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Deploys' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }))
+  await screen.findByDisplayValue(secret)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled())
+  vi.mocked(invokeBridge).mockClear()
+  return app
+}
+it('keeps a new URL through status changes and a failed background refresh', async () => {
+  scoped()
+  const app = await createdWebhook()
+  await memberEvent()
+  app.rerender(
+    <WebhookManager
+      server="server"
+      view={{ ...view, members: [{ ...guest, presence: 'online' }] }}
+      connected
+      close={() => {}}
+    />,
+  )
+  expect(invokeBridge).not.toHaveBeenCalled()
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+  await accessChanged()
+  expect(screen.getByRole('alert')).toHaveTextContent('Timed out')
+  expect(screen.getByDisplayValue(secret)).toBeInTheDocument()
+  expect(screen.getByText('Builds')).toBeInTheDocument()
+  // The next successful refresh also withdraws the error.
+  await accessChanged()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByDisplayValue(secret)).toBeInTheDocument()
+})
+it('keeps a new URL when the list cannot be read right after creating it', async () => {
+  vi.mocked(invokeBridge)
+    .mockResolvedValueOnce([row])
+    .mockResolvedValueOnce({ id: 'hook', url: secret })
+    .mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+  render(<WebhookManager server="server" view={view} connected close={() => {}} />)
+  await screen.findByText('Builds')
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Deploys' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create webhook' }))
+  await screen.findByText('Timed out')
+  expect(screen.getByDisplayValue(secret)).toBeInTheDocument()
+})
+it('removes a new URL when access is refused or the permission is gone', async () => {
+  scoped()
+  const app = await createdWebhook()
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'forbidden', message: 'Refused' })
+  await accessChanged()
+  expect(screen.queryByDisplayValue(secret)).toBeNull()
+  expect(screen.queryByText('Builds')).toBeNull()
+  app.unmount()
+  const second = await createdWebhook()
+  second.rerender(
+    <WebhookManager
+      server="server"
+      view={{ ...view, canManageWebhooks: false }}
+      connected
+      close={() => {}}
+    />,
+  )
+  expect(screen.queryByDisplayValue(secret)).toBeNull()
+  expect(screen.queryByText('Builds')).toBeNull()
+})
+it('reads every loaded page again after a role change', async () => {
+  scoped()
+  const hooks = (from: number, count: number, revokedAt: number | null = null) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...row,
+      id: String(from - i).padStart(26, '0'),
+      name: 'Build ' + (from - i),
+      revokedAt,
+    }))
+  vi.mocked(invokeBridge)
+    .mockResolvedValueOnce(hooks(100, 50))
+    .mockResolvedValueOnce(hooks(50, 10))
+    .mockResolvedValueOnce(hooks(100, 50))
+    .mockResolvedValueOnce(hooks(50, 10, 2000))
+  render(<WebhookManager server="server" view={view} connected close={() => {}} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Load older webhooks' }))
+  await screen.findByText('Build 41')
+  await accessChanged()
+  await waitFor(() => expect(screen.getAllByText('Revoked')).toHaveLength(10))
+  expect(screen.getAllByRole('row')).toHaveLength(61)
 })

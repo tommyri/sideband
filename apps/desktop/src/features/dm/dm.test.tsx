@@ -9,12 +9,15 @@ import { DmHeader } from './DmHeader'
 import {
   dmBot,
   dmName,
+  dmDetail,
+  matchesDm,
   sortedDms,
   canAddMembers,
   dmOnline,
   unreadBadge,
   unreadLabel,
 } from './model'
+import { MemberMenu } from '../channels/MemberMenu'
 import { dmAction, openDm } from './api'
 import { refreshVoice, useVoiceStore } from '../voice/store'
 import type { ServerView } from '../../lib/generated/ServerView'
@@ -469,4 +472,91 @@ it('finds the bot in a direct message, and not in a group', () => {
   expect(dmBot(pair, members, 'own')?.id).toBe('alice')
   expect(dmBot({ ...pair, memberIds: ['own', 'bob'] }, members, 'own')).toBeUndefined()
   expect(dmBot(conversation, members, 'own')).toBeUndefined()
+})
+const named = ['own', 'alice'].map((id) => ({ ...member(id), displayName: id.toUpperCase() }))
+const pair: DmView = { ...conversation, id: 'pair', kind: 4, name: '', memberIds: ['own', 'alice'] }
+const notes: DmView = { ...pair, id: 'notes', memberIds: ['own'], unread: false, mentions: 0 }
+
+it('names your own conversation after you and finds it by your name or “you”', () => {
+  const members = new Map(named.map((m) => [m.id, m]))
+  expect(dmName(notes, members, 'own')).toBe('OWN (you)')
+  expect(dmDetail(notes, members, 'own')).toBe('@own')
+  expect(dmOnline(notes, members, 'own')).toBe(true)
+  // A group everyone else has left is still a group.
+  const alone = { ...conversation, name: '', memberIds: ['own'] }
+  expect(dmName(alone, members, 'own')).toBe('Group conversation')
+  const found = (query: string) =>
+    [notes, pair, conversation]
+      .filter((dm) => matchesDm(dm, members, 'own', query))
+      .map((d) => d.id)
+  // You are in all three, so your name must not match the other two.
+  expect(found('own')).toEqual(['notes'])
+  expect(found('(you)')).toEqual(['notes'])
+  expect(found('alice')).toEqual(['pair', 'group'])
+  render(
+    <DmList
+      server="s"
+      view={{ ...view, members: named, directMessages: [pair, notes] }}
+      selected="notes"
+      connected
+      select={vi.fn()}
+      create={vi.fn()}
+    />,
+  )
+  const row = screen.getByRole('button', { name: 'Open direct message OWN (you)' })
+  expect(row).toHaveAttribute('aria-current', 'page')
+  expect(row.querySelector('.dm-group')).toBeNull()
+})
+it('lists you last for a new conversation, but not for a group', async () => {
+  vi.mocked(dmAction).mockResolvedValue({ channelId: 'notes', warning: null })
+  const complete = vi.fn()
+  render(
+    <DmDialog
+      server="s"
+      view={{ ...view, members: named }}
+      mode="create"
+      connected
+      close={vi.fn()}
+      complete={complete}
+    />,
+  )
+  const people = () =>
+    screen.getAllByRole('checkbox', { name: /@/ }).map((box) => box.closest('label')?.textContent)
+  expect(people()).toEqual(['ALICE @alice', 'OWN (you) @own'])
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Group conversation' }))
+  expect(people()).toEqual(['ALICE @alice'])
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Group conversation' }))
+  fireEvent.change(screen.getByLabelText('Find members'), { target: { value: 'you' } })
+  expect(people()).toEqual(['OWN (you) @own'])
+  fireEvent.click(screen.getByRole('checkbox', { name: /@own/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Open conversation' }))
+  await waitFor(() => expect(complete).toHaveBeenCalled())
+  expect(dmAction).toHaveBeenCalledWith('s', { kind: 'create', userIds: ['own'], name: '' })
+})
+it('messages yourself from your profile, and only reopens it during a timeout', async () => {
+  vi.mocked(invokeBridge).mockResolvedValue({ channelId: 'notes', warning: null })
+  const close = vi.fn()
+  const menu = (directMessages: DmView[], timedOut: boolean) => (
+    <MemberMenu
+      server="s"
+      serverName="Night Shift"
+      member={named[0]!}
+      view={{ ...view, members: named, directMessages }}
+      close={close}
+      connected
+      timedOut={timedOut}
+    />
+  )
+  const { rerender } = render(menu([pair], true))
+  const message = () => screen.getByRole('button', { name: 'Message yourself' })
+  expect(message()).toBeDisabled()
+  rerender(menu([pair, notes], true))
+  expect(message()).toBeEnabled()
+  rerender(menu([], false))
+  fireEvent.click(message())
+  await waitFor(() => expect(close).toHaveBeenCalled())
+  expect(invokeBridge).toHaveBeenCalledWith('dm_action', {
+    serverId: 's',
+    action: { kind: 'create', userIds: ['own'], name: '' },
+  })
 })

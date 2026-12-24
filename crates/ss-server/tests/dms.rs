@@ -111,7 +111,7 @@ async fn direct_message_is_reused_and_hidden() {
     let mut cy = world.connect().await;
     hello(&mut cy, cy_login).await;
 
-    reject_targets(&mut ada, ada_id, dot_id, zed_id).await;
+    reject_targets(&mut ada, dot_id, zed_id).await;
 
     let opened = ack_dm(&command(&mut ada, 8, create_dm(&[id_to_bytes(bea_id)])).await);
     let created = next_channel(&mut bea, true).await;
@@ -355,21 +355,94 @@ async fn unread_counts_skip_own_messages_and_follow_reads_on_every_device() {
     assert_eq!(acting.unread_count, 0);
 }
 
-async fn reject_targets(stream: &mut common::Stream, ada: Id, dot: Id, zed: Id) {
+/// Naming only yourself opens one conversation of your own, apart from every
+/// pair you are in. Nobody else can see it, and your notes are never unread.
+#[tokio::test]
+async fn a_member_can_message_themselves() {
+    let world = World::new().await;
+    let (ada_id, ada_login) = register_owner(&world, "ada").await;
+    let (bea_id, bea_login) = member(&world, ada_id, "bea").await;
+    let mut ada = world.connect().await;
+    hello(&mut ada, ada_login).await;
+    let mut ada_desk = world.connect().await;
+    hello(&mut ada_desk, login("ada", "desk")).await;
+    let mut bea = world.connect().await;
+    hello(&mut bea, bea_login).await;
+
+    let pair = ack_dm(&command(&mut ada, 2, create_dm(&[id_to_bytes(bea_id)])).await);
+    let _ = next_channel(&mut ada_desk, true).await;
+    let own = ack_dm(&command(&mut ada, 3, create_dm(&[id_to_bytes(ada_id)])).await);
+    assert_ne!(own.id, pair.id);
+    assert_eq!(own.kind, i32::from(v1::ChannelKind::Dm));
+    assert_eq!(own.member_ids, vec![id_to_bytes(ada_id)]);
+    assert_eq!(next_channel(&mut ada_desk, true).await.id, own.id);
+
+    // Opening it again, even with the id repeated, reuses it.
+    let twice = create_dm(&[id_to_bytes(ada_id), id_to_bytes(ada_id)]);
+    assert_eq!(ack_dm(&command(&mut ada, 4, twice).await).id, own.id);
+    // Your own id beside someone else's still means the pair, and the pair is
+    // still found from the other side.
+    let both = create_dm(&[id_to_bytes(ada_id), id_to_bytes(bea_id)]);
+    assert_eq!(ack_dm(&command(&mut ada, 5, both).await).id, pair.id);
+    let back = create_dm(&[id_to_bytes(ada_id)]);
+    assert_eq!(ack_dm(&command(&mut bea, 2, back).await).id, pair.id);
+    let bea_own = ack_dm(&command(&mut bea, 3, create_dm(&[id_to_bytes(bea_id)])).await);
+    assert_ne!(bea_own.id, own.id);
+
+    let note = ack_message(&command(&mut ada, 6, send(&own.id, "buy milk")).await);
+    expect_error(
+        &mut bea,
+        4,
+        send(&own.id, "hi"),
+        forbidden(),
+        "unknown channel",
+    )
+    .await;
+    let bea_token = login_token(&world, "bea").await;
+    let hidden = history(&world, &bea_token, &own.id).await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    let ada_token = login_token(&world, "ada").await;
+    let page = history(&world, &ada_token, &own.id).await;
+    assert_eq!(contents(&page.body), vec!["buy milk".to_owned()]);
+
+    let welcome = hello(&mut world.connect().await, login("ada", "later")).await;
+    assert_eq!(dm_read(&welcome, &own.id).unread_count, 0);
+    let listed = &welcome.snapshot.as_ref().unwrap().direct_messages;
+    let listed = listed.iter().find(|dm| dm.id == own.id).unwrap();
+    assert_eq!(listed.member_ids, vec![id_to_bytes(ada_id)]);
+    assert_eq!(listed.last_message_id.as_ref(), Some(&note));
+
+    // It has one member for good: nobody joins, and it cannot be left.
+    expect_error(
+        &mut ada,
+        7,
+        Msg::AddDmMembers(v1::AddDmMembers {
+            channel_id: own.id.clone(),
+            user_ids: vec![id_to_bytes(bea_id)],
+        }),
+        invalid(),
+        "only a group conversation can gain members",
+    )
+    .await;
+    expect_error(
+        &mut ada,
+        8,
+        Msg::LeaveDm(v1::LeaveDm {
+            channel_id: own.id.clone(),
+        }),
+        invalid(),
+        "a direct message cannot be left",
+    )
+    .await;
+}
+
+async fn reject_targets(stream: &mut common::Stream, dot: Id, zed: Id) {
     expect_error(
         stream,
         2,
         create_dm(&[]),
         invalid(),
-        "a conversation needs another person",
-    )
-    .await;
-    expect_error(
-        stream,
-        3,
-        create_dm(&[id_to_bytes(ada)]),
-        invalid(),
-        "a conversation needs another person",
+        "a conversation needs at least one person",
     )
     .await;
     expect_error(

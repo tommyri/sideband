@@ -1,11 +1,13 @@
 import { AdminSurface } from '../settings/AdminSurface'
 import { useTime } from '../display/time'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { WebhookView } from '../../lib/generated/WebhookView'
 import type { CreatedWebhook } from '../../lib/generated/CreatedWebhook'
-import { errorText, onChatEvent } from '../chat/api'
+import { errorText } from '../chat/api'
 import { createWebhook, revokeWebhook, webhookName, webhookPage } from './webhooks'
+import { useAdminChanges } from './useAdminChanges'
+import { usePages } from './usePages'
 import './admin.css'
 type Props = { server: string; view: ServerView; connected: boolean; close: () => void }
 // Connection/account changes discard one-time credentials and invalidate pending mutations.
@@ -20,13 +22,9 @@ export function WebhookManager(props: Props) {
 function WebhookPanel({ server, view, connected, close }: Props) {
   const time = useTime()
   const alive = useRef(false)
-  const generation = useRef(0)
   const confirmation = useRef<HTMLButtonElement>(null)
-  const [rows, setRows] = useState<WebhookView[]>([])
-  const [loading, setLoading] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [failed, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [name, setName] = useState('')
   const channels = view.channels.filter((channel) => channel.kind === 2)
@@ -34,56 +32,27 @@ function WebhookPanel({ server, view, connected, close }: Props) {
   const [created, setCreated] = useState<CreatedWebhook | null>(null)
   const [pending, setPending] = useState<WebhookView | null>(null)
   const permitted = connected && view.canManageWebhooks
-  const load = useCallback(
-    async (before: string | null = null) => {
-      if (!permitted) return
-      const revision = ++generation.current
-      setLoading(true)
-      try {
-        const page = await webhookPage(server, before)
-        if (!alive.current || revision !== generation.current) return
-        setRows((old) =>
-          before
-            ? [...old, ...page.filter((row) => !old.some((item) => item.id === row.id))]
-            : page,
-        )
-        setHasMore(page.length === 50)
-      } catch (e) {
-        if (!alive.current || revision !== generation.current) return
-        setRows([])
-        setHasMore(false)
-        setCreated(null)
-        setPending(null)
-        setError(errorText(e))
-      } finally {
-        if (alive.current && revision === generation.current) setLoading(false)
-      }
-    },
-    [server, permitted, setCreated, setPending],
+  const read = useMemo(
+    () => (permitted ? (before: string | null) => webhookPage(server, before) : null),
+    [server, permitted],
   )
+  // Only losing access hides a new URL. Nobody can show it again.
+  const list = usePages<WebhookView>({
+    read,
+    denied: () => {
+      setCreated(null)
+      setPending(null)
+    },
+  })
+  const { rows, loading, hasMore } = list
+  const error = failed || list.error
+  useAdminChanges(server, list.refreshInBackground)
   useEffect(() => {
     alive.current = true
     return () => {
       alive.current = false
     }
   }, [])
-  useEffect(() => {
-    const requests = generation
-    // Synchronize metadata from the remote server on mount and permission/resync events.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load()
-    const stop = onChatEvent(({ serverId, event }) => {
-      if (
-        serverId === server &&
-        ['resynced', 'rolesChanged', 'membersChanged'].includes(event.kind)
-      )
-        void load()
-    })
-    return () => {
-      requests.current++
-      stop()
-    }
-  }, [load, server])
   const create = async () => {
     if (busy || !permitted || created) return
     setError('')
@@ -104,7 +73,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
       setCreated(result)
       setName('')
       setNotice('Webhook created. Save the URL before closing this panel.')
-      await load()
+      await list.refresh()
     } catch (e) {
       if (alive.current)
         setError(
@@ -125,7 +94,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
       if (created?.id === pending.id) setCreated(null)
       setPending(null)
       setNotice('Webhook revoked. Its URL can no longer post messages.')
-      await load()
+      await list.refresh()
     } catch (e) {
       if (alive.current) setError(errorText(e))
     } finally {
@@ -230,7 +199,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
           disabled={!permitted || busy || loading}
           onClick={() => {
             setError('')
-            void load()
+            void list.refresh()
           }}
         >
           Refresh
@@ -295,7 +264,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
             <button
               className="button secondary"
               disabled={busy || loading}
-              onClick={() => void load(rows.at(-1)!.id)}
+              onClick={() => void list.older()}
             >
               Load older webhooks
             </button>

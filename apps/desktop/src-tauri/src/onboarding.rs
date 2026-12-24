@@ -482,9 +482,10 @@ pub async fn use_public_certificate(
     state: State<'_, AppState>,
     input: ProbeInput,
 ) -> Result<ServerProbe, ApiError> {
-    let _operation = state.operations.lock().await;
     let id =
         ServerId::new(&input.host, input.port).map_err(|e| super::commands::api_error(e.into()))?;
+    // No attempt may sign in with the old trust while it is being replaced.
+    let _turn = state.attempts.turn(&id).await;
     if state.clients().get(&id).is_some() {
         return Err(ApiError::new(
             "connected",
@@ -505,8 +506,16 @@ pub async fn remove_server(
     server_id: String,
     local_only: Option<bool>,
 ) -> Result<(), ApiError> {
-    let _operation = state.operations.lock().await;
-    crate::voice::stop(&state, Some(&server_id)).await?;
+    let key = super::commands::parse_server_id(&server_id)?;
+    // A connection on its way must not bring the server back.
+    state.attempts.cancel(&key);
+    {
+        // The credential store can ask the person something below. Never hold
+        // the live session for that.
+        let _operation = state.operations.lock().await;
+        crate::voice::stop(&state, Some(&server_id)).await?;
+    }
+    let _write = state.profile_writes.lock().await;
     let saved = crate::profile::catalog::server_list(
         state.storage.servers(),
         crate::profile::selection::memberships(&state.profile_path)?,
@@ -518,7 +527,11 @@ pub async fn remove_server(
     let id = ServerId::new(&saved.host, saved.port)
         .map_err(|e| ApiError::new("invalid_server", e.to_string()))?;
     crate::profile::server_password::clear(&state, id.clone(), None).await?;
-    let removed = state.clients().remove(&id);
+    let removed = {
+        let _operation = state.operations.lock().await;
+        crate::voice::stop(&state, Some(&server_id)).await?;
+        state.clients().remove(&id)
+    };
     let tokens = state.storage.saved_sessions(&id);
     let address = ss_client_core::ServerAddr {
         https_port: saved.https_port,
@@ -549,19 +562,22 @@ pub async fn remove_server(
     state.emoji.forget(&id).await;
     // Keep the certificate pin: removing a server must not erase protection
     // against an unexpected certificate when it is added again.
-    state
+    let result = state
         .storage
         .write(move |storage| storage.forget_server(&server_id, local))
         .await
         .inspect(|()| state.directory_changed())
-        .map_err(super::commands::api_error)
+        .map_err(super::commands::api_error);
+    // Attempts that began during the removal read what is gone now.
+    state.attempts.cancel(&key);
+    result
 }
 
 /// Another device removed this profile membership. Forget the saved entry and
 /// end its profile sessions unless this computer still uses the server: an
 /// open connection, another local profile or a saved session keeps it.
 pub(crate) async fn forget_removed_server(state: &AppState, id: &ServerId) -> Result<(), ApiError> {
-    let _operation = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     let still_used = state.client(id).is_some()
         || state.storage.session(id).ok().flatten().is_some()
         || crate::profile::selection::memberships(&state.profile_path)?
@@ -641,7 +657,7 @@ pub async fn reorder_servers(
     state: State<'_, AppState>,
     server_ids: Vec<String>,
 ) -> Result<(), ApiError> {
-    let _operation = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     let known = crate::profile::catalog::server_list(
         state.storage.servers(),
         crate::profile::selection::memberships(&state.profile_path)?,
@@ -665,7 +681,7 @@ pub async fn rename_on_device(
     name: Option<String>,
 ) -> Result<(), ApiError> {
     let name = crate::profile::selection::server_name(name.as_deref())?;
-    let _operation = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     let id = super::commands::parse_server_id(&server_id)?;
     let saved = state.storage.servers().iter().any(|s| s.id == server_id);
     if state.storage.hidden(&server_id)
@@ -695,7 +711,7 @@ pub async fn rename_server(
 ) -> Result<(), ApiError> {
     let name = crate::profile::selection::server_name(name.as_deref())?;
     let id = super::commands::parse_server_id(&server_id)?;
-    let _operation = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     if crate::profile::selection::rename(&state.profile_path, &id, name.as_deref())? {
         state.directory_changed();
         state.profile_sync.nudge();
@@ -812,7 +828,6 @@ mod tests {
                 address,
                 Credentials::Session("private-token".into()),
                 state.storage.clone(),
-                None,
                 None,
             );
             tokio::join!(sign_in, server).0
@@ -1153,7 +1168,6 @@ mod tests {
                 crate::test_support::member(&address, "owner", code),
                 storage.clone(),
                 Some(&supplied_identity),
-                None,
             )
         };
         let refused = attempt("invalid").await.err().unwrap();

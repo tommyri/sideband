@@ -260,6 +260,11 @@ streams are open again. The notice names the direction and a fixed cause
 the defaults and has no fallback. It is reopened on the worker, so each
 failed retry costs the worker a short stall while no device is there.
 
+A moderator's move restarts the audio with the settings in use, muted. A
+selected device that is missing at that moment is handled as above: only its
+direction uses the system default, the selection stays, and every other
+setting is kept. An explicit join still fails with an error instead.
+
 ## Notification sounds
 
 Sideband uses the original [Wood score](replay/wood.py) for ten local

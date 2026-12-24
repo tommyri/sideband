@@ -238,13 +238,13 @@ pub async fn create_additional_profile(
     name: String,
     revision: String,
 ) -> Result<String, ApiError> {
-    let _operation = state.operations.lock().await;
+    let _operation = state.profile_writes.lock().await;
     add_profile(&state, &name, &revision, &vault::System)
 }
 
 #[tauri::command]
 pub async fn local_profiles(state: State<'_, AppState>) -> Result<LocalProfiles, ApiError> {
-    let _operation = state.operations.lock().await;
+    let _operation = state.profile_writes.lock().await;
     recover(&state, &vault::System)?;
     list(&state)
 }
@@ -257,7 +257,7 @@ pub async fn remove_local_profile(
     revision: String,
 ) -> Result<(), ApiError> {
     let _selection = state.relay_selection.lock().await;
-    let _operation = state.operations.lock().await;
+    let _operation = state.profile_writes.lock().await;
     remove(&state, &profile_id, &name, &revision, &vault::System)
 }
 

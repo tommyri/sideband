@@ -105,7 +105,7 @@ pub(super) async fn replace(
     let covered = confirm(&path, &access, &key, &set)
         .await
         .map_err(|_| not_confirmed(&server.name, &old.name))?;
-    let _write = state.operations.lock().await;
+    let _write = state.profile_writes.lock().await;
     commit(&path, &choice.set(), set, &server.id, &covered)?;
     state.relay_keys.remember(key_id, id, key);
     state.profile_sync.nudge();

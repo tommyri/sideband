@@ -14,7 +14,16 @@ import {
 import type { ServerView } from '../../lib/generated/ServerView'
 import { errorText } from '../../lib/errors'
 import { loadOlderDms } from './api'
-import { dmName, dmDetail, matchesDm, dmOnline, sortedDms, unreadBadge, unreadLabel } from './model'
+import {
+  dmName,
+  dmDetail,
+  dmPartner,
+  matchesDm,
+  dmOnline,
+  sortedDms,
+  unreadBadge,
+  unreadLabel,
+} from './model'
 import './dm.css'
 
 export function DmList({
@@ -50,7 +59,7 @@ export function DmList({
   const conversations = useMemo(() => sortedDms(view.directMessages), [view.directMessages])
   const [query, setQuery] = useState('')
   const filter = query.trim().toLowerCase()
-  const visible = conversations.filter((dm) => matchesDm(dm, members, filter))
+  const visible = conversations.filter((dm) => matchesDm(dm, members, view.ownUserId, filter))
   const time = useTime()
   const today = new Date().setHours(0, 0, 0, 0)
   const yesterday = new Date(today)
@@ -136,10 +145,7 @@ export function DmList({
         {visible.map((dm) => {
           const name = dmName(dm, members, view.ownUserId)
           const online = dmOnline(dm, members, view.ownUserId)
-          const direct =
-            dm.kind === 4
-              ? members.get(dm.memberIds.find((id) => id !== view.ownUserId) ?? '')
-              : undefined
+          const direct = members.get(dmPartner(dm, view.ownUserId) ?? '')
           const count = dm.unreadCount
           const open = `Open ${dm.kind === 5 ? 'group' : 'direct'} message ${name}`
           const at = dm.lastActivity
@@ -165,7 +171,7 @@ export function DmList({
                 <ParticipantAvatar
                   server={server}
                   user={direct.id}
-                  name={name}
+                  name={direct.displayName || direct.username}
                   avatar={direct.avatarId}
                 />
               ) : (

@@ -230,6 +230,8 @@ pub async fn install_update(
         .verified
         .as_deref()
         .ok_or_else(|| error("Download the update first."))?;
+    // A restart must not interrupt a profile that is being saved.
+    let _write = state.profile_writes.lock().await;
     let _operation = state.operations.lock().await;
     prepare_restart(&state, leave.as_ref()).await?;
     // The updater re-verifies the package. Windows can exit inside install().
