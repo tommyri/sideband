@@ -128,6 +128,11 @@ send fails as timed out (its outcome is unknown) instead of risking a
 duplicate. A send that never left the client is sent whenever the
 connection is back.
 
+The server saves a message, its mentions, its nonce and the links to its
+files in one transaction, and publishes `MessageCreated` after the commit. A
+send that fails part way saves nothing, so a retry with the same nonce sends
+it in full, files included.
+
 After `Welcome`, the client re-reads the history it had cached (section 6):
 for each channel the newest page, then `before=` pages until one reaches
 the oldest cached message, at most 4 pages. Each page replaces the cached
