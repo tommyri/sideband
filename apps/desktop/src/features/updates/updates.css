@@ -243,6 +243,10 @@
   padding: 12px 24px;
   min-width: 0;
 }
+/* One question at a time. This one waits for the answer about voice. */
+.update-return ~ .settings-reset {
+  display: none;
+}
 .update-return > div {
   flex: 1;
   display: grid;

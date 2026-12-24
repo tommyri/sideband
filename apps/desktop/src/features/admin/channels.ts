@@ -1,5 +1,6 @@
 import type { RoomAccess } from '../../lib/generated/RoomAccess'
 import { invokeBridge } from '../../lib/tauri'
+import type { AdminChannel } from '../../lib/generated/AdminChannel'
 import type { ChannelAdminSnapshot } from '../../lib/generated/ChannelAdminSnapshot'
 import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
 import type { ChannelFields } from '../../lib/generated/ChannelFields'
@@ -17,6 +18,50 @@ export const channelAction = (serverId: string, action: ChannelAdminAction) =>
   invokeBridge<void>('channel_admin_action', { serverId, action })
 export const channelKind = (kind: number) =>
   kind === 1 ? 'Category' : kind === 3 ? 'Voice' : 'Text'
+/** The channel no longer is as the editor opened it. */
+export function channelChanged(original: AdminChannel, { channels }: ChannelAdminSnapshot) {
+  const current = channels.find((channel) => channel.id === original.id)
+  return (
+    !current ||
+    (['name', 'topic', 'kind', 'profile', 'bitrate', 'userLimit'] as const).some(
+      (field) => current[field] !== original[field],
+    )
+  )
+}
+const hasFields = (channel: AdminChannel, fields: ChannelFields) =>
+  channel.name === fields.name &&
+  channel.topic === fields.topic &&
+  (channel.kind !== 3 ||
+    (channel.profile === fields.profile &&
+      channel.bitrate === fields.bitrate &&
+      (channel.userLimit || null) === (fields.userLimit || null)))
+/** Whether the server's channels show that `action` was made. */
+export function channelOutcome(
+  action: ChannelAdminAction,
+  before: ChannelAdminSnapshot,
+  { channels }: ChannelAdminSnapshot,
+) {
+  if (action.kind === 'create')
+    return channels.some(
+      (channel) =>
+        !before.channels.some(({ id }) => id === channel.id) &&
+        channel.kind === action.channelKind &&
+        channel.parentId === action.parentId &&
+        hasFields(channel, action.fields),
+    )
+  const channel = channels.find(({ id }) => id === action.channel)
+  if (action.kind === 'delete') return !channel
+  if (!channel) return false
+  if (action.kind === 'edit') return hasFields(channel, action.fields)
+  if (action.kind !== 'move') return false
+  // The server puts a position past the end last.
+  const last = Math.max(
+    ...channels.filter((c) => c.parentId === channel.parentId).map((c) => c.position),
+  )
+  return (
+    channel.parentId === action.parentId && channel.position === Math.min(action.position, last)
+  )
+}
 export function validFields(
   fields: ChannelFields,
   kind: number,

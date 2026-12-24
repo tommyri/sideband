@@ -1,4 +1,5 @@
 import { useAdminEdits } from '../../settings/adminSection'
+import { interrupted, interruption, useOutcome, useWrite } from '../useWrite'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { errorText } from '../../../lib/errors'
@@ -16,7 +17,7 @@ import { count, limitsSummary } from './model'
 import './emoji-admin.css'
 
 type Focus = { kind: 'heading' } | { kind: 'limits' } | { kind: 'remove'; id: string }
-type Pending = { emoji: EmojiView; busy: boolean; error: string }
+type Pending = { emoji: EmojiView; error: string }
 
 /**
  * Server administration → Emoji, for Manage emoji (#78): the whole set with
@@ -26,18 +27,22 @@ type Pending = { emoji: EmojiView; busy: boolean; error: string }
 export function EmojiAdmin({
   server,
   view,
+  connected = true,
   back,
 }: {
   server: ServerSummary
   view: ServerView
+  connected?: boolean
   back?: () => void
 }) {
   const { addedOn } = useTime()
-  const { emoji, retry } = useManagedEmojiSet(server.id)
+  const { emoji, retry, waiting, recheck } = useManagedEmojiSet(server.id, connected)
+  const { send, saving, lost, settle } = useWrite<EmojiView>(connected)
+  const paused = !connected || waiting || !!lost
   const name = serverName(server)
   const [page, setPage] = useState<'emoji' | 'limits'>('emoji')
   const [pending, setPending] = useState<Pending | null>(null)
-  useAdminEdits(false, !!pending?.busy, false, page === 'emoji')
+  useAdminEdits({ dirty: false, busy: saving, waiting: paused }, page === 'emoji')
   // Removed here and not yet gone from the set: the set changes only when
   // its `ss://emoji` event arrives.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set())
@@ -74,6 +79,21 @@ export function EmojiAdmin({
     return found?.displayName || found?.username || 'Unknown member'
   }
 
+  function finishRemoval(target: EmojiView) {
+    const index = list.findIndex((e) => e.id === target.id)
+    const next = list[index + 1] ?? list[index - 1]
+    setRemoved((old) => new Set(old).add(target.id))
+    setPending(null)
+    setAnnouncement(`:${target.name}: removed`)
+    setFocus(next ? { kind: 'remove', id: next.id } : { kind: 'limits' })
+  }
+  useOutcome(lost, connected && !waiting, (target) => {
+    settle()
+    if (set?.emoji.some((e) => e.id === target.id))
+      setPending({ emoji: target, error: interrupted.refused })
+    else finishRemoval(target)
+  })
+
   if (page === 'limits' && limits && ceilings)
     return (
       <EmojiLimits
@@ -82,6 +102,9 @@ export function EmojiAdmin({
         limits={limits}
         ceilings={ceilings}
         revision={emoji.state === 'ready' ? emoji.revision : 0}
+        connected={connected}
+        waiting={waiting}
+        recheck={recheck}
         back={() => {
           setPage('emoji')
           setFocus({ kind: 'limits' })
@@ -90,21 +113,16 @@ export function EmojiAdmin({
     )
 
   async function confirmRemove() {
-    if (!pending || pending.busy) return
+    if (!pending || saving || paused) return
     const target = pending.emoji
-    const index = list.findIndex((e) => e.id === target.id)
-    const next = list[index + 1] ?? list[index - 1]
-    setPending({ ...pending, busy: true, error: '' })
+    setPending({ ...pending, error: '' })
     try {
-      await removeCustomEmoji(server.id, target.id)
+      const reply = await send(target, () => removeCustomEmoji(server.id, target.id))
+      if (reply) finishRemoval(target)
+      else recheck()
     } catch (error) {
-      setPending({ emoji: target, busy: false, error: errorText(error) })
-      return
+      setPending({ emoji: target, error: errorText(error) })
     }
-    setRemoved((old) => new Set(old).add(target.id))
-    setPending(null)
-    setAnnouncement(`:${target.name}: removed`)
-    setFocus(next ? { kind: 'remove', id: next.id } : { kind: 'limits' })
   }
 
   return (
@@ -140,6 +158,7 @@ export function EmojiAdmin({
           <button
             type="button"
             className="button secondary"
+            disabled={!connected}
             onClick={() => {
               setFocus({ kind: 'heading' })
               retry()
@@ -198,8 +217,9 @@ export function EmojiAdmin({
                       type="button"
                       className="button secondary"
                       data-emoji={e.id}
+                      disabled={paused}
                       aria-label={`Remove :${e.name}:`}
-                      onClick={() => setPending({ emoji: e, busy: false, error: '' })}
+                      onClick={() => setPending({ emoji: e, error: '' })}
                     >
                       Remove
                     </button>
@@ -217,8 +237,9 @@ export function EmojiAdmin({
         <RemoveEmojiDialog
           emoji={pending.emoji}
           addedBy={member(pending.emoji.createdBy) ?? 'You'}
-          busy={pending.busy}
-          error={pending.error}
+          busy={saving}
+          paused={paused}
+          error={lost ? interruption(connected) : pending.error}
           keep={() => {
             setFocus({ kind: 'remove', id: pending.emoji.id })
             setPending(null)

@@ -84,12 +84,14 @@ export function WelcomeReview({
   latest,
   apply,
   view,
+  paused,
 }: {
   opening: Publication
   draft: Draft
   latest: Publication
   apply: (next: Draft) => void
   view: ServerView
+  paused: boolean
 }) {
   const time = useTime()
   const names: Record<string, string> = {
@@ -152,6 +154,7 @@ export function WelcomeReview({
       renderValue={show}
       compare={(choices) => merge(opening, draft, latest, choices)}
       apply={apply}
+      paused={paused}
     />
   )
 }

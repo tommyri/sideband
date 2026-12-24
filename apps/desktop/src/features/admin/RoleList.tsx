@@ -35,7 +35,8 @@ export function RoleList({
 }) {
   const [query, setQuery] = useState('')
   const [dragged, setDragged] = useState('')
-  const { data, busy, dirty, failed, notice, save } = editor
+  const { data, dirty, failed, notice, lost, held, save } = editor
+  const busy = editor.busy || held
   const counts = useMemo(() => {
     const result = new Map<string, number>()
     if (tab === 'Roles')
@@ -151,7 +152,7 @@ export function RoleList({
             ))
   return (
     <div className="role-browser-list">
-      <RoleSearch label={search} query={query} change={setQuery} />
+      <RoleSearch label={search} query={query} change={setQuery} disabled={editor.paused || held} />
       {tab === 'Roles' && <small>Highest role first</small>}
       <div className="role-rows">
         {list?.length ? list : <p>No matching {tab.toLowerCase()}.</p>}
@@ -180,7 +181,9 @@ export function RoleList({
         </>
       )}
       {!mode && notice && <small role="status">{notice}</small>}
-      {!mode && failed && <small role="alert">{failed}</small>}
+      {!mode && (lost || failed !== null) && (
+        <small role="alert">{lost || failed || 'Couldn’t save.'}</small>
+      )}
     </div>
   )
 }

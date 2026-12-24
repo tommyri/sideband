@@ -5,12 +5,14 @@ export function ChannelMove({
   channel,
   channels,
   busy,
+  paused,
   save,
   cancel,
 }: {
   channel: AdminChannel
   channels: AdminChannel[]
   busy: boolean
+  paused: boolean
   save: (action: ChannelAdminAction) => Promise<void>
   cancel: () => void
 }) {
@@ -49,7 +51,7 @@ export function ChannelMove({
             Category
             <select
               autoFocus
-              disabled={channel.kind === 1}
+              disabled={paused || channel.kind === 1}
               value={parent}
               onChange={(e) => {
                 setParent(e.target.value)
@@ -71,6 +73,7 @@ export function ChannelMove({
             Position
             <input
               type="number"
+              readOnly={paused}
               min={1}
               max={2147483647}
               step={1}
@@ -86,10 +89,15 @@ export function ChannelMove({
         </fieldset>
         {error && <p role="alert">{error}</p>}
         <div className="channel-tools">
-          <button className="button primary" disabled={busy || unavailable}>
+          <button className="button primary" disabled={busy || paused || unavailable}>
             Move channel
           </button>
-          <button type="button" className="button secondary" disabled={busy} onClick={cancel}>
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy || paused}
+            onClick={cancel}
+          >
             Cancel
           </button>
         </div>

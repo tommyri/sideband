@@ -81,6 +81,9 @@ function mount(tab: 'files' | 'overview' = 'files', initial = overview) {
       ['general', 2],
       ['green', 3],
     ]),
+    connected: true,
+    waiting: false,
+    recheck: vi.fn(),
     selectTab: vi.fn(),
     close: vi.fn(),
     refresh: vi.fn<StorageProps['refresh']>().mockResolvedValue(initial),
@@ -334,4 +337,44 @@ it('clears invalid selections and suppresses late previews after closing', async
   await act(async () => {})
   expect(confirmReview).not.toHaveBeenCalled()
   expect(applyUploads).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['the files are gone', { ...review, token: 'none', usage: { ...review.usage, files: 0 } }],
+  ['nothing was removed', review],
+  ['other files match', { ...review, token: 'other' }],
+])('checks an interrupted removal without repeating it: %s', async (outcome, next) => {
+  const props = {
+    serverId: 'server',
+    overview,
+    channelKinds: new Map([['general', 2]]),
+    recheck: vi.fn(),
+    selectTab: vi.fn(),
+    close: vi.fn(),
+    refresh: vi.fn<StorageProps['refresh']>().mockResolvedValue(overview),
+    confirmReview: vi.fn<StorageProps['confirmReview']>().mockResolvedValue(true),
+    setNotice: vi.fn(),
+  }
+  vi.mocked(applyUploads).mockReturnValue(new Promise(() => {}))
+  const show = (connected: boolean) => (
+    <Inventory {...props} tab="files" connected={connected} waiting={!connected} />
+  )
+  const ui = render(show(true))
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Live set/ }))
+  remove()
+  await waitFor(() => expect(applyUploads).toHaveBeenCalled())
+  ui.rerender(show(false))
+  expect(screen.getByRole('alert')).toHaveTextContent('Your changes may have been saved.')
+  expect(screen.getByRole('checkbox', { name: /Live set/ })).toBeDisabled()
+  expect(button('Review removal')).toBeDisabled()
+  vi.mocked(reviewUploads).mockResolvedValue(next)
+  ui.rerender(show(true))
+  if (outcome === 'the files are gone') await screen.findByText('1 file removed')
+  else
+    await waitFor(() =>
+      expect(props.setNotice).toHaveBeenLastCalledWith(
+        outcome === 'nothing was removed' ? 'Couldn’t save.' : 'The matching files have changed.',
+      ),
+    )
+  expect(applyUploads).toHaveBeenCalledTimes(1)
 })

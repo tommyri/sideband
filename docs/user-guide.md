@@ -694,6 +694,10 @@ back to its only editor. Set mute and deafen in Global shortcuts and select
 **Apply**. Each action needs its own trigger. Entering a password in Sideband
 or capturing a shortcut suspends listening and releases push-to-talk.
 
+If Sideband says at startup that your audio settings or shortcuts were reset,
+their file was damaged and the defaults are in use. Choose **Open Audio** or
+**Set shortcuts** to set them up again.
+
 **Recent input events** shows the last ten shortcut actions on this
 computer only, never typed text. After fixing a permission, choose **Retry
 saved bindings**.
@@ -1030,8 +1034,16 @@ Both open the same window for the selected server. On a small screen use
 the section name at the top to switch tools. Your permissions determine which
 tools appear. Switch sections to keep working on a draft. Each section saves
 independently. Saving settings or granting a role leaves Welcome unpublished.
-Closing the window with unsaved edits asks before discarding them. Finish
-your edits before disconnecting.
+Closing the window with unsaved edits asks before discarding them.
+
+If the connection drops, the sections you have open stay open with your edits,
+read-only. Sideband reconnects and reads them again before you can save, and
+nothing is saved until you choose to. If someone else changed the same section,
+you see that first. If the connection drops while you save, Sideband checks
+whether your changes arrived and tells you. Edits stay only in this window:
+closing it, disconnecting, quitting, switching server or account, or losing the
+permission discards them. New webhook URLs and invites are hidden as soon as the
+connection drops. If you didn’t save or share one, revoke it and create another.
 
 | Menu action | Needs | What you do there |
 |---|---|---|

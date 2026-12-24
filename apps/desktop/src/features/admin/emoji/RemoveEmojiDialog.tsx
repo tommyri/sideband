@@ -10,6 +10,7 @@ export function RemoveEmojiDialog({
   emoji,
   addedBy,
   busy,
+  paused = false,
   error,
   keep,
   remove,
@@ -18,6 +19,7 @@ export function RemoveEmojiDialog({
   /** “Mina”, or “You” for your own emoji. */
   addedBy: string
   busy: boolean
+  paused?: boolean
   error: string
   keep: () => void
   remove: () => void
@@ -76,9 +78,9 @@ export function RemoveEmojiDialog({
         <button
           type="button"
           className="button emoji-admin-remove-confirm"
-          aria-disabled={busy}
+          aria-disabled={busy || paused}
           onClick={() => {
-            if (!busy) remove()
+            if (!busy && !paused) remove()
           }}
         >
           Remove emoji

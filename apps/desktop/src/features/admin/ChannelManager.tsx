@@ -5,14 +5,16 @@ import type { ChannelAdminAction } from '../../lib/generated/ChannelAdminAction'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { errorText } from '../chat/api'
 import { refreshVoice } from '../voice/store'
-import { channelAction, channelSnapshot } from './channels'
+import { channelAction, channelChanged, channelOutcome, channelSnapshot } from './channels'
 import { ChannelEditor } from './ChannelEditor'
 import { ChannelMove } from './ChannelMove'
 import { ChannelManagerTable, type ChannelChoice, type ChannelDrag } from './ChannelManagerTable'
 import { accessDenied, useAdminChanges } from './useAdminChanges'
+import { interrupted, interruption, useOutcome, useWaiting, useWrite } from './useWrite'
 import './admin.css'
 import './channel-manager.css'
 type Props = { server: string; view: ServerView; connected: boolean; close: () => void }
+type Change = { action: ChannelAdminAction; before: ChannelAdminSnapshot }
 type Mode = { kind: 'create'; category: boolean } | ChannelChoice
 
 function successNotice(action: ChannelAdminAction, data: ChannelAdminSnapshot | null) {
@@ -36,7 +38,7 @@ function continueDrag(drag: ChannelDrag | null, { channels }: ChannelAdminSnapsh
 export function ChannelManager(props: Props) {
   return (
     <ChannelPanel
-      key={`${props.server}:${props.view.ownUserId}:${props.connected}:${props.view.canManageChannels}`}
+      key={`${props.server}:${props.view.ownUserId}:${props.view.canManageChannels}`}
       {...props}
     />
   )
@@ -46,19 +48,22 @@ function ChannelPanel({ server, view, connected, close }: Props) {
   const generation = useRef(0)
   const [data, setData] = useState<ChannelAdminSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const { send, saving: busy, lost, settle } = useWrite<Change>(connected)
+  const { waiting, checked, recheck } = useWaiting(connected)
   const [error, setError] = useState('')
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
   const [mode, setMode] = useState<Mode | null>(null)
   const [confirmation, setConfirmation] = useState('')
   const [drag, setDrag] = useState<ChannelDrag | null>(null)
-  const permitted = connected && view.canManageChannels
+  if (!connected && drag) setDrag(null)
+  const permitted = view.canManageChannels
+  const paused = !connected || waiting || !!lost
   // A background read leaves the table, a drag and an open editor usable. Only
   // losing access removes them; ChannelEditor reports a real conflict itself.
   const load = useCallback(
     async (background = false) => {
-      if (!permitted) return
+      if (!permitted || !connected) return
       const revision = ++generation.current
       if (!background) setLoading(true)
       try {
@@ -67,6 +72,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
         setData(next)
         setDrag((drag) => continueDrag(drag, next))
         setLoadError('')
+        checked()
       } catch (e) {
         if (!alive.current || revision !== generation.current) return
         if (accessDenied(e)) {
@@ -79,7 +85,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
         if (alive.current && revision === generation.current) setLoading(false)
       }
     },
-    [server, permitted],
+    [server, permitted, connected, checked],
   )
   useEffect(() => {
     alive.current = true
@@ -98,13 +104,17 @@ function ChannelPanel({ server, view, connected, close }: Props) {
   }, [load])
   useAdminChanges(server, () => void load(true), { kinds: ['channelsChanged'] })
   const mutate = async (action: ChannelAdminAction) => {
-    if (!permitted || busy) return
-    setBusy(true)
+    if (!permitted || busy || paused || !data) return
     setError('')
     setNotice('')
     try {
-      await channelAction(server, action)
+      const reply = await send({ action, before: data }, () => channelAction(server, action))
       if (!alive.current) return
+      if (!reply) {
+        recheck()
+        void load(true)
+        return
+      }
       setMode(null)
       setConfirmation('')
       setNotice(successNotice(action, data))
@@ -112,22 +122,27 @@ function ChannelPanel({ server, view, connected, close }: Props) {
       if (alive.current) await load()
     } catch (e) {
       if (alive.current) {
-        setError(
-          `${errorText(e)} If the connection was interrupted, refresh the list before retrying.`,
-        )
+        setError(errorText(e))
         if (action.kind === 'move') await load()
       }
-    } finally {
-      if (alive.current) setBusy(false)
     }
   }
+  useOutcome(lost, connected && !waiting && !!data, ({ action, before }) => {
+    settle()
+    if (!channelOutcome(action, before, data!))
+      return setError(mode && action.kind !== 'delete' ? interrupted.failed : interrupted.refused)
+    setMode(null)
+    setConfirmation('')
+    setNotice(successNotice(action, before))
+    void refreshVoice(server)
+  })
   const choose = (next: Mode) => {
     setMode(next)
     setConfirmation('')
     setError('')
     setNotice('')
   }
-  const disabled = !permitted || busy || loading || !!mode || !!drag
+  const disabled = !permitted || paused || busy || loading || !!mode || !!drag
   const status = drag
     ? drag.drop
       ? `Move ${drag.source.name} ${drag.drop.edge} ${drag.drop.target.name}  ·  Esc to cancel`
@@ -140,6 +155,18 @@ function ChannelPanel({ server, view, connected, close }: Props) {
       close={close}
       busy={busy}
       dirty={!!mode}
+      waiting={paused}
+      told={
+        !!error ||
+        !!loadError ||
+        !!notice ||
+        (!!data &&
+          !!mode &&
+          mode.kind !== 'create' &&
+          (mode.kind === 'edit'
+            ? channelChanged(mode.channel, data)
+            : !data.channels.some((c) => c.id === mode.channel.id)))
+      }
       onEscape={drag ? () => setDrag(null) : undefined}
     >
       <p className="channel-manager-status" role="status" data-active={!!status}>
@@ -148,9 +175,10 @@ function ChannelPanel({ server, view, connected, close }: Props) {
             ? 'Only channels visible to your account are listed.'
             : 'Drag a handle or choose Move. Only channels you can see are listed.')}
       </p>
-      {!connected && <p role="status">Reconnect to manage channels.</p>}
       {!view.canManageChannels && <p role="alert">Manage channels permission is required.</p>}
-      {(error || loadError) && <p role="alert">{error || loadError}</p>}
+      {(lost || error || (connected && loadError)) && (
+        <p role="alert">{lost ? interruption(connected) : error || loadError}</p>
+      )}
       <div className="channel-tools">
         <button
           className="button primary"
@@ -168,7 +196,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
         </button>
         <button
           className="button secondary"
-          disabled={disabled}
+          disabled={!permitted || !connected || busy || loading || !!mode || !!drag}
           onClick={() => {
             setError('')
             void load()
@@ -177,7 +205,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
           Refresh
         </button>
       </div>
-      {loading && !data && <p role="status">Loading channels…</p>}
+      {connected && loading && !data && <p role="status">Loading channels…</p>}
       {data && permitted && (
         <>
           {mode?.kind === 'create' && (
@@ -187,6 +215,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               original={null}
               snapshot={data}
               busy={busy}
+              paused={paused}
               save={mutate}
               cancel={() => setMode(null)}
             />
@@ -197,6 +226,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               original={mode.channel}
               snapshot={data}
               busy={busy}
+              paused={paused}
               save={mutate}
               cancel={() => setMode(null)}
             />
@@ -207,6 +237,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               channel={mode.channel}
               channels={data.channels}
               busy={busy}
+              paused={paused}
               save={mutate}
               cancel={() => setMode(null)}
             />
@@ -230,6 +261,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
                 <input
                   autoFocus
                   value={confirmation}
+                  readOnly={paused}
                   onChange={(e) => setConfirmation(e.target.value)}
                   disabled={busy}
                 />
@@ -238,6 +270,7 @@ function ChannelPanel({ server, view, connected, close }: Props) {
                 className="button primary"
                 disabled={
                   busy ||
+                  paused ||
                   confirmation !== mode.channel.name ||
                   !data.channels.some((c) => c.id === mode.channel.id)
                 }
@@ -245,7 +278,11 @@ function ChannelPanel({ server, view, connected, close }: Props) {
               >
                 Confirm delete
               </button>
-              <button className="button secondary" disabled={busy} onClick={() => setMode(null)}>
+              <button
+                className="button secondary"
+                disabled={busy || paused}
+                onClick={() => setMode(null)}
+              >
                 Cancel
               </button>
             </section>
@@ -253,14 +290,14 @@ function ChannelPanel({ server, view, connected, close }: Props) {
           {(!mode || mode.kind === 'delete') && (
             <ChannelManagerTable
               channels={data.channels}
-              disabled={busy || loading || !!mode}
+              disabled={busy || paused || loading || !!mode}
               drag={drag}
               setDrag={setDrag}
               choose={choose}
               move={mutate}
             />
           )}
-          {!mode && !loading && data.channels.length === 0 && (
+          {!mode && connected && !loading && data.channels.length === 0 && (
             <p>No channels to display. Create a category, text or voice channel to get started.</p>
           )}
         </>

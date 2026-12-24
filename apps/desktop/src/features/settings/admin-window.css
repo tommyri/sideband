@@ -114,6 +114,11 @@
   background: var(--panel-hover);
   color: var(--text);
 }
+.admin-window > nav button:disabled {
+  color: var(--muted);
+  opacity: 0.65;
+  cursor: default;
+}
 .admin-window > nav button[aria-current] {
   background: var(--voice-tint);
   color: var(--mint);
@@ -127,6 +132,8 @@
   flex: none;
 }
 .admin-body {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   min-width: 0;
   margin: 24px;
@@ -137,7 +144,8 @@
   width: 100%;
   max-width: none;
   max-height: none;
-  height: 100%;
+  flex: 1;
+  height: auto;
   min-height: 0;
   overflow: auto;
   border: 0;
@@ -164,8 +172,59 @@
   width: 100%;
 }
 .admin-body > .emoji-admin {
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
+}
+.admin-body > .admin-connection {
+  flex: none;
+  flex-wrap: nowrap;
+  min-height: 44px;
+  margin: 0 0 16px;
+  padding: 4px 4px 4px 14px;
+}
+.admin-connection strong {
+  flex: 1;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+}
+.admin-connection svg {
+  flex: none;
+}
+.admin-connection .button {
+  min-width: 104px;
+}
+.admin-notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.admin-body > .admin-notice {
+  margin-bottom: 16px;
+}
+.admin-panel > p + .admin-notice {
+  margin-top: 12px;
+}
+.admin-notice > div {
+  flex: 1;
+}
+.admin-notice strong {
+  font-weight: 600;
+}
+.admin-notice p {
+  margin: 2px 0 0;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.admin-notice .button {
+  min-width: 100px;
 }
 .admin-body .settings-page-title {
   font-weight: 600;
@@ -242,6 +301,10 @@
   }
   .admin-body {
     margin-top: 8px;
+  }
+  .admin-body > .admin-connection,
+  .admin-body > .admin-notice {
+    margin-bottom: 12px;
   }
   .admin-window > nav,
   .admin-window[data-picker='true'] > .admin-body {

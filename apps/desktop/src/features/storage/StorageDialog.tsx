@@ -1,4 +1,5 @@
 import { AdminSection } from '../settings/adminSection'
+import { useWaiting } from '../admin/useWrite'
 import { X } from 'lucide-react'
 import {
   useContext,
@@ -21,14 +22,21 @@ import { Retention } from './Retention'
 import './storage.css'
 
 const tabs = ['overview', 'files', 'retention'] as const
-type Props = { server: ServerSummary; view: ServerView; initial?: Overview; close: () => void }
+type Props = {
+  server: ServerSummary
+  view: ServerView
+  connected?: boolean
+  initial?: Overview
+  close: () => void
+}
 
-export function StorageDialog({ server, view, initial, close }: Props) {
+export function StorageDialog({ server, view, connected = true, initial, close }: Props) {
   const embedded = !!useContext(AdminSection)
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const request = useRef(0)
   const [overview, setOverview] = useState(initial)
+  const { waiting, checked, recheck } = useWaiting(connected)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [tab, setTab] = useState<StorageTab>(initial ? 'retention' : 'overview')
@@ -51,6 +59,7 @@ export function StorageDialog({ server, view, initial, close }: Props) {
         if (sequence === request.current) {
           setOverview(next)
           setError('')
+          checked()
         }
         return next
       } catch (err) {
@@ -58,7 +67,7 @@ export function StorageDialog({ server, view, initial, close }: Props) {
         throw err
       }
     },
-    [server.id],
+    [server.id, checked],
   )
 
   useLayoutEffect(() => {
@@ -77,7 +86,13 @@ export function StorageDialog({ server, view, initial, close }: Props) {
   // naming a file in them. Keep the unsaved retention draft.
   useLayoutEffect(() => () => resolve.current?.(false), [scope])
 
+  // Nothing can be confirmed without the server.
+  useLayoutEffect(() => {
+    if (!connected) resolve.current?.(false)
+  }, [connected])
+
   useEffect(() => {
+    if (!connected) return
     const reload = () => void refresh(true).catch(() => {}) // Already shown in the panel.
     if (!hasInitialSnapshot.current) reload()
     hasInitialSnapshot.current = false
@@ -85,7 +100,7 @@ export function StorageDialog({ server, view, initial, close }: Props) {
       if (serverId !== server.id) return
       if (event.kind === 'uploadPeriodChanged' || event.kind === 'resynced') reload()
     })
-  }, [refresh, scope, server.id])
+  }, [refresh, scope, server.id, connected])
 
   const confirmReview = (options: Confirmation) =>
     new Promise<boolean>((answer) => {
@@ -106,6 +121,12 @@ export function StorageDialog({ server, view, initial, close }: Props) {
   const props = {
     serverId: server.id,
     channelKinds,
+    connected,
+    waiting,
+    recheck: () => {
+      recheck()
+      void refresh(true).catch(() => {}) // Already shown in the panel.
+    },
     refresh,
     setNotice,
     selectTab,
@@ -140,12 +161,12 @@ export function StorageDialog({ server, view, initial, close }: Props) {
           </button>
         ))}
       </div>
-      {error && (
+      {error && connected && (
         <p role="alert" className="storage-error">
           {error}
         </p>
       )}
-      {!overview && !error && <p role="status">Loading…</p>}
+      {!overview && !error && connected && <p role="status">Loading…</p>}
       <div
         role="tabpanel"
         id={id + 'inventory'}

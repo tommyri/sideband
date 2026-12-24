@@ -10,17 +10,19 @@ export function useUploadPages<K extends string, T extends { id: string }>(
   serverId: string,
   key: K | null,
   all = false,
+  enabled = true,
 ) {
   const [rows, setRows] = useState<T[]>([])
   const [offset, setOffset] = useState(0)
   const [more, setMore] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
-    if (!key) return
+    if (!key || !enabled) return
     let active = true
     read(serverId, key, offset, pageSize)
       .then((page) => {
         if (!active) return
+        setError('')
         setRows((current) => {
           // Simultaneous uploads can shift an item across a page boundary.
           const ids = new Set(current.map((row) => row.id))
@@ -37,12 +39,12 @@ export function useUploadPages<K extends string, T extends { id: string }>(
     return () => {
       active = false
     }
-  }, [read, serverId, key, offset, all])
+  }, [read, serverId, key, offset, all, enabled])
   function onScroll(list: HTMLElement) {
     if (more && list.scrollHeight - list.scrollTop - list.clientHeight < 240) {
       setMore(false)
       setOffset(offset + pageSize)
     }
   }
-  return { rows, error, onScroll }
+  return { rows, error: enabled ? error : '', onScroll }
 }

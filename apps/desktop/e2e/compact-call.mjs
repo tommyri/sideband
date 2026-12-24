@@ -4,11 +4,13 @@ import { checkServerAccess } from './server-access.mjs'
 import { checkSyncServers } from './sync-servers.mjs'
 import { checkRoleLevels } from './role-levels.mjs'
 import { chooseTool, checkAdministration } from './administration.mjs'
+import { checkOfflineAdministration } from './offline-administration.mjs'
 import { checkNavigation } from './navigation.mjs'
 import { checkOwnConversation } from './own-conversation.mjs'
 import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
 import { checkSearchDismissal } from './search-dismissal.mjs'
+import { checkSettingsReset } from './settings-reset.mjs'
 import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
@@ -89,6 +91,18 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(4500)
     await checkAdministration(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`damaged settings are named at startup and on their pages at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkSettingsReset(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`administration edits survive a lost connection at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkOfflineAdministration(page, 'http://127.0.0.1:' + server.httpServer.address().port)
   })
   test(`Profile sync removal and explicit deletion at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })

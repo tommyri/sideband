@@ -1,4 +1,4 @@
-import { AdminWindow } from '../settings/AdminWindow'
+import { openAdmin, useAdmin } from '../settings/useAdmin'
 import { RetentionPrompt } from '../storage/RetentionPrompt'
 import { adminTools, type AdminTool } from '../settings/adminPermissions'
 import {
@@ -123,7 +123,10 @@ export function ChannelWorkspace({ server }: { server: string }) {
     }
   }, [drag])
   const firstTool = adminTools(view)[0]?.tool
-  const [adminTool, setAdminTool] = useState<AdminTool | null>(null)
+  const administering = useAdmin((s) => !!s.open)
+  const administer = (initial: AdminTool) => {
+    if (view) openAdmin({ server, selected: server, view, initial })
+  }
   const [channelWidth, setChannelWidth] = useState(() => readPanelWidth('channels', 256, 220, 420))
   const [compact, setCompact] = useState(
     () => window.matchMedia?.('(max-width: 900px)').matches ?? false,
@@ -372,13 +375,13 @@ export function ChannelWorkspace({ server }: { server: string }) {
               label: 'Invite a friend',
               hidden: !view?.canCreateInvites,
               disabled: !connected,
-              onSelect: () => setAdminTool('invites'),
+              onSelect: () => administer('invites'),
             },
             {
               label: 'Server administration',
               hidden: !firstTool,
               disabled: !connected,
-              onSelect: () => firstTool && setAdminTool(firstTool),
+              onSelect: () => firstTool && administer(firstTool),
             },
             {
               label: 'Disconnect from server',
@@ -442,7 +445,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const occupants = activeRoom ? (participantsByRoom.get(activeRoom) ?? []) : []
   const invite =
     connected && view.canCreateInvites && !voiceRoom?.inviteOnly
-      ? () => setAdminTool('invites')
+      ? () => administer('invites')
       : undefined
   const channelToggle = (compact || isCollapsed) && (
     <button
@@ -600,16 +603,8 @@ export function ChannelWorkspace({ server }: { server: string }) {
             }}
           />
         )}
-        {summary && connected && view.canManageServer && !adminTool && (
+        {summary && connected && view.canManageServer && !administering && (
           <RetentionPrompt key={server + ':' + view.ownUserId} server={summary} view={view} />
-        )}
-        {adminTool && summary && (
-          <AdminWindow
-            initial={adminTool}
-            summary={summary}
-            view={view}
-            close={() => setAdminTool(null)}
-          />
         )}
         <aside
           className="live-channels"
@@ -966,7 +961,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
                     }}
                     server={summary}
                     manage={
-                      connected && view.canManageServer ? () => setAdminTool('server') : undefined
+                      connected && view.canManageServer ? () => administer('server') : undefined
                     }
                     returnToRoom={(id) => {
                       const { active, views } = useVoiceStore.getState()

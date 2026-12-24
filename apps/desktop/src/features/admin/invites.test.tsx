@@ -214,6 +214,27 @@ it('disables actions while disconnected and hides creation for managers without 
   expect(screen.queryByRole('button', { name: 'Create invite' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Revoke' })).toBeEnabled()
 })
+it('removes a new invite at once when the connection drops, and says so', async () => {
+  const show = (connected: boolean) => (
+    <InviteManager server={server} view={view} connected={connected} close={() => {}} />
+  )
+  const ui = render(show(true))
+  await screen.findByText('00000001')
+  fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
+  await screen.findByText('Your invitation')
+  ui.rerender(show(false))
+  expect(screen.queryByText('Your invitation')).toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Your new invite is no longer shown.' +
+      'Sideband hides it when the connection drops. If you didn’t share it, revoke it and create a new one.',
+  )
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
+  ui.rerender(show(true))
+  expect(screen.queryByText('Your invitation')).toBeNull()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create invite' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(screen.queryByText(/is no longer shown/)).toBeNull()
+})
 it('paginates from the oldest id and clears metadata when access is lost', async () => {
   const page = Array.from({ length: 50 }, (_, i) => ({
     ...row,
@@ -280,6 +301,7 @@ it('asks for a reachable address for a local server and omits expiry for a perma
       close={() => {}}
     />,
   )
+  await screen.findByText('00000001')
   fireEvent.change(screen.getByLabelText('Expires after'), { target: { value: '' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create invite' }))
   const button = await screen.findByRole('button', { name: 'Copy invitation' })

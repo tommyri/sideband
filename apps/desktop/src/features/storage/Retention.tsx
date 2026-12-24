@@ -1,7 +1,8 @@
 import { useAdminEdits } from '../settings/adminSection'
 import { ChevronDown } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { errorText } from '../../lib/errors'
+import { interrupted, interruption, sameValue, useOutcome, useWrite } from '../admin/useWrite'
 import {
   applyUploads,
   formatPeriod,
@@ -9,22 +10,40 @@ import {
   reviewUploads,
   type Change,
   type StorageProps,
+  type Period,
   type Unit,
 } from './api'
 import './retention.css'
 
 type Draft = { revision: string; forever: boolean; amount: string; unit: Unit }
+type Sent = { period: Period | null; revision: string }
 const maxPeriodValue = 0xffffffff // Period.value is a u32 on the wire.
 
-export function Retention({ serverId, overview, refresh, setNotice, confirmReview }: StorageProps) {
+export function Retention({
+  serverId,
+  overview,
+  connected,
+  waiting,
+  recheck,
+  refresh,
+  setNotice,
+  confirmReview,
+}: StorageProps) {
   const { policy } = overview
   const content = useRef<HTMLDivElement>(null)
+  const live = useRef(connected)
+  useLayoutEffect(() => {
+    live.current = connected
+  }, [connected])
   const feedbackId = useId()
-  const [busy, setBusy] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
+  const { send, saving, lost, settle } = useWrite<Sent>(connected)
+  const busy = connected && (reviewing || saving)
+  const [failed, setFailed] = useState('')
+  const paused = !connected || waiting || !!lost
   // A clean tab follows live updates. Keep the original revision with local
   // edits so a background refresh can never authorize a stale save.
   const [draft, setDraft] = useState<Draft | null>(null)
-  useAdminEdits(!!draft, busy)
   const fields: Draft = draft ?? {
     revision: policy.revision,
     forever: !policy.period,
@@ -34,7 +53,15 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
   const { forever, amount, unit, revision } = fields
   const value = Number(amount)
   const invalid = !forever && (!/^\d+$/.test(amount) || value < 1 || value > maxPeriodValue)
-  const stale = !busy && revision !== policy.revision
+  const stale = !busy && !paused && revision !== policy.revision
+  useAdminEdits({ dirty: !!draft, busy, waiting: paused, told: stale || !!failed })
+  useOutcome(lost, connected && !waiting, (sent) => {
+    settle()
+    if (sameValue(sent.period, policy.period) && sent.revision !== policy.revision) {
+      setDraft(null)
+      setNotice('Changes saved')
+    } else if (sent.revision === policy.revision) setFailed(interrupted.failed)
+  })
   const prompt = forever && policy.needsChoice
 
   function edit(patch: Partial<Omit<Draft, 'revision'>>) {
@@ -44,18 +71,21 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
       : next.unit === policy.period?.unit && next.amount === String(policy.period.value)
     setDraft(matches && !stale ? null : next)
     setNotice('')
+    setFailed('')
   }
 
   function reset() {
     setDraft(null)
     setNotice('')
+    setFailed('')
   }
 
   async function save() {
     const period = forever ? null : { value, unit }
     const change: Change = { kind: 'retention', period, revision }
-    setBusy(true)
+    setReviewing(true)
     setNotice('')
+    setFailed('')
     try {
       const review = await reviewUploads(serverId, change)
       if (!content.current || content.current.closest('[hidden]')) return
@@ -69,11 +99,20 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
         })
         if (!confirmed || !content.current) return
       }
-      await applyUploads(serverId, change, review.token)
+      const reply = await send({ period, revision }, () =>
+        applyUploads(serverId, change, review.token),
+      )
+      if (!reply) {
+        // Keep the edits as they were sent, whatever the server has now.
+        setDraft(fields)
+        recheck()
+        return
+      }
       setNotice('Changes saved')
       await refresh().catch((error) => setNotice(errorText(error)))
       setDraft(null)
     } catch (error) {
+      if (!live.current) return
       if (!isConflict(error)) return setNotice(errorText(error))
       // A match can change during review even if the period did not.
       setDraft(fields)
@@ -81,7 +120,7 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
       if (latest && latest.policy.revision === revision)
         setNotice('Uploads changed. Review changes again.')
     } finally {
-      setBusy(false)
+      setReviewing(false)
     }
   }
 
@@ -94,7 +133,7 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
           <button
             className="storage-choice"
             aria-pressed={!forever}
-            disabled={busy}
+            disabled={busy || paused}
             onClick={() => edit({ forever: false })}
           >
             Set a period
@@ -102,7 +141,7 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
           <button
             className="storage-choice"
             aria-pressed={forever}
-            disabled={busy}
+            disabled={busy || paused}
             onClick={() => edit({ forever: true })}
           >
             Forever
@@ -120,6 +159,7 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
               aria-describedby={invalid && !stale ? feedbackId : undefined}
               inputMode="numeric"
               value={amount}
+              readOnly={paused}
               disabled={busy}
               onChange={(event) => edit({ amount: event.target.value })}
             />
@@ -127,7 +167,7 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
               <select
                 aria-label="Time unit"
                 value={unit}
-                disabled={busy}
+                disabled={busy || paused}
                 onChange={(event) => edit({ unit: event.target.value as Unit })}
               >
                 <option value="days">Days</option>
@@ -140,7 +180,11 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
             {!invalid && <p>Measured from the upload date.</p>}
           </div>
         )}
-        {stale || invalid ? (
+        {lost || failed ? (
+          <div className="retention-note" role="alert">
+            <strong>{lost ? interruption(connected) : failed}</strong>
+          </div>
+        ) : stale || invalid ? (
           <div className="retention-note" role="alert" id={feedbackId}>
             <strong>{stale ? 'Retention changed' : 'Enter a positive number'}</strong>
             <p>
@@ -169,14 +213,14 @@ export function Retention({ serverId, overview, refresh, setNotice, confirmRevie
       </div>
       <footer className="storage-footer retention-footer">
         {draft && (
-          <button className="storage-button" disabled={busy} onClick={reset}>
+          <button className="storage-button" disabled={busy || paused} onClick={reset}>
             Cancel
           </button>
         )}
         {/* Keep the review opener focusable while its modal is active. */}
         <button
           className="storage-button primary"
-          disabled={!stale && (invalid || (!draft && !prompt))}
+          disabled={paused || (!stale && (invalid || (!draft && !prompt)))}
           aria-disabled={busy || undefined}
           onClick={busy ? undefined : stale ? reset : save}
         >
