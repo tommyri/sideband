@@ -101,6 +101,19 @@ pub(super) struct Shared {
     pub muted: AtomicBool,
     pub deaf: Arc<AtomicBool>,
     pub cue_mask: AtomicU16,
+    /// The settings in use, for the session that follows this one. A device
+    /// that is unplugged keeps its place here.
+    pub config: Mutex<AudioConfig>,
+}
+
+/// Which devices a new worker may start on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Opening {
+    /// Exactly the chosen devices, or fail: someone is waiting for the answer.
+    Chosen,
+    /// What is there. The default stands in for a chosen device that is
+    /// missing, until it is back. For settings that were in use already.
+    Available,
 }
 
 impl Shared {
@@ -186,6 +199,7 @@ pub(super) async fn start(
     profile: VoiceProfile,
     bitrate: u32,
     config: AudioConfig,
+    opening: Opening,
     media: MediaLink,
     events: tokio::sync::broadcast::Sender<ClientEvent>,
 ) -> Result<WorkerHandle, String> {
@@ -199,6 +213,7 @@ pub(super) async fn start(
         muted: AtomicBool::new(config.start_muted),
         deaf: Arc::new(AtomicBool::new(config.start_deafened)),
         cue_mask: AtomicU16::new(u16::MAX),
+        config: Mutex::new(config.clone()),
     });
     let stop = Arc::new(AtomicBool::new(false));
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
@@ -211,6 +226,7 @@ pub(super) async fn start(
                 profile,
                 bitrate,
                 config,
+                opening,
                 media,
                 events,
                 update_rx,
@@ -999,6 +1015,7 @@ impl Runtime {
         profile: VoiceProfile,
         bitrate: u32,
         config: AudioConfig,
+        opening: Opening,
         media: MediaLink,
         events: tokio::sync::broadcast::Sender<ClientEvent>,
         updates: Receiver<Update>,
@@ -1012,7 +1029,10 @@ impl Runtime {
         let (chain, vad) = build_processing(&config, graph.channels())?;
         let devices = if config.source == AudioSource::Device {
             let capture_config = graph_config(graph.channels(), &config);
-            Some(open_devices(hosts(), &config, capture_config, &events)?)
+            Some(match opening {
+                Opening::Chosen => open_devices(hosts(), &config, capture_config, &events)?,
+                Opening::Available => open_previous(hosts(), &config, capture_config, &events),
+            })
         } else {
             None
         };
@@ -1240,6 +1260,7 @@ impl Runtime {
         }
         self.shared.release_ptt();
         self.graph.configure(&config);
+        *self.shared.config.lock() = config.clone();
         self.config = config;
         let old_chain = std::mem::replace(&mut self.chain, chain);
         let old_vad = std::mem::replace(&mut self.vad, vad);
@@ -1306,6 +1327,7 @@ impl Runtime {
             return;
         }
         self.config.device_backend = backend;
+        self.shared.config.lock().device_backend = backend;
         let old_chain = std::mem::replace(&mut self.chain, chain);
         self.setup.dispose(old_chain);
         self.render_tap.clear();
@@ -1962,6 +1984,15 @@ mod tests {
     }
 
     fn build(profile: VoiceProfile, config: AudioConfig, hosts: Hosts) -> Result<Runtime, String> {
+        build_with(profile, config, Opening::Chosen, hosts)
+    }
+
+    fn build_with(
+        profile: VoiceProfile,
+        config: AudioConfig,
+        opening: Opening,
+        hosts: Hosts,
+    ) -> Result<Runtime, String> {
         let (_, update_rx) = mpsc::sync_channel(1);
         let (_, incoming_rx) = mpsc::sync_channel(1);
         let shared = Arc::new(Shared {
@@ -1972,11 +2003,13 @@ mod tests {
             muted: AtomicBool::new(false),
             deaf: Arc::default(),
             cue_mask: AtomicU16::new(u16::MAX),
+            config: Mutex::new(config.clone()),
         });
         let mut runtime = Runtime::new(
             profile,
             profile.encoder_params().default_bitrate_bps,
             config,
+            opening,
             MediaLink::new(),
             tokio::sync::broadcast::channel(64).0,
             update_rx,
@@ -2798,6 +2831,103 @@ mod tests {
                 Box::new(|| falls_back_and_returns(Direction::Capture, false)),
                 Box::new(|| falls_back_and_returns(Direction::Playback, true)),
                 Box::new(|| falls_back_and_returns(Direction::Playback, false)),
+            ]);
+        }
+
+        /// A moderator moves someone whose chosen devices in `missing` are
+        /// unplugged. The next session starts from the settings the previous
+        /// one left, as [`super::super::VoiceSession::follow`] does.
+        fn follows_without(missing: &[Direction]) {
+            let label = format!("{missing:?}");
+            let both = [Direction::Capture, Direction::Playback];
+            let world = mock::world(&["builtin", "headset"], &["builtin", "headset"]);
+            let mut first = device_runtime(&world, AudioConfig::default());
+            // Chosen in Settings while in voice, not when joining.
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            first.update(Update::Configure {
+                config: AudioConfig {
+                    input_device: Some(id("headset")),
+                    output_device: Some(id("headset")),
+                    gate: voice_activation(),
+                    release_delay: Duration::from_millis(350),
+                    master_gain: 0.5,
+                    attenuation: 0.25,
+                    ..AudioConfig::default()
+                },
+                reply: tx,
+            });
+            assert_eq!(settle(&mut first, rx), Ok(()), "{label}");
+            let config = first.shared.config.lock().clone();
+            drop(first);
+            for direction in missing {
+                world.lock().unplug(*direction, "headset");
+            }
+
+            let mut runtime = build_with(
+                VoiceProfile::Voice,
+                config,
+                Opening::Available,
+                mock::hosts(&world),
+            )
+            .unwrap();
+            let mut events = runtime.events.subscribe();
+            let wanted = |direction| !missing.contains(&direction);
+            for direction in both {
+                let device = if wanted(direction) {
+                    "headset"
+                } else {
+                    "builtin"
+                };
+                assert_eq!(open_on(&runtime, direction), Some(id(device)), "{label}");
+            }
+            for config in [&runtime.config, &*runtime.shared.config.lock()] {
+                assert_eq!(config.input_device, Some(id("headset")), "{label}");
+                assert_eq!(config.output_device, Some(id("headset")), "{label}");
+                assert!(matches!(config.gate, TalkGate::VoiceActivation(_)));
+                assert_eq!(config.release_delay, Duration::from_millis(350), "{label}");
+                assert!((config.attenuation - 0.25).abs() < f32::EPSILON, "{label}");
+                assert!((config.master_gain - 0.5).abs() < f32::EPSILON, "{label}");
+            }
+            pump(&mut runtime, &world, Duration::from_millis(50), |_| false);
+
+            for direction in missing {
+                world.lock().plug(*direction, "headset", false, true);
+            }
+            let (took, _) = pump(&mut runtime, &world, 2 * SECOND, |runtime| {
+                both.iter()
+                    .all(|direction| open_on(runtime, *direction) == Some(id("headset")))
+            });
+            assert!(took < SECOND, "{label}: returned after {took:?}");
+            pump(&mut runtime, &world, Duration::from_millis(20), |_| false);
+            let (routes, errors) = reported(&mut events);
+            let route = |direction| {
+                if wanted(direction) {
+                    Route::Wanted
+                } else {
+                    Route::Fallback
+                }
+            };
+            // The notice for the missing direction, and its end.
+            assert_eq!(
+                routes.first(),
+                Some(&(route(Direction::Capture), route(Direction::Playback))),
+                "{label}"
+            );
+            assert_eq!(
+                routes.last(),
+                Some(&(Route::Wanted, Route::Wanted)),
+                "{label}"
+            );
+            assert_eq!(errors, [], "{label}");
+        }
+
+        #[test]
+        fn a_follow_replaces_only_the_missing_device_and_keeps_every_setting() {
+            in_parallel(vec![
+                Box::new(|| follows_without(&[])),
+                Box::new(|| follows_without(&[Direction::Capture])),
+                Box::new(|| follows_without(&[Direction::Playback])),
+                Box::new(|| follows_without(&[Direction::Capture, Direction::Playback])),
             ]);
         }
 

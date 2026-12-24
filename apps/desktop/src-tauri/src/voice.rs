@@ -564,41 +564,31 @@ async fn observe(app: &AppHandle, state: &AppState) -> (String, Vec<String>) {
             let previous = voice.take();
             drop(voice);
             if let Some(previous) = previous {
-                follow(app, state, previous, channel).await;
+                if let Err(error) = follow(state, previous, channel).await {
+                    let _ = app.emit("ss://voice-error", error.to_string());
+                }
+                let _ = app.emit("ss://voice-session", ());
             }
             (String::new(), Vec::new())
         }
     }
 }
 
-/// Restart the call where a moderator moved it. The core applies the
-/// follow rule (muted, the destination's profile); the shell supplies the
-/// saved devices and publishes the result.
-async fn follow(app: &AppHandle, state: &AppState, previous: ActiveVoice, channel: Id) {
+/// Restart voice where a moderator moved it. The core applies the
+/// follow rule (muted, the destination's profile) and keeps the audio
+/// settings in use, so the saved ones are not read here: a saved device can
+/// be missing, and that must not touch any other setting.
+async fn follow(state: &AppState, previous: ActiveVoice, channel: Id) -> Result<(), Error> {
     let ActiveVoice {
         server, session, ..
     } = previous;
-    let config = crate::audio::load(app)
-        .and_then(|p| p.config())
-        .unwrap_or_default();
-    let next = match state.client(&server) {
-        Some(client) => session
-            .follow(&client, channel, config)
-            .await
-            .map(|session| ActiveVoice::new(server, session, &client)),
-        None => Err(Error::Disconnected),
-    };
-    match next {
-        Ok(active) => {
-            let mut voice = state.voice.lock().await;
-            active.store.local_call_changed();
-            *voice = Some(active);
-        }
-        Err(error) => {
-            let _ = app.emit("ss://voice-error", error.to_string());
-        }
-    }
-    let _ = app.emit("ss://voice-session", ());
+    let client = state.client(&server).ok_or(Error::Disconnected)?;
+    let session = session.follow(&client, channel).await?;
+    let active = ActiveVoice::new(server, session, &client);
+    let mut voice = state.voice.lock().await;
+    active.store.local_call_changed();
+    *voice = Some(active);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -633,6 +623,84 @@ mod tests {
         assert_ne!(join.await.unwrap_err().code, "audio");
         assert!(!state.audio_test.in_progress().await);
         assert!(state.voice.lock().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_move_keeps_the_settings_in_use_with_both_saved_devices_missing() {
+        use ss_audio::processing::{NoiseSuppression, ProcessingConfig, SuppressionLevel};
+        use ss_client_core::TalkGate;
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::open(dir.path()).unwrap();
+        let moderator = AppState::open(&dir.path().join("moderator")).unwrap();
+        let world = crate::test_support::World::join(&moderator).await;
+        let owner = moderator.client(&world.key).unwrap();
+        world.join_as_guest(&owner, &state).await;
+        let client = state.client(&world.key).unwrap();
+        let own =
+            Id::try_from(client.state().read().own_user.as_ref().unwrap().id.as_ref()).unwrap();
+        let other = owner
+            .create_channel(v1::CreateChannel {
+                name: "Other".into(),
+                kind: v1::ChannelKind::Voice as i32,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let config = AudioConfig {
+            source: AudioSource::Test,
+            input_device: Some(ss_audio::device::DeviceId::new("unplugged microphone")),
+            output_device: Some(ss_audio::device::DeviceId::new("unplugged headphones")),
+            gate: TalkGate::VoiceActivation(ss_audio::vad::Config::default()),
+            processing: ProcessingConfig {
+                echo_cancellation: true,
+                noise_suppression: NoiseSuppression::Sonora(SuppressionLevel::High),
+                gain_control: true,
+            },
+            ..AudioConfig::default()
+        };
+        join_with_config(
+            &state,
+            world.key.as_str().into(),
+            world.voice.to_string(),
+            config,
+            None,
+        )
+        .await
+        .unwrap();
+        owner
+            .move_user(v1::MoveUser {
+                user_id: own.as_bytes().to_vec().into(),
+                channel_id: other.as_bytes().to_vec().into(),
+            })
+            .await
+            .unwrap();
+        let previous = state.voice.lock().await.take().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while previous.session.reconcile() != (Membership::Follow { channel: other }) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the move never arrived");
+
+        follow(&state, previous, other).await.unwrap();
+        let voice = state.voice.lock().await;
+        let active = voice.as_ref().unwrap();
+        assert_eq!(active.session.channel(), other);
+        assert!(active.muted && active.session.self_muted());
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while active.session.diagnostics().unwrap()["talkMode"] != "Voice activation" {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the move reset the microphone mode");
+        let settings = active.session.diagnostics().unwrap();
+        assert_eq!(settings["echoCancellation"], true);
+        assert_eq!(settings["gainControl"], true);
+        assert_ne!(settings["noiseSuppression"], "Off");
+        drop(voice);
+        stop(&state, None).await.unwrap();
     }
 
     /// An HTTPS port that accepts connections and never answers, so every

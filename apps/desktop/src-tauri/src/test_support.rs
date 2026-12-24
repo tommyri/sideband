@@ -50,6 +50,7 @@ pub(crate) struct World {
     pub(crate) silent: Arc<AtomicBool>,
     pub(crate) key: ServerId,
     address: ServerAddr,
+    fingerprint: tls::Fingerprint,
     pub(crate) store: StateStore,
     pub(crate) voice: ss_core::Id,
 }
@@ -102,9 +103,31 @@ impl World {
             silent,
             key,
             address,
+            fingerprint,
             store,
             voice,
         }
+    }
+
+    /// Add another member's desktop, signed in through the same proxy.
+    pub(crate) async fn join_as_guest(&self, owner: &Client, state: &AppState) {
+        let invite = owner
+            .create_invite(v1::CreateInvite {
+                max_uses: Some(1),
+                expires_at: None,
+            })
+            .await
+            .unwrap();
+        state.pins.set(&self.key, self.fingerprint).unwrap();
+        let client = Client::connect_with_storage(
+            self.address.clone(),
+            member(&self.address, "guest", &invite.code),
+            state.pins.clone(),
+            state.storage.clone(),
+        )
+        .await
+        .unwrap();
+        state.clients().insert(client).unwrap();
     }
 
     pub(crate) async fn join_voice(&self, state: &AppState) {
