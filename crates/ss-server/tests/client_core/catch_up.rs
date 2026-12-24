@@ -63,6 +63,8 @@ impl Away {
                 .send_message(post(self.general, content))
                 .await
                 .unwrap();
+            // Message ids only sort by time across different milliseconds.
+            tokio::time::sleep(Duration::from_millis(2)).await;
         }
         assert_ne!(
             self.member.state().read().connection,
