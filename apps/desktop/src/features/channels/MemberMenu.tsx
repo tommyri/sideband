@@ -1,6 +1,7 @@
 import { ParticipantAvatar } from './ParticipantAvatar'
 import { MemberTimeout } from './MemberTimeout'
 import { openDm } from '../dm/api'
+import { isOwnDm } from '../dm/model'
 import { errorText } from '../chat/api'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { MemberView } from '../../lib/generated/MemberView'
@@ -36,9 +37,14 @@ export function MemberMenu({
   const [confirm, setConfirm] = useState<'kick' | 'ban' | null>(null)
   const [reason, setReason] = useState('')
   const [copied, setCopied] = useState(false)
-  const canMessage =
-    !timedOut || view.directMessages.some((dm) => dm.kind === 4 && dm.memberIds.includes(member.id))
   const own = member.id === view.ownUserId
+  // A timeout leaves existing conversations open. Every DM includes you, so
+  // your own is the one nobody else is in.
+  const canMessage =
+    !timedOut ||
+    view.directMessages.some((dm) =>
+      own ? isOwnDm(dm, member.id) : dm.kind === 4 && dm.memberIds.includes(member.id),
+    )
   const inVoice = view.participants.some((p) => p.userId === member.id)
   const serverMuted = view.participants.some((p) => p.userId === member.id && p.serverMuted)
   useLayoutEffect(() => {
@@ -120,7 +126,7 @@ export function MemberMenu({
           {!connected ? 'Disconnected' : inVoice ? 'In voice' : member.presence}
         </p>
         {member.activity && <p>{member.activity}</p>}
-        <div className={own ? undefined : 'field-row'}>
+        <div className="field-row">
           <button
             className="button secondary"
             onClick={() => {
@@ -132,22 +138,20 @@ export function MemberMenu({
           >
             {copied ? 'User ID copied' : 'Copy user ID'}
           </button>
-          {!own && (
-            <button
-              className="button secondary"
-              disabled={busy || !canMessage}
-              onClick={() => {
-                setDmBusy(true)
-                setDmError('')
-                void openDm(server, member.id)
-                  .then(close)
-                  .catch((e) => setDmError(errorText(e)))
-                  .finally(() => setDmBusy(false))
-              }}
-            >
-              {dmBusy ? 'Opening…' : 'Message'}
-            </button>
-          )}
+          <button
+            className="button secondary"
+            disabled={busy || !canMessage}
+            onClick={() => {
+              setDmBusy(true)
+              setDmError('')
+              void openDm(server, member.id)
+                .then(close)
+                .catch((e) => setDmError(errorText(e)))
+                .finally(() => setDmBusy(false))
+            }}
+          >
+            {dmBusy ? 'Opening…' : own ? 'Message yourself' : 'Message'}
+          </button>
         </div>
         {dmError && <p role="alert">{dmError}</p>}
         {own ? (

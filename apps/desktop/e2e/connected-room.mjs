@@ -517,7 +517,7 @@ export function connectRoom(options) {
             ownUserId: 'jules',
             ownIdentity: args.serverId === 'server-0' ? secondIdentity : connectedIdentity,
             channels: orderedChannels().filter((room) => !hidden.has(room.id)),
-            directMessages: options.directMessages ?? [],
+            directMessages: [...(options.directMessages ?? [])],
             moreDirectMessages: false,
             members,
             participants: [
@@ -578,6 +578,25 @@ export function connectRoom(options) {
             canManageRoom: true,
           })
           return id
+        }
+        case 'dm_action': {
+          // Opens the signed-in member's own conversation, as the server does.
+          const { kind, userIds } = args.action
+          if (kind !== 'create' || userIds.join() !== 'jules')
+            throw new Error('Unexpected dm_action')
+          options.directMessages ??= []
+          if (!options.directMessages.some((dm) => dm.id === 'notes'))
+            options.directMessages.push({
+              id: 'notes',
+              kind: 4,
+              name: '',
+              memberIds: ['jules'],
+              lastActivity: Date.now(),
+              unread: false,
+              unreadCount: 0,
+              mentions: 0,
+            })
+          return { channelId: 'notes', warning: null }
         }
         case 'get_posting_status':
           return { timeoutUntil: null, slowModeUntil: null, serverTime: Date.now(), reason: '' }

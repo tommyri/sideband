@@ -448,11 +448,12 @@ Reparent or reorder a channel.
 
 Open a DM or a group DM.
 One other user returns the existing 1:1 channel for that unordered pair.
+Only the sender's own id returns their own DM, whose one member is them.
 Two to nine other users always create a new group DM.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
-| `user_ids` | 1 | `bytes` | `repeated` | Other participant user ids. The sender is included by the server. |
+| `user_ids` | 1 | `bytes` | `repeated` | Participant user ids. The sender is included by the server; their own id counts only when it is the only one. |
 
 ### `LeaveDm`
 

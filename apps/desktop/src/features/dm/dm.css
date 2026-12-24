@@ -286,6 +286,12 @@
 .dm-placeholder {
   margin: auto;
 }
+/* Fills the message area, which is not a grid like the inbox. */
+.own-dm-empty {
+  box-sizing: border-box;
+  min-height: 100%;
+  align-content: center;
+}
 .dm-placeholder svg {
   width: 56px;
   height: 56px;
