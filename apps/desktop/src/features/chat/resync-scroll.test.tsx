@@ -186,7 +186,7 @@ function reconnecting(first: BridgeMessage[]) {
         (within(list).queryAllByRole('listitem').length +
           within(list).queryAllByText('Newer messages are not loaded yet.').length),
     },
-    clientHeight: { value: 200 },
+    clientHeight: { get: () => 200, configurable: true },
   })
   const scrollTo = (top: number) => {
     list.scrollTop = top
@@ -293,6 +293,111 @@ it('keeps offering newer messages while catch-up fails and reads on from there',
   expect(chat.list.scrollTop).toBe(200)
   expect(virtual.scrollToEnd).not.toHaveBeenCalled()
   expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
+})
+
+// Edits `text` in a conversation that is scrolled up, and leaves it unsaved.
+async function editOld(text: string) {
+  const row = (await screen.findByText(text)).closest<HTMLElement>('[role="listitem"]')!
+  fireEvent.click(within(row).getByRole('button', { name: 'More actions' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+  const box = screen.getByRole('textbox', { name: 'Message' })
+  expect(box).toHaveFocus()
+  fireEvent.change(box, { target: { value: 'edited' } })
+}
+const today = (...ids: string[]) => run(...ids).map((m) => ({ ...m, createdAt: Date.now() }))
+const editRequest = expect.objectContaining({
+  action: expect.objectContaining({ kind: 'edit', message: '02', content: 'edited' }),
+})
+
+it('stays at an old message after saving its edit, and returns to the message box', async () => {
+  const chat = reconnecting(today(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(100)
+  await editOld('message 02')
+  virtual.scrollToEnd.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: 'Save edit' }))
+  await waitFor(() => expect(screen.queryByText('Editing message')).toBeNull())
+  expect(invokeBridge).toHaveBeenCalledWith('chat_action', editRequest)
+  const [first, second, ...rest] = today(...four)
+  await chat.cache({
+    messages: [first!, { ...second!, content: 'edited', editedAt: 1 }, ...rest],
+    latest: true,
+  })
+  expect(screen.getByText('edited')).toBeInTheDocument()
+  expect(chat.list.scrollTop).toBe(100)
+  expect(virtual.scrollToEnd).not.toHaveBeenCalled()
+  expect(virtual.scrollToIndex).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Jump to latest' })).toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus()
+})
+
+it('leaves focus where the person moved it while an edit was being saved', async () => {
+  const chat = reconnecting(today(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(100)
+  await editOld('message 02')
+  const snapshot = vi.mocked(invokeBridge).getMockImplementation()!
+  let saved!: () => void
+  vi.mocked(invokeBridge).mockImplementation((command, args) =>
+    (args as { action?: { kind: string } }).action?.kind === 'edit'
+      ? new Promise<void>((resolve) => {
+          saved = resolve
+        })
+      : snapshot(command, args),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Save edit' }))
+  await waitFor(() => expect(saved).toBeDefined())
+  chat.list.focus()
+  await act(async () => saved())
+  await new Promise(requestAnimationFrame)
+  expect(screen.queryByText('Editing message')).toBeNull()
+  expect(chat.list).toHaveFocus()
+})
+
+it('moves to the newest message after sending a new one', async () => {
+  const chat = reconnecting(today(...four))
+  await screen.findByText('message 04')
+  chat.scrollTo(100)
+  virtual.scrollToEnd.mockClear()
+  fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'new' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(virtual.scrollToEnd).toHaveBeenCalled())
+  expect(chat.list.scrollTop).toBe(chat.end())
+})
+
+it('keeps the newest message in view when the message box takes room from the list', async () => {
+  const resized = new Set<() => void>()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: () => void) {}
+      observe(element: Element) {
+        if (element.classList.contains('chat-scroll')) resized.add(this.callback)
+      }
+      unobserve() {}
+      disconnect() {
+        resized.delete(this.callback)
+      }
+    },
+  )
+  try {
+    const chat = reconnecting(today(...four))
+    await screen.findByText('message 04')
+    chat.scrollTo(chat.end())
+    const resize = (height: number) => {
+      vi.spyOn(chat.list, 'clientHeight', 'get').mockReturnValue(height)
+      act(() => resized.forEach((callback) => callback()))
+    }
+    resize(150)
+    expect(chat.list.scrollTop).toBe(250)
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).toBeNull()
+    // A reader who scrolled up keeps their place.
+    chat.scrollTo(100)
+    resize(100)
+    expect(chat.list.scrollTop).toBe(100)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 it('updates the quoted author and excerpt with the original and hides them when unavailable', async () => {
