@@ -8,6 +8,7 @@ import { invokeBridge } from '../../lib/tauri'
 import { receiveChatEvent } from '../chat/api'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { ChannelAdminSnapshot } from '../../lib/generated/ChannelAdminSnapshot'
+import { accessChanged, memberEvent, scoped } from './testEvents'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 vi.mock('../voice/store', () => ({ refreshVoice: vi.fn(async () => {}) }))
 const category = {
@@ -77,7 +78,10 @@ beforeEach(() => {
       command === 'channel_admin_snapshot' ? structuredClone(snapshot) : undefined,
     )
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 const mount = () =>
   render(<ChannelManager server="server" view={view} connected close={() => {}} />)
 const row = (name: string) =>
@@ -339,7 +343,7 @@ it('moves a category past an entire group without targeting a child or nesting c
   ])
 })
 
-it('cancels a drag on Escape, an external drop, or a snapshot change without closing the manager', async () => {
+it('cancels a drag on Escape, an external drop, or when its channel is deleted without closing the manager', async () => {
   vi.mocked(invokeBridge).mockResolvedValueOnce(grouped)
   const close = vi.fn()
   render(<ChannelManager server="server" view={view} connected close={close} />)
@@ -349,13 +353,86 @@ it('cancels a drag on Escape, an external drop, or a snapshot change without clo
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
   expect(row('Weekend')).not.toHaveAttribute('data-drop')
   fireEvent.drop(row('Weekend'), event)
-  drag('General')
-  expect(row('Lounge')).toHaveAttribute('data-moving', 'true')
+  drag('Weekend')
+  expect(row('Weekend')).toHaveAttribute('data-moving', 'true')
   act(() =>
     receiveChatEvent({ serverId: 'server', occurredAtMs: 0, event: { kind: 'channelsChanged' } }),
   )
   await waitFor(() => expect(screen.queryByText('Weekend')).toBeNull())
-  fireEvent.drop(row('Category'), event)
+  expect(screen.getByRole('status')).not.toHaveTextContent('Esc to cancel')
+  fireEvent.drop(row('Lounge'), event)
   expect(actionCalls()).toHaveLength(0)
   expect(close).not.toHaveBeenCalled()
+})
+
+const snapshotCalls = () =>
+  vi.mocked(invokeBridge).mock.calls.filter(([name]) => name === 'channel_admin_snapshot').length
+
+it('continues a drag through a status change and a background refresh', async () => {
+  scoped()
+  vi.mocked(invokeBridge).mockResolvedValueOnce(grouped)
+  mount()
+  await screen.findByText('Weekend')
+  const event = drag('Lounge')
+  fireEvent.dragOver(row('Weekend'), event)
+  await memberEvent()
+  expect(snapshotCalls()).toBe(1)
+  expect(row('Weekend')).toHaveAttribute('data-drop', 'into')
+  // Another admin renames a channel: only a changed list is read again.
+  vi.mocked(invokeBridge).mockResolvedValueOnce({
+    ...grouped,
+    channels: [category, { ...text, name: 'talk' }, voice, weekend],
+  })
+  await accessChanged()
+  expect(screen.getByText('talk')).toBeInTheDocument()
+  expect(row('Lounge')).toHaveAttribute('data-moving', 'true')
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+  await accessChanged()
+  expect(row('Lounge')).toHaveAttribute('data-moving', 'true')
+  fireEvent.dragOver(row('Weekend'), event)
+  fireEvent.drop(row('Weekend'), event)
+  await screen.findByText('Channel moved.')
+  expect(actionCalls()[0]![1]).toMatchObject({
+    action: { kind: 'move', channel: 'voice', parentId: 'weekend', position: 0 },
+  })
+})
+it('keeps an open editor through a failed refresh and still reports a real conflict', async () => {
+  scoped()
+  mount()
+  await screen.findByText('Lounge')
+  fireEvent.click(within(row('chat')).getByRole('button', { name: 'Edit' }))
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'my draft' } })
+  await memberEvent()
+  expect(snapshotCalls()).toBe(1)
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+  await accessChanged()
+  expect(screen.getByRole('alert')).toHaveTextContent('Timed out')
+  expect(screen.getByLabelText('Name')).toHaveValue('my draft')
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  vi.mocked(invokeBridge).mockResolvedValueOnce({ ...snapshot, channels: [category, voice] })
+  await accessChanged()
+  expect(screen.getByRole('alert')).toHaveTextContent('This channel changed or was removed')
+  expect(screen.getByLabelText('Name')).toHaveValue('my draft')
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+})
+it.each(['refused', 'revoked'])('removes the channels and an open editor when %s', async (how) => {
+  scoped()
+  const app = mount()
+  await screen.findByText('Lounge')
+  fireEvent.click(within(row('chat')).getByRole('button', { name: 'Edit' }))
+  if (how === 'refused') {
+    vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'forbidden', message: 'Refused' })
+    await accessChanged()
+  } else
+    app.rerender(
+      <ChannelManager
+        server="server"
+        view={{ ...view, canManageChannels: false }}
+        connected
+        close={() => {}}
+      />,
+    )
+  expect(screen.queryByLabelText('Name')).toBeNull()
+  expect(screen.queryByRole('table')).toBeNull()
+  expect(screen.getByRole('alert')).toBeInTheDocument()
 })

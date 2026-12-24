@@ -5,8 +5,10 @@ import { parseInvitationLink, parseServerInvitation } from '../onboarding/invita
 import { InviteManager } from './InviteManager'
 import { canRevoke, inviteStatus, parseUses } from './invites'
 import { invokeBridge } from '../../lib/tauri'
+import type { MemberView } from '../../lib/generated/MemberView'
 import type { InviteView } from '../../lib/generated/InviteView'
 import type { ServerView } from '../../lib/generated/ServerView'
+import { accessChanged, guest, memberEvent, scoped } from './testEvents'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 const server = {
   id: 'server',
@@ -69,6 +71,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
 })
 it('resolves status and revoke permissions exactly like the server', () => {
@@ -219,7 +222,7 @@ it('paginates from the oldest id and clears metadata when access is lost', async
   vi.mocked(invokeBridge)
     .mockResolvedValueOnce(page)
     .mockResolvedValueOnce([row])
-    .mockRejectedValueOnce({ message: 'Access removed' })
+    .mockRejectedValueOnce({ code: 'forbidden', message: 'Access removed' })
   render(<InviteManager server={server} view={view} connected close={() => {}} />)
   fireEvent.click(await screen.findByRole('button', { name: 'Load older invites' }))
   await screen.findByText('00000001')
@@ -366,4 +369,32 @@ it('ignores late clipboard errors after editing the destination', async () => {
     code,
     identity,
   })
+})
+
+it('ignores status changes and refreshes the use counts when someone joins', async () => {
+  scoped()
+  const show = (members: MemberView[]) => (
+    <InviteManager server={server} view={{ ...view, members }} connected close={() => {}} />
+  )
+  const app = render(show([]))
+  await screen.findByText('0 / 1')
+  vi.mocked(invokeBridge).mockClear()
+  await memberEvent()
+  expect(invokeBridge).not.toHaveBeenCalled()
+  vi.mocked(invokeBridge).mockResolvedValue([{ ...row, uses: 1 }])
+  app.rerender(show([guest]))
+  await screen.findByText('Used up')
+  expect(invokeBridge).toHaveBeenCalledTimes(1)
+  app.rerender(show([{ ...guest, presence: 'online', displayName: 'Robin' }]))
+  await memberEvent()
+  expect(invokeBridge).toHaveBeenCalledTimes(1)
+})
+it('keeps the list when a background refresh fails', async () => {
+  scoped()
+  render(<InviteManager server={server} view={view} connected close={() => {}} />)
+  await screen.findByText('00000001')
+  vi.mocked(invokeBridge).mockRejectedValueOnce({ code: 'timeout', message: 'Timed out' })
+  await accessChanged()
+  expect(screen.getByRole('alert')).toHaveTextContent('Timed out')
+  expect(screen.getByText('00000001')).toBeInTheDocument()
 })

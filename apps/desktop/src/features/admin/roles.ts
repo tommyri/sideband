@@ -1,5 +1,6 @@
 import { invokeBridge } from '../../lib/tauri'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
+import type { MemberView } from '../../lib/generated/MemberView'
 import type { RoleAction } from '../../lib/generated/RoleAction'
 export type Override = { roleId: string; allow: string; deny: string }
 export const roleSnapshot = (serverId: string) =>
@@ -87,6 +88,17 @@ export function memberName(name: string) {
   return name.replace(/ \(@[^)]+\)$/, '')
 }
 
+// Profile changes don't refresh the snapshot, so take names from the live view.
+export function withCurrentNames(data: RoleSnapshot, members: MemberView[]): RoleSnapshot {
+  const names = new Map(
+    members.map((m) => [
+      m.id,
+      m.displayName ? m.displayName + ' (@' + m.username + ')' : m.username,
+    ]),
+  )
+  return { ...data, members: data.members.map((m) => ({ ...m, name: names.get(m.id) ?? m.name })) }
+}
+
 export const channelName = (channel: { kind: number; name: string }) =>
   (channel.kind === 2 ? '#' : '') + channel.name
 export const channelType = (channel: { kind: number; inviteOnly?: boolean }) =>
@@ -112,6 +124,9 @@ export function heldPermissions(data: RoleSnapshot, own: string) {
 
 export type Editor = {
   data: RoleSnapshot
+  /** Identifies the read behind `data`. Requests that depend on it are keyed
+   * to this, because `data` also follows members' names. */
+  snapshot: RoleSnapshot
   busy: boolean
   dirty: boolean
   failed: string
