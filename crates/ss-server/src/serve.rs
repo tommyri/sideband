@@ -62,12 +62,24 @@ pub async fn rotate(data_dir: PathBuf) -> Result<(), Error> {
     Ok(())
 }
 
-/// Online database snapshot plus the attachments tree.
-pub async fn backup(data_dir: PathBuf, destination: PathBuf) -> Result<(), Error> {
+/// Online database snapshot plus the attachments tree. False when the backup
+/// was saved without attachment files that are missing from the disk.
+pub async fn backup(data_dir: PathBuf, destination: PathBuf) -> Result<bool, Error> {
     let pool = Pool::open(data_dir.join("socialspeak.db")).await?;
-    backup::write(&pool, &data_dir, &destination).await?;
-    println!("backup: {}", destination.display());
-    Ok(())
+    let report = backup::write(&pool, &data_dir, &destination).await?;
+    for path in &report.missing {
+        eprintln!("backup: attachment file is missing: {path}");
+    }
+    if let Some(error) = report.unflushed {
+        eprintln!("backup: saved, but its folder could not be flushed to disk: {error}");
+    }
+    let destination = destination.display();
+    match report.missing.len() {
+        0 => println!("backup: {destination}"),
+        1 => println!("backup: {destination} (incomplete: 1 attachment file missing)"),
+        count => println!("backup: {destination} (incomplete: {count} attachment files missing)"),
+    }
+    Ok(report.missing.is_empty())
 }
 
 /// Authenticated QUIC, public HTTP, and the internal listener.

@@ -57,7 +57,7 @@ const MAX_STATED_WAIT: Duration = Duration::from_mins(10);
 const REPLAY_WINDOW: Duration = Duration::from_mins(4);
 /// Pages fetched per channel when resyncing after a reconnect.
 const RESYNC_PAGES: usize = 4;
-/// `429` refusals one resync page waits out before its channel is deferred.
+/// `429` refusals one resync page waits out before the resync backs off.
 const RESYNC_RATE_LIMITS: u32 = 3;
 
 /// One host, QUIC port, and HTTPS port. HTTPS uses the QUIC identity's pin.
@@ -104,7 +104,8 @@ pub enum Credentials {
     Profile(Box<crate::profile::ProfileCredentials>),
     /// A bot token (`docs/bots.md`). Reconnects use it again; it is never
     /// saved to `Storage`, and HTTPS history needs a session, so a bot's
-    /// cached history is not re-read after a reconnect.
+    /// cached history is not re-read after a reconnect and messages sent in
+    /// between stay a gap.
     Bot(String),
 }
 
@@ -895,7 +896,7 @@ impl Runner {
         let token = self.auth.read().as_ref()?.http_token.clone();
         Some(Resync::start(
             move || crate::history::History::new(&address, trust, &token),
-            self.store.read().generation,
+            self.store.clone(),
             floors,
             self.events.clone(),
         ))
@@ -1005,16 +1006,16 @@ impl Runner {
                 }
                 page = next_page(resync), if resync.is_some() => match (page, resync.as_ref()) {
                     (Some(page), Some(active)) => {
-                        let channel = page.channel;
-                        let messages = active.reconcile(page.messages);
-                        let live = |key: &ss_core::Id| active.live.contains_key(key);
-                        if self
-                            .store
-                            .resync(active.generation, channel, page.span, messages, live)
-                            .is_ok()
-                        {
+                        let ResyncPage { channel, span, messages, merged } = page;
+                        let live = active.live.take();
+                        let messages = reconcile(&live, messages);
+                        let held = |key: &ss_core::Id| live.contains_key(key);
+                        let result =
+                            self.store.resync(active.generation, channel, span, messages, held);
+                        if result.is_ok() {
                             let _ = self.events.send(ClientEvent::MessagesChanged { channel });
                         }
+                        let _ = merged.send(result.is_ok());
                     }
                     _ => *resync = None,
                 },
@@ -1027,7 +1028,7 @@ impl Runner {
         resync: &mut Option<Resync>,
     ) -> Result<bool, Error> {
         if let Some(active) = resync {
-            active.observe(&event);
+            active.live.observe(&event);
         }
         self.event(event)
     }
@@ -1535,97 +1536,81 @@ struct ResyncPage {
     channel: ss_core::Id,
     span: crate::state::Span,
     messages: Vec<v1::Message>,
+    /// Told whether the page was merged; `false` when the channel is gone.
+    merged: oneshot::Sender<bool>,
 }
 
 /// Re-reads the cached messages of every channel once the client is
-/// `Connected` again, newest page first. Each page replaces the cached
-/// messages in its id range, so edits and deletes made while offline show,
-/// and new messages come in with it. A channel stops at the page that
-/// reaches its oldest cached message, at its first message, or after
-/// [`RESYNC_PAGES`] pages; then anything older is dropped, so the cache
-/// never holds a silent gap and older history loads on demand. Pages
-/// merge between live events; dropping this (the connection ended) aborts
-/// the fetch.
+/// `Connected` again, newest page first and the displayed channel before the
+/// others. Each page replaces the cached messages in its id range, so edits
+/// and deletes made while offline show, and new messages come in with it. A
+/// channel stops at the page that reaches its oldest cached message, at its
+/// first message, or after [`RESYNC_PAGES`] pages; then anything older is
+/// dropped and loads again on demand.
+///
+/// Until a channel's first page is merged its cache does not reach the
+/// newest message ([`crate::state::Segment::latest`]), so messages missed
+/// while offline are a gap a host can see and fill. A page that fails is
+/// tried again, see [`CatchUp::run`]. Pages merge between live events;
+/// dropping this (the connection ended) aborts the fetch and its retries.
 struct Resync {
     generation: u64,
     pages: mpsc::Receiver<ResyncPage>,
     task: JoinHandle<()>,
-    /// Live creates and edits (`Some`) and deletes (`None`) seen since the
-    /// fetch began. They are at least as new as any page fetched before them.
-    live: HashMap<ss_core::Id, Option<v1::Message>>,
+    live: LiveChanges,
 }
 
 impl Resync {
     fn start(
-        build_history: impl FnOnce() -> Result<crate::history::History, Error> + Send + 'static,
-        generation: u64,
+        build_history: impl Fn() -> Result<crate::history::History, Error>
+        + Clone
+        + Send
+        + Sync
+        + 'static,
+        store: StateStore,
         floors: Vec<(ss_core::Id, ss_core::Id)>,
         events: broadcast::Sender<ClientEvent>,
     ) -> Self {
         let (sender, pages) = mpsc::channel(1);
-        let task = tokio::spawn(async move {
-            let deferred = |error: &dyn std::fmt::Display| {
-                let _ = events.send(ClientEvent::Notice(format!(
-                    "Message resync deferred: {error}"
-                )));
-            };
-            // Building the HTTPS client synchronously here can stall the
-            // newly spawned media pump on the same runtime worker.
-            let history = match tokio::task::spawn_blocking(build_history).await {
-                Ok(Ok(history)) => history,
-                Ok(Err(error)) => return deferred(&error),
-                Err(_) => return deferred(&"history setup failed"),
-            };
-            for (channel, floor) in floors {
-                let mut before = None;
-                for fetched in 1..=RESYNC_PAGES {
-                    let (messages, partial) = match resync_page(&history, channel, before).await {
-                        Ok(page) => (page.messages, page.partial),
-                        Err(error) => {
-                            deferred(&error);
-                            break;
-                        }
-                    };
-                    let oldest = messages
-                        .first()
-                        .and_then(|first| crate::state::id(&first.id).ok());
-                    let start = messages.len() < 50 && !partial;
-                    let covered = oldest.is_none_or(|oldest| oldest <= floor);
-                    let budget = fetched == RESYNC_PAGES;
-                    let span = crate::state::Span {
-                        // At the channel's first message, or out of pages:
-                        // nothing older stays.
-                        from: if start || (budget && !covered) {
-                            None
-                        } else {
-                            oldest
-                        },
-                        before,
-                    };
-                    let page = ResyncPage {
-                        channel,
-                        span,
-                        messages,
-                    };
-                    if sender.send(page).await.is_err() {
-                        return;
-                    }
-                    if start || covered || budget {
-                        break;
-                    }
-                    before = oldest;
-                }
-            }
-        });
+        let generation = store.read().generation;
+        let live = LiveChanges::default();
+        let catch_up = CatchUp {
+            build_history,
+            history: None,
+            store,
+            pages: sender,
+            live: live.clone(),
+            missed: floors.into_iter().map(Missed::new).collect(),
+            failures: 0,
+        };
         Self {
             generation,
             pages,
-            task,
-            live: HashMap::new(),
+            task: tokio::spawn(catch_up.run(events)),
+            live,
         }
     }
+}
 
-    fn observe(&mut self, event: &v1::ServerEnvelope) {
+/// Live creates and edits (`Some`) and deletes (`None`) seen since the
+/// outstanding page was asked for, which that page may predate. Nothing is
+/// recorded between requests: the server stores a change before it sends
+/// the event, so a page asked for later has it.
+#[derive(Clone, Default)]
+struct LiveChanges(Arc<parking_lot::Mutex<Option<Superseded>>>);
+
+type Superseded = HashMap<ss_core::Id, Option<v1::Message>>;
+
+impl LiveChanges {
+    fn begin(&self) {
+        *self.0.lock() = Some(HashMap::new());
+    }
+
+    fn take(&self) -> Superseded {
+        self.0.lock().take().unwrap_or_default()
+    }
+
+    fn observe(&self, event: &v1::ServerEnvelope) {
         let (message, gone) = match &event.msg {
             Some(
                 Event::MessageCreated(v1::MessageCreated {
@@ -1643,48 +1628,228 @@ impl Resync {
             })) => (message, true),
             _ => return,
         };
-        if let Ok(key) = crate::state::id(&message.id) {
-            self.live.insert(key, (!gone).then(|| message.clone()));
+        if let Some(live) = self.0.lock().as_mut()
+            && let Ok(key) = crate::state::id(&message.id)
+        {
+            live.insert(key, (!gone).then(|| message.clone()));
         }
-    }
-
-    /// Replace page entries that a live edit or delete has already superseded.
-    fn reconcile(&self, page: Vec<v1::Message>) -> Vec<v1::Message> {
-        page.into_iter()
-            .filter_map(|message| {
-                match crate::state::id(&message.id)
-                    .ok()
-                    .and_then(|key| self.live.get(&key))
-                {
-                    Some(live) => live.clone(),
-                    None => Some(message),
-                }
-            })
-            .collect()
     }
 }
 
-/// One resync page. A `429` waits as long as the server says, plus up to a
-/// quarter more so clients behind one address spread out, as a refused
-/// resume does; after [`RESYNC_RATE_LIMITS`] of them the channel is deferred.
-async fn resync_page(
-    history: &crate::history::History,
-    channel: ss_core::Id,
-    before: Option<ss_core::Id>,
-) -> Result<crate::history::Page, Error> {
-    let mut refused = 0;
-    loop {
-        match history.page(channel, before, None, None).await {
-            Err(Error::Server {
-                code, retry_after, ..
-            }) if code == i32::from(v1::ErrorCode::RateLimited) && refused < RESYNC_RATE_LIMITS => {
-                refused += 1;
-                let wait = retry_after.unwrap_or(Duration::from_secs(1));
-                tokio::time::sleep(stated_delay(wait)).await;
+/// Replace page entries that a live edit or delete has already superseded.
+fn reconcile(live: &Superseded, page: Vec<v1::Message>) -> Vec<v1::Message> {
+    page.into_iter()
+        .filter_map(|message| {
+            match crate::state::id(&message.id)
+                .ok()
+                .and_then(|key| live.get(&key))
+            {
+                Some(live) => live.clone(),
+                None => Some(message),
             }
-            result => return result,
+        })
+        .collect()
+}
+
+/// A channel whose cached messages have not all been re-read yet.
+struct Missed {
+    channel: ss_core::Id,
+    /// The oldest cached message: how far back to read.
+    floor: ss_core::Id,
+    /// Pages merged so far, and where the next one ends.
+    pages: usize,
+    before: Option<ss_core::Id>,
+    failures: u32,
+    /// Asked for in this round.
+    tried: bool,
+}
+
+impl Missed {
+    const fn new((channel, floor): (ss_core::Id, ss_core::Id)) -> Self {
+        Self {
+            channel,
+            floor,
+            pages: 0,
+            before: None,
+            failures: 0,
+            tried: false,
         }
     }
+}
+
+/// The task behind a [`Resync`].
+struct CatchUp<B> {
+    build_history: B,
+    history: Option<crate::history::History>,
+    store: StateStore,
+    pages: mpsc::Sender<ResyncPage>,
+    live: LiveChanges,
+    missed: Vec<Missed>,
+    /// Failed rounds since a page was last merged.
+    failures: u32,
+}
+
+impl<B> CatchUp<B>
+where
+    B: Fn() -> Result<crate::history::History, Error> + Clone + Send + Sync + 'static,
+{
+    /// Rounds over the channels until none is left. After a round with a
+    /// failure the pause grows as a reconnect's does ([`backoff`], at most
+    /// 30 s), or lasts as long as the server asked if that is longer. The
+    /// host hears of the first failure only.
+    async fn run(mut self, events: broadcast::Sender<ClientEvent>) {
+        let mut told = false;
+        while let Err(error) = self.round().await {
+            if !told {
+                told = true;
+                let _ = events.send(ClientEvent::Notice(format!(
+                    "Message resync deferred: {error}"
+                )));
+            }
+            self.failures = self.failures.saturating_add(1);
+            let pause = backoff(self.failures);
+            let stated = stated_wait(&error).map_or(pause, stated_delay);
+            tokio::time::sleep(pause.max(stated)).await;
+        }
+    }
+
+    /// Ask for each channel once. The second failure ends the round: HTTPS
+    /// is then most likely down for all of them, and the displayed channel
+    /// should not wait for every other one to time out. A single failure
+    /// does not, so one unreadable channel holds up no other.
+    async fn round(&mut self) -> Result<(), Error> {
+        if self.history.is_none() {
+            // Building the HTTPS client synchronously here can stall the
+            // newly spawned media pump on the same runtime worker.
+            let history = tokio::task::spawn_blocking(self.build_history.clone())
+                .await
+                .map_err(|_| Error::Protocol("history setup failed"))??;
+            self.history = Some(history);
+        }
+        for missed in &mut self.missed {
+            missed.tried = false;
+        }
+        let mut failed = None;
+        while let Some(mut missed) = self.next() {
+            missed.tried = true;
+            if let Err(error) = self.read(&mut missed).await {
+                if self.store.displayed(missed.channel).is_none() {
+                    continue;
+                }
+                missed.failures = missed.failures.saturating_add(1);
+                self.missed.push(missed);
+                if failed.is_some() || rate_limited(&error) {
+                    return Err(error);
+                }
+                failed = Some(error);
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Take the next channel to ask for: the one displayed last, then those
+    /// that failed least. Channels the user can no longer read are dropped.
+    fn next(&mut self) -> Option<Missed> {
+        let store = &self.store;
+        self.missed
+            .retain(|missed| store.displayed(missed.channel).is_some());
+        let displayed = |missed: &Missed| store.displayed(missed.channel).unwrap_or(0);
+        let last = self.missed.iter().map(displayed).max()?;
+        let (at, _) = self
+            .missed
+            .iter()
+            .enumerate()
+            .filter(|(_, missed)| !missed.tried)
+            .min_by_key(|(_, missed)| {
+                let order = displayed(missed);
+                (order != last, missed.failures, std::cmp::Reverse(order))
+            })?;
+        Some(self.missed.remove(at))
+    }
+
+    /// Read a channel back from where it stopped, one merged page at a time.
+    async fn read(&mut self, missed: &mut Missed) -> Result<(), Error> {
+        loop {
+            let (messages, partial) = {
+                let page = self.page(missed.channel, missed.before).await?;
+                (page.messages, page.partial)
+            };
+            let oldest = messages
+                .first()
+                .and_then(|first| crate::state::id(&first.id).ok());
+            let start = messages.len() < 50 && !partial;
+            let covered = oldest.is_none_or(|oldest| oldest <= missed.floor);
+            let budget = missed.pages + 1 >= RESYNC_PAGES;
+            let span = crate::state::Span {
+                // At the channel's first message, or out of pages: nothing
+                // older stays.
+                from: if start || (budget && !covered) {
+                    None
+                } else {
+                    oldest
+                },
+                before: missed.before,
+            };
+            let (merged, outcome) = oneshot::channel();
+            let page = ResyncPage {
+                channel: missed.channel,
+                span,
+                messages,
+                merged,
+            };
+            // Not merged: the channel or the connection is gone.
+            if self.pages.send(page).await.is_err() || !outcome.await.unwrap_or(false) {
+                return Ok(());
+            }
+            self.failures = 0;
+            if start || covered || budget {
+                return Ok(());
+            }
+            missed.pages += 1;
+            missed.before = oldest;
+        }
+    }
+
+    /// One page. A `429` waits as long as the server says, plus up to a
+    /// quarter more so clients behind one address spread out, as a refused
+    /// resume does; after [`RESYNC_RATE_LIMITS`] of them it is a failure.
+    async fn page(
+        &self,
+        channel: ss_core::Id,
+        before: Option<ss_core::Id>,
+    ) -> Result<crate::history::Page, Error> {
+        let history = self.history.as_ref().ok_or(Error::Disconnected)?;
+        let mut refused = 0;
+        loop {
+            self.live.begin();
+            let result = history.page(channel, before, None, None).await;
+            if result.is_err() {
+                drop(self.live.take());
+            }
+            match result {
+                Err(error) if rate_limited(&error) && refused < RESYNC_RATE_LIMITS => {
+                    refused += 1;
+                    let wait = stated_wait(&error).unwrap_or(Duration::from_secs(1));
+                    tokio::time::sleep(stated_delay(wait)).await;
+                    if self.store.displayed(channel).is_none() {
+                        return Err(Error::StateChanged);
+                    }
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
+const fn stated_wait(error: &Error) -> Option<Duration> {
+    match error {
+        Error::Server { retry_after, .. } => *retry_after,
+        _ => None,
+    }
+}
+
+fn rate_limited(error: &Error) -> bool {
+    matches!(error, Error::Server { code, .. } if *code == i32::from(v1::ErrorCode::RateLimited))
 }
 
 impl Drop for Resync {

@@ -91,6 +91,23 @@ pub async fn set_message(
     .await)?)
 }
 
+/// Attaches an unused file to a message. `false` when the file is gone or
+/// already on a message, so a file never moves from one message to another.
+pub(crate) async fn claim(
+    conn: &mut SqliteConnection,
+    id: Id,
+    message_id: Id,
+) -> Result<bool, Error> {
+    let result = db(sqlx::query(
+        "UPDATE attachments SET message_id = ? WHERE id = ? AND message_id IS NULL",
+    )
+    .bind(message_id)
+    .bind(id)
+    .execute(&mut *conn)
+    .await)?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// Attachments on a message, oldest id first.
 pub async fn list_for_message(
     conn: &mut SqliteConnection,
@@ -247,7 +264,7 @@ pub(crate) async fn is_photo(conn: &mut SqliteConnection, id: Id) -> Result<bool
 
 #[cfg(test)]
 mod tests {
-    use super::{NewAttachment, delete, get, insert, list_for_message, set_message};
+    use super::{NewAttachment, claim, delete, get, insert, list_for_message, set_message};
     use crate::db::testing;
 
     #[tokio::test]
@@ -283,7 +300,24 @@ mod tests {
             list_for_message(&mut conn, message.id).await.unwrap()[0].id,
             created.id
         );
+        let other = testing::message(&mut conn, 5, channel.id, user.id).await;
+        assert!(!claim(&mut conn, created.id, other.id).await.unwrap());
+        assert_eq!(
+            get(&mut conn, created.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .message_id,
+            Some(message.id)
+        );
+        set_message(&mut conn, created.id, None).await.unwrap();
+        assert!(claim(&mut conn, created.id, other.id).await.unwrap());
+        assert_eq!(
+            list_for_message(&mut conn, other.id).await.unwrap()[0].id,
+            created.id
+        );
         delete(&mut conn, created.id).await.unwrap();
         assert!(get(&mut conn, created.id).await.unwrap().is_none());
+        assert!(!claim(&mut conn, created.id, other.id).await.unwrap());
     }
 }

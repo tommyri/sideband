@@ -201,9 +201,21 @@ impl StateStore {
     /// Other channels retain the normal bounded live window. Edits/deletions
     /// still update this cache in control-stream order.
     pub fn retain_loaded_messages(&self, channel: Id) {
-        if let Some(cache) = self.0.write().messages.get_mut(&channel) {
+        let mut state = self.0.write();
+        let last = state.messages.values().map(MessageCache::displayed).max();
+        if let Some(cache) = state.messages.get_mut(&channel) {
             cache.retain_loaded();
+            if last != Some(cache.displayed()) || last == Some(0) {
+                cache.set_displayed(last.unwrap_or(0) + 1);
+            }
         }
+    }
+    /// How recently a host displayed `channel` (higher is later, 0 is
+    /// never), or `None` once its cached messages or access to it are gone.
+    pub(crate) fn displayed(&self, channel: Id) -> Option<u64> {
+        let state = self.0.read();
+        crate::authority::ChatRights::of(&state, channel)?;
+        state.messages.get(&channel).map(MessageCache::displayed)
     }
     /// Owned copy for hosts that cannot retain a read guard.
     pub fn snapshot(&self) -> State {
@@ -301,6 +313,11 @@ impl StateStore {
             next.messages.retain(|channel, _| {
                 next.channels.contains_key(channel) || next.direct_messages.contains_key(channel)
             });
+            // Messages sent in between are in neither the cache nor the
+            // snapshot.
+            for cache in next.messages.values_mut() {
+                cache.disconnected();
+            }
         }
         next.revision = state.revision.wrapping_add(1);
         next.emoji = std::mem::take(&mut state.emoji);
@@ -437,19 +454,14 @@ impl StateStore {
         Ok(rows)
     }
 
-    /// Channels with cached messages and the oldest cached id: how far back
-    /// a reconnect resync re-reads each one.
+    /// Loaded channels and the oldest cached id: how far back a reconnect
+    /// resync re-reads each one.
     pub(crate) fn resync_floors(&self) -> Vec<(Id, Id)> {
         self.0
             .read()
             .messages
             .iter()
-            .filter_map(|(&channel, cache)| {
-                cache
-                    .oldest()
-                    .and_then(|message| id(&message.id).ok())
-                    .map(|floor| (channel, floor))
-            })
+            .filter_map(|(&channel, cache)| cache.floor().map(|floor| (channel, floor)))
             .collect()
     }
 

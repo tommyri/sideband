@@ -49,7 +49,7 @@ const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name,
 
 /// Inserts a message and its mentions.
 pub async fn insert(conn: &mut SqliteConnection, message: NewMessage) -> Result<Message, Error> {
-    insert_inner(conn, message, None, None, None).await
+    insert_inner(conn, message, None).await
 }
 
 /// Inserts the message and its reconnect nonce in one transaction.
@@ -60,18 +60,32 @@ pub async fn insert_with_nonce(
     nonce: &str,
     now: Timestamp,
 ) -> Result<Message, Error> {
-    insert_inner(conn, message, Some((user_id, nonce, now)), None, None).await
+    insert_inner(conn, message, Some((user_id, nonce, now))).await
 }
 
-pub(crate) async fn insert_inner(
+async fn insert_inner(
     conn: &mut SqliteConnection,
+    message: NewMessage,
+    nonce: Option<(Id, &str, Timestamp)>,
+) -> Result<Message, Error> {
+    let mut tx = db(conn.begin().await)?;
+    let stored = insert_rows(&mut tx, message, nonce, None, None).await?;
+    db(tx.commit().await)?;
+    crate::observe::record_message();
+    Ok(stored)
+}
+
+/// Writes the message, its emoji references, mentions and nonce. The caller
+/// owns the transaction, links any files in it, and calls
+/// [`crate::observe::record_message`] once it has committed.
+pub(crate) async fn insert_rows(
+    tx: &mut SqliteConnection,
     message: NewMessage,
     nonce: Option<(Id, &str, Timestamp)>,
     selected: Option<&[Binding]>,
     gif_id: Option<&str>,
 ) -> Result<Message, Error> {
     let created_at = Timestamp::now().as_millis();
-    let mut tx = db(conn.begin().await)?;
     db(sqlx::query(
         "INSERT INTO messages
          (id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, created_at, mentions_everyone)
@@ -89,15 +103,13 @@ pub(crate) async fn insert_inner(
     .bind(i64::from(message.mentions_everyone))
     .execute(&mut *tx)
     .await)?;
-    let refs = emoji_refs::resolve(&mut tx, &message.content, None, selected).await?;
-    emoji_refs::save(&mut tx, message.id, &refs).await?;
-    replace_mentions(&mut tx, message.id, &message.mentions).await?;
+    let refs = emoji_refs::resolve(tx, &message.content, None, selected).await?;
+    emoji_refs::save(tx, message.id, &refs).await?;
+    replace_mentions(tx, message.id, &message.mentions).await?;
     if let Some((user_id, nonce, now)) = nonce {
-        remember_nonce(&mut tx, user_id, nonce, message.id, now).await?;
+        remember_nonce(tx, user_id, nonce, message.id, now).await?;
     }
-    db(tx.commit().await)?;
-    crate::observe::record_message();
-    get(conn, message.id).await?.ok_or(Error::NotFound)
+    get(tx, message.id).await?.ok_or(Error::NotFound)
 }
 
 /// Loads a message by id, including soft-deleted rows.

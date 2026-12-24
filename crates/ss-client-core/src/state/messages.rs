@@ -130,7 +130,8 @@ pub struct Segment<'a> {
     /// Nothing older than the first message exists.
     pub start: bool,
     /// Nothing newer than the last message exists: the run reaches the live
-    /// edge, so new messages appear at its end.
+    /// edge, so new messages appear at its end. After a reconnect no run
+    /// does until a page of newer messages has loaded.
     pub latest: bool,
 }
 
@@ -155,6 +156,9 @@ pub struct MessageCache {
     /// back as another adds the same emoji), so a list of names is read
     /// again when this moves. Kept while the message is cached.
     reacted: BTreeMap<Id, u32>,
+    /// Set each time a host displays the channel, above every other
+    /// channel's: the highest was displayed last. 0 for never.
+    displayed: u64,
 }
 impl MessageCache {
     pub(super) fn ticket(&mut self) -> PageTicket {
@@ -191,6 +195,36 @@ impl MessageCache {
     /// loaded history, so the rolling live window cannot create visible gaps.
     pub(super) fn retain_loaded(&mut self) {
         self.history.extend(self.recent.clone());
+    }
+    pub(super) const fn displayed(&self) -> u64 {
+        self.displayed
+    }
+    pub(super) const fn set_displayed(&mut self, order: u64) {
+        self.displayed = order;
+    }
+    /// The connection was replaced, so newer messages may be missing: the
+    /// newest range ends at its last cached message until a page read since
+    /// then reaches the newest. Live messages start a range of their own.
+    pub(super) fn disconnected(&mut self) {
+        let Some((&from, &to)) = self.known.last_key_value() else {
+            return;
+        };
+        if to == LATEST {
+            let last = [&self.recent, &self.history, &self.deleted]
+                .into_iter()
+                .filter_map(|rows| rows.range(from..).next_back())
+                .map(|(key, _)| *key)
+                .max();
+            self.known.insert(from, last.unwrap_or(from));
+        }
+    }
+    /// The oldest cached id, or the highest id for a channel that was loaded
+    /// and is empty: any page reaches that. `None` when nothing was loaded.
+    pub(super) fn floor(&self) -> Option<Id> {
+        match self.oldest() {
+            Some(message) => id(&message.id).ok(),
+            None => (!self.known.is_empty()).then_some(LATEST),
+        }
     }
     /// Number retained from live traffic (at most 200).
     pub fn recent_len(&self) -> usize {
@@ -535,8 +569,13 @@ impl MessageCache {
         // does. Dropped older messages are then simply not cached.
         let from = span.from.or(first).unwrap_or(Id::nil());
         if span.from.is_none() {
-            // Out of pages: what was older is gone, and so is its coverage.
-            self.known.retain(|_, end| *end >= from);
+            // Out of pages: what was older is gone, and so is its coverage,
+            // also in a range that reaches into the page.
+            self.known = std::mem::take(&mut self.known)
+                .into_iter()
+                .filter(|(_, end)| *end >= from)
+                .map(|(start, end)| (start.max(from), end))
+                .collect();
         }
         if let Some(to) = span.before.map_or(Some(LATEST), previous) {
             self.cover(from, to);
@@ -572,6 +611,9 @@ mod tests {
         assert!(cache.ordered().iter().all(|m| m.content != "edited"));
     }
 
+    fn message(value: u128) -> v1::Message {
+        page(value..value + 1).remove(0)
+    }
     fn page(ids: std::ops::Range<u128>) -> Vec<v1::Message> {
         ids.map(|value| v1::Message {
             id: value.to_be_bytes().to_vec().into(),
@@ -676,6 +718,76 @@ mod tests {
         assert_eq!(run(&cache, 160), (140..190).collect::<Vec<_>>());
         assert_eq!(run(&cache, 60), (50..100).collect::<Vec<_>>());
     }
+    #[test]
+    fn a_resync_out_of_pages_leaves_dropped_messages_loadable() {
+        // Loaded from the first message to 400, then live from 500.
+        let mut cache = MessageCache::default();
+        cache
+            .load(page(1..41), Fetch::Before(Some(key(41))), false)
+            .unwrap();
+        cache.cover(key(41), key(400));
+        cache.upsert(message(400), true).unwrap();
+        assert!(cache.segment(None).start);
+        let span = Span {
+            from: None,
+            before: Some(key(400)),
+        };
+        cache.replace(span, page(350..400), |_| false).unwrap();
+        assert_eq!(run(&cache, 400), (350..401).collect::<Vec<_>>());
+        assert!(
+            !cache.segment(None).start,
+            "messages 1 to 349 can no longer be loaded"
+        );
+    }
+
+    #[test]
+    fn a_new_connection_ends_the_newest_run_at_its_last_message() {
+        let mut cache = MessageCache::default();
+        cache.load(page(1..11), Fetch::Before(None), false).unwrap();
+        assert!(cache.segment(None).latest);
+        cache.disconnected();
+        assert_eq!(run(&cache, 10), (1..11).collect::<Vec<_>>());
+        assert!(cache.segment(None).start && !cache.segment(None).latest);
+        // A live message does not join it: 11 to 14 may exist.
+        cache.upsert(message(15), true).unwrap();
+        assert_eq!(run(&cache, 15), [15]);
+        assert!(cache.segment(None).latest);
+        assert_eq!(run(&cache, 10), (1..11).collect::<Vec<_>>());
+        // A second outage before anything was loaded keeps both gaps.
+        cache.disconnected();
+        assert!(!cache.segment(None).latest);
+        cache.upsert(message(20), true).unwrap();
+        assert_eq!(run(&cache, 20), [20]);
+        assert_eq!(run(&cache, 15), [15]);
+        // The first catch-up page joins what it reaches, without duplicates.
+        let span = Span {
+            from: Some(key(8)),
+            before: None,
+        };
+        cache.replace(span, page(8..21), |_| false).unwrap();
+        assert_eq!(run(&cache, 1), (1..21).collect::<Vec<_>>());
+        assert!(cache.segment(None).latest);
+    }
+
+    #[test]
+    fn an_empty_channel_is_also_out_of_date_after_a_new_connection() {
+        let mut cache = MessageCache::default();
+        assert_eq!(cache.floor(), None);
+        cache.load(Vec::new(), Fetch::Before(None), false).unwrap();
+        cache.disconnected();
+        assert!(!cache.segment(None).latest);
+        // Still to be caught up after another outage.
+        cache.disconnected();
+        assert_eq!(cache.floor(), Some(LATEST));
+        cache.upsert(message(5), true).unwrap();
+        assert!(!cache.segment(None).start);
+        cache
+            .load(page(3..5), Fetch::Before(Some(key(5))), false)
+            .unwrap();
+        assert_eq!(run(&cache, 5), [3, 4, 5]);
+        assert!(cache.segment(None).start && cache.segment(None).latest);
+    }
+
     #[test]
     fn short_pages_mark_the_ends_of_the_channel() {
         let mut cache = MessageCache::default();

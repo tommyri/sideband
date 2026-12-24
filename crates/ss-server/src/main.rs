@@ -7,7 +7,7 @@ mod upload_cli;
 
 use clap::{Parser, Subcommand};
 use ss_net::{server::Endpoint, tls};
-use std::{net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc};
 
 #[derive(Parser)]
 #[command(
@@ -67,8 +67,13 @@ enum Command {
         data_dir: PathBuf,
     },
     /// Write a tar of the database and attachments.
+    ///
+    /// Exits 0 when everything was saved, 3 when the backup was saved without
+    /// attachment files that are missing from the disk, and 1 when it failed
+    /// and the previous file was kept. It fails when every attachment file is
+    /// missing, because the disk that holds them is probably not mounted.
     Backup {
-        /// Destination tar path.
+        /// Destination tar path. A complete new file replaces an existing one.
         path: PathBuf,
         /// Directory containing `socialspeak.db`.
         #[arg(long, default_value_os_t = default_data_dir())]
@@ -314,11 +319,15 @@ fn default_data_dir() -> PathBuf {
 /// Runtime worker override. Unset, 0, or 1 keeps the single-threaded runtime.
 const WORKER_THREADS: &str = "SS_WORKER_THREADS";
 
+/// `backup` saved a file, but not every attachment. Neither a failure (1) nor
+/// a usage error (2), so a scheduled job can keep the file and still warn.
+const BACKUP_INCOMPLETE: u8 = 3;
+
 // The server is I/O-bound. By default packet handling stays on one executor
 // thread; TLS identity file work uses spawn_blocking.
 // `SS_WORKER_THREADS=N` (N > 1) selects a multi-threaded runtime for load
 // experiments; docs/plan/notes/load-test.md records the measured effect.
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<ExitCode> {
     ss_net::tls::install_default_crypto_provider();
     let workers = std::env::var(WORKER_THREADS)
         .ok()
@@ -339,7 +348,7 @@ fn main() -> anyhow::Result<()> {
     runtime.block_on(start())
 }
 
-async fn start() -> anyhow::Result<()> {
+async fn start() -> anyhow::Result<ExitCode> {
     match Args::parse().command {
         Command::ReindexSearch { data_dir } => {
             let pool = ss_server::db::Pool::open(data_dir.join("socialspeak.db")).await?;
@@ -379,7 +388,9 @@ async fn start() -> anyhow::Result<()> {
         } => ss_server::serve::rotate(data_dir).await?,
         Command::Backup { path, data_dir } => {
             let _active = upload_cli::active(&data_dir)?;
-            ss_server::serve::backup(data_dir, path).await?;
+            if !ss_server::serve::backup(data_dir, path).await? {
+                return Ok(ExitCode::from(BACKUP_INCOMPLETE));
+            }
         }
         Command::Uploads(args) => {
             stderr_logs();
@@ -421,7 +432,7 @@ async fn start() -> anyhow::Result<()> {
             grant_admin(data_dir, &username).await?;
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Where `conn list` sends its request. A wildcard internal bind, which a

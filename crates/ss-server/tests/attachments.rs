@@ -254,6 +254,198 @@ async fn upload_attaches_and_downloads_with_bearer_or_token() {
     assert!(matches!(rejected.msg, Some(Event::Error(_))));
 }
 
+/// Makes linking `file` to a message fail. `action` is what SQLite does with
+/// the open transaction: `ABORT` undoes only the statement, and `ROLLBACK`
+/// undoes the transaction itself, as a full disk can.
+async fn break_link(pool: &db::Pool, file: Id, action: &str) {
+    let hex = file
+        .as_bytes()
+        .iter()
+        .fold(String::new(), |hex, byte| format!("{hex}{byte:02x}"));
+    let sql = format!(
+        "CREATE TRIGGER broken_link BEFORE UPDATE OF message_id ON attachments
+         WHEN NEW.id = x'{hex}' BEGIN SELECT RAISE({action}, 'disk full'); END"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .execute(&mut *pool.write().await)
+        .await
+        .unwrap();
+}
+
+async fn count(pool: &db::Pool, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql)
+        .fetch_one(&mut *pool.read().await.unwrap())
+        .await
+        .unwrap()
+}
+
+fn send_files(channel: &Bytes, content: &str, files: &[Id], nonce: &str) -> Msg {
+    Msg::SendMessage(v1::SendMessage {
+        channel_id: channel.clone(),
+        content: content.into(),
+        attachment_ids: files.iter().copied().map(id_to_bytes).collect(),
+        nonce: Some(nonce.into()),
+        ..Default::default()
+    })
+}
+
+async fn upload_text(router: &axum::Router, token: &str, channel: &Bytes, name: &str) -> Id {
+    let channel = id_from_bytes(channel).unwrap();
+    let uploaded = post_file(router, token, &channel, name, name.as_bytes()).await;
+    assert_eq!(uploaded.status, StatusCode::OK, "{}", uploaded.body);
+    id_from_b64(uploaded.body["attachmentId"].as_str().unwrap())
+}
+
+fn ack_message(envelope: &v1::ServerEnvelope) -> Id {
+    match &envelope.msg {
+        Some(Event::Ack(ack)) => match &ack.result {
+            Some(v1::ack::Result::MessageId(id)) => id_from_bytes(id).unwrap(),
+            other => panic!("expected a message id, got {other:?}"),
+        },
+        other => panic!("expected Ack, got {other:?}"),
+    }
+}
+
+fn error_of(envelope: v1::ServerEnvelope) -> v1::Error {
+    match envelope.msg {
+        Some(Event::Error(error)) => error,
+        other => panic!("expected Error, got {other:?}"),
+    }
+}
+
+/// Each message a history reader sees in the channel, with its files.
+async fn history_files(pool: &db::Pool, channel: &Bytes) -> Vec<(Id, Vec<Id>)> {
+    let mut conn = pool.read().await.unwrap();
+    let page = messages::page_before(&mut conn, id_from_bytes(channel).unwrap(), None, 50)
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    for message in page {
+        let files = db::attachments::list_for_message(&mut conn, message.id)
+            .await
+            .unwrap();
+        seen.push((message.id, files.into_iter().map(|file| file.id).collect()));
+    }
+    seen
+}
+
+#[tokio::test]
+async fn a_failed_file_link_saves_nothing_and_the_retry_sends_everything() {
+    fail_then_retry("ABORT").await;
+}
+
+#[tokio::test]
+async fn a_send_the_database_rolled_back_can_be_retried() {
+    fail_then_retry("ROLLBACK").await;
+}
+
+async fn fail_then_retry(action: &str) {
+    let world = World::new().await;
+    let (ada_id, ada_login, ada_token) = register_owner(&world, "ada").await;
+    let mut ada = world.connect().await;
+    let welcome = hello(&mut ada, ada_login).await;
+    let general = channel_named(welcome.snapshot.as_ref().unwrap(), "general");
+    let (bea_login, _) = invite(&world, ada_id, "bea").await;
+    let mut bea = world.connect().await;
+    hello(&mut bea, bea_login).await;
+    let router = world_router(&world).await;
+    let first = upload_text(&router, &ada_token, &general, "one.txt").await;
+    let second = upload_text(&router, &ada_token, &general, "two.txt").await;
+    let mut files = vec![first, second];
+    files.sort_unstable();
+    let content = format!("both files <@{ada_id}>");
+    let request = send_files(&general, &content, &[first, second], "retry-me");
+
+    break_link(&world.pool, second, action).await;
+    let failed = error_of(command(&mut ada, 2, request.clone()).await);
+    assert_eq!(failed.code, i32::from(v1::ErrorCode::Internal));
+    assert_eq!(history_files(&world.pool, &general).await, vec![]);
+    for left in [
+        "SELECT COUNT(*) FROM messages",
+        "SELECT COUNT(*) FROM message_mentions",
+        "SELECT COUNT(*) FROM message_nonces",
+        "SELECT COUNT(*) FROM attachments WHERE message_id IS NOT NULL",
+    ] {
+        assert_eq!(count(&world.pool, left).await, 0, "{left}");
+    }
+
+    sqlx::query("DROP TRIGGER broken_link")
+        .execute(&mut *world.pool.write().await)
+        .await
+        .unwrap();
+    let sent = ack_message(&command(&mut ada, 3, request.clone()).await);
+    // The first event is the retry's, so the failed send announced nothing.
+    let created = next_created(&mut bea).await;
+    assert_eq!(
+        history_files(&world.pool, &general).await,
+        vec![(sent, files.clone())]
+    );
+    assert_eq!(created.nonce.as_deref(), Some("retry-me"));
+    let message = created.message.unwrap();
+    assert_eq!(id_from_bytes(&message.id).unwrap(), sent);
+    assert_eq!(message.mentions, vec![id_to_bytes(ada_id)]);
+    let announced: Vec<_> = message
+        .attachments
+        .iter()
+        .map(|file| id_from_bytes(&file.id).unwrap())
+        .collect();
+    assert_eq!(announced, files);
+
+    let repeated = ack_message(&command(&mut ada, 4, request).await);
+    assert_eq!(repeated, sent);
+    assert_eq!(
+        history_files(&world.pool, &general).await,
+        vec![(sent, files)]
+    );
+    // The next event is this marker's, so the repeat announced nothing.
+    command(&mut ada, 5, send_files(&general, "marker", &[], "marker")).await;
+    let next = next_created(&mut bea).await;
+    assert_eq!(next.message.unwrap().content, "marker");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn racing_sends_attach_a_file_to_one_message() {
+    let world = World::new().await;
+    let (_, ada_login, ada_token) = register_owner(&world, "ada").await;
+    let mut desk = world.connect().await;
+    let welcome = hello(&mut desk, ada_login).await;
+    let general = channel_named(welcome.snapshot.as_ref().unwrap(), "general");
+    let mut phone = world.connect().await;
+    hello(&mut phone, login("ada", "phone")).await;
+    let router = world_router(&world).await;
+
+    for (round, request) in (2..5_u32).enumerate() {
+        let file = upload_text(&router, &ada_token, &general, &format!("{round}.txt")).await;
+        let from_desk = send_files(&general, "desk", &[file], &format!("desk-{round}"));
+        let from_phone = send_files(&general, "phone", &[file], &format!("phone-{round}"));
+        let (left, right) = tokio::join!(
+            command(&mut desk, request, from_desk),
+            command(&mut phone, request, from_phone),
+        );
+        let (won, lost) = if matches!(left.msg, Some(Event::Ack(_))) {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let lost = error_of(lost);
+        assert_eq!(lost.code, i32::from(v1::ErrorCode::Invalid));
+        assert_eq!(lost.message, "attachment is already used");
+        let history = history_files(&world.pool, &general).await;
+        assert_eq!(history.len(), round + 1);
+        assert!(history.contains(&(ack_message(&won), vec![file])));
+    }
+
+    // One send repeated from both connections at once is one message.
+    let file = upload_text(&router, &ada_token, &general, "same.txt").await;
+    let same = send_files(&general, "same", &[file], "same");
+    let (left, right) = tokio::join!(
+        command(&mut desk, 10, same.clone()),
+        command(&mut phone, 10, same),
+    );
+    assert_eq!(ack_message(&left), ack_message(&right));
+    assert_eq!(history_files(&world.pool, &general).await.len(), 4);
+}
+
 fn photo(id: Option<Id>, revision: i64) -> Msg {
     Msg::UpdateProfile(v1::UpdateProfile {
         avatar_revision: revision,

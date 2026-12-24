@@ -484,7 +484,12 @@ in the database and become accessible again if hosting is enabled.
 
 - **Backup and restore:** `ss-server backup` is safe while the server runs. It
   covers the database and attachments but not `config.toml` or `tls/`; copy
-  those too. Procedures for both install methods:
+  those too. A failed run (exit status 1) keeps the previous file. Status 3
+  means the backup was saved without some attachment files that are missing
+  from the server's disk. If all of them are missing, the run fails, because
+  their disk is probably not mounted. On Linux and macOS only the owner can read the backup; on
+  Windows it follows its folder's permissions. Keep dated copies. Procedures
+  for both install methods:
   [backup and restore](../deploy/README.md#backup-and-restore).
 - **Upgrade:** replace the binary or pull the image and restart; migrations
   run on start: [upgrade](../deploy/README.md#upgrade). Migrations only go
