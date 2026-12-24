@@ -252,6 +252,8 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         webhooks::webhook_page,
         webhooks::create_server_webhook,
         webhooks::revoke_server_webhook,
+        webhooks::preview_webhook_post,
+        webhooks::test_webhook_post,
         audit::audit_page,
         admin::create_server_invite,
         admin::revoke_server_invite,

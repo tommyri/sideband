@@ -137,7 +137,9 @@ it('requires confirmation and retains a webhook on revoke denial', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: 'Confirm revoke' }))
   await screen.findByText('Revoked')
-  expect(screen.getByRole('button', { name: 'Revoke' })).toBeDisabled()
+  // Nothing can be done with a revoked webhook, so it has no buttons.
+  expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Preview a card/ })).toBeNull()
 })
 it('paginates metadata and clears it after access loss', async () => {
   const page = Array.from({ length: 50 }, (_, i) => ({

@@ -284,6 +284,57 @@
   overflow-wrap: anywhere;
   color: var(--muted);
 }
+.admin-dialog .webhook-table :is(th, td) {
+  height: 66px;
+  padding: 0 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  color: var(--secondary);
+}
+.admin-dialog .webhook-table th {
+  height: 34px;
+  border: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.webhook-table td:first-child {
+  width: 30%;
+  overflow-wrap: anywhere;
+}
+.webhook-table strong {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.webhook-table small {
+  font-size: 12px;
+  line-height: 18px;
+}
+.webhook-table td[data-active] {
+  color: var(--mint);
+}
+.webhook-table td:last-child {
+  width: 1px;
+  padding-right: 0;
+}
+.webhook-table td:last-child > div {
+  display: flex;
+  gap: 8px;
+}
+.webhook-about {
+  color: var(--secondary);
+  font-size: 13px;
+}
+.webhook-table .button {
+  min-width: 92px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.webhook-table [data-preview] {
+  min-width: 144px;
+}
 .invite-confirm {
   margin-top: 16px;
   padding: 16px;

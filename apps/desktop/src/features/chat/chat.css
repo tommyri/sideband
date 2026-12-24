@@ -572,10 +572,16 @@
   --code-string: #9bd5a4;
   --code-number: #ecbb88;
 }
-html[data-theme='light'] .chat-rich {
+html[data-theme='light'] .chat-rich,
+html [data-scheme='light'] .chat-rich {
   --code-keyword: #675081;
   --code-string: var(--mint);
   --code-number: #8a4719;
+}
+html [data-scheme='dark'] .chat-rich {
+  --code-keyword: #d4a4ef;
+  --code-string: #9bd5a4;
+  --code-number: #ecbb88;
 }
 .hljs-keyword,
 .hljs-selector-tag,

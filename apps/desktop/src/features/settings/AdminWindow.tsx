@@ -6,7 +6,7 @@ import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { serverName } from '../../lib/serverName'
 import { AdminNotice } from './AdminNotice'
-import { AdminSection, useAdminDialog, type Status } from './adminSection'
+import { AdminMemory, AdminSection, useAdminDialog, type Status } from './adminSection'
 import { AdminToolBody } from './AdminTools'
 import { adminTools, type AdminTool } from './adminPermissions'
 import { ConnectionStrip } from './ConnectionStrip'
@@ -54,6 +54,7 @@ export function AdminWindow({ initial, summary, view, online, gone, elsewhere, c
   const [account] = useState(view.ownUserId)
   const [selected, setSelected] = useState(initial)
   const [visited, setVisited] = useState<Visit>({ [initial]: clean })
+  const [memory, setMemory] = useState(() => new Map<string, unknown>())
   const [picker, setPicker] = useState(false)
   const [discard, setDiscard] = useState(false)
   const [retrying, setRetrying] = useState(false)
@@ -95,6 +96,7 @@ export function AdminWindow({ initial, summary, view, online, gone, elsewhere, c
     next[active.tool] ??= clean
     const discarded = revoked.filter((key) => visited[key]?.dirty)
     if (discarded.length) setLost([...lost, ...discarded])
+    if (revoked.length) setMemory(new Map())
     setVisited(next)
     setSelected(active.tool)
     setPicker(false)
@@ -277,22 +279,24 @@ export function AdminWindow({ initial, summary, view, online, gone, elsewhere, c
         )}
         {/* Activity retains local drafts and scroll positions while cleaning up
             subscriptions and restarting each section's reads on return. */}
-        <AdminSection value={report}>
-          {tools.map(
-            ({ tool }) =>
-              visited[tool] && (
-                <Activity key={tool} mode={selected === tool ? 'visible' : 'hidden'}>
-                  <AdminToolBody
-                    tool={tool}
-                    summary={summary}
-                    view={view}
-                    connected={online}
-                    close={requestClose}
-                  />
-                </Activity>
-              ),
-          )}
-        </AdminSection>
+        <AdminMemory value={memory}>
+          <AdminSection value={report}>
+            {tools.map(
+              ({ tool }) =>
+                visited[tool] && (
+                  <Activity key={tool} mode={selected === tool ? 'visible' : 'hidden'}>
+                    <AdminToolBody
+                      tool={tool}
+                      summary={summary}
+                      view={view}
+                      connected={online}
+                      close={requestClose}
+                    />
+                  </Activity>
+                ),
+            )}
+          </AdminSection>
+        </AdminMemory>
       </div>
       {discard && (
         <DiscardEdits

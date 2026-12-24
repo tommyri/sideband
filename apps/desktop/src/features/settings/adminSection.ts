@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
 
 export type Status = {
   dirty: boolean
@@ -22,6 +22,18 @@ export function useAdminEdits(
     if (enabled) report?.({ dirty, busy, secret, waiting, told })
   }, [report, dirty, busy, secret, waiting, told, enabled])
   return !!report
+}
+
+// Leaving a section that shows a secret unmounts it. What is kept here lasts until
+// the window closes or a permission is lost, so it must never hold a secret.
+export const AdminMemory = createContext<Map<string, unknown> | null>(null)
+export function useAdminMemory<T>(key: string, make: () => T): T {
+  const shared = useContext(AdminMemory)
+  return useState(() => {
+    const kept = (shared?.get(key) as T | undefined) ?? make()
+    shared?.set(key, kept)
+    return kept
+  })[0]
 }
 
 // Restore focus for all entry points, including the Settings section picker.

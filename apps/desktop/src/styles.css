@@ -31,6 +31,23 @@
   /* FigCraft draws every size with Inter's text cut. Keep the variable font
      there too, rather than switching large headings to Inter Display. */
   font-optical-sizing: none;
+  --field-compact-height: 36px;
+  --field-height: 40px;
+  --field-prominent-height: 42px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+:root,
+[data-scheme='dark'] {
   color-scheme: dark;
   --rail: #0d1116;
   --border-soft: #28313b;
@@ -54,25 +71,11 @@
   --voice-tint: #1d3937;
   --alert: #ffaba5;
   --rose-tint: #432a30;
-  --bg: var(--voice-canvas);
-  --subtle: var(--muted);
-  --field-compact-height: 36px;
-  --field-height: 40px;
-  --field-prominent-height: 42px;
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
 }
 
 /* Root scope also covers portals, popovers and native form controls. */
-:root[data-theme='light'] {
+:root[data-theme='light'],
+[data-scheme='light'] {
   color-scheme: light;
   --rail: #ebece9;
   --border-soft: #d2d5d1;
@@ -92,6 +95,13 @@
   --voice-tint: #d8eee8;
   --alert: #862c34;
   --rose-tint: #f7e1e1;
+}
+
+/* `data-scheme` shows one element in the other scheme, for previews. */
+:root,
+[data-scheme] {
+  --bg: var(--voice-canvas);
+  --subtle: var(--muted);
 }
 
 * {

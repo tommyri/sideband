@@ -241,6 +241,24 @@ it('discards edits at once when the permission is gone, also after reconnecting'
   expect(await screen.findByLabelText('Server name')).toHaveValue('Night Shift')
 })
 
+it('forgets a previewed post with the permission', async () => {
+  const answers = vi.mocked(invokeBridge).getMockImplementation()!
+  const row = { id: 'hook', channelId: 'text', name: 'Jellyfin', createdBy: 'own', createdAt: 1 }
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) =>
+    command === 'webhook_page' ? [{ ...row, revokedAt: null }] : answers(command, args),
+  )
+  await mount()
+  fireEvent.click(section('Webhooks'))
+  fireEvent.click(await screen.findByRole('button', { name: 'Preview a card from Jellyfin' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Post' }), { target: { value: 'Mine' } })
+  show({ canManageWebhooks: false })
+  expect(screen.getByText('Your unsaved changes were discarded.')).toBeInTheDocument()
+  show({})
+  fireEvent.click(section('Webhooks'))
+  await screen.findByRole('button', { name: 'Preview a card from Jellyfin' })
+  expect(screen.queryByRole('textbox', { name: 'Post' })).toBeNull()
+})
+
 it('says nothing about lost access when nothing was discarded', async () => {
   await mount()
   show({ canManageServer: false })

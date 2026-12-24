@@ -314,6 +314,11 @@
   font-size: 12px;
   line-height: 18px;
 }
+.chat-message header .test-tag {
+  margin-left: -2px;
+  background: var(--voice-tint);
+  color: var(--mint);
+}
 .conversation-title .conversation-app {
   display: grid;
   flex: none;

@@ -2621,13 +2621,7 @@ impl Throttle {
             .is_ok()
     }
 }
-async fn https_with(
-    world: &World,
-    wrong_certificate: bool,
-    throttle: Option<Arc<Throttle>>,
-) -> (u16, JoinHandle<()>) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tower::ServiceExt;
+async fn acceptor(world: &World, wrong_certificate: bool) -> tokio_rustls::TlsAcceptor {
     let other = tempfile::tempdir().unwrap();
     let identity = tls::generate_self_signed(if wrong_certificate {
         other.path()
@@ -2643,7 +2637,16 @@ async fn https_with(
         .with_no_client_auth()
         .with_single_cert(identity.certificates, identity.private_key)
         .unwrap();
-    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    tokio_rustls::TlsAcceptor::from(Arc::new(config))
+}
+async fn https_with(
+    world: &World,
+    wrong_certificate: bool,
+    throttle: Option<Arc<Throttle>>,
+) -> (u16, JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tower::ServiceExt;
+    let acceptor = acceptor(world, wrong_certificate).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let app = world.server.public_routes();
@@ -3192,6 +3195,119 @@ async fn webhook_management_lists_metadata_and_revokes_the_created_url() {
     ));
     task.abort();
     wrong_task.abort();
+}
+#[tokio::test]
+async fn a_post_is_previewed_and_tested_over_the_approved_connection() {
+    use ss_client_core::{PostCheck, TestPost};
+    let mut world = World::new().await;
+    let (port, task) = https(&world, false).await;
+    world.address.https_port = port;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let channel = named(&owner.state().read(), "general", v1::ChannelKind::Text);
+    let command = v1::CreateWebhook {
+        channel_id: wire(channel),
+        name: "Jellyfin".into(),
+    };
+    let webhook = owner.create_webhook_url(command).await.unwrap().id;
+    let good = serde_json::json!({
+        "content": "Season 2 is ready",
+        "card": [{"text": "The Last Ferry", "as": "title"}, {"text": ""}],
+    })
+    .to_string();
+    let PostCheck::Shown(shown) = owner
+        .preview_webhook_post(webhook, good.clone())
+        .await
+        .unwrap()
+    else {
+        panic!("the post was refused");
+    };
+    assert_eq!(
+        (shown.name.as_str(), shown.content.as_str()),
+        ("Jellyfin", "Season 2 is ready")
+    );
+    assert_eq!(shown.card.len(), 1);
+    assert_eq!(shown.changes[0].at, "card[1]");
+    assert_eq!(shown.changes[0].note, "left out, empty");
+
+    let bad = r#"{"content": "x", "card": [{"button": "Open", "link": "http://a.example"}]}"#;
+    let large = format!(r#"{{"content": "{}"}}"#, "x".repeat(64 * 1024));
+    for (post, at) in [
+        (bad, "card[0].link"),
+        ("{", "body"),
+        (large.as_str(), "body"),
+    ] {
+        let checked = owner.preview_webhook_post(webhook, post.into()).await;
+        let Ok(PostCheck::Problems(problems)) = checked else {
+            panic!("{at} was accepted");
+        };
+        assert_eq!(problems[0].at, at);
+    }
+    // Refusals are errors, so the app can say that nothing was sent.
+    assert!(matches!(
+        owner.test_webhook_post(webhook, bad.into()).await,
+        Err(Error::Http(_))
+    ));
+    assert!(matches!(
+        guest.test_webhook_post(webhook, good.clone()).await,
+        Err(Error::Http(_))
+    ));
+    assert!(
+        guest
+            .preview_webhook_post(webhook, good.clone())
+            .await
+            .is_err()
+    );
+    let page = owner.load_older(channel, None).await.unwrap();
+    assert_eq!(page.len(), 0);
+
+    assert_eq!(
+        owner
+            .test_webhook_post(webhook, good.clone())
+            .await
+            .unwrap(),
+        TestPost::Sent
+    );
+    let page = guest.load_older(channel, None).await.unwrap();
+    assert_eq!(page.len(), 1);
+    assert!(page[0].test);
+
+    // Nothing listens any more, so nothing can have been posted.
+    task.abort();
+    let _ = task.await;
+    assert!(owner.test_webhook_post(webhook, good).await.is_err());
+}
+
+#[tokio::test]
+async fn a_test_without_an_answer_may_have_been_sent() {
+    use tokio::io::AsyncReadExt;
+    let mut world = World::new().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    world.address.https_port = listener.local_addr().unwrap().port();
+    let acceptor = acceptor(&world, false).await;
+    // Reads each request, then hangs up.
+    let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = Arc::clone(&requests);
+    let task = tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut stream = acceptor.accept(socket).await.unwrap();
+            let mut request = [0; 4096];
+            if stream.read(&mut request).await.unwrap() > 0 {
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+    });
+    let owner = world.owner().await;
+    requests.store(0, std::sync::atomic::Ordering::SeqCst);
+    let outcome = owner
+        .test_webhook_post(Id::generate(), r#"{"content": "x"}"#.into())
+        .await
+        .unwrap();
+    assert_eq!(outcome, ss_client_core::TestPost::Unsure);
+    // It isn't sent again.
+    assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+    task.abort();
 }
 async fn assert_webhook_permission_loss(owner: &Client, guest: &Client) {
     for allowed in [true, false] {

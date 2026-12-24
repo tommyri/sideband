@@ -483,6 +483,10 @@ pub struct BridgeMessage {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub app: bool,
+    /// A manager sent this webhook post to try it out. Marked for everyone.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub test: bool,
 }
 
 #[allow(

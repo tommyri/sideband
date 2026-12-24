@@ -146,7 +146,7 @@ async fn card_picture(
     Ok(jpeg_response(jpeg))
 }
 
-fn jpeg_response(jpeg: bytes::Bytes) -> Response {
+pub(super) fn jpeg_response(jpeg: bytes::Bytes) -> Response {
     (
         [
             (header::CONTENT_TYPE, "image/jpeg"),
@@ -486,6 +486,9 @@ fn message_json(message: &v1::Message) -> Value {
     }
     if let Some(name) = &message.webhook_name {
         value.insert("webhookName".into(), json!(name));
+    }
+    if message.test {
+        value.insert("test".into(), json!(true));
     }
     if !message.emoji_refs.is_empty() {
         value.insert("emojiRefs".into(), json!(message.emoji_refs));
