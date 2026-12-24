@@ -5,6 +5,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use sqlx::Connection;
 use ss_core::{ChannelKind, Id, Permissions, Timestamp};
 use ss_proto::{
     v1::{self, ack, server_envelope},
@@ -159,8 +160,11 @@ impl Messages {
             mentions_everyone: everyone,
         };
         let selected = selections(command.emoji_bindings.as_ref())?;
-        let stored = messages::insert_inner(
-            &mut conn,
+        // Dropped without a commit, it rolls back, so a send that fails part
+        // way saves nothing and its nonce stays free for the retry.
+        let mut tx = conn.begin().await.map_err(db::Error::from)?;
+        let stored = messages::insert_rows(
+            &mut tx,
             message,
             nonce
                 .as_deref()
@@ -170,10 +174,12 @@ impl Messages {
         )
         .await
         .map_err(binding_error)?;
-        for file in &files {
-            attachments::set_message(&mut conn, file.id, Some(id)).await?;
-        }
-        let wire = to_proto(&mut conn, &stored).await?;
+        link_files(&mut tx, &files, id).await?;
+        // Read back before the commit: after it, nothing may fail and leave a
+        // saved message that nobody was told about.
+        let wire = to_proto(&mut tx, &stored).await?;
+        tx.commit().await.map_err(db::Error::from)?;
+        crate::observe::record_message();
         let event = server_envelope::Msg::MessageCreated(v1::MessageCreated {
             message: Some(wire),
             nonce,
@@ -621,6 +627,19 @@ async fn claimable_files(
         files.push(file);
     }
     Ok(files)
+}
+
+async fn link_files(
+    tx: &mut sqlx::SqliteConnection,
+    files: &[db::Attachment],
+    message_id: Id,
+) -> Result<(), Error> {
+    for file in files {
+        if !attachments::claim(tx, file.id, message_id).await? {
+            return Err(Error::Invalid("attachment is already used"));
+        }
+    }
+    Ok(())
 }
 
 fn body(content: &str, has_attachments: bool) -> Result<String, Error> {
