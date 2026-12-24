@@ -368,7 +368,8 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | `CreateDm` that would open a new conversation | account | burst 10, then 1 per 6 s; reopening an existing 1:1 DM is free | `RATE_LIMITED` + retry |
 | `Typing` | account and channel | 1 per 5 s | `RATE_LIMITED` + retry |
 | `AddReaction` and `RemoveReaction`, together (bot `PUT` and `DELETE` included) | account | burst 20, then 5 per s, on top of the command budget; a repeat or a removal of a missing reaction counts too | `RATE_LIMITED` + retry; `429` + `Retry-After` |
-| Webhook posts | webhook | burst 30, then 1 per 2 s | `429` + `Retry-After` |
+| Webhook posts, tests from the settings included | webhook | burst 30, then 1 per 2 s | `429` + `Retry-After` |
+| Pictures in a webhook preview | account | burst 30, then 1 per 2 s | `429` + `Retry-After` |
 | Bot requests: QUIC commands and HTTPS calls together | bot account | burst 50, then 5 per s, on top of the account's command budget and each command's quota | `RATE_LIMITED` + retry; `429` + `Retry-After` |
 | Bot event streams | bot token | 2 open; each ends after 9 min, or when 1024 events behind or blocked 10 s on its client | `429`; `serverNotice` and end |
 | Uploads | account | burst 10, then 1 per 6 s | `429` + `Retry-After` |
@@ -751,6 +752,12 @@ cards.
   The app asks for a picture by its place in a message it can see, never by
   address. With link previews off in the app, it asks only when the reader
   chooses **Show picture**.
+- The preview in webhook settings is the one exception, because its post has no
+  message yet. The app sends the whole post, the server checks it and fetches
+  the picture under the same rules. Only a member with `MANAGE_SERVER` can do
+  this. They could already have the server fetch a picture by posting it.
+- A test from the settings needs `MANAGE_SERVER`, not the webhook's token. It
+  is marked **TEST** for everyone, and the audit log says who sent it.
 - The app shows a card's text as written, without Markdown or links. A button
   always shows the site it opens, however long, and the full address on hover
   and keyboard focus.

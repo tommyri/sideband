@@ -575,6 +575,7 @@ export function Chat({
                       <header>
                         <strong>{author}</strong>
                         {message.app && <span className="app-tag">APP</span>}
+                        {message.test && <span className="app-tag test-tag">TEST</span>}
                         {message.username && <span>@{message.username}</span>}
                         <time dateTime={new Date(message.createdAt).toISOString()}>
                           {time.clock.format(message.createdAt)}

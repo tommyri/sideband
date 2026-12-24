@@ -142,6 +142,8 @@ pub struct Message {
     pub webhook_id: Option<Id>,
     /// Name shown for a webhook post. Empty for a user message.
     pub webhook_name: Option<String>,
+    /// A manager sent this webhook post to try it out.
+    pub test: bool,
     /// Message body.
     pub content: String,
     /// Optional Gifbox post attached to this message.

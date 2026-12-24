@@ -42,6 +42,12 @@ enum Preview {
         #[serde(default)]
         slot: u8,
     },
+    /// A picture in a post its author is still writing.
+    Post {
+        webhook: Id,
+        post: String,
+        picture: u32,
+    },
 }
 fn error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new("attachment", e.to_string())
@@ -194,6 +200,15 @@ async fn transfer(
         let bytes = match preview {
             Preview::Card { message, picture } => session.card_picture(*message, *picture).await,
             Preview::Link { message, url, slot } => session.thumbnail(*message, url, *slot).await,
+            Preview::Post {
+                webhook,
+                post,
+                picture,
+            } => {
+                session
+                    .preview_picture(*webhook, post.clone(), *picture)
+                    .await
+            }
         }
         .map_err(transfer_error)?;
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);

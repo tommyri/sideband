@@ -332,6 +332,8 @@ struct Message {
     webhook_id: Option<String>,
     webhook_name: Option<String>,
     #[serde(default)]
+    test: bool,
+    #[serde(default)]
     reactions: Vec<Reaction>,
     next_reactions: Option<String>,
     #[serde(default)]
@@ -369,6 +371,7 @@ impl Message {
             edited_at: self.edited_at.map(|v| number(&v)).transpose()?,
             webhook_id: optional(self.webhook_id)?,
             webhook_name: self.webhook_name,
+            test: self.test,
             reactions: self
                 .reactions
                 .into_iter()

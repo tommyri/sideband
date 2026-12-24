@@ -1,0 +1,298 @@
+/* Preview a card (#89). Sizes follow "Preview" in the FigCraft workspace. The
+   compact layout starts where the administration window's does. */
+.admin-window .card-preview,
+.card-preview {
+  display: flex;
+  flex-direction: column;
+}
+dialog.card-preview:not([open]) {
+  display: none;
+}
+.card-preview-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--mint);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.card-preview-link:hover:enabled {
+  text-decoration: underline;
+}
+.card-preview-link:disabled {
+  opacity: 0.5;
+}
+.card-preview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+.card-preview-heading h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 32px;
+}
+.card-preview .card-preview-heading h2:focus {
+  outline: none;
+}
+.card-preview-about {
+  margin: 4px 0 16px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.card-preview-panes {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, 316fr) minmax(0, 416fr);
+  gap: 12px;
+  min-height: 200px;
+}
+.card-preview-panes > section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.card-preview-panes > section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 30px;
+  margin-bottom: 6px;
+}
+.card-preview-panes > section > header h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.card-preview-panes > section > header .card-preview-link {
+  align-self: center;
+}
+.card-preview-switch {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--rail);
+}
+.card-preview-switch button {
+  width: 57px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--secondary);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.card-preview-switch button[aria-pressed='true'] {
+  background: var(--panel-raised);
+  color: var(--text);
+}
+.card-preview-switch.card-preview-sides {
+  display: none;
+}
+
+/* The post */
+.post-editor {
+  flex: 1 1 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--rail);
+  overflow: auto;
+}
+.post-editor[data-wrong] {
+  border-color: var(--alert);
+}
+.post-editor:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.post-editor[data-wrong]:focus-within {
+  outline-color: var(--alert);
+}
+.post-editor > div {
+  display: grid;
+  min-height: 100%;
+}
+.post-lines,
+.post-editor textarea {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding-block: 11px;
+  border: 0;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 21px;
+  letter-spacing: 0;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.post-editor textarea {
+  /* Above the numbers and the coloured lines. */
+  position: relative;
+  z-index: 1;
+  display: block;
+  height: 100%;
+  padding-inline: 35px 8px;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  resize: none;
+  overflow: hidden;
+}
+.admin-window .admin-panel .post-editor textarea:focus-visible {
+  outline: none;
+}
+.post-editor textarea::placeholder {
+  color: var(--muted);
+}
+.post-lines > div {
+  position: relative;
+  padding-inline: 35px 8px;
+  color: transparent;
+}
+.post-lines > div > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 26px;
+  color: var(--muted);
+  font-family: Inter, sans-serif;
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+.post-lines > [data-wrong] {
+  background: var(--rose-tint);
+}
+.post-lines > [data-wrong] > span {
+  color: var(--alert);
+}
+
+/* The card */
+.card-preview-shown {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 15px 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  overflow: auto;
+}
+.card-preview-shown > p {
+  margin: -4px 0 12px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+.card-preview-shown .chat-message {
+  padding: 0;
+}
+.card-preview-shown .chat-message[data-old] {
+  opacity: 0.5;
+}
+/* Most members read chat in a larger window than this one. */
+.card-preview-shown .app-card {
+  max-width: 100%;
+}
+.card-preview-shown .chat-message header {
+  justify-content: flex-start;
+  padding-right: 0;
+}
+.card-preview-shown .chat-message header strong {
+  color: var(--text);
+}
+
+/* What was sent, and the buttons */
+.card-preview > footer {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  /* Room for a second line, so the panes above keep their size. */
+  min-height: 60px;
+  padding-top: 16px;
+}
+.card-preview > footer > [role='status'] {
+  flex: 1;
+  min-width: 0;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.card-preview > footer > [data-tone='alert'] {
+  color: var(--alert);
+}
+.card-preview > footer > [data-tone='good'] {
+  color: var(--mint);
+}
+.card-preview > footer > [role='status'] > :is(span, button) {
+  display: block;
+}
+.card-preview > footer > [role='status'] > button {
+  margin-top: 4px;
+}
+.card-preview > footer > .button {
+  flex: none;
+  min-width: 108px;
+  color: var(--text);
+}
+.card-preview > footer > .card-preview-send {
+  min-width: 204px;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 971px) {
+  .card-preview-heading {
+    margin-top: 2px;
+  }
+  .card-preview-switch.card-preview-sides {
+    display: flex;
+    margin-top: -10px;
+    padding: 3px;
+  }
+  .card-preview-sides button {
+    width: 72px;
+    height: 32px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .card-preview-about,
+  .card-preview-copy.button,
+  .card-preview-panes > section > header,
+  .card-preview-panes[data-side='post'] > :last-child,
+  .card-preview-panes[data-side='card'] > :first-child {
+    display: none;
+  }
+  .card-preview-panes {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 12px;
+  }
+}
+@media (forced-colors: active) {
+  .card-preview-switch button[aria-pressed='true'] {
+    outline: 2px solid;
+    outline-offset: -2px;
+  }
+}

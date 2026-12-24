@@ -1,11 +1,12 @@
 //! Webhook management bridge. Only creation reveals a credential-bearing URL.
 use crate::{
+    cards::{self, BridgeCardPart},
     commands::{admin_read_error, api_error, parse_server_id},
     state::AppState,
     types::ApiError,
 };
 use serde::Serialize;
-use ss_client_core::{WebhookMetadata, v1};
+use ss_client_core::{Error as ClientError, PostCheck, TestPost, WebhookMetadata, v1};
 use ss_core::Id;
 use tauri::State;
 use ts_rs::TS;
@@ -27,6 +28,63 @@ pub struct WebhookView {
 pub struct CreatedWebhook {
     id: String,
     url: String,
+}
+/// A place in a post and what the server says about it.
+#[derive(Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct PostNote {
+    /// Such as `card[2].link`, counting from 0.
+    at: String,
+    note: String,
+}
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub enum PostPreview {
+    Shown {
+        name: String,
+        /// Shown when `card` is empty.
+        content: String,
+        card: Vec<BridgeCardPart>,
+        changes: Vec<PostNote>,
+    },
+    Problems {
+        problems: Vec<PostNote>,
+    },
+}
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub enum TestOutcome {
+    Sent,
+    /// The answer was lost, so the test may be in the channel.
+    Unsure,
+}
+fn notes(notes: Vec<ss_client_core::PostNote>) -> Vec<PostNote> {
+    let note = |note: ss_client_core::PostNote| PostNote {
+        at: note.at,
+        note: note.note,
+    };
+    notes.into_iter().map(note).collect()
+}
+fn post_error(error: ClientError) -> ApiError {
+    use reqwest::StatusCode as Status;
+    let ClientError::Http(http) = &error else {
+        return api_error(error);
+    };
+    match http.status() {
+        Some(Status::NOT_FOUND) => ApiError::new(
+            "webhook_gone",
+            "This webhook no longer works. It was revoked.",
+        ),
+        Some(Status::UNAUTHORIZED | Status::FORBIDDEN) => {
+            ApiError::new("forbidden", "You need Manage server permission.")
+        }
+        Some(Status::TOO_MANY_REQUESTS) => {
+            ApiError::new("busy", "Too many posts right now. Try again in a minute.")
+        }
+        _ => ApiError::new("unreachable", "The server didn’t answer. Try again."),
+    }
 }
 impl From<WebhookMetadata> for WebhookView {
     fn from(row: WebhookMetadata) -> Self {
@@ -102,4 +160,51 @@ pub async fn revoke_server_webhook(
         })
         .await
         .map_err(api_error)
+}
+/// Checks a post and sends nothing to the channel.
+#[tauri::command]
+pub async fn preview_webhook_post(
+    state: State<'_, AppState>,
+    server_id: String,
+    webhook_id: String,
+    post: String,
+) -> Result<PostPreview, ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let webhook = parse_id(&webhook_id)?;
+    let client = state.client(&server).ok_or_else(disconnected)?;
+    let checked = client
+        .preview_webhook_post(webhook, post)
+        .await
+        .map_err(post_error)?;
+    Ok(match checked {
+        PostCheck::Shown(shown) => PostPreview::Shown {
+            name: shown.name,
+            content: shown.content,
+            card: cards::view(&shown.card),
+            changes: notes(shown.changes),
+        },
+        PostCheck::Problems(problems) => PostPreview::Problems {
+            problems: notes(problems),
+        },
+    })
+}
+/// Posts once. An error means nothing was posted.
+#[tauri::command]
+pub async fn test_webhook_post(
+    state: State<'_, AppState>,
+    server_id: String,
+    webhook_id: String,
+    post: String,
+) -> Result<TestOutcome, ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let webhook = parse_id(&webhook_id)?;
+    let client = state.client(&server).ok_or_else(disconnected)?;
+    let outcome = client
+        .test_webhook_post(webhook, post)
+        .await
+        .map_err(post_error)?;
+    Ok(match outcome {
+        TestPost::Sent => TestOutcome::Sent,
+        TestPost::Unsure => TestOutcome::Unsure,
+    })
 }

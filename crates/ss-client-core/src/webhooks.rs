@@ -1,5 +1,9 @@
 //! Webhook metadata and one-time creation URLs over the approved server identity.
-use crate::{Client, Error, http::read_bounded, v1};
+use crate::{
+    Client, Error,
+    http::{HttpSession, read_body, read_bounded},
+    v1,
+};
 use base64::Engine;
 use serde::Deserialize;
 use ss_core::Id;
@@ -26,6 +30,55 @@ pub struct CreatedWebhookUrl {
     /// HTTPS posting URL, including its secret token.
     pub url: String,
 }
+/// Largest body a webhook accepts.
+const MAX_POST: usize = 64 * 1024;
+
+/// Something the server says about a place in a post, such as `card[2].link`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PostNote {
+    /// The place, counting from 0.
+    pub at: String,
+    /// What to fix, or what the server changed.
+    #[serde(alias = "problem", alias = "change")]
+    pub note: String,
+}
+
+/// A post as members would see it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ShownPost {
+    /// Name shown for the post.
+    pub name: String,
+    /// Plain text, shown when there is no card.
+    pub content: String,
+    /// Checked card. Empty without one.
+    pub card: Vec<v1::CardPart>,
+    /// What the server changed in the card.
+    pub changes: Vec<PostNote>,
+}
+
+/// The server's answer to a post that is only being previewed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PostCheck {
+    /// It can be posted.
+    Shown(ShownPost),
+    /// Posting it would be refused.
+    Problems(Vec<PostNote>),
+}
+
+/// What is known about a test post.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TestPost {
+    /// The server posted it.
+    Sent,
+    /// The server may have posted it before the answer was lost.
+    Unsure,
+}
+
+#[derive(Deserialize)]
+struct Refused {
+    problems: Vec<PostNote>,
+}
+
 impl Client {
     /// Fetch up to 50 records. Requires MANAGE_SERVER.
     pub async fn list_webhooks(&self, before: Option<Id>) -> Result<Vec<WebhookMetadata>, Error> {
@@ -45,6 +98,50 @@ impl Client {
             return Err(Error::Protocol("oversized webhook page"));
         }
         rows.into_iter().map(Row::into_metadata).collect()
+    }
+    /// Checks a post as the webhook would, and posts nothing. Requires
+    /// MANAGE_SERVER.
+    pub async fn preview_webhook_post(
+        &self,
+        webhook: Id,
+        post: String,
+    ) -> Result<PostCheck, Error> {
+        if post.len() > MAX_POST {
+            return Ok(PostCheck::Problems(vec![PostNote {
+                at: "body".into(),
+                note: "is too large. A post can have 64 KiB".into(),
+            }]));
+        }
+        let session = self.http_session()?;
+        let response = session.webhook_post(webhook, "preview", post).await?;
+        if response.status() == reqwest::StatusCode::BAD_REQUEST {
+            let body = read_body(response, 256 * 1024).await?;
+            let refused: Refused = serde_json::from_slice(&body)?;
+            return Ok(PostCheck::Problems(refused.problems));
+        }
+        let body = read_bounded(response, 1024 * 1024).await?;
+        Ok(PostCheck::Shown(serde_json::from_slice(&body)?))
+    }
+    /// Posts once, marked as a test for everyone. An error means nothing was
+    /// posted. Never repeat an [`TestPost::Unsure`] post unasked.
+    pub async fn test_webhook_post(&self, webhook: Id, post: String) -> Result<TestPost, Error> {
+        let session = self.http_session()?;
+        match session.webhook_post(webhook, "test", post).await {
+            Ok(response) => match response.status() {
+                status if status.is_success() => Ok(TestPost::Sent),
+                status
+                    if status.is_server_error()
+                        || status == reqwest::StatusCode::REQUEST_TIMEOUT =>
+                {
+                    Ok(TestPost::Unsure)
+                }
+                _ => Err(response.error_for_status().map_or_else(Error::from, |_| {
+                    Error::Protocol("unexpected answer to a test post")
+                })),
+            },
+            Err(error) if error.is_connect() || error.is_builder() => Err(error.into()),
+            Err(_) => Ok(TestPost::Unsure),
+        }
     }
     /// Create once, returning a URL based on the connected HTTPS origin, never a server-supplied URL.
     pub async fn create_webhook_url(
@@ -68,6 +165,35 @@ impl Client {
             id,
             url: url.into(),
         })
+    }
+}
+impl HttpSession {
+    async fn webhook_post(
+        &self,
+        webhook: Id,
+        action: &str,
+        post: String,
+    ) -> Result<reqwest::Response, reqwest::Error> {
+        let path = format!("api/v1/webhooks/{webhook}/{action}");
+        self.http
+            .post(self.base.join(&path).expect("an id and fixed names"))
+            .bearer_auth(&self.token)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .timeout(std::time::Duration::from_secs(15))
+            .body(post)
+            .send()
+            .await
+    }
+    /// Fetch a normalized still of a picture in a post being previewed. The
+    /// server reads its address from the checked post, as it would for members.
+    pub async fn preview_picture(
+        &self,
+        webhook: Id,
+        post: String,
+        index: u32,
+    ) -> Result<Vec<u8>, Error> {
+        let action = format!("preview/pictures/{index}");
+        Self::still(self.webhook_post(webhook, &action, post).await?).await
     }
 }
 #[derive(Deserialize)]

@@ -19,7 +19,12 @@ import { useVisibleBlob } from './useMedia'
 import './app-card.css'
 
 type Part<K extends BridgeCardPart['kind']> = Extract<BridgeCardPart, { kind: K }>
-type Source = { server: string; message: string }
+type Source = {
+  server: string
+  message: string
+  /** Loads a picture of a post that has no message yet. */
+  picture?: (signal: AbortSignal, index: number) => ReturnType<typeof previewImage>
+}
 
 // What this reader opened. The list unmounts rows that scroll away, so the
 // choice is kept outside them until the app restarts.
@@ -43,6 +48,7 @@ export function AppCard({
   message,
   author,
   parts,
+  picture,
 }: Source & { author: string; parts: BridgeCardPart[] }) {
   const root = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useOpened(JSON.stringify([server, message]))
@@ -62,7 +68,7 @@ export function AppCard({
       >
         {parts.flatMap((part, index) => {
           const drawn = (
-            <CardPart key={index} {...{ server, message, part, follow }} place={index} />
+            <CardPart key={index} {...{ server, message, picture, part, follow }} place={index} />
           )
           if (index !== folded) return [drawn]
           return [
@@ -136,11 +142,18 @@ function CardPart({ part, place, ...rest }: PartProps & { part: BridgeCardPart }
   }
 }
 
-function CardPicture({ part, place, server, message }: PartProps & { part: Part<'picture'> }) {
+function CardPicture({
+  part,
+  place,
+  server,
+  message,
+  picture,
+}: PartProps & { part: Part<'picture'> }) {
   const enabled = useDisplay((s) => s.linkPreviews)
   const [asked, setAsked] = useOpened(JSON.stringify([server, message, part.index, part.source]))
   const [focus, setFocus] = useState(false)
-  if (enabled || asked) return <LoadedPicture {...{ part, place, server, message, focus }} />
+  if (enabled || asked)
+    return <LoadedPicture {...{ part, place, server, message, picture, focus }} />
   return (
     <div className="card-picture" data-shape={part.shape} data-state="off" data-place={place}>
       <span dir="auto" title={part.shape === 'wide' ? undefined : part.alt}>
@@ -164,13 +177,15 @@ function LoadedPicture({
   place,
   server,
   message,
+  picture,
   focus,
 }: Source & { part: Part<'picture'>; place?: number; focus: boolean }) {
   const { index, alt, shape } = part
   const wide = shape === 'wide'
   const load = useCallback(
-    (signal: AbortSignal) => previewImage(signal, server, { message, picture: index }),
-    [server, message, index],
+    (signal: AbortSignal) =>
+      picture?.(signal, index) ?? previewImage(signal, server, { message, picture: index }),
+    [server, message, index, picture],
   )
   const { container, media, fail, retry } = useVisibleBlob(load)
   // The button that asked for the picture is gone, so its place takes over.
@@ -305,6 +320,7 @@ function Address({ button, link }: { button: RefObject<HTMLElement | null>; link
     <div ref={box} className="card-address" aria-hidden="true">
       {link}
     </div>,
-    document.body,
+    // A dialog covers everything outside it.
+    button.current?.closest('dialog') ?? document.body,
   )
 }

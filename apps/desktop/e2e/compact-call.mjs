@@ -35,6 +35,7 @@ import { setupViewer, checkViewer, checkPopup, checkGroup, checkStrip } from './
 import { checkPicker, checkLiveQuality, checkPreparation } from './share-picker.mjs'
 import { checkRicherChat } from './richer-chat.mjs'
 import { checkPostCards } from './post-cards.mjs'
+import { checkCardPreview } from './card-preview.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
@@ -77,6 +78,12 @@ for (const viewport of [
       member,
       openGeneral,
     )
+  })
+  test(`previewing a card and sending a test at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkCardPreview(page, 'http://127.0.0.1:' + server.httpServer.address().port, member)
   })
   test(`Open registration and optional server password at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })

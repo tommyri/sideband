@@ -8,7 +8,10 @@ export const previewLimits = { image: 5, video: 10 } as const
 export type AutoPreview = keyof typeof previewLimits
 // Chosen among the pictures the server knows the message has.
 export type PreviewImage =
-  { message: string; url: string; slot?: number } | { message: string; picture: number }
+  | { message: string; url: string; slot?: number }
+  | { message: string; picture: number }
+  // A post its author is still writing, which has no message yet.
+  | { webhook: string; post: string; picture: number }
 export type FileRequest = {
   transfer: string
   server: string

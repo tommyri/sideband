@@ -131,6 +131,7 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
             || message.webhook_id.is_some() || message.webhook_name.is_some(),
             |author| author.kind == i32::from(v1::UserKind::Bot),
         ),
+        test: message.test,
         deleted: false,
         id: display(&message.id)?,
         channel_id: display(&message.channel_id)?,

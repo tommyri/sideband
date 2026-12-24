@@ -59,7 +59,8 @@ impl Default for Thumbnails {
 
 impl Thumbnails {
     /// The caller must check the message, current URL and visibility before
-    /// and after awaiting this method. Never pass a client-provided image URL.
+    /// and after awaiting this method. Never pass a client-provided image URL,
+    /// except from a webhook post its manager is previewing.
     pub(crate) async fn get(&self, pool: &db::Pool, page: &str, image: &str) -> Option<Bytes> {
         let client = self
             .client

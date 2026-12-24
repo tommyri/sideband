@@ -102,7 +102,7 @@ impl AttachmentSession {
         Self::still(response).await
     }
 
-    async fn still(response: reqwest::Response) -> Result<Vec<u8>, Error> {
+    pub(crate) async fn still(response: reqwest::Response) -> Result<Vec<u8>, Error> {
         let response = response.error_for_status()?;
         if response
             .headers()

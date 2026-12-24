@@ -29,11 +29,21 @@ use super::{CommandReply, Error, messages::to_proto};
 const MAX_NAME: usize = 80;
 const MAX_CONTENT: usize = cards::MAX_CONTENT;
 const POSTS_PER_MINUTE: u32 = 30;
+const PREVIEW_PICTURES_PER_MINUTE: u32 = 30;
 
 /// A post that is now in the channel.
 pub(crate) struct Posted {
     pub id: Id,
     /// What the server changed in its card.
+    pub changes: Vec<Change>,
+}
+
+/// A post as members would see it. Nothing was stored or sent.
+pub(crate) struct Previewed {
+    pub name: String,
+    pub content: String,
+    /// Empty when `content` shows instead.
+    pub card: Vec<v1::CardPart>,
     pub changes: Vec<Change>,
 }
 
@@ -66,6 +76,8 @@ impl PostError {
 pub struct Webhooks {
     perms: Arc<PermissionService>,
     posts: KeyedLimiter<Id>,
+    /// Pictures fetched for one manager's previews.
+    pictures: KeyedLimiter<Id>,
     bus: EventBus,
     previews: PreviewQueue,
 }
@@ -77,6 +89,7 @@ impl Webhooks {
         Self {
             perms,
             posts: KeyedLimiter::new(quota(POSTS_PER_MINUTE, Duration::from_secs(2))),
+            pictures: KeyedLimiter::new(quota(PREVIEW_PICTURES_PER_MINUTE, Duration::from_secs(2))),
             bus,
             previews,
         }
@@ -108,6 +121,57 @@ impl Webhooks {
         body: &[u8],
     ) -> Result<Posted, PostError> {
         let webhook = self.open_webhook(id, token).await?;
+        self.post(&webhook, body, None).await
+    }
+
+    /// Checks `body` as [`Self::execute`] would, and posts nothing.
+    pub(crate) async fn preview(
+        &self,
+        actor: Id,
+        id: Id,
+        body: &[u8],
+    ) -> Result<Previewed, PostError> {
+        let webhook = self.managed_webhook(actor, id).await?;
+        let post = read_post(body)?;
+        Ok(Previewed {
+            name: post.name.unwrap_or(webhook.name),
+            content: post.content,
+            card: post.card,
+            changes: post.changes,
+        })
+    }
+
+    /// Address of a picture in the post being previewed, for the caller to
+    /// fetch under the rules for link previews.
+    pub(crate) async fn preview_picture(
+        &self,
+        actor: Id,
+        id: Id,
+        body: &[u8],
+        index: usize,
+    ) -> Result<String, PostError> {
+        let previewed = self.preview(actor, id, body).await?;
+        let picture =
+            cards::picture(&previewed.card, index).ok_or(Error::NotFound("unknown picture"))?;
+        self.pictures
+            .check(&actor)
+            .map_err(|wait| Error::RateLimited("too many preview pictures", wait))?;
+        Ok(picture.to_owned())
+    }
+
+    /// Posts `body` once, marked as a test for every reader. The audit log
+    /// says who sent it, since the message only names the webhook.
+    pub(crate) async fn test(&self, actor: Id, id: Id, body: &[u8]) -> Result<Posted, PostError> {
+        let webhook = self.managed_webhook(actor, id).await?;
+        self.post(&webhook, body, Some(actor)).await
+    }
+
+    async fn post(
+        &self,
+        webhook: &db::Webhook,
+        body: &[u8],
+        tester: Option<Id>,
+    ) -> Result<Posted, PostError> {
         let Post {
             content,
             name,
@@ -124,7 +188,7 @@ impl Webhooks {
         let hold = self.bus.hold().await;
         // Dropped without a commit, it rolls back.
         let mut tx = conn.begin().await.map_err(db::Error::from)?;
-        let stored = messages::insert_rows(
+        let mut stored = messages::insert_rows(
             &mut tx,
             NewMessage {
                 id: Id::generate(),
@@ -143,6 +207,17 @@ impl Webhooks {
             &card,
         )
         .await?;
+        if let Some(actor) = tester {
+            messages::mark_test(&mut tx, &mut stored).await?;
+            audit(
+                &mut tx,
+                actor,
+                "webhook.test",
+                webhook.id,
+                &webhook.channel_id,
+            )
+            .await?;
+        }
         let wire = to_proto(&mut tx, &stored).await?;
         tx.commit().await.map_err(db::Error::from)?;
         crate::observe::record_message();
@@ -215,12 +290,22 @@ impl Webhooks {
         })
     }
 
-    async fn open_webhook(&self, id: Id, token: &str) -> Result<db::Webhook, Error> {
+    /// A webhook that still works, for someone who may manage it.
+    async fn managed_webhook(&self, actor: Id, id: Id) -> Result<db::Webhook, Error> {
+        self.require(actor)?;
+        self.active_webhook(id).await
+    }
+
+    async fn active_webhook(&self, id: Id) -> Result<db::Webhook, Error> {
         let mut conn = self.perms.pool().read().await?;
-        let webhook = webhooks::get(&mut conn, id)
+        webhooks::get(&mut conn, id)
             .await?
             .filter(|webhook| webhook.revoked_at.is_none())
-            .ok_or(Error::NotFound("unknown webhook"))?;
+            .ok_or(Error::NotFound("unknown webhook"))
+    }
+
+    async fn open_webhook(&self, id: Id, token: &str) -> Result<db::Webhook, Error> {
+        let webhook = self.active_webhook(id).await?;
         if webhook.token_hash != auth::hash_token(token) {
             return Err(Error::NotFound("unknown webhook"));
         }
