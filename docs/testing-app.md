@@ -78,13 +78,15 @@ are requested. The built-in deafen shortcut remains **Ctrl/Cmd+Shift+Alt+D**.
   started. Copy logs copies the displayed lines.
 
 Sideband also keeps a [history of the last 12 hours](#diagnostics-history)
-while this window is closed. Reports do not include it yet
-([#288](https://github.com/tommyri/sideband/issues/288)).
+while this window is closed. **Report a problem** includes it.
 
 For a fault you just noticed, choose **Report a problem** here or in
-**Help**. The report uses up to a minute of available readings from the
-current connection. On first open you may see one reading. Offline, you
-can report your build and the time without any connection measurements.
+**Help**. **How far back** starts on **Everything**, up to 12 hours, and shows
+the times the report really covers. The text lists up to four of the latest
+problems and recoveries. `diagnostics.log` has every event and reading in that
+period, one JSON object per line. `report.json` has details, including screen
+sharing, from the last minute that this window was open. Offline, the report
+still covers the time before the connection was lost.
 Opening the action again brings back the same draft. A report doesn’t
 start a recording or interrupt a guided voice test.
 

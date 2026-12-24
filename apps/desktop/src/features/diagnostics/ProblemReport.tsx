@@ -1,15 +1,20 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useTime } from '../display/time'
-import { saveProblemReport } from './api'
+import { readHistory, saveProblemReport } from './api'
+import type { History } from './model'
 import {
   asFiles,
   captureProblem,
   noteLimit,
+  ranges,
   reviewProblem,
+  withHistory,
   type Capture,
+  type Range,
   type ReportFile,
 } from './reports'
 import type { Session, SystemInfo } from './useDiagnostics'
+import '../display/display.css'
 
 type Props = { session: Session | null; info: SystemInfo; finish: () => void }
 
@@ -17,18 +22,42 @@ export function ProblemReport({ session, info, finish }: Props) {
   const time = useTime()
   // Never give the serializer access to the locally displayed names.
   // Incoming readings and a new session must not refresh this draft.
-  const [{ capture, location }] = useState(() => ({
-    capture: captureProblem(info, session?.samples ?? [], time),
+  const [{ frozen, location }] = useState(() => ({
+    frozen: captureProblem(info, session?.samples ?? [], time),
     location:
       [session?.local.serverName, session?.local.room].filter(Boolean).join('   /   ') || 'Offline',
   }))
+  // Without history, the report covers the readings of this window alone.
+  const [history, setHistory] = useState<History | null>()
+  useEffect(() => {
+    let disposed = false
+    void readHistory()
+      .catch(() => null)
+      .then((value) => {
+        if (!disposed) setHistory(value)
+      })
+    return () => {
+      disposed = true
+    }
+  }, [])
+  const [range, setRange] = useState<Range>(ranges[3])
+  const capture = useMemo(
+    () => (history ? withHistory(frozen, history, range, time) : frozen),
+    [frozen, history, range, time],
+  )
   const [note, setNote] = useState('')
   const [include, setInclude] = useState(false)
   const [review, setReview] = useState<ReturnType<typeof reviewProblem> | null>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     if (!review) field.current?.focus()
-  }, [review])
+  }, [review, history])
+  if (history === undefined)
+    return (
+      <p role="status" className="diagnostics-wait">
+        Reading diagnostics…
+      </p>
+    )
   return (
     <main
       className="diagnostics problem-report"
@@ -55,13 +84,33 @@ export function ProblemReport({ session, info, finish }: Props) {
         <>
           <section className="problem-body problem-draft">
             <h2>Report a problem</h2>
-            <p className="problem-lead">{capture.coverage}</p>
+            <p className="problem-lead" role="status">
+              {capture.coverage}
+            </p>
             <p>
-              {capture.connected
-                ? 'Includes connection, voice and screen sharing measurements, plus recent diagnostic events.'
-                : 'This report has your app build, operating system and capture time.'}
+              {capture.period
+                ? 'Includes connection, voice and events. Screen sharing covers the last minute.'
+                : capture.connected
+                  ? 'Includes connection, voice and screen sharing measurements, plus recent diagnostic events.'
+                  : 'This report has your app build, operating system and capture time.'}
             </p>
             <p>No chat messages, recordings, screenshots or server addresses.</p>
+            {capture.period && (
+              <div className="problem-range" role="radiogroup" aria-labelledby="problem-range">
+                <span id="problem-range">How far back</span>
+                {ranges.map((option) => (
+                  <label key={option.name} className="display-choice">
+                    <input
+                      type="radio"
+                      name="problem-range"
+                      checked={range === option}
+                      onChange={() => setRange(option)}
+                    />
+                    {option.name}
+                  </label>
+                ))}
+              </div>
+            )}
             <label htmlFor="problem-note">What happened?</label> <span>Optional</span>
             <div className="problem-input">
               <textarea
@@ -154,10 +203,12 @@ function Review({ capture, review, hadNote, edit, finish }: ReviewProps) {
 
   const descriptions = {
     'report.json': capture.connected
-      ? 'Build, time and connection measurements.'
+      ? 'Build, time and details from the last minute.'
       : 'Build and time. No connection samples.',
     'diagnostics.log': capture.hasEvents
-      ? 'Redacted events from the same snapshot.'
+      ? capture.period
+        ? 'Events and readings from ' + capture.period + '.'
+        : 'Redacted events from the same snapshot.'
       : 'Empty. No events available.',
     'schema.json': 'How to read the report. No personal data.',
     'notes.txt': words ? 'Your reviewed note only.' : 'Empty. Your words stay out of the ZIP.',
@@ -165,7 +216,9 @@ function Review({ capture, review, hadNote, edit, finish }: ReviewProps) {
   const captions = {
     'report.json': 'The diagnostic snapshot. Your note is always kept out of this file.',
     'diagnostics.log': capture.hasEvents
-      ? 'Events from the snapshot. No chat messages or notes.'
+      ? capture.period
+        ? 'Events and readings from ' + capture.period + '. No names, addresses or messages.'
+        : 'Events from the snapshot. No chat messages or notes.'
       : 'No diagnostic events were available.',
     'schema.json': 'The definition of the report format. It contains no session data.',
     'notes.txt': words

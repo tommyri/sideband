@@ -122,6 +122,13 @@ export interface Snapshot {
   events: { atMs: number; atSeconds: number; message: string }[]
   unavailable: Record<string, string>
 }
+// What the app recorded in the background, oldest first. `notable` runs
+// parallel to `events` and marks problems and their recovery.
+export interface History {
+  events: Snapshot['events']
+  notable: boolean[]
+  readings: { atMs: number; connection: string; [counters: string]: unknown }[]
+}
 export interface Sample {
   at: number
   snapshot: Snapshot

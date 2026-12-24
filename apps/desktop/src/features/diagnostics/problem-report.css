@@ -38,6 +38,30 @@
 .problem-draft > span {
   font-size: 13px;
 }
+.problem-range {
+  display: grid;
+  grid-template-columns: 118px repeat(4, minmax(0, 132px));
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.problem-range > span {
+  font-size: 13px;
+  font-weight: 400;
+}
+/* The row takes its height from the space around the note. */
+.problem-range ~ label[for] {
+  margin-top: 21px;
+}
+.problem-range ~ .problem-input {
+  height: clamp(84px, 45vh - 186px, 131px);
+}
+.problem-range ~ .problem-choice {
+  margin-top: clamp(6px, 4vh - 18px, 10px);
+}
 .problem-input,
 .problem-box,
 .problem-file pre {
@@ -262,6 +286,16 @@
   }
   .problem-draft label[for] {
     margin-block: 12px 6px;
+  }
+  .problem-range {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-top: 8px;
+  }
+  .problem-range > span {
+    grid-column: 1 / -1;
+  }
+  .problem-range ~ label[for] {
+    margin-top: 12px;
   }
   .problem-review nav {
     margin-bottom: 6px;

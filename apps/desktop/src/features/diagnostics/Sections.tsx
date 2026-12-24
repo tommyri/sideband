@@ -465,6 +465,14 @@ export function Storage({ current: s, local }: Props) {
               .filter(Boolean)
               .join(' · '),
           ],
+          ...(data.logBytes === null
+            ? []
+            : [
+                [
+                  'History',
+                  'Events and readings from the last 12 hours. Stays on this computer.',
+                ] as const,
+              ]),
         ]}
       />
     </>
