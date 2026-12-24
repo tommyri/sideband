@@ -54,3 +54,8 @@ export function afterTrim(
   if (kept.has(reading) || kept.has(first.id)) return null
   return atEnd ? 'end' : 'start'
 }
+
+/** Which of the four icon colours a name gets. */
+export function iconTone(name: string) {
+  return (name.codePointAt(0) ?? 0) % 4
+}

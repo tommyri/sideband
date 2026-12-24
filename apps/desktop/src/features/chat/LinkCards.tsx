@@ -5,7 +5,7 @@ import { useDisplay } from '../display/preferences'
 import { useTime } from '../display/time'
 import { type Invitation, reviewInvitation } from '../onboarding/app-links'
 import { useVisibleBlob } from './useMedia'
-import { cancelFile, transferFile } from './attachments'
+import { previewImage } from './attachments'
 import { errorText, openChatLink } from './api'
 import { safeLink } from './rich-model'
 import { messageCards, previewLinks, provider, timeLabel, youtube } from './link-model'
@@ -114,21 +114,8 @@ type CardSource = { server: string; message: string; preview: BridgePreview }
 function Thumbnail({ server, message, preview, slot = 0 }: CardSource & { slot?: number }) {
   const { url, title } = preview
   const load = useCallback(
-    async (signal: AbortSignal) => {
-      const transfer = crypto.randomUUID()
-      signal.addEventListener('abort', () => void cancelFile(transfer), { once: true })
-      const response = await transferFile({
-        transfer,
-        server,
-        filename: 'thumbnail',
-        save: false,
-        preview: { message, url, ...(slot ? { slot } : {}) },
-      })
-      const image: { data: string; mime: string } = JSON.parse(response)
-      if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.mime))
-        throw new Error('Unsupported thumbnail')
-      return image
-    },
+    (signal: AbortSignal) =>
+      previewImage(signal, server, { message, url, ...(slot ? { slot } : {}) }),
     [server, message, url, slot],
   )
   const { container, media, fail, retry } = useVisibleBlob(load)

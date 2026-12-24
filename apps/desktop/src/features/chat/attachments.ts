@@ -6,6 +6,9 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export const DownloadScope = createContext('')
 export const previewLimits = { image: 5, video: 10 } as const
 export type AutoPreview = keyof typeof previewLimits
+// Chosen among the pictures the server knows the message has.
+export type PreviewImage =
+  { message: string; url: string; slot?: number } | { message: string; picture: number }
 export type FileRequest = {
   transfer: string
   server: string
@@ -13,7 +16,7 @@ export type FileRequest = {
   attachment?: string
   filename: string
   data?: string
-  preview?: { message: string; url: string; slot?: number }
+  preview?: PreviewImage
   autoPreview?: AutoPreview
   save: false
 }
@@ -40,6 +43,21 @@ export const savedFile = (id: string, action: 'open' | 'reveal') =>
   invokeBridge<void>('saved_attachment', { id, action })
 export const cancelFile = (transfer: string) =>
   invokeBridge<void>('cancel_attachment', { transfer }).catch(() => {})
+export async function previewImage(signal: AbortSignal, server: string, preview: PreviewImage) {
+  const transfer = crypto.randomUUID()
+  signal.addEventListener('abort', () => void cancelFile(transfer), { once: true })
+  const response = await transferFile({
+    transfer,
+    server,
+    filename: 'thumbnail',
+    save: false,
+    preview,
+  })
+  const image: { data: string; mime: string } = JSON.parse(response)
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(image.mime))
+    throw new Error('Unsupported thumbnail')
+  return image
+}
 export async function fileData(file: File) {
   const bytes = new Uint8Array(await file.arrayBuffer())
   let binary = ''

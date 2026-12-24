@@ -28,12 +28,20 @@ pub struct FileRequest {
     auto_preview: Option<AutoPreview>,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
 }
+/// A picture from a message, chosen among those the server says it has.
 #[derive(Deserialize)]
-struct Preview {
-    #[serde(default)]
-    slot: u8,
-    message: Id,
-    url: String,
+#[serde(untagged)]
+enum Preview {
+    Card {
+        message: Id,
+        picture: u32,
+    },
+    Link {
+        message: Id,
+        url: String,
+        #[serde(default)]
+        slot: u8,
+    },
 }
 fn error(e: impl std::fmt::Display) -> ApiError {
     ApiError::new("attachment", e.to_string())
@@ -183,10 +191,11 @@ async fn transfer(
             .map_err(api_error)?
     };
     if let Some(preview) = &request.preview {
-        let bytes = session
-            .thumbnail(preview.message, &preview.url, preview.slot)
-            .await
-            .map_err(transfer_error)?;
+        let bytes = match preview {
+            Preview::Card { message, picture } => session.card_picture(*message, *picture).await,
+            Preview::Link { message, url, slot } => session.thumbnail(*message, url, *slot).await,
+        }
+        .map_err(transfer_error)?;
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);
         return Ok(Transferred::Reply(
             serde_json::json!({ "mime": "image/jpeg", "data": data }).to_string(),
@@ -329,6 +338,10 @@ mod tests {
         let preview: Preview =
             serde_json::from_value(serde_json::json!({"message": id.to_string(), "url": url}))
                 .unwrap();
-        assert_eq!(preview.message, id);
+        assert!(matches!(preview, Preview::Link { message, slot: 0, .. } if message == id));
+        let preview: Preview =
+            serde_json::from_value(serde_json::json!({"message": id.to_string(), "picture": 2}))
+                .unwrap();
+        assert!(matches!(preview, Preview::Card { message, picture: 2 } if message == id));
     }
 }

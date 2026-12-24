@@ -1,3 +1,4 @@
+use crate::cards::BridgeCardPart;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -474,6 +475,14 @@ pub struct BridgeMessage {
     #[ts(optional)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gif_id: Option<String>,
+    /// Shown instead of `content` when present.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<BridgeCardPart>>", optional)]
+    pub card: Vec<BridgeCardPart>,
+    /// A bot or webhook wrote it. Marked, so it can't pass for a person.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub app: bool,
 }
 
 #[allow(

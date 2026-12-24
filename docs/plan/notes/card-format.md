@@ -1,9 +1,9 @@
 # Card format
 
 Approved on 24 December 2026 for [#89](https://github.com/tommyri/sideband/issues/89). The server
-accepts, checks and stores cards. The app doesn't draw them yet and shows `content`, and there is no
-preview. The [screens](../../design/README.md#desktop-prototypes) show how cards look, and this page
-says what a bot or webhook sends.
+accepts, checks and stores cards, and the app draws them. There is no preview yet. The
+[screens](../../design/README.md#desktop-prototypes) show how cards look, and this page says what a
+bot or webhook sends.
 
 ## Write a card
 
