@@ -75,7 +75,9 @@ export function Composer({
   const [error, setError] = useState('')
   const input = useRef<DraftInput>(null)
   const [cursor, setCursor] = useState(draft.length)
-  const [activeOption, setActiveOption] = useState(0)
+  // The row chosen with the arrow keys. Until then the first one is active.
+  const [chosenOption, setChosenOption] = useState<number | null>(null)
+  const activeOption = chosenOption ?? 0
   const [dismissed, setDismissed] = useState(false)
   const completion = completionAt(draft, cursor)
   const catalog = useEmojiSet(server)
@@ -93,6 +95,9 @@ export function Composer({
       ? completeOptions(completion.kind, completion.query, members, customEmoji, tone)
       : []
   const emojiList = completion?.kind === ':'
+  // #264: `:D` is an emoticon until a second character or an arrow key says
+  // otherwise, so Enter sends it as typed. Tab always accepts.
+  const enterAccepts = !emojiList || completion.query.length >= 2 || chosenOption !== null
   const change = (value: string, position: number, refs: BridgeEmojiRef[]) => {
     if (target?.kind === 'edit') {
       setEditText(value)
@@ -107,7 +112,7 @@ export function Composer({
     }
     setCursor(position)
     setDismissed(false)
-    setActiveOption(0)
+    setChosenOption(null)
     if (value.trim() && !offline && !disabled && !postingBlocked && target?.kind !== 'edit')
       notifyTyping(server, channel)
   }
@@ -411,12 +416,12 @@ export function Composer({
           if (options.length) {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
-              setActiveOption(
-                (old) => (old + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length,
+              setChosenOption(
+                (activeOption + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length,
               )
               return
             }
-            if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+            if (((e.key === 'Enter' && enterAccepts) || e.key === 'Tab') && !e.shiftKey) {
               e.preventDefault()
               selectOption(activeOption)
               return
