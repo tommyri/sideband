@@ -1025,6 +1025,7 @@ async fn check_edits(
         message_id: id_to_bytes(message),
         content: ":Partyparrot: :partyparrot:".into(),
         emoji_bindings: Some(bindings.clone()),
+        card: Vec::new(),
     };
     a.ack(Msg::EditMessage(edit.clone())).await;
     assert_eq!(

@@ -54,6 +54,18 @@ pub fn mentions(content: &str) -> Result<(Vec<ss_core::Id>, bool), String> {
     crate::handlers::messages::parse_mentions(content).map_err(|error| error.to_string())
 }
 
+/// The card a bot or webhook post would store, or how many problems its
+/// author is told about. `None` when `card` is not JSON.
+#[must_use]
+pub fn card(content: &str, card: &str) -> Option<Result<Vec<ss_proto::v1::CardPart>, usize>> {
+    let card = serde_json::from_str(card).ok()?;
+    Some(
+        crate::cards::check(content, &card)
+            .map(|checked| checked.parts)
+            .map_err(|problems| problems.len()),
+    )
+}
+
 /// One parsed upload form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UploadForm {

@@ -1,5 +1,7 @@
 //! Incoming webhooks: create over QUIC, post over HTTP, fan out the message.
 
+#[path = "webhooks/cards.rs"]
+mod cards;
 mod common;
 #[path = "webhooks/examples.rs"]
 mod examples;

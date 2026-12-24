@@ -76,6 +76,10 @@ pub fn router(auth: Arc<Auth>, perms: Arc<PermissionService>) -> Router {
             "/api/v1/messages/{message_id}/thumbnail",
             post(thumbnail).layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
         )
+        .route(
+            "/api/v1/messages/{message_id}/card/pictures/{index}",
+            get(card_picture),
+        )
         .with_state(HistoryState {
             auth,
             perms,
@@ -112,14 +116,68 @@ async fn thumbnail(
     {
         return Err(HttpError::NotFound);
     }
-    Ok((
+    Ok(jpeg_response(jpeg))
+}
+
+/// A picture in a message's card, by its place: the caller never names an
+/// address. A picture that can't be shown is a 404, whatever the reason.
+async fn card_picture(
+    State(state): State<HistoryState>,
+    Path((message_id, index)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, HttpError> {
+    let user = caller(&state, &headers).await?;
+    let message = parse_id(&message_id)?;
+    let index = index
+        .parse()
+        .map_err(|_| HttpError::BadRequest("picture must be a number"))?;
+    let image = authorized_picture(&state, user, message, index).await?;
+    let jpeg = state
+        .thumbnails
+        .get(state.perms.pool(), &image, &image)
+        .await
+        .ok_or(HttpError::NotFound)?;
+    // As for a thumbnail: the fetch can outlive what allowed it.
+    if caller(&state, &headers).await? != user
+        || authorized_picture(&state, user, message, index).await? != image
+    {
+        return Err(HttpError::NotFound);
+    }
+    Ok(jpeg_response(jpeg))
+}
+
+fn jpeg_response(jpeg: bytes::Bytes) -> Response {
+    (
         [
             (header::CONTENT_TYPE, "image/jpeg"),
             (header::CACHE_CONTROL, "private, no-store"),
         ],
         jpeg,
     )
-        .into_response())
+        .into_response()
+}
+
+async fn authorized_picture(
+    state: &HistoryState,
+    user: Id,
+    id: Id,
+    index: usize,
+) -> Result<String, HttpError> {
+    let mut conn = state
+        .perms
+        .pool()
+        .read()
+        .await
+        .map_err(|_| HttpError::Internal)?;
+    let message = messages::get(&mut conn, id)
+        .await
+        .map_err(|_| HttpError::Internal)?
+        .filter(|msg| msg.deleted_at.is_none())
+        .ok_or(HttpError::NotFound)?;
+    visible(state, user, message.channel_id)?;
+    crate::cards::picture(&message.card, index)
+        .map(ToOwned::to_owned)
+        .ok_or(HttpError::NotFound)
 }
 
 async fn authorized_image(
@@ -385,6 +443,9 @@ fn message_json(message: &v1::Message) -> Value {
     value.insert("content".into(), json!(message.content));
     if let Some(id) = &message.gif_id {
         value.insert("gifId".into(), json!(id));
+    }
+    if !message.card.is_empty() {
+        value.insert("card".into(), json!(message.card));
     }
     if let Some(reply) = &message.reply_to {
         value.insert("replyTo".into(), json!(b64(reply)));
@@ -667,9 +728,76 @@ mod preview_tests {
         assert!(lookup(page).await.is_err());
         state.perms.set_direct(channel, ChannelKind::Dm, &[user]);
         assert_eq!(lookup(page).await.ok().as_deref(), Some(image));
+        // A card is shown instead of the text, so its links have no previews.
+        let part = v1::CardPart {
+            text: Some("a".into()),
+            ..Default::default()
+        };
+        for (card, shown) in [(vec![part], false), (vec![], true)] {
+            let body = messages::Body {
+                content: page,
+                card: &card,
+                mentions: &[],
+                mentions_everyone: false,
+            };
+            messages::edit_bound(&mut *pool.write().await, id, body, Timestamp::now(), None)
+                .await
+                .unwrap();
+            assert_eq!(lookup(page).await.is_ok(), shown);
+        }
         messages::soft_delete(&mut *pool.write().await, id, Timestamp::now())
             .await
             .unwrap();
         assert!(lookup(page).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn card_picture_authorization_tracks_membership_and_the_current_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = Arc::new(db::Pool::open(dir.path().join("test.db")).await.unwrap());
+        let mut conn = pool.write().await;
+        let user = db::testing::user(&mut conn, 1).await.id;
+        let channel = db::testing::text_channel(&mut conn, 2, user).await.id;
+        let id = db::testing::message(&mut conn, 3, channel, user).await.id;
+        let picture = v1::CardPart {
+            picture: Some("https://films.example/a.png".into()),
+            alt: Some("a".into()),
+            ..Default::default()
+        };
+        let body = |card| messages::Body {
+            content: "x",
+            card,
+            mentions: &[],
+            mentions_everyone: false,
+        };
+        let edited = Timestamp::now();
+        let card = std::slice::from_ref(&picture);
+        messages::edit_bound(&mut conn, id, body(card), edited, None)
+            .await
+            .unwrap();
+        drop(conn);
+        let state = HistoryState {
+            auth: Arc::new(Auth::new(pool.clone())),
+            perms: Arc::new(PermissionService::open(pool.clone()).await.unwrap()),
+            thumbnails: Arc::default(),
+        };
+        let lookup = |index| authorized_picture(&state, user, id, index);
+        assert_eq!(lookup(0).await.ok(), picture.picture);
+        assert!(lookup(1).await.is_err());
+        state.perms.set_direct(channel, ChannelKind::Dm, &[]);
+        assert!(lookup(0).await.is_err());
+        state.perms.set_direct(channel, ChannelKind::Dm, &[user]);
+        assert!(lookup(0).await.is_ok());
+        messages::edit_bound(&mut *pool.write().await, id, body(&[]), edited, None)
+            .await
+            .unwrap();
+        assert!(lookup(0).await.is_err());
+        messages::edit_bound(&mut *pool.write().await, id, body(card), edited, None)
+            .await
+            .unwrap();
+        messages::soft_delete(&mut *pool.write().await, id, edited)
+            .await
+            .unwrap();
+        assert!(lookup(0).await.is_err());
     }
 }

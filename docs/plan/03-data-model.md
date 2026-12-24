@@ -35,7 +35,8 @@ messages         (id PK, channel_id FK, author_id FK users NULL, webhook_id FK N
                   content TEXT, reply_to FK messages NULL, created_at, edited_at NULL,
                   deleted_at NULL,
                   mentions_everyone INTEGER DEFAULT 0 /*0002: @everyone in content*/,
-                  webhook_name NULL /*0003: name shown for a webhook post*/)
+                  webhook_name NULL /*0003: name shown for a webhook post*/,
+                  card TEXT NULL /*0026: json list of the checked card's parts*/)
 message_mentions (message_id FK, user_id FK, PRIMARY KEY(message_id,user_id))
 message_nonces   (user_id FK, nonce TEXT, message_id FK, created_at,
                   PRIMARY KEY(user_id, nonce))  -- 0005: SendMessage replay dedupe

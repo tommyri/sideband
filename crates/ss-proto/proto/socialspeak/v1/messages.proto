@@ -89,6 +89,33 @@ message EmojiBindings {
   int64 base_edited_at = 2;
 }
 
+// One part of a card in a bot or webhook post. The JSON form is what authors
+// write: docs/plan/notes/card-format.md. Exactly one of `text`, `picture`,
+// `button`, `row` and `column` is set. A card with a part that sets none of
+// them is from a newer server: show the part's `fallback`, or the message's
+// `content` when it has none.
+message CardPart {
+  // Plain text, shown as written. No Markdown, mentions or links.
+  optional string text = 1;
+  // Address of a picture. Never fetch it: use the card picture route.
+  optional string picture = 2;
+  // Label of a link button, one line.
+  optional string button = 3;
+  // Parts side by side. Only directly in the card.
+  repeated CardPart row = 4;
+  // Parts below each other. Only in a row.
+  repeated CardPart column = 5;
+  // On text: `title`, `note` or `strong`, absent for a paragraph. On a
+  // picture in a row: `poster`, absent for a square.
+  optional string as = 6;
+  // What the picture shows. Always set on a picture.
+  optional string alt = 7;
+  // The button's https address, with its host in ASCII. Always set on a button.
+  optional string link = 8;
+  // Paragraph to show instead of a part the reader doesn't know.
+  optional string fallback = 9;
+}
+
 // A text message.
 message Message {
   // 16-byte ULID. Also the history cursor.
@@ -125,6 +152,9 @@ message Message {
   repeated EmojiRef emoji_refs = 14;
   // Gifbox post ID. No media URL or cached metadata.
   optional string gif_id = 15;
+  // Parts of the card shown instead of `content`, top to bottom. Empty
+  // without a card. Such a message has no link previews.
+  repeated CardPart card = 16;
 }
 
 // Create an incoming webhook. The token is returned once, on the ack.
@@ -172,6 +202,9 @@ message SendMessage {
   EmojiBindings emoji_bindings = 6;
   // Selected Gifbox post. May accompany a caption or be sent alone.
   optional string gif_id = 7;
+  // Card shown instead of `content`. Bots only. `content` is then required
+  // and at most 2000 characters.
+  repeated CardPart card = 8;
 }
 
 // Replace a message body.
@@ -181,6 +214,8 @@ message EditMessage {
   // New body.
   string content = 2;
   EmojiBindings emoji_bindings = 3;
+  // New card. Bots only. Empty removes the card the message had.
+  repeated CardPart card = 4;
 }
 
 // Delete a message.

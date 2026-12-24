@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 
 use sqlx::{Connection, SqliteConnection};
 use ss_core::{Id, Timestamp};
+use ss_proto::v1::CardPart;
 
 use super::{
     Error,
@@ -42,10 +43,10 @@ pub struct NewMessage {
     pub mentions_everyone: bool,
 }
 
-const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
-const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
+const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
+const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
 
 /// Inserts a message and its mentions.
 pub async fn insert(conn: &mut SqliteConnection, message: NewMessage) -> Result<Message, Error> {
@@ -69,13 +70,14 @@ async fn insert_inner(
     nonce: Option<(Id, &str, Timestamp)>,
 ) -> Result<Message, Error> {
     let mut tx = db(conn.begin().await)?;
-    let stored = insert_rows(&mut tx, message, nonce, None, None).await?;
+    let stored = insert_rows(&mut tx, message, nonce, None, None, &[]).await?;
     db(tx.commit().await)?;
     crate::observe::record_message();
     Ok(stored)
 }
 
-/// Writes the message, its emoji references, mentions and nonce. The caller
+/// Writes the message, its card, emoji references, mentions and nonce. `card`
+/// must have passed [`crate::cards`]. The caller
 /// owns the transaction, links any files in it, and calls
 /// [`crate::observe::record_message`] once it has committed.
 pub(crate) async fn insert_rows(
@@ -84,12 +86,13 @@ pub(crate) async fn insert_rows(
     nonce: Option<(Id, &str, Timestamp)>,
     selected: Option<&[Binding]>,
     gif_id: Option<&str>,
+    card: &[CardPart],
 ) -> Result<Message, Error> {
     let created_at = Timestamp::now().as_millis();
     db(sqlx::query(
         "INSERT INTO messages
-         (id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, reply_to, created_at, mentions_everyone)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         (id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, created_at, mentions_everyone)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(message.id)
     .bind(message.channel_id)
@@ -98,6 +101,7 @@ pub(crate) async fn insert_rows(
     .bind(&message.webhook_name)
     .bind(&message.content)
     .bind(gif_id)
+    .bind(card_json(card)?)
     .bind(message.reply_to)
     .bind(created_at)
     .bind(i64::from(message.mentions_everyone))
@@ -175,42 +179,48 @@ pub async fn edit(
     mentions_everyone: bool,
     edited_at: Timestamp,
 ) -> Result<Message, Error> {
-    edit_bound(
-        conn,
-        id,
+    let body = Body {
         content,
+        card: &[],
         mentions,
         mentions_everyone,
-        edited_at,
-        None,
-    )
-    .await
+    };
+    edit_bound(conn, id, body, edited_at, None).await
+}
+
+/// What an edit replaces. An empty `card` removes the one the message had.
+pub(crate) struct Body<'a> {
+    pub content: &'a str,
+    /// Must have passed [`crate::cards`].
+    pub card: &'a [CardPart],
+    pub mentions: &'a [Id],
+    pub mentions_everyone: bool,
 }
 
 pub(crate) async fn edit_bound(
     conn: &mut SqliteConnection,
     id: Id,
-    content: &str,
-    mentions: &[Id],
-    mentions_everyone: bool,
+    body: Body<'_>,
     edited_at: Timestamp,
     selected: Option<&[Binding]>,
 ) -> Result<Message, Error> {
+    let content = body.content;
     let mut tx = db(conn.begin().await)?;
     let prior = get(&mut tx, id).await?.ok_or(Error::NotFound)?;
     let refs = emoji_refs::resolve(&mut tx, content, Some((id, &prior.content)), selected).await?;
     emoji_refs::clear(&mut tx, id).await?;
     emoji_refs::save(&mut tx, id, &refs).await?;
     changed(db(sqlx::query(
-        "UPDATE messages SET content = ?, edited_at = ?, mentions_everyone = ? WHERE id = ?",
+        "UPDATE messages SET content = ?, card = ?, edited_at = ?, mentions_everyone = ? WHERE id = ?",
     )
     .bind(content)
+    .bind(card_json(body.card)?)
     .bind(edited_at.as_millis())
-    .bind(i64::from(mentions_everyone))
+    .bind(i64::from(body.mentions_everyone))
     .bind(id)
     .execute(&mut *tx)
     .await)?)?;
-    replace_mentions(&mut tx, id, mentions).await?;
+    replace_mentions(&mut tx, id, body.mentions).await?;
     // Keep only links that survive this edit. Neither suppression nor adding a
     // new URL to an edit should initiate a network request.
     let urls = crate::previews::preview_urls(content);
@@ -500,6 +510,24 @@ async fn nearest(
     Ok(picked)
 }
 
+fn card_json(card: &[CardPart]) -> Result<Option<String>, Error> {
+    if card.is_empty() {
+        return Ok(None);
+    }
+    serde_json::to_string(card)
+        .map(Some)
+        .map_err(|_| Error::Corrupt("card"))
+}
+
+/// A card that can't be read shows as the message's body, so one bad row
+/// doesn't take a whole page with it.
+fn card_parts(id: Id, json: &str) -> Vec<CardPart> {
+    serde_json::from_str(json).unwrap_or_else(|error| {
+        tracing::warn!(%error, message_id = %id, "stored card is not readable");
+        Vec::new()
+    })
+}
+
 fn len_u32(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
@@ -517,6 +545,7 @@ struct MessageRow {
     webhook_name: Option<String>,
     content: String,
     gif_id: Option<String>,
+    card: Option<String>,
     reply_to: Option<Id>,
     mentions_everyone: i64,
     created_at: i64,
@@ -534,6 +563,9 @@ impl MessageRow {
             webhook_name: self.webhook_name,
             content: self.content,
             gif_id: self.gif_id,
+            card: self
+                .card
+                .map_or_else(Vec::new, |json| card_parts(self.id, &json)),
             reply_to: self.reply_to,
             mentions_everyone: self.mentions_everyone != 0,
             created_at: stamp(self.created_at),

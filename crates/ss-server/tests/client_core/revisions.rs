@@ -42,6 +42,7 @@ async fn edit(client: &Client, message: Id, content: &str) {
             emoji_bindings: None,
             message_id: wire(message),
             content: content.into(),
+            ..Default::default()
         })
         .await
         .unwrap();

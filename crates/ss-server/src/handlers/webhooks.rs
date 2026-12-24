@@ -16,6 +16,7 @@ use ss_proto::{
 
 use crate::{
     auth,
+    cards::{self, Change, Problem},
     db::{self, NewAuditEntry, NewMessage, NewWebhook, audit_log, channels, messages, webhooks},
     events::EventBus,
     limits::{KeyedLimiter, quota},
@@ -26,8 +27,40 @@ use crate::{
 use super::{CommandReply, Error, messages::to_proto};
 
 const MAX_NAME: usize = 80;
-const MAX_CONTENT: usize = 2000;
+const MAX_CONTENT: usize = cards::MAX_CONTENT;
 const POSTS_PER_MINUTE: u32 = 30;
+
+/// A post that is now in the channel.
+pub(crate) struct Posted {
+    pub id: Id,
+    /// What the server changed in its card.
+    pub changes: Vec<Change>,
+}
+
+/// Why nothing was posted.
+pub(crate) enum PostError {
+    /// What to fix in the body. Never empty.
+    Problems(Vec<Problem>),
+    Other(Error),
+}
+
+impl From<Error> for PostError {
+    fn from(error: Error) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<db::Error> for PostError {
+    fn from(error: db::Error) -> Self {
+        Self::Other(error.into())
+    }
+}
+
+impl PostError {
+    fn problem(at: &str, problem: impl Into<String>) -> Self {
+        Self::Problems(vec![Problem::new(at, problem)])
+    }
+}
 
 /// Create, revoke, and execute incoming webhooks.
 pub struct Webhooks {
@@ -67,14 +100,21 @@ impl Webhooks {
     }
 
     /// Posts `body` when `token` matches the webhook. A bad or revoked token
-    /// is not found.
-    pub async fn execute(&self, id: Id, token: &str, body: &Value) -> Result<db::Message, Error> {
-        let map = body
-            .as_object()
-            .ok_or(Error::Invalid("body must be a json object"))?;
-        let content = flatten(map)?;
+    /// is not found, whatever the body is.
+    pub(crate) async fn execute(
+        &self,
+        id: Id,
+        token: &str,
+        body: &[u8],
+    ) -> Result<Posted, PostError> {
         let webhook = self.open_webhook(id, token).await?;
-        let name = display_name(map, &webhook.name)?;
+        let Post {
+            content,
+            name,
+            card,
+            changes,
+        } = read_post(body)?;
+        let name = name.unwrap_or_else(|| webhook.name.clone());
         self.posts
             .check(&webhook.id)
             .map_err(|wait| Error::RateLimited("webhook is posting too quickly", wait))?;
@@ -82,8 +122,10 @@ impl Webhooks {
         require_text(&mut conn, webhook.channel_id).await?;
         // Commit and publish under the hold, as `SendMessage` does.
         let hold = self.bus.hold().await;
-        let stored = messages::insert(
-            &mut conn,
+        // Dropped without a commit, it rolls back.
+        let mut tx = conn.begin().await.map_err(db::Error::from)?;
+        let stored = messages::insert_rows(
+            &mut tx,
             NewMessage {
                 id: Id::generate(),
                 channel_id: webhook.channel_id,
@@ -95,9 +137,15 @@ impl Webhooks {
                 mentions: Vec::new(),
                 mentions_everyone: false,
             },
+            None,
+            None,
+            None,
+            &card,
         )
         .await?;
-        let wire = to_proto(&mut conn, &stored).await?;
+        let wire = to_proto(&mut tx, &stored).await?;
+        tx.commit().await.map_err(db::Error::from)?;
+        crate::observe::record_message();
         self.bus.publish(
             None,
             server_envelope::Msg::MessageCreated(v1::MessageCreated {
@@ -107,11 +155,16 @@ impl Webhooks {
         );
         drop(hold);
         drop(conn);
-        self.previews.enqueue(PreviewJob {
-            message_id: stored.id,
-            content,
-        });
-        Ok(stored)
+        if card.is_empty() {
+            self.previews.enqueue(PreviewJob {
+                message_id: stored.id,
+                content,
+            });
+        }
+        Ok(Posted {
+            id: stored.id,
+            changes,
+        })
     }
 
     async fn create(&self, actor: Id, command: &v1::CreateWebhook) -> Result<CommandReply, Error> {
@@ -181,8 +234,61 @@ impl Webhooks {
     }
 }
 
-fn flatten(map: &Map<String, Value>) -> Result<String, Error> {
+/// A post that may be stored.
+struct Post {
+    content: String,
+    /// `None` uses the webhook's own name.
+    name: Option<String>,
+    card: Vec<v1::CardPart>,
+    changes: Vec<Change>,
+}
+
+fn read_post(body: &[u8]) -> Result<Post, PostError> {
+    let body: Value = serde_json::from_slice(body)
+        .map_err(|error| PostError::problem("body", format!("is not valid JSON: {error}")))?;
+    let map = body
+        .as_object()
+        .ok_or_else(|| PostError::problem("body", "must be a JSON object"))?;
+    let mut problems = Vec::new();
+    let name = display_name(map)
+        .map_err(|problem| problems.push(problem))
+        .unwrap_or_default();
+    let (content, checked) = match map.get("card") {
+        Some(card) if !cards::absent(Some(card)) => {
+            if !cards::absent(map.get("embeds")) {
+                problems.push(Problem::new("embeds", "can't be used together with card"));
+            }
+            let content = text_of(map.get("content")).unwrap_or_default();
+            let checked = cards::check(&content, card)
+                .map_err(|found| problems.extend(found))
+                .unwrap_or_default();
+            (content, checked)
+        }
+        _ => {
+            let content = flatten(map)
+                .map_err(|problem| problems.push(problem))
+                .unwrap_or_default();
+            (content, cards::Checked::default())
+        }
+    };
+    if problems.is_empty() {
+        Ok(Post {
+            content,
+            name,
+            card: checked.parts,
+            changes: checked.changes,
+        })
+    } else {
+        problems.truncate(cards::MAX_PROBLEMS);
+        Err(PostError::Problems(problems))
+    }
+}
+
+/// The text of a post without a card.
+fn flatten(map: &Map<String, Value>) -> Result<String, Problem> {
     let mut parts = Vec::new();
+    // Where the text came from, for the error when it is too long.
+    let mut source = "content";
     if let Some(content) = text_of(map.get("content")) {
         parts.push(content);
     }
@@ -190,6 +296,7 @@ fn flatten(map: &Map<String, Value>) -> Result<String, Error> {
         for embed in embeds.iter().take(3) {
             if let Some(text) = embed_text(embed) {
                 parts.push(text);
+                source = "embeds";
             }
         }
     }
@@ -197,14 +304,26 @@ fn flatten(map: &Map<String, Value>) -> Result<String, Error> {
         && let Some(text) = github_text(map).or_else(|| grafana_text(map))
     {
         parts.push(text);
+        source = "body";
     }
-    let body = parts.join("\n");
-    match body.chars().count() {
-        0 => Err(Error::Invalid("content is empty")),
-        count if count > MAX_CONTENT => {
-            Err(Error::Invalid("content must be at most 2000 characters"))
+    let text = parts.join("\n");
+    match text.chars().count() {
+        0 if map
+            .get("content")
+            .is_some_and(|content| !content.is_null() && !content.is_string()) =>
+        {
+            Err(Problem::new("content", "must be text"))
         }
-        _ => Ok(body),
+        0 => Err(Problem::new("content", "is empty")),
+        count if count > MAX_CONTENT => Err(Problem::new(
+            source,
+            if source == "content" {
+                cards::too_long(count)
+            } else {
+                format!("makes a text of {count} characters. A post can have {MAX_CONTENT}")
+            },
+        )),
+        _ => Ok(text),
     }
 }
 
@@ -271,14 +390,21 @@ fn text_of(value: Option<&Value>) -> Option<String> {
     }
 }
 
-fn display_name(map: &Map<String, Value>, fallback: &str) -> Result<String, Error> {
+fn display_name(map: &Map<String, Value>) -> Result<Option<String>, Problem> {
     let Some(name) = text_of(map.get("username")) else {
-        return Ok(fallback.to_owned());
+        return Ok(None);
     };
-    crate::text::name(&name, MAX_NAME).map_err(|error| match error {
-        crate::text::NameError::Length => Error::Invalid("username must be at most 80 characters"),
-        crate::text::NameError::Hidden => Error::Invalid("username contains a hidden character"),
-    })
+    crate::text::name(&name, MAX_NAME)
+        .map(Some)
+        .map_err(|error| {
+            Problem::new(
+                "username",
+                match error {
+                    crate::text::NameError::Length => "must be at most 80 characters",
+                    crate::text::NameError::Hidden => "contains a hidden character",
+                },
+            )
+        })
 }
 
 fn hook_name(name: &str) -> Result<String, Error> {

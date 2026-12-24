@@ -30,4 +30,5 @@ pub use presence::Presence;
 pub(crate) use profile::{Profiles, member};
 pub use reactions::Reactions;
 pub use roles::{CommandReply, Error, Roles};
+pub(crate) use webhooks::PostError;
 pub use webhooks::Webhooks;

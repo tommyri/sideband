@@ -906,6 +906,135 @@ async fn rest_actions_and_reads_share_the_protobuf_json_schema() {
 }
 
 #[tokio::test]
+async fn a_bot_sends_edits_and_removes_a_card() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let ada = world.member(&owner, "ada").await;
+    let (bot, token) = create_bot(&owner, "helper", CHAT).await;
+    let auth = format!("Bot {token}");
+    let channel = general(&owner);
+    let mut stream = world.events(&token, "").await;
+    stream.next_of("welcome").await;
+    let messages = format!("/api/v1/channels/{channel}/messages");
+
+    // What the author writes is what everyone gets, in the same shape.
+    let card = json!([
+        {"text": "Film night", "as": "title"},
+        {"row": [{"button": "Vote", "link": "https://films.example/"}, {"text": "Saturday"}]}
+    ]);
+    let body = json!({"content": "Film night on Saturday", "card": card});
+    let (status, sent) = world
+        .rest("POST", &messages, &auth, Some(body.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert!(sent.get("changes").is_none());
+    let created = stream.next_of("messageCreated").await;
+    assert_eq!(created["message"]["card"], card);
+    assert_eq!(message_from(&ada, bot, channel).await.card.len(), 2);
+
+    let id = id_from_bytes(&base64_decode(sent["messageId"].as_str().unwrap())).unwrap();
+    let one = format!("/api/v1/messages/{id}");
+    let edit = json!({"content": "Moved", "card": [{"text": "Moved to Sunday"}, {"text": ""}]});
+    let (status, edited) = world.rest("PATCH", &one, &auth, Some(edit)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        edited,
+        json!({"changes": [{"at": "card[1]", "change": "left out, empty"}]})
+    );
+    let updated = stream.next_of("messageUpdated").await;
+    assert_eq!(
+        updated["message"]["card"],
+        json!([{"text": "Moved to Sunday"}])
+    );
+    let (status, _) = world
+        .rest("PATCH", &one, &auth, Some(post("Cancelled")))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let updated = stream.next_of("messageUpdated").await;
+    assert_eq!(updated["message"]["content"], "Cancelled");
+    assert!(updated["message"].get("card").is_none());
+
+    // In a DM too.
+    let ada_id = ada.state().read().own_user.as_ref().unwrap().id.clone();
+    let members = json!({"userIds": [base64_encode(&ada_id)]});
+    let (_, dm) = world
+        .rest("POST", "/api/v1/dms", &auth, Some(members))
+        .await;
+    let dm = id_from_bytes(&base64_decode(dm["dmChannel"]["id"].as_str().unwrap())).unwrap();
+    let path = format!("/api/v1/channels/{dm}/messages");
+    let (status, _) = world.rest("POST", &path, &auth, Some(body)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(message_from(&ada, bot, dm).await.card.len(), 2);
+}
+
+#[tokio::test]
+async fn a_bad_card_is_refused_on_both_transports_and_members_send_none() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let (_, token) = create_bot(&owner, "helper", CHAT).await;
+    let channel = general(&owner);
+    let path = format!("/api/v1/channels/{channel}/messages");
+    let bad = json!({"content": "x", "card": [{"titel": "a"}, {"button": "Go", "link": "http://a.example"}]});
+    let (status, answer) = world
+        .rest("POST", &path, &format!("Bot {token}"), Some(bad))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer["code"], "ERROR_CODE_INVALID");
+    assert_eq!(answer["problems"][0]["at"], "card[0]");
+    assert_eq!(answer["problems"][1]["at"], "card[1].link");
+
+    let send = |link: &str| v1::SendMessage {
+        channel_id: wire(channel),
+        content: "x".into(),
+        card: vec![v1::CardPart {
+            button: Some("Go".into()),
+            link: Some(link.into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let client = world.connect(Credentials::Bot(token)).await.unwrap();
+    let error = client
+        .send_message(send("http://a.example"))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), i32::from(v1::ErrorCode::Invalid));
+    assert!(
+        error
+            .to_string()
+            .contains("card[0].link: must start with https://"),
+        "{error}"
+    );
+    let _sent = client
+        .send_message(send("https://a.example"))
+        .await
+        .unwrap();
+
+    let error = owner
+        .send_message(send("https://a.example"))
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), i32::from(v1::ErrorCode::Forbidden));
+    let id = owner
+        .send_message(v1::SendMessage {
+            card: Vec::new(),
+            ..send("")
+        })
+        .await
+        .unwrap();
+    let error = owner
+        .edit_message(v1::EditMessage {
+            message_id: wire(id),
+            content: "x".into(),
+            card: send("https://a.example").card,
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), i32::from(v1::ErrorCode::Forbidden));
+}
+
+#[tokio::test]
 async fn rest_reads_page_members_and_list_visible_channels() {
     let world = World::new().await;
     let owner = world.owner().await;

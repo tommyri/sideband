@@ -398,6 +398,7 @@ async fn action_for(state: &AppState, server_id: &str, action: ChatAction) -> Re
                     emoji_bindings: bindings(&content, selections, revision.unwrap_or_default())?,
                     message_id: id(&message)?.as_bytes().to_vec().into(),
                     content,
+                    ..Default::default()
                 })
                 .await
         }

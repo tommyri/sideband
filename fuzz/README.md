@@ -1,6 +1,6 @@
 # Fuzzing
 
-Nine `cargo-fuzz` targets over the inputs an internet peer controls:
+Ten `cargo-fuzz` targets over the inputs an internet peer controls:
 
 | Target | Input |
 |---|---|
@@ -12,6 +12,7 @@ Nine `cargo-fuzz` targets over the inputs an internet peer controls:
 | `preview_html` | Fetched HTML (and oEmbed JSON after a NUL byte) through the preview scanner |
 | `multipart_upload` | `POST /api/v1/attachments` bodies through the multipart reader |
 | `emoji_image` | Custom emoji uploads through `ss_server::emoji::image::prepare`; what passes passes again unchanged |
+| `card` | Cards in bot and webhook posts through the card checker; what passes keeps every limit and passes again unchanged |
 | `icc_profile` | Colour profiles through `ss_server::emoji::icc::sanitize`; a kept profile is bounded and passes again unchanged |
 
 The server stores raw message text, so there is no Markdown parser to fuzz.
@@ -32,7 +33,8 @@ input must pass a header check before it reaches anything can have committed
 seeds in `fuzz/seeds/<target>/`, which the workflow copies into the corpus
 before each run: `icc_profile` has six small made-up profiles (RGB matrix
 versions 2 and 4, tone curves, grey, a matrix beside a lookup table, a lookup
-table alone), since from an empty corpus it never got past the header.
+table alone), since from an empty corpus it never got past the header. `card`
+starts from the examples in the card format.
 
 `fuzz/Cargo.lock` is its own lockfile. The workflow runs
 `cargo fetch --locked` first (cargo-fuzz 0.13 has no `--locked`) and fails if

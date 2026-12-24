@@ -880,6 +880,12 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         ),
     ),
     (
+        "http/messages.rs",
+        "get",
+        "/api/v1/messages/{message_id}/card/pictures/{index}",
+        perms_and(&["VIEW_CHANNEL"], &["caller(", "authorized_picture("]),
+    ),
+    (
         "http/gifs.rs",
         "post",
         "/api/v1/gifs/search",
