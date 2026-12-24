@@ -18,6 +18,7 @@ import {
   useChatDraft,
   useChatNavigation,
 } from './navigation'
+import { discardEdit, openEdit, setEditAside, useOpenEdit } from './edits'
 import { useTyping } from './useTyping'
 import { useVoiceStore } from '../voice/store'
 import {
@@ -101,7 +102,7 @@ export function Chat({
   const readSent = useRef<string | null>(null)
   const readBusy = useRef(false)
   const [bottom, setBottom] = useState(true)
-  const [editing, setEditing] = useState<BridgeMessage | null>(null)
+  const editing = useOpenEdit(draftId)
   const reply = useChatDraft(draftId, (draft) => draft.reply)
   const sending = useChatDraft(draftId, (draft) => draft.sending)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -340,6 +341,7 @@ export function Chat({
     try {
       await chatAction(server, { kind: 'delete', message: deleting })
       setDeleting(null)
+      discardEdit(draftId, deleting)
       await refresh()
       focusComposer()
     } catch (e) {
@@ -626,7 +628,7 @@ export function Chat({
                       <button
                         disabled={sending || !connected || !view?.canSend}
                         onClick={() => {
-                          setEditing(null)
+                          setEditAside(draftId)
                           updateDraft(draftId, { reply: replyPreview(message) })
                           focusComposer()
                         }}
@@ -656,7 +658,7 @@ export function Chat({
                             label: 'Edit',
                             hidden: cannotPost || !canEdit(message, view?.ownUserId ?? null),
                             disabled: sending || !connected,
-                            onSelect: () => setEditing(message),
+                            onSelect: () => openEdit(draftId, message),
                           },
                           { label: 'Copy', onSelect: () => copy(message.content, 'Message') },
                           {
@@ -748,14 +750,14 @@ export function Chat({
       <Composer
         postingBlocked={cannotPost || !!slowWait}
         onServerRefusal={posting?.refresh}
-        key={`${draftId}:${target?.kind === 'edit' ? target.message.id : 'new'}`}
+        key={draftId}
         canAttach={connected && (view?.canAttach ?? false)}
         draftIdentity={draftId}
         members={(serverView?.members ?? []).filter((m) => !m.deleted)}
         editLast={() => {
           if (cannotPost) return
           const last = [...messages].reverse().find((m) => !m.deleted && canEdit(m, own))
-          if (last) setEditing(last)
+          if (last) openEdit(draftId, last)
         }}
         server={server}
         channel={channel}
@@ -763,7 +765,7 @@ export function Chat({
         offline={!view?.canSend || (target?.kind === 'edit' ? !connected : !acceptingSends)}
         target={target}
         cancel={() => {
-          if (editing) setEditing(null)
+          if (editing) discardEdit(draftId, editing.id)
           else updateDraft(draftId, { reply: null })
           // Sending temporarily disables the input. Refocus after it is enabled
           // unless the user has already moved to the dock or another control.

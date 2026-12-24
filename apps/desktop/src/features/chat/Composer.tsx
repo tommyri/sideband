@@ -22,6 +22,7 @@ import { DraftField, type DraftInput } from './DraftField'
 import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { refreshEmojiSet } from '../emoji/emojiSets'
+import { updateEdit, useEditText } from './edits'
 import { trackEmoji } from './emojiBindings'
 import { sendMessage } from '../../lib/api'
 import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
@@ -34,21 +35,7 @@ import { insertAt, type EmojiChoice } from '../emoji/picker/model'
 import { useDefaultSkinTone } from '../emoji/picker/preferences'
 import { useVoiceStore } from '../voice/store'
 
-export function Composer({
-  server,
-  channel,
-  disabled,
-  offline = false,
-  postingBlocked = false,
-  onServerRefusal,
-  target,
-  cancel,
-  sent,
-  members = [],
-  editLast,
-  draftIdentity = JSON.stringify([server, channel]),
-  canAttach = false,
-}: {
+type Props = {
   server: string
   channel: string
   disabled: boolean
@@ -62,12 +49,45 @@ export function Composer({
   editLast?: () => void
   canAttach?: boolean
   draftIdentity?: string
-}) {
+}
+
+/** Holds the uploads of the new message, so that they keep running while the
+ * message box is replaced to edit another message. */
+export function Composer(props: Props) {
+  const { server, channel, target } = props
+  const draftIdentity = props.draftIdentity ?? JSON.stringify([server, channel])
   const uploads = useUploads(draftIdentity, server, channel)
+  return (
+    <MessageBox
+      {...props}
+      key={target?.kind === 'edit' ? `${target.message.id}:${target.message.editedAt}` : 'new'}
+      draftIdentity={draftIdentity}
+      uploads={uploads}
+    />
+  )
+}
+
+function MessageBox({
+  server,
+  channel,
+  disabled,
+  offline = false,
+  postingBlocked = false,
+  onServerRefusal,
+  target,
+  cancel,
+  sent,
+  members = [],
+  editLast,
+  draftIdentity,
+  canAttach = false,
+  uploads,
+}: Props & { draftIdentity: string; uploads: ReturnType<typeof useUploads> }) {
   const fileInput = useRef<HTMLInputElement>(null)
-  const [editText, setEditText] = useState(target?.kind === 'edit' ? target.message.content : '')
+  const edited = target?.kind === 'edit' ? target.message : undefined
+  const edit = useEditText(draftIdentity, edited?.id)
   const saved = useChatDraft(draftIdentity, (draft) => draft)
-  const draft = target?.kind === 'edit' ? editText : saved.text
+  const draft = edited ? (edit?.text ?? edited.content) : saved.text
   const gif = target?.kind === 'edit' ? null : saved.gif
   const busy = saved.sending
   const removed = saved.removedLinks ?? []
@@ -82,10 +102,7 @@ export function Composer({
   const completion = completionAt(draft, cursor)
   const catalog = useEmojiSet(server)
   const customEmoji = catalog.list
-  const [editRefs, setEditRefs] = useState(() =>
-    target?.kind === 'edit' ? (target.message.emojiRefs ?? []) : [],
-  )
-  const selections = target?.kind === 'edit' ? editRefs : (saved.selections ?? [])
+  const selections = (edited ? (edit?.selections ?? edited.emojiRefs) : saved.selections) ?? []
   const summary = useAppStore((s) => s.servers.find((item) => item.id === server))
   // The member's default skin tone on this server, as the picker reads it.
   const user = useVoiceStore((s) => s.views[server]?.ownUserId) ?? ''
@@ -99,10 +116,8 @@ export function Composer({
   // otherwise, so Enter sends it as typed. Tab always accepts.
   const enterAccepts = !emojiList || completion.query.length >= 2 || chosenOption !== null
   const change = (value: string, position: number, refs: BridgeEmojiRef[]) => {
-    if (target?.kind === 'edit') {
-      setEditText(value)
-      setEditRefs(refs)
-    } else {
+    if (edited) updateEdit(draftIdentity, edited, { text: value, selections: refs })
+    else {
       const current = previewLinks(value, removed)
       updateDraft(draftIdentity, {
         text: value,
@@ -167,7 +182,7 @@ export function Composer({
     postingBlocked ||
     offline ||
     unavailable ||
-    (!draft.trim() && !gif && !uploads.items.length) ||
+    (!draft.trim() && (!!edited || (!gif && !uploads.items.length))) ||
     (target?.kind !== 'edit' &&
       (!uploads.ready || ((uploads.items.length > 0 || !!gif) && !canAttach)))
   // The box stays editable while a send is in flight, so guard against a second

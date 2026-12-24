@@ -951,6 +951,14 @@ Hover over a message or focus it in the history to reveal **Reply**. Open **More
 three dots beside **Reply**) to copy its text, link, or ID. **Edit** and
 **Delete** appear there when available.
 
+An unfinished edit stays when you switch channels, separate from your draft
+of a new message, until you save or cancel it or close Sideband. If you choose
+**Reply** or edit another message first, choose **Edit** on the original message
+to get your text back. If the message changed on another device in the meantime,
+Sideband refuses to save. Choose **Edit** on it again to keep your text and
+replace the newer version. Files you were uploading for a new message keep
+uploading while you edit.
+
 Choose **Members** in the conversation header to see the server roster or
 the participants in a direct message. In a text channel, members are grouped by role. Click a person or focus their row and press Enter. Choose **View profile** for their handle, status and member controls. Closing those actions returns you to the same row. Press Escape or choose **Close members**
 to return to the Members button. Your draft and reply stay in place. In a
