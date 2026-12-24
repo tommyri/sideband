@@ -155,6 +155,9 @@ message Message {
   // Parts of the card shown instead of `content`, top to bottom. Empty
   // without a card. Such a message has no link previews.
   repeated CardPart card = 16;
+  // A webhook post that a manager sent from the settings to try it out. A
+  // post can't ask for this itself. Mark it for every reader.
+  bool test = 17;
 }
 
 // Create an incoming webhook. The token is returned once, on the ack.

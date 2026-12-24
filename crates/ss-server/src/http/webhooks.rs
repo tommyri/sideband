@@ -4,6 +4,11 @@
 //! most 64 KiB. A wrong or revoked token is a 404, checked before the body.
 //! A post that can't be used is a 400 that says what to fix. The thirty-first post in a
 //! minute is 429 with `Retry-After`.
+//!
+//! The settings use three more routes, for a session with `MANAGE_SERVER`,
+//! with the same body and answers. `POST …/{id}/preview` checks a post and
+//! returns what members would see, `…/preview/pictures/{index}` returns one
+//! of its pictures, and `…/{id}/test` posts it once, marked as a test.
 
 use std::{sync::Arc, time::Duration};
 
@@ -18,10 +23,17 @@ use axum::{
 use serde_json::{Value, json};
 use ss_core::Id;
 
-use super::hardening::{MAX_BODY, has_content_type, too_many_requests};
+use super::{
+    audit::{self, AuditState},
+    hardening::{MAX_BODY, has_content_type, too_many_requests},
+    messages::jpeg_response,
+};
 use crate::{
+    auth::Auth,
     cards::Problem,
-    handlers::{Error, PostError, Webhooks},
+    handlers::{Error, PostError, Posted, Webhooks},
+    perms::PermissionService,
+    previews::Thumbnails,
 };
 
 /// Webhook routes. Mount them on the public HTTPS listener.
@@ -30,6 +42,92 @@ pub fn router(webhooks: Arc<Webhooks>) -> Router {
         .route("/api/v1/webhooks/{webhook_id}/{token}", post(execute))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(webhooks)
+}
+
+/// Preview and test routes for the webhook settings. Mount them on the public
+/// HTTPS listener.
+pub fn manager_router(
+    auth: Arc<Auth>,
+    perms: Arc<PermissionService>,
+    webhooks: Arc<Webhooks>,
+) -> Router {
+    Router::new()
+        .route("/api/v1/webhooks/{webhook_id}/preview", post(preview))
+        .route(
+            "/api/v1/webhooks/{webhook_id}/preview/pictures/{index}",
+            post(preview_picture),
+        )
+        .route("/api/v1/webhooks/{webhook_id}/test", post(test))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .with_state(ManagerState {
+            callers: AuditState { auth, perms },
+            webhooks,
+            thumbnails: Arc::default(),
+        })
+}
+
+#[derive(Clone)]
+struct ManagerState {
+    callers: AuditState,
+    webhooks: Arc<Webhooks>,
+    thumbnails: Arc<Thumbnails>,
+}
+
+async fn preview(
+    State(state): State<ManagerState>,
+    Path(webhook_id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, HttpError> {
+    let user = audit::caller(&state.callers, &headers).await?;
+    let id = webhook_id.parse().map_err(|_| HttpError::NotFound)?;
+    let shown = state.webhooks.preview(user, id, &body).await?;
+    Ok(Json(json!({
+        "name": shown.name,
+        "content": shown.content,
+        "card": shown.card,
+        "changes": shown.changes,
+    })))
+}
+
+async fn preview_picture(
+    State(state): State<ManagerState>,
+    Path((webhook_id, index)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, HttpError> {
+    let user = audit::caller(&state.callers, &headers).await?;
+    let id = webhook_id.parse().map_err(|_| HttpError::NotFound)?;
+    let index = index.parse().map_err(|_| HttpError::NotFound)?;
+    let picture = state
+        .webhooks
+        .preview_picture(user, id, &body, index)
+        .await?;
+    let jpeg = state
+        .thumbnails
+        .get(state.callers.perms.pool(), &picture, &picture)
+        .await
+        .ok_or(HttpError::NotFound)?;
+    Ok(jpeg_response(jpeg))
+}
+
+async fn test(
+    State(state): State<ManagerState>,
+    Path(webhook_id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, HttpError> {
+    let user = audit::caller(&state.callers, &headers).await?;
+    let id = webhook_id.parse().map_err(|_| HttpError::NotFound)?;
+    Ok(answer(&state.webhooks.test(user, id, &body).await?))
+}
+
+fn answer(posted: &Posted) -> Json<Value> {
+    let mut answer = json!({ "id": posted.id.to_string() });
+    if !posted.changes.is_empty() {
+        answer["changes"] = json!(posted.changes);
+    }
+    Json(answer)
 }
 
 async fn execute(
@@ -42,29 +140,39 @@ async fn execute(
     if !has_content_type(&headers, "application/json") {
         return Err(HttpError::Unsupported);
     }
-    match webhooks.execute(id, &token, &body).await {
-        Ok(posted) => {
-            let mut answer = json!({ "id": posted.id.to_string() });
-            if !posted.changes.is_empty() {
-                answer["changes"] = json!(posted.changes);
-            }
-            Ok(Json(answer))
+    Ok(answer(&webhooks.execute(id, &token, &body).await?))
+}
+
+impl From<PostError> for HttpError {
+    fn from(error: PostError) -> Self {
+        match error {
+            PostError::Problems(problems) => Self::Problems(problems),
+            PostError::Other(error) => match error {
+                Error::NotFound(_) => Self::NotFound,
+                Error::Forbidden(_) => Self::Forbidden,
+                Error::RateLimited(_, wait) => Self::RateLimited(wait),
+                Error::Invalid(problem) => Self::Problems(vec![Problem::new("webhook", problem)]),
+                Error::Refused(_) | Error::Limit(..) | Error::Conflict(_) | Error::Database(_) => {
+                    Self::Internal
+                }
+            },
         }
-        Err(PostError::Problems(problems)) => Err(HttpError::Problems(problems)),
-        Err(PostError::Other(error)) => Err(match error {
-            Error::NotFound(_) => HttpError::NotFound,
-            Error::RateLimited(_, wait) => HttpError::RateLimited(wait),
-            Error::Invalid(problem) => HttpError::Problems(vec![Problem::new("webhook", problem)]),
-            Error::Refused(_)
-            | Error::Forbidden(_)
-            | Error::Limit(..)
-            | Error::Conflict(_)
-            | Error::Database(_) => HttpError::Internal,
-        }),
+    }
+}
+
+impl From<audit::HttpError> for HttpError {
+    fn from(error: audit::HttpError) -> Self {
+        match error {
+            audit::HttpError::Unauthorized => Self::Unauthorized,
+            audit::HttpError::Forbidden => Self::Forbidden,
+            audit::HttpError::BadRequest(_) | audit::HttpError::Internal => Self::Internal,
+        }
     }
 }
 
 enum HttpError {
+    Unauthorized,
+    Forbidden,
     NotFound,
     Problems(Vec<Problem>),
     Unsupported,
@@ -75,6 +183,8 @@ enum HttpError {
 impl IntoResponse for HttpError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
+            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
             Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
             Self::Problems(problems) => return refused(&problems, None),
             Self::Unsupported => (

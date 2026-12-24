@@ -1,7 +1,7 @@
 # Card format
 
 Approved on 24 December 2026 for [#89](https://github.com/tommyri/sideband/issues/89). The server
-accepts, checks and stores cards, and the app draws them. There is no preview yet. The
+accepts, checks and stores cards, and the app draws them. Webhook settings have a private preview. The
 [screens](../../design/README.md#desktop-prototypes) show how cards look, and this page says what a
 bot or webhook sends.
 
@@ -199,9 +199,10 @@ added by the preview's test button. A post can't ask for it.
 
 ## For whoever builds it
 
-- Use one checker for the server and the private preview, so they can't disagree. It is
-  [`cards`](../../../crates/ss-server/src/cards/mod.rs) in the server. The preview says **Line 8**, so
-  it still needs the position in the text for each `at`.
+- The server and the private preview use one checker, so they can't disagree. It is
+  [`cards`](../../../crates/ss-server/src/cards/mod.rs) in the server. The preview says **Line 8**: the
+  app finds the position in the text for each `at`, in
+  [`post-notes.ts`](../../../apps/desktop/src/features/admin/post-notes.ts).
 - Store and send the checked card, never the original. Drop empty parts first. Replace an unknown
   part with its fallback and don't keep the rest: a newer app would draw content nobody checked.
 - An older app that meets a part it doesn't know, with no fallback, shows `content` instead of the card.
@@ -210,7 +211,8 @@ added by the preview's test button. A post can't ask for it.
   direction could otherwise disguise the site next to it. Show that site in its ASCII form.
 - A card names the picture by its place in the message. The app never asks the server for an address
   of its own choosing. The route is `GET /api/v1/messages/{message_id}/card/pictures/{index}`, where
-  `index` counts the card's pictures from 0 in reading order.
+  `index` counts the card's pictures from 0 in reading order. A post being previewed has no message,
+  so the app sends the post itself and the server checks it again. Only a manager can do that.
 
 ## Why it looks like this
 

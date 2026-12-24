@@ -4,7 +4,7 @@ import { ServerMark } from '../../components/ServerIdentity'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import type { ServerView } from '../../lib/generated/ServerView'
 import { serverName } from '../../lib/serverName'
-import { AdminSection, useAdminDialog, type Status } from './adminSection'
+import { AdminMemory, AdminSection, useAdminDialog, type Status } from './adminSection'
 import { AdminToolBody } from './AdminTools'
 import { adminTools, type AdminTool } from './adminPermissions'
 import './admin-window.css'
@@ -30,6 +30,7 @@ export function AdminWindow({ initial, summary, view, close }: Props) {
   const [account] = useState({ server: summary.id, user: view.ownUserId })
   const [selected, setSelected] = useState(initial)
   const [visited, setVisited] = useState<Visit>({ [initial]: clean })
+  const [memory] = useState(() => new Map<string, unknown>())
   const [picker, setPicker] = useState(false)
   const [discard, setDiscard] = useState(false)
   const tools = adminTools(view)
@@ -185,16 +186,18 @@ export function AdminWindow({ initial, summary, view, close }: Props) {
         {!connected && <p role="status">Reconnect to manage this server.</p>}
         {/* Activity retains local drafts and scroll positions while cleaning up
             subscriptions and restarting each section's reads on return. */}
-        <AdminSection value={report}>
-          {tools.map(
-            ({ tool }) =>
-              visited[tool] && (
-                <Activity key={tool} mode={selected === tool ? 'visible' : 'hidden'}>
-                  <AdminToolBody tool={tool} summary={summary} view={view} close={requestClose} />
-                </Activity>
-              ),
-          )}
-        </AdminSection>
+        <AdminMemory value={memory}>
+          <AdminSection value={report}>
+            {tools.map(
+              ({ tool }) =>
+                visited[tool] && (
+                  <Activity key={tool} mode={selected === tool ? 'visible' : 'hidden'}>
+                    <AdminToolBody tool={tool} summary={summary} view={view} close={requestClose} />
+                  </Activity>
+                ),
+            )}
+          </AdminSection>
+        </AdminMemory>
       </div>
       {discard && (
         <DiscardEdits

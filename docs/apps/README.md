@@ -214,6 +214,11 @@ Add `card` for a post with a title, pictures and buttons. Chat shows the card,
 and notifications, search and replies use `content`. The
 [card format](../plan/notes/card-format.md) has every part and limit.
 
+To see a card before anyone else does, open **Server administration →
+Webhooks** and select **Preview a card**. Paste the post there. It shows the
+card, or which line to fix. Nothing is sent until you select **Send a test**,
+which posts once with a **TEST** tag that everyone sees.
+
 Posts can't mention people, attach files or be edited afterwards. Sideband also
 understands the payloads GitHub sends for a push and Grafana sends for an alert.
 

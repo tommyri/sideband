@@ -290,6 +290,11 @@ impl Server {
                 Arc::clone(&auth),
                 Arc::clone(&perms),
             ))
+            .merge(crate::http::webhooks::manager_router(
+                Arc::clone(&auth),
+                Arc::clone(&perms),
+                Arc::clone(&self.webhooks),
+            ))
             .merge(crate::http::attachments::router_shared(
                 auth,
                 perms,

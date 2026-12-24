@@ -23,4 +23,8 @@ card?: Array<BridgeCardPart>,
 /**
  * A bot or webhook wrote it. Marked, so it can't pass for a person.
  */
-app?: boolean, };
+app?: boolean, 
+/**
+ * A manager sent this webhook post to try it out. Marked for everyone.
+ */
+test?: boolean, };

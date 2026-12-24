@@ -268,7 +268,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `VoiceStateUpdated` | `user_id`, `conn_id`, `channel_id?`, `self_mute`, `self_deaf`, `server_mute` | |
 | `TrackAdded` | `track_id`, `user_id`, `conn_id`, `kind` (AUDIO/VIDEO/SCREEN), `codec{name, sample_rate, channels}`, `channel_id`, `renditions[]`, `app_audio` | Mapping for datagram demux; a video track's renditions (tag 7) with their size, frame rate and codec |
 | `TrackRemoved` | `track_id` | |
-| `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), `card[]` (tag 16, see [Cards](#cards)), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
+| `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), `card[]` (tag 16, see [Cards](#cards)), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `test` (tag 17) marks a post sent from the webhook settings. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
 | `TypingStarted` | `channel_id`, `user_id` | |
 | `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
@@ -676,6 +676,9 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
 | GET | `/api/v1/webhooks?before=&limit=` | Metadata only; requires `MANAGE_SERVER` |
 | POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, card?}`; no bearer needed → `{id, changes?}`, or `400` with `{error, problems[]{at, problem}}` |
+| POST | `/api/v1/webhooks/{webhook_id}/preview` | Checks a webhook post and posts nothing; requires `MANAGE_SERVER` → `{name, content, card, changes}`, or the same `400` as a real post |
+| POST | `/api/v1/webhooks/{webhook_id}/preview/pictures/{index}` | A picture in the post in the body, as a JPEG; requires `MANAGE_SERVER` |
+| POST | `/api/v1/webhooks/{webhook_id}/test` | Posts once, marked as a test; requires `MANAGE_SERVER` → `{id, changes?}` |
 | GET | `/api/v1/moderation/members?before=&q=` | KICK_MEMBERS or BAN_MEMBERS; 50-row member metadata/capability page, literal search up to 100 characters |
 | GET | `/api/v1/moderation/bans?before=&q=` | BAN_MEMBERS; 50-row active ban metadata/capability page, expired/lifted bans omitted |
 | GET | `/api/v1/audit-log?before=&limit=&actor=&action=&since=&until=` | Requires `VIEW_AUDIT_LOG` |
@@ -769,6 +772,13 @@ itself.
 - A client that meets a part with none of the five names set shows that part's
   `fallback` as a paragraph. Without one, it shows `content` instead of the
   card.
+
+The webhook settings preview a post with the checker a real post goes through.
+The three routes for it take a session and a webhook's ID, not its token, and
+answer `404` for a revoked webhook. A test counts toward the webhook's limit
+and is recorded as `webhook.test`. Its message carries `test`, which a post
+can't set. The desktop never repeats a test: a lost answer or a `5xx` is shown
+as one that may have been sent.
 
 Webhook metadata pages are newest-first by ULID with an exclusive `before` cursor
 and default limit 50 (allowed 1–100). Rows contain `id`, `channelId`, `name`,

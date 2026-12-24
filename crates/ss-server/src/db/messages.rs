@@ -43,10 +43,10 @@ pub struct NewMessage {
     pub mentions_everyone: bool,
 }
 
-const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
-const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
+const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
+const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
 
 /// Inserts a message and its mentions.
 pub async fn insert(conn: &mut SqliteConnection, message: NewMessage) -> Result<Message, Error> {
@@ -114,6 +114,19 @@ pub(crate) async fn insert_rows(
         remember_nonce(tx, user_id, nonce, message.id, now).await?;
     }
     get(tx, message.id).await?.ok_or(Error::NotFound)
+}
+
+/// Marks a webhook post as a manager's test, in the transaction that wrote it.
+pub(crate) async fn mark_test(
+    tx: &mut SqliteConnection,
+    message: &mut Message,
+) -> Result<(), Error> {
+    db(sqlx::query("UPDATE messages SET is_test = 1 WHERE id = ?")
+        .bind(message.id)
+        .execute(&mut *tx)
+        .await)?;
+    message.test = true;
+    Ok(())
 }
 
 /// Loads a message by id, including soft-deleted rows.
@@ -543,6 +556,7 @@ struct MessageRow {
     author_id: Option<Id>,
     webhook_id: Option<Id>,
     webhook_name: Option<String>,
+    is_test: bool,
     content: String,
     gif_id: Option<String>,
     card: Option<String>,
@@ -561,6 +575,7 @@ impl MessageRow {
             author_id: self.author_id,
             webhook_id: self.webhook_id,
             webhook_name: self.webhook_name,
+            test: self.is_test,
             content: self.content,
             gif_id: self.gif_id,
             card: self

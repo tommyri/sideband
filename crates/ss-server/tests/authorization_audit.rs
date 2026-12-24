@@ -619,6 +619,9 @@ const BOT_ACTION: Policy = scoped(
     "bot token; runs the QUIC command handler and its checks (connection/bots.rs)",
 );
 
+/// `webhook_settings_routes_check_the_manager` follows these into the handler.
+const WEBHOOK_MANAGER: &str = "handlers/webhooks.rs checks MANAGE_SERVER";
+
 /// Viewer-side video commands: a voice seat in the track's channel plus
 /// `VIEW_CHANNEL` there; a publisher cannot subscribe to itself.
 const VIDEO_VIEWER: Policy = perms_and(
@@ -1013,6 +1016,24 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
             &["webhooks.execute("],
             "no bearer; Webhooks::execute compares the token hash before posting",
         ),
+    ),
+    (
+        "http/webhooks.rs",
+        "post",
+        "/api/v1/webhooks/{webhook_id}/preview",
+        scoped(&["caller(", "webhooks.preview("], WEBHOOK_MANAGER),
+    ),
+    (
+        "http/webhooks.rs",
+        "post",
+        "/api/v1/webhooks/{webhook_id}/preview/pictures/{index}",
+        scoped(&["caller(", ".preview_picture("], WEBHOOK_MANAGER),
+    ),
+    (
+        "http/webhooks.rs",
+        "post",
+        "/api/v1/webhooks/{webhook_id}/test",
+        scoped(&["caller(", "webhooks.test("], WEBHOOK_MANAGER),
     ),
     (
         "http/bots.rs",
@@ -1469,6 +1490,17 @@ fn the_scanner_follows_or_patterns() {
         .collect();
     assert_eq!(arms, ["A->handle", "B->handle"]);
     assert!(or_pattern_call("| Msg::B(_)) { return; } => self.x(").is_none());
+}
+
+#[test]
+fn webhook_settings_routes_check_the_manager() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/handlers/webhooks.rs");
+    let file = SourceFile::new(&fs::read_to_string(path).expect("handler source"));
+    for method in ["preview", "preview_picture", "test"] {
+        let policy = perms_and(&["MANAGE_SERVER"], &["managed_webhook("]);
+        let failures = policy_failures(method, policy, &file.reachable(method));
+        assert_eq!(failures, Vec::<String>::new());
+    }
 }
 
 #[test]

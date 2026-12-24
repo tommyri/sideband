@@ -50,12 +50,25 @@ pub(crate) async fn read_bounded(
 pub(crate) async fn read_with_progress(
     response: reqwest::Response,
     limit: usize,
-    mut progress: impl FnMut(usize),
+    progress: impl FnMut(usize),
 ) -> Result<Vec<u8>, Error> {
-    let mut response = response.error_for_status()?;
+    let response = response.error_for_status()?;
     if !response.status().is_success() {
         return Err(Error::Protocol("attachment redirect rejected"));
     }
+    read_any(response, limit, progress).await
+}
+
+/// Reads the body whatever the status, for errors that explain themselves.
+pub(crate) async fn read_body(response: reqwest::Response, limit: usize) -> Result<Vec<u8>, Error> {
+    read_any(response, limit, |_| {}).await
+}
+
+async fn read_any(
+    mut response: reqwest::Response,
+    limit: usize,
+    mut progress: impl FnMut(usize),
+) -> Result<Vec<u8>, Error> {
     if response.content_length().is_some_and(|n| n > limit as u64) {
         return Err(Error::ResponseTooLarge);
     }

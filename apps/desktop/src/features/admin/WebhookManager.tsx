@@ -1,6 +1,9 @@
 import { AdminSurface } from '../settings/AdminSurface'
+import { useAdminMemory } from '../settings/adminSection'
+import { CardPreview, type PostDraft } from './CardPreview'
 import { useTime } from '../display/time'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, useEffect, useMemo, useRef, useState } from 'react'
+import { createStore, useStore } from 'zustand'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { WebhookView } from '../../lib/generated/WebhookView'
 import type { CreatedWebhook } from '../../lib/generated/CreatedWebhook'
@@ -10,16 +13,64 @@ import { useAdminChanges } from './useAdminChanges'
 import { usePages } from './usePages'
 import './admin.css'
 type Props = { server: string; view: ServerView; connected: boolean; close: () => void }
-// Connection/account changes discard one-time credentials and invalidate pending mutations.
+type Previews = { open: string | null; drafts: Record<string, PostDraft> }
+type Held = { dirty: boolean; secret: boolean }
+const nothing: Held = { dirty: false, secret: false }
+
 export function WebhookManager(props: Props) {
+  const { server, view, connected, close } = props
+  const previews = useAdminMemory('card previews', () =>
+    createStore<Previews>(() => ({ open: null, drafts: {} })),
+  )
+  const { open, drafts } = useStore(previews)
+  const [held, setHeld] = useState(nothing)
+  const draft = connected && view.canManageWebhooks && open ? drafts[open] : undefined
   return (
-    <WebhookPanel
-      key={`${props.server}:${props.view.ownUserId}:${props.connected}:${props.view.canManageWebhooks}`}
-      {...props}
-    />
+    <>
+      {/* The list keeps a new URL and a half-written name while a card is previewed.
+          Connection/account changes discard one-time credentials and invalidate
+          pending mutations. */}
+      <Activity mode={draft ? 'hidden' : 'visible'}>
+        <WebhookPanel
+          key={`${server}:${view.ownUserId}:${connected}:${view.canManageWebhooks}`}
+          {...props}
+          preview={(row, held) => {
+            setHeld(held)
+            const fresh: PostDraft = { row, text: '', saved: '', outcome: null }
+            previews.setState((s) => ({ open: row.id, drafts: { [row.id]: fresh, ...s.drafts } }))
+          }}
+        />
+      </Activity>
+      {draft && (
+        <CardPreview
+          key={draft.row.id}
+          {...{ server, view, draft, held, close }}
+          update={(change) =>
+            previews.setState((s) => ({
+              drafts: {
+                ...s.drafts,
+                [draft.row.id]: { ...draft, ...s.drafts[draft.row.id], ...change },
+              },
+            }))
+          }
+          back={() => {
+            previews.setState({ open: null })
+            requestAnimationFrame(() =>
+              document.querySelector<HTMLElement>(`[data-preview="${draft.row.id}"]`)?.focus(),
+            )
+          }}
+        />
+      )}
+    </>
   )
 }
-function WebhookPanel({ server, view, connected, close }: Props) {
+function WebhookPanel({
+  server,
+  view,
+  connected,
+  close,
+  preview,
+}: Props & { preview: (row: WebhookView, held: Held) => void }) {
   const time = useTime()
   const alive = useRef(false)
   const confirmation = useRef<HTMLButtonElement>(null)
@@ -101,6 +152,14 @@ function WebhookPanel({ server, view, connected, close }: Props) {
       if (alive.current) setBusy(false)
     }
   }
+  const creator = (id: string) => {
+    const member = view.members.find((item) => item.id === id)
+    return member ? member.displayName || member.username : 'someone who left'
+  }
+  const channelName = (id: string) => {
+    const channel = view.channels.find((item) => item.id === id)
+    return channel ? `#${channel.name}` : 'Deleted or unavailable channel'
+  }
   const copy = async () => {
     if (!created) return
     try {
@@ -122,9 +181,8 @@ function WebhookPanel({ server, view, connected, close }: Props) {
       busy={busy}
       dirty={!!name}
     >
-      <p>
-        Let integrations post to a text channel. Anyone with the URL can post; keep it private. URLs
-        are shown only once.
+      <p className="webhook-about">
+        Let integrations post to a text channel. Anyone with the URL can post, so keep it private.
       </p>
       {!connected && <p role="status">Reconnect to manage webhooks.</p>}
       {!view.canManageWebhooks && <p role="alert">You need Manage server permission.</p>}
@@ -140,7 +198,7 @@ function WebhookPanel({ server, view, connected, close }: Props) {
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="e.g. Build notifications"
+            placeholder="For example Build notifications"
             disabled={!permitted || busy}
           />
         </label>
@@ -210,50 +268,58 @@ function WebhookPanel({ server, view, connected, close }: Props) {
         <>
           {!loading && rows.length === 0 && !error && <p>No webhooks to display.</p>}
           <div className="invite-table-wrap" hidden={!rows.length}>
-            <table>
+            <table className="webhook-table">
               <thead>
                 <tr>
-                  <th>Name / creator</th>
+                  <th>Name</th>
                   <th>Channel</th>
                   <th>Status</th>
-                  <th>Action</th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id}>
                     <td>
-                      {row.name}
-                      <small>{row.id}</small>
+                      <strong>{row.name}</strong>
                       <small>
-                        By{' '}
-                        {view.members.find((m) => m.id === row.createdBy)?.username ??
-                          row.createdBy}
+                        By {creator(row.createdBy)} · {time.addedOn(row.createdAt, true)}
                       </small>
-                      <small>Created {time.dateTime.format(row.createdAt)}</small>
                     </td>
-                    <td>
-                      {view.channels.find((c) => c.id === row.channelId)?.name ??
-                        'Deleted or unavailable channel'}
-                      <small>{row.channelId}</small>
-                    </td>
-                    <td>
-                      {row.revokedAt === null ? 'Active' : 'Revoked'}
-                      {row.revokedAt !== null && (
-                        <small>{time.dateTime.format(row.revokedAt)}</small>
+                    <td>{channelName(row.channelId)}</td>
+                    <td data-active={row.revokedAt === null || undefined}>
+                      {row.revokedAt === null ? (
+                        'Active'
+                      ) : (
+                        <span title={time.dateTime.format(row.revokedAt)}>Revoked</span>
                       )}
                     </td>
                     <td>
-                      <button
-                        className="button secondary"
-                        disabled={busy || row.revokedAt !== null}
-                        onClick={() => {
-                          setPending(row)
-                          requestAnimationFrame(() => confirmation.current?.focus())
-                        }}
-                      >
-                        Revoke
-                      </button>
+                      {row.revokedAt === null && (
+                        <div>
+                          <button
+                            className="button secondary"
+                            data-preview={row.id}
+                            aria-label={`Preview a card from ${row.name}`}
+                            disabled={busy}
+                            onClick={() => preview(row, { dirty: !!name, secret: !!created })}
+                          >
+                            Preview a card
+                          </button>
+                          <button
+                            className="button secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              setPending(row)
+                              requestAnimationFrame(() => confirmation.current?.focus())
+                            }}
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

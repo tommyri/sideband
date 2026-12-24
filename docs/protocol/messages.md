@@ -1203,6 +1203,7 @@ A text message.
 | `emoji_refs` | 14 | [`EmojiRef`](#emojiref) | `repeated` | Authoritative, including when empty. Never resolve history by name. |
 | `gif_id` | 15 | `string` | `optional` | Gifbox post ID. No media URL or cached metadata. |
 | `card` | 16 | [`CardPart`](#cardpart) | `repeated` | Parts of the card shown instead of `content`, top to bottom. Empty without a card. Such a message has no link previews. |
+| `test` | 17 | `bool` |  | A webhook post that a manager sent from the settings to try it out. A post can't ask for this itself. Mark it for every reader. |
 
 ### `CreateWebhook`
 

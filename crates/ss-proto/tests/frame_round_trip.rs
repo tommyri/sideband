@@ -241,6 +241,7 @@ fn message(sample: &Sample) -> Message {
         edited_at: sample.flag.then_some(sample.time),
         webhook_id: sample.flag.then(|| sample.blob2.clone()),
         webhook_name: sample.flag.then(|| sample.text.clone()),
+        test: sample.flag,
         reactions: if sample.flag {
             vec![ss_proto::v1::ReactionSummary {
                 emoji: Some(ss_proto::v1::ReactionEmoji {
