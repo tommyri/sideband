@@ -15,7 +15,16 @@ import './search.css'
 type SearchState =
   | { phase: 'idle' | 'loading' | 'stale' }
   | { phase: 'failed' | 'invalid'; message: string }
-  | { phase: 'ready'; rows: SearchResult[]; words: string; selected?: string }
+  | { phase: 'ready'; rows: SearchResult[]; words: string; more: boolean; selected?: string }
+
+// Without the matches whose text is no longer current. An empty list would
+// claim that nothing matches, so losing the last one asks for a new search.
+function withoutRevised(state: SearchState, revised: ReadonlySet<string>): SearchState {
+  if (state.phase !== 'ready') return state
+  const rows = state.rows.filter((row) => !revised.has(row.id))
+  if (rows.length === state.rows.length) return state
+  return rows.length ? { ...state, rows } : { phase: 'stale' }
+}
 
 export function SearchPanel({
   server,
@@ -30,6 +39,8 @@ export function SearchPanel({
 }) {
   const time = useTime()
   const generation = useRef(0)
+  // Messages edited or deleted while a search runs: its reply can predate them.
+  const revised = useRef(new Set<string>())
   const words = useRef<HTMLInputElement>(null)
   const beforeDate = useRef<HTMLInputElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
@@ -79,8 +90,13 @@ export function SearchPanel({
       // A presence change also emits membersChanged. When a session has a
       // stamp, permission changes are delivered separately by view-sync.
       if (event.kind === 'membersChanged' && revisions.scoped(server)) return
-      if (event.kind === 'messagesChanged') invalidate(event.channel)
-      else if (
+      // `messagesChanged` also reports loaded history, new messages and
+      // reactions, which leave the matches as they are.
+      if (event.kind === 'messageRevised') {
+        const { message } = event
+        revised.current.add(message)
+        setState((current) => withoutRevised(current, new Set([message])))
+      } else if (
         ['resynced', 'membersChanged', 'channelsChanged', 'connection', 'removed'].includes(
           event.kind,
         )
@@ -133,6 +149,7 @@ export function SearchPanel({
     }
     focusResult.current = true
     const revision = ++generation.current
+    revised.current.clear()
     setState({ phase: 'loading' })
     try {
       const result = await searchMessages(server, {
@@ -147,11 +164,17 @@ export function SearchPanel({
       setFilters(false)
       position.current = 0
       if (scroll.current) scroll.current.scrollTop = 0
-      setState({
-        phase: 'ready',
-        rows: result.filter((row) => channels.has(row.channelId)),
-        words: q,
-      })
+      setState(
+        withoutRevised(
+          {
+            phase: 'ready',
+            rows: result.filter((row) => channels.has(row.channelId)),
+            words: q,
+            more: result.length === 50,
+          },
+          revised.current,
+        ),
+      )
     } catch (e) {
       if (revision === generation.current) setState({ phase: 'failed', message: errorText(e) })
     }
@@ -280,8 +303,8 @@ export function SearchPanel({
           {state.phase === 'ready' &&
             (state.rows.length === 0
               ? 'No results for “' + state.words + '”'
-              : state.rows.length === 50
-                ? 'Newest 50 results. Narrow your filters to find more.'
+              : state.more
+                ? 'Newest ' + state.rows.length + ' results. Narrow your filters to find more.'
                 : state.rows.length +
                   (state.rows.length === 1 ? ' result' : ' results') +
                   ' · Newest first')}
@@ -320,7 +343,9 @@ export function SearchPanel({
                   onClick={() => {
                     try {
                       navigateMessage(messageLink(server, row.channelId, row.id))
-                      setState({ ...state, selected: row.id })
+                      setState((current) =>
+                        current.phase === 'ready' ? { ...current, selected: row.id } : current,
+                      )
                       onJump(row.channelId)
                     } catch (e) {
                       setState({ phase: 'failed', message: errorText(e) })

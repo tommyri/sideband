@@ -107,6 +107,9 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         ClientEvent::MessagesChanged { channel } => ClientEventPayload::MessagesChanged {
             channel: channel.to_string(),
         },
+        ClientEvent::MessageRevised { message } => ClientEventPayload::MessageRevised {
+            message: message.to_string(),
+        },
         ClientEvent::VoiceChanged => ClientEventPayload::VoiceChanged,
         ClientEvent::VoiceStats(stats) => ClientEventPayload::VoiceStats {
             stats: voice_stats(stats),

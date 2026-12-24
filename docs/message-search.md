@@ -13,9 +13,15 @@ Escape or **Close search** closes the panel. Attachment contents are not indexed
 Search includes readable text channels, voice room chats
 and DMs you belong to, including group DMs. Opening a room result leaves
 your audio connection alone. Administrator status does not reveal other
-people's DMs. Edits and deletions update the index transactionally. The
-desktop clears results when messages, permissions, or connection state
-change. Search again to see current matches.
+people's DMs. Edits and deletions update the index transactionally.
+
+Results stay while you open matches, load history, and receive new messages
+or reactions. They do not update by themselves: search again to include newer
+messages. When a listed message is edited or deleted, only that match is
+removed. An edited message may still match, so search again to see its current
+text. All results are cleared when no match is left, when permissions, channels
+or the connection change, or when you lose access to a conversation with a
+match. They do not return if access does.
 Searches and result snippets are not stored in the client's message cache.
 
 ## Server API
