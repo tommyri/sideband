@@ -197,11 +197,44 @@ fn pack(
         return Err(Error::NoAttachments(data_dir.join("attachments")));
     }
     builder.into_inner()?.sync_all()?;
-    temp.persist(destination).map_err(|error| error.error)?;
+    replace(temp, destination)?;
     Ok(Report {
         missing,
         unflushed: flush_folder(folder).err(),
     })
+}
+
+/// Renames the finished file over the target.
+#[cfg(not(windows))]
+fn replace(temp: NamedTempFile, destination: &Path) -> std::io::Result<()> {
+    temp.persist(destination).map_err(|error| error.error)?;
+    Ok(())
+}
+
+/// Renames the finished file over the target. Windows refuses that while
+/// another run replaces the same target, or while a program such as a virus
+/// scanner has it open, so try again for a short time.
+#[cfg(windows)]
+fn replace(mut temp: NamedTempFile, destination: &Path) -> std::io::Result<()> {
+    use std::time::{Duration, Instant};
+
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    let give_up = Instant::now() + Duration::from_secs(5);
+    loop {
+        let Err(refused) = temp.persist(destination) else {
+            return Ok(());
+        };
+        let busy = matches!(
+            refused.error.raw_os_error(),
+            Some(ACCESS_DENIED | SHARING_VIOLATION)
+        );
+        if !busy || Instant::now() >= give_up {
+            return Err(refused.error);
+        }
+        temp = refused.file;
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 fn open_blob(data_dir: &Path, path: &str) -> std::io::Result<File> {
