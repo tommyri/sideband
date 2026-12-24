@@ -126,6 +126,13 @@ inherits the access of the user's own folder. The history has no names,
 addresses, device names, messages or operating system error text. Readings
 make no server requests and nothing is uploaded.
 
+**Audio and shortcut settings damaged, defaults in use** means that Sideband
+could not use `audio.json`, or the older `shortcuts.json`, at startup. The
+file stays in the data folder with `.damaged` in its name, for example
+`audio.damaged.json`. **Audio and shortcut settings could not be read** means
+that the file is unchanged and changes are refused until a restart can read
+it.
+
 | System | Log folder |
 |---|---|
 | Windows | `%LOCALAPPDATA%\com.socialspeak.desktop\logs` |

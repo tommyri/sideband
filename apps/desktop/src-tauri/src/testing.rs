@@ -158,14 +158,7 @@ fn save_report(path: &Path, files: &[ExportFile]) -> Result<(), ApiError> {
         Some(ext) if ext.eq_ignore_ascii_case("zip") => {}
         _ => return Err(error("Choose a ZIP file")),
     }
-    let failed = |_| error("Could not save the report");
-    let mut file =
-        tempfile::NamedTempFile::new_in(dest.parent().ok_or_else(|| error("Choose a folder"))?)
-            .map_err(failed)?;
-    file.write_all(&bytes).map_err(failed)?;
-    file.as_file().sync_all().map_err(failed)?;
-    file.persist_noclobber(dest).map_err(|e| failed(e.error))?;
-    Ok(())
+    crate::safe_write::create_new(&dest, &bytes).map_err(|_| error("Could not save the report"))
 }
 
 #[tauri::command]

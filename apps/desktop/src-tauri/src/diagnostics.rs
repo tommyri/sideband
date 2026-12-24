@@ -31,6 +31,9 @@ const CONNECTION_FAILED: &str = "Connection failed";
 const PERMISSION_DENIED: &str = "Microphone permission denied";
 const SILENT: &str = "Silent microphone input";
 const REMOVED: &str = "Session removed";
+pub(crate) const SETTINGS_DAMAGED: &str = "Audio and shortcut settings damaged, defaults in use";
+pub(crate) const SETTINGS_NOT_SET_ASIDE: &str = "Damaged settings could not be set aside";
+pub(crate) const SETTINGS_UNREADABLE: &str = "Audio and shortcut settings could not be read";
 pub(crate) const VOICE_LEFT: &str = "Voice disconnected";
 const STARTED: &str = "App started, ";
 const FAILED: &str = " failed: ";
@@ -51,7 +54,7 @@ fn notable(events: &[Event]) -> Vec<bool> {
             silent = true;
             true
         }
-        SILENT | REMOVED => true,
+        SILENT | REMOVED | SETTINGS_DAMAGED | SETTINGS_NOT_SET_ASIDE | SETTINGS_UNREADABLE => true,
         VOICE_LEFT => {
             silent = false;
             false
@@ -601,6 +604,18 @@ mod tests {
             ]
         );
         assert_eq!(messages.len(), 6, "and one start for each run");
+    }
+
+    #[test]
+    fn damaged_audio_settings_are_a_problem_without_their_contents() {
+        let folder = tempfile::tempdir().unwrap();
+        let damaged = r#"{"preferences":{"input":"Pat's headset""#;
+        std::fs::write(folder.path().join("audio.json"), damaged).unwrap();
+        let state = AppState::open(folder.path()).unwrap();
+        let events = state.diagnostics.history.kept().0;
+        assert_eq!(events[1].message, SETTINGS_DAMAGED);
+        assert_eq!(notable(&events), [false, true]);
+        assert!(!serde_json::to_string(&events).unwrap().contains("Pat"));
     }
 
     #[test]
