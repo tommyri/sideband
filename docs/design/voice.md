@@ -221,8 +221,9 @@ every 500 ms (`RETRY_INTERVAL`). A missing selected device runs on the
 system default until it opens again. The new stream opens before the old one
 closes. Settings Apply retries at once. The UI gets
 `VoiceDeviceState::Routes` (wanted, fallback, missing) on each change, and
-one `Unavailable` notice per outage. The notice names the direction and a fixed
-cause (`Error::category`) that is safe to log. Apple's VoiceProcessingIO unit follows
+one `Unavailable` notice per outage, which the desktop app clears once both
+streams are open again. The notice names the direction and a fixed cause
+(`Error::category`) that is safe to log. Apple's VoiceProcessingIO unit follows
 the defaults and has no fallback. It is reopened on the worker, so each
 failed retry costs the worker a short stall while no device is there.
 
