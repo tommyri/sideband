@@ -149,7 +149,7 @@ it('renders ban reasons as text and confirms unban by user identifier', async ()
     },
   ])
 })
-it('discards pending responses when the server changes and disables disconnected controls', async () => {
+it('discards pending responses when the server or the permission changes', async () => {
   let resolve!: (value: ModerationPage) => void
   vi.mocked(invokeBridge).mockImplementation(
     () =>
@@ -158,11 +158,55 @@ it('discards pending responses when the server changes and disables disconnected
       }),
   )
   const view = mount()
-  view.rerender(<MemberManager server="other" connected={false} permitted close={vi.fn()} />)
+  view.rerender(<MemberManager server="other" connected permitted={false} close={vi.fn()} />)
   resolve(original)
   await waitFor(() =>
     expect(screen.getByRole('alert')).toHaveTextContent('Connect with moderator permissions'),
   )
   expect(screen.queryByText('Guest')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Ban' })).not.toBeInTheDocument()
+})
+
+const panel = (connected: boolean) => (
+  <MemberManager server="server" connected={connected} permitted close={vi.fn()} />
+)
+async function interruptedBan() {
+  const read = vi.mocked(invokeBridge).getMockImplementation()!
+  vi.mocked(invokeBridge).mockImplementation(async (command, args) => {
+    if (command !== 'moderate_member') return read(command, args)
+    calls.push(args)
+    return new Promise(() => {})
+  })
+  const ui = render(panel(true))
+  await screen.findByText('Guest')
+  fireEvent.click(
+    within(screen.getByText('Guest').closest('tr')!).getByRole('button', { name: 'Ban' }),
+  )
+  fireEvent.change(screen.getByLabelText('Type guest to confirm'), { target: { value: 'guest' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }))
+  ui.rerender(panel(false))
+  expect(screen.getByRole('alert')).toHaveTextContent('Your changes may have been saved.')
+  // The list and the reason stay to read.
+  expect(screen.getByText('Guest')).toBeInTheDocument()
+  expect(screen.getByLabelText(/^Reason/)).toHaveAttribute('readonly')
+  expect(screen.getByRole('button', { name: 'Cancel action' })).toBeDisabled()
+  return ui
+}
+it('asks the server whether an interrupted ban was made, without repeating it', async () => {
+  const ui = await interruptedBan()
+  original.members[0]!.banned = true
+  try {
+    ui.rerender(panel(true))
+    await screen.findByText('guest was banned.')
+  } finally {
+    original.members[0]!.banned = false
+  }
+  expect(calls).toHaveLength(1)
+})
+it('keeps the confirmation when an interrupted ban was not made', async () => {
+  const ui = await interruptedBan()
+  ui.rerender(panel(true))
+  await screen.findByText('Couldn’t save.')
+  expect(screen.getByRole('button', { name: 'Confirm action' })).toBeEnabled()
+  expect(calls).toHaveLength(1)
 })

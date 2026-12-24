@@ -66,6 +66,10 @@ export type StorageProps = {
   serverId: string
   channelKinds: ReadonlyMap<string, number>
   overview: Overview
+  connected: boolean
+  /** Not read again since the connection dropped, or since `recheck`. */
+  waiting: boolean
+  recheck: () => void
   refresh: () => Promise<Overview>
   setNotice: (message: string) => void
   selectTab: (tab: StorageTab) => void

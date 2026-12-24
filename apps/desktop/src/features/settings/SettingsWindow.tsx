@@ -27,7 +27,8 @@ import {
   useSettings,
   type SettingsSection,
 } from './navigation'
-import { AdminWindow } from './AdminWindow'
+import { ToastRegion } from '../../components/Toast'
+import { openAdmin, useAdmin } from './useAdmin'
 import { adminTools } from './adminPermissions'
 import './settings.css'
 
@@ -138,9 +139,12 @@ function WindowContents({
   const locked = installing || installingUpdate
   const server = useAppStore((s) => s.servers.find((v) => v.id === s.selectedServerId))
   const view = useVoiceStore((s) => (server ? s.views[server.id] : undefined))
-  const [admin, setAdmin] = useState(false)
-  if (admin && (!server || !view)) setAdmin(false)
+  const admin = useAdmin((s) => !!s.open)
   const first = adminTools(view)[0]
+  const administer = () => {
+    if (server && view && first)
+      openAdmin({ server: server.id, selected: server.id, view, initial: first.tool })
+  }
   const allowed = Object.keys(sections) as SettingsSection[]
   const section = route.section
   useLayoutEffect(() => {
@@ -167,154 +171,144 @@ function WindowContents({
     if (!locked) closeSettings()
   }
   return (
-    <>
-      <dialog
-        ref={dialog}
-        className="settings-window"
-        aria-hidden={admin || undefined}
-        aria-labelledby="settings-window-title"
-        onCancel={(event) => {
-          if (event.target !== event.currentTarget) return
-          event.preventDefault()
-          close()
-        }}
-      >
-        <header className="settings-titlebar">
-          <h1 id="settings-window-title">Settings</h1>
-          <button
-            className="button secondary settings-close"
-            disabled={locked || profileEdits.busy}
-            aria-label="Close settings"
-            onClick={close}
-          >
-            <X size={18} />
-          </button>
-        </header>
-        <div className="settings-layout">
-          <nav className="settings-navigation" aria-label="Settings sections">
-            {allowed.map((key) => {
-              const group = groups[key]
-              return (
-                <Fragment key={key}>
-                  {group && <h2>{group}</h2>}
-                  <button
-                    disabled={locked}
-                    aria-description={
-                      key === 'updates' && availableUpdate
-                        ? 'Update available: ' + availableUpdate
-                        : undefined
-                    }
-                    aria-current={key === section ? 'page' : undefined}
-                    onClick={() => openSettings(key)}
-                  >
-                    {sections[key]}
-                    {key === 'updates' && availableUpdate && (
-                      <span className="update-indicator" aria-hidden="true" />
-                    )}
-                  </button>
-                </Fragment>
-              )
-            })}
-            {first && (
-              <button
-                className="settings-admin-link"
-                aria-label="Server administration"
-                disabled={locked || server?.status.kind !== 'connected'}
-                onClick={() => setAdmin(true)}
-              >
-                <Settings size={17} aria-hidden="true" /> Administration
-              </button>
-            )}
-          </nav>
-          <label className="settings-picker">
-            Settings section
-            <select
-              aria-description={
-                availableUpdate ? 'Update available: ' + availableUpdate : undefined
-              }
-              value={section}
-              disabled={locked}
-              onChange={(e) =>
-                e.target.value === 'admin'
-                  ? setAdmin(true)
-                  : openSettings(e.target.value as SettingsSection)
-              }
-            >
-              {allowed.map((key) => (
-                <option key={key} value={key}>
+    <dialog
+      ref={dialog}
+      className="settings-window"
+      aria-hidden={admin || undefined}
+      aria-labelledby="settings-window-title"
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return
+        event.preventDefault()
+        close()
+      }}
+    >
+      <header className="settings-titlebar">
+        <h1 id="settings-window-title">Settings</h1>
+        <button
+          className="button secondary settings-close"
+          disabled={locked || profileEdits.busy}
+          aria-label="Close settings"
+          onClick={close}
+        >
+          <X size={18} />
+        </button>
+      </header>
+      <div className="settings-layout">
+        <nav className="settings-navigation" aria-label="Settings sections">
+          {allowed.map((key) => {
+            const group = groups[key]
+            return (
+              <Fragment key={key}>
+                {group && <h2>{group}</h2>}
+                <button
+                  disabled={locked}
+                  aria-description={
+                    key === 'updates' && availableUpdate
+                      ? 'Update available: ' + availableUpdate
+                      : undefined
+                  }
+                  aria-current={key === section ? 'page' : undefined}
+                  onClick={() => openSettings(key)}
+                >
                   {sections[key]}
-                </option>
-              ))}
-              {first && (
-                <option value="admin" disabled={server?.status.kind !== 'connected'}>
-                  Server administration
-                </option>
+                  {key === 'updates' && availableUpdate && (
+                    <span className="update-indicator" aria-hidden="true" />
+                  )}
+                </button>
+              </Fragment>
+            )
+          })}
+          {first && (
+            <button
+              className="settings-admin-link"
+              aria-label="Server administration"
+              disabled={locked || server?.status.kind !== 'connected'}
+              onClick={administer}
+            >
+              <Settings size={17} aria-hidden="true" /> Administration
+            </button>
+          )}
+        </nav>
+        <label className="settings-picker">
+          Settings section
+          <select
+            aria-description={availableUpdate ? 'Update available: ' + availableUpdate : undefined}
+            value={section}
+            disabled={locked}
+            onChange={(e) =>
+              e.target.value === 'admin'
+                ? administer()
+                : openSettings(e.target.value as SettingsSection)
+            }
+          >
+            {allowed.map((key) => (
+              <option key={key} value={key}>
+                {sections[key]}
+              </option>
+            ))}
+            {first && (
+              <option value="admin" disabled={server?.status.kind !== 'connected'}>
+                Server administration
+              </option>
+            )}
+          </select>
+        </label>
+        <div className="settings-content" key={section} ref={content}>
+          {section !== 'profile' && section !== 'sync' && section !== 'audio' && (
+            <h2 tabIndex={-1}>
+              {sections[section]}
+              {(section === 'display' || section === 'privacy' || section === 'startup') && (
+                <span className="display-device">
+                  {section === 'privacy' ? 'On this device' : 'Saved automatically'}
+                </span>
               )}
-            </select>
-          </label>
-          <div className="settings-content" key={section} ref={content}>
-            {section !== 'profile' && section !== 'sync' && section !== 'audio' && (
-              <h2 tabIndex={-1}>
-                {sections[section]}
-                {(section === 'display' || section === 'privacy' || section === 'startup') && (
-                  <span className="display-device">
-                    {section === 'privacy' ? 'On this device' : 'Saved automatically'}
-                  </span>
-                )}
-              </h2>
-            )}
-            {section === 'profile' && (
-              <ProfileManager
-                key={visit}
-                profileId={profileEdits.dirty ? profileEdits.profileId : managedProfile}
-                onSelect={setManagedProfile}
-                initial={
-                  profileEdits.dirty
-                    ? 'edit'
-                    : route.profileSection === 'device'
-                      ? 'manage'
-                      : route.profileSection
-                }
-                edits={profileEdits}
-                focusName={route.focusProfileName}
-                onInstalling={setInstalling}
-              />
-            )}
-            {section === 'sync' && (
-              <SyncPage profileId={managedProfile ?? server?.connectedProfileId} />
-            )}
-            {section === 'audio' && (
-              <AudioSettings
-                close={close}
-                initialFocus={route.audioFocus}
-                audioDevices={route.audioDevices}
-              />
-            )}
-            {section === 'shortcuts' && <ShortcutSettings close={close} />}
-            {section === 'notifications' && <NotificationSettings close={close} />}
-            {section === 'display' && <DisplaySettings />}
-            {section === 'privacy' && <PrivacySettings />}
-            {section === 'startup' && <StartupSettings />}
-            {section === 'updates' && <UpdatesPanel />}
-            {section === 'help' && <HelpSettings guidedTests={guidedTests} />}
-          </div>
+            </h2>
+          )}
+          {section === 'profile' && (
+            <ProfileManager
+              key={visit}
+              profileId={profileEdits.dirty ? profileEdits.profileId : managedProfile}
+              onSelect={setManagedProfile}
+              initial={
+                profileEdits.dirty
+                  ? 'edit'
+                  : route.profileSection === 'device'
+                    ? 'manage'
+                    : route.profileSection
+              }
+              edits={profileEdits}
+              focusName={route.focusProfileName}
+              onInstalling={setInstalling}
+            />
+          )}
+          {section === 'sync' && (
+            <SyncPage profileId={managedProfile ?? server?.connectedProfileId} />
+          )}
+          {section === 'audio' && (
+            <AudioSettings
+              close={close}
+              initialFocus={route.audioFocus}
+              audioDevices={route.audioDevices}
+            />
+          )}
+          {section === 'shortcuts' && <ShortcutSettings close={close} />}
+          {section === 'notifications' && <NotificationSettings close={close} />}
+          {section === 'display' && <DisplaySettings />}
+          {section === 'privacy' && <PrivacySettings />}
+          {section === 'startup' && <StartupSettings />}
+          {section === 'updates' && <UpdatesPanel />}
+          {section === 'help' && <HelpSettings guidedTests={guidedTests} />}
         </div>
-        {(profileEdits.dirty || profileEdits.busy) && (
-          <SettingsLeaveGuard
-            kind="profile"
-            locked={profileEdits.busy}
-            onReturn={() => openSettings('profile', { focusProfileName: true })}
-          />
-        )}
-      </dialog>
-      {admin && server && view && (
-        <AdminWindow
-          initial={first?.tool ?? 'server'}
-          summary={server}
-          view={view}
-          close={() => setAdmin(false)}
+      </div>
+      {(profileEdits.dirty || profileEdits.busy) && (
+        <SettingsLeaveGuard
+          kind="profile"
+          locked={profileEdits.busy}
+          onReturn={() => openSettings('profile', { focusProfileName: true })}
         />
       )}
-    </>
+      {/* The window's own region is behind this dialog. */}
+      <ToastRegion above={() => null} />
+    </dialog>
   )
 }

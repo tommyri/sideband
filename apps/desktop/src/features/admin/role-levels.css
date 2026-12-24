@@ -38,6 +38,10 @@ dialog.role-dialog {
 .role-browser .button.role-back {
   display: none;
 }
+.role-browser[data-paused='true'] .role-row:disabled:not([aria-pressed='true']),
+.role-browser[data-paused='true'] .role-search {
+  opacity: 0.55;
+}
 .role-browser .button.secondary:enabled:hover,
 .role-row:enabled:hover,
 .role-options label:hover span,
@@ -231,7 +235,8 @@ dialog.role-dialog {
   background: var(--panel-raised);
   border-radius: 8px;
 }
-.role-choices label:has(input:enabled:checked) {
+.role-choices label:has(input:enabled:checked),
+.role-browser[data-paused='true'] .role-choices label:has(input:checked) {
   background: var(--voice-tint);
 }
 .role-choices label:has(input:enabled),
@@ -352,6 +357,10 @@ dialog.role-dialog {
 @media (max-width: 971px) {
   .admin-window:has(.role-dialog:not([style*='display: none'])) {
     height: min(512px, 100dvh - 16px);
+  }
+  /* The connection strip needs the height that other sections use. */
+  .admin-window:has(.role-dialog:not([style*='display: none'])):has(.admin-connection) {
+    height: min(552px, 100dvh - 16px);
   }
   .admin-body:has(.role-dialog:not([style*='display: none'])) {
     margin-top: 16px;

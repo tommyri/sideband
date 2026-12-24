@@ -4,11 +4,28 @@ import { useEffect, useRef, useState } from 'react'
 import type { ModerationPage } from '../../lib/generated/ModerationPage'
 import { moderateMember, moderationPage } from './moderation'
 import { errorText } from '../chat/api'
+import { interrupted, interruption, useWaiting, useWrite } from './useWrite'
 import './admin.css'
 type Props = { server: string; connected: boolean; permitted: boolean; close: () => void }
-type Target = { kind: 'kick' | 'ban' | 'unban'; id: string; username: string }
+type Target = { kind: 'kick' | 'ban' | 'unban'; id: string; username: string; banned?: boolean }
+const done = {
+  kick: (name: string) => `${name} was disconnected.`,
+  ban: (name: string) => `${name} was banned.`,
+  unban: (name: string) => `Ban lifted for ${name}.`,
+}
+const unconfirmed =
+  'Your action was not confirmed. Refresh to check the current state before retrying.'
+/** Whether the server shows that it was done, or null when it can't say. */
+async function outcome(serverId: string, { kind, id, username, banned }: Target) {
+  if (kind === 'kick' || banned) return null
+  const bans = kind === 'unban'
+  const page = await moderationPage({ serverId, bans, before: null, query: username })
+  if (bans)
+    return page.bans.some(({ userId }) => userId === id) ? false : page.nextCursor ? null : true
+  return page.members.find((member) => member.id === id)?.banned ?? null
+}
 export function MemberManager(props: Props) {
-  return <MemberPanel key={`${props.server}:${props.connected}:${props.permitted}`} {...props} />
+  return <MemberPanel key={`${props.server}:${props.permitted}`} {...props} />
 }
 function MemberPanel({ server, connected, permitted, close }: Props) {
   const { dateTime } = useTime()
@@ -24,8 +41,10 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
   const [search, setSearch] = useState('')
   const [cursors, setCursors] = useState<(string | null)[]>([null])
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
+  const { send, saving: busy, lost, settle } = useWrite<Target>(connected)
+  const { waiting, checked, recheck } = useWaiting(connected)
   const [error, setError] = useState('')
+  const [uncertain, setUncertain] = useState('')
   const [notice, setNotice] = useState('')
   const [target, setTarget] = useState<Target | null>(null)
   const [reason, setReason] = useState('')
@@ -33,6 +52,7 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
   const [confirmation, setConfirmation] = useState('')
   const [revision, setRevision] = useState(0)
   const allowed = connected && permitted
+  const paused = !connected || waiting || !!lost
   const before = cursors[cursors.length - 1]
   useEffect(() => {
     alive.current = true
@@ -50,7 +70,10 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
       query: search,
     })
       .then((next) => {
-        if (alive.current && generation.current === current) setPage(next)
+        if (!alive.current || generation.current !== current) return
+        setPage(next)
+        setError('')
+        checked()
       })
       .catch((e) => {
         if (alive.current && generation.current === current) setError(errorText(e))
@@ -58,10 +81,34 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
       .finally(() => {
         if (alive.current && generation.current === current) setLoading(false)
       })
-  }, [server, allowed, bans, before, search, revision])
+  }, [server, allowed, bans, before, search, revision, checked])
+  // The answer to an action was lost. Ask the server; never send it again.
+  useEffect(() => {
+    if (!lost || !allowed || waiting) return
+    let active = true
+    outcome(server, lost).then(
+      (made) => {
+        if (!active) return
+        settle()
+        if (made) {
+          setTarget(null)
+          setNotice(done[lost.kind](lost.username))
+        } else setUncertain(made === false ? interrupted.refused : unconfirmed)
+      },
+      () => {
+        if (!active) return
+        settle()
+        setUncertain(unconfirmed)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [lost, allowed, waiting, server, settle])
   const reload = () => {
     setLoading(true)
     setError('')
+    setUncertain('')
     setPage(null)
     setRevision((v) => v + 1)
   }
@@ -71,6 +118,7 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
     setDuration('86400')
     setConfirmation('')
     setError('')
+    setUncertain('')
     setNotice('')
   }
   const submit = async () => {
@@ -78,38 +126,38 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
       !target ||
       busy ||
       loading ||
+      paused ||
       !allowed ||
       [...reason].length > 500 ||
       confirmation !== target.username
     )
       return
-    setBusy(true)
     setError('')
+    setUncertain('')
     setNotice('')
     try {
-      await moderateMember(server, {
-        kind: target.kind,
-        userId: target.id,
-        reason,
-        durationSeconds: target.kind === 'ban' && duration !== '' ? Number(duration) : null,
-      })
-      if (!alive.current) return
-      setNotice(
-        target.kind === 'kick'
-          ? `${target.username} was disconnected.`
-          : target.kind === 'ban'
-            ? `${target.username} was banned.`
-            : `Ban lifted for ${target.username}.`,
+      const reply = await send(target, () =>
+        moderateMember(server, {
+          kind: target.kind,
+          userId: target.id,
+          reason,
+          durationSeconds: target.kind === 'ban' && duration !== '' ? Number(duration) : null,
+        }),
       )
+      if (!alive.current) return
+      if (!reply) {
+        recheck()
+        setRevision((v) => v + 1)
+        return
+      }
+      setNotice(done[target.kind](target.username))
       setTarget(null)
       reload()
     } catch (e) {
       if (alive.current) setError(errorText(e))
-    } finally {
-      if (alive.current) setBusy(false)
     }
   }
-  const blocked = loading || busy || !allowed
+  const blocked = loading || busy || paused || !permitted
   return (
     <AdminSurface
       title="Members & moderation"
@@ -117,8 +165,10 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
       close={close}
       busy={busy}
       dirty={!!target && !!(reason || confirmation)}
+      waiting={paused}
+      told={!!error || !!uncertain || !!notice}
     >
-      {!allowed ? (
+      {!permitted ? (
         <p role="alert">Connect with moderator permissions to manage members.</p>
       ) : (
         <>
@@ -151,7 +201,11 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
             >
               Active bans
             </button>
-            <button className="button secondary" disabled={blocked || !!target} onClick={reload}>
+            <button
+              className="button secondary"
+              disabled={!allowed || loading || busy || !!target}
+              onClick={reload}
+            >
               Refresh
             </button>
           </div>
@@ -171,7 +225,8 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
               <input
                 value={query}
                 maxLength={100}
-                disabled={blocked || !!target}
+                readOnly={paused}
+                disabled={!paused && (blocked || !!target)}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Username or display name"
               />
@@ -180,15 +235,21 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
               Search
             </button>
           </form>
-          {error && (
-            <p role="alert">
-              {error} Your action was not confirmed. Refresh to check the current state before
-              retrying.
-            </p>
+          {lost ? (
+            <p role="alert">{interruption(connected)}</p>
+          ) : uncertain ? (
+            <p role="alert">{uncertain}</p>
+          ) : (
+            error &&
+            connected && (
+              <p role="alert">
+                {error} {unconfirmed}
+              </p>
+            )
           )}
           {notice && <p role="status">{notice}</p>}
-          {loading && <p role="status">Loading…</p>}
-          {!loading && page && (
+          {connected && loading && <p role="status">Loading…</p>}
+          {(!loading || !connected) && page && (
             <>
               <p>
                 {bans
@@ -249,7 +310,12 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                                 className="button primary danger"
                                 disabled={blocked || !!target || !member.canBan}
                                 onClick={() =>
-                                  select({ kind: 'ban', id: member.id, username: member.username })
+                                  select({
+                                    kind: 'ban',
+                                    id: member.id,
+                                    username: member.username,
+                                    banned: member.banned,
+                                  })
                                 }
                               >
                                 Ban
@@ -347,6 +413,7 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                   Reason (optional)
                   <textarea
                     value={reason}
+                    readOnly={paused}
                     disabled={busy}
                     maxLength={1000}
                     onChange={(e) => setReason(e.target.value)}
@@ -359,7 +426,7 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                   Ban duration
                   <select
                     value={duration}
-                    disabled={busy}
+                    disabled={busy || paused}
                     onChange={(e) => setDuration(e.target.value)}
                   >
                     <option value="3600">1 hour</option>
@@ -375,6 +442,7 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                 <input
                   autoFocus
                   value={confirmation}
+                  readOnly={paused}
                   disabled={busy}
                   onChange={(e) => setConfirmation(e.target.value)}
                   autoComplete="off"
@@ -384,9 +452,10 @@ function MemberPanel({ server, connected, permitted, close }: Props) {
                 <button
                   type="button"
                   className="button secondary"
-                  disabled={busy}
+                  disabled={busy || paused}
                   onClick={() => {
                     setTarget(null)
+                    setUncertain('')
                     setError('')
                   }}
                 >

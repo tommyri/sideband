@@ -1,4 +1,5 @@
 import { AdminSurface } from '../settings/AdminSurface'
+import { AdminNotice } from '../settings/AdminNotice'
 import { useTime } from '../display/time'
 import { AudioLines, ChevronRight, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -18,8 +19,12 @@ import { InvitationResult } from './InvitationResult'
 import type { ServerSummary } from '../../lib/generated/ServerSummary'
 import { useAdminChanges } from './useAdminChanges'
 import { usePages } from './usePages'
+import { interrupted, interruption, useOutcome, useWrite } from './useWrite'
 import './admin.css'
 import { serverName } from '../../lib/serverName'
+/** `newest`: the newest invite known before creating another. */
+type Change =
+  { kind: 'create'; maxUses: number | null; newest: string } | { kind: 'revoke'; id: string }
 export function InviteManager({
   server,
   view,
@@ -33,12 +38,20 @@ export function InviteManager({
 }) {
   const time = useTime()
   const createButton = useRef<HTMLButtonElement>(null)
-  const [busy, setBusy] = useState(false)
+  const { send, saving: busy, lost, settle } = useWrite<Change>(connected)
   const [failed, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [uses, setUses] = useState('1')
   const [expiry, setExpiry] = useState('24')
   const [created, setCreated] = useState<CreatedInvite | null>(null)
+  /** A new invite was removed when the connection dropped. */
+  const [hidden, setHidden] = useState(false)
+  if (!connected && created) {
+    setCreated(null)
+    setHidden(true)
+    setNotice('')
+    setError('')
+  }
   const [pending, setPending] = useState<InviteView | null>(null)
   const [now, setNow] = useState(Date.now)
   const alive = useRef(true)
@@ -46,6 +59,29 @@ export function InviteManager({
   const read = useCallback((before: string | null) => invitePage(server.id, before), [server.id])
   const list = usePages<InviteView>({ read, enabled: connected })
   const { rows, loading, hasMore } = list
+  const paused = !connected || list.waiting || !!lost
+  // Without the first list, a lost answer can't be told from an older invite.
+  const starting = loading && !rows.length
+  useOutcome(lost, connected && !list.waiting, (change) => {
+    settle()
+    if (change.kind === 'revoke') {
+      const row = rows.find(({ id }) => id === change.id)
+      if (row?.revokedAt === null) return setError(interrupted.refused)
+      setPending(null)
+      if (row) setNotice('Invite revoked. It can no longer be used.')
+      return
+    }
+    const made = rows.some(
+      (row) =>
+        row.id > change.newest &&
+        row.maxUses === change.maxUses &&
+        row.createdBy === view.ownUserId,
+    )
+    if (!made) return setError(interrupted.failed)
+    setUses('1')
+    setExpiry('24')
+    setHidden(true)
+  })
   const error = failed || list.error
   // No event says that an invite was used, but a new member may have used one.
   useAdminChanges(server.id, list.refreshInBackground, {
@@ -58,10 +94,12 @@ export function InviteManager({
     return () => {
       alive.current = false
       clearInterval(timer)
+      setHidden(false)
     }
   }, [])
   const create = async () => {
-    if (busy || !connected || !view.canCreateInvites) return
+    if (busy || paused || starting || !view.canCreateInvites) return
+    setHidden(false)
     setError('')
     setNotice('')
     let maxUses: number | null
@@ -71,51 +109,58 @@ export function InviteManager({
       setError(errorText(e))
       return
     }
-    setBusy(true)
     try {
-      const result = await createInvite({
-        serverId: server.id,
-        maxUses,
-        expiresInHours: expiry ? Number(expiry) : null,
-      })
+      const change: Change = { kind: 'create', maxUses, newest: rows[0]?.id ?? '' }
+      const reply = await send(change, () =>
+        createInvite({
+          serverId: server.id,
+          maxUses,
+          expiresInHours: expiry ? Number(expiry) : null,
+        }),
+      )
       if (!alive.current) return
+      if (!reply) return list.recheck()
       setUses('1')
       setExpiry('24')
-      setCreated(result)
+      setCreated(reply.answer)
       await list.refresh()
     } catch (e) {
-      if (alive.current)
-        setError(
-          `${errorText(e)} If the connection was interrupted, refresh the list before creating another invite.`,
-        )
-    } finally {
-      if (alive.current) setBusy(false)
+      if (alive.current) setError(errorText(e))
     }
   }
   const revoke = async () => {
     if (
       !pending ||
       busy ||
-      !connected ||
+      paused ||
       !canRevoke(pending, view.ownUserId, view.canCreateInvites, view.canManageInvites)
     )
       return
-    setBusy(true)
     setError('')
     setNotice('')
     try {
-      await revokeInvite(server.id, pending.id)
+      const reply = await send({ kind: 'revoke', id: pending.id }, () =>
+        revokeInvite(server.id, pending.id),
+      )
       if (!alive.current) return
+      if (!reply) return list.recheck()
       if (created?.id === pending.id) setCreated(null)
       setPending(null)
       setNotice('Invite revoked. It can no longer be used.')
       await list.refresh()
     } catch (e) {
       if (alive.current) setError(errorText(e))
-    } finally {
-      if (alive.current) setBusy(false)
     }
   }
+  const removed = hidden && (
+    <AdminNotice
+      title="Your new invite is no longer shown."
+      dismiss={connected ? () => setHidden(false) : undefined}
+    >
+      Sideband hides it when the connection drops. If you didn’t share it, revoke it and create a
+      new one.
+    </AdminNotice>
+  )
   return (
     <AdminSurface
       secret={!!created}
@@ -123,6 +168,8 @@ export function InviteManager({
       className="admin-dialog invites-dialog"
       title={created || !view.canCreateInvites ? 'Invites' : 'Invite a friend'}
       busy={busy}
+      waiting={paused}
+      told={!!error || !!notice || hidden}
       close={close}
       header={
         (created && (
@@ -148,14 +195,16 @@ export function InviteManager({
             requestAnimationFrame(() => createButton.current?.focus())
           }}
         />
+      ) : removed && !connected ? (
+        removed
       ) : (
         <>
           <p className="invite-server">{serverName(server)}</p>
-          {!connected && <p role="status">Reconnect to manage invites.</p>}
           <p>
             {view.canManageInvites ? 'All server invites' : 'Your invites'} · Codes are shown once
             when created and cannot be recovered later.
           </p>
+          {removed}
           {view.canCreateInvites && (
             <form
               className="invite-create"
@@ -171,7 +220,8 @@ export function InviteManager({
                   value={uses}
                   onChange={(e) => setUses(e.target.value)}
                   placeholder="Unlimited"
-                  disabled={busy || !connected}
+                  readOnly={paused}
+                  disabled={busy}
                 />
               </label>
               <label>
@@ -179,7 +229,7 @@ export function InviteManager({
                 <select
                   value={expiry}
                   onChange={(e) => setExpiry(e.target.value)}
-                  disabled={busy || !connected}
+                  disabled={busy || paused}
                 >
                   <option value="1">1 hour</option>
                   <option value="24">1 day</option>
@@ -191,7 +241,7 @@ export function InviteManager({
               <button
                 ref={createButton}
                 className="button primary"
-                disabled={busy || !connected}
+                disabled={busy || paused || starting}
                 type="submit"
               >
                 Create invite
@@ -199,7 +249,7 @@ export function InviteManager({
               <small>Leave maximum uses blank for unlimited uses.</small>
             </form>
           )}
-          {error && <p role="alert">{error}</p>}
+          {(lost || error) && <p role="alert">{lost ? interruption(connected) : error}</p>}
           {notice && <p role="status">{notice}</p>}
           <div className="invite-list-tools">
             <h3>Invite history</h3>
@@ -215,7 +265,7 @@ export function InviteManager({
             </button>
           </div>
           {loading && <p role="status">Loading invites…</p>}
-          {!loading && rows.length === 0 && <p>No invites to display.</p>}
+          {connected && !loading && rows.length === 0 && <p>No invites to display.</p>}
           <div className="invite-table-wrap" hidden={!rows.length}>
             <table>
               <thead>
@@ -250,7 +300,7 @@ export function InviteManager({
                         className="button secondary"
                         disabled={
                           busy ||
-                          !connected ||
+                          paused ||
                           !canRevoke(
                             invite,
                             view.ownUserId,
@@ -290,7 +340,7 @@ export function InviteManager({
               <button
                 ref={confirmation}
                 className="button primary"
-                disabled={busy || !connected}
+                disabled={busy || paused}
                 onClick={() => void revoke()}
               >
                 Confirm revoke

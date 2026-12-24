@@ -21,12 +21,15 @@ import { takeReturn, type VoiceReturn } from './features/updates/returnToVoice'
 import { UpdateReturn } from './features/updates/UpdateReturn'
 import { useVoiceStore } from './features/voice/store'
 
+import { AdminHost } from './features/settings/AdminHost'
+import { useSettings } from './features/settings/navigation'
 import { SettingsWindow } from './features/settings/SettingsWindow'
 import { ToastRegion } from './components/Toast'
 
 export default function App() {
   const server = useAppStore((state) => state.servers.find((s) => s.id === state.selectedServerId))
   const hasServers = useAppStore((s) => !!s.servers.length)
+  const settings = useSettings((s) => !!s.route)
   const startup = useLaunch((s) => s.current)
   const [links, setLinks] = useState<AppLink[]>([])
   const [startupError, setStartupError] = useState('')
@@ -114,8 +117,9 @@ export default function App() {
       </div>
       <ConnectDialog incoming={links[0]} consume={() => setLinks((items) => items.slice(1))} />
       <SettingsWindow />
+      <AdminHost />
       {/* One for the window, so a toast still shows after its conversation closes. */}
-      <ToastRegion />
+      {!settings && <ToastRegion />}
       {isTauri() && (
         <>
           <ShortcutGuard />

@@ -36,12 +36,14 @@ function BlockEditor({
   apply,
   cancel,
   remove,
+  paused,
 }: {
   initial: Block
   server: string
   apply: (b: Block) => void
   cancel: () => void
   remove?: () => void
+  paused: boolean
 }) {
   const localTime = useTime()
   const [block, setBlock] = useState(initial)
@@ -74,6 +76,7 @@ function BlockEditor({
             name="Text"
             value={block.body}
             onChange={(body) => setBlock({ ...block, body })}
+            readOnly={paused}
           />
           <p>This section stays in your draft until you publish.</p>
         </>
@@ -84,6 +87,7 @@ function BlockEditor({
             Title
             <input
               value={block.title}
+              readOnly={paused}
               maxLength={120}
               onChange={(e) => setBlock({ ...block, title: e.target.value })}
             />
@@ -94,6 +98,7 @@ function BlockEditor({
               <input
                 type="date"
                 value={time.date}
+                readOnly={paused}
                 onChange={(e) => setTime({ ...time, date: e.target.value })}
               />
             </label>
@@ -102,6 +107,7 @@ function BlockEditor({
               <input
                 type="time"
                 value={time.time}
+                readOnly={paused}
                 onChange={(e) => setTime({ ...time, time: e.target.value })}
               />
             </label>
@@ -109,6 +115,7 @@ function BlockEditor({
               Time zone
               <select
                 value={block.zone}
+                disabled={paused}
                 onChange={(e) => setBlock({ ...block, zone: e.target.value })}
               >
                 {!zones.includes(block.zone) && <option>{block.zone}</option>}
@@ -133,6 +140,7 @@ function BlockEditor({
             <textarea
               maxLength={512}
               value={block.description}
+              readOnly={paused}
               onChange={(e) => setBlock({ ...block, description: e.target.value })}
             />
           </label>
@@ -152,6 +160,7 @@ function BlockEditor({
                     <input
                       maxLength={120}
                       value={button.label}
+                      readOnly={paused}
                       onChange={(e) => change({ ...button, label: e.target.value })}
                     />
                   </label>
@@ -161,10 +170,12 @@ function BlockEditor({
                       type="url"
                       maxLength={2048}
                       value={button.url}
+                      readOnly={paused}
                       onChange={(e) => change({ ...button, url: e.target.value })}
                     />
                   </label>
                   <button
+                    disabled={paused}
                     onClick={() =>
                       setBlock({ ...block, buttons: block.buttons.filter((_, j) => i !== j) })
                     }
@@ -180,7 +191,7 @@ function BlockEditor({
           })}
           <button
             className="button secondary"
-            disabled={block.buttons.length >= 8}
+            disabled={paused || block.buttons.length >= 8}
             onClick={() => setBlock({ ...block, buttons: [...block.buttons, blank] })}
           >
             Add button
@@ -188,9 +199,10 @@ function BlockEditor({
           <p>Preview the labels before publishing. The links stay inactive in Preview.</p>
         </>
       )}
+      {paused && <p role="status">Connection lost · Your changes stay here.</p>}
       <footer>
         {remove && (
-          <button className="button secondary" onClick={remove}>
+          <button className="button secondary" disabled={paused} onClick={remove}>
             Remove section
           </button>
         )}
@@ -199,7 +211,7 @@ function BlockEditor({
         </button>
         <button
           className="button primary"
-          disabled={!valid}
+          disabled={paused || !valid}
           onClick={() => apply(block.kind === 'event' ? { ...block, startsAtMs: instant! } : block)}
         >
           Apply to draft
@@ -215,12 +227,14 @@ export function Layout({
   update,
   onSectionOpen,
   open,
+  paused,
 }: {
   page: Page
   server: string
   update: (p: Partial<Page>) => void
   onSectionOpen: (open: boolean) => void
   open: (tab: number) => void
+  paused: boolean
 }) {
   type Editor = { id?: string; initial: Block } | 'add' | null
   const [editing, setEditor] = useState<Editor>(null)
@@ -241,6 +255,7 @@ export function Layout({
         {accents.map((name) => (
           <button
             key={name}
+            disabled={paused}
             aria-pressed={page.accent === name}
             data-welcome-accent={name}
             onClick={() => update({ accent: name })}
@@ -255,7 +270,7 @@ export function Layout({
         <strong>Section order</strong>
         <button
           className="button secondary"
-          disabled={Object.keys(page.sections).length >= 12}
+          disabled={paused || Object.keys(page.sections).length >= 12}
           onClick={() => setEditing('add')}
         >
           Add section
@@ -278,6 +293,7 @@ export function Layout({
                   <button
                     className="order-step"
                     key={direction}
+                    disabled={paused}
                     aria-label={'Move ' + title + ' ' + direction}
                     aria-disabled={next < 0 || next >= page.order.length}
                     onClick={() => {
@@ -291,6 +307,7 @@ export function Layout({
               })}
               <button
                 aria-label={'Edit ' + title}
+                disabled={paused && !!b}
                 onClick={() =>
                   b
                     ? setEditing({ id, initial: b })
@@ -311,6 +328,7 @@ export function Layout({
             <button
               key={kind}
               className="add-section"
+              disabled={paused}
               onClick={() => setEditing({ initial: emptyBlock(kind as Kind) })}
             >
               <strong>{sectionName(kind)}</strong>
@@ -328,6 +346,7 @@ export function Layout({
         editing && (
           <BlockEditor
             server={server}
+            paused={paused}
             initial={editing.initial}
             cancel={cancel}
             remove={

@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { RoleManager } from './RoleManager'
-import { has, toggle, setOverride, overrideValue, permissions } from './roles'
+import { has, toggle, setOverride, overrideValue, permissions, roleOutcome } from './roles'
 import { invokeBridge } from '../../lib/tauri'
 import type { MemberView } from '../../lib/generated/MemberView'
 import { receiveChatEvent } from '../chat/api'
@@ -285,13 +285,202 @@ it('requires typed deletion confirmation and sends atomic moves', async () => {
     action: { kind: 'delete', role: 'helper' },
   })
 })
-it('discards editors on disconnect and disables mutation entry points', async () => {
-  const rendered = mount()
+const show = (connected: boolean, rights = view) => (
+  <RoleManager server="server" view={rights} connected={connected} close={() => {}} />
+)
+const writes = () =>
+  vi.mocked(invokeBridge).mock.calls.filter(([command]) => command === 'role_admin_action')
+async function editHelper() {
+  const app = mount()
   await ready()
   fireEvent.click(screen.getByRole('button', { name: 'Edit Helper' }))
-  rendered.rerender(<RoleManager server="server" view={view} connected={false} close={() => {}} />)
-  expect(screen.queryByRole('button', { name: 'Save role' })).not.toBeInTheDocument()
-  expect(screen.getByRole('alert')).toHaveTextContent('Connect to the server')
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Host' } })
+  return app
+}
+it('keeps a draft read-only while offline and reads the roles again before saving', async () => {
+  const app = await editHelper()
+  vi.mocked(invokeBridge).mockClear()
+  app.rerender(show(false))
+  const name = screen.getByLabelText('Name')
+  expect(name).toHaveValue('Host')
+  expect(name).toHaveAttribute('readonly')
+  expect(name).toBeEnabled()
+  for (const label of ['Save changes', 'Cancel', 'Members', 'Create role', 'Edit Manager'])
+    expect(screen.getByRole('button', { name: label })).toBeDisabled()
+  expect(screen.getByRole('checkbox', { name: /^Kick members/ })).toBeDisabled()
+  expect(screen.getByLabelText('Search roles')).toBeDisabled()
+  expect(invokeBridge).not.toHaveBeenCalled()
+
+  let answer!: (data: RoleSnapshot) => void
+  vi.mocked(invokeBridge).mockReturnValueOnce(new Promise((done) => (answer = done)))
+  app.rerender(show(true))
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  await act(async () => answer(structuredClone(current)))
+  expect(screen.getByLabelText('Name')).toHaveValue('Host')
+  expect(screen.getByLabelText('Name')).not.toHaveAttribute('readonly')
+  expect(writes()).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await screen.findByText('Permissions saved.')
+  expect(writes()).toHaveLength(1)
+})
+it('asks to reload a role that changed while offline', async () => {
+  const app = await editHelper()
+  app.rerender(show(false))
+  current.roles[1]!.permissions = '3072'
+  app.rerender(show(true))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'This role changed on the server. Reload before saving.',
+  )
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Create role' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Reload roles' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Helper'))
+  expect(writes()).toEqual([])
+})
+it('drops a draft with the permission, also when that is found after reconnecting', async () => {
+  const app = await editHelper()
+  app.rerender(show(false))
+  app.rerender(show(true, { ...view, canManageRoles: false }))
+  expect(screen.queryByDisplayValue('Host')).toBeNull()
+  app.rerender(show(true))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Roles' })).toBeEnabled())
+  expect(screen.queryByDisplayValue('Host')).toBeNull()
+})
+/** Saves the draft, loses the connection before the answer, and reconnects. */
+async function interruptSave(server: () => void) {
+  const app = await editHelper()
+  let answer!: () => void
+  const normal = vi.mocked(invokeBridge).getMockImplementation()!
+  vi.mocked(invokeBridge).mockImplementation((command, args) =>
+    command === 'role_admin_action'
+      ? new Promise((done) => (answer = () => done(undefined)))
+      : normal(command, args),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  app.rerender(show(false))
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'The connection dropped while saving. Your changes may have been saved. Sideband checks when you’re back online.',
+  )
+  expect(screen.getByLabelText('Name')).toHaveValue('Host')
+  // An answer from before the drop proves nothing about the server now.
+  await act(async () => answer())
+  expect(screen.queryByText('Permissions saved.')).toBeNull()
+  server()
+  app.rerender(show(true))
+  expect(screen.queryByText('Permissions saved.')).toBeNull()
+  return app
+}
+it('says an interrupted save was made only when the server has it', async () => {
+  await interruptSave(() => {
+    current.roles[1]!.name = 'Host'
+  })
+  await screen.findByText('Permissions saved.')
+  expect(screen.getByRole('button', { name: 'Back to roles' })).toBeEnabled()
+  expect(writes()).toHaveLength(1)
+})
+it('keeps the draft of an interrupted save that was not made, without sending it again', async () => {
+  await interruptSave(() => {})
+  await waitFor(() =>
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^Couldn’t save. Your changes are still here.$/,
+    ),
+  )
+  expect(screen.getByLabelText('Name')).toHaveValue('Host')
+  expect(writes()).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(writes()).toHaveLength(2)
+})
+it('does not claim an interrupted save when someone else changed the role', async () => {
+  await interruptSave(() => {
+    current.roles[1]!.name = 'Assistant'
+  })
+  await waitFor(() =>
+    expect(screen.getByRole('alert')).toHaveTextContent('This role changed on the server.'),
+  )
+  expect(screen.queryByText('Permissions saved.')).toBeNull()
+})
+it('compares every kind of lost change with the roles the server has now', () => {
+  const after = (change: (next: RoleSnapshot) => void) => {
+    const next = structuredClone(data)
+    change(next)
+    return next
+  }
+  const host = { name: 'Host', color: null, permissions: '32' }
+  const helper = { name: 'Helper', color: 0x123456, permissions: '1024' }
+  const create = { kind: 'create' as const, fields: host }
+  expect(roleOutcome(create, data, data)).toBe('unsaved')
+  const created = after((d) => d.roles.push({ ...d.roles[1]!, ...host, id: 'new' }))
+  expect(roleOutcome(create, data, created)).toBe('saved')
+  const edit = { kind: 'edit' as const, role: 'helper', fields: host, expected: helper }
+  expect(roleOutcome(edit, data, data)).toBe('unsaved')
+  expect(
+    roleOutcome(
+      edit,
+      data,
+      after((d) => Object.assign(d.roles[1]!, host)),
+    ),
+  ).toBe('saved')
+  expect(
+    roleOutcome(
+      edit,
+      data,
+      after((d) => d.roles.splice(1, 1)),
+    ),
+  ).toBe('changed')
+  const remove = { kind: 'delete' as const, role: 'helper' }
+  expect(roleOutcome(remove, data, data)).toBe('unsaved')
+  expect(
+    roleOutcome(
+      remove,
+      data,
+      after((d) => d.roles.splice(1, 1)),
+    ),
+  ).toBe('saved')
+  const move = { kind: 'move' as const, role: 'helper', before: 'manager' }
+  expect(roleOutcome(move, data, data)).toBe('unsaved')
+  expect(
+    roleOutcome(
+      move,
+      data,
+      after((d) => d.roles.unshift(d.roles.splice(1, 1)[0]!)),
+    ),
+  ).toBe('saved')
+  expect(
+    roleOutcome(
+      { ...move, before: null },
+      data,
+      after((d) => d.roles.reverse()),
+    ),
+  ).toBe('changed')
+  const assign = { kind: 'assign' as const, member: 'guest', roles: ['helper'], expected: [] }
+  expect(roleOutcome(assign, data, data)).toBe('unsaved')
+  expect(
+    roleOutcome(
+      assign,
+      data,
+      after((d) => d.members[1]!.roleIds.push('helper')),
+    ),
+  ).toBe('saved')
+  expect(
+    roleOutcome(
+      assign,
+      data,
+      after((d) => d.members[1]!.roleIds.push('manager')),
+    ),
+  ).toBe('changed')
+  const override = {
+    kind: 'override' as const,
+    channel: 'chat',
+    role: 'helper',
+    allow: '1024',
+    deny: '0',
+    expected: { allow: '0', deny: '0' },
+  }
+  const row = { roleId: 'helper', allow: '1024', deny: '0' }
+  expect(roleOutcome(override, data, data, [])).toBe('unsaved')
+  expect(roleOutcome(override, data, data, [row])).toBe('saved')
+  expect(roleOutcome(override, data, data, [{ ...row, deny: '512' }])).toBe('changed')
 })
 it('saves Time out members independently of voice mute', async () => {
   current.administrator = true

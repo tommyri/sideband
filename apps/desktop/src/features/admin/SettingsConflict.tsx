@@ -12,6 +12,8 @@ type Review<K extends string, T> = {
   renderValue?: (key: K, item: Change<K>['mine']) => ReactNode
   compare: (choices?: Choices<K>) => Comparison<K, T>
   apply: (draft: T) => void
+  /** Offline: nothing can be combined until the server has been read again. */
+  paused?: boolean
 }
 
 const labels: Record<string, string> = {
@@ -81,7 +83,12 @@ export function SettingsConflict<K extends string, T>({
             Your edits are still here. Compare them before {welcome ? 'publishing' : 'saving'}.
           </span>
         </div>
-        <button type="button" className="button secondary" onClick={() => setOpen(true)}>
+        <button
+          type="button"
+          className="button secondary"
+          disabled={review.paused}
+          onClick={() => setOpen(true)}
+        >
           Review changes
         </button>
       </div>
@@ -96,6 +103,7 @@ function ReviewDialog<K extends string, T>({
   resource,
   compare,
   apply,
+  paused,
   cancel,
 }: Review<K, T> & { cancel: () => void }) {
   const when = useWhen()
@@ -171,7 +179,7 @@ function ReviewDialog<K extends string, T>({
         <button
           type="button"
           className="button primary"
-          disabled={!merged}
+          disabled={!merged || paused}
           onClick={() => {
             if (!merged) return
             dialog.current?.close()

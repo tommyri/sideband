@@ -1,5 +1,13 @@
 import { ChevronLeft } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { RoleSnapshot } from '../../lib/generated/RoleSnapshot'
 import type { RoleAction } from '../../lib/generated/RoleAction'
@@ -13,8 +21,12 @@ import {
   channelName,
   memberName,
   withCurrentNames,
+  roleOutcome,
+  roleOverrides,
   type Editor,
+  type Override,
 } from './roles'
+import { interruption, useWaiting, useWrite } from './useWrite'
 import { useAdminChanges } from './useAdminChanges'
 import { RoleEditor } from './RoleEditor'
 import { MemberRoles } from './MemberRoles'
@@ -41,7 +53,6 @@ export function RoleManager(props: Props) {
       key={[
         props.server,
         props.view.ownUserId,
-        props.connected,
         props.view.canManageRoles,
         props.view.canManageChannels,
       ].join(':')}
@@ -57,10 +68,17 @@ function RolePanel({ server, view, connected, close }: Props) {
     () => snapshot && withCurrentNames(snapshot, view.members),
     [snapshot, view.members],
   )
-  const [busy, setBusy] = useState(false)
+  type Change = {
+    action: RoleAction
+    message: string
+    before: RoleSnapshot
+  }
+  const { send, saving: busy, lost, settle } = useWrite<Change>(connected)
+  const { waiting, checked, recheck } = useWaiting(connected)
+  const [needs, setNeeds] = useState({ reload: false, reading: false })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [failed, setFailed] = useState('')
+  const [failed, setFailed] = useState<string | null>(null)
   const [conflict, setConflict] = useState(false)
   const [notice, setNotice] = useState('')
   const [mode, setMode] = useState<Mode | null>(null)
@@ -68,12 +86,12 @@ function RolePanel({ server, view, connected, close }: Props) {
   const [dirty, setDirty] = useState(false)
   const [pending, setPending] = useState<() => void>()
   const [revision, setRevision] = useState(0)
-  const permitted = connected && (view.canManageRoles || view.canManageChannels)
+  const permitted = view.canManageRoles || view.canManageChannels
   // Reading in the background doesn't disable the editor. Its conflict checks
   // run against the new snapshot, and a failure pauses it until a refresh.
   const load = useCallback(
     async (background = false) => {
-      if (!permitted) return
+      if (!permitted || !connected) return
       const revision = ++generation.current
       if (!background) setLoading(true)
       try {
@@ -81,6 +99,7 @@ function RolePanel({ server, view, connected, close }: Props) {
         if (generation.current === revision) {
           setSnapshot(next)
           setError('')
+          checked()
           return next
         }
       } catch (e) {
@@ -89,7 +108,7 @@ function RolePanel({ server, view, connected, close }: Props) {
         if (generation.current === revision) setLoading(false)
       }
     },
-    [server, permitted],
+    [server, permitted, connected, checked],
   )
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -113,7 +132,8 @@ function RolePanel({ server, view, connected, close }: Props) {
   const role = data?.roles.find((r) => r.id === mode?.id)
   const namedMod = data?.roles.find((r) => r.name.trim().toLowerCase() === 'mod')
   const canCreateMod = data?.administrator && !namedMod && data.createPosition !== null
-  const blocked = busy || loading || !!error
+  const paused = !connected || waiting
+  const blocked = busy || paused || loading || !!error || !!lost
   const locked = tab === 'Channels' ? !data?.manageChannels : !data?.manageRoles
   const panel = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -132,7 +152,7 @@ function RolePanel({ server, view, connected, close }: Props) {
   function updateDirty(value: boolean) {
     setDirty(value)
     setNotice('')
-    setFailed('')
+    setFailed(null)
   }
   function change(next: Mode | null) {
     setMode(next)
@@ -152,27 +172,65 @@ function RolePanel({ server, view, connected, close }: Props) {
       change(next)
     })
   }
+  function finish({ action, message }: Change, next?: RoleSnapshot) {
+    if (mode?.kind === 'mod') {
+      const created = next?.roles.find((r) => r.name === 'Mod')
+      change(created ? { kind: 'edit', id: created.id } : null)
+    } else change(action.kind === 'create' || action.kind === 'delete' ? null : mode)
+    setNotice(message)
+  }
   const mutate = async (action: RoleAction, message = 'Permissions saved.') => {
-    if (!permitted || blocked) return
-    setBusy(true)
-    setFailed('')
+    if (!permitted || blocked || !snapshot) return
+    const write = { action, message, before: snapshot }
+    setFailed(null)
+    setNotice('')
     try {
-      await roleAction(server, action)
-      const [next] = await Promise.all([load(), refreshVoice(server)])
-      if (mode?.kind === 'mod') {
-        const created = next?.roles.find((r) => r.name === 'Mod')
-        change(created ? { kind: 'edit', id: created.id } : null)
-      } else change(action.kind === 'create' || action.kind === 'delete' ? null : mode)
-      setNotice(message)
+      const reply = await send(write, async () => {
+        await roleAction(server, action)
+        const [next] = await Promise.all([load(), refreshVoice(server)])
+        return next
+      })
+      if (reply) finish(write, reply.answer)
+      else {
+        recheck()
+        void load(true)
+      }
     } catch (e) {
       if (e && typeof e === 'object' && 'code' in e && e.code === 'stale_role') {
         setConflict(true)
         await load()
       } else setFailed(errorText(e))
-    } finally {
-      setBusy(false)
     }
   }
+  // The answer to a change was lost. Only what the server has now says
+  // whether it was made; sending it again is for the person to decide.
+  const compare = useEffectEvent((write: Change, next: RoleSnapshot, rows?: Override[]) => {
+    const outcome = roleOutcome(write.action, write.before, next, rows)
+    settle()
+    if (outcome === 'saved') finish(write, next)
+    else if (outcome === 'changed' && dirty) setConflict(true)
+    else setFailed('')
+  })
+  const unchecked = useEffectEvent((e: unknown) => setError(errorText(e)))
+  useEffect(() => {
+    if (!lost || waiting || !connected || !snapshot) return
+    let active = true
+    const overrides =
+      lost.action.kind === 'override'
+        ? roleOverrides(server, lost.action.channel)
+        : Promise.resolve(undefined)
+    overrides.then(
+      (rows) => {
+        if (active) compare(lost, snapshot, rows)
+      },
+      (e) => {
+        if (active) unchecked(e)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [lost, waiting, connected, snapshot, server])
   if (!permitted || !snapshot || !data)
     return (
       <AdminSurface
@@ -182,17 +240,24 @@ function RolePanel({ server, view, connected, close }: Props) {
       >
         {!permitted ? (
           <p role="alert">Connect to the server with Manage roles or Manage channels permission.</p>
-        ) : error ? (
+        ) : !connected ? null : error ? (
           <RefreshError error={error} busy={loading} retry={() => void load()} />
         ) : (
           <p role="status">Loading permissions…</p>
         )}
       </AdminSurface>
     )
+  const held = dirty && needs.reload
+  const unanswered = lost ? interruption(connected) : ''
   const editor: Editor = {
     data,
     snapshot,
     busy: blocked,
+    paused,
+    online: connected,
+    held,
+    lost: unanswered,
+    report: setNeeds,
     dirty,
     conflict,
     failed,
@@ -221,16 +286,20 @@ function RolePanel({ server, view, connected, close }: Props) {
       close={() => guard(close)}
       busy={busy}
       dirty={dirty}
+      waiting={paused || needs.reading || !!lost}
+      told={needs.reload || failed !== null || !!lost || !!error}
     >
-      {error && <RefreshError error={error} busy={busy || loading} retry={() => void load()} />}
-      <div className="role-browser" data-selected={!!mode}>
+      {error && connected && (
+        <RefreshError error={error} busy={busy || loading} retry={() => void load()} />
+      )}
+      <div className="role-browser" data-selected={!!mode} data-paused={paused || held}>
         <nav aria-label="Permission settings">
           {(['Members', 'Roles', 'Channels'] as const).map((t) => (
             <button
               className="button secondary"
               key={t}
               aria-pressed={tab === t}
-              disabled={busy}
+              disabled={busy || paused || held}
               onClick={() => {
                 if (t !== tab)
                   guard(() => {
@@ -244,7 +313,11 @@ function RolePanel({ server, view, connected, close }: Props) {
           ))}
         </nav>
         {mode && (
-          <button className="button secondary role-back" disabled={busy} onClick={back}>
+          <button
+            className="button secondary role-back"
+            disabled={busy || paused || held}
+            onClick={back}
+          >
             <ChevronLeft size={16} aria-hidden />
             {tab}
           </button>
@@ -268,7 +341,9 @@ function RolePanel({ server, view, connected, close }: Props) {
               select={select}
             />
             <div className="role-panel" key={revision} ref={panel} tabIndex={-1}>
-              {mode && fallback && failed && <p role="alert">{failed}</p>}
+              {mode && fallback && (unanswered || failed !== null) && (
+                <p role="alert">{unanswered || failed || 'Couldn’t save.'}</p>
+              )}
               {!mode ? (
                 <div className="role-intro">
                   <h3>{introduction[tab][0]}</h3>
@@ -277,7 +352,7 @@ function RolePanel({ server, view, connected, close }: Props) {
               ) : unavailable ? (
                 <>
                   <p role="alert">This selection is no longer available.</p>
-                  <button className="button secondary" onClick={back}>
+                  <button className="button secondary" disabled={paused} onClick={back}>
                     Back
                   </button>
                 </>
@@ -304,7 +379,7 @@ function RolePanel({ server, view, connected, close }: Props) {
               ) : mode.kind === 'mod' ? (
                 <ModReview
                   disabled={blocked || !canCreateMod}
-                  busy={busy}
+                  busy={busy || paused || !!lost}
                   cancel={editor.close}
                   apply={() =>
                     void mutate(
@@ -371,7 +446,8 @@ function DeleteRole({ name, role, editor }: { name: string; role: AdminRole; edi
           <input
             autoFocus
             value={confirmation}
-            disabled={editor.busy}
+            readOnly={editor.paused}
+            disabled={editor.busy && !editor.paused}
             onChange={(e) => {
               setConfirmation(e.target.value)
               editor.updateDirty(!!e.target.value)

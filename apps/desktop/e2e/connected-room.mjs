@@ -184,6 +184,10 @@ export function connectRoom(options) {
   window.memberActions = []
   for (const room of channels) room.canManageRoom = managedRooms.includes(room.id)
   for (const room of channels) room.inviteOnly = privateRooms.includes(room.id)
+  window.setPermissions = (values) => {
+    Object.assign(permissions, values)
+    publish({ kind: 'permissions' })
+  }
   const roomInvites = new Map()
   const roomGrants = new Map()
   const roomRules = new Map()
@@ -284,7 +288,12 @@ export function connectRoom(options) {
   window.roomConnection = (kind, voice) => {
     ready = voice === 'seated'
     inVoice = voice !== 'ended'
-    server.status = kind === 'reconnecting' ? { kind, attempt: 1, delayMs: 1000 } : { kind }
+    server.status =
+      kind === 'reconnecting'
+        ? { kind, attempt: 1, delayMs: 1000 }
+        : kind === 'failed'
+          ? { kind, message: 'The server did not answer.' }
+          : { kind }
     if (kind === 'connected') publish({ kind: 'status' }, { kind: 'call' })
     else publish({ kind: 'reset' })
     emit('ss://event', {

@@ -217,7 +217,7 @@ it('does not overwrite an edit when another admin changes the same settings', as
   expect(screen.getByLabelText('Name')).toHaveValue('my draft')
   expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
 })
-it('does not load without permission and discards drafts when disconnected', async () => {
+it('does not load without permission and keeps a draft, read-only, while offline', async () => {
   const result = render(
     <ChannelManager
       server="server"
@@ -233,8 +233,75 @@ it('does not load without permission and discards drafts when disconnected', asy
   fireEvent.click(screen.getByRole('button', { name: 'New channel' }))
   fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'draft' } })
   result.rerender(<ChannelManager server="server" view={view} connected={false} close={() => {}} />)
+  expect(screen.getByLabelText('Name')).toHaveValue('draft')
+  expect(screen.getByLabelText('Name')).toHaveAttribute('readonly')
+  for (const name of ['New channel', 'Refresh', 'Cancel', 'Create channel'])
+    expect(screen.getByRole('button', { name })).toBeDisabled()
+  result.rerender(<ChannelManager server="server" view={view} connected close={() => {}} />)
+  // Not before the channels have been read again.
+  expect(screen.getByRole('button', { name: 'Create channel' })).toBeDisabled()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create channel' })).toBeEnabled())
+  expect(screen.getByLabelText('Name')).toHaveValue('draft')
+  expect(actionCalls()).toHaveLength(0)
+  result.rerender(
+    <ChannelManager
+      server="server"
+      view={{ ...view, canManageChannels: false }}
+      connected
+      close={() => {}}
+    />,
+  )
   expect(screen.queryByDisplayValue('draft')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'New channel' })).toBeDisabled()
+})
+
+it.each([
+  [
+    'shows that an interrupted change was made',
+    [
+      ...snapshot.channels,
+      {
+        ...snapshot.channels[0]!,
+        id: 'new',
+        name: 'draft',
+        kind: 2,
+        topic: '',
+        parentId: null,
+        position: 9,
+      },
+    ],
+    'Channel created.',
+  ],
+  [
+    'keeps the draft when an interrupted change was not made',
+    snapshot.channels,
+    'Couldn’t save. Your changes are still here.',
+  ],
+])('%s', async (_, channels, text) => {
+  let list = snapshot.channels
+  vi.mocked(invokeBridge).mockImplementation(async (command) =>
+    command === 'channel_admin_snapshot'
+      ? { ...structuredClone(snapshot), channels: list }
+      : command === 'channel_admin_action'
+        ? new Promise(() => {})
+        : undefined,
+  )
+  const show = (connected: boolean) => (
+    <ChannelManager server="server" view={view} connected={connected} close={() => {}} />
+  )
+  const ui = render(show(true))
+  await screen.findByText('Lounge')
+  fireEvent.click(screen.getByRole('button', { name: 'New channel' }))
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'draft' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create channel' }))
+  ui.rerender(show(false))
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'The connection dropped while saving. Your changes may have been saved.',
+  )
+  list = channels
+  ui.rerender(show(true))
+  await screen.findByText(text)
+  expect(!!screen.queryByLabelText('Name')).toBe(channels === snapshot.channels)
+  expect(actionCalls()).toHaveLength(1)
 })
 
 const weekend = { ...category, id: 'weekend', name: 'Weekend', position: 4 }

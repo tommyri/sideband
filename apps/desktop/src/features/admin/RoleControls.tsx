@@ -1,7 +1,8 @@
 import { Search } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, type ReactNode } from 'react'
 import { ParticipantAvatar } from '../channels/ParticipantAvatar'
 import { memberName, type Editor } from './roles'
+import { interrupted } from './useWrite'
 import type { RoleMember } from '../../lib/generated/RoleMember'
 
 export function RoleSearch({
@@ -9,8 +10,10 @@ export function RoleSearch({
   query,
   change,
   autoFocus = false,
+  disabled = false,
 }: {
   autoFocus?: boolean
+  disabled?: boolean
   label: string
   query: string
   change: (query: string) => void
@@ -23,6 +26,7 @@ export function RoleSearch({
         type="search"
         aria-label={label}
         placeholder={label}
+        disabled={disabled}
         value={query}
         onChange={(e) => change(e.target.value)}
       />
@@ -88,6 +92,7 @@ export function RoleFooter({
   done = 'Done',
   create = false,
   exceptions = false,
+  reading = false,
 }: {
   editor: Editor
   stale?: string
@@ -98,14 +103,22 @@ export function RoleFooter({
   done?: string
   create?: boolean
   exceptions?: boolean
+  /** More of this item is still being read. */
+  reading?: boolean
 }) {
-  const { dirty, busy, notice, failed, conflict, close, reset, reload } = editor
-  const warning = stale || (conflict ? 'Changed on the server. Reload before saving.' : '')
+  const { dirty, busy, notice, failed, lost, conflict, close, reset, reload, report } = editor
+  const warning =
+    !lost && (stale || (conflict ? 'Changed on the server. Reload before saving.' : ''))
+  const failure = failed !== null
+  useLayoutEffect(() => {
+    report({ reload: !!warning, reading })
+    return () => report({ reload: false, reading: false })
+  }, [report, warning, reading])
   return (
     <>
-      {warning || failed ? (
+      {lost || warning || failure ? (
         <p className="role-status" role="alert">
-          {warning || <>Couldn’t save. Your changes are still here. {failed}</>}
+          {lost || warning || [interrupted.failed, failed].filter(Boolean).join(' ')}
         </p>
       ) : (
         <div className="role-status" role="status" data-active={dirty || !!notice}>
@@ -146,7 +159,7 @@ export function RoleFooter({
           </button>
         ) : dirty || create ? (
           <button className="button primary" disabled={busy || disabled}>
-            {failed ? 'Try again' : create ? 'Save role' : 'Save changes'}
+            {failure ? 'Try again' : create ? 'Save role' : 'Save changes'}
           </button>
         ) : (
           <button type="button" className="button secondary" disabled={busy} onClick={close}>
@@ -162,14 +175,22 @@ export function Back({
   children,
   onClick,
   autoFocus = false,
+  disabled = false,
 }: {
   children: ReactNode
   onClick: () => void
   autoFocus?: boolean
+  disabled?: boolean
 }) {
   return (
     <div className="role-footer">
-      <button className="button secondary" type="button" autoFocus={autoFocus} onClick={onClick}>
+      <button
+        className="button secondary"
+        type="button"
+        autoFocus={autoFocus}
+        disabled={disabled}
+        onClick={onClick}
+      >
         {children}
       </button>
     </div>

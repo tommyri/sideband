@@ -119,7 +119,7 @@ it('clears rows after server denial and can refresh to recover', async () => {
   await screen.findByText('server.update')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
-it('ignores stale responses after filter changes and disconnection', async () => {
+it('ignores stale responses after filter changes, and keeps its rows while offline', async () => {
   let resolve!: (rows: AuditEntryView[]) => void
   vi.mocked(invokeBridge).mockReturnValueOnce(
     new Promise((done) => {
@@ -134,8 +134,14 @@ it('ignores stale responses after filter changes and disconnection', async () =>
   await act(async () => resolve([row]))
   expect(screen.queryByText('server.update')).not.toBeInTheDocument()
   result.rerender(<AuditLog server="server" view={view} connected={false} close={() => {}} />)
-  expect(screen.queryByRole('table')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled()
+  // The rows stay to read, but nothing asks the server.
+  expect(screen.getByText('invite.create')).toBeInTheDocument()
+  expect(screen.getByLabelText('Action')).toHaveAttribute('readonly')
+  for (const name of ['Refresh', 'Apply filters', 'Reset filters'])
+    expect(screen.getByRole('button', { name })).toBeDisabled()
+  vi.mocked(invokeBridge).mockResolvedValueOnce([{ ...row, action: 'invite.revoke' }])
+  result.rerender(<AuditLog server="server" view={view} connected close={() => {}} />)
+  await screen.findByText('invite.revoke')
   result.rerender(
     <AuditLog
       server="server"

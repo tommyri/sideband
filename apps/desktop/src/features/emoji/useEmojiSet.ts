@@ -6,6 +6,7 @@
 // Manage emoji page `useManagedEmojiSet`.
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { errorText } from '../../lib/errors'
+import { useWaiting } from '../admin/useWrite'
 import type { EmojiSetView, EmojiView } from './api'
 import { emojiSetState, refreshEmojiSet, watchEmojiSet } from './emojiSets'
 
@@ -96,6 +97,7 @@ export type ManagedEmoji =
 
 /** How long to wait for a set fetched from the server before offering Retry. */
 export const LOAD_TIMEOUT_MS = 10_000
+const RECHECK_MS = 1000
 
 const loaded = (set: EmojiSetView | null): set is LoadedSet =>
   !!set?.supported && set.limits !== null && set.ceilings !== null
@@ -123,9 +125,13 @@ const arrive = (server: string): Wait => {
  * there are no limits to show, and an answer without them later leaves the
  * set shown as it was. A failed read, or no fetched set within
  * `LOAD_TIMEOUT_MS` of arriving or of `retry`, gives `failed`; `retry` reads
- * the set again at once.
+ * the set again at once. While not `connected` the last set stays as it was,
+ * and `waiting` lasts until the shell has the server's own set again.
  */
-export function useManagedEmojiSet(server: string): { emoji: ManagedEmoji; retry: () => void } {
+export function useManagedEmojiSet(
+  server: string,
+  connected = true,
+): { emoji: ManagedEmoji; retry: () => void; waiting: boolean; recheck: () => void } {
   const state = useSyncExternalStore(useWatch(server), () => emojiSetState(server))
   const [stored, setWait] = useState(() => arrive(server))
   let wait = stored
@@ -155,18 +161,40 @@ export function useManagedEmojiSet(server: string): { emoji: ManagedEmoji; retry
     setWait((old) => ({ ...old, attempt: old.attempt + 1, since, timedOut: false }))
     refreshEmojiSet(server)
   }, [server])
+  const { waiting, checked, recheck } = useWaiting(connected)
+  const [asked, setAsked] = useState(0)
+  useEffect(() => {
+    if (!waiting || !connected) return
+    const { answers } = emojiSetState(server)
+    // An unchanged set sends no event, so ask until the shell has it.
+    const check = () => {
+      const now = emojiSetState(server)
+      if (now.answers === answers || now.error) return
+      if (loaded(now.set) && now.set.current) checked()
+      else timer ??= setTimeout(() => setAsked((n) => n + 1), RECHECK_MS)
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = watchEmojiSet(server, check)
+    refreshEmojiSet(server)
+    return () => {
+      clearTimeout(timer)
+      stop()
+    }
+  }, [waiting, connected, server, checked, asked])
   const timedOut: ManagedEmoji = { state: 'failed', error: null }
   const emoji: ManagedEmoji =
-    wait.since !== null && state.answers === wait.since
-      ? wait.timedOut
-        ? timedOut
-        : { state: 'loading' }
-      : state.error
-        ? { state: 'failed', error: errorText(state.error.reason) }
-        : wait.shown
-          ? { state: 'ready', ...wait.shown }
-          : wait.timedOut
-            ? timedOut
-            : { state: 'loading' }
-  return { emoji, retry }
+    !connected && wait.shown
+      ? { state: 'ready', ...wait.shown }
+      : wait.since !== null && state.answers === wait.since
+        ? wait.timedOut
+          ? timedOut
+          : { state: 'loading' }
+        : state.error
+          ? { state: 'failed', error: errorText(state.error.reason) }
+          : wait.shown
+            ? { state: 'ready', ...wait.shown }
+            : wait.timedOut
+              ? timedOut
+              : { state: 'loading' }
+  return { emoji, retry, waiting, recheck }
 }
