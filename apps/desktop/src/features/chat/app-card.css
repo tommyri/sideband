@@ -126,8 +126,8 @@
 }
 
 /* Link buttons. A long site wraps: cutting it could hide where it goes. Two
-   short ones fit side by side in a compact window, also on Linux, which can
-   round each letter up to a whole pixel. */
+   short ones fit side by side in a compact window. Precise text keeps them as
+   wide on Linux, which otherwise rounds each letter to whole pixels. */
 .card-button {
   display: inline-flex;
   align-items: center;
@@ -139,6 +139,7 @@
   background: var(--panel-raised);
   color: var(--text);
   text-align: left;
+  text-rendering: geometricPrecision;
   cursor: pointer;
 }
 .card-row > .card-button:last-child {
