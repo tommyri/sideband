@@ -33,6 +33,7 @@ import { useTyping } from './useTyping'
 import { receiveChatEvent } from './api'
 import { invokeBridge } from '../../lib/tauri'
 import { sendMessage } from '../../lib/api'
+import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn(async () => undefined) }))
 vi.mock('../../lib/api', () => ({ sendMessage: vi.fn(async () => 'sent') }))
 const id = '01ARZ3NDEKTSV4RRFFQ69G5FAV'
@@ -239,6 +240,88 @@ it('completes mentions with the keyboard without sending and supports edit-last 
   fireEvent.keyDown(input, { key: 'b', ctrlKey: true })
   expect(input.value).toBe('**hello**')
   await act(async () => {})
+})
+// #264: after one letter, `:D` is more likely an emoticon than a search.
+const compose = (text: string, props: Partial<Parameters<typeof Composer>[0]> = {}) => {
+  render(
+    <Composer
+      server="s"
+      channel="c"
+      draftIdentity={`emoticon ${text}`}
+      disabled={false}
+      members={[member]}
+      target={null}
+      cancel={vi.fn()}
+      sent={vi.fn()}
+      {...props}
+    />,
+  )
+  const input = screen.getByRole<HTMLTextAreaElement>('textbox')
+  fireEvent.change(input, { target: { value: text, selectionStart: text.length } })
+  return input
+}
+it.each([':D', ':P', ':o', ':x', 'nice :D', 'nice :P', 'nice :o', 'nice :x'])(
+  'sends %s as typed on Enter, with the suggestions still shown',
+  async (text) => {
+    const input = compose(text)
+    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(input).toHaveValue(''))
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: text }))
+  },
+)
+it.each([
+  ['the second row', ['ArrowDown'], 'nice 🤤 '],
+  ['the first row again', ['ArrowDown', 'ArrowUp'], 'nice 🫥 '],
+])('accepts %s on Enter after one letter once the arrow keys chose it', (_, arrows, expected) => {
+  const input = compose('nice :D')
+  for (const key of arrows) fireEvent.keyDown(input, { key })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(input).toHaveValue(expected)
+  expect(sendMessage).not.toHaveBeenCalled()
+})
+it('forgets an arrow-key choice when the text changes', async () => {
+  const input = compose('nice :D')
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  fireEvent.change(input, { target: { value: 'nice :P', selectionStart: 7 } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(input).toHaveValue(''))
+  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ content: 'nice :P' }),
+  )
+})
+it.each([
+  ['Enter after two letters', 'nice :do', 'Enter', 'nice 🫥 '],
+  ['Enter after :+1', 'nice :+1', 'Enter', 'nice 👍 '],
+  ['Tab after one letter', 'nice :D', 'Tab', 'nice 🫥 '],
+  ['Enter after a one-letter mention', 'hi @i', 'Enter', `hi <@${id}> `],
+])('accepts the first suggestion with %s', (_, text, key, expected) => {
+  const input = compose(text)
+  fireEvent.keyDown(input, { key })
+  expect(input).toHaveValue(expected)
+  expect(sendMessage).not.toHaveBeenCalled()
+})
+it('leaves Shift+Enter, composition and Escape alone after one letter', () => {
+  const input = compose('nice :D')
+  fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  expect(input).toHaveValue('nice :D')
+  expect(screen.getByRole('listbox')).toBeInTheDocument()
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(input).toHaveValue('nice :D')
+  expect(sendMessage).not.toHaveBeenCalled()
+})
+it('saves an edit ending in an emoticon as typed on Enter', async () => {
+  const message = { id: '01', content: 'Original' } as BridgeMessage
+  const input = compose('nice :D', { target: { kind: 'edit', message } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() =>
+    expect(invokeBridge).toHaveBeenCalledWith('chat_action', {
+      serverId: 's',
+      action: { kind: 'edit', message: '01', content: 'nice :D', selections: [], revision: 0 },
+    }),
+  )
 })
 it('keeps drafts separate by account, server and channel', () => {
   const key = draftKey('server', 'me', 'channel')

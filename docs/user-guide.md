@@ -863,12 +863,16 @@ working. Copies you've already saved on your device are unaffected.
 Admins can review
 [upload storage and retention](self-hosting.md#upload-storage-and-retention).
 
-Type `:` and the start of a name for emoji suggestions. Sideband knows the
-standard emoji up to Emoji 16.0 by Slack's names, such as `:thumbsup:` or
-`:+1:`, and the names it used before, such as `:check:` and `:gaming:`, still
-work. Emoji are drawn with your operating system's font, so the newest ones
-can show as empty boxes on an older operating system, in the suggestions,
-the emoji picker and other people's messages.
+Type `:` and the start of a name for emoji suggestions. Tab accepts the first
+one. Enter does too once you have typed two or more characters of the name;
+before that, Enter sends the message, so emoticons such as `:D` and `:P` stay
+as typed. You can also choose with Up / Down and then press Enter or Tab.
+
+Sideband knows the standard emoji up to Emoji 16.0 by Slack's names, such as
+`:thumbsup:` or `:+1:`, and the names it used before, such as `:check:` and
+`:gaming:`, still work. Emoji are drawn with your operating system's font, so
+the newest ones can show as empty boxes on an older operating system, in the
+suggestions, the emoji picker and other people's messages.
 
 Choose **Emoji** (the smiley beside **Format** in the message box) to open
 the emoji picker. The server's own emoji come first, then **Recently used**
