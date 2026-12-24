@@ -127,7 +127,7 @@ impl World {
     async fn session(&self) -> Session {
         let (connection, stream) = self.connect().await;
         Session {
-            _connection: connection,
+            connection,
             stream,
             next: 1,
         }
@@ -142,7 +142,7 @@ impl Drop for World {
 }
 
 struct Session {
-    _connection: ss_net::Connection,
+    connection: ss_net::Connection,
     stream: common::Stream,
     next: u32,
 }
@@ -316,6 +316,72 @@ async fn sessions_are_capped_per_address() {
         third.is_err(),
         "a third session from one address was accepted"
     );
+}
+
+/// More connections than the quota's burst, one after the other and none of
+/// them signing in, so neither the session cap nor the `Hello` quota applies.
+#[tokio::test]
+async fn connection_attempts_are_limited_per_address() {
+    let world = World::new().await;
+    world.server.limit_sessions_per_ip(usize::MAX);
+    let connect = || {
+        timeout(
+            DEADLINE,
+            client::connect("127.0.0.1", world.port, world.pins.clone()),
+        )
+    };
+    let mut refused = None;
+    for attempt in 0..200_u32 {
+        match connect().await.unwrap() {
+            Ok(connection) => connection.close(0, b"done"),
+            Err(error) => {
+                refused = Some((attempt, error));
+                break;
+            }
+        }
+    }
+    let (attempt, error) = refused.expect("200 connections from one address were all accepted");
+    assert!(attempt >= 64, "refused after {attempt}: {error}");
+    // One more is allowed soon after, so nobody stays locked out.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    connect().await.unwrap().unwrap();
+}
+
+/// A full address that drops, as after a network failure, gets every session
+/// back at once.
+#[tokio::test]
+async fn every_session_of_an_address_can_reconnect_at_once() {
+    let world = World::new().await;
+    for _ in 0..2 {
+        let sessions = futures::future::join_all(
+            (0..ss_server::limits::SESSIONS_PER_IP).map(|_| world.connect()),
+        )
+        .await;
+        for (connection, _) in &sessions {
+            connection.close(0, b"network lost");
+        }
+        drop(sessions);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+}
+
+#[tokio::test]
+async fn video_streams_open_only_after_sign_in() {
+    let world = World::new().await;
+    let mut session = world.session().await;
+    let quic = session.connection.quic().clone();
+    assert!(
+        timeout(Duration::from_millis(500), quic.open_uni())
+            .await
+            .is_err(),
+        "a stream opened before sign-in"
+    );
+    session.hello(register(&world.code, "ada")).await;
+    for _ in 0..4 {
+        let mut stream = timeout(DEADLINE, quic.open_uni()).await.unwrap().unwrap();
+        stream.write_all(b"group").await.unwrap();
+        stream.finish().unwrap();
+    }
 }
 
 #[tokio::test]

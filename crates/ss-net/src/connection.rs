@@ -86,6 +86,33 @@ impl Connection {
         Ok(ControlStream::new(send, recv, self.inner.clone()))
     }
 
+    /// Lets a server's peer open video streams and send at full speed. Until
+    /// this is called it can open none, and 64 KiB may wait unread. Call it
+    /// once the peer has signed in. Clients have no such limits.
+    pub fn allow_media(&self) {
+        if self.is_client {
+            return;
+        }
+        self.inner
+            .set_receive_window(crate::SERVER_RECEIVE_WINDOW.into());
+        self.inner
+            .set_max_concurrent_uni_streams(crate::MAX_VIDEO_STREAMS.into());
+    }
+
+    /// Reads and drops datagrams, so that none wait in the receive buffer
+    /// while nothing else reads them. Never completes: run it beside the work
+    /// it covers and drop it afterwards.
+    pub fn discard_datagrams(&self) -> impl Future<Output = std::convert::Infallible> + use<> {
+        let connection = self.inner.clone();
+        async move {
+            while connection.read_datagram().await.is_ok() {
+                // A steady flow must not keep the task from its other work.
+                tokio::task::yield_now().await;
+            }
+            std::future::pending().await
+        }
+    }
+
     /// Sends opaque media without waiting; Quinn may drop older queued datagrams.
     pub fn send_datagram(&self, bytes: Bytes) -> Result<(), quinn::SendDatagramError> {
         self.inner.send_datagram(bytes)

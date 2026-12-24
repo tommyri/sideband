@@ -113,6 +113,7 @@ impl Server {
             within(server_stream.recv()).await.unwrap().msg,
             Some(client_envelope::Msg::Hello(_))
         ));
+        server.allow_media();
         server_stream
             .send(&ServerEnvelope {
                 request_id: 1,
@@ -488,6 +489,50 @@ async fn one_control_stream_and_future_video_streams() {
         tokio::join!(video, receive);
     })
     .await;
+}
+
+/// Writes to `stream` until the peer's flow control stops it, and returns how
+/// many bytes that took.
+async fn fill(stream: &mut quinn::SendStream) -> usize {
+    let block = [0x5a; 8 * 1024];
+    let mut sent = 0;
+    while let Ok(wrote) =
+        tokio::time::timeout(Duration::from_millis(500), stream.write(&block)).await
+    {
+        sent += wrote.unwrap();
+    }
+    sent
+}
+
+#[tokio::test]
+async fn a_server_buffers_little_until_it_allows_media() {
+    let mut server = Server::new().await;
+    let client = within(client::connect(
+        "127.0.0.1",
+        server.addr().port(),
+        server.pins(),
+    ))
+    .await
+    .unwrap();
+    let peer = server.next().await;
+    let (mut control, _) = within(client.quic().open_bi()).await.unwrap();
+    let before = fill(&mut control).await;
+    assert!(before <= 64 * 1024, "{before} bytes accepted unread");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), client.quic().open_uni())
+            .await
+            .is_err()
+    );
+    peer.allow_media();
+    // Unread streams still share one connection window.
+    let mut streams = Vec::new();
+    let mut after = 0;
+    for _ in 0..8 {
+        let mut stream = within(client.quic().open_uni()).await.unwrap();
+        after += fill(&mut stream).await;
+        streams.push(stream);
+    }
+    assert!((2_500_000..=4 * 1024 * 1024).contains(&after), "{after}");
 }
 
 #[tokio::test]

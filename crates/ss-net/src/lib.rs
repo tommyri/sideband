@@ -80,13 +80,38 @@ const CLIENT_DATAGRAM_SEND_BUFFER: usize = 3 * 1024;
 // connection: about 200 ms for six default-profile speakers.
 const SERVER_DATAGRAM_SEND_BUFFER: usize = 16 * 1024;
 // Inbound bursts are drained by the media pump; keep that side large.
-const DATAGRAM_RECEIVE_BUFFER: usize = 4 * 1024 * 1024;
+const CLIENT_DATAGRAM_RECEIVE_BUFFER: usize = 4 * 1024 * 1024;
+// One client sends its microphone and one app's audio. The server forwards a
+// burst of at most 2 s of each at 36 kB/s, 144 kB, so this holds three times
+// what could still be used.
+const SERVER_DATAGRAM_RECEIVE_BUFFER: usize = 512 * 1024;
 // Quinn rejects a datagram larger than the send buffer minus one entry.
 const _: () = assert!(
     CLIENT_DATAGRAM_SEND_BUFFER
         > media::MAX_AUDIO_PAYLOAD + 10 + 2 * std::mem::size_of::<bytes::Bytes>()
 );
 const _: () = assert!(SERVER_DATAGRAM_SEND_BUFFER > CLIENT_DATAGRAM_SEND_BUFFER);
+
+// Receive limits of a server connection. The highest screen-share preset is
+// 16 Mb/s (2 MB/s), and a window caps throughput at window / round trip.
+//
+// One stream: at a 300 ms round trip a 16 Mb/s share has 600 kB in flight.
+// Twice that lets a group catch up after a keyframe or a stall. This is also
+// Quinn's default, so one group is as fast as with no setting.
+const SERVER_STREAM_WINDOW: u32 = 1_250_000;
+// All streams: a share has at most four groups in flight, the end of one and
+// the start of the next in each of two renditions, and the low rendition is
+// 0.3 Mb/s. This holds three full stream windows, and still allows 67 Mb/s at
+// a 500 ms round trip. The server reads every group as it arrives, so the
+// window is normally almost empty.
+const SERVER_RECEIVE_WINDOW: u32 = 4 * 1024 * 1024;
+// Before media is allowed there is only the control stream, which carries one
+// `Hello` of a few kilobytes. A longer one still arrives, a window at a time.
+const SIGN_IN_RECEIVE_WINDOW: u32 = 64 * 1024;
+/// Incoming unidirectional streams a connection may have open. A server allows
+/// none until [`Connection::allow_media`].
+const MAX_VIDEO_STREAMS: u32 = 64;
+const _: () = assert!(SERVER_RECEIVE_WINDOW > 3 * SERVER_STREAM_WINDOW);
 
 fn transport_config(client: bool) -> quinn::TransportConfig {
     let mut config = quinn::TransportConfig::default();
@@ -95,7 +120,11 @@ fn transport_config(client: bool) -> quinn::TransportConfig {
     config.mtu_discovery_config(Some(discovery));
     config.max_idle_timeout(Some(quinn::VarInt::from_u32(30_000).into()));
     config.keep_alive_interval(None);
-    config.datagram_receive_buffer_size(Some(DATAGRAM_RECEIVE_BUFFER));
+    config.datagram_receive_buffer_size(Some(if client {
+        CLIENT_DATAGRAM_RECEIVE_BUFFER
+    } else {
+        SERVER_DATAGRAM_RECEIVE_BUFFER
+    }));
     config.datagram_send_buffer_size(if client {
         CLIENT_DATAGRAM_SEND_BUFFER
     } else {
@@ -103,7 +132,14 @@ fn transport_config(client: bool) -> quinn::TransportConfig {
     });
     // Only clients initiate the single control stream. Video uses uni streams.
     config.max_concurrent_bidi_streams(u32::from(!client).into());
-    config.max_concurrent_uni_streams(64_u32.into());
+    if client {
+        // A client chose its server, which sends up to 16 shares at once.
+        config.max_concurrent_uni_streams(MAX_VIDEO_STREAMS.into());
+    } else {
+        config.max_concurrent_uni_streams(0_u32.into());
+        config.stream_receive_window(SERVER_STREAM_WINDOW.into());
+        config.receive_window(SIGN_IN_RECEIVE_WINDOW.into());
+    }
     config
 }
 
