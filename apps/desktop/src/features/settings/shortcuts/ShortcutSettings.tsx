@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { openSettings } from '../navigation'
+import { ResetNotice } from '../ResetNotice'
+import { acceptReset } from '../settingsReset'
 import {
   cancelShortcutCapture,
   captureShortcut,
@@ -71,6 +73,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
       setDraft(snapshot.preferences)
       setLabels(snapshot.labels)
       setSaved(true)
+      if (preferences === draft) acceptReset('shortcuts')
     } catch (e) {
       setError(message(e))
     } finally {
@@ -88,6 +91,7 @@ export function ShortcutSettings({ close }: { close: () => void }) {
   return (
     <section className="audio-settings shortcut-settings settings-form">
       <div className="audio-body">
+        <ResetNotice page="shortcuts" />
         {error && (
           <p role="alert" className="form-error">
             {error}

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { listen } from '@tauri-apps/api/event'
 import { publishShortcuts, type Binding, type Snapshot } from '../shortcuts/store'
 import { invokeBridge } from '../../../lib/tauri'
+import { acceptReset } from '../settingsReset'
 
 import type { AudioEnvironment } from '../../../lib/generated/AudioEnvironment'
 import type { AudioPreferences } from '../../../lib/generated/AudioPreferences'
@@ -123,6 +124,7 @@ export async function save(preferences: AudioPreferences, ptt?: Binding | null) 
     ...(ptt !== undefined && { ptt: { binding: ptt } }),
   })
   saveRevision++
+  acceptReset('audio')
   if (ptt !== undefined) publishShortcuts(snapshot)
   useAudioStore.setState({ preferences: next, loaded: true })
 }

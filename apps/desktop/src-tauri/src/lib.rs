@@ -282,6 +282,7 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         voice::voice_control,
         voice::member_action,
         audio::audio_environment,
+        audio::settings_reset,
         audio::acknowledge_voice_activation,
         audio::save_audio,
         audio::audio_level,

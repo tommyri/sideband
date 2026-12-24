@@ -694,6 +694,10 @@ back to its only editor. Set mute and deafen in Global shortcuts and select
 **Apply**. Each action needs its own trigger. Entering a password in Sideband
 or capturing a shortcut suspends listening and releases push-to-talk.
 
+If Sideband says at startup that your audio settings or shortcuts were reset,
+their file was damaged and the defaults are in use. Choose **Open Audio** or
+**Set shortcuts** to set them up again.
+
 **Recent input events** shows the last ten shortcut actions on this
 computer only, never typed text. After fixing a permission, choose **Retry
 saved bindings**.

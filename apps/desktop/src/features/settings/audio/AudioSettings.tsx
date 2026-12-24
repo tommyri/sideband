@@ -13,6 +13,7 @@ import { shortcutLabel } from '../../voice/shortcuts'
 import './audio.css'
 import { openDiagnostics } from '../../diagnostics/api'
 import { openSettings } from '../navigation'
+import { ResetNotice } from '../ResetNotice'
 import { SettingsLeaveGuard } from '../SettingsLeaveGuard'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVoiceStore, refreshVoice } from '../../voice/store'
@@ -373,6 +374,7 @@ export function AudioSettings({
             </button>
           )}
         </header>
+        <ResetNotice page="audio" />
         {!env ? (
           !error && <p role="status">Loading audio devices…</p>
         ) : (

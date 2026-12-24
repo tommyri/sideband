@@ -9,12 +9,14 @@ use crate::{
     input, safe_write,
     state::lock,
 };
+use serde::Serialize;
 use serde_json::Value;
 use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
+use ts_rs::TS;
 
 pub(crate) const PREFERENCES: &str = "preferences";
 pub(crate) const SHORTCUTS: &str = "shortcuts";
@@ -22,6 +24,16 @@ pub(crate) const SHORTCUTS: &str = "shortcuts";
 type Values = serde_json::Map<String, Value>;
 /// A saved value by name; `None` removes it.
 pub(crate) type Change = (&'static str, Option<Value>);
+
+/// What starts from the defaults in this run because its file was damaged.
+/// Settings that merely could not be read are not counted: nothing replaces
+/// them, and they apply again once the file can be read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct SettingsReset {
+    pub audio: bool,
+    pub shortcuts: bool,
+}
 
 /// What a save has to respect about the file found at startup.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,6 +57,7 @@ pub(crate) struct Settings {
     path: PathBuf,
     data: Mutex<Data>,
     writer: Mutex<()>,
+    reset: SettingsReset,
 }
 
 impl Settings {
@@ -52,22 +65,44 @@ impl Settings {
     /// `record` receives fixed text for the diagnostics.
     pub(crate) fn open(folder: &Path, mut record: impl FnMut(&'static str)) -> Self {
         let path = folder.join("audio.json");
-        let (values, mut original) = load(&path, &mut record, |name, value| match name {
-            PREFERENCES => is::<AudioPreferences>(value),
-            SHORTCUTS => is::<input::Preferences>(value),
-            _ => true,
+        let mut reset = SettingsReset::default();
+        let (values, mut original) = load(&path, &mut record, |saved| {
+            let Some((name, value)) = saved else {
+                reset = SettingsReset {
+                    audio: true,
+                    shortcuts: true,
+                };
+                return false;
+            };
+            match name {
+                PREFERENCES => {
+                    reset.audio = !is::<AudioPreferences>(value);
+                    !reset.audio
+                }
+                SHORTCUTS => {
+                    reset.shortcuts = !is::<input::Preferences>(value);
+                    !reset.shortcuts
+                }
+                _ => true,
+            }
         });
         let mut old_shortcuts = None;
         if original != Original::Unreadable && !values.contains_key(SHORTCUTS) {
             let old = folder.join("shortcuts.json");
-            let (mut old, state) = load(&old, &mut record, |name, value| {
-                name != PREFERENCES || is::<input::Preferences>(value)
+            let (mut old, state) = load(&old, &mut record, |saved| {
+                let keep = saved.is_some_and(|(name, value)| {
+                    name != PREFERENCES || is::<input::Preferences>(value)
+                });
+                reset.shortcuts |= !keep;
+                keep
             });
             old_shortcuts = old.remove(PREFERENCES);
             // A save would hide the shortcuts in that file for good.
             if state == Original::Unreadable {
                 original = state;
             }
+            // Those are not the defaults.
+            reset.shortcuts &= old_shortcuts.is_none() && state != Original::Unreadable;
         }
         Self {
             path,
@@ -77,7 +112,12 @@ impl Settings {
                 original,
             }),
             writer: Mutex::new(()),
+            reset,
         }
+    }
+
+    pub(crate) fn reset(&self) -> SettingsReset {
+        self.reset
     }
 
     pub(crate) fn preferences(&self) -> Option<Value> {
@@ -152,11 +192,11 @@ fn store(path: &Path, values: &Values) -> io::Result<()> {
 
 /// Read the values in `path`. A file that is not a JSON object, or holds a
 /// value that is not `usable`, is damaged: it is set aside and its other
-/// values are kept.
+/// values are kept. `usable` receives `None` when the file as a whole is not.
 fn load(
     path: &Path,
     record: &mut impl FnMut(&'static str),
-    usable: impl Fn(&str, &Value) -> bool,
+    mut usable: impl FnMut(Option<(&str, &Value)>) -> bool,
 ) -> (Values, Original) {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -169,10 +209,10 @@ fn load(
         }
     };
     let parsed = serde_json::from_slice::<Values>(&bytes);
-    let mut damaged = parsed.is_err();
+    let mut damaged = parsed.is_err() && !usable(None);
     let mut values = parsed.unwrap_or_default();
     values.retain(|name, value| {
-        let keep = usable(name, value);
+        let keep = usable(Some((name, value)));
         damaged |= !keep;
         keep
     });
@@ -233,6 +273,10 @@ mod tests {
 
     fn master(settings: &Settings) -> Option<Value> {
         Some(settings.preferences()?["master"].clone())
+    }
+
+    fn reset(audio: bool, shortcuts: bool) -> SettingsReset {
+        SettingsReset { audio, shortcuts }
     }
 
     fn louder(settings: &Settings) -> io::Result<Vec<Change>> {
@@ -320,9 +364,11 @@ mod tests {
             assert_eq!(log, [SETTINGS_DAMAGED]);
             assert_eq!(settings.preferences(), None);
             assert_eq!(settings.shortcuts().unwrap(), None);
+            assert_eq!(settings.reset(), reset(true, true));
             louder(&settings).unwrap();
             assert_eq!(folder.text(aside), contents);
             let (settings, log) = folder.open();
+            assert_eq!(settings.reset(), reset(false, false));
             assert_eq!(master(&settings), Some(json!(120)));
             assert_eq!(log, NOTHING);
         }
@@ -338,10 +384,41 @@ mod tests {
         assert_eq!(log, [SETTINGS_DAMAGED]);
         assert_eq!(settings.shortcuts().unwrap(), None);
         assert_eq!(folder.text("audio.damaged.json"), contents);
+        assert_eq!(settings.reset(), reset(false, true));
         // Already on disk, without waiting for a save.
         let (settings, log) = folder.open();
         assert_eq!(master(&settings), Some(json!(85)));
         assert_eq!(log, NOTHING);
+    }
+
+    #[test]
+    fn only_what_starts_from_the_defaults_counts_as_reset() {
+        let good = json!({ "preferences": { "allowEvdev": true } }).to_string();
+        let bad = json!({ "preferences": 5 }).to_string();
+        let audio = json!({ "preferences": 5, "shortcuts": {} }).to_string();
+        let only_audio = json!({ "preferences": { "master": 85 } }).to_string();
+        for (file, old, expected) in [
+            (SAVED, None, reset(false, false)),
+            (SAVED, Some(bad.as_str()), reset(false, false)),
+            (&audio, None, reset(true, false)),
+            // The shortcuts of an earlier version are in use again.
+            ("{", Some(&good), reset(true, false)),
+            ("{", Some(&bad), reset(true, true)),
+            (&only_audio, Some(&bad), reset(false, true)),
+            (&only_audio, Some("{"), reset(false, true)),
+        ] {
+            let folder = Folder::new();
+            folder.put("audio.json", file);
+            if let Some(old) = old {
+                folder.put("shortcuts.json", old);
+            }
+            assert_eq!(folder.open().0.reset(), expected, "{file} and {old:?}");
+        }
+        let folder = Folder::new();
+        assert_eq!(folder.open().0.reset(), reset(false, false));
+        folder.put("audio.json", "{");
+        fs::create_dir(folder.path("shortcuts.json")).unwrap();
+        assert_eq!(folder.open().0.reset(), reset(true, false));
     }
 
     #[test]
@@ -354,6 +431,7 @@ mod tests {
             assert_eq!(log, [SETTINGS_UNREADABLE]);
             assert_eq!(settings.preferences(), None);
             assert!(settings.shortcuts().is_err());
+            assert_eq!(settings.reset(), reset(false, false));
             assert!(louder(&settings).is_err());
             let left: Vec<_> = fs::read_dir(folder.0.path()).unwrap().collect();
             assert_eq!(left.len(), 1);

@@ -45,6 +45,8 @@ export function connectRoom(options) {
     occupants = [],
     // A server error message the next move fails with.
     refuseMove = null,
+    // What a damaged settings file reset, as { audio, shortcuts }.
+    settingsReset = {},
   } = typeof options === 'string' ? { roomName: options } : options
   let profile =
     JSON.parse(localStorage.getItem('test-profile')) ??
@@ -768,6 +770,8 @@ export function connectRoom(options) {
         case 'acknowledge_voice_activation':
           openMicrophoneRemoved = false
           return
+        case 'settings_reset':
+          return { audio: false, shortcuts: false, ...settingsReset }
         case 'audio_environment':
           return {
             preferences: audioPreferences,

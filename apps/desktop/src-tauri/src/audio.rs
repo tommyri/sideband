@@ -206,6 +206,16 @@ pub fn load(app: &tauri::AppHandle) -> Result<AudioPreferences, ApiError> {
     read_preferences(app).map(|(prefs, _)| prefs)
 }
 
+/// What Sideband started with defaults for, because its file was damaged.
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri injects the state handle by value"
+)]
+pub fn settings_reset(state: State<'_, AppState>) -> settings::SettingsReset {
+    state.audio_settings.reset()
+}
+
 // Acknowledging the notice must neither apply other edits nor restart audio.
 #[tauri::command]
 pub async fn acknowledge_voice_activation(state: State<'_, AppState>) -> Result<(), ApiError> {
