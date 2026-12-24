@@ -1,5 +1,6 @@
 //! Voice-session orchestration for headless and desktop clients.
 
+mod bitrate;
 mod cue;
 mod graph;
 mod host;
@@ -37,6 +38,7 @@ use crate::{
 };
 
 use self::{
+    bitrate::{BitrateRule, LinkCounters},
     graph::TrackSpec,
     worker::{Shared, Update, WorkerHandle},
 };
@@ -1176,44 +1178,20 @@ fn spawn_tasks(
     let event_tx = client.events.clone();
     let stats_task = tokio::spawn(async move {
         let params = profile.encoder_params();
-        let mut current = bitrate;
-        let mut previous_lost = 0;
-        let mut previous_sent = 0;
-        let mut bad_ticks = 0_u8;
-        let mut clean_ticks = 0_u8;
-        let mut tick = tokio::time::interval(Duration::from_millis(500));
+        let mut rule = BitrateRule::new(params.min_bitrate_bps, bitrate);
+        let mut tick = tokio::time::interval(bitrate::CHECK_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tick.tick().await;
             let worker_stats = shared.stats.read().clone();
             let transport = media.stats();
-            let delta_lost = transport.lost_packets.saturating_sub(previous_lost);
-            let delta_sent = worker_stats
-                .graph
-                .sent_packets
-                .saturating_sub(previous_sent);
-            previous_lost = transport.lost_packets;
-            previous_sent = worker_stats.graph.sent_packets;
-            let high_loss =
-                delta_sent > 0 && delta_lost.saturating_mul(100) > delta_sent.saturating_mul(8);
-            if high_loss {
-                bad_ticks = bad_ticks.saturating_add(1);
-                clean_ticks = 0;
-            } else if delta_lost == 0 {
-                clean_ticks = clean_ticks.saturating_add(1);
-                bad_ticks = 0;
-            } else {
-                bad_ticks = 0;
-                clean_ticks = 0;
-            }
-            if bad_ticks >= 10 && current > params.min_bitrate_bps {
-                current = (current.saturating_mul(4) / 5).max(params.min_bitrate_bps);
-                let _ = updates.try_send(Update::Bitrate(current));
-                bad_ticks = 0;
-            } else if clean_ticks >= 60 && current < bitrate {
-                current = bitrate;
-                let _ = updates.try_send(Update::Bitrate(current));
-                clean_ticks = 0;
+            let link = media.quic().as_ref().map(link_counters);
+            if let Some(bitrate) = adapt_bitrate(&mut rule, link, &updates) {
+                tracing::debug!(
+                    bitrate,
+                    lost_packets = transport.lost_packets,
+                    "voice bitrate changed"
+                );
             }
             let snapshot = public_stats(&worker_stats, transport);
             *published.write() = snapshot.clone();
@@ -1221,6 +1199,32 @@ fn spawn_tasks(
         }
     });
     vec![media_task, stats_task]
+}
+
+/// Both totals from one snapshot. They count packets of every kind for the
+/// whole life of the connection, also across a path change. MTU probes are in
+/// Quinn's sent total but never in its lost total, so they are left out.
+fn link_counters(quic: &quinn::Connection) -> LinkCounters {
+    let path = quic.stats().path;
+    LinkCounters {
+        connection: quic.stable_id(),
+        sent: path.sent_packets.saturating_sub(path.sent_plpmtud_probes),
+        lost: path.lost_packets,
+    }
+}
+
+/// Check the link and pass a change to the worker. Returns the new bitrate
+/// once the worker's queue took it. A full queue leaves the rule as it was,
+/// so the next check decides again.
+fn adapt_bitrate(
+    rule: &mut BitrateRule,
+    link: Option<LinkCounters>,
+    updates: &std::sync::mpsc::SyncSender<Update>,
+) -> Option<u32> {
+    let bitrate = rule.check(link)?;
+    updates.try_send(Update::Bitrate(bitrate)).ok()?;
+    rule.accepted(bitrate);
+    Some(bitrate)
 }
 
 fn public_stats(stats: &worker::WorkerStats, transport: TransportStats) -> VoiceStats {
@@ -1507,5 +1511,30 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(matches!(feed.worker.try_recv(), Ok(Update::Bitrate(1))));
         assert_eq!(feed.next().await, [1, 2]);
+    }
+
+    /// A change the worker did not get is not taken as made.
+    #[test]
+    fn a_full_worker_queue_gets_the_same_bitrate_step_later() {
+        let (updates, worker) = std::sync::mpsc::sync_channel(1);
+        let mut rule = BitrateRule::new(48_000, 80_000);
+        let mut link = LinkCounters {
+            connection: 1,
+            sent: 0,
+            lost: 0,
+        };
+        let mut check = || {
+            let changed = adapt_bitrate(&mut rule, Some(link), &updates);
+            link.sent += 25;
+            link.lost += 5;
+            changed
+        };
+        updates.try_send(Update::Cue(Cue::Mute)).unwrap();
+        for _ in 0..15 {
+            assert_eq!(check(), None);
+        }
+        assert!(matches!(worker.try_recv(), Ok(Update::Cue(Cue::Mute))));
+        assert_eq!(check(), Some(64_000));
+        assert!(matches!(worker.try_recv(), Ok(Update::Bitrate(64_000))));
     }
 }

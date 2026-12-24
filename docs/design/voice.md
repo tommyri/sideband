@@ -42,10 +42,43 @@ option, and the default stays `voice`.
 
 T-014 sets these through the libopus control interface (`OPUS_SET_BITRATE`,
 `OPUS_SET_APPLICATION`, `OPUS_SET_VBR`, `OPUS_SET_COMPLEXITY`,
-`OPUS_SET_INBAND_FEC`, `OPUS_SET_PACKET_LOSS_PERC`, `OPUS_SET_DTX`). T-041
-lowers the channel bitrate inside the profile range when loss stays above 8%
-for 5 seconds, and restores the configured rate after 30 seconds clean. The
-rate stays inside the profile range.
+`OPUS_SET_INBAND_FEC`, `OPUS_SET_PACKET_LOSS_PERC`, `OPUS_SET_DTX`).
+
+## Bitrate under packet loss
+
+The client lowers its own voice bitrate while the link loses many packets,
+and raises it again once loss is low. The rule is `BitrateRule` in
+`crates/ss-client-core/src/voice/bitrate.rs`.
+
+Loss is packets lost divided by packets sent on the whole QUIC connection:
+voice, video and control together. QUIC cannot say which kind was lost, so
+both counts cover all of them. They come from one snapshot and leave out MTU
+probes, which QUIC does not count as lost. The client checks every 500 ms
+and judges the last 5 seconds.
+
+| Loss over the last 5 seconds | Effect |
+|---|---|
+| Above 8%, sustained | Lower the bitrate by a fifth, never below the profile minimum. Another step needs 5 new seconds. |
+| Above 4% up to 8%, sustained | Keep the bitrate, and start the wait for low loss again. |
+| Above 4%, not sustained | Keep the bitrate and the wait as they are. |
+| Up to 4%, for 30 seconds | Raise the bitrate by a quarter, never above the configured rate. Another step needs 30 new seconds. |
+| Fewer than 100 packets sent | No judgement. |
+
+- **Sustained** means that at least 6 of the 10 checks saw loss. One outage or
+  a path change is over sooner. So is the late news after a silence: QUIC
+  finds lost acknowledgements only when the server next answers something, so
+  a listener's losses arrive together.
+- **4% to raise** is half the limit to lower and below the 5% loss that the
+  `voice` encoder is set up for. A link with a steady 1–2% loss recovers. The
+  gap between the limits, the longer wait and the single steps keep the
+  bitrate from jumping back and forth: at worst it moves one step up and one
+  down every 35 seconds.
+- **100 packets** is 2 seconds of speech. The few packets of a silent voice
+  channel stay below it, so they move the bitrate in neither direction.
+- A reconnect starts the judgement over at the current bitrate. A path change
+  keeps the connection and its counts.
+- A change counts only once the audio worker's queue takes it. Otherwise the
+  next check decides again.
 
 ## Screen-share sound
 
