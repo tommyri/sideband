@@ -11,10 +11,18 @@ export async function checkInlineEmoji(page, url, openGeneral, withCustomEmoji) 
     window.__TAURI_INTERNALS__.invoke = async (command, args, options) => {
       if (command === 'chat_action' && args.action.kind === 'edit') {
         window.savedEdit = args.action
+        if (window.slowSave) await new Promise((resolve) => (window.finishSave = resolve))
+        window.storedEdit = args.action
         return
       }
       const value = await base(command, args, options)
-      if (command === 'chat_snapshot') value.messages[0].authorId = 'jules'
+      if (command === 'chat_snapshot') {
+        value.messages[0].authorId = 'jules'
+        if (window.storedEdit) {
+          const { content, selections } = window.storedEdit
+          Object.assign(value.messages[0], { content, emojiRefs: selections, editedAt: 7 })
+        }
+      }
       return value
     }
   })
@@ -121,13 +129,29 @@ export async function checkInlineEmoji(page, url, openGeneral, withCustomEmoji) 
   await page.getByText('Editing message').waitFor()
   assert.equal(await images.count(), 1)
 
+  await page.evaluate(() => (window.slowSave = true))
   await keyboard.type('!')
   await keyboard.press('Enter')
-  await page.waitForFunction(() => window.savedEdit)
+  await page.waitForFunction(() => window.finishSave)
   assert.equal(
     await page.evaluate(() => window.savedEdit.content),
     'line one\nline two :tapeloop: end!',
   )
+  // Text typed during a slow save keeps the edit open, with the caret in place.
+  await keyboard.type(' or t')
+  await keyboard.press('ArrowLeft')
+  await page.evaluate(() => {
+    window.slowSave = false
+    window.finishSave()
+  })
+  await page.getByRole('button', { name: 'Save edit' }).waitFor()
+  await keyboard.type('no')
+  assert.equal(await source(), 'line one\nline two :tapeloop: end! or not')
+  await keyboard.press('Enter')
+  await page.getByText('Editing message').waitFor({ state: 'detached' })
+  const next = await page.evaluate(() => window.savedEdit)
+  assert.equal(next.content, 'line one\nline two :tapeloop: end! or not')
+  assert.equal(next.revision, 7)
 
   await editor.focus()
   await keyboard.type('Soundcheck at 8')

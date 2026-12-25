@@ -22,7 +22,7 @@ import { DraftField, type DraftInput } from './DraftField'
 import type { BridgeEmojiRef } from '../../lib/generated/BridgeEmojiRef'
 import type { BridgeMessage } from '../../lib/generated/BridgeMessage'
 import { refreshEmojiSet } from '../emoji/emojiSets'
-import { updateEdit, useEditText } from './edits'
+import { editRevision, keepNewerEdit, updateEdit, useEditText } from './edits'
 import { trackEmoji } from './emojiBindings'
 import { sendMessage } from '../../lib/api'
 import { chatAction, errorText, replyIsMissing, notifyTyping } from './api'
@@ -216,8 +216,12 @@ function MessageBox({
           message: target.message.id,
           content: draft,
           selections,
-          revision: target.message.editedAt ?? 0,
+          revision: await editRevision(draftIdentity, server, target.message),
         })
+        const composing = input.current?.composing() ?? false
+        const sentEdit = { text: draft, selections }
+        // The box stays editable while saving. Newer text keeps its edit open.
+        if (keepNewerEdit(draftIdentity, target.message.id, sentEdit, composing)) return
       } else {
         // Recheck text from older drafts and drafts typed while the
         // catalog was loading. An already selected ID always wins.
