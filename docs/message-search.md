@@ -40,7 +40,8 @@ Searches and result snippets are not stored in the client's message cache.
 The response is an array of `{id, channelId, authorId, authorName, createdAt,
 excerpt}`. IDs and millisecond timestamps are strings; `authorId` can be null.
 `excerpt` is plain text: U+0001 and U+0002 delimit highlighted matches. Never
-interpret it as HTML. Results are ordered by timestamp and ID descending (newest first). Global FTS5
+interpret it as HTML. Results are ordered by timestamp and ID descending (newest first), so messages
+from one millisecond keep the order they were saved in. Global FTS5
 bm25 statistics are deliberately not used: changes in hidden channels or private
 DMs must not change the order of visible results.
 Visibility is applied before limiting and rechecked before delivery. Unknown or

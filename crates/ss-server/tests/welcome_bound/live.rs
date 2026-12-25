@@ -105,10 +105,10 @@ impl Live {
         let mut tx = sqlx::Connection::begin(&mut *guard).await.unwrap();
         for row in rows.iter().filter(|c| c.kind == ChannelKind::Text) {
             let message = Id::generate();
-            db::messages::insert(
+            db::messages::insert_with_id(
                 &mut tx,
+                message,
                 db::NewMessage {
-                    id: message,
                     channel_id: row.id,
                     author_id: Some(publisher),
                     webhook_id: None,

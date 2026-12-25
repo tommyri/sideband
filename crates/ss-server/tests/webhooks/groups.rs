@@ -28,7 +28,7 @@ use super::{
     register,
 };
 
-fn episode(number: u32) -> Value {
+pub(super) fn episode(number: u32) -> Value {
     json!({
         "content": format!("Episode {number} is ready"),
         "username": "Jellyfin",
@@ -53,8 +53,8 @@ fn ulid(base64: &Value) -> String {
     id_from_bytes(&bytes).unwrap().to_string()
 }
 
-struct Member {
-    stream: common::Stream,
+pub(super) struct Member {
+    pub(super) stream: common::Stream,
     session: String,
     _connection: ss_net::Connection,
 }
@@ -67,10 +67,21 @@ impl Posting {
         session: &str,
         body: &Value,
     ) -> (StatusCode, Value) {
+        self.request(method, path, &format!("Bearer {session}"), body)
+            .await
+    }
+
+    pub(super) async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        authorization: &str,
+        body: &Value,
+    ) -> (StatusCode, Value) {
         let request = Request::builder()
             .method(method)
             .uri(path)
-            .header("authorization", format!("Bearer {session}"))
+            .header("authorization", authorization)
             .header("content-type", "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
@@ -86,7 +97,7 @@ impl Posting {
         )
     }
 
-    async fn waiting(&self) -> Vec<Value> {
+    pub(super) async fn waiting(&self) -> Vec<Value> {
         let (status, list) = self
             .call("GET", "/api/v1/webhooks", &self.session, &Value::Null)
             .await;
@@ -94,7 +105,7 @@ impl Posting {
         list[0]["waiting"].as_array().unwrap().clone()
     }
 
-    async fn post_now(&self, session: &str, group: &Value) -> (StatusCode, Value) {
+    pub(super) async fn post_now(&self, session: &str, group: &Value) -> (StatusCode, Value) {
         let path = format!(
             "/api/v1/webhooks/{}/groups/{}/post",
             self.hook.id,
@@ -103,7 +114,7 @@ impl Posting {
         self.call("POST", &path, session, &Value::Null).await
     }
 
-    async fn enroll(&mut self, name: &str) {
+    pub(super) async fn enroll(&mut self, name: &str) {
         let invite = Msg::CreateInvite(v1::CreateInvite::default());
         let Some(Event::Ack(ack)) = send(&mut self.owner, invite).await.msg else {
             panic!("no invite");
@@ -115,7 +126,7 @@ impl Posting {
         common::enroll(&self.world.pool, self.world.port, &new).await;
     }
 
-    async fn sign_in(&self, name: &str) -> Member {
+    pub(super) async fn sign_in(&self, name: &str) -> Member {
         let (connection, mut stream) = self.world.connect().await;
         let welcome = hello(&mut stream, login_hello(name)).await;
         Member {
@@ -134,7 +145,7 @@ impl Posting {
 }
 
 /// Request numbers must rise on each connection.
-async fn send(stream: &mut common::Stream, msg: Msg) -> v1::ServerEnvelope {
+pub(super) async fn send(stream: &mut common::Stream, msg: Msg) -> v1::ServerEnvelope {
     static NEXT: AtomicU32 = AtomicU32::new(100);
     command(stream, NEXT.fetch_add(1, Ordering::Relaxed), msg).await
 }
@@ -168,7 +179,7 @@ async fn next<T>(stream: &mut common::Stream, pick: impl Fn(Event) -> Option<T>)
     }
 }
 
-async fn created(stream: &mut common::Stream) -> v1::MessageCreated {
+pub(super) async fn created(stream: &mut common::Stream) -> v1::MessageCreated {
     next(stream, |event| match event {
         Event::MessageCreated(created) => Some(created),
         Event::TopicFollowChanged(_) => panic!("someone else's follow"),

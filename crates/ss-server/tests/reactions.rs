@@ -1871,10 +1871,10 @@ async fn a_history_page_stays_within_its_budget_and_paging_reaches_every_message
         let body: String = std::iter::repeat_n('𝕏', 4000).collect();
         for _ in 0..60 {
             let id = Id::generate();
-            messages::insert(
+            messages::insert_with_id(
                 &mut conn,
+                id,
                 NewMessage {
-                    id,
                     channel_id: general,
                     author_id: Some(ada.id),
                     webhook_id: None,
@@ -1981,10 +1981,10 @@ async fn reactions_at_the_ceilings_fit_a_search_page() {
     let mut ids = Vec::new();
     for _ in 0..50 {
         let id = Id::generate();
-        messages::insert(
+        messages::insert_with_id(
             &mut conn,
+            id,
             NewMessage {
-                id,
                 channel_id: general,
                 author_id: Some(ada.id),
                 webhook_id: None,

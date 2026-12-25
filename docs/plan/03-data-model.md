@@ -285,3 +285,20 @@ its permission check (see `docs/security.md` section 5).
 
 ULIDs give time-ordered ids, so `messages.id` doubles as a cursor for
 pagination (`before=<id>`), and clients can sort without timestamps.
+
+Plain ULIDs from one millisecond sort randomly. Message ids do not: the server
+makes each one while it holds the write connection, after the newest message
+id in the database, so messages sort in the order they were saved, whoever
+sent them. When the clock has not passed that newest id (the same millisecond,
+or a clock that moved back), the new id is the newest one plus a random step.
+Unread counts, read positions and catching up after a reconnect compare message
+ids and follow the same order. Other ids stay plain ULIDs.
+
+The order survives a restart and a clock that moves back by up to a day. Until
+the clock catches up, message ids carry the newest time seen, while `created_at`
+shows the server's clock. If the clock was more than a day ahead and is
+corrected, new messages use the corrected time at once. They keep their own
+order but sort before the messages dated ahead, and members who read one of
+those see no unread messages in that channel until the clock is within a day of
+it again. A clock that is far ahead dates new messages with that time, since
+the server has no other clock to compare it with.
