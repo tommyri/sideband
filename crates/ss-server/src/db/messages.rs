@@ -373,6 +373,26 @@ pub async fn soft_delete(
     db(tx.commit().await)
 }
 
+/// [`soft_delete`] for every message in `channel`. Messages that are already
+/// deleted keep their time.
+pub(super) async fn soft_delete_all(
+    conn: &mut SqliteConnection,
+    channel: Id,
+    deleted_at: Timestamp,
+) -> Result<(), Error> {
+    let mut tx = db(conn.begin().await)?;
+    db(sqlx::query(
+        "UPDATE messages SET deleted_at = ? WHERE channel_id = ? AND deleted_at IS NULL",
+    )
+    .bind(deleted_at.as_millis())
+    .bind(channel)
+    .execute(&mut *tx)
+    .await)?;
+    emoji_refs::clear_channel(&mut tx, channel).await?;
+    super::reactions::delete_for_channel(&mut tx, channel).await?;
+    db(tx.commit().await)
+}
+
 /// Visible messages after `after` that `user` did not write, and how many of
 /// them ping `user`, by mention or by a topic they followed when it was
 /// posted: `(messages, mentions)`. `Id::nil()` counts from the

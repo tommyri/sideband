@@ -4,7 +4,7 @@ SQLite, WAL mode, `sqlx` with embedded migrations in
 `crates/ss-server/migrations/` (the listing below is the schema after
 0008, with later changes marked by their number). All ids are ULIDs stored as 16-byte BLOBs
 (`ss_core::Id`). Timestamps are `INTEGER` Unix milliseconds. Soft deletes only
-where history matters (messages).
+where history matters (messages, channels).
 
 ## Tables
 
@@ -160,6 +160,18 @@ roles, the automatic baseline and seeded roles included (`limits::MAX_ROLES`, T-
 topic across them (`limits::MAX_CHANNELS`, `limits::CHANNEL_TOPIC_BYTES`,
 T-112). DMs and soft-deleted channels do not count. A database already past
 a cap keeps its rows; only additions are refused (`docs/security.md` §7).
+
+### Leaving a group conversation
+
+Only leaving removes a `channel_members` row. Banning, disabling or deleting
+an account keeps its rows, so such a member still counts. When the last
+member leaves a group DM, the same transaction soft-deletes the channel and
+its messages and clears their reactions and emoji references
+(`channels::delete_empty_group`). The upload cleanup then deletes the files
+as it does for any deleted message. The check is part of the `UPDATE`
+itself: kind 4 and no `channel_members` row. DMs, a conversation with
+yourself and a group with one member left are never deleted. Migration 0030
+does the same once for the groups that were already empty.
 
 ### Text moderation
 
