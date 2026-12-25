@@ -22,6 +22,8 @@ type Route = {
   focusProfileName?: boolean
   backupFromChat?: boolean
   audioFocus?: AudioSettingsFocus
+  /** Opens notifications at the settings for the current server. */
+  atServer?: boolean
   audioDevices?: Pick<AudioPreferences, 'input' | 'output'>
   profileSection?: 'restore' | 'join' | 'pair' | 'backup' | 'device' | 'devices'
 }

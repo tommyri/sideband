@@ -140,7 +140,7 @@ pub(super) fn settings_error(error: ss_client_core::Error) -> ApiError {
 
 /// The request may have reached the server, but no answer came back. A change
 /// may have been made. Not so when it was never sent, or was answered.
-fn unanswered(error: &reqwest::Error) -> bool {
+pub(crate) fn unanswered(error: &reqwest::Error) -> bool {
     !(error.is_builder() || error.is_connect() || error.is_redirect() || error.is_status())
 }
 

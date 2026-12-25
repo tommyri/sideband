@@ -3,6 +3,7 @@ use crate::{
     cards::{self, BridgeCardPart},
     commands::{admin_read_error, api_error, parse_server_id},
     state::AppState,
+    topics::BridgeGroup,
     types::ApiError,
 };
 use serde::Serialize;
@@ -22,6 +23,19 @@ pub struct WebhookView {
     created_at: i64,
     #[ts(type = "number | null")]
     revoked_at: Option<i64>,
+    waiting: Vec<WaitingGroupView>,
+}
+/// Posts that wait to go out as one message.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/lib/generated/")]
+pub struct WaitingGroupView {
+    id: String,
+    name: String,
+    posts: u32,
+    /// Moves when another post arrives.
+    #[ts(type = "number")]
+    posts_at: i64,
 }
 #[derive(Serialize, TS)]
 #[ts(export, export_to = "../../src/lib/generated/")]
@@ -46,6 +60,10 @@ pub enum PostPreview {
         /// Shown when `card` is empty.
         content: String,
         card: Vec<BridgeCardPart>,
+        /// Name of the topic members could follow.
+        topic: Option<String>,
+        /// The post alone in its group.
+        group: Option<BridgeGroup>,
         changes: Vec<PostNote>,
     },
     Problems {
@@ -86,6 +104,19 @@ fn post_error(error: ClientError) -> ApiError {
         _ => ApiError::new("unreachable", "The server didn’t answer. Try again."),
     }
 }
+fn waiting_error(error: ClientError) -> ApiError {
+    use reqwest::StatusCode as Status;
+    match &error {
+        ClientError::Http(http) if http.status() == Some(Status::NOT_FOUND) => {
+            ApiError::new("group_gone", "That group isn’t waiting any more.")
+        }
+        // The server may have posted it before the answer was lost.
+        ClientError::Http(http) if crate::server_settings::unanswered(http) => {
+            ApiError::new("unanswered", "The server didn’t answer.")
+        }
+        _ => post_error(error),
+    }
+}
 impl From<WebhookMetadata> for WebhookView {
     fn from(row: WebhookMetadata) -> Self {
         Self {
@@ -95,6 +126,16 @@ impl From<WebhookMetadata> for WebhookView {
             created_by: row.created_by.to_string(),
             created_at: row.created_at,
             revoked_at: row.revoked_at,
+            waiting: row
+                .waiting
+                .into_iter()
+                .map(|group| WaitingGroupView {
+                    id: group.id.to_string(),
+                    name: group.name,
+                    posts: group.posts,
+                    posts_at: group.posts_at,
+                })
+                .collect(),
         }
     }
 }
@@ -161,6 +202,22 @@ pub async fn revoke_server_webhook(
         .await
         .map_err(api_error)
 }
+/// Posts a waiting group early.
+#[tauri::command]
+pub async fn post_waiting_group(
+    state: State<'_, AppState>,
+    server_id: String,
+    webhook_id: String,
+    group_id: String,
+) -> Result<(), ApiError> {
+    let server = parse_server_id(&server_id)?;
+    let (webhook, group) = (parse_id(&webhook_id)?, parse_id(&group_id)?);
+    let client = state.client(&server).ok_or_else(disconnected)?;
+    client
+        .post_waiting_group(webhook, group)
+        .await
+        .map_err(waiting_error)
+}
 /// Checks a post and sends nothing to the channel.
 #[tauri::command]
 pub async fn preview_webhook_post(
@@ -181,6 +238,8 @@ pub async fn preview_webhook_post(
             name: shown.name,
             content: shown.content,
             card: cards::view(&shown.card),
+            topic: shown.topic,
+            group: shown.group.map(Into::into),
             changes: notes(shown.changes),
         },
         PostCheck::Problems(problems) => PostPreview::Problems {

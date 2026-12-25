@@ -32,6 +32,7 @@ mod stream;
 #[cfg(test)]
 mod test_support;
 mod testing;
+mod topics;
 mod types;
 mod updates;
 mod upload_storage;
@@ -254,6 +255,9 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         webhooks::revoke_server_webhook,
         webhooks::preview_webhook_post,
         webhooks::test_webhook_post,
+        webhooks::post_waiting_group,
+        topics::followed_topics,
+        topics::follow_topic,
         audit::audit_page,
         admin::create_server_invite,
         admin::revoke_server_invite,

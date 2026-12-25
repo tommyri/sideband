@@ -65,6 +65,9 @@ can follow different series in the same channel. Setup is pasting one template.
 Cards use the first elements of the app kit, sent as data. The first release has
 no posters from private addresses, because Sideband won't fetch from those.
 
+Groups and **Follow** are built too. [Groups and topics](notes/groups-and-topics.md)
+says how a sender uses them.
+
 The [card screens](../design/README.md#desktop-prototypes) are approved in FigCraft.
 The app draws cards, and webhook settings have a private preview. Four decisions shaped them:
 

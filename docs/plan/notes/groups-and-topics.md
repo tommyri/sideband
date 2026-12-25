@@ -2,8 +2,7 @@
 
 Approved on 25 December 2026 for [#238](https://github.com/tommyri/sideband/issues/238). The
 [screens](../../design/README.md#desktop-prototypes) are approved and show what members see. This page
-says what a sender adds to a post. The server part is built. The app doesn't show the list, **Follow**
-or waiting groups yet.
+says what a sender adds to a post. All of it is built, in the server and in the app.
 
 ## Three things a post can carry
 
@@ -145,8 +144,11 @@ under today's limit, and waits its turn instead of being dropped.
   **Follow** does nothing. A test alerts nobody, not even those who follow its topic.
 - Groups on their way out can pile up behind today's limit. A webhook never has more than 50 stored. A
   post that would start another gets `429`.
-- An older app shows the card without the list or **Follow**. The number and lines are still in the
-  plain text.
+- **Follow** is at the bottom of a card, or in a box of its own below plain text. When a bot posts
+  several times in a row about one topic, plain text shares the row of the last post.
+- When a followed topic won't alert, the row says why: the server is muted, the channel is set to
+  **None** or **Do not disturb** is on.
+- The number and lines are also in the plain text, for notifications, search and replies.
 
 ## Why it looks like this
 

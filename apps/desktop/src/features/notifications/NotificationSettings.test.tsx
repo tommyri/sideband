@@ -5,7 +5,7 @@ import { NotificationSettings } from './NotificationSettings'
 import { useAppStore } from '../../store/app-store'
 import { useVoiceStore } from '../voice/store'
 import type { ServerView } from '../../lib/generated/ServerView'
-import { defaults, notificationLevel, soundGroups } from './model'
+import { defaults, silencedBy, soundGroups } from './model'
 import { invokeBridge } from '../../lib/tauri'
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 beforeEach(() => {
@@ -22,13 +22,14 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
 })
-it('resolves channel defaults with DND and server mute taking precedence', () => {
-  expect(notificationLevel(defaults, 's', 'c')).toBe('mentions')
-  const p = { ...defaults, channels: { 's/c': 'all' as const } }
-  expect(notificationLevel(p, 's', 'c')).toBe('all')
-  expect(notificationLevel({ ...p, dnd: true }, 's', 'c')).toBe('none')
-  expect(notificationLevel({ ...p, mutedServers: ['s'] }, 's', 'c')).toBe('none')
-  expect(notificationLevel({ ...p, mutedServers: ['other'] }, 's', 'c')).toBe('all')
+it('names what silences a channel, and leaves the default alone', () => {
+  const p = { ...defaults, channels: { 's/c': 'none' as const, 's/all': 'all' as const } }
+  expect(silencedBy(defaults, 's', 'c')).toBeNull()
+  expect(silencedBy(p, 's', 'all')).toBeNull()
+  expect(silencedBy(p, 'other', 'c')).toBeNull()
+  expect(silencedBy(p, 's', 'c')).toBe('channel')
+  expect(silencedBy({ ...p, mutedServers: ['s'] }, 's', 'c')).toBe('server')
+  expect(silencedBy({ ...p, mutedServers: ['s'], dnd: true }, 's', 'c')).toBe('dnd')
 })
 it('offers notification levels only for voice rooms with visible chat', async () => {
   const view = {

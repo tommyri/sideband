@@ -121,7 +121,6 @@ fn event(event: ClientEvent) -> ClientEventPayload {
         // before forwarding.
         ClientEvent::MessageReceived { .. }
         | ClientEvent::SubscriberStats { .. }
-        | ClientEvent::TopicFollowChanged { .. }
         | ClientEvent::EmojiChanged(_)
         | ClientEvent::Resynced => ClientEventPayload::Resynced,
         ClientEvent::ChannelsChanged => ClientEventPayload::ChannelsChanged,
@@ -148,6 +147,12 @@ fn event(event: ClientEvent) -> ClientEventPayload {
             user: user.to_string(),
         },
         ClientEvent::ReactionLimitsChanged(_) => ClientEventPayload::ReactionLimitsChanged,
+        ClientEvent::TopicFollowChanged { topic, followed } => {
+            ClientEventPayload::TopicFollowChanged {
+                topic: topic.to_string(),
+                followed,
+            }
+        }
         ClientEvent::Typing { channel, user } => ClientEventPayload::Typing {
             channel: channel.to_string(),
             user: user.to_string(),
@@ -771,7 +776,6 @@ fn watch_session(app: AppHandle, published: Published, result: &ConnectResult) {
                 incoming,
                 ClientEvent::MessageReceived { .. }
                     | ClientEvent::SubscriberStats { .. }
-                    | ClientEvent::TopicFollowChanged { .. }
                     | ClientEvent::EmojiChanged(_)
             ) {
                 continue;
