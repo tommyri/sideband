@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.26",
-    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/api": "^2.13.0",
     "lucide-react": "^1.83.0",
     "mdast-util-from-markdown": "2.1.0",
     "react": "^19.3.1",
