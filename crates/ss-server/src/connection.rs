@@ -25,7 +25,7 @@ use crate::{
     events::{EventBus, ServerEvent},
     handlers::{
         Bots, Channels, DirectMessages, EmojiCommands, Messages, Moderation, Presence, Profiles,
-        Roles, Webhooks,
+        Roles, Topics, Webhooks,
     },
     limits::{self, KeyedLimiter, PeerSessions, quota},
     media::{self, ForwardOutcome, Forwarder},
@@ -107,6 +107,7 @@ pub struct Server {
     channels: Channels,
     messages: Messages,
     webhooks: Arc<Webhooks>,
+    topics: Topics,
     bots: Arc<Bots>,
     profiles: Profiles,
     emoji: EmojiCommands,
@@ -167,6 +168,7 @@ impl Server {
             messages.previews(),
             bus.clone(),
         ));
+        webhooks.start_groups(stop.subscribe());
         let auth = Arc::new(Auth::new(Arc::clone(&pool)));
         let sessions = Arc::clone(&auth.sessions);
         let bots = Arc::new(Bots::new(Arc::clone(&perms), Arc::clone(&sessions)));
@@ -180,6 +182,7 @@ impl Server {
             channels: Channels::new(Arc::clone(&perms)),
             messages,
             webhooks,
+            topics: Topics::new(Arc::clone(&perms)),
             profiles: Profiles::new(Arc::clone(&perms), Arc::clone(&registry)),
             emoji: EmojiCommands::new(Arc::clone(&perms), files.clone()),
             reactions: crate::handlers::Reactions::new(
@@ -899,6 +902,7 @@ pub fn welcome_envelope(
                     "custom-emoji".into(),
                     "emoji-ids-v2".into(),
                     "reactions".into(),
+                    "topics".into(),
                 ],
             }),
             resume_token: authed.resume_token.clone(),
@@ -1156,7 +1160,10 @@ fn publish(server: &Server, context: &AuthedContext, events: Vec<server_envelope
         if let server_envelope::Msg::MessageCreated(_) = &event {
             continue;
         }
-        if let server_envelope::Msg::ReadStateUpdated(_) = &event {
+        // The member's own business: straight to their other connections.
+        if let server_envelope::Msg::ReadStateUpdated(_)
+        | server_envelope::Msg::TopicFollowChanged(_) = &event
+        {
             for conn in server.registry.connection_ids(context.user_id) {
                 if conn == context.conn_id {
                     continue;
@@ -1186,7 +1193,8 @@ async fn on_event(
     if event.origin == Some(context.conn_id) {
         return Ok(());
     }
-    let msg = &*event.msg;
+    let followed = followed(event, context.user_id);
+    let msg = followed.as_ref().unwrap_or(&event.msg);
     if direct_channel(msg).is_some() {
         return apply_direct(server, context, view, outbound, msg).await;
     }
@@ -1205,6 +1213,20 @@ async fn on_event(
         announce_direct(server, context, view, outbound, channel).await?;
     }
     deliver(server, context, outbound, msg).await
+}
+
+/// A new message as a follower of its topic gets it. `None` for everyone
+/// else, whose copy says nothing about who follows.
+fn followed(event: &ServerEvent, user: Id) -> Option<server_envelope::Msg> {
+    let server_envelope::Msg::MessageCreated(created) = &*event.msg else {
+        return None;
+    };
+    event.followers.contains(&user).then(|| {
+        server_envelope::Msg::MessageCreated(v1::MessageCreated {
+            followed: true,
+            ..created.clone()
+        })
+    })
 }
 
 /// Sends a DM the client was never told about (it was past the `Welcome`
@@ -1734,6 +1756,9 @@ async fn handle(
         return Some(result);
     }
     if let Some(result) = server.webhooks.dispatch(user, msg).await {
+        return Some(result);
+    }
+    if let Some(result) = server.topics.dispatch(user, msg).await {
         return Some(result);
     }
     if let Some(result) = server.bots.dispatch(user, msg).await {

@@ -16,18 +16,18 @@ use super::{
     post, register, register_owner, text_named,
 };
 
-struct Posting {
-    world: World,
-    owner: common::Stream,
-    session: String,
-    channel: String,
-    webhook: v1::Webhook,
-    hook: Hook,
-    _connection: ss_net::Connection,
+pub(super) struct Posting {
+    pub(super) world: World,
+    pub(super) owner: common::Stream,
+    pub(super) session: String,
+    pub(super) channel: String,
+    pub(super) webhook: v1::Webhook,
+    pub(super) hook: Hook,
+    pub(super) _connection: ss_net::Connection,
 }
 
 impl Posting {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let world = World::new().await;
         let (connection, mut owner) = world.connect().await;
         let welcome = hello(&mut owner, register_owner(&world, "ada").await).await;
@@ -51,12 +51,12 @@ impl Posting {
         }
     }
 
-    async fn post(&self, body: &Value) -> (StatusCode, Value) {
+    pub(super) async fn post(&self, body: &Value) -> (StatusCode, Value) {
         post(&self.world, &self.hook, body).await
     }
 
     /// The whole channel, as the desktop app reads it.
-    async fn history(&self) -> Vec<Value> {
+    pub(super) async fn history(&self) -> Vec<Value> {
         let path = format!("/api/v1/channels/{}/messages", self.channel);
         let (status, body) = self.get(&path).await;
         assert_eq!(status, StatusCode::OK);

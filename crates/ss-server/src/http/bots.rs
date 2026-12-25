@@ -43,7 +43,7 @@ use crate::{
     connection::{Server, StreamFilter},
     db::{self, EVERYONE_ROLE_ID, roles, users},
     handlers::bots::StreamRefused,
-    snapshot,
+    posts, snapshot,
 };
 
 /// Longest `prefix` filter on the event stream, in characters.
@@ -561,26 +561,42 @@ fn parse_body<T: serde::de::DeserializeOwned>(
         .map_err(|_| Box::new(bad_request("body is not valid JSON for this command")))
 }
 
-/// A command with a `card`, which is taken out and checked as its author
-/// wrote it. The command's own reader would drop what it doesn't know.
+/// A command with a `card` and a `topic`, which are taken out and checked as
+/// their author wrote them. The command's own reader would drop what it
+/// doesn't know.
 fn parse_post<T: serde::de::DeserializeOwned>(
     headers: &HeaderMap,
     body: &[u8],
 ) -> Result<(T, Checked), Box<Response>> {
     let mut body: Value = parse_body(headers, body)?;
-    let card = body.as_object_mut().and_then(|map| map.remove("card"));
-    let checked = match card {
-        Some(card) if !cards::absent(Some(&card)) => {
-            let content = body.get("content").and_then(Value::as_str);
-            cards::check(content.unwrap_or_default(), &card).map_err(|problems| {
-                Box::new(super::webhooks::refused(
-                    &problems,
-                    Some(v1::ErrorCode::Invalid.as_str_name()),
-                ))
-            })?
+    let mut problems = Vec::new();
+    let mut checked = Checked::default();
+    if let Some(map) = body.as_object_mut() {
+        if let Some(card) = map.remove("card")
+            && !cards::absent(Some(&card))
+        {
+            let content = map.get("content").and_then(Value::as_str);
+            match cards::check(content.unwrap_or_default(), &card) {
+                Ok(card) => checked = card,
+                Err(found) => problems = found,
+            }
         }
-        _ => Checked::default(),
-    };
+        if let Some(topic) = map.remove("topic")
+            && let Some(topic) = posts::topic(Some(&topic), &mut problems)
+        {
+            map.insert(
+                "topic".into(),
+                json!({ "name": topic.name, "id": topic.key }),
+            );
+        }
+    }
+    if !problems.is_empty() {
+        problems.truncate(cards::MAX_PROBLEMS);
+        return Err(Box::new(super::webhooks::refused(
+            &problems,
+            Some(v1::ErrorCode::Invalid.as_str_name()),
+        )));
+    }
     let command = serde_json::from_value(body)
         .map_err(|_| Box::new(bad_request("body is not valid JSON for this command")))?;
     Ok((command, checked))

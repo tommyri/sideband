@@ -30,6 +30,9 @@ pub struct ServerEvent {
     pub origin: Option<Id>,
     /// Shared payload. Encoding happens per recipient.
     pub msg: Arc<server_envelope::Msg>,
+    /// Members who follow a new message's topic. Each session may learn this
+    /// about its own member only, so it is never part of `msg`.
+    pub followers: Arc<[Id]>,
 }
 
 /// Fan-out channel. Sending never waits on a subscriber.
@@ -59,9 +62,20 @@ impl EventBus {
 
     /// Publishes `msg`. A bus with no subscribers drops it.
     pub fn publish(&self, origin: Option<Id>, msg: server_envelope::Msg) {
+        self.publish_followed(origin, msg, Vec::new());
+    }
+
+    /// Publishes a new message that alerts `followers`.
+    pub(crate) fn publish_followed(
+        &self,
+        origin: Option<Id>,
+        msg: server_envelope::Msg,
+        followers: Vec<Id>,
+    ) {
         let _ = self.tx.send(ServerEvent {
             origin,
             msg: Arc::new(msg),
+            followers: followers.into(),
         });
     }
 

@@ -35,7 +35,7 @@ def post(text, name=None, tries=3):
         body["username"] = name
     for left in reversed(range(tries)):
         status, wait, answer = _send(url, json.dumps(body))
-        if status == 200:
+        if status in (200, 202):  # 202 waits in a group and has no ID yet.
             return answer.get("id")
         if status != 429:
             why = WHY.get(status, "Sideband answered %d" % status)

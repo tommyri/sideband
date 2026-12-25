@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 use sqlx::{Connection, SqliteConnection};
 use ss_core::{Id, Timestamp};
-use ss_proto::v1::CardPart;
+use ss_proto::v1::{CardPart, PostGroup};
 
 use super::{
     Error,
@@ -43,10 +43,10 @@ pub struct NewMessage {
     pub mentions_everyone: bool,
 }
 
-const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
-const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
-const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
+const BY_ID: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, created_at, edited_at, deleted_at FROM messages WHERE id = ?";
+const NEWEST: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const OLDER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id < ? AND deleted_at IS NULL ORDER BY id DESC LIMIT ?";
+const NEWER: &str = "SELECT id, channel_id, author_id, webhook_id, webhook_name, is_test, content, gif_id, card, reply_to, mentions_everyone, topic_id, post_group, created_at, edited_at, deleted_at FROM messages WHERE channel_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ?";
 
 /// Inserts a message and its mentions.
 pub async fn insert(conn: &mut SqliteConnection, message: NewMessage) -> Result<Message, Error> {
@@ -126,6 +126,50 @@ pub(crate) async fn mark_test(
         .execute(&mut *tx)
         .await)?;
     message.test = true;
+    Ok(())
+}
+
+/// Stores the posts a message stands for, in the transaction that wrote it.
+pub(crate) async fn set_group(
+    tx: &mut SqliteConnection,
+    message: &mut Message,
+    group: PostGroup,
+) -> Result<(), Error> {
+    let json = serde_json::to_string(&group).map_err(|_| Error::Corrupt("post group"))?;
+    db(
+        sqlx::query("UPDATE messages SET post_group = ? WHERE id = ?")
+            .bind(json)
+            .bind(message.id)
+            .execute(&mut *tx)
+            .await,
+    )?;
+    message.group = Some(group);
+    Ok(())
+}
+
+/// Stores a message's topic and the members it alerts, in the transaction
+/// that wrote it.
+pub(crate) async fn set_topic(
+    tx: &mut SqliteConnection,
+    message: &mut Message,
+    topic: Id,
+    followers: &[Id],
+) -> Result<(), Error> {
+    db(sqlx::query("UPDATE messages SET topic_id = ? WHERE id = ?")
+        .bind(topic)
+        .bind(message.id)
+        .execute(&mut *tx)
+        .await)?;
+    for user in followers {
+        db(
+            sqlx::query("INSERT INTO message_followers (message_id, user_id) VALUES (?, ?)")
+                .bind(message.id)
+                .bind(*user)
+                .execute(&mut *tx)
+                .await,
+        )?;
+    }
+    message.topic_id = Some(topic);
     Ok(())
 }
 
@@ -276,7 +320,8 @@ pub async fn soft_delete(
 }
 
 /// Visible messages after `after` that `user` did not write, and how many of
-/// them ping `user`: `(messages, mentions)`. `Id::nil()` counts from the
+/// them ping `user`, by mention or by a topic they followed when it was
+/// posted: `(messages, mentions)`. `Id::nil()` counts from the
 /// channel's first message.
 pub async fn unread(
     conn: &mut SqliteConnection,
@@ -286,15 +331,16 @@ pub async fn unread(
 ) -> Result<(u32, u32), Error> {
     let (messages, mentions): (i64, i64) = db(sqlx::query_as(
         "SELECT COUNT(*), COALESCE(SUM(mentions_everyone != 0 OR id IN (
-                SELECT message_id FROM message_mentions WHERE user_id = ?)), 0)
+                SELECT message_id FROM message_mentions WHERE user_id = ?1
+                UNION ALL
+                SELECT message_id FROM message_followers WHERE user_id = ?1)), 0)
          FROM messages
-         WHERE channel_id = ? AND deleted_at IS NULL AND id > ?
-           AND (author_id IS NULL OR author_id != ?)",
+         WHERE channel_id = ?2 AND deleted_at IS NULL AND id > ?3
+           AND (author_id IS NULL OR author_id != ?1)",
     )
     .bind(user_id)
     .bind(channel_id)
     .bind(after)
-    .bind(user_id)
     .fetch_one(&mut *conn)
     .await)?;
     let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
@@ -562,6 +608,8 @@ struct MessageRow {
     card: Option<String>,
     reply_to: Option<Id>,
     mentions_everyone: i64,
+    topic_id: Option<Id>,
+    post_group: Option<String>,
     created_at: i64,
     edited_at: Option<i64>,
     deleted_at: Option<i64>,
@@ -583,6 +631,15 @@ impl MessageRow {
                 .map_or_else(Vec::new, |json| card_parts(self.id, &json)),
             reply_to: self.reply_to,
             mentions_everyone: self.mentions_everyone != 0,
+            topic_id: self.topic_id,
+            // Like a card: one bad row must not take a whole page with it.
+            group: self.post_group.and_then(|json| {
+                serde_json::from_str(&json)
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, message_id = %self.id, "stored group is not readable");
+                    })
+                    .ok()
+            }),
             created_at: stamp(self.created_at),
             edited_at: stamp_opt(self.edited_at),
             deleted_at: stamp_opt(self.deleted_at),

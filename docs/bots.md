@@ -113,7 +113,7 @@ with `-` and `_` for `+` and `/`).
 
 | Method | Path | Body | Reply |
 |---|---|---|---|
-| POST | `/api/v1/channels/{channel_id}/messages` | `SendMessage`, without `channelId`: `{"content": "hi", "replyTo"?, "nonce"?, "card"?}` | `{"messageId": "…"}`; see Cards, below |
+| POST | `/api/v1/channels/{channel_id}/messages` | `SendMessage`, without `channelId`: `{"content": "hi", "replyTo"?, "nonce"?, "card"?, "topic"?}` | `{"messageId": "…"}`; see Cards and Topics, below |
 | PATCH | `/api/v1/messages/{message_id}` | `EditMessage`, without `messageId`: `{"content": "…", "card"?}` | `204` |
 | DELETE | `/api/v1/messages/{message_id}` | — | `204` |
 | POST | `/api/v1/dms` | `CreateDm`: `{"userIds": ["…"]}` | `{"dmChannel": Channel}`; post into it with the first route |
@@ -168,6 +168,22 @@ The [card format](plan/notes/card-format.md) has every part and limit.
 - Events carry the card in the same form, as the server stored it.
 - Over QUIC, set `card` on `SendMessage` or `EditMessage`. An error names the
   first problem.
+
+### Topics
+
+Name a topic and members can follow it. They are then alerted about each new
+message with that topic, as if it mentioned them.
+
+```json
+{"content": "Today's results are in", "topic": {"name": "Daily results", "id": "daily"}}
+```
+
+- `name` is what members read, up to 80 characters. `id` is optional. Use it if
+  the name can change.
+- A topic belongs to your bot in one channel. You can't see who follows it.
+- An empty `name` leaves the topic out. In a direct message it does nothing.
+- Over QUIC, set `topic` on `SendMessage`. Events carry it as
+  `"topic": {"id", "name"}`.
 
 ### Custom emoji
 

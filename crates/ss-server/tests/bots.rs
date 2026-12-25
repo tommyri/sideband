@@ -968,6 +968,72 @@ async fn a_bot_sends_edits_and_removes_a_card() {
 }
 
 #[tokio::test]
+async fn a_bot_names_a_topic_and_members_can_not() {
+    let world = World::new().await;
+    let owner = world.owner().await;
+    let ada = world.member(&owner, "ada").await;
+    let (bot, token) = create_bot(&owner, "helper", CHAT).await;
+    let auth = format!("Bot {token}");
+    let channel = general(&owner);
+    let messages = format!("/api/v1/channels/{channel}/messages");
+    let topical = |topic: Value| json!({"content": "Daily result", "topic": topic});
+
+    let named = topical(json!({"name": "Daily result", "id": "daily"}));
+    let (status, sent) = world
+        .rest("POST", &messages, &auth, Some(named.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    let topic = message_from(&ada, bot, channel).await.topic.unwrap();
+    assert_eq!(topic.name, "Daily result");
+    let follow = v1::SetTopicFollowed {
+        topic_id: topic.id.clone(),
+        followed: true,
+    };
+    ada.set_topic_followed(follow).await.unwrap();
+    let list = ada
+        .list_followed_topics(v1::ListFollowedTopics {})
+        .await
+        .unwrap();
+    assert_eq!(list.topics[0].sender, "helper");
+
+    // An empty name leaves it out. A mistake lists what to fix.
+    let (status, _) = world
+        .rest("POST", &messages, &auth, Some(topical(json!({"name": ""}))))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let long = topical(json!({"name": "x".repeat(81), "title": "x"}));
+    let (status, refused) = world.rest("POST", &messages, &auth, Some(long)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refused["problems"].as_array().unwrap().len(), 2);
+    assert_eq!(refused["problems"][1]["at"], "topic.name");
+
+    // Every message in a DM alerts already, so a topic does nothing there.
+    let ada_id = ada.state().read().own_user.as_ref().unwrap().id.clone();
+    let members = json!({"userIds": [base64_encode(&ada_id)]});
+    let (_, dm) = world
+        .rest("POST", "/api/v1/dms", &auth, Some(members))
+        .await;
+    let dm = id_from_bytes(&base64_decode(dm["dmChannel"]["id"].as_str().unwrap())).unwrap();
+    let path = format!("/api/v1/channels/{dm}/messages");
+    world.rest("POST", &path, &auth, Some(named)).await;
+    assert!(message_from(&ada, bot, dm).await.topic.is_none());
+
+    let error = ada
+        .send_message(v1::SendMessage {
+            channel_id: channel.as_bytes().to_vec().into(),
+            content: "hi".into(),
+            topic: Some(v1::PostTopic {
+                name: "Mine".into(),
+                id: None,
+            }),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(code(&error), i32::from(v1::ErrorCode::Forbidden));
+}
+
+#[tokio::test]
 async fn a_bad_card_is_refused_on_both_transports_and_members_send_none() {
     let world = World::new().await;
     let owner = world.owner().await;

@@ -25,7 +25,9 @@ pub mod roles;
 pub mod search;
 pub mod sessions;
 pub mod settings;
+pub(crate) mod topics;
 pub mod users;
+pub(crate) mod waiting;
 pub mod webhooks;
 
 #[cfg(test)]

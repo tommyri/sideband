@@ -158,6 +158,28 @@ message Message {
   // A webhook post that a manager sent from the settings to try it out. A
   // post can't ask for this itself. Mark it for every reader.
   bool test = 17;
+  // What members can follow to hear about more posts like this one.
+  optional Topic topic = 18;
+  // Set when the message stands for posts that went out together.
+  optional PostGroup group = 19;
+}
+
+// Something members can follow. It belongs to one sender in one channel.
+message Topic {
+  // 16-byte ULID.
+  bytes id = 1;
+  // The sender's newest name for it, one line.
+  string name = 2;
+}
+
+// The posts behind one message.
+message PostGroup {
+  // How many there were. With one post, show its line and no number.
+  uint32 count = 1;
+  // Words after the number, in the sender's language: `new episodes`.
+  string label = 2;
+  // One line for each post, in order. At most 20, even when `count` is higher.
+  repeated string lines = 3;
 }
 
 // Create an incoming webhook. The token is returned once, on the ack.
@@ -208,6 +230,47 @@ message SendMessage {
   // Card shown instead of `content`. Bots only. `content` is then required
   // and at most 2000 characters.
   repeated CardPart card = 8;
+  // What members can follow. Bots only. Does nothing in a DM.
+  optional PostTopic topic = 9;
+}
+
+// A topic as its sender names it.
+message PostTopic {
+  // 1 to 80 characters on one line. An empty name leaves the topic out.
+  string name = 1;
+  // The sender's own ID for it, at most 100 characters. Absent uses the name.
+  optional string id = 2;
+}
+
+// Follow a topic, or stop.
+message SetTopicFollowed {
+  // `Topic.id`.
+  bytes topic_id = 1;
+  bool followed = 2;
+}
+
+// Ask for the topics the caller follows.
+message ListFollowedTopics {}
+
+// A topic the caller follows.
+message FollowedTopic {
+  Topic topic = 1;
+  // Channel its posts arrive in.
+  bytes channel_id = 2;
+  // Name of the webhook or bot that posts them.
+  string sender = 3;
+}
+
+// Every topic the caller follows in channels they can view, by name.
+message FollowedTopics {
+  repeated FollowedTopic topics = 1;
+}
+
+// The caller followed or unfollowed a topic, on this device or another. Only
+// their own connections get it.
+message TopicFollowChanged {
+  bytes topic_id = 1;
+  bool followed = 2;
 }
 
 // Replace a message body.
@@ -247,6 +310,9 @@ message MessageCreated {
   Message message = 1;
   // `SendMessage.nonce` when the author is this client. Otherwise absent.
   optional string nonce = 2;
+  // The receiving member followed the message's topic when it was posted, so
+  // it counts as a mention for them. Nobody else is told.
+  bool followed = 3;
 }
 
 // A message was edited or gained link previews.

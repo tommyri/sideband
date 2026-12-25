@@ -893,6 +893,10 @@ impl State {
             Msg::MemberTimeoutChanged(event) => E::MemberTimeoutChanged {
                 user: id(&event.user_id)?,
             },
+            Msg::TopicFollowChanged(event) => E::TopicFollowChanged {
+                topic: id(&event.topic_id)?,
+                followed: event.followed,
+            },
             Msg::ReactionLimitsChanged(event) => E::ReactionLimitsChanged(event),
             Msg::ReactionAdded(event) => {
                 let emoji = event.emoji.ok_or(Error::Protocol("missing emoji"))?;
@@ -1050,6 +1054,7 @@ mod tests {
                 .apply(Msg::MessageCreated(v1::MessageCreated {
                     message: Some(message),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
         };
@@ -1142,6 +1147,7 @@ mod tests {
                 .apply(Msg::MessageCreated(v1::MessageCreated {
                     message: Some(from(other, Id::generate(), channel)),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
         };
@@ -1347,6 +1353,7 @@ mod tests {
                 Msg::MessageCreated(v1::MessageCreated {
                     message: Some(message(key, room, "hi")),
                     nonce: None,
+                    followed: false,
                 }),
                 vec![chat, Unread],
             ),
@@ -1513,6 +1520,7 @@ mod tests {
                 .apply(Msg::MessageCreated(v1::MessageCreated {
                     message: Some(message(key, room, "hi")),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
         });
@@ -1579,6 +1587,7 @@ mod tests {
             .apply(Msg::MessageCreated(v1::MessageCreated {
                 message: Some(message(key, channel, "hi")),
                 nonce: None,
+                followed: false,
             }))
             .unwrap();
         let before = store.read().views.revision(View::Unread);
@@ -1610,6 +1619,7 @@ mod tests {
             .apply(Msg::MessageCreated(v1::MessageCreated {
                 message: Some(message(key, channel, "hi")),
                 nonce: None,
+                followed: false,
             }))
             .unwrap();
         let revision = |key| store.read().messages[&channel].reaction_revision(key);
@@ -1649,6 +1659,7 @@ mod tests {
             .apply(Msg::MessageCreated(v1::MessageCreated {
                 message: Some(message(key, channel, "hi")),
                 nonce: None,
+                followed: false,
             }))
             .unwrap();
         let event = store
@@ -1712,6 +1723,7 @@ mod tests {
             .apply(Msg::MessageCreated(v1::MessageCreated {
                 message: Some(message(key, channel, "hi")),
                 nonce: None,
+                followed: false,
             }))
             .unwrap();
         let members: Vec<Id> = std::iter::once(own)
@@ -1769,6 +1781,7 @@ mod tests {
                 .apply(Msg::MessageCreated(v1::MessageCreated {
                     message: Some(message),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
         }
@@ -1867,6 +1880,7 @@ mod tests {
                 .apply(Msg::MessageCreated(v1::MessageCreated {
                     message: Some(message(*key, channel, "first")),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
         }
@@ -1900,6 +1914,7 @@ mod tests {
             .apply(Msg::MessageCreated(v1::MessageCreated {
                 message: Some(message(last, channel, "echo")),
                 nonce: Some("dedupe".into()),
+                followed: false,
             }))
             .unwrap();
         assert_eq!(store.read().messages[&channel].ordered().len(), 205);
@@ -1935,6 +1950,7 @@ mod tests {
             .apply(Msg::MessageCreated(v1::MessageCreated {
                 message: Some(message(Id::generate(), channel, "private")),
                 nonce: None,
+                followed: false,
             }))
             .unwrap();
         store
@@ -2078,6 +2094,7 @@ mod tests {
                 .apply(Msg::MessageCreated(v1::MessageCreated {
                     message: Some(message(key, channel_id, content)),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
         }
@@ -2121,6 +2138,7 @@ mod tests {
             .apply(Msg::MessageCreated(v1::MessageCreated {
                 message: Some(message(live, channel_id, "live")),
                 nonce: None,
+                followed: false,
             }))
             .unwrap();
         let contents = || {
@@ -2213,6 +2231,7 @@ mod tests {
             .apply(Msg::MessageCreated(v1::MessageCreated {
                 message: Some(message(keys[50], room, "new")),
                 nonce: None,
+                followed: false,
             }))
             .unwrap();
         let reads = store.read().read_states.clone();
@@ -2389,7 +2408,7 @@ mod tests {
                         // Messages in another channel are unrelated too.
                         Msg::MessageCreated(v1::MessageCreated {
                             message: Some(message(Id::generate(), other, "elsewhere")),
-                            nonce: None,
+                            ..Default::default()
                         }),
                     ] {
                         store.apply(event).unwrap();
@@ -2568,6 +2587,7 @@ mod tests {
                 .apply(Msg::MessageCreated(v1::MessageCreated {
                     message: Some(message(*key, channel, "live")),
                     nonce: None,
+                    followed: false,
                 }))
                 .unwrap();
         }

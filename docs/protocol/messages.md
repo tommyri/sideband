@@ -16,7 +16,7 @@ connection lifecycle, limits and REST are in the
 - [common.proto](#commonproto): [`Id`](#id), [`Timestamp`](#timestamp), [`Empty`](#empty), [`ErrorCode`](#errorcode), [`UserKind`](#userkind), [`User`](#user), [`PresenceStatus`](#presencestatus), [`Presence`](#presence), [`SetPresence`](#setpresence), [`Member`](#member), [`ServerInfo`](#serverinfo), [`SettingsChange`](#settingschange), [`SettingsFieldChange`](#settingsfieldchange), [`ServerSettingsChanged`](#serversettingschanged)
 - [emoji.proto](#emojiproto): [`CustomEmoji`](#customemoji), [`EmojiLimits`](#emojilimits), [`ListEmoji`](#listemoji), [`EmojiPage`](#emojipage), [`DeleteEmoji`](#deleteemoji), [`SetEmojiLimits`](#setemojilimits), [`EmojiCreated`](#emojicreated), [`EmojiDeleted`](#emojideleted), [`EmojiLimitsChanged`](#emojilimitschanged)
 - [envelope.proto](#envelopeproto): [`ClientEnvelope`](#clientenvelope), [`ServerEnvelope`](#serverenvelope), [`Ack`](#ack), [`GetConnectionStats`](#getconnectionstats), [`ConnectionStats`](#connectionstats), [`Error`](#error), [`MemberJoined`](#memberjoined), [`MemberLeft`](#memberleft), [`MemberUpdated`](#memberupdated), [`PresenceUpdated`](#presenceupdated)
-- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`CardPart`](#cardpart), [`Message`](#message), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
+- [messages.proto](#messagesproto): [`AttachmentState`](#attachmentstate), [`Attachment`](#attachment), [`LinkPreview`](#linkpreview), [`LinkDetails`](#linkdetails), [`EmojiRef`](#emojiref), [`EmojiBindings`](#emojibindings), [`CardPart`](#cardpart), [`Message`](#message), [`Topic`](#topic), [`PostGroup`](#postgroup), [`CreateWebhook`](#createwebhook), [`DeleteWebhook`](#deletewebhook), [`Webhook`](#webhook), [`SendMessage`](#sendmessage), [`PostTopic`](#posttopic), [`SetTopicFollowed`](#settopicfollowed), [`ListFollowedTopics`](#listfollowedtopics), [`FollowedTopic`](#followedtopic), [`FollowedTopics`](#followedtopics), [`TopicFollowChanged`](#topicfollowchanged), [`EditMessage`](#editmessage), [`DeleteMessage`](#deletemessage), [`Typing`](#typing), [`MarkRead`](#markread), [`MessageCreated`](#messagecreated), [`MessageUpdated`](#messageupdated), [`MessageDeleted`](#messagedeleted), [`TypingStarted`](#typingstarted), [`ReadState`](#readstate), [`ReadStateUpdated`](#readstateupdated)
 - [moderation.proto](#moderationproto): [`Invite`](#invite), [`CreateInvite`](#createinvite), [`RevokeInvite`](#revokeinvite), [`KickUser`](#kickuser), [`BanUser`](#banuser), [`UnbanUser`](#unbanuser), [`MoveUser`](#moveuser), [`ServerMuteUser`](#servermuteuser), [`InviteCreated`](#invitecreated), [`InviteRevoked`](#inviterevoked), [`Kicked`](#kicked), [`Banned`](#banned), [`ServerNotice`](#servernotice), [`SetMemberTimeout`](#setmembertimeout), [`GetPostingStatus`](#getpostingstatus), [`PostingStatus`](#postingstatus), [`MemberTimeoutChanged`](#membertimeoutchanged)
 - [reactions.proto](#reactionsproto): [`CustomReaction`](#customreaction), [`ReactionEmoji`](#reactionemoji), [`ReactionSummary`](#reactionsummary), [`AddReaction`](#addreaction), [`RemoveReaction`](#removereaction), [`ListReactions`](#listreactions), [`Reactor`](#reactor), [`ReactionPage`](#reactionpage), [`ReactionLimits`](#reactionlimits), [`ReactionSettings`](#reactionsettings), [`ReactionLimitsChanged`](#reactionlimitschanged), [`GetReactionLimits`](#getreactionlimits), [`SetReactionLimits`](#setreactionlimits), [`ReactionAdded`](#reactionadded), [`ReactionRemoved`](#reactionremoved)
 - [roles.proto](#rolesproto): [`Role`](#role), [`CreateRole`](#createrole), [`UpdateRole`](#updaterole), [`ExpectedRoleFields`](#expectedrolefields), [`MoveRole`](#moverole), [`DeleteRole`](#deleterole), [`SetUserRoles`](#setuserroles), [`ExpectedAssignments`](#expectedassignments), [`SetChannelOverride`](#setchanneloverride), [`ExpectedOverride`](#expectedoverride), [`RoleCreated`](#rolecreated), [`RoleUpdated`](#roleupdated), [`RoleDeleted`](#roledeleted), [`MemberRolesUpdated`](#memberrolesupdated)
@@ -936,6 +936,8 @@ One client control message.
 | `set_member_timeout` | 63 | [`SetMemberTimeout`](#setmembertimeout) | `oneof msg` |  |
 | `get_posting_status` | 64 | [`GetPostingStatus`](#getpostingstatus) | `oneof msg` |  |
 | `pause_stream` | 65 | [`PauseStream`](#pausestream) | `oneof msg` |  |
+| `set_topic_followed` | 66 | [`SetTopicFollowed`](#settopicfollowed) | `oneof msg` |  |
+| `list_followed_topics` | 67 | [`ListFollowedTopics`](#listfollowedtopics) | `oneof msg` |  |
 
 ### `ServerEnvelope`
 
@@ -988,6 +990,7 @@ One server control message.
 | `welcome_page_changed` | 41 | [`Empty`](#empty) | `oneof msg` | Refetch the authenticated, viewer-specific Welcome page. |
 | `upload_period_changed` | 42 | [`Empty`](#empty) | `oneof msg` | Refresh the period shown alongside pending message uploads. |
 | `member_timeout_changed` | 43 | [`MemberTimeoutChanged`](#membertimeoutchanged) | `oneof msg` |  |
+| `topic_follow_changed` | 44 | [`TopicFollowChanged`](#topicfollowchanged) | `oneof msg` |  |
 
 ### `Ack`
 
@@ -1018,6 +1021,7 @@ Positive response to a client request.
 | `welcome_page` | 20 | [`WelcomePage`](#welcomepage) | `oneof result` | ListWelcomePage returned this part of the sign-in state. |
 | `connection_stats` | 21 | [`ConnectionStats`](#connectionstats) | `oneof result` | The server's sending path to this authenticated connection only. |
 | `posting_status` | 22 | [`PostingStatus`](#postingstatus) | `oneof result` | GetPostingStatus returned the current restrictions for this viewer. |
+| `followed_topics` | 23 | [`FollowedTopics`](#followedtopics) | `oneof result` | `ListFollowedTopics` returned the caller's topics. |
 
 ### `GetConnectionStats`
 
@@ -1204,6 +1208,27 @@ A text message.
 | `gif_id` | 15 | `string` | `optional` | Gifbox post ID. No media URL or cached metadata. |
 | `card` | 16 | [`CardPart`](#cardpart) | `repeated` | Parts of the card shown instead of `content`, top to bottom. Empty without a card. Such a message has no link previews. |
 | `test` | 17 | `bool` |  | A webhook post that a manager sent from the settings to try it out. A post can't ask for this itself. Mark it for every reader. |
+| `topic` | 18 | [`Topic`](#topic) | `optional` | What members can follow to hear about more posts like this one. |
+| `group` | 19 | [`PostGroup`](#postgroup) | `optional` | Set when the message stands for posts that went out together. |
+
+### `Topic`
+
+Something members can follow. It belongs to one sender in one channel.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `id` | 1 | `bytes` |  | 16-byte ULID. |
+| `name` | 2 | `string` |  | The sender's newest name for it, one line. |
+
+### `PostGroup`
+
+The posts behind one message.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `count` | 1 | `uint32` |  | How many there were. With one post, show its line and no number. |
+| `label` | 2 | `string` |  | Words after the number, in the sender's language: `new episodes`. |
+| `lines` | 3 | `string` | `repeated` | One line for each post, in order. At most 20, even when `count` is higher. |
 
 ### `CreateWebhook`
 
@@ -1249,6 +1274,59 @@ Post a message. `nonce` lets the client match its own echo.
 | `emoji_bindings` | 6 | [`EmojiBindings`](#emojibindings) |  |  |
 | `gif_id` | 7 | `string` | `optional` | Selected Gifbox post. May accompany a caption or be sent alone. |
 | `card` | 8 | [`CardPart`](#cardpart) | `repeated` | Card shown instead of `content`. Bots only. `content` is then required and at most 2000 characters. |
+| `topic` | 9 | [`PostTopic`](#posttopic) | `optional` | What members can follow. Bots only. Does nothing in a DM. |
+
+### `PostTopic`
+
+A topic as its sender names it.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `name` | 1 | `string` |  | 1 to 80 characters on one line. An empty name leaves the topic out. |
+| `id` | 2 | `string` | `optional` | The sender's own ID for it, at most 100 characters. Absent uses the name. |
+
+### `SetTopicFollowed`
+
+Follow a topic, or stop.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `topic_id` | 1 | `bytes` |  | `Topic.id`. |
+| `followed` | 2 | `bool` |  |  |
+
+### `ListFollowedTopics`
+
+Ask for the topics the caller follows.
+
+No fields.
+
+### `FollowedTopic`
+
+A topic the caller follows.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `topic` | 1 | [`Topic`](#topic) |  |  |
+| `channel_id` | 2 | `bytes` |  | Channel its posts arrive in. |
+| `sender` | 3 | `string` |  | Name of the webhook or bot that posts them. |
+
+### `FollowedTopics`
+
+Every topic the caller follows in channels they can view, by name.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `topics` | 1 | [`FollowedTopic`](#followedtopic) | `repeated` |  |
+
+### `TopicFollowChanged`
+
+The caller followed or unfollowed a topic, on this device or another. Only
+their own connections get it.
+
+| Field | Number | Type | Label | Description |
+|---|---|---|---|---|
+| `topic_id` | 1 | `bytes` |  |  |
+| `followed` | 2 | `bool` |  |  |
 
 ### `EditMessage`
 
@@ -1294,6 +1372,7 @@ A message was created.
 |---|---|---|---|---|
 | `message` | 1 | [`Message`](#message) |  | The stored message. |
 | `nonce` | 2 | `string` | `optional` | `SendMessage.nonce` when the author is this client. Otherwise absent. |
+| `followed` | 3 | `bool` |  | The receiving member followed the message's topic when it was posted, so it counts as a mention for them. Nobody else is told. |
 
 ### `MessageUpdated`
 

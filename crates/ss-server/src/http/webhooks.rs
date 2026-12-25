@@ -3,12 +3,14 @@
 //! No bearer. The body must be `application/json` (415 otherwise) and at
 //! most 64 KiB. A wrong or revoked token is a 404, checked before the body.
 //! A post that can't be used is a 400 that says what to fix. The thirty-first post in a
-//! minute is 429 with `Retry-After`.
+//! minute is 429 with `Retry-After`. A post that joins a group is a 202, and has
+//! a higher limit.
 //!
-//! The settings use three more routes, for a session with `MANAGE_SERVER`,
+//! The settings use four more routes, for a session with `MANAGE_SERVER`,
 //! with the same body and answers. `POST …/{id}/preview` checks a post and
 //! returns what members would see, `…/preview/pictures/{index}` returns one
 //! of its pictures, and `…/{id}/test` posts it once, marked as a test.
+//! `…/{id}/groups/{group_id}/post` posts a waiting group early, without a body.
 
 use std::{sync::Arc, time::Duration};
 
@@ -31,7 +33,7 @@ use super::{
 use crate::{
     auth::Auth,
     cards::Problem,
-    handlers::{Error, PostError, Posted, Webhooks},
+    handlers::{Accepted, Error, PostError, Webhooks},
     perms::PermissionService,
     previews::Thumbnails,
 };
@@ -58,6 +60,10 @@ pub fn manager_router(
             post(preview_picture),
         )
         .route("/api/v1/webhooks/{webhook_id}/test", post(test))
+        .route(
+            "/api/v1/webhooks/{webhook_id}/groups/{group_id}/post",
+            post(post_now),
+        )
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(ManagerState {
             callers: AuditState { auth, perms },
@@ -86,6 +92,8 @@ async fn preview(
         "name": shown.name,
         "content": shown.content,
         "card": shown.card,
+        "topic": shown.topic,
+        "group": shown.group,
         "changes": shown.changes,
     })))
 }
@@ -116,18 +124,50 @@ async fn test(
     Path(webhook_id): Path<String>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<Value>, HttpError> {
+) -> Result<Response, HttpError> {
     let user = audit::caller(&state.callers, &headers).await?;
     let id = webhook_id.parse().map_err(|_| HttpError::NotFound)?;
     Ok(answer(&state.webhooks.test(user, id, &body).await?))
 }
 
-fn answer(posted: &Posted) -> Json<Value> {
-    let mut answer = json!({ "id": posted.id.to_string() });
-    if !posted.changes.is_empty() {
-        answer["changes"] = json!(posted.changes);
+async fn post_now(
+    State(state): State<ManagerState>,
+    Path((webhook_id, group_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, HttpError> {
+    let user = audit::caller(&state.callers, &headers).await?;
+    let id = webhook_id.parse().map_err(|_| HttpError::NotFound)?;
+    let group = group_id.parse().map_err(|_| HttpError::NotFound)?;
+    let posted = state
+        .webhooks
+        .post_now(user, id, group)
+        .await
+        .map_err(PostError::from)?;
+    Ok(Json(json!({ "id": posted.to_string() })))
+}
+
+fn answer(accepted: &Accepted) -> Response {
+    let (status, mut answer, changes) = match accepted {
+        Accepted::Posted(posted) => (
+            StatusCode::OK,
+            json!({ "id": posted.id.to_string() }),
+            posted.changes.as_slice(),
+        ),
+        Accepted::Waiting { waiting, changes } => (
+            StatusCode::ACCEPTED,
+            json!({
+                "waiting": waiting.posts,
+                "postsAt": chrono::DateTime::from_timestamp_millis(waiting.post_at)
+                    .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+            }),
+            changes.as_slice(),
+        ),
+        Accepted::Repeated => (StatusCode::OK, json!({ "repeated": true }), [].as_slice()),
+    };
+    if !changes.is_empty() {
+        answer["changes"] = json!(changes);
     }
-    Json(answer)
+    (status, Json(answer)).into_response()
 }
 
 async fn execute(
@@ -135,7 +175,7 @@ async fn execute(
     Path((webhook_id, token)): Path<(String, String)>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<Value>, HttpError> {
+) -> Result<Response, HttpError> {
     let id = webhook_id.parse::<Id>().map_err(|_| HttpError::NotFound)?;
     if !has_content_type(&headers, "application/json") {
         return Err(HttpError::Unsupported);

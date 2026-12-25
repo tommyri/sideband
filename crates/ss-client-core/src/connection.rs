@@ -1977,6 +1977,7 @@ mod tests {
             revised_message(&Event::MessageCreated(v1::MessageCreated {
                 message: message(None),
                 nonce: None,
+                followed: false,
             })),
             None
         );
@@ -2115,6 +2116,7 @@ mod tests {
             v1::server_envelope::Msg::MessageCreated(v1::MessageCreated {
                 message: Some(mention.clone()),
                 nonce: None,
+                followed: false,
             })
         };
         assert!(
