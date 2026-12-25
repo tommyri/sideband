@@ -106,7 +106,7 @@ async function upload(batch: string, { key, file }: Upload) {
     if (running.has(key))
       patchItems(batch, (item) => (item.key === key ? { ...item, ...patch } : item))
   }
-  const { server, channel } = useBatches.getState()[batch]!
+  const { server, channel, account } = useBatches.getState()[batch]!
   let { servers } = useAppStore.getState()
   try {
     const data = await fileData(file)
@@ -117,6 +117,7 @@ async function upload(batch: string, { key, file }: Upload) {
     const id = await transferFile({
       transfer: key,
       server,
+      account,
       channel,
       filename: file.name,
       data,
@@ -125,7 +126,8 @@ async function upload(batch: string, { key, file }: Upload) {
     update({ status: 'ready', id, uploadedAt: Date.now() })
   } catch (e) {
     if (errorCode(e) === 'disconnected') {
-      // Nothing was sent. The change of status can still be on its way here.
+      // Nothing was sent: the connection is gone, or is another account's. The
+      // change of status can still be on its way here.
       if (servers === useAppStore.getState().servers) refusing.add(server)
       update({ status: 'reading' })
     } else update({ status: 'error', error: errorText(e) })

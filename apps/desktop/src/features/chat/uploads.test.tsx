@@ -44,6 +44,8 @@ let transfers: Transfer[] = []
 // Whether the shell has a connection. It can notice an outage, and its end,
 // before the window hears of it.
 let online = true
+// The account the shell is signed in with. It can change before the window hears of it.
+let signedIn = 'me'
 const transfer = (name: string) => transfers.filter((item) => item.filename === name).at(-1)!
 const started = () => transfers.map((item) => item.filename)
 const cancelled = () =>
@@ -84,6 +86,7 @@ beforeEach(() => {
   server = `up${++count}`
   transfers = []
   online = true
+  signedIn = 'me'
   useAppStore.setState({ servers: [summary()] })
   useVoiceStore.setState({ views: { [server]: view() } })
   vi.mocked(sendMessage).mockClear()
@@ -92,7 +95,10 @@ beforeEach(() => {
     .mockImplementation(async (command, args) => {
       if (command !== 'attachment_transfer') return undefined
       if (!online) throw { code: 'disconnected', message: 'client is disconnected' }
-      const request = args!.request as Omit<Transfer, 'resolve' | 'reject'>
+      const { account, ...request } = args!.request as Omit<Transfer, 'resolve' | 'reject'> & {
+        account?: string
+      }
+      if (account !== signedIn) throw { code: 'disconnected', message: 'Another account' }
       return new Promise((resolve, reject) => transfers.push({ ...request, resolve, reject }))
     })
 })
@@ -269,6 +275,19 @@ it.each<[string, () => void]>([
   disconnect()
   expect(hasUploadDraft(key('general'))).toBe(true)
   change()
+  expect(hasUploadDraft(key('general'))).toBe(false)
+  expect(started()).toEqual(['notes.txt'])
+})
+
+it('uploads nothing as another account that connects before the window knows who it is', async () => {
+  await leaveUploading('general', file())
+  disconnect()
+  online = true
+  signedIn = 'second'
+  setServers(summary({ stamp: undefined }))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  expect(started()).toEqual(['notes.txt'])
+  setServers(summary({ stamp: account('second') }))
   expect(hasUploadDraft(key('general'))).toBe(false)
   expect(started()).toEqual(['notes.txt'])
 })
