@@ -1,4 +1,5 @@
-//! Voice changes reach every session in the order they happened.
+//! Voice changes reach every session in the order they happened, and no
+//! session hears of anything in a channel before the channel itself.
 //!
 //! Each test signs real clients in and replays what they were sent the way a
 //! client does. A [`Gate`](crate::handlers::bots::Gate) stops a command or a
@@ -33,6 +34,8 @@ use super::Server;
 use crate::{
     auth,
     db::{self, NewInvite, invites},
+    handlers::bots::create_account,
+    snapshot,
 };
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -96,18 +99,7 @@ impl World {
             .unwrap()
             .id
             .clone();
-        let created = ada
-            .command(Msg::CreateChannel(v1::CreateChannel {
-                kind: i32::from(v1::ChannelKind::Voice),
-                name: "stage".into(),
-                position: 2,
-                voice: Some(v1::VoiceSettings {
-                    profile: i32::from(v1::VoiceProfile::Voice),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }))
-            .await;
+        let created = ada.command(create(v1::ChannelKind::Voice, "stage")).await;
         let Ok(Some(v1::ack::Result::ChannelId(stage))) = created else {
             panic!("no channel: {created:?}");
         };
@@ -173,25 +165,40 @@ impl World {
         }
     }
 
-    /// Reads each client up to a mark published now, then requires each one's
-    /// picture of who is in voice to be the server's own.
-    async fn agree(&self, people: &mut [&mut Person]) {
+    /// Publishes a mark that every client is sent.
+    fn mark(&self) -> String {
         let mark = Id::generate().to_string();
         self.server.bus.publish(
             None,
             Event::ServerNotice(v1::ServerNotice { text: mark.clone() }),
         );
+        mark
+    }
+
+    /// Reads each client up to a mark published now, then requires each one's
+    /// picture of who is in voice to be the server's own.
+    async fn agree(&self, people: &mut [&mut Person]) {
+        let mark = self.mark();
         for person in people {
             person.read_to(&mark).await;
             let mut now = v1::Snapshot::default();
             self.server.voice.fill(&mut now, person.user);
             assert_eq!(person.picture(), Picture::of(&now));
+            person.knew_every_channel();
         }
     }
 
     async fn settle(&self, cast: &mut Cast) {
         self.agree(&mut [&mut cast.ada, &mut cast.bea, &mut cast.cyd])
             .await;
+    }
+
+    /// The id of a channel that may not have been announced yet.
+    async fn channel(&self, name: &str) -> Bytes {
+        let mut conn = self.pool.read().await.unwrap();
+        let listed = db::channels::list_guild(&mut conn).await.unwrap();
+        let channel = listed.iter().find(|channel| channel.name == name);
+        id_to_bytes(channel.unwrap().id)
     }
 
     async fn sql(&self, statement: &'static str) {
@@ -332,8 +339,37 @@ impl Person {
         picture
     }
 
+    /// Requires every event that names a channel to come while the client has
+    /// that channel. Clients drop the ones that do not.
+    fn knew_every_channel(&self) {
+        let mut known = channel_ids(&self.welcome.channels);
+        for event in &self.seen {
+            follow_channels(&mut known, event);
+            if !matches!(event, Event::ChannelDeleted(_))
+                && let Some(channel) = snapshot::event_channel(event)
+            {
+                assert!(known.contains(&id_to_bytes(channel)), "unknown: {event:?}");
+            }
+        }
+    }
+
+    fn position(&self, what: impl Fn(&Event) -> bool) -> usize {
+        self.seen.iter().position(what).expect("never sent")
+    }
+
     /// Folds what was seen so far into the starting point.
     fn forget(&mut self) {
+        let mut known = channel_ids(&self.welcome.channels);
+        for event in &self.seen {
+            follow_channels(&mut known, event);
+        }
+        self.welcome.channels = known
+            .into_iter()
+            .map(|id| v1::Channel {
+                id,
+                ..Default::default()
+            })
+            .collect();
         let mut voice = std::mem::take(&mut self.welcome.voice_states);
         let mut tracks = std::mem::take(&mut self.welcome.tracks);
         for event in self.seen.drain(..) {
@@ -376,6 +412,53 @@ impl Person {
             })
             .collect()
     }
+}
+
+fn channel_ids(channels: &[v1::Channel]) -> BTreeSet<Bytes> {
+    channels.iter().map(|channel| channel.id.clone()).collect()
+}
+
+fn follow_channels(known: &mut BTreeSet<Bytes>, event: &Event) {
+    match event {
+        Event::ChannelCreated(created) => {
+            known.insert(created.channel.as_ref().unwrap().id.clone());
+        }
+        Event::ChannelDeleted(deleted) => {
+            known.remove(&deleted.channel.as_ref().unwrap().id);
+        }
+        _ => {}
+    }
+}
+
+fn is_message(event: &Event) -> bool {
+    matches!(event, Event::MessageCreated(_))
+}
+
+fn create(kind: v1::ChannelKind, name: &str) -> Msg {
+    Msg::CreateChannel(v1::CreateChannel {
+        kind: i32::from(kind),
+        name: name.into(),
+        position: 3,
+        voice: (kind == v1::ChannelKind::Voice).then(|| v1::VoiceSettings {
+            profile: i32::from(v1::VoiceProfile::Voice),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+fn delete(channel: &Bytes) -> Msg {
+    Msg::DeleteChannel(v1::DeleteChannel {
+        channel_id: channel.clone(),
+    })
+}
+
+fn say(channel: &Bytes) -> Msg {
+    Msg::SendMessage(v1::SendMessage {
+        channel_id: channel.clone(),
+        content: "hello".into(),
+        ..Default::default()
+    })
 }
 
 fn join(room: &Bytes) -> Msg {
@@ -686,4 +769,149 @@ async fn the_last_presence_announced_is_the_current_one() {
             assert_eq!(last, Some(kept));
         }
     }
+}
+
+/// The message is already waiting when the member's own command, which made
+/// the channel visible to them, is answered.
+#[tokio::test]
+async fn a_message_waiting_behind_a_reply_follows_its_new_channel() {
+    let (world, mut cast) = World::new().await;
+    let (reached, release) = world.server.reply_gate.arm();
+    let request = cast.ada.send(create(v1::ChannelKind::Text, "news")).await;
+    reached.await.unwrap();
+    let news = world.channel("news").await;
+    cast.bea.command(say(&news)).await.unwrap();
+    release.send(()).unwrap();
+    cast.ada.reply(request).await.unwrap();
+
+    world.settle(&mut cast).await;
+    for person in [&cast.ada, &cast.cyd] {
+        person.position(is_message);
+    }
+}
+
+/// The channel exists, but the command that made it has told nobody yet.
+#[tokio::test]
+async fn a_message_in_a_channel_nobody_was_told_of_follows_it() {
+    let (world, mut cast) = World::new().await;
+    let (reached, release) = world.server.effect_gate.arm();
+    let request = cast.ada.send(create(v1::ChannelKind::Text, "news")).await;
+    reached.await.unwrap();
+    let news = world.channel("news").await;
+    cast.bea.command(say(&news)).await.unwrap();
+    world.settle(&mut cast).await;
+    for person in [&cast.ada, &cast.cyd] {
+        person.position(is_message);
+    }
+    release.send(()).unwrap();
+    cast.ada.reply(request).await.unwrap();
+    world.settle(&mut cast).await;
+    for person in [&cast.ada, &cast.bea, &cast.cyd] {
+        let created = person.seen.iter().filter(|event| {
+            matches!(event, Event::ChannelCreated(created)
+                if created.channel.as_ref().unwrap().id == news)
+        });
+        assert_eq!(created.count(), 1, "announced once");
+    }
+}
+
+/// The joining session takes its own seat from the bus right after the reply.
+#[tokio::test]
+async fn a_seat_in_a_room_nobody_was_told_of_follows_the_room() {
+    let (world, mut cast) = World::new().await;
+    let (reached, release) = world.server.effect_gate.arm();
+    let request = cast.ada.send(create(v1::ChannelKind::Voice, "attic")).await;
+    reached.await.unwrap();
+    let attic = world.channel("attic").await;
+    cast.bea.command(join(&attic)).await.unwrap();
+    assert_eq!(cast.bea.seen, [], "before the reply");
+    world.settle(&mut cast).await;
+    let order = vec![None, Some(attic)];
+    assert_eq!(cast.announced(), [order.clone(), order.clone(), order]);
+    release.send(()).unwrap();
+    cast.ada.reply(request).await.unwrap();
+    world.settle(&mut cast).await;
+}
+
+/// Showing a new channel early must not take a deleted room away early:
+/// the members in it leave first.
+#[tokio::test]
+async fn members_leave_a_deleted_room_before_it_goes() {
+    let (world, mut cast) = World::new().await;
+    let mut phone = world.sign_in("ada", "").await;
+    let (reached, release_delete) = world.server.effect_gate.arm();
+    let deleting = cast.ada.send(delete(&cast.general.clone())).await;
+    reached.await.unwrap();
+    let (reached, release_create) = world.server.effect_gate.arm();
+    let creating = phone.send(create(v1::ChannelKind::Text, "news")).await;
+    reached.await.unwrap();
+    let news = world.channel("news").await;
+    cast.bea.command(say(&news)).await.unwrap();
+    let mark = world.mark();
+    for person in [&mut cast.ada, &mut cast.bea, &mut cast.cyd, &mut phone] {
+        person.read_to(&mark).await;
+    }
+    release_delete.send(()).unwrap();
+    cast.ada.reply(deleting).await.unwrap();
+    release_create.send(()).unwrap();
+    phone.reply(creating).await.unwrap();
+
+    // The other sessions drop the room when their pending diff is due.
+    for person in [&mut cast.ada, &mut cast.bea, &mut cast.cyd, &mut phone] {
+        while !person
+            .seen
+            .iter()
+            .any(|event| matches!(event, Event::ChannelDeleted(_)))
+        {
+            let frame = person.frame().await;
+            person.seen.push(frame.msg.unwrap());
+        }
+        let gone = person.position(|event| matches!(event, Event::ChannelDeleted(_)));
+        let track = person.position(|event| matches!(event, Event::TrackRemoved(_)));
+        let seat = person.position(
+            |event| matches!(event, Event::VoiceStateUpdated(state) if state.channel_id.is_none()),
+        );
+        assert!(track < gone && seat < gone, "{:?}", person.seen);
+        person.position(is_message);
+    }
+    world.settle(&mut cast).await;
+}
+
+/// Bot event streams follow the same rule.
+#[tokio::test]
+async fn a_bot_stream_shows_a_channel_before_its_first_message() {
+    let (world, mut cast) = World::new().await;
+    let (_, _, token) = create_account(
+        &world.pool,
+        None,
+        "herald",
+        "",
+        ss_core::Permissions::VIEW_CHANNEL,
+    )
+    .await
+    .unwrap();
+    let bot = world.server.bot_caller(&token).await.unwrap();
+    let mut stream = world
+        .server
+        .bot_events(bot, super::bots::StreamFilter::default())
+        .await
+        .unwrap_or_else(|_| panic!("stream refused"));
+    let welcome = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
+    assert!(matches!(welcome.msg, Some(Event::Welcome(_))));
+
+    let (reached, release) = world.server.effect_gate.arm();
+    let request = cast.ada.send(create(v1::ChannelKind::Text, "news")).await;
+    reached.await.unwrap();
+    let news = world.channel("news").await;
+    cast.bea.command(say(&news)).await.unwrap();
+    let first = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
+    assert!(
+        matches!(&first.msg, Some(Event::ChannelCreated(created))
+            if created.channel.as_ref().unwrap().id == news),
+        "{first:?}"
+    );
+    let second = timeout(DEADLINE, stream.recv()).await.unwrap().unwrap();
+    assert!(second.msg.as_ref().is_some_and(is_message), "{second:?}");
+    release.send(()).unwrap();
+    cast.ada.reply(request).await.unwrap();
 }

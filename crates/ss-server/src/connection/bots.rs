@@ -27,7 +27,7 @@ use tokio::{
 };
 
 use super::{
-    AuthedContext, Server, View, announce_direct, apply_direct, channel_event, direct_channel,
+    AuthedContext, Server, View, announce_channel, apply_direct, channel_event, direct_channel,
     event_frame, publish, refreshes_guild, replies, sync_channels, welcome_envelope,
 };
 use crate::{
@@ -286,10 +286,7 @@ impl Server {
             return Ok(());
         }
         if let Some(channel) = snapshot::event_channel(msg) {
-            if view.refresh_at.is_some() {
-                sync_channels(self, context, view, outbound).await?;
-            }
-            announce_direct(self, context, view, outbound, channel).await?;
+            announce_channel(self, context, view, outbound, msg, channel).await?;
         }
         if !snapshot::delivers(&self.perms, context.user_id, msg)
             || !admit_voice(seen, msg)
