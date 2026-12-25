@@ -44,28 +44,51 @@ pub(crate) struct Waiting {
     pub post_at: i64,
 }
 
-/// Remembers `post_id`. `false` when the webhook used it in the last 30 days.
-pub(crate) async fn remember(
+/// Whether the webhook used `post_id` in the last 30 days, and the message it
+/// made. A post that joined a group has none.
+pub(crate) async fn used(
     conn: &mut SqliteConnection,
     webhook: Id,
     post_id: &str,
     now: Timestamp,
-) -> Result<bool, Error> {
+) -> Result<Option<Option<Id>>, Error> {
+    db(sqlx::query_scalar(
+        "SELECT message_id FROM webhook_post_ids
+         WHERE webhook_id = ? AND post_id = ? AND created_at >= ?",
+    )
+    .bind(webhook)
+    .bind(post_id)
+    .bind(now.as_millis().saturating_sub(REMEMBERED))
+    .fetch_optional(&mut *conn)
+    .await)
+}
+
+/// Remembers `post_id`, which isn't [`used`]. Do it in the transaction that
+/// saves the post.
+pub(crate) async fn remember(
+    conn: &mut SqliteConnection,
+    webhook: Id,
+    post_id: &str,
+    message: Option<Id>,
+    now: Timestamp,
+) -> Result<(), Error> {
     db(
         sqlx::query("DELETE FROM webhook_post_ids WHERE created_at < ?")
             .bind(now.as_millis().saturating_sub(REMEMBERED))
             .execute(&mut *conn)
             .await,
     )?;
-    let done = db(sqlx::query(
-        "INSERT OR IGNORE INTO webhook_post_ids (webhook_id, post_id, created_at) VALUES (?, ?, ?)",
+    db(sqlx::query(
+        "INSERT OR REPLACE INTO webhook_post_ids (webhook_id, post_id, message_id, created_at)
+         VALUES (?, ?, ?, ?)",
     )
     .bind(webhook)
     .bind(post_id)
+    .bind(message)
     .bind(now.as_millis())
     .execute(&mut *conn)
     .await)?;
-    Ok(done.rows_affected() > 0)
+    Ok(())
 }
 
 /// Adds a post to its group, or starts one. `None` when the webhook has too
@@ -383,7 +406,11 @@ mod tests {
         let day = 24 * 60 * MINUTE;
         for (at, new) in [(0, true), (30 * day, false), (30 * day + 1, true)] {
             let now = Timestamp::from_millis(NOW + at);
-            assert_eq!(remember(&mut conn, hook, "a", now).await.unwrap(), new);
+            let found = used(&mut conn, hook, "a", now).await.unwrap();
+            assert_eq!(found.is_none(), new);
+            if new {
+                remember(&mut conn, hook, "a", None, now).await.unwrap();
+            }
         }
     }
 }

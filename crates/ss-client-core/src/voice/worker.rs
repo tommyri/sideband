@@ -20,6 +20,7 @@ use ss_audio::{
     vad::Vad,
 };
 use ss_core::VoiceProfile;
+use tokio::sync::watch;
 
 use crate::{
     ClientEvent,
@@ -29,7 +30,7 @@ use crate::{
 use super::{
     AudioConfig, AudioSource, Cue, DeviceBackend, TalkGate, VoiceDeviceState,
     graph::{GraphSnapshot, TrackSpec, VoiceGraph},
-    host::{self, Duplex, DuplexConfig, Host, Hosts, Input, Output},
+    host::{Duplex, DuplexConfig, Host, Hosts, Input, Output},
     playback::Playback,
 };
 
@@ -160,12 +161,41 @@ impl Shared {
     }
 }
 
+/// Workers that were told to stop, each until its thread has ended and closed
+/// its devices. For the whole process, as the devices are: the next session
+/// can be on another server.
+static STOPPING: Mutex<Vec<watch::Receiver<()>>> = Mutex::new(Vec::new());
+
+/// Wait until every voice session that was stopped or given up has closed its
+/// devices. Call this before opening devices again.
+///
+/// Dropping a [`super::VoiceSession`], or one that is starting, does not wait
+/// for them, because opening a device can take a while.
+pub async fn released() {
+    loop {
+        let next = {
+            let mut stopping = STOPPING.lock();
+            stopping.retain(running);
+            stopping.first().cloned()
+        };
+        let Some(mut worker) = next else { return };
+        // Nothing is ever sent. The error is the thread's end.
+        while worker.changed().await.is_ok() {}
+    }
+}
+
+fn running(worker: &watch::Receiver<()>) -> bool {
+    worker.has_changed().is_ok()
+}
+
 pub(super) struct WorkerHandle {
     pub updates: SyncSender<Update>,
     pub incoming: SyncSender<IncomingMedia>,
     pub shared: Arc<Shared>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// Closed when the thread ends.
+    ended: watch::Receiver<()>,
 }
 
 impl WorkerHandle {
@@ -178,7 +208,11 @@ impl WorkerHandle {
     }
 
     pub fn stop(&self) {
-        self.stop.store(true, Ordering::Release);
+        if !self.stop.swap(true, Ordering::AcqRel) {
+            let mut stopping = STOPPING.lock();
+            stopping.retain(running);
+            stopping.push(self.ended.clone());
+        }
     }
 
     pub async fn shutdown(mut self) {
@@ -202,6 +236,7 @@ pub(super) async fn start(
     opening: Opening,
     media: MediaLink,
     events: tokio::sync::broadcast::Sender<ClientEvent>,
+    hosts: Hosts,
 ) -> Result<WorkerHandle, String> {
     let (updates, update_rx) = mpsc::sync_channel(256);
     let (incoming, incoming_rx) = mpsc::sync_channel(1024);
@@ -216,12 +251,15 @@ pub(super) async fn start(
         config: Mutex::new(config.clone()),
     });
     let stop = Arc::new(AtomicBool::new(false));
+    let (running, ended) = watch::channel(());
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     let thread_shared = Arc::clone(&shared);
     let thread_stop = Arc::clone(&stop);
     let thread = thread::Builder::new()
         .name("ss-client-voice".to_owned())
         .spawn(move || {
+            // Dropped last, after the devices, also in a panic.
+            let _running = running;
             let result = Runtime::new(
                 profile,
                 bitrate,
@@ -233,7 +271,7 @@ pub(super) async fn start(
                 incoming_rx,
                 thread_shared,
                 thread_stop,
-                host::system(),
+                hosts,
             );
             match result {
                 Ok(mut runtime) => {
@@ -246,16 +284,20 @@ pub(super) async fn start(
             }
         })
         .map_err(|error| error.to_string())?;
+    // Before the wait: the caller can give up while the devices open, and
+    // dropping the handle is what stops the thread then.
+    let handle = WorkerHandle {
+        updates,
+        incoming,
+        shared,
+        stop,
+        thread: Some(thread),
+        ended,
+    };
     match ready_rx.await {
-        Ok(Ok(())) => Ok(WorkerHandle {
-            updates,
-            incoming,
-            shared,
-            stop,
-            thread: Some(thread),
-        }),
+        Ok(Ok(())) => Ok(handle),
         Ok(Err(error)) => {
-            let _ = thread.join();
+            handle.shutdown().await;
             Err(error)
         }
         Err(_) => Err("voice worker stopped during startup".to_owned()),
@@ -1029,9 +1071,15 @@ impl Runtime {
         let (chain, vad) = build_processing(&config, graph.channels())?;
         let devices = if config.source == AudioSource::Device {
             let capture_config = graph_config(graph.channels(), &config);
+            let host = hosts();
+            // Finding the devices takes a while. Do not open the microphone
+            // for someone who has left meanwhile.
+            if stop.load(Ordering::Acquire) {
+                return Err("the voice session was given up".to_owned());
+            }
             Some(match opening {
-                Opening::Chosen => open_devices(hosts(), &config, capture_config, &events)?,
-                Opening::Available => open_previous(hosts(), &config, capture_config, &events),
+                Opening::Chosen => open_devices(host, &config, capture_config, &events)?,
+                Opening::Available => open_previous(host, &config, capture_config, &events),
             })
         } else {
             None
@@ -1966,12 +2014,89 @@ mod tests {
     use ss_core::Id;
 
     use super::{
-        super::graph::tests::{Expected, assert_bursts},
+        super::{
+            graph::tests::{Expected, assert_bursts},
+            host::{self, mock},
+        },
         *,
     };
 
     const HANGOVER: usize = 5;
     const PRE_ROLL: usize = ss_audio::vad::PRE_ROLL_FRAMES;
+
+    /// Its devices would otherwise stay open with nobody left to close them.
+    #[tokio::test]
+    async fn a_start_that_is_given_up_stops_its_worker() {
+        let media = MediaLink::new();
+        let (events, _) = tokio::sync::broadcast::channel(8);
+        let config = AudioConfig {
+            source: AudioSource::Test,
+            ..AudioConfig::default()
+        };
+        let starting = start(
+            VoiceProfile::Voice,
+            64_000,
+            config,
+            Opening::Chosen,
+            media,
+            events.clone(),
+            host::system(),
+        );
+        // The first poll starts the thread, which holds the other sender.
+        tokio::select! {
+            biased;
+            _ = starting => {}
+            () = std::future::ready(()) => {}
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while events.strong_count() > 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the worker kept running");
+    }
+
+    /// Leaving does not wait for a start that it ends, so that start can still
+    /// be looking for the devices. It must not open them any more, and whoever
+    /// wants them next waits for it.
+    #[tokio::test]
+    async fn a_start_that_is_given_up_opens_no_microphone() {
+        let world = mock::world(&["mic"], &["speaker"]);
+        let (found, looking) = mpsc::channel::<()>();
+        let looking = Mutex::new(looking);
+        let hosts = mock::hosts(&world);
+        let (events, mut errors) = tokio::sync::broadcast::channel(8);
+        let starting = start(
+            VoiceProfile::Voice,
+            64_000,
+            AudioConfig::default(),
+            Opening::Chosen,
+            MediaLink::new(),
+            events,
+            Arc::new(move || {
+                let _ = looking.lock().recv();
+                hosts()
+            }),
+        );
+        tokio::select! {
+            biased;
+            _ = starting => panic!("no device was found yet"),
+            () = std::future::ready(()) => {}
+        }
+        let mut released = std::pin::pin!(released());
+        tokio::select! {
+            biased;
+            () = &mut released => panic!("the devices were not released yet"),
+            () = std::future::ready(()) => {}
+        }
+        found.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), released)
+            .await
+            .expect("the devices were never released");
+        assert_eq!(world.lock().opens, []);
+        assert!(errors.try_recv().is_err(), "nobody waits for this error");
+    }
 
     fn runtime(profile: VoiceProfile, gate: TalkGate) -> Runtime {
         let config = AudioConfig {
@@ -2579,7 +2704,7 @@ mod tests {
         };
 
         use super::{
-            super::host::mock::{self, Shared as World},
+            mock::{self, Shared as World},
             *,
         };
 

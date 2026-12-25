@@ -2,7 +2,7 @@ import { Headphones, HeadphoneOff, Mic, MicOff, PhoneOff } from 'lucide-react'
 import { useAppStore } from '../../store/app-store'
 import { leaveVoice, voiceControl } from './api'
 import { useJoinAudio } from './joinAudio'
-import { runVoice, useVoiceStore } from './store'
+import { leaveNow, runVoice, useVoiceStore } from './store'
 
 export function MicrophoneButtons() {
   const active = useVoiceStore((s) => s.active)
@@ -52,7 +52,6 @@ export function MicrophoneButtons() {
 }
 
 export function LeaveButton({ label = false }: { label?: boolean }) {
-  const busy = useVoiceStore((s) => s.busy)
   async function leave() {
     const { recovery } = useVoiceStore.getState()
     try {
@@ -67,8 +66,7 @@ export function LeaveButton({ label = false }: { label?: boolean }) {
       className="button call-leave"
       aria-label="Leave voice"
       title="Leave voice"
-      disabled={busy}
-      onClick={() => void runVoice(leave)}
+      onClick={() => void leaveNow(leave)}
     >
       <PhoneOff size={20} />
       {label && 'Leave voice'}

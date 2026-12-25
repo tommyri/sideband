@@ -163,7 +163,13 @@ fn answer(accepted: &Accepted) -> Response {
             }),
             changes.as_slice(),
         ),
-        Accepted::Repeated => (StatusCode::OK, json!({ "repeated": true }), [].as_slice()),
+        Accepted::Repeated(first) => {
+            let mut answer = json!({ "repeated": true });
+            if let Some(id) = first {
+                answer["id"] = json!(id.to_string());
+            }
+            (StatusCode::OK, answer, [].as_slice())
+        }
     };
     if !changes.is_empty() {
         answer["changes"] = json!(changes);

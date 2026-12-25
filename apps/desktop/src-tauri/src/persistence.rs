@@ -35,6 +35,10 @@ struct Data {
     // Credential identifiers only. The values themselves are in the OS vault.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     password_items: BTreeMap<String, BTreeMap<String, String>>,
+    // Identifiers of saved passwords for removed servers that the OS vault
+    // still has to delete.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    forgotten_passwords: std::collections::BTreeSet<String>,
     last: Option<String>,
     #[serde(default)]
     volumes: BTreeMap<String, f32>,
@@ -161,13 +165,18 @@ impl DesktopStorage {
             .get(slot)
             .cloned()
     }
-    pub(crate) fn password_profiles(&self, server: &ServerId) -> Vec<String> {
-        self.data()
-            .password_items
-            .get(server.as_str())
-            .map(|items| items.keys().cloned().collect())
-            .unwrap_or_default()
+    /// Vault items left over from removed servers.
+    pub(crate) fn forgotten_passwords(&self) -> Vec<String> {
+        self.data().forgotten_passwords.iter().cloned().collect()
     }
+    /// The vault no longer holds this item.
+    pub(crate) fn password_cleared(&self, item: &str) -> Result<(), Error> {
+        self.update(|data| {
+            data.forgotten_passwords.remove(item);
+        })
+    }
+    /// Saving a password again keeps its vault item, even if removing the
+    /// server earlier left that item to be deleted.
     pub(crate) fn set_password_item(
         &self,
         server: &ServerId,
@@ -180,6 +189,7 @@ impl DesktopStorage {
                 .entry(server.as_str().into())
                 .or_default();
             if let Some(item) = item {
+                data.forgotten_passwords.remove(&item);
                 items.insert(slot.into(), item);
             } else {
                 items.remove(slot);
@@ -268,10 +278,13 @@ impl DesktopStorage {
         Ok(found)
     }
 
+    #[cfg(test)]
     pub fn remove(&self, id: &str) -> Result<(), Error> {
         self.forget_server(id, false)
     }
 
+    /// Forget a server and every password saved for it, in one write. The
+    /// vault may be locked now, so its items are only listed for deletion.
     pub fn forget_server(&self, id: &str, keep_accounts: bool) -> Result<(), Error> {
         self.update(|data| {
             if keep_accounts {
@@ -282,6 +295,12 @@ impl DesktopStorage {
             data.sessions.remove(id);
             data.sessions
                 .retain(|key, _| !key.starts_with(&format!("{id}/profile/")));
+            data.forgotten_passwords.extend(
+                data.password_items
+                    .remove(id)
+                    .into_iter()
+                    .flat_map(BTreeMap::into_values),
+            );
             if data.last.as_deref() == Some(id) {
                 data.last = None;
             }

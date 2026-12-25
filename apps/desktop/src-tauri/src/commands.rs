@@ -675,7 +675,7 @@ async fn publish_session(
         if let Some(profile) = profile {
             profile.check(key, true)?;
         }
-        crate::voice::stop(state, Some(key.as_str())).await?;
+        crate::voice::stop(state, Some(key.as_str())).await;
         let publication = state.emoji.store.publication(key).await;
         Ok::<_, ApiError>((write, operation, publication))
     }
@@ -852,7 +852,7 @@ pub(crate) async fn disconnect_session(
     {
         return Ok(());
     }
-    crate::voice::stop(state, Some(server_id)).await?;
+    crate::voice::stop(state, Some(server_id)).await;
     let client = state.clients().remove(&id);
     if let Some(client) = client {
         state.directory_changed();

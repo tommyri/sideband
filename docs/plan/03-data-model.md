@@ -66,6 +66,7 @@ audit_log        (id PK, actor_id FK NULL, action TEXT, target_kind TEXT,
 webhooks         (id PK, channel_id FK, name, token_hash UNIQUE, created_by FK,
                   created_at, revoked_at NULL)
 webhook_post_ids (webhook_id FK, post_id TEXT, created_at,
+                  message_id FK NULL /*0029; NULL: joined a group*/,
                   PRIMARY KEY(webhook_id, post_id))  -- 0028: kept 30 days
 waiting_groups   (id PK, webhook_id FK, key TEXT, name, post TEXT /*json: the newest post*/,
                   posts INTEGER, first_at, post_at, closed INTEGER)  -- 0028

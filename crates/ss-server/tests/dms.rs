@@ -355,6 +355,70 @@ async fn unread_counts_skip_own_messages_and_follow_reads_on_every_device() {
     assert_eq!(acting.unread_count, 0);
 }
 
+/// Two sessions of one member mark the same conversation in either order. An
+/// older position arriving last changes nothing: both sessions are told the
+/// stored position and its counts, and the next sign-in agrees.
+#[tokio::test]
+async fn an_older_read_position_never_replaces_a_newer_one() {
+    // Guild channels report mentions only.
+    for direct in [false, true] {
+        let world = World::new().await;
+        let (ada_id, ada_login) = register_owner(&world, "ada").await;
+        let (bea_id, bea_login) = member(&world, ada_id, "bea").await;
+        let mut ada = world.connect().await;
+        let welcome = hello(&mut ada, ada_login).await;
+        let channel = if direct {
+            ack_dm(&command(&mut ada, 2, create_dm(&[id_to_bytes(bea_id)])).await).id
+        } else {
+            let channels = &welcome.snapshot.as_ref().expect("snapshot").channels;
+            channels
+                .iter()
+                .find(|channel| channel.kind == i32::from(v1::ChannelKind::Text))
+                .expect("a text channel")
+                .id
+                .clone()
+        };
+        let mut desk = world.connect().await;
+        hello(&mut desk, bea_login).await;
+        let mut laptop = world.connect().await;
+        hello(&mut laptop, login("bea", "laptop")).await;
+
+        let ping = format!("<@{bea_id}>");
+        let mut sent = Vec::new();
+        for request in 3..7 {
+            sent.push(ack_message(
+                &command(&mut ada, request, send(&channel, &ping)).await,
+            ));
+            // Ids generated within one millisecond need not be in order.
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        // (from the desk, message marked, position stored, messages after it)
+        for (request, (from_desk, marked, stored, left)) in (2..).zip([
+            (false, 0, 0, 3),
+            (true, 2, 2, 1),
+            (false, 1, 2, 1),
+            (true, 0, 2, 1),
+            (false, 2, 2, 1),
+        ]) {
+            let (acting, other) = if from_desk {
+                mark_on(&mut desk, &mut laptop, request, &channel, &sent[marked]).await
+            } else {
+                mark_on(&mut laptop, &mut desk, request, &channel, &sent[marked]).await
+            };
+            assert_eq!(acting, other);
+            assert_eq!(acting.last_read_message_id, sent[stored]);
+            assert_eq!(acting.mention_count, left);
+            assert_eq!(acting.unread_count, if direct { left } else { 0 });
+        }
+
+        let mut later = world.connect().await;
+        let read = dm_read(&hello(&mut later, login("bea", "later")).await, &channel);
+        assert_eq!(read.last_read_message_id, sent[2]);
+        assert_eq!(read.mention_count, 1);
+        assert_eq!(read.unread_count, u32::from(direct));
+    }
+}
+
 /// Naming only yourself opens one conversation of your own, apart from every
 /// pair you are in. Nobody else can see it, and your notes are never unread.
 #[tokio::test]

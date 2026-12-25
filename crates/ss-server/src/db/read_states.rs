@@ -5,23 +5,27 @@ use ss_core::Id;
 
 use super::{Error, convert::changed, db, model::ReadState};
 
-/// Inserts or replaces the read cursor for a user in a channel.
+/// Advances the read cursor for a user in a channel and returns the stored
+/// one. A cursor already past `last_read_message_id` stays: marks from two
+/// sessions can arrive in either order.
 pub async fn upsert(
     conn: &mut SqliteConnection,
     user_id: Id,
     channel_id: Id,
     last_read_message_id: Id,
 ) -> Result<ReadState, Error> {
-    db(sqlx::query(
+    let row = db(sqlx::query_as::<_, ReadStateRow>(
         "INSERT INTO read_states (user_id, channel_id, last_read_message_id) VALUES (?, ?, ?)
-         ON CONFLICT (user_id, channel_id) DO UPDATE SET last_read_message_id = excluded.last_read_message_id",
+         ON CONFLICT (user_id, channel_id) DO UPDATE
+         SET last_read_message_id = max(last_read_message_id, excluded.last_read_message_id)
+         RETURNING user_id, channel_id, last_read_message_id",
     )
     .bind(user_id)
     .bind(channel_id)
     .bind(last_read_message_id)
-    .execute(&mut *conn)
+    .fetch_one(&mut *conn)
     .await)?;
-    get(conn, user_id, channel_id).await?.ok_or(Error::NotFound)
+    Ok(row.into_state())
 }
 
 /// Loads one read cursor.
@@ -116,5 +120,25 @@ mod tests {
         );
         delete(&mut conn, user.id, channel.id).await.unwrap();
         assert!(get(&mut conn, user.id, channel.id).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn an_older_position_never_replaces_a_newer_one() {
+        let db = testing::pool().await;
+        let mut conn = db.write().await;
+        let user = testing::user(&mut conn, 1).await.id;
+        let other = testing::user(&mut conn, 2).await.id;
+        let channel = testing::text_channel(&mut conn, 3, user).await.id;
+        let older = testing::message(&mut conn, 4, channel, user).await.id;
+        let newer = testing::message(&mut conn, 5, channel, user).await.id;
+        for (marked, stored) in [(newer, newer), (older, newer), (newer, newer)] {
+            let state = upsert(&mut conn, user, channel, marked).await.unwrap();
+            assert_eq!(state.last_read_message_id, stored);
+            let saved = get(&mut conn, user, channel).await.unwrap().unwrap();
+            assert_eq!(saved.last_read_message_id, stored);
+        }
+        // Someone else's position in the channel is their own.
+        let state = upsert(&mut conn, other, channel, older).await.unwrap();
+        assert_eq!(state.last_read_message_id, older);
     }
 }
