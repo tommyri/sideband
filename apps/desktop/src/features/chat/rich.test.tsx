@@ -260,22 +260,85 @@ const compose = (text: string, props: Partial<Parameters<typeof Composer>[0]> = 
   fireEvent.change(input, { target: { value: text, selectionStart: text.length } })
   return input
 }
+// The filled row, the key cap and what a screen reader hears always agree (#309).
+const expectRow = (input: HTMLElement, selected: number | null) => {
+  const options = screen.getAllByRole('option')
+  options.forEach((option, index) => {
+    expect(option).toHaveAttribute('aria-selected', String(index === selected))
+    const cap = option.querySelector('.completion-key')
+    expect(cap?.textContent).toBe(
+      index === (selected ?? 0) ? (selected === null ? 'Tab' : 'Enter') : undefined,
+    )
+    if (cap) expect(cap).toHaveAttribute('aria-hidden', 'true')
+  })
+  if (selected === null) expect(input).not.toHaveAttribute('aria-activedescendant')
+  else expect(input).toHaveAttribute('aria-activedescendant', options[selected]!.id)
+  expect(screen.getByText('↑ ↓ to choose')).toHaveAttribute('aria-hidden', 'true')
+}
+const notice = () => document.querySelector('.chat-editor [aria-live="polite"]')
+it('selects a row from two letters on, and none again after deleting back to one', () => {
+  const input = compose('nice :D')
+  expectRow(input, null)
+  expect(notice()).toHaveTextContent(
+    '8 emoji suggestions. Press Tab for :dotted_line_face:, or use the arrow keys to choose.',
+  )
+  const set = (value: string) =>
+    fireEvent.change(input, { target: { value, selectionStart: value.length } })
+  set('nice :Da')
+  expectRow(input, 0)
+  expect(notice()).toBeEmptyDOMElement()
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  expectRow(input, 1)
+  set('nice :D')
+  expectRow(input, null)
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  expect(notice()).toBeEmptyDOMElement()
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(input).not.toHaveAttribute('aria-activedescendant')
+  expect(notice()).toBeEmptyDOMElement()
+  expect(input).toHaveValue('nice :D')
+})
+it('selects nothing after a colon alone', () => {
+  const input = compose(':')
+  expectRow(input, null)
+  fireEvent.keyDown(input, { key: 'Tab' })
+  expect(input).toHaveValue('😀 ')
+})
+it.each([':D', ':Da'])('picks the clicked row of %s, selected or not', (text) => {
+  const input = compose(text)
+  const row = screen.getAllByRole('option')[2]!
+  const glyph = row.querySelector('.completion-emoji')!.textContent
+  fireEvent.click(row)
+  expect(input).toHaveValue(`${glyph} `)
+  expect(sendMessage).not.toHaveBeenCalled()
+})
+it('keeps the first mention selected after one letter, without key caps', () => {
+  const input = compose('hi @i')
+  const option = screen.getByRole('option')
+  expect(option).toHaveAttribute('aria-selected', 'true')
+  expect(input).toHaveAttribute('aria-activedescendant', option.id)
+  expect(option.querySelector('.completion-key')).toBeNull()
+  expect(notice()).toBeEmptyDOMElement()
+})
 it.each([':D', ':P', ':o', ':x', 'nice :D', 'nice :P', 'nice :o', 'nice :x'])(
   'sends %s as typed on Enter, with the suggestions still shown',
   async (text) => {
     const input = compose(text)
-    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true')
+    expectRow(input, null)
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() => expect(input).toHaveValue(''))
     expect(sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ content: text }))
   },
 )
 it.each([
-  ['the second row', ['ArrowDown'], 'nice 🤤 '],
-  ['the first row again', ['ArrowDown', 'ArrowUp'], 'nice 🫥 '],
-])('accepts %s on Enter after one letter once the arrow keys chose it', (_, arrows, expected) => {
+  ['the first row', ['ArrowDown'], 0, 'nice 🫥 '],
+  ['the second row', ['ArrowDown', 'ArrowDown'], 1, 'nice 🤤 '],
+  ['the last row', ['ArrowUp'], 7, 'nice 💨 '],
+  ['the first row, past the last', ['ArrowUp', 'ArrowDown'], 0, 'nice 🫥 '],
+])('accepts %s after one letter once the arrow keys chose it', (_, arrows, index, expected) => {
   const input = compose('nice :D')
   for (const key of arrows) fireEvent.keyDown(input, { key })
+  expectRow(input, index)
   fireEvent.keyDown(input, { key: 'Enter' })
   expect(input).toHaveValue(expected)
   expect(sendMessage).not.toHaveBeenCalled()
