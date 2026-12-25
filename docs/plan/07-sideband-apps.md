@@ -151,7 +151,8 @@ our components.
 ### Running app code
 
 An [isolation test](notes/app-platform-direction.md#prove-these-first) passed in a
-packaged build on one Mac on 22 December. The test code isn't on `main` yet. These parts are required, not optional:
+packaged build on one Mac on 22 December, and [during voice](../../experiments/app-isolation/README.md#results-during-voice--25-december-2026)
+on 25 December. These parts are required, not optional:
 
 1. A worker for each app, with a policy that allows only that app's own script.
 2. A starter script that removes everything but plain JavaScript first.
@@ -159,10 +160,14 @@ packaged build on one Mac on 22 December. The test code isn't on `main` yet. The
 4. A time limit and a memory limit, measured in native code. The system has
    no memory limit of its own.
 5. The same protection in development mode, which skips it today.
+6. Higher priority for Sideband's own network threads than for app code. Without
+   it, a stuck app on every core delays voice packets by up to 170 ms.
+7. A limit on how many apps may work at once, from the number of cores that
+   native code reports.
 
 **Web pages need more than this.** See [below](#web-pages-later).
 
-Test it during a real voice session, and on Windows, Linux and macOS 13, before
+Test it on Windows, Linux and macOS 13, and with an open microphone, before
 anyone outside the project installs an app. If any of these fails, move app code
 to a separate helper program. Keep the contract simple enough to allow that:
 data in, view out, named actions back.

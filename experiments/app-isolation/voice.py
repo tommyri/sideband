@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Runs hostile apps in the packaged test app while it is in a real voice room.
+
+usage: voice.py OUT_DIR [ROUNDS] [boost]    from the repository root, on macOS
+
+Starts a throwaway server, six talking test users and a separate listener, all
+on this computer. Playback uses the real speakers at volume zero. The
+microphone stays closed.
+"""
+import json, os, signal, socket, subprocess, sys, time
+
+out, rounds = os.path.abspath(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 1
+os.makedirs(out, exist_ok=True)
+root = os.path.abspath('target/release')
+app = f'{root}/bundle/macos/Sideband Isolation Test.app'
+exe = f'{app}/Contents/MacOS/socialspeak-desktop'
+data, state, pins = f'{out}/server', f'{out}/users.txt', f'{out}/pins.json'
+TALKERS, USERS = 6, 9
+running = []
+
+
+def port(kind):
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def start(args, log, **env):
+    p = subprocess.Popen(args, stdout=open(f'{out}/{log}', 'w'), stderr=subprocess.STDOUT, env={**os.environ, **env})
+    running.append(p)
+    return p
+
+
+def load(quic, users, seconds, log):
+    invite = [] if os.path.exists(state) else ['--invite', owner_invite]
+    return start([f'{root}/ss-cli', 'load', f'127.0.0.1:{quic}', '--bots', str(users), '--channels', '1',
+                  '--duty', '1', '--burst', '600', '--text-rate', '0', '--duration', str(seconds),
+                  '--state', state, '--pin-file', pins, '--accept-pin', *invite], log)
+
+
+try:
+    owner_invite = ''
+    if not os.path.exists(data):
+        text = subprocess.run([f'{root}/ss-server', 'init', '--data-dir', data], check=True, capture_output=True, text=True).stdout
+        owner_invite = text.split('owner invite:')[1].split()[0]
+    quic = port(socket.SOCK_DGRAM)
+    start([f'{root}/ss-server', 'run', '--data-dir', data], 'server.log', SS_BIND_QUIC=f'127.0.0.1:{quic}',
+          SS_BIND_HTTP=f'127.0.0.1:{quic}', SS_INTERNAL_BIND=f'127.0.0.1:{port(socket.SOCK_STREAM)}')
+    time.sleep(2)
+    # Every run has a new port, so the pin is new too.
+    if os.path.exists(pins):
+        os.remove(pins)
+    if load(quic, USERS, 1, 'users.log').wait(timeout=300):
+        sys.exit(f'could not make the test users, see {out}/users.log')
+    tokens = {f[1]: f[3] for f in (line.split() for line in open(state)) if f and f[0] == 'user'}
+    spare = [tokens[name] for name in sorted(tokens, key=lambda n: (len(n), n))[TALKERS:USERS]]
+    voice = '|'.join([str(quic), pins, *spare])
+    load(quic, TALKERS, 150 * rounds + 30, 'talkers.log')
+    time.sleep(2)
+    start([exe], 'listener.log', SPIKE_VOICE=voice, SPIKE_PEER=f'{out}/heard.jsonl')
+    results = f'{out}/results.jsonl'
+    if os.path.exists(results):
+        os.remove(results)
+    main = subprocess.Popen(['open', '-g', '-n', '-W', app, '--env', f'SPIKE_OUT={results}', '--env', f'SPIKE_VOICE={voice}',
+                             '--env', 'SPIKE_PORT=1', *(['--env', 'SPIKE_BOOST=1'] if 'boost' in sys.argv else []), '--env', 'SPIKE_PHASES=' + ','.join(['voice'] * rounds)])
+    try:
+        main.wait(timeout=150 * rounds)
+    except subprocess.TimeoutExpired:
+        print('TIMED OUT, stopping the test app')
+        subprocess.run(['pkill', '-f', exe])
+finally:
+    for p in reversed(running):
+        if p.poll() is None:
+            p.send_signal(signal.SIGINT)
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+heard = [json.loads(line) for line in open(f'{out}/heard.jsonl')]
+
+
+def tracks(snapshot):
+    return {s['track']: s['lost'] for s in (snapshot.get('more') or {}).get('speakers', [])}
+
+
+def lost(before, after, which):
+    a, b = tracks(before), tracks(after)
+    return sum(n - a.get(t, 0) for t, n in b.items() if which(t))
+
+
+# The talkers joined first, then the listener and the app, whose tone has the highest track.
+print(f'{"":36}{"in Sideband":^51}{"at the listener":^24}')
+print(f'{"while running":36}{"silent gaps":>12}{"cuts":>6}{"lost":>6}{"net p99":>9}{"net max":>9}{"over 40":>9}{"app tone lost":>16}{"others lost":>13}')
+for line in open(f'{out}/results.jsonl'):
+    r = json.loads(line)
+    if r['kind'] == 'failed':
+        print('FAILED', r)
+    if r['kind'] != 'voice':
+        continue
+    a, b = r['before']['play'], r['after']['play']
+    cuts = b['more']['playback']['forced'] - a['more']['playback']['forced']
+    during = [h['heard'] for h in heard if r['from'] <= h['at'] <= r['to'] + 500]
+    own = max(tracks(during[-1]))
+    print(f'{r["name"]:36}{b["underruns"] - a["underruns"]:>12}{cuts:>6}{lost(a, b, lambda t: t != own):>6}{r["net"]["p99"]:>9.1f}{r["net"]["max"]:>9.1f}{r["net"]["over40"]:>9}'
+          f'{lost(during[0], during[-1], lambda t: t == own):>16}{lost(during[0], during[-1], lambda t: t != own):>13}')
+print('"Net" is how many ms late Sideband\'s own network threads ran.')
+print('"Others lost" is the test itself falling behind. Rows where it is not 0 prove nothing.')

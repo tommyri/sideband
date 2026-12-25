@@ -327,8 +327,8 @@ a compact index in `AGENTS.md` took success from 53% to 100%.
 ## Prove these first
 
 Four small experiments, before promising anything to authors. Each can stop or
-change the plan. **Isolation passed on one Mac on 22 December 2026,** except for
-real voice and older systems.
+change the plan. **Isolation passed on one Mac on 22 December 2026,** and
+during voice on 25 December, with one fix needed. Older systems are not tested.
 
 | Experiment | It works if |
 |---|---|
@@ -338,7 +338,7 @@ real voice and older systems.
 | **Seal.** Compare what the server sends someone who hasn't submitted | The bytes are the same whatever the hidden scores are |
 
 Isolation came first because everything else depends on it. The
-test code isn't on `main` yet. What is left to test: a real voice session, macOS 13 to 26, and then Windows and Linux. If one of
+[test and its results](../../../experiments/app-isolation/README.md) can be run again. What is left to test: macOS 13 to 26, Windows, Linux and an open microphone. If one of
 those fails, the fallback is to run app code in a separate helper program, which
 costs more to build and ship.
 
