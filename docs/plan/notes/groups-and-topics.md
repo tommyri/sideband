@@ -43,7 +43,11 @@ Text, 1 to 100 characters. Use something that is the same if the script runs aga
 the item has where it comes from.
 
 Sideband remembers an ID for 30 days, for that webhook only. A repeated post is not an error. The
-answer is `200` with `"repeated": true`, and nothing is posted or changed.
+answer is `200` with `"repeated": true` and the first message's `id`, and nothing is posted or
+changed. A post that joined a group had no message ID to give, so its repeat has none either.
+
+This is also how a script [tries again safely](../../apps/README.md#try-again-without-posting-twice)
+after a lost answer. A post that was refused or failed doesn't use up its ID.
 
 ### `topic`
 
@@ -85,7 +89,7 @@ too long is shortened. A name that is too long, or an unknown field, is refused.
 |---|---|
 | Posted | `200` `{"id": "MESSAGE-ID"}`, as today |
 | Waiting in a group | `202` `{"waiting": 7, "postsAt": "2026-12-25T19:15:00Z"}` |
-| Already sent | `200` `{"repeated": true}` |
+| Already sent | `200` `{"id": "MESSAGE-ID", "repeated": true}`, without `id` if it joined a group |
 | Something to fix | `400` with `problems`, where `at` is for example `group.wait` |
 
 A waiting post has no message ID yet. A script that needs one shouldn't use a group.

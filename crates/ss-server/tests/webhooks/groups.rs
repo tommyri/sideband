@@ -256,11 +256,14 @@ async fn ten_posts_become_one_message_even_after_a_restart() {
 }
 
 #[tokio::test]
-async fn a_repeated_id_posts_nothing_and_belongs_to_one_webhook() {
+async fn a_repeated_id_posts_nothing_and_returns_the_first_message() {
     let posting = Posting::new().await;
     let body = json!({"content": "The backup is done", "id": "backup-1"});
-    assert!(posting.post(&body).await.1["id"].is_string());
-    assert_eq!(posting.post(&body).await.1, json!({"repeated": true}));
+    let first = posting.post(&body).await.1;
+    assert!(first["id"].is_string());
+    let (status, again) = posting.post(&body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(again, json!({"id": first["id"], "repeated": true}));
     assert_eq!(posting.history().await.len(), 1);
     // A refused post doesn't use up its ID.
     let wrong = json!({"content": "x", "id": "backup-2", "group": {"name": "a", "wait": 99}});
@@ -275,6 +278,67 @@ async fn a_repeated_id_posts_nothing_and_belongs_to_one_webhook() {
         "ref": "refs/heads/main", "repository": {"full_name": "acme/site"}
     });
     assert_eq!(posting.post(&github).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn copies_at_the_same_moment_make_one_message() {
+    let posting = Posting::new().await;
+    let body = json!({"content": "The backup is done", "id": "backup-1"});
+    let copies = (0..8).map(|_| posting.post(&body));
+    let answers = futures::future::join_all(copies).await;
+    assert_eq!(posting.history().await.len(), 1);
+    let mut firsts = 0;
+    for (status, answer) in &answers {
+        assert_eq!(*status, StatusCode::OK);
+        assert_eq!(answer["id"], answers[0].1["id"], "{answers:?}");
+        firsts += usize::from(answer.get("repeated").is_none());
+    }
+    assert!(answers[0].1["id"].is_string());
+    assert_eq!(firsts, 1, "{answers:?}");
+}
+
+#[tokio::test]
+async fn a_post_that_failed_can_be_sent_again() {
+    let posting = Posting::new().await;
+    let sql = async |sql: &'static str| {
+        let mut conn = posting.world.pool.write().await;
+        sqlx::query(sql).execute(&mut *conn).await.unwrap();
+    };
+    let body = json!({"content": "The backup is done", "id": "backup-1"});
+    sql("CREATE TRIGGER broken BEFORE INSERT ON messages
+         BEGIN SELECT RAISE(ABORT, 'broken'); END")
+    .await;
+    let (status, _) = posting.post(&body).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    sql("DROP TRIGGER broken").await;
+
+    let (status, answer) = posting.post(&body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(answer["id"].is_string());
+    assert_eq!(answer.get("repeated"), None);
+    assert_eq!(posting.history().await.len(), 1);
+}
+
+#[tokio::test]
+async fn each_webhook_has_its_own_ids() {
+    let mut posting = Posting::new().await;
+    let create = Msg::CreateWebhook(v1::CreateWebhook {
+        channel_id: posting.webhook.channel_id.clone(),
+        name: "other".into(),
+    });
+    let other = super::ack_webhook(&send(&mut posting.owner, create).await);
+    let other = super::Hook {
+        id: id_from_bytes(&other.id).unwrap().to_string(),
+        token: other.token.unwrap(),
+    };
+    let body = json!({"content": "The backup is done", "id": "backup-1"});
+    let first = posting.post(&body).await.1;
+    let (status, second) = super::post(&posting.world, &other, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(second["id"].is_string());
+    assert_ne!(second["id"], first["id"]);
+    assert_eq!(second.get("repeated"), None);
+    assert_eq!(posting.history().await.len(), 2);
 }
 
 #[tokio::test]

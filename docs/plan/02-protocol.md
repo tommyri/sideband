@@ -678,7 +678,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
 | GET | `/api/v1/webhooks?before=&limit=` | Metadata and waiting groups; requires `MANAGE_SERVER` |
-| POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, card?, id?, topic?, group?}`; no bearer needed → `{id, changes?}`, `202` with `{waiting, postsAt, changes?}`, `{repeated: true}`, or `400` with `{error, problems[]{at, problem}}` |
+| POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, card?, id?, topic?, group?}`; no bearer needed → `{id, changes?}`, `202` with `{waiting, postsAt, changes?}`, `{id?, repeated: true}`, or `400` with `{error, problems[]{at, problem}}` |
 | POST | `/api/v1/webhooks/{webhook_id}/preview` | Checks a webhook post and posts nothing; requires `MANAGE_SERVER` → `{name, content, card, topic, group, changes}`, or the same `400` as a real post |
 | POST | `/api/v1/webhooks/{webhook_id}/preview/pictures/{index}` | A picture in the post in the body, as a JPEG; requires `MANAGE_SERVER` |
 | POST | `/api/v1/webhooks/{webhook_id}/test` | Posts once, marked as a test; requires `MANAGE_SERVER` → `{id, changes?}` |
@@ -803,6 +803,10 @@ as one that may have been sent.
 - Posts that wait are stored before the `202`. A group goes out and is removed
   in one transaction, so a restart neither loses nor repeats it.
 - Posting a waiting group early is recorded as `webhook.post_now`.
+- A webhook post's `id` is saved in the transaction that posts it or adds it to
+  a group, so a failed post leaves it free. For 30 days a repeat posts nothing
+  and returns the first message's `id`, or none if the first joined a group.
+  This is the webhook's counterpart to `SendMessage.nonce`.
 - A test goes out at once, alerts nobody and doesn't use up its `id`.
 - A server with these commands has the feature `topics`.
 
