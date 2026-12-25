@@ -38,6 +38,7 @@ import { checkPicker, checkLiveQuality, checkPreparation } from './share-picker.
 import { checkRicherChat } from './richer-chat.mjs'
 import { checkPostCards } from './post-cards.mjs'
 import { checkCardPreview } from './card-preview.mjs'
+import { checkGroupAndFollow } from './group-and-follow.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
@@ -75,6 +76,17 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(5000)
     await checkPostCards(
+      page,
+      'http://127.0.0.1:' + server.httpServer.address().port,
+      member,
+      openGeneral,
+    )
+  })
+  test(`grouped posts and following a topic at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(5000)
+    await checkGroupAndFollow(
       page,
       'http://127.0.0.1:' + server.httpServer.address().port,
       member,
