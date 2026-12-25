@@ -6,11 +6,15 @@
 //! answer which held inputs are physically up. Commands, sessions, pausing and
 //! the recovery of missed releases live here, so they work the same everywhere.
 //!
+//! The worker only emits edges. The desktop app sets the release delay here to
+//! zero and lets the voice session keep transmitting for the configured delay
+//! after [`PttEvent::Released`], also when the release was missed.
+//!
 //! A microphone left open is the worst outcome. When the worker is unsure
 //! whether an input is still held, it releases and waits for a fresh press.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -56,6 +60,11 @@ pub(crate) trait Source {
     fn authorize() -> Result<(), Error> {
         Ok(())
     }
+
+    /// How long [`Self::released`] may still say up after a press arrived.
+    /// Until it has said down once, only this time without another down event
+    /// makes an input count as released.
+    const STATE_LAG: Duration = Duration::ZERO;
 
     /// Wait a few milliseconds for input, then return what arrived.
     fn poll(&mut self) -> Result<Vec<SourceEvent>, Error>;
@@ -366,6 +375,9 @@ struct Session {
     /// Every input whose down was seen without its up, also while the state
     /// machine ignores it until that up.
     held: HashSet<Trigger>,
+    /// Held inputs that no physical check has read as down yet, with the time
+    /// of their last down event.
+    unconfirmed: HashMap<Trigger, Instant>,
     mode: Mode,
 }
 
@@ -399,6 +411,7 @@ impl Session {
     fn running(handler: Handler) -> Self {
         Self {
             held: HashSet::new(),
+            unconfirmed: HashMap::new(),
             mode: Mode::Running {
                 machine: PttStateMachine::new(Vec::new()),
                 handler,
@@ -409,6 +422,7 @@ impl Session {
     fn capture(result: SyncSender<Result<Binding, Error>>, deadline: Instant) -> Self {
         Self {
             held: HashSet::new(),
+            unconfirmed: HashMap::new(),
             mode: Mode::Capture {
                 gesture: CaptureSession::new(true),
                 result,
@@ -421,8 +435,14 @@ impl Session {
     fn input(&mut self, event: InputEvent, at: Instant) -> bool {
         let (trigger, pressed) = edge(event);
         let changed = if pressed {
-            self.held.insert(trigger)
+            let fresh = self.held.insert(trigger);
+            // A repeat shows that the input was still down.
+            if fresh || self.unconfirmed.contains_key(&trigger) {
+                self.unconfirmed.insert(trigger, at);
+            }
+            fresh
         } else {
+            self.unconfirmed.remove(&trigger);
             self.held.remove(&trigger)
         };
         if !changed {
@@ -456,10 +476,41 @@ impl Session {
         }
     }
 
+    /// The held inputs whose release was missed. Every check reads all of
+    /// them. In between, a source whose state trails its events is asked about
+    /// the unconfirmed ones, so that a press is confirmed as soon as it can be.
+    fn lost<S: Source>(
+        &mut self,
+        source: &mut S,
+        check_due: bool,
+        now: Instant,
+    ) -> Result<Vec<Trigger>, Error> {
+        let asked = if check_due {
+            self.held.clone()
+        } else if S::STATE_LAG.is_zero() {
+            HashSet::new()
+        } else {
+            self.unconfirmed.keys().copied().collect()
+        };
+        if asked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut up = source.released(&asked)?;
+        self.unconfirmed
+            .retain(|trigger, _| !asked.contains(trigger) || up.contains(trigger));
+        up.retain(|trigger| {
+            self.unconfirmed
+                .get(trigger)
+                .is_none_or(|&down| now.saturating_duration_since(down) >= S::STATE_LAG)
+        });
+        Ok(up)
+    }
+
     /// A physical check found an input up whose release was never seen. Close
-    /// a chord it breaks at once, without the release delay.
+    /// a chord it breaks without the listener's release delay.
     fn repair(&mut self, trigger: Trigger) {
         self.held.remove(&trigger);
+        self.unconfirmed.remove(&trigger);
         match &mut self.mode {
             Mode::Running { machine, handler } => {
                 emit(
@@ -478,13 +529,14 @@ impl Session {
         }
     }
 
-    /// Close the microphone at once, or start a capture gesture over.
+    /// Emit the release without a delay, or start a capture gesture over.
     fn release(&mut self) {
         match &mut self.mode {
             Mode::Running { machine, handler } => emit(handler, machine.force_release()),
             Mode::Capture { gesture, .. } => {
                 *gesture = CaptureSession::new(true);
                 self.held.clear();
+                self.unconfirmed.clear();
             }
         }
     }
@@ -592,11 +644,7 @@ fn run(
         // lose an up. Read the physical state before taking queued edges: an
         // observed release then keeps its normal delay, and an observed press
         // proves the input is down.
-        let mut lost = if check_due {
-            source.released(&session.held)?
-        } else {
-            Vec::new()
-        };
+        let mut lost = session.lost(source, check_due, now)?;
         let events = source.poll()?;
         lost.retain(|&trigger| {
             !events

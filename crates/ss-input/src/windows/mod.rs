@@ -5,7 +5,12 @@
 //! Raw Input only sends edges, so held inputs are compared with
 //! `GetAsyncKeyState`. That call reads up when it fails: on a lock or
 //! elevation screen, and while a window running as administrator has focus.
-//! Raw Input stops in the same places, so up always means release here.
+//! Raw Input stops in the same places, so up means release there.
+//!
+//! Up means nothing right after a press. Windows runs low-level hooks before
+//! it updates the state, and a hook that swallows the input keeps it up for
+//! good. So an up reading ends a hold only after a down reading, or once the
+//! input sent no down event for [`STATE_LAG`].
 
 mod keys;
 mod native;
@@ -21,6 +26,10 @@ use crate::{
     listener::{Caps, Handle, Handler, Listener},
     worker::{self, Slot, SourceEvent},
 };
+
+/// Longer than a low-level hook may take (1 second), and than the slowest
+/// delay before a held key repeats (about 1 second).
+const STATE_LAG: Duration = Duration::from_millis(1200);
 
 /// Native Windows Raw Input listener. Clones share one running/capture lease.
 #[derive(Clone, Default)]
@@ -86,6 +95,8 @@ impl Source {
 }
 
 impl worker::Source for Source {
+    const STATE_LAG: Duration = STATE_LAG;
+
     fn poll(&mut self) -> Result<Vec<SourceEvent>, Error> {
         thread::sleep(Duration::from_millis(5));
         let mut raw = Vec::new();
@@ -148,7 +159,17 @@ impl VirtualKeys {
     fn released(&self, held: &HashSet<Trigger>, down: impl Fn(i32) -> bool) -> Vec<Trigger> {
         held.iter()
             .copied()
-            .filter(|trigger| !self.0.get(trigger).is_some_and(|&key| down(key)))
+            .filter(|trigger| {
+                let reported = self.0.get(trigger).copied();
+                let numpad = match trigger {
+                    Trigger::Key(code) => keys::numpad(*code),
+                    Trigger::Mouse(_) => None,
+                };
+                !reported
+                    .into_iter()
+                    .chain(numpad.into_iter().flatten())
+                    .any(&down)
+            })
             .collect()
     }
 }
@@ -197,6 +218,15 @@ mod tests {
         assert_eq!(pressed.released(&held, |vk| vk == 0x06), [key]);
         assert_eq!(pressed.released(&held, |_| false).len(), 2);
         assert_eq!(pressed.released(&HashSet::new(), |_| false), []);
+        // Raw Input can name a numpad key by its other NumLock state.
+        let numpad = Trigger::Key(Code::Numpad1);
+        if let Some((event, virtual_key)) = keys::keyboard(0x4f, 0, 0x23) {
+            pressed.observe(event, virtual_key);
+        }
+        let held = HashSet::from([numpad]);
+        assert_eq!(pressed.released(&held, |vk| vk == 0x61), []);
+        assert_eq!(pressed.released(&held, |vk| vk == 0x23), []);
+        assert_eq!(pressed.released(&held, |vk| vk == 0x62), [numpad]);
         // An input without a known virtual key cannot be confirmed as held.
         let unknown = Trigger::Key(Code::KeyV);
         assert_eq!(

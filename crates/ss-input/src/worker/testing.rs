@@ -86,7 +86,7 @@ impl Player {
         self.0.close(ended);
     }
 
-    /// Close the microphone at once, as [`crate::Handle::force_release`] does.
+    /// Release without a delay, as [`crate::Handle::force_release`] does.
     pub(crate) fn force_release(&mut self) {
         self.0.command(Command::Release, Instant::now()).unwrap();
     }

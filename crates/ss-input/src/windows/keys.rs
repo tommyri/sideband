@@ -174,6 +174,25 @@ fn guard_key(code: Code, virtual_key: u16) -> i32 {
     }
 }
 
+/// The virtual keys of a numpad key with NumLock on and off. Raw Input and the
+/// key state need not agree on which one a press has.
+pub(super) fn numpad(code: Code) -> Option<[i32; 2]> {
+    Some(match code {
+        Code::Numpad0 => [0x60, 0x2d],
+        Code::Numpad1 => [0x61, 0x23],
+        Code::Numpad2 => [0x62, 0x28],
+        Code::Numpad3 => [0x63, 0x22],
+        Code::Numpad4 => [0x64, 0x25],
+        Code::Numpad5 => [0x65, 0x0c],
+        Code::Numpad6 => [0x66, 0x27],
+        Code::Numpad7 => [0x67, 0x24],
+        Code::Numpad8 => [0x68, 0x26],
+        Code::Numpad9 => [0x69, 0x21],
+        Code::NumpadDecimal => [0x6e, 0x2e],
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

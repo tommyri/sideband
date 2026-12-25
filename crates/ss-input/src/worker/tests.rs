@@ -56,12 +56,18 @@ impl System {
     }
 }
 
-struct Scripted {
+/// With `TRAILS`, the physical state may trail the events, as on Windows.
+struct Scripted<const TRAILS: bool> {
     script: Script<System>,
     system: System,
 }
 
-impl Source for Scripted {
+/// How long the state of a [`Scripted`] source may trail.
+const LAG: Duration = Duration::from_millis(800);
+
+impl<const TRAILS: bool> Source for Scripted<TRAILS> {
+    const STATE_LAG: Duration = if TRAILS { LAG } else { Duration::ZERO };
+
     fn poll(&mut self) -> Result<Vec<SourceEvent>, Error> {
         self.script.advance(&mut self.system);
         self.system.take()
@@ -81,7 +87,14 @@ impl Source for Scripted {
 }
 
 fn play(player: &mut Player, steps: Vec<Step<System>>) -> Result<(), Error> {
-    player.play(steps, |script| Scripted {
+    player.play(steps, |script| Scripted::<false> {
+        script,
+        system: System::default(),
+    })
+}
+
+fn play_trailing(player: &mut Player, steps: Vec<Step<System>>) -> Result<(), Error> {
+    player.play(steps, |script| Scripted::<true> {
         script,
         system: System::default(),
     })
@@ -154,6 +167,124 @@ fn a_missed_release_closes_once_without_the_delay_and_takes_a_fresh_press() {
             expect(&edges, &[]),
             step(|system| system.press(V)),
             expect(&edges, &[Pressed]),
+        ],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_check_right_after_a_press_cannot_end_it_before_the_state_catches_up() {
+    // A button never repeats, so an early release would last the whole hold.
+    for trigger in [V, Trigger::Mouse(MouseButton::Mouse4)] {
+        let (mut player, edges) = Player::listening(
+            &[
+                Binding::key(Code::KeyV),
+                Binding::mouse(MouseButton::Mouse4),
+            ],
+            LONG,
+        );
+        play_trailing(
+            &mut player,
+            vec![
+                step(move |system| {
+                    // The next pass is due for a check, and still reads up.
+                    thread::sleep(CHECK);
+                    system.repeat(trigger);
+                }),
+                step(|_| {}),
+                step(|_| {}),
+                expect(&edges, &[Pressed]),
+                step(move |system| {
+                    system.down.insert(trigger);
+                }),
+                wait(),
+                step(|_| {}),
+                expect(&edges, &[]),
+                // Once the state caught up, a missed release waits only for
+                // the next check.
+                step(move |system| {
+                    system.lose_release(trigger);
+                    thread::sleep(CHECK);
+                }),
+                step(|_| {}),
+                expect(&edges, &[Released]),
+            ],
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn a_short_press_is_confirmed_between_checks_so_its_missed_release_is_not_delayed() {
+    let (mut player, edges) = ptt(LONG);
+    play_trailing(
+        &mut player,
+        vec![
+            step(|system| system.press(V)),
+            step(|_| {}),
+            step(|system| {
+                system.lose_release(V);
+                thread::sleep(CHECK);
+            }),
+            step(|_| {}),
+            expect(&edges, &[Pressed, Released]),
+        ],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_swallowed_key_stays_open_while_it_repeats_and_closes_once_after() {
+    // Another program hides the key from the system, so it always reads up.
+    let (mut player, edges) = ptt(LONG);
+    let mut steps = vec![step(|system| system.repeat(V))];
+    for _ in 0..4 {
+        steps.push(step(|system| {
+            thread::sleep(CHECK);
+            system.repeat(V);
+        }));
+    }
+    steps.extend([
+        step(|_| {}),
+        expect(&edges, &[Pressed]),
+        // The repeats end without a release: closed, but not before the lag.
+        wait(),
+        step(|_| {}),
+        expect(&edges, &[]),
+        step(|_| thread::sleep(LAG)),
+        step(|_| {}),
+        expect(&edges, &[Released]),
+        wait(),
+        step(|_| {}),
+        expect(&edges, &[]),
+        // An observed release keeps its delay.
+        step(|system| system.repeat(V)),
+        step(|system| system.release(V)),
+        step(|_| {}),
+        expect(&edges, &[Pressed]),
+    ]);
+    play_trailing(&mut player, steps).unwrap();
+}
+
+#[test]
+fn a_button_that_never_reads_down_closes_once_after_the_lag() {
+    // It never repeats either, so nothing tells it from a missed release.
+    let button = Trigger::Mouse(MouseButton::Mouse5);
+    let (mut player, edges) = Player::listening(&[Binding::mouse(MouseButton::Mouse5)], LONG);
+    play_trailing(
+        &mut player,
+        vec![
+            step(move |system| system.repeat(button)),
+            step(|_| thread::sleep(LAG / 2)),
+            step(|_| {}),
+            expect(&edges, &[Pressed]),
+            // Not a check interval later: the lag alone decides.
+            step(|_| thread::sleep(LAG / 2)),
+            step(|_| {}),
+            expect(&edges, &[Released]),
+            wait(),
+            step(|_| {}),
+            expect(&edges, &[]),
         ],
     )
     .unwrap();

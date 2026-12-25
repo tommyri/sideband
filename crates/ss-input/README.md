@@ -8,15 +8,15 @@ not a hotkey registration API.
 Bindings, capture gestures and the press/release state machine are
 platform-independent. One worker (`src/worker.rs`) runs sessions, commands,
 pauses and release recovery for every system. A backend is only its event
-source: it reports edges and which held inputs are physically up. Every
-250 ms a lost release closes the chord at once, without the release delay.
+source: it reports edges and which held inputs are physically up. A check
+every 250 ms finds lost releases; the app's release delay follows as usual.
 `Backend::detect` picks the backend. Linux details: [linux.md](linux.md).
 
 Windows uses Raw Input for keyboard and mouse on a dedicated thread's
 message-only window. It maps physical scan codes, preserves left/right
-modifiers and supports Mouse4/5. It never registers or consumes a hotkey. A
-non-elevated client cannot observe an elevated foreground application;
-capabilities report that limitation when detected.
+modifiers and supports Mouse4/5. It never registers or consumes a hotkey. An
+input that never reads down counts as released 1.2 s after its last event. A
+non-elevated client cannot observe an elevated foreground application.
 
 macOS asks for Input Monitoring at start/capture, never during detection.
 The tap uses a bounded event ring. Revocation and secure input force release

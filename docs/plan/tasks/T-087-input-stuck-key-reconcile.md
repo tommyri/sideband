@@ -80,19 +80,32 @@ Wayland portal behaviour (T-050 acceptance matrix).
 
 - One worker (`crates/ss-input/src/worker.rs`) now runs all three systems
   ([#274](https://github.com/tommyri/sideband/issues/274)). Each check reads
-  the physical state before it takes queued edges, so an observed release
-  keeps its delay and only a release nobody saw closes the chord at once.
+  the physical state before it takes queued edges. An observed release keeps
+  the listener's delay; a missed one skips it.
+- The desktop app sets the listener's delay to zero, and the voice session
+  adds the configured release delay (150 ms by default) after every release.
+  So "immediately" in the notes above means the listener's `Released`. The
+  microphone stays open for up to 250 ms until the check, plus that delay.
 - Windows now repairs a missed release like macOS and Linux. Before, its
-  check sent an ordinary up, which waited for the release delay and could
+  check sent an ordinary up, which waited for the 30 ms debounce and could
   complete a shortcut capture. `GetAsyncKeyState` reads up when it fails: on
   another desktop, such as the lock or elevation screen, and when a window
   running as administrator has focus. Raw Input is silent there too, so
   releasing is right.
-- Raw Input does not mark repeats. A key swallowed by AutoHotkey or
-  PowerToys, if it reads up as reported, is released by each check and
-  pressed again by its next repeat. Before, the debounce hid most of those
-  releases. The voice session's release tail should cover the gap; check it
-  in the Windows row of the matrix.
+- Windows runs low-level hooks before it updates that state, for up to one
+  second per hook, and a hook that swallows the input keeps it up for good.
+  An up reading therefore ends a hold only after a down reading, or when the
+  input sent no down event for 1.2 seconds. The worker asks on every pass
+  until it reads down, normally within milliseconds. So one early reading
+  cannot end a press, and a normal missed release still closes at the next
+  check.
+- A key swallowed by AutoHotkey or PowerToys, if it reads up as reported,
+  stays open while it repeats. Only the last key pressed repeats, so pressing
+  another key, or holding a swallowed mouse button, closes the microphone
+  1.2 seconds after the last event. Nothing tells that hold from a missed
+  release. Restoring the debounce would not have helped: it is shorter than
+  the wait before the first repeat, and buttons never repeat.
+- A numpad key counts as down under its virtual key for either NumLock state.
 
 ### Outstanding installed checks
 
