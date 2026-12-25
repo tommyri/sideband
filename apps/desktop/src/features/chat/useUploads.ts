@@ -5,6 +5,7 @@ import {
   noUploads,
   removeUpload,
   retryUpload,
+  sendUploads,
   showUploads,
   useBatches,
 } from './uploads'
@@ -21,6 +22,7 @@ export function useUploads(identity: string, server: string, channel: string) {
     add: (files: File[]) => addUploads(identity, server, channel, files),
     remove: (key: string) => removeUpload(identity, key),
     retry: (key: string) => retryUpload(identity, key),
+    send: (post: (ids: string[]) => Promise<unknown>) => sendUploads(identity, post),
     clear: () => clearUploads(identity),
     ready: items.every((i) => i.status === 'ready'),
   }

@@ -228,18 +228,20 @@ function MessageBox({
           sendRefs,
           gif?.id,
           target?.message.id ?? null,
-          uploads.items.map((i) => i.id),
+          uploads.items.map((i) => i.source),
         ])
-        await sendMessage({
-          serverId: server,
-          channelId: channel,
-          content,
-          emojiSelections: sendRefs,
-          ...(gif && { gifId: gif.id }),
-          replyTo: target?.message.id ?? null,
-          attachmentIds: uploads.items.map((i) => i.id!),
-          nonce: draftNonce(draftIdentity, identity),
-        })
+        await uploads.send((attachmentIds) =>
+          sendMessage({
+            serverId: server,
+            channelId: channel,
+            content,
+            emojiSelections: sendRefs,
+            ...(gif && { gifId: gif.id }),
+            replyTo: target?.message.id ?? null,
+            attachmentIds,
+            nonce: draftNonce(draftIdentity, identity),
+          }),
+        )
       }
       setDismissed(true)
       if (target?.kind !== 'edit') {
