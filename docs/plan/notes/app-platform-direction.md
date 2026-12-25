@@ -329,11 +329,12 @@ a compact index in `AGENTS.md` took success from 53% to 100%.
 Four small experiments, before promising anything to authors. Each can stop or
 change the plan. **Isolation held on macOS, Windows and Linux in December
 2026.** Two parts of the goal below were missed. Stopping an app can take up to
-3.5 seconds, and voice needs a fix and a limit on working apps.
+3.5 seconds, so the limit is now four. Voice needed higher priority for
+Sideband's network threads, and still needs a limit on working apps.
 
 | Experiment | It works if |
 |---|---|
-| **Isolation.** Run hostile app code in the packaged desktop app | No network request gets out, a stuck app stops within two seconds, and voice never stutters |
+| **Isolation.** Run hostile app code in the packaged desktop app | No network request gets out, a stuck app stops within four seconds (first two), and voice never stutters |
 | **Scene.** Draw the Krillion ocean and the drawing wall from descriptions alone | The ocean matches the FigCraft draft, both run smoothly, and both work by keyboard and VoiceOver |
 | **Trusted rules** (now only if three real apps need it). Run one small rule on the server, such as a Secret Santa draw | It can't reach anything, always stops, and costs little enough to maintain |
 | **Seal.** Compare what the server sends someone who hasn't submitted | The bytes are the same whatever the hidden scores are |

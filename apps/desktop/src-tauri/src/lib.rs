@@ -17,6 +17,7 @@ mod file_dialog;
 mod gifs;
 mod input;
 mod moderation_admin;
+mod network_threads;
 mod notifications;
 mod onboarding;
 mod persistence;
@@ -80,6 +81,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 pub fn run() {
     ss_net::tls::install_default_crypto_provider();
+    network_threads::install().expect("failed to start the network threads");
     let mut builder =
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_main_window(app);

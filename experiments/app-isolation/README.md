@@ -166,6 +166,22 @@ Sideband missed 36 packets or more in each case, with or without the fix, even
 when the separate listener missed none. We don't know why. With 1 or 2 stuck
 apps it missed none, so the limit on working apps matters as much as the fix.
 
+### The fix in Sideband
+
+Sideband now starts its network threads this way, in `network_threads.rs`. Unlike
+the test's version, it leaves the threads for slow work, such as saving files,
+at normal priority. One run of each on the first Mac, with the speakers:
+
+| Latest network thread | Without the fix | With it |
+|---|---|---|
+| 14 stuck apps | 146 ms | 2 ms |
+| 10 stuck apps, restarting | 57 ms | 3 ms |
+| 14 other busy programs, no apps | 9 ms | 3 ms |
+| 14 other busy programs and 14 stuck apps | 122 ms | 3 ms |
+
+Other busy programs alone did no harm here, so on a Mac the fix matters for app
+code. That isn't measured on Windows.
+
 What this doesn't show:
 
 - **An ordinary Windows computer.** Windows Server shares out time between
@@ -193,7 +209,8 @@ python3 experiments/app-isolation/drive.py results.jsonl probes,trees,load 120
 ```
 
 The voice test also needs a server and test users. It takes about two minutes for
-each round. Add `boost` to try the fix.
+each round. Sideband now ships with the fix, so add `boost=none` to see how it was
+before. `busy=14` also runs 14 other programs that never rest.
 
 ```bash
 cargo build --release -p ss-server -p ss-cli
@@ -214,7 +231,8 @@ computer has no speakers. On Linux without a screen, put
 `dbus-run-session -- xvfb-run -a` in front of `python3`.
 
 `SPIKE_SHORT=1` runs only the voice cases that matter for the fix. On Windows,
-`boost=critical` and `boost=audio` try the two stronger fixes. The CI setup is in
+`boost=high`, `boost=critical` and `boost=audio` are the three that were compared.
+The CI setup is in
 commit `3b17ceac`, in `.github/workflows/app-isolation.yml`.
 
 ### Undo it
