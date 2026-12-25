@@ -1,10 +1,13 @@
 import { MonitorUp, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useVoiceStore } from '../voice/store'
+import { showVoiceError, useVoiceStore, voiceReason } from '../voice/store'
 import { replaceShare, openViewer, useStreams, useStreamPolling } from './store'
 import { LiveShare } from './LiveShare'
 import { SourcePicker } from './SourcePicker'
 import * as api from './api'
+
+// A share that ended keeps its error. Say it once, also after a room change.
+let reported: string | undefined
 
 export function StreamControls({
   server,
@@ -18,8 +21,14 @@ export function StreamControls({
   useStreamPolling(server)
   const view = useStreams((s) => s.views[server])
   const [picker, setPicker] = useState(false)
-  const [error, setError] = useState('')
   const share = view?.share
+  const ended = share?.error ? share.id : undefined
+  const reason = share?.error
+  useEffect(() => {
+    if (!ended || ended === reported) return
+    reported = ended
+    showVoiceError(`Screen sharing stopped. ${voiceReason({ message: reason ?? '' })}`)
+  }, [ended, reason])
   const [switching, setSwitching] = useState<api.Share | null>(null)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [failed, setFailed] = useState<{ id: string; source: string } | null>(null)
@@ -30,7 +39,9 @@ export function StreamControls({
     setFailed({ id, source })
     setDetailsOpen(true)
   }
-  const stop = () => void api.stop().catch((e) => setError(api.message(e)))
+  const fail = (what: string, error: unknown) =>
+    showVoiceError(`Couldn’t ${what} sharing. ${voiceReason(error, server)}`)
+  const stop = () => void api.stop().catch((e) => fail('stop', e))
   const paused = share?.state === 'paused'
   const running = paused || share?.state === 'sharing'
   const active = share && share.state !== 'stopped'
@@ -38,7 +49,7 @@ export function StreamControls({
   async function transition(changeSource = false) {
     if (!share || !running || pending.current === share.id || switching || picker) return
     pending.current = share.id
-    setError('')
+    showVoiceError('')
     try {
       const next = paused && changeSource ? share : await api.privacy(share.id, !paused)
       if (next.state !== 'paused' && next.state !== 'sharing') return
@@ -49,7 +60,7 @@ export function StreamControls({
     } catch (e) {
       if (paused)
         reportFailure(share.id, share.display ? share.source.split(' · ')[0]! : share.source)
-      else if (useStreams.getState().views[server]?.share?.id === share.id) setError(api.message(e))
+      else if (useStreams.getState().views[server]?.share?.id === share.id) fail('pause', e)
     } finally {
       if (pending.current === share.id) pending.current = null
     }
@@ -118,7 +129,6 @@ export function StreamControls({
           <span className="share-label">Share screen</span>
         </button>
       )}
-      {(error || share?.error) && <p role="alert">{error || share?.error}</p>}
       {switching && paused && allowed && (
         <SourcePicker
           server={server}

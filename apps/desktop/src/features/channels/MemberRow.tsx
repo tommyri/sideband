@@ -31,7 +31,10 @@ export const MemberRow = memo(function MemberRow({
   dragging?: boolean
 }) {
   const speaking = useVoiceStore((s) => s.speaking[server]?.includes(member.id) ?? false)
-  const seat = useVoiceStore((s) => (s.active?.serverId === server ? s.active.channelId : null))
+  const seat = useVoiceStore((s) => {
+    const own = s.joining ?? s.active
+    return own?.serverId === server ? own.channelId : null
+  })
   const share = useStreams(
     (s) =>
       participant &&

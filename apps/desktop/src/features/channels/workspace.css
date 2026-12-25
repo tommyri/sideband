@@ -475,6 +475,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.join-voice[aria-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+.join-voice > [data-idle] {
+  text-align: center;
+  &::after {
+    content: attr(data-idle);
+    display: block;
+    height: 0;
+    visibility: hidden;
+  }
+}
 .join-voice svg,
 #join-guidance svg {
   flex: none;

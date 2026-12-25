@@ -189,6 +189,8 @@ beforeEach(() => {
     selected: {},
     busy: false,
     joining: null,
+    failed: null,
+    vacated: null,
     error: '',
     deviceNotice: '',
   })
@@ -582,9 +584,9 @@ describe('live channels and voice', () => {
     act(() => useVoiceStore.setState({ active: null }))
     expect(container.querySelector('[data-in-voice]')).toBeNull()
     expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
-    act(() => useVoiceStore.setState({ error: 'Could not join voice.' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not join voice.')
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss voice notice' }))
+    act(() => useVoiceStore.setState({ error: 'Couldn’t leave voice.' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t leave voice.')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }))
     expect(container.querySelector('[data-in-voice]')).toBeNull()
     expect(screen.getByRole('region', { name: 'Account controls' })).toBeVisible()
   })
@@ -976,7 +978,7 @@ describe('live channels and voice', () => {
     fireEvent.doubleClick(row)
     fireEvent.doubleClick(row)
     const joining = screen.getByRole('button', { name: 'Joining…' })
-    expect(joining).toBeDisabled()
+    expect(joining).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByText('Joining Studio…')).toBeVisible()
     fireEvent.click(joining)
     fireEvent.click(row)
@@ -1022,9 +1024,9 @@ describe('live channels and voice', () => {
     vi.mocked(joinVoice).mockRejectedValueOnce({ message: 'Room is full.' })
     fireEvent.click(screen.getByRole('button', { name: 'Switch voice to Backstage' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not join Backstage. Room is full.',
+      'Couldn’t join Backstage. Room is full.',
     )
-    await waitFor(() => expect(useVoiceStore.getState().busy).toBe(false))
+    await waitFor(() => expect(useVoiceStore.getState().joining).toBeNull())
     vi.mocked(getServerView).mockResolvedValue({
       ...view,
       activeVoice: { ...active, channelId: 'other' },
@@ -1536,7 +1538,7 @@ describe('dragging members between voice rooms (#113)', () => {
     // The dock shows it; the preview bridge adds an unrelated alert here.
     expect(
       await screen.findByText(
-        'Could not move Same nickname to Backstage. Same nickname has a higher role than yours. You can move members whose highest role is at your level or below.',
+        'Couldn’t move Same nickname to Backstage. Same nickname has a higher role than yours. You can move members whose highest role is at your level or below.',
       ),
     ).toHaveAttribute('role', 'alert')
   })

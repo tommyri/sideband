@@ -208,6 +208,8 @@ The command:
   webhooks, bans and audit entries. The account row stays as their author
   under the name `deleted-<id>` and is shown as **Deleted member**. It can
   never sign in again;
+- deletes the group conversations where no other member is left, with their
+  messages and files. Other deleted accounts do not count as members;
 - writes a `user.delete` entry to the audit log.
 
 The new account is a different member. It does not get the old account's

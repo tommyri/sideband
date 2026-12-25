@@ -56,7 +56,7 @@ import type { ChannelView } from '../../lib/generated/ChannelView'
 import type { ParticipantView } from '../../lib/generated/ParticipantView'
 import { ChannelActions, JoinButton, JoinGuidance } from './RoomActions'
 import { ServerWelcome } from './ServerLanding'
-import { refreshVoice, runVoice, useVoiceStore } from '../voice/store'
+import { currentVoice, disconnectFrom, refreshVoice, seated, useVoiceStore } from '../voice/store'
 import { MemberRow } from './MemberRow'
 import { dropMember, dropVerdict, type MemberDrag } from './memberDrag'
 import { usePostingStatus } from './usePostingStatus'
@@ -73,9 +73,11 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const selected = useVoiceStore((s) => s.selected[server])
   const select = useVoiceStore((s) => s.select)
   const busy = useVoiceStore((s) => s.busy)
-  const activeRoom = useVoiceStore((s) =>
-    s.active?.serverId === server ? s.active.channelId : undefined,
-  )
+  const activeRoom = useVoiceStore((s) => {
+    const active = currentVoice(s)
+    return active?.serverId === server ? active.channelId : undefined
+  })
+  const vacated = useVoiceStore((s) => s.vacated)
   const current = view?.channels.find((c) => c.id === selected && (c.kind === 2 || c.roomChat))
   const currentDm = view?.directMessages.find((dm) => dm.id === selected)
   const inbox = selected === inboxPage || !!currentDm
@@ -307,13 +309,13 @@ export function ChannelWorkspace({ server }: { server: string }) {
   const members = useMemo(() => new Map(view?.members.map((m) => [m.id, m])), [view?.members])
   const participantsByRoom = useMemo(() => {
     const rooms = new Map<string, ParticipantView[]>()
-    for (const participant of view?.participants ?? []) {
+    for (const participant of view ? seated(view, server, vacated) : []) {
       const room = rooms.get(participant.channelId)
       if (room) room.push(participant)
       else rooms.set(participant.channelId, [participant])
     }
     return rooms
-  }, [view?.participants])
+  }, [view, server, vacated])
   const connected = status?.kind === 'connected'
   const posting = usePostingStatus(server, connected ? user : undefined, {
     channel: current?.id,
@@ -388,7 +390,7 @@ export function ChannelWorkspace({ server }: { server: string }) {
               label: 'Disconnect from server',
               divider: true,
               disabled: busy,
-              onSelect: () => void runVoice(() => disconnect(server)),
+              onSelect: () => void disconnectFrom(server, () => disconnect(server)),
             },
           ]}
         >

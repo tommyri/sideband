@@ -4,6 +4,7 @@ use crate::{
         TestPool, attachments,
         testing::{self, id},
     },
+    handlers::{DeletedAccount, delete_account},
     storage::Store,
 };
 use ss_proto::validate::id_to_bytes;
@@ -65,6 +66,12 @@ async fn add(
         },
     )
     .await
+}
+
+async fn erase(dms: &DirectMessages, person: u8) -> DeletedAccount {
+    delete_account(dms.perms.pool(), &format!("user{person}"))
+        .await
+        .unwrap()
 }
 
 /// Queues both commands behind a held writer, `first` in front, then lets
@@ -296,4 +303,97 @@ async fn conversations_that_cannot_be_left_stay() {
     let group = create(&dms, ADA, &[BEA, CYD]).await;
     assert!(leave(&dms, DEE, group).await.is_err());
     assert!(!deleted(&dms, group).await);
+}
+
+#[tokio::test]
+async fn leaving_only_deleted_accounts_behind_deletes_the_group() {
+    let (_db, dms) = world().await;
+    let group = create(&dms, ADA, &[BEA, CYD, DEE]).await;
+    assert_eq!(erase(&dms, BEA).await.groups, 0);
+    assert_eq!(erase(&dms, CYD).await.groups, 0);
+    leave(&dms, DEE, group).await.unwrap();
+    assert!(!deleted(&dms, group).await);
+
+    let reply = leave(&dms, ADA, group).await.unwrap();
+    assert!(matches!(
+        reply.events.as_slice(),
+        [server_envelope::Msg::ChannelDeleted(_)]
+    ));
+    assert!(deleted(&dms, group).await);
+    assert_eq!(started(&dms, ADA).await, 0);
+    // A deleted account's connection may live for seconds more; it loses
+    // access too.
+    assert_eq!(dms.perms.direct_members(group), Some(Vec::new()));
+}
+
+#[tokio::test]
+async fn deleting_the_last_members_account_deletes_the_group() {
+    let (_db, dms) = world().await;
+    let group = create(&dms, ADA, &[BEA, CYD]).await;
+    let shared = create(&dms, ADA, &[BEA, CYD]).await;
+    let left = create(&dms, ADA, &[BEA, CYD]).await;
+    let pair = create(&dms, ADA, &[CYD]).await;
+    let own = create(&dms, CYD, &[CYD]).await;
+    for (person, channel) in [(ADA, group), (BEA, group), (BEA, shared), (CYD, left)] {
+        leave(&dms, person, channel).await.unwrap();
+    }
+    {
+        let mut conn = dms.perms.pool().write().await;
+        testing::message(&mut conn, 20, group, id(ADA)).await;
+        testing::message(&mut conn, 21, pair, id(CYD)).await;
+    }
+
+    assert_eq!(erase(&dms, CYD).await.groups, 1);
+    assert!(deleted(&dms, group).await);
+    for kept in [shared, left, pair, own] {
+        assert!(!deleted(&dms, kept).await);
+    }
+    assert_eq!(started(&dms, ADA).await, 2);
+    let mut conn = dms.perms.pool().read().await.unwrap();
+    for (message, gone) in [(20, true), (21, false)] {
+        let row = messages::get(&mut conn, id(message)).await.unwrap();
+        assert_eq!(row.unwrap().deleted_at.is_some(), gone);
+    }
+}
+
+#[tokio::test]
+async fn leaving_as_the_other_account_is_deleted_deletes_the_group() {
+    for leaves_first in [true, false] {
+        let (_db, dms) = world().await;
+        let group = create(&dms, ADA, &[BEA, CYD]).await;
+        leave(&dms, CYD, group).await.unwrap();
+        let left = if leaves_first {
+            at_once(&dms, leave(&dms, ADA, group), erase(&dms, BEA))
+                .await
+                .0
+        } else {
+            at_once(&dms, erase(&dms, BEA), leave(&dms, ADA, group))
+                .await
+                .1
+        };
+        left.unwrap();
+        assert!(deleted(&dms, group).await);
+        assert_eq!(started(&dms, ADA).await, 0);
+    }
+}
+
+/// The creator's connection outlives the account by some seconds.
+#[tokio::test]
+async fn adding_someone_as_the_last_account_is_deleted_keeps_or_deletes_the_group() {
+    for adds_first in [true, false] {
+        let (_db, dms) = world().await;
+        let group = create(&dms, ADA, &[BEA, CYD]).await;
+        leave(&dms, BEA, group).await.unwrap();
+        leave(&dms, CYD, group).await.unwrap();
+        if adds_first {
+            let (added, erased) = at_once(&dms, add(&dms, ADA, group, DEE), erase(&dms, ADA)).await;
+            added.unwrap();
+            assert_eq!(erased.groups, 0);
+        } else {
+            let (erased, added) = at_once(&dms, erase(&dms, ADA), add(&dms, ADA, group, DEE)).await;
+            assert_eq!(erased.groups, 1);
+            assert!(matches!(added, Err(Error::NotFound("unknown channel"))));
+        }
+        assert_eq!(deleted(&dms, group).await, !adds_first);
+    }
 }

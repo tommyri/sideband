@@ -11,9 +11,9 @@ Open [Sideband workspace](../Sideband%20workspace.figcraft) → **Join a server 
 5. From **First launch**, choose **Join a server**, select the invitation field, find Friday Games and join. Return **Home** from Welcome. Open **Your profiles → Create profile**, select the name field and create Studio. Close the dialog, then use **⋯ → Join with another profile…**. Select the invitation field for a fresh invitation. After joining, try **Switch…**. Creating a separate profile leaves Tommy connected.
 6. Use **Small window** to compare 760 × 600 with the main 1280 × 800 examples. Try the default, switch and management controls on Friday Games.
 
-These are linked review scenarios with example data. Friday Games has the full default and switch loop. Secondary examples and small-window results demonstrate individual decisions. Other controls, including chat, backup and device linking, provide context. The earlier **Drafts · Profile switching (#60, #206)** remains available for comparison. The approved Home takes over the server choices from its **Settings · Next connection** section.
+These are linked review scenarios with example data. Friday Games has the full default and switch loop. Secondary examples and small-window results demonstrate individual decisions. Other controls, including chat, backup and device linking, provide context.
 
-To replay on a workspace that predates this change, run `python3 -B docs/design/replay/server-home.py --approve` from the repository root. The script builds the draft, checks that every state is reachable, moves the sections onto the pages below and removes the temporary page. Omit `--approve` to review the draft before promotion. Preserve the independent profile switching exploration when replaying both changes.
+To replay on a workspace that predates this change, run `python3 -B docs/design/replay/server-home.py --approve` from the repository root. The script builds the draft, checks that every state is reachable, moves the sections onto the pages below and removes the temporary page. Omit `--approve` to review the draft before promotion.
 
 ## Frame index
 

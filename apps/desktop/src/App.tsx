@@ -87,11 +87,13 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {voiceReturn && !links.length && (
-        <UpdateReturn target={voiceReturn} dismiss={() => setVoiceReturn(null)} />
-      )}
-      {isTauri() && <ResetBar />}
-      {isTauri() && <StatsNotice />}
+      <div className="top-bars">
+        {voiceReturn && !links.length && (
+          <UpdateReturn target={voiceReturn} dismiss={() => setVoiceReturn(null)} />
+        )}
+        {isTauri() && <ResetBar />}
+        {isTauri() && <StatsNotice />}
+      </div>
       <div className="app-workspace">
         <ServerRail />
         {!server && (isTauri() || hasServers) ? (

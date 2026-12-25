@@ -3,7 +3,7 @@ import type { ActiveVoiceView } from '../../lib/generated/ActiveVoiceView'
 import type { MemberView } from '../../lib/generated/MemberView'
 import { useAppStore } from '../../store/app-store'
 import { memberAction } from './api'
-import { useVoiceStore } from './store'
+import { showVoiceError, useVoiceStore } from './store'
 
 const keyboardPause = 350
 type Change = { action: 'previewVolume' | 'volume'; volume: number }
@@ -61,7 +61,7 @@ function adjustment(key: string, call: ActiveVoiceView, member: MemberView) {
         draft = undefined
         const error = `Couldn’t save. Restored ${displayName || username}’s volume to ${saved}%.`
         display({ value: saved, error })
-        if (!listeners.size) useVoiceStore.setState({ error })
+        if (!listeners.size) showVoiceError(error)
       }
     }
     running = undefined

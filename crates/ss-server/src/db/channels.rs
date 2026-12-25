@@ -152,10 +152,11 @@ pub async fn soft_delete(
     .await)?)
 }
 
-/// Deletes the group conversation `id` with its messages if nobody is in it.
-/// `false` when it was left alone: it still has a member, is another kind of
-/// channel, or is already deleted. Call it inside the transaction that
-/// removed a member.
+/// Deletes the group conversation `id` with its messages if nobody is left in
+/// it: it has no members, or only deleted accounts. `false` when it was left
+/// alone: it still has another member, disabled or banned ones included, is
+/// another kind of channel, or is already deleted. Call it inside the
+/// transaction that removed a member or deleted an account.
 pub async fn delete_empty_group(
     conn: &mut SqliteConnection,
     id: Id,
@@ -164,7 +165,10 @@ pub async fn delete_empty_group(
     let result = db(sqlx::query(
         "UPDATE channels SET deleted_at = ?
          WHERE id = ? AND kind = ? AND deleted_at IS NULL
-           AND NOT EXISTS (SELECT 1 FROM channel_members WHERE channel_id = channels.id)",
+           AND NOT EXISTS (
+             SELECT 1 FROM channel_members m LEFT JOIN users u ON u.id = m.user_id
+             WHERE m.channel_id = channels.id AND u.deleted_at IS NULL
+           )",
     )
     .bind(deleted_at.as_millis())
     .bind(id)
@@ -176,6 +180,28 @@ pub async fn delete_empty_group(
     }
     messages::soft_delete_all(conn, id, deleted_at).await?;
     Ok(true)
+}
+
+/// [`delete_empty_group`] for every group conversation `user` is in. Returns
+/// how many were deleted.
+pub async fn delete_empty_groups_of(
+    conn: &mut SqliteConnection,
+    user: Id,
+    deleted_at: Timestamp,
+) -> Result<usize, Error> {
+    let groups = db(sqlx::query_scalar::<_, Id>(
+        "SELECT c.id FROM channel_members m JOIN channels c ON c.id = m.channel_id
+         WHERE m.user_id = ? AND c.kind = ? AND c.deleted_at IS NULL",
+    )
+    .bind(user)
+    .bind(ChannelKind::GroupDm.as_i64())
+    .fetch_all(&mut *conn)
+    .await)?;
+    let mut deleted = 0;
+    for group in groups {
+        deleted += usize::from(delete_empty_group(conn, group, deleted_at).await?);
+    }
+    Ok(deleted)
 }
 
 /// Adds a DM member. Adding the same member twice is a conflict.
@@ -608,7 +634,7 @@ mod tests {
         ChannelUpdate, NewChannel, add_member, delete_empty_group, delete_override, get, insert,
         members, overrides, remove_member, set_override, soft_delete, update,
     };
-    use crate::db::{roles::EVERYONE_ROLE_ID, testing};
+    use crate::db::{roles::EVERYONE_ROLE_ID, testing, users};
 
     #[tokio::test]
     async fn insert_update_members_overrides_and_soft_delete() {
@@ -701,17 +727,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_group_without_members_can_be_deleted_as_empty() {
+    async fn only_a_group_without_remaining_members_can_be_deleted_as_empty() {
         let db = testing::pool().await;
         let mut conn = db.write().await;
-        for n in [1, 2] {
-            testing::user(&mut conn, n).await;
-        }
         let now = ss_core::Timestamp::from_millis(9);
         for (n, kind, people) in conversations(&mut conn).await {
             let channel = testing::id(n);
             let message = testing::message(&mut conn, n + 100, channel, testing::id(1)).await;
-            let gone = n == EMPTY_GROUP;
+            let gone = ABANDONED.contains(&n);
             assert_eq!(
                 delete_empty_group(&mut conn, channel, now).await.unwrap(),
                 gone,
@@ -726,7 +749,7 @@ mod tests {
             assert_eq!(stored.unwrap().deleted_at, expected);
         }
         // Neither a second try nor an unknown ID deletes anything.
-        for n in [EMPTY_GROUP, 99] {
+        for n in [ABANDONED[0], ABANDONED[1], 99] {
             assert!(
                 !delete_empty_group(&mut conn, testing::id(n), now)
                     .await
@@ -735,10 +758,10 @@ mod tests {
         }
     }
 
-    /// Migration 0030 deletes the groups everyone left before the server did
-    /// that itself, and nothing else.
+    /// Migrations 0030 and 0031 delete the groups that were abandoned before
+    /// the server did that itself, and nothing else.
     #[tokio::test]
-    async fn upgrading_deletes_only_groups_without_members() {
+    async fn upgrading_deletes_only_groups_without_remaining_members() {
         use sqlx::{Connection, SqliteConnection};
         use testing::id;
 
@@ -748,9 +771,6 @@ mod tests {
             .await
             .unwrap();
         crate::db::migrator().run_to(29, &mut old).await.unwrap();
-        for n in [1, 2] {
-            testing::user(&mut old, n).await;
-        }
         let conversations = conversations(&mut old).await;
         for (n, _, _) in &conversations {
             testing::message(&mut old, n + 100, id(*n), id(1)).await;
@@ -759,7 +779,7 @@ mod tests {
                 .unwrap();
         }
         // Deleted before the upgrade, so it keeps its own time.
-        testing::message(&mut old, 90, id(EMPTY_GROUP), id(1)).await;
+        testing::message(&mut old, 90, id(ABANDONED[0]), id(1)).await;
         let earlier = ss_core::Timestamp::from_millis(4);
         crate::db::messages::soft_delete(&mut old, id(90), earlier)
             .await
@@ -770,7 +790,7 @@ mod tests {
         let pool = crate::db::Pool::open(&path).await.unwrap();
         let mut conn = pool.read().await.unwrap();
         for (n, kind, people) in conversations {
-            let gone = n == EMPTY_GROUP;
+            let gone = ABANDONED.contains(&n);
             let channel = get(&mut conn, id(n)).await.unwrap().unwrap();
             assert_eq!(channel.deleted_at.is_some(), gone, "{kind:?}, {people:?}");
             let message = crate::db::messages::get(&mut conn, id(n + 100))
@@ -789,19 +809,22 @@ mod tests {
         }
         let kept = crate::db::messages::get(&mut conn, id(90)).await.unwrap();
         assert_eq!(kept.unwrap().deleted_at, Some(earlier));
-        assert_eq!(super::groups_created(&mut conn, id(1)).await.unwrap(), 2);
+        assert_eq!(super::groups_created(&mut conn, id(1)).await.unwrap(), 4);
     }
 
-    const EMPTY_GROUP: u8 = 10;
+    /// The groups nobody is left in: one without members, and one whose
+    /// members are all deleted accounts.
+    const ABANDONED: [u8; 2] = [10, 19];
 
-    /// One of each kind of channel with each number of members it can have,
-    /// broken states included. Only [`EMPTY_GROUP`] may ever be deleted for
-    /// having no members.
+    /// One of each kind of channel with each set of members it can have,
+    /// broken states included. Users 1 and 2 are ordinary members, 3 and 4
+    /// are deleted accounts and 5 is disabled. Only [`ABANDONED`] may ever be
+    /// deleted for having nobody left.
     async fn conversations(
         conn: &mut sqlx::SqliteConnection,
     ) -> Vec<(u8, ChannelKind, &'static [u8])> {
         let all: Vec<(u8, ChannelKind, &'static [u8])> = vec![
-            (EMPTY_GROUP, ChannelKind::GroupDm, &[]),
+            (ABANDONED[0], ChannelKind::GroupDm, &[]),
             (11, ChannelKind::GroupDm, &[2]),
             (12, ChannelKind::GroupDm, &[1, 2]),
             (13, ChannelKind::Dm, &[]),
@@ -810,7 +833,23 @@ mod tests {
             (16, ChannelKind::Text, &[]),
             (17, ChannelKind::Voice, &[]),
             (18, ChannelKind::Category, &[]),
+            (19, ChannelKind::GroupDm, &[3, 4]),
+            (20, ChannelKind::GroupDm, &[1, 3]),
+            (21, ChannelKind::GroupDm, &[5]),
+            (22, ChannelKind::Dm, &[3]),
+            (23, ChannelKind::Dm, &[3, 4]),
+            (24, ChannelKind::Dm, &[1, 3]),
         ];
+        let now = ss_core::Timestamp::from_millis(8);
+        for n in 1..=5 {
+            testing::user(conn, n).await;
+        }
+        for n in [3, 4] {
+            users::tombstone(conn, testing::id(n), now).await.unwrap();
+        }
+        users::set_disabled(conn, testing::id(5), Some(now))
+            .await
+            .unwrap();
         for (n, kind, people) in &all {
             let channel = testing::text_channel(conn, *n, testing::id(1)).await;
             sqlx::query("UPDATE channels SET kind = ? WHERE id = ?")

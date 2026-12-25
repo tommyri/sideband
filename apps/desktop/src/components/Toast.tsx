@@ -9,31 +9,36 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { dismissToast, TOAST_MS, useToasts } from './toast-store'
 import './toast.css'
 
-/** The open conversation's composer, if one shows. */
-const composer = () => document.querySelector('.chat .chat-composer')
+/** The open conversation's composer, or the voice bar on a page without one. */
+const composer = () =>
+  document.querySelector('.chat .chat-composer') ?? document.querySelector('.voice-bar')
 
 /**
- * Where toasts appear, once for the window. `above` finds the composer
- * (the open conversation's by default): the toast sits 16 px above its top
- * edge, or 24 px above the window's bottom without one.
+ * Where toasts appear, once for the window. `above` finds what the toast sits
+ * on: 16 px above the composer, or 24 px above the voice bar. Without either
+ * it sits 24 px above the window's bottom.
  */
 export function ToastRegion({ above = composer }: { above?: () => Element | null | undefined }) {
   const toast = useToasts((s) => s.toast)
-  const [bottom, setBottom] = useState(24)
+  const region = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!toast) return
-    const measure = () => {
+    let frame = 0
+    // A draft, a voice message or another page can move the composer at any
+    // time without resizing it. Follow it for as long as the toast shows.
+    const follow = () => {
       const element = above()
-      const top = element?.isConnected ? element.getBoundingClientRect().top : null
-      setBottom(top === null ? 24 : Math.max(8, window.innerHeight - top + 16))
+      const top = element?.getBoundingClientRect().top ?? window.innerHeight
+      const gap = !element || element.matches('.voice-bar') ? 24 : 16
+      region.current!.style.bottom = `${Math.max(8, window.innerHeight - top + gap)}px`
+      frame = requestAnimationFrame(follow)
     }
-    measure()
-    window.addEventListener('resize', measure)
-    return () => window.removeEventListener('resize', measure)
+    follow()
+    return () => cancelAnimationFrame(frame)
   }, [toast, above])
   // The live region is in place before a message arrives, so it is read.
   return (
-    <div className="toast-region" role="status" aria-live="polite" style={{ bottom }}>
+    <div ref={region} className="toast-region" role="status" aria-live="polite">
       {toast && <ToastCard key={toast.id} message={toast.message} />}
     </div>
   )
