@@ -85,6 +85,27 @@ fn tauri_imports(source: &str) -> Vec<(String, String)> {
     found
 }
 
+/// A missing page would only show as an empty window in a packaged app.
+#[test]
+fn secondary_windows_open_pages_the_frontend_builds() {
+    let package = json("../package.json");
+    let build = package["scripts"]["build"].as_str().unwrap();
+    for (source, url, mode) in [
+        ("src/diagnostics.rs", "\"diagnostics.html\"", "diagnostics"),
+        (
+            "src/diagnostics.rs",
+            "\"diagnostics.html#report\"",
+            "diagnostics",
+        ),
+        ("src/viewer/presentation.rs", "\"viewer.html\"", "viewer"),
+    ] {
+        let shell = std::fs::read_to_string(manifest(source)).unwrap();
+        assert!(shell.contains(url), "{source} does not open {url}");
+        assert!(manifest(&format!("../{mode}.html")).is_file());
+        assert!(build.contains(&format!("vite build --mode {mode}")));
+    }
+}
+
 #[test]
 fn capability_grants_only_what_the_frontend_imports() {
     let mut files = Vec::new();

@@ -346,17 +346,14 @@ fn open_popup(
     title: &str,
     viewer: &Arc<Viewer>,
 ) -> Result<(), ApiError> {
-    let popup = tauri::WebviewWindowBuilder::new(
-        app,
-        label,
-        tauri::WebviewUrl::App("index.html#viewer".into()),
-    )
-    .title(title)
-    .inner_size(960., 600.)
-    .min_inner_size(350., 200.)
-    .visible(false)
-    .build()
-    .map_err(error)?;
+    let popup =
+        tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("viewer.html".into()))
+            .title(title)
+            .inner_size(960., 600.)
+            .min_inner_size(350., 200.)
+            .visible(false)
+            .build()
+            .map_err(error)?;
     let window = popup.as_ref().window();
     install_menu(app, &window, label, viewer)?;
     let weak = Arc::downgrade(viewer);

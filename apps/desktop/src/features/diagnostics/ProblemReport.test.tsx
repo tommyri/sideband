@@ -9,7 +9,6 @@ import { fixture, local } from './fixture'
 import type { History, LocalInfo, Snapshot } from './model'
 
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn(), isTauri: () => true }))
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ label: 'diagnostics' }) }))
 let request: () => Promise<void>
 const unlisten = vi.fn()
 vi.mock('@tauri-apps/api/event', () => ({
@@ -33,7 +32,7 @@ const escape = () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' 
 const tick = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
 
 beforeEach(() => {
-  history.replaceState(null, '', '#diagnostics')
+  history.replaceState(null, '', '/')
   vi.useFakeTimers()
   requested = false
   recorded = null
@@ -94,11 +93,11 @@ function extract(index = 0) {
 }
 
 it('opens from Help offline with no earlier readings, then discards without exporting', async () => {
-  history.replaceState(null, '', '#diagnostics/report')
+  history.replaceState(null, '', '#report')
   offline()
   const panel = render(<DiagnosticsPanel />)
   await tick()
-  expect(location.hash).toBe('#diagnostics')
+  expect(location.hash).toBe('')
   expect(description()).toHaveFocus()
   expect(consent()).toBeDisabled()
   expect(screen.getByText(/You’re offline/)).toBeVisible()
@@ -280,7 +279,7 @@ it('uses the first available sample when Help starts before build metadata arriv
   build = new Promise((resolve) => {
     release = () => resolve({ version: '0.1.3', commit: '3ecee3b' })
   })
-  history.replaceState(null, '', '#diagnostics/report')
+  history.replaceState(null, '', '#report')
   render(<DiagnosticsPanel />)
   await tick(1)
   reading = { local: { ...local, sessionKey: 'later' }, snapshot: { ...fixture, connection: null } }
@@ -416,7 +415,7 @@ describe('with the recorded history', () => {
     recorded!.events.push(event(at(20, 0), 'Connection failed ' + seed))
     recorded!.notable.push(true)
     recorded!.readings.push({ ...reading(at(20, 1)), connection: seed })
-    history.replaceState(null, '', '#diagnostics/report')
+    history.replaceState(null, '', '#report')
     offline()
     render(<DiagnosticsPanel />)
     await tick()
