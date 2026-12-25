@@ -18,7 +18,7 @@ export interface Workspace {
 // Creation and message links can precede the channel or DM membership event.
 const requested = new Map<string, { id: string; user: string }>()
 
-function visible(view: ServerView, id: string) {
+export function visible(view: ServerView, id: string) {
   return (
     id === inboxPage ||
     view.channels.some((c) => c.id === id && (c.kind === 2 || c.roomChat)) ||
