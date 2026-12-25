@@ -503,12 +503,14 @@
 .chat-emoji-completions {
   /* A heading and 8 rows of 36 px fit without scrolling. */
   max-height: 340px;
+  grid-template-columns: minmax(0, 1fr) auto;
   background: var(--panel);
   border-radius: 8px;
   box-shadow: 0 8px 24px #0006;
 }
 .chat-emoji-completions [role='listbox'] {
   display: grid;
+  grid-column: 1 / -1;
 }
 .chat-emoji-completions button {
   border-radius: 6px;
@@ -523,6 +525,31 @@
   font-weight: 500;
   line-height: 18px;
   text-transform: uppercase;
+}
+.chat-completions-hint {
+  padding: 2px 12px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+/* #309 · The key that picks this row, at its right edge. */
+.completion-key {
+  flex: none;
+  box-sizing: border-box;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 6px;
+  color: var(--secondary);
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.completion-server + .completion-key {
+  margin-left: 0;
 }
 .chat-emoji-completions .completion-emoji-row {
   display: flex;

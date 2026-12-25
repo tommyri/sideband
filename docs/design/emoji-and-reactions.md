@@ -132,7 +132,7 @@ On **Chat and voice → Custom emoji · #78**:
 | Frame | Shows |
 | --- | --- |
 | Custom emoji in messages · desktop | 22 px emoji on the text line, a non-square emoji, an animated one, `:tapeloop:` in a code span staying text, removed `:old_logo:` as typed, tooltip “:soundcheck: / Added by Owen” |
-| Custom emoji · : suggestions · compact | `:ta` list of 8 rows with `:tapeloop:` first and “Night Shift” on the right, keyboard position on it, then standard emoji in catalog order |
+| Custom emoji · : suggestions · compact | `:ta` list of 8 rows with `:tapeloop:` first and “Night Shift” on the right, selected with its **Enter** key cap (#309), then standard emoji in catalog order |
 | Custom emoji · : suggestions · desktop | The same at desktop width |
 | Custom emoji as text · reply preview | Reply bar quoting “Rough mix is up :tapeloop: …” as plain text |
 | Add emoji · opened from the picker · compact | The dialog over the conversation after Add emoji in the picker |
@@ -278,7 +278,7 @@ Server and people names are samples: Night Shift, Mina, Owen, Jules, Alex, Sam, 
   Dark. At the limit: footer “Night Shift is at its limit of 1,000 emoji.”; dialog “Add emoji”, “Night Shift ·
   1,000 of 1,000 emoji”, “Night Shift has 1,000 emoji, the most it allows. Ask someone with Manage emoji to make
   room.”, **OK**.
-- Suggestions header: “EMOJI MATCHING :TA”.
+- Suggestions header: “EMOJI MATCHING :TA”, with “↑ ↓ to choose” on the right. Key caps: “Tab”, “Enter” (#309).
 - Reactions: popover “Mina, Owen and you reacted with :tapeloop:”, “Mina, Owen, Jules, Sam, Riley, Kai, Noor, Lee,
   Ada, Theo and 14 others reacted with 🎉” (link: “and 14 others”), “Mina and Riley (left Night Shift) reacted with
   🔥”, “Loading who reacted with 🎉…”, “24 reactions with 🎉. Names couldn’t load.”, “This custom emoji was removed
@@ -392,7 +392,8 @@ above (see [Walk through the design](#walk-through-the-design)), and the tables 
 settled:
 
 - The `:` suggestions show up to 8 rows in the built order: the emoji named exactly as typed, then the server's
-  custom emoji by name, then standard emoji in catalog order.
+  custom emoji by name, then standard emoji in catalog order. A row is filled only when Enter picks it. Its key
+  cap says Enter; while nothing is selected, the first row's says Tab (#309).
 - The picker's standard categories follow the catalog, Travel and places before Activities, in every picker.
 - The message menu is the app's existing menu with Add reaction first.
 - Reaction limits are a section of the Server settings dialog with **Save reaction limits**. Their load error is in

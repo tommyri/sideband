@@ -41,7 +41,7 @@ import { checkCardPreview } from './card-preview.mjs'
 import { checkGroupAndFollow } from './group-and-follow.mjs'
 import { checkAttachments } from './attachments.mjs'
 import { checkSlowUpload } from './slow-upload.mjs'
-import { checkInlineEmoji } from './inline-emoji.mjs'
+import { checkEmojiSuggestions, checkInlineEmoji } from './inline-emoji.mjs'
 import { checkTextModeration } from './text-moderation.mjs'
 import { checkStorage } from './upload-storage.mjs'
 import { checkWelcomePage } from './welcome-page.mjs'
@@ -4689,6 +4689,26 @@ for (const viewport of [
     )
   })
 }
+
+// The last size is 760 × 600 at 125%.
+for (const theme of ['dark', 'light'])
+  for (const [width, height, scale] of [
+    [760, 600, 1],
+    [1440, 900, 1],
+    [608, 480, 1.25],
+  ])
+    test(`emoji suggestions show which key picks at ${width}px, ${theme}`, async (t) => {
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale })
+      t.after(() => page.close())
+      page.setDefaultTimeout(4000)
+      await checkEmojiSuggestions(
+        page,
+        `http://127.0.0.1:${server.httpServer.address().port}`,
+        openGeneral,
+        withCustomEmoji,
+        theme,
+      )
+    })
 
 test('copying custom emoji gives :name: with the page’s own line breaks and spacing', async (t) => {
   const page = await browser.newPage({ viewport: { width: 760, height: 600 } })
