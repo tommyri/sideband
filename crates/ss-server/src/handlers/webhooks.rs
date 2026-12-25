@@ -50,8 +50,9 @@ pub(crate) enum Accepted {
         waiting: waiting::Waiting,
         changes: Vec<Change>,
     },
-    /// Its ID was used before, so nothing happened.
-    Repeated,
+    /// Its ID was used before, so nothing happened. Holds the message the
+    /// first post made, unless that one joined a group.
+    Repeated(Option<Id>),
 }
 
 /// A message about to be posted.
@@ -62,6 +63,8 @@ pub(super) struct Outgoing {
     pub card: Vec<v1::CardPart>,
     pub topic: Option<Topic>,
     pub group: Option<v1::PostGroup>,
+    /// The sender's ID for the post, to remember with the message.
+    pub post_id: Option<String>,
     /// The manager who sent it as a test.
     pub tester: Option<Id>,
 }
@@ -251,11 +254,11 @@ impl Webhooks {
         // Again under the writer: it may have been revoked meanwhile.
         let webhook = live_target(&mut tx, webhook.id).await?;
         let now = Timestamp::now();
-        if tester.is_none()
-            && let Some(id) = id
-            && !waiting::remember(&mut tx, webhook.id, &id, now).await?
+        let post_id = id.filter(|_| tester.is_none());
+        if let Some(post_id) = &post_id
+            && let Some(first) = waiting::used(&mut tx, webhook.id, post_id, now).await?
         {
-            return Ok(Accepted::Repeated);
+            return Ok(Accepted::Repeated(first));
         }
         if let Some(group) = waits {
             let newest = waiting::Newest {
@@ -268,6 +271,9 @@ impl Webhooks {
             let waiting = waiting::add(&mut tx, webhook.id, &group, &newest, now)
                 .await?
                 .ok_or(Error::RateLimited("too many groups are waiting", FULL))?;
+            if let Some(post_id) = &post_id {
+                waiting::remember(&mut tx, webhook.id, post_id, None, now).await?;
+            }
             tx.commit().await.map_err(db::Error::from)?;
             self.waiting.notify_one();
             return Ok(Accepted::Waiting { waiting, changes });
@@ -295,6 +301,7 @@ impl Webhooks {
                     card,
                     topic,
                     group,
+                    post_id,
                     tester,
                 },
             )
@@ -315,6 +322,7 @@ impl Webhooks {
             card,
             topic,
             group,
+            post_id,
             tester,
         } = outgoing;
         // Commit and publish under the hold, as `SendMessage` does.
@@ -340,6 +348,10 @@ impl Webhooks {
         .await?;
         if let Some(group) = group {
             messages::set_group(&mut tx, &mut stored, group).await?;
+        }
+        if let Some(post_id) = post_id {
+            let now = Timestamp::now();
+            waiting::remember(&mut tx, webhook.id, &post_id, Some(stored.id), now).await?;
         }
         if let Some(actor) = tester {
             messages::mark_test(&mut tx, &mut stored).await?;
