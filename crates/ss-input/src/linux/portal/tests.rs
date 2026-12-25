@@ -204,10 +204,13 @@ fn bind_activate_deactivate_session_loss_and_rebind() {
         source.poll().unwrap().iter().any(|e| {
             matches!(
                 e,
-                SourceEvent::Input(InputEvent::Key {
-                    code: Code::F24,
-                    pressed: true
-                })
+                SourceEvent::Input(
+                    InputEvent::Key {
+                        code: Code::F24,
+                        pressed: true
+                    },
+                    _
+                )
             )
         })
     });
@@ -216,10 +219,13 @@ fn bind_activate_deactivate_session_loss_and_rebind() {
         source.poll().unwrap().iter().any(|e| {
             matches!(
                 e,
-                SourceEvent::Input(InputEvent::Key {
-                    code: Code::F24,
-                    pressed: false
-                })
+                SourceEvent::Input(
+                    InputEvent::Key {
+                        code: Code::F24,
+                        pressed: false
+                    },
+                    _
+                )
             )
         })
     });
@@ -256,7 +262,12 @@ fn bind_activate_deactivate_session_loss_and_rebind() {
             .poll()
             .unwrap()
             .iter()
-            .filter(|e| matches!(e, SourceEvent::Input(InputEvent::Key { pressed: true, .. })))
+            .filter(|e| {
+                matches!(
+                    e,
+                    SourceEvent::Input(InputEvent::Key { pressed: true, .. }, _)
+                )
+            })
             .count()
             == 1
     });

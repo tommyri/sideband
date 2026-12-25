@@ -1,11 +1,12 @@
 use super::{SourceEvent, keys, unavailable};
-use crate::{Error, Permission};
+use crate::{Error, InputEvent, Permission, Trigger};
 use evdev::{Device, EventType};
 use inotify::{Inotify, WatchMask};
 use std::{
     collections::{HashMap, HashSet},
     io,
     path::PathBuf,
+    time::Instant,
 };
 
 pub(super) struct Source {
@@ -27,6 +28,25 @@ impl HeldKeys {
         }
         let after = self.0.values().any(|keys| keys.contains(&code));
         before != after
+    }
+    /// The synchronized streams keep this state correct, so a key that no
+    /// device holds is up.
+    fn released(&self, held: &HashSet<Trigger>) -> Vec<Trigger> {
+        let down = self
+            .0
+            .values()
+            .flatten()
+            .filter_map(|&code| keys::evdev_event(code, true))
+            .collect::<HashSet<_>>();
+        held.iter()
+            .copied()
+            .filter(|&trigger| {
+                !down.contains(&match trigger {
+                    Trigger::Key(code) => InputEvent::key_down(code),
+                    Trigger::Mouse(button) => InputEvent::mouse_down(button),
+                })
+            })
+            .collect()
     }
 }
 impl Source {
@@ -84,7 +104,8 @@ impl Source {
                 if events.next().is_some() {
                     self.rescan()?;
                     self.held.0.clear();
-                    result.push(SourceEvent::Reset);
+                    // Read the remaining devices on the next poll.
+                    return Ok(vec![SourceEvent::Reset]);
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
@@ -101,7 +122,7 @@ impl Source {
                             && self.held.edge(path, event.code(), event.value() != 0)
                             && let Some(input) = keys::evdev_event(event.code(), event.value() != 0)
                         {
-                            result.push(SourceEvent::Input(input));
+                            result.push(SourceEvent::Input(input, Instant::now()));
                         }
                     }
                 }
@@ -117,6 +138,9 @@ impl Source {
             self.held.0.clear();
         }
         Ok(result)
+    }
+    pub fn released(&self, held: &HashSet<Trigger>) -> Vec<Trigger> {
+        self.held.released(held)
     }
 }
 
@@ -145,5 +169,20 @@ mod tests {
         assert!(!held.edge(a, 30, false));
         assert!(held.edge(b, 30, false));
         assert!(!held.edge(b, 30, false));
+    }
+    #[test]
+    fn only_keys_no_device_holds_count_as_released() {
+        let mut keyboards = HeldKeys::default();
+        let a = Trigger::Key(crate::Code::KeyA);
+        let button = Trigger::Mouse(crate::MouseButton::Mouse5);
+        let held = HashSet::from([a, button]);
+        keyboards.edge(std::path::Path::new("a"), 30, true);
+        keyboards.edge(std::path::Path::new("b"), 276, true);
+        assert_eq!(keyboards.released(&held), []);
+        keyboards.edge(std::path::Path::new("b"), 276, false);
+        assert_eq!(keyboards.released(&held), [button]);
+        // A device change forgets every key.
+        keyboards.0.clear();
+        assert_eq!(keyboards.released(&held).len(), 2);
     }
 }

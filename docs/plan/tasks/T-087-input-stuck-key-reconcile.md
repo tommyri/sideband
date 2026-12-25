@@ -4,7 +4,7 @@ Status: awaiting-acceptance
 Phase: 3
 Size: S
 Depends on: T-048, T-049, T-050
-Paths: `crates/ss-input/src/state.rs`, `crates/ss-input/src/linux/`, `crates/ss-input/src/macos/`, `crates/ss-input/src/windows/`, `crates/ss-input/README.md`, `crates/ss-input/linux.md`, `docs/plan/tasks/T-058-global-app-shortcuts.md`
+Paths: `crates/ss-input/src/state.rs`, `crates/ss-input/src/worker.rs`, `crates/ss-input/src/linux/`, `crates/ss-input/src/macos/`, `crates/ss-input/src/windows/`, `crates/ss-input/README.md`, `crates/ss-input/linux.md`, `docs/plan/tasks/T-058-global-app-shortcuts.md`
 
 ## Goal
 A missed key-up never leaves the microphone open.
@@ -76,11 +76,29 @@ Wayland portal behaviour (T-050 acceptance matrix).
   XI 2.0 in an isolated copy timed out on the grabbed key press. The final
   version passed three consecutive runs.
 
+### 25 December 2026
+
+- One worker (`crates/ss-input/src/worker.rs`) now runs all three systems
+  ([#274](https://github.com/tommyri/sideband/issues/274)). Each check reads
+  the physical state before it takes queued edges, so an observed release
+  keeps its delay and only a release nobody saw closes the chord at once.
+- Windows now repairs a missed release like macOS and Linux. Before, its
+  check sent an ordinary up, which waited for the release delay and could
+  complete a shortcut capture. `GetAsyncKeyState` reads up when it fails: on
+  another desktop, such as the lock or elevation screen, and when a window
+  running as administrator has focus. Raw Input is silent there too, so
+  releasing is right.
+- Raw Input does not mark repeats. A key swallowed by AutoHotkey or
+  PowerToys, if it reads up as reported, is released by each check and
+  pressed again by its next repeat. Before, the debounce hid most of those
+  releases. The voice session's release tail should cover the gap; check it
+  in the Windows row of the matrix.
+
 ### Outstanding installed checks
 
 All three [platform cells](ACCEPTANCE.md) remain open. Use the
 [T-058 matrix](T-058-global-app-shortcuts.md#manual-acceptance-matrix)
 with an installed build and a listening peer. Record the build, OS, backend,
 hardware, focus and sleep transitions, unplug behavior and remote audio
-here. Windows Raw Input was left unchanged. Reproduce the remapping and
-registration reports in the packaged app before changing either behavior.
+here. Reproduce the remapping and registration reports in the packaged app
+before working around either.

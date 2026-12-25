@@ -15,10 +15,10 @@ The library never changes groups, permissions, or compositor configuration.
 
 X11 requests XInput 2.2 and requires at least 2.1 so raw keyboard and button
 edges keep arriving during another client's grab. It listens on each root
-window without grabbing shortcuts. Every 250 ms the input thread checks
-held keys with QueryKeymap and held buttons with XIQueryPointer. A missing
-release closes the affected chord immediately. Observed releases keep the
-configured delay. Device hierarchy or mapping changes reset held input.
+window without grabbing shortcuts. For the shared worker's 250 ms check it
+reads held keys with QueryKeymap and held buttons with XIQueryPointer. A
+missing release closes the affected chord immediately. Observed releases keep
+the configured delay. Device hierarchy or mapping changes reset held input.
 Physical XKB key names map to HID codes independently of the current layout.
 The implementation queries XKB through x11rb directly instead of linking
 xkbcommon: only physical names are needed, not text/keysym translation.

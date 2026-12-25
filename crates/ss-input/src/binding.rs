@@ -960,6 +960,15 @@ impl CaptureSession {
             InputEvent::Key { .. } | InputEvent::Mouse { .. } => None,
         }
     }
+
+    /// Drop an input whose release was missed, without completing the gesture.
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+    pub(crate) fn forget(&mut self, trigger: Trigger) {
+        if let Trigger::Key(code) = trigger {
+            self.held.remove(&code);
+            self.gesture.retain(|&key| key != code);
+        }
+    }
 }
 
 #[cfg(test)]
