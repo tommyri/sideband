@@ -10,7 +10,7 @@
 //! returns what members would see, `…/preview/pictures/{index}` returns one
 //! of its pictures, and `…/{id}/test` posts it once, marked as a test.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use axum::{
     Json, Router,
@@ -24,8 +24,9 @@ use serde_json::{Value, json};
 use ss_core::Id;
 
 use super::{
-    audit::{self, AuditState},
-    hardening::{MAX_BODY, has_content_type, too_many_requests},
+    audit::AuditState,
+    hardening::{MAX_BODY, has_content_type},
+    member::{HttpError, caller},
     messages::jpeg_response,
 };
 use crate::{
@@ -79,7 +80,7 @@ async fn preview(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, HttpError> {
-    let user = audit::caller(&state.callers, &headers).await?;
+    let user = caller(&state.callers.auth, &headers).await?.user.id;
     let id = webhook_id.parse().map_err(|_| HttpError::NotFound)?;
     let shown = state.webhooks.preview(user, id, &body).await?;
     Ok(Json(json!({
@@ -96,7 +97,7 @@ async fn preview_picture(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, HttpError> {
-    let user = audit::caller(&state.callers, &headers).await?;
+    let user = caller(&state.callers.auth, &headers).await?.user.id;
     let id = webhook_id.parse().map_err(|_| HttpError::NotFound)?;
     let index = index.parse().map_err(|_| HttpError::NotFound)?;
     let picture = state
@@ -117,7 +118,7 @@ async fn test(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, HttpError> {
-    let user = audit::caller(&state.callers, &headers).await?;
+    let user = caller(&state.callers.auth, &headers).await?.user.id;
     let id = webhook_id.parse().map_err(|_| HttpError::NotFound)?;
     Ok(answer(&state.webhooks.test(user, id, &body).await?))
 }
@@ -138,7 +139,9 @@ async fn execute(
 ) -> Result<Json<Value>, HttpError> {
     let id = webhook_id.parse::<Id>().map_err(|_| HttpError::NotFound)?;
     if !has_content_type(&headers, "application/json") {
-        return Err(HttpError::Unsupported);
+        return Err(HttpError::Unsupported(
+            "content type must be application/json",
+        ));
     }
     Ok(answer(&webhooks.execute(id, &token, &body).await?))
 }
@@ -157,44 +160,6 @@ impl From<PostError> for HttpError {
                 }
             },
         }
-    }
-}
-
-impl From<audit::HttpError> for HttpError {
-    fn from(error: audit::HttpError) -> Self {
-        match error {
-            audit::HttpError::Unauthorized => Self::Unauthorized,
-            audit::HttpError::Forbidden => Self::Forbidden,
-            audit::HttpError::BadRequest(_) | audit::HttpError::Internal => Self::Internal,
-        }
-    }
-}
-
-enum HttpError {
-    Unauthorized,
-    Forbidden,
-    NotFound,
-    Problems(Vec<Problem>),
-    Unsupported,
-    RateLimited(Duration),
-    Internal,
-}
-
-impl IntoResponse for HttpError {
-    fn into_response(self) -> Response {
-        let (status, message) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
-            Self::Problems(problems) => return refused(&problems, None),
-            Self::Unsupported => (
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "content type must be application/json",
-            ),
-            Self::RateLimited(wait) => return too_many_requests(wait),
-            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
-        };
-        (status, Json(json!({ "error": message }))).into_response()
     }
 }
 

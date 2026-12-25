@@ -1,5 +1,8 @@
 //! Bounded moderator-only member and active-ban lists. No credentials are projected.
-use super::audit::{AuditState, HttpError, caller};
+use super::{
+    audit::AuditState,
+    member::{HttpError, caller},
+};
 use crate::{auth::Auth, perms::PermissionService};
 use axum::{
     Json, Router,
@@ -79,7 +82,7 @@ async fn members(
     Query(query): Query<Page>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let kick = state
         .perms
         .check(user, None, Permissions::KICK_MEMBERS)
@@ -146,7 +149,7 @@ async fn bans(
     Query(query): Query<Page>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     state
         .perms
         .check(user, None, Permissions::BAN_MEMBERS)

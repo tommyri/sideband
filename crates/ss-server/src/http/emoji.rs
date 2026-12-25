@@ -55,18 +55,15 @@ use crate::{
     storage::{Incoming, Saved},
 };
 
-use super::attachments::{
-    HttpError, Shared, TransferGate, blob_body, etag_matches, hex, read_limited, save_error,
+use super::{
+    attachments::{Shared, TransferGate, blob_body, etag_matches, hex, read_limited, save_error},
+    member::{self, BUSY_RETRY, HttpError, QUOTA_RETRY},
 };
 
 /// Longest `name` field, in bytes. A longer one is refused as too long.
 const MAX_NAME_FIELD: usize = 256;
 /// Multipart framing allowed beyond the largest image ceiling.
 const FRAMING: usize = 64 * 1024;
-/// How long a busy transfer gate asks the client to wait.
-const BUSY_RETRY: Duration = Duration::from_secs(1);
-/// How long a spent daily upload quota asks the client to wait.
-const QUOTA_RETRY: Duration = Duration::from_hours(24);
 
 #[derive(Clone)]
 struct EmojiState {
@@ -161,13 +158,15 @@ impl Failure {
     }
 }
 
-/// The shared attachment errors, each with its code here.
+/// The errors these routes share with the member routes, each with its code
+/// here.
 impl From<HttpError> for Failure {
     fn from(error: HttpError) -> Self {
         match error {
             HttpError::Unauthorized => Self::unauthorized(),
             HttpError::NotFound => Self::new(StatusCode::NOT_FOUND, "not_found", "not found"),
-            HttpError::Forbidden(message) => Self::new(StatusCode::FORBIDDEN, "forbidden", message),
+            HttpError::Forbidden => Self::new(StatusCode::FORBIDDEN, "forbidden", "forbidden"),
+            HttpError::Denied(message) => Self::new(StatusCode::FORBIDDEN, "forbidden", message),
             HttpError::BadRequest(_) => Self::invalid_upload(),
             HttpError::Payload(_) => Self::too_large(),
             HttpError::Unsupported(_) => Self::new(
@@ -183,7 +182,15 @@ impl From<HttpError> for Failure {
                 "too many concurrent transfers",
                 BUSY_RETRY,
             ),
-            HttpError::Internal => Self::internal(),
+            // Nothing an emoji route calls answers with these.
+            HttpError::Problems(_)
+            | HttpError::Conflict(_)
+            | HttpError::Gone
+            | HttpError::PreconditionFailed
+            | HttpError::PreconditionRequired
+            | HttpError::Upstream
+            | HttpError::Unavailable(_)
+            | HttpError::Internal => Self::internal(),
         }
     }
 }
@@ -245,17 +252,8 @@ async fn caller(server: &Server, headers: &HeaderMap) -> Result<Id, Failure> {
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
-    if let Some(token) = super::attachments::bearer(headers) {
-        return match server.auth().authenticate_bearer(token).await {
-            Ok(authed) => Ok(authed.user.id),
-            Err(
-                auth::Error::Unauthenticated | auth::Error::Disabled | auth::Error::Banned { .. },
-            ) => Err(Failure::unauthorized()),
-            Err(error) => {
-                tracing::debug!(%error, "emoji sign-in failed");
-                Err(Failure::internal())
-            }
-        };
+    if member::bearer(headers).is_some() {
+        return Ok(member::caller(server.auth(), headers).await?.user.id);
     }
     let Some(token) = value.strip_prefix("Bot ").filter(|token| !token.is_empty()) else {
         return Err(Failure::unauthorized());

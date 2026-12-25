@@ -39,7 +39,7 @@ fn only_the_originating_session_and_immutable_claim_can_finish_before_expiry() {
             key: [10; 32],
             ..claim.clone()
         })),
-        Err(StatusCode::CONFLICT)
+        Err(HttpError::Conflict(_))
     ));
     assert!(matches!(device(Guest::Poll(token)), Ok(Reply::Waiting)));
     assert!(
@@ -76,6 +76,40 @@ fn only_the_originating_session_and_immutable_claim_can_finish_before_expiry() {
     device(Guest::Join(claim.clone())).unwrap();
     owner(approve()).unwrap();
     boxes.0.lock().unwrap().get_mut(&slot).unwrap().until = Instant::now();
-    assert!(matches!(device(Guest::Poll(token)), Err(GONE)));
-    assert!(matches!(owner(Owner::Inspect), Err(GONE)));
+    assert!(matches!(device(Guest::Poll(token)), Err(HttpError::Gone)));
+    assert!(matches!(owner(Owner::Inspect), Err(HttpError::Gone)));
+}
+
+#[test]
+fn a_full_relay_says_when_the_next_invitation_expires() {
+    let boxes = Mailboxes::default();
+    let start = |n: u8| {
+        let member = Member {
+            user: Id::from_bytes([n; 16]),
+            session: Id::from_bytes([n; 16]),
+            membership_key: [n; 32],
+        };
+        let action = Owner::Start(Offer {
+            key: [n; 32],
+            proof: [n; 32],
+        });
+        boxes.owner_action(
+            member,
+            Request {
+                slot: [n; 32],
+                action,
+            },
+        )
+    };
+    for n in 1..=64 {
+        start(n).unwrap();
+    }
+    let expires = Duration::from_secs(20);
+    boxes.0.lock().unwrap().get_mut(&[7; 32]).unwrap().until = Instant::now() + expires;
+    let Err(HttpError::RateLimited(wait)) = start(65) else {
+        panic!("a full relay accepted another invitation");
+    };
+    assert!(wait <= expires && wait > expires / 2, "{wait:?}");
+    boxes.0.lock().unwrap().get_mut(&[7; 32]).unwrap().until = Instant::now();
+    start(65).unwrap();
 }
