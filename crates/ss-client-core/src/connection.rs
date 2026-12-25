@@ -46,8 +46,8 @@ const MAX_PENDING: usize = 100;
 const STABLE_SESSION: Duration = Duration::from_secs(30);
 /// Longest server-stated wait (`retry_after_ms`) the client honours as given.
 const MAX_STATED_WAIT: Duration = Duration::from_mins(10);
-/// Bounds for the wait before a rate-limited leave is sent again. Other
-/// commands wait behind it, and the server still shows the member in voice.
+/// Bounds for the wait before a rate-limited leave is sent again. The server
+/// shows the member in voice until then.
 const MIN_LEAVE_RETRY: Duration = Duration::from_millis(10);
 const MAX_LEAVE_RETRY: Duration = Duration::from_secs(1);
 /// A send whose Ack never came is replayed with its nonce only this long
@@ -673,13 +673,23 @@ struct Pending {
     sent: Option<ClockSample>,
 }
 
-/// The one command whose Ack the connection loop is waiting for. Commands run
+/// The one request whose Ack the connection loop is waiting for. Commands run
 /// one at a time, in order; the wait is a select branch like any other.
 struct InFlight<'a> {
-    command: Command,
+    request: Request,
     sent: ClockSample,
     reply: Pin<Box<dyn Future<Output = Result<v1::Ack, Error>> + Send + 'a>>,
 }
+
+enum Request {
+    Command(Box<Command>),
+    /// Covers this many of the leaves requested so far.
+    Leave(u64),
+}
+
+/// Why reconnect setup stopped when the server removed this session. The state
+/// says so already.
+const REMOVED: &str = "session removed by server";
 
 impl Runner {
     fn status(&self, state: ConnectionState) {
@@ -847,6 +857,10 @@ impl Runner {
                 }
                 Err(error) => error,
             };
+            if matches!(error, Error::Protocol(REMOVED)) {
+                self.status(ConnectionState::Disconnected);
+                return None;
+            }
             if terminal(&error) {
                 self.status(ConnectionState::Failed((&error).into()));
                 return None;
@@ -898,11 +912,13 @@ impl Runner {
         }
         // Leave can arrive while the server is answering the automatic join.
         if self.leaving() {
-            self.release_voice_seat(
-                next.control.as_ref().ok_or(Error::Disconnected)?,
-                &mut next.incoming,
-            )
-            .await?;
+            let control = next.control.as_ref().ok_or(Error::Disconnected)?;
+            let InFlight { request, reply, .. } = self.leave(control);
+            let result = self.draining(&mut next.incoming, reply).await;
+            if let Request::Leave(leaves) = request {
+                // The connection loop repeats a leave that was rate-limited.
+                self.released(leaves, result)?;
+            }
         }
         // Publish the live state as media starts, even if an older send still awaits its Ack.
         self.typing.clear();
@@ -960,11 +976,15 @@ impl Runner {
                 &mut inflight,
             )
             .await;
-        if let Some(InFlight { command, sent, .. }) = inflight
+        if let Some(InFlight {
+            request: Request::Command(command),
+            sent,
+            ..
+        }) = inflight
             && command.replayable
         {
             self.pending.push_front(Pending {
-                command,
+                command: *command,
                 sent: Some(sent),
             });
         }
@@ -990,10 +1010,13 @@ impl Runner {
         let page = welcome_page(control, self.pages.as_ref().and_then(WelcomePages::request));
         tokio::pin!(page);
         let mut leaves = self.leaves.clone();
+        // Not before this, after the server refused a leave for now.
+        let mut leave_at = Instant::now();
         loop {
             // Before the next command, which can be a new join.
-            if inflight.is_none() && self.leaving() {
-                self.release_voice_seat(control, incoming).await?;
+            let leaving = inflight.is_none() && self.leaving();
+            if leaving && leave_at <= Instant::now() {
+                *inflight = Some(self.leave(control));
             }
             tokio::select! {
                 _ = heartbeat.tick() => {
@@ -1006,6 +1029,7 @@ impl Runner {
                 _ = quic.closed() => return self.ended(quic, incoming),
                 // Go around again, to release the seat.
                 Ok(()) = leaves.changed(), if inflight.is_none() => {}
+                () = tokio::time::sleep_until(leave_at), if leaving && inflight.is_none() => {}
                 event = incoming.recv() => {
                     let Some(event) = event else { return self.ended(quic, incoming) };
                     if self.live_event(event, resync)? { return Ok(()); }
@@ -1031,8 +1055,22 @@ impl Runner {
                     page.set(welcome_page(control, self.pages.as_ref().and_then(WelcomePages::request)));
                 }
                 result = reply(inflight), if inflight.is_some() => {
-                    if let Some(InFlight { command, sent, .. }) = inflight.take() {
-                        self.finish(command, sent, result)?;
+                    match inflight.take() {
+                        Some(InFlight { request: Request::Command(command), sent, .. }) => {
+                            self.finish(*command, sent, result)?;
+                        }
+                        Some(InFlight { request: Request::Leave(leaves), .. }) => {
+                            // The close can be why there is no answer.
+                            let closed = !matches!(result, Ok(_) | Err(Error::Server { .. }))
+                                && quic.close_reason().is_some();
+                            if closed {
+                                return self.ended(quic, incoming);
+                            }
+                            if let Some(wait) = self.released(leaves, result)? {
+                                leave_at = Instant::now() + wait;
+                            }
+                        }
+                        None => {}
                     }
                 }
                 command = commands.recv(), if inflight.is_none() => {
@@ -1140,7 +1178,7 @@ impl Runner {
         }
         let reply = Box::pin(call(control, command.message.clone()));
         Some(InFlight {
-            command,
+            request: Request::Command(Box::new(command)),
             sent: self.clock.sample(),
             reply,
         })
@@ -1203,7 +1241,7 @@ impl Runner {
                 result = &mut step => return result,
                 event = incoming.recv() => {
                     if self.event(event.ok_or(Error::Disconnected)?)? {
-                        return Err(Error::Protocol("session removed by server"));
+                        return Err(Error::Protocol(REMOVED));
                     }
                 }
             }
@@ -1243,42 +1281,39 @@ impl Runner {
     fn leaving(&self) -> bool {
         self.left < *self.leaves.borrow()
     }
-    async fn release_voice_seat(
-        &mut self,
-        control: &ClientControl,
-        incoming: &mut mpsc::Receiver<v1::ServerEnvelope>,
-    ) -> Result<(), Error> {
+    /// Give the seat back. LeaveVoice is idempotent and applies only to this
+    /// connection's seat.
+    fn leave<'a>(&mut self, control: &'a ClientControl) -> InFlight<'a> {
         self.desired_voice = None;
-        // One more can be requested during the wait below.
-        let requested = *self.leaves.borrow();
-        // LeaveVoice is idempotent and applies only to this connection's seat.
-        let mut wait = Duration::ZERO;
-        loop {
-            let leaving = async {
-                tokio::time::sleep(wait).await;
-                call(control, Msg::LeaveVoice(v1::LeaveVoice {})).await
-            };
-            match self.draining(incoming, leaving).await {
-                Ok(_) => break,
-                // Too many commands just now, often quick joins and leaves.
-                Err(Error::Server {
-                    code, retry_after, ..
-                }) if code == i32::from(v1::ErrorCode::RateLimited) => {
-                    wait = retry_after
-                        .unwrap_or(MAX_LEAVE_RETRY)
-                        .clamp(MIN_LEAVE_RETRY, MAX_LEAVE_RETRY);
-                }
-                Err(Error::Server { message, .. }) => {
-                    let _ = self.events.send(ClientEvent::Notice(format!(
-                        "Voice stopped locally. The server refused to release the seat: {message}"
-                    )));
-                    break;
-                }
-                Err(error) => return Err(error),
-            }
+        InFlight {
+            request: Request::Leave(*self.leaves.borrow()),
+            sent: self.clock.sample(),
+            reply: Box::pin(call(control, Msg::LeaveVoice(v1::LeaveVoice {}))),
         }
-        self.left = requested;
-        Ok(())
+    }
+    /// Note the answer to a leave that covers the first `leaves` requests.
+    /// Returns how long to wait before it is sent again, if the server had too
+    /// many commands just now; often those are quick joins and leaves.
+    fn released(
+        &mut self,
+        leaves: u64,
+        result: Result<v1::Ack, Error>,
+    ) -> Result<Option<Duration>, Error> {
+        match result {
+            Ok(_) => {}
+            Err(error) if rate_limited(&error) => {
+                let wait = stated_wait(&error).unwrap_or(MAX_LEAVE_RETRY);
+                return Ok(Some(wait.clamp(MIN_LEAVE_RETRY, MAX_LEAVE_RETRY)));
+            }
+            Err(Error::Server { message, .. }) => {
+                let _ = self.events.send(ClientEvent::Notice(format!(
+                    "Voice stopped locally. The server refused to release the seat: {message}"
+                )));
+            }
+            Err(error) => return Err(error),
+        }
+        self.left = self.left.max(leaves);
+        Ok(None)
     }
     /// Rejoin voice after a reconnect, unless the server kept this
     /// connection's seat (a resumed lease) or the account's seat is now on
@@ -1335,7 +1370,7 @@ impl Runner {
                 result = &mut joining => return result,
                 frame = live.incoming.recv() => {
                     if self.event(frame.ok_or(Error::Disconnected)?)? {
-                        return Err(Error::Protocol("session removed by server"));
+                        return Err(Error::Protocol(REMOVED));
                     }
                 }
                 command = commands.recv(), if self.pending.is_empty() => {
