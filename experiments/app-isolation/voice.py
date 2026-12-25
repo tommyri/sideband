@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Runs hostile apps in the packaged test app while it is in a real voice room.
 
-usage: voice.py OUT_DIR [ROUNDS] [boost[=high|critical|audio]]    from the repository root
+usage: voice.py OUT_DIR [ROUNDS] [boost=none|high|critical|audio] [busy=N]    from the repository root
 
 Starts a throwaway server, six talking test users and a separate listener, all
 on this computer. Playback uses the real speakers at volume zero. The
-microphone stays closed.
+microphone stays closed. `boost=none` runs without Sideband's protection for
+its network threads. `busy=N` also runs N other programs that never rest.
 """
 import json, os, signal, socket, subprocess, sys, time
 
@@ -64,8 +65,12 @@ try:
         os.remove(results)
     own = {k: v for k, v in os.environ.items() if k.startswith('SPIKE_')}
     own |= {'SPIKE_OUT': results, 'SPIKE_VOICE': voice, 'SPIKE_PORT': '1', 'SPIKE_PHASES': ','.join(['voice'] * rounds)}
-    for arg in sys.argv[3:]:
-        own['SPIKE_BOOST'] = arg.partition('=')[2] or 'high'
+    for name, _, value in (arg.partition('=') for arg in sys.argv[3:]):
+        if name == 'boost':
+            own['SPIKE_BOOST'] = value
+        if name == 'busy':
+            for _ in range(int(value)):
+                start([sys.executable, '-c', 'while True: pass'], 'busy.log')
     if mac:
         args = [x for k, v in own.items() for x in ('--env', f'{k}={v}')]
         main = subprocess.Popen(['open', '-g', '-n', '-W', app, *args])
@@ -118,4 +123,4 @@ for line in open(f'{out}/results.jsonl'):
 print('"Mix" is the same for the thread that mixes sound. "Silent gaps" and "cuts" need speakers.')
 print('"Net" is how many ms late Sideband\'s own network threads ran.')
 print('"Others lost" is the test itself falling behind. Rows where it is not 0 prove nothing.')
-print('Fix:', '; '.join(sorted(boosts)) or 'none')
+print('Fix:', '; '.join(sorted(boosts)) or 'as Sideband ships')

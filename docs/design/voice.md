@@ -337,6 +337,16 @@ reopens and device teardown run on a separate setup thread so the worker
 does not stall, except Apple's VoiceProcessingIO unit, which is not `Send`
 and stays on the worker.
 
+The desktop app's network threads carry the packets. With normal priority they
+wait when app code in Sideband's own web view keeps every core busy. On one Mac,
+14 other busy programs didn't delay them. The threads ask for the
+`USER_INTERACTIVE` class on macOS and `THREAD_PRIORITY_TIME_CRITICAL` on
+Windows. `THREAD_PRIORITY_HIGHEST` was not enough there. Linux needed nothing.
+They don't use the audio class, which is for the threads above. The runtime's
+threads for blocking work, such as saving files, keep normal priority. The code
+is in `network_threads.rs`, and the measurements are in the
+[app isolation test](../../experiments/app-isolation/README.md#protecting-voice-on-windows).
+
 ## Jitter buffer
 
 One buffer per track. Packets are ordered by the datagram sequence number.
