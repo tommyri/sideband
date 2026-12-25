@@ -4973,3 +4973,64 @@ async fn app_audio_publisher_pause_discards_queued_sound_and_keeps_two_mixes() {
     b.leave().await.unwrap();
     publisher.leave().await.unwrap();
 }
+
+#[tokio::test]
+async fn text_stats_count_real_messages_replies_and_reactions() {
+    use ss_client_core::stats::TextRoomKind;
+    let mut world = World::new().await;
+    let (port, task) = https(&world, false).await;
+    world.address.https_port = port;
+    let owner = world.owner().await;
+    let guest = world.guest(&owner).await;
+    let general = named(&owner.state().read(), "general", v1::ChannelKind::Text);
+    let asked = owner.send_message(post(general, "see you at 8?")).await;
+    let asked = asked.unwrap();
+    let mut answer = post(general, "yes https://example.org");
+    answer.reply_to = Some(wire(asked));
+    let answer = guest.send_message(answer).await.unwrap();
+    let dm = owner
+        .create_dm(v1::CreateDm {
+            user_ids: vec![wire(own_id(&guest))],
+        })
+        .await
+        .unwrap();
+    let dm = id_from_bytes(&dm.id).unwrap();
+    let _ = owner.send_message(post(dm, "psst")).await.unwrap();
+    let thumbs = v1::ReactionEmoji {
+        kind: Some(v1::reaction_emoji::Kind::Unicode("👍".into())),
+    };
+    owner
+        .add_reaction(v1::AddReaction {
+            message_id: wire(answer),
+            emoji: Some(thumbs),
+        })
+        .await
+        .unwrap();
+    let now = i64::try_from(answer.timestamp_ms()).unwrap();
+    let day = 24 * 60 * 60 * 1000;
+    let time = now - day..now + day;
+    let mine = owner.text_stats(time.clone()).await.unwrap().unwrap();
+    let total = |room: &Id| {
+        let quarters = mine.rooms[room].quarters.values();
+        quarters.fold([0; 6], |sum, counts| {
+            std::array::from_fn(|i| sum[i] + counts[i])
+        })
+    };
+    assert_eq!(total(&general), [1, 4, 0, 0, 0, 0]);
+    assert_eq!(mine.rooms[&general].kind, TextRoomKind::Channel);
+    assert_eq!(total(&dm), [1, 1, 0, 0, 0, 0]);
+    assert_eq!(mine.rooms[&dm].kind, TextRoomKind::Direct);
+    assert_eq!(mine.rooms[&dm].person, Some(own_id(&guest)));
+    assert_eq!(mine.replied_by, [(own_id(&guest), 1)].into());
+    assert_eq!(mine.given.emoji["👍"].count, 1);
+    assert_eq!(mine.given.people, [(own_id(&guest), 1)].into());
+
+    // Every member only gets their own.
+    let theirs = guest.text_stats(time).await.unwrap().unwrap();
+    assert_eq!(theirs.rooms.keys().collect::<Vec<_>>(), [&general]);
+    assert_eq!(theirs.replied_to, [(own_id(&owner), 1)].into());
+    assert_eq!(theirs.received.people, [(own_id(&owner), 1)].into());
+    assert_eq!((theirs.top[0].id, theirs.top[0].reactions), (answer, 1));
+    assert!(owner.text_stats(0..33 * day).await.is_err());
+    task.abort();
+}

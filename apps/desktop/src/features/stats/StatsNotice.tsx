@@ -82,7 +82,9 @@ export function StatsNotice() {
             ? `Sideband now records stats for ${notice.name}.`
             : 'Sideband now records your stats.'}
         </strong>
-        <span>Voice time and who with, private to you. You can turn it off.</span>
+        <span>
+          Voice time and who with, messages and reactions. Private to you. You can turn it off.
+        </span>
       </div>
       <button
         className="button primary"

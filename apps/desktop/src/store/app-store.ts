@@ -1,12 +1,28 @@
 import { create } from 'zustand'
 import { reconcileStartup } from '../features/startup/preference'
 import { getSnapshot } from '../lib/api'
+import type { LocalProfile } from '../lib/generated/LocalProfile'
+import type { StatsReview } from '../lib/generated/StatsReview'
 import type { AppEvent, AppSnapshot, ConnectResult, ServerSummary } from '../lib/bindings'
 import { revisions } from '../lib/view-revisions'
+
+/** A member's half-year review or year in review. */
+export type OpenReview = {
+  profile: LocalProfile
+  review: StatsReview
+  /** The half-year review of the same year, if there was one. */
+  half?: StatsReview | null
+}
 
 interface AppStore {
   servers: ServerSummary[]
   selectedServerId: string | null
+  /** Your stats is open in place of Home. */
+  statsOpen: boolean
+  /** Where Your stats opens, other than on the latest month. */
+  statsAt: { profileId: string; period: string } | null
+  /** A review is open, on top of Home or Your stats. */
+  review: OpenReview | null
   events: AppEvent[]
   debugOpen: boolean
   connectOpen: boolean
@@ -14,6 +30,10 @@ interface AppStore {
   connectServer: ServerSummary | null
   reconnectAfterTrust: boolean
   selectServer: (id: string | null) => void
+  openStats: () => void
+  openReview: (review: OpenReview) => void
+  /** Back to where it was opened, or to its year in Your stats. */
+  closeReview: (toStats?: boolean) => void
   addConnection: (
     result: ConnectResult,
     address: { host: string; port: number; httpsPort: number },
@@ -74,13 +94,27 @@ export function serversChanged() {
 export const useAppStore = create<AppStore>((set) => ({
   servers: [],
   selectedServerId: null,
+  statsOpen: false,
+  statsAt: null,
+  review: null,
   events: [],
   debugOpen: false,
   connectOpen: false,
   connectServer: null,
   pickerIntent: null,
   reconnectAfterTrust: false,
-  selectServer: (selectedServerId) => set({ selectedServerId }),
+  selectServer: (selectedServerId) => set({ selectedServerId, statsOpen: false, review: null }),
+  openStats: () => set({ selectedServerId: null, statsOpen: true, statsAt: null }),
+  openReview: (review) => set({ review }),
+  closeReview: (toStats = false) =>
+    set(({ review, statsOpen }) => ({
+      review: null,
+      statsOpen: statsOpen || toStats,
+      statsAt: review && {
+        profileId: review.profile.id,
+        period: review.review.lastMonth.slice(0, 4),
+      },
+    })),
   addConnection: (result, address) => {
     set((state) => {
       const updated = {
@@ -92,6 +126,8 @@ export const useAppStore = create<AppStore>((set) => ({
       }
       return {
         selectedServerId: result.serverId,
+        statsOpen: false,
+        review: null,
         servers: state.servers.some((s) => s.id === result.serverId)
           ? state.servers.map((s) => (s.id === result.serverId ? { ...s, ...updated } : s))
           : [...state.servers, updated],

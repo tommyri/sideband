@@ -721,6 +721,15 @@ const ROUTES: &[(&str, &str, &str, Policy)] = &[
         perms_and(&["VIEW_CHANNEL"], &["caller(", "visible_channels("]),
     ),
     (
+        "http/text_stats.rs",
+        "get",
+        "/api/v1/me/text-stats",
+        scoped(
+            &["caller(", "visible_channels("],
+            "counts the caller's own messages, and what others did where they can see it",
+        ),
+    ),
+    (
         "http/profile_devices.rs",
         "get",
         "/api/v1/me/profile-devices",

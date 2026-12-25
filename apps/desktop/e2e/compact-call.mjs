@@ -11,7 +11,19 @@ import { checkOrganization } from './organization.mjs'
 import { checkFieldAlignment } from './field-alignment.mjs'
 import { checkSearchDismissal } from './search-dismissal.mjs'
 import { checkSettingsReset } from './settings-reset.mjs'
-import { checkStats, checkStatsProfiles } from './stats.mjs'
+import {
+  checkStats,
+  checkStatsEmpty,
+  checkStatsProfiles,
+  checkStatsReview,
+  checkStatsReviewLate,
+  checkStatsReviewLeft,
+  checkYearPicture,
+  checkYearReview,
+  checkYearReviewLate,
+  checkYearReviewLeft,
+  checkStatsScreen,
+} from './stats.mjs'
 import { checkSettingsSpacing } from './settings-spacing.mjs'
 import { openDock } from './dock.mjs'
 import './web-invitation.mjs'
@@ -130,6 +142,60 @@ for (const viewport of [
     t.after(() => page.close())
     page.setDefaultTimeout(4500)
     await checkStatsProfiles(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`stats are shown for each month and year at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStatsScreen(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`an empty stats screen says so at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStatsEmpty(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`the half-year review of stats is told in scenes at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStatsReview(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`the half-year review of stats leaves out what is not there at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStatsReviewLate(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`the half-year review of stats can wait at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkStatsReviewLeft(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`the year in review is told as a ride at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkYearReview(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`the year in review leaves out what is not there at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkYearReviewLate(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`the year in review can wait at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkYearReviewLeft(page, 'http://127.0.0.1:' + server.httpServer.address().port)
+  })
+  test(`a picture of the year is saved and copied at ${viewport.width}px`, async (t) => {
+    const page = await browser.newPage({ viewport })
+    t.after(() => page.close())
+    page.setDefaultTimeout(4500)
+    await checkYearPicture(page, 'http://127.0.0.1:' + server.httpServer.address().port)
   })
   test(`administration edits survive a lost connection at ${viewport.width}px`, async (t) => {
     const page = await browser.newPage({ viewport })

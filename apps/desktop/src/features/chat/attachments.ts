@@ -61,7 +61,7 @@ export async function previewImage(signal: AbortSignal, server: string, preview:
     throw new Error('Unsupported thumbnail')
   return image
 }
-export async function fileData(file: File) {
+export async function fileData(file: Blob) {
   const bytes = new Uint8Array(await file.arrayBuffer())
   let binary = ''
   for (let start = 0; start < bytes.length; start += 8192)

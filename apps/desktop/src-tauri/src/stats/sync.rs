@@ -146,7 +146,7 @@ impl Stats {
             }
         };
         let kept = local.is_some();
-        let deleted = month.records.is_empty();
+        let deleted = month.is_blank();
         let changed = if id.computer() == computer {
             // Only this computer adds to its own part, so anything unknown in
             // it was lost here.

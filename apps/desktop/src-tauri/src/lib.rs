@@ -297,6 +297,10 @@ fn ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Syn
         audio::test_audio,
         audio::stop_audio_test,
         stats::stats_settings,
+        stats::stats_page,
+        stats::stats_review,
+        stats::stats_review_seen,
+        stats::picture::save_stats_picture,
         stats::stats_notice,
         stats::set_stats_recording,
         stats::delete_stats,
@@ -358,6 +362,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tauri::async_runtime::spawn(voice::watch(app.handle().clone()));
     tauri::async_runtime::spawn(diagnostics::watch(app.handle().clone()));
     tauri::async_runtime::spawn(stats::watch(app.handle().clone()));
+    tauri::async_runtime::spawn(stats::text::watch(app.handle().clone()));
     let about = PredefinedMenuItem::about(
         app,
         Some("About this test build"),

@@ -1,8 +1,18 @@
 //! Stats between two computers and two sync servers.
 use super::*;
-use crate::profile::clear_stats;
-use ss_client_core::stats::{Entry, Month, Names, PartId, Record, Share, Shared, Span};
-use ss_core::Id;
+use crate::{
+    profile::clear_stats,
+    stats::text::{count, sources},
+};
+use ss_client_core::{
+    stats::{Entry, Month, Names, PartId, Record, Share, Shared, Span, TextCounts, TextMonth},
+    v1,
+};
+use ss_core::{Id, UserKind};
+use ss_server::db::{
+    reactions,
+    users::{self, NewUser},
+};
 use std::{fs, path::PathBuf};
 
 const HOUR: i64 = 60 * 60 * 1000;
@@ -59,6 +69,13 @@ fn record_share(dev: &AppState, start: i64) {
             most_viewers: 2,
         }),
     });
+    // A server's answer about the time since then goes wherever the share does.
+    let text = TextMonth {
+        from: start,
+        read: start + HOUR,
+        counts: TextCounts::default(),
+    };
+    saved.save_text("one.example:443", text, Names::default());
     let file = month_file(dev, dev);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, saved.to_bytes().unwrap()).unwrap();
@@ -187,6 +204,12 @@ async fn deleted_stats_go_everywhere_and_never_come_back() {
             (starts(dev, mac), starts(dev, pc)),
             (vec![later], vec![later])
         );
+        for from in [mac, pc] {
+            assert_eq!(
+                month(dev, from).unwrap().text["one.example:443"].from,
+                later
+            );
+        }
     }
     assert_eq!(month(mac, mac), month(pc, mac));
     assert_eq!(
@@ -263,4 +286,125 @@ fn a_replaced_profile_gets_no_stats_from_the_one_before() {
     };
     assert!(receive("the profile before").is_err());
     assert!(receive(&key_id(&dev)).is_ok());
+}
+
+/// Every counted month in `dev`'s own files: messages, received reactions and
+/// the names of the rooms.
+fn counted(dev: &AppState) -> Vec<(String, u32, u32, Vec<String>)> {
+    let folder = dev.profile_path.with_file_name("stats");
+    let mut months: Vec<_> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            let path = file.unwrap().path();
+            let month = Month::parse(&fs::read(&path).ok()?).ok()?;
+            let [(server, text)] = &month.text.iter().collect::<Vec<_>>()[..] else {
+                return None;
+            };
+            let quarters = text.counts.rooms.values().flat_map(|r| r.quarters.values());
+            let name = path.file_stem()?.to_str()?.to_owned();
+            Some((
+                name,
+                quarters.map(|counts| counts[0]).sum(),
+                text.counts.received.emoji.values().map(|e| e.count).sum(),
+                month.names[*server].rooms.values().cloned().collect(),
+            ))
+        })
+        .collect();
+    months.sort();
+    months
+}
+
+#[tokio::test]
+async fn a_server_counts_text_from_before_stats_and_only_one_computer_asks() {
+    let studio = Studio::new().await;
+    let Studio {
+        vault,
+        mac,
+        pc,
+        friday,
+        ..
+    } = &studio;
+    let server = friday.address.id().unwrap();
+    for dev in [mac, pc] {
+        let client = join(friday, dev, vault, SignIn::SavedMembership).await;
+        let mut clients = dev.clients();
+        clients
+            .insert_session(client, Some("primary".into()), None)
+            .unwrap();
+    }
+    let source = |dev: &AppState| {
+        let mut sources = sources(dev);
+        assert_eq!(sources.len(), 1);
+        Arc::new(sources.remove(0))
+    };
+    let client = mac.client(&server).unwrap();
+    let channels = client.state().read().channels.clone();
+    let is_text = |c: &v1::Channel| c.kind == v1::ChannelKind::Text as i32;
+    let (room, channel) = channels.iter().find(|(_, c)| is_text(c)).unwrap();
+    let send = |text: &str| {
+        client.send_message(v1::SendMessage {
+            channel_id: room.as_bytes().to_vec().into(),
+            content: text.into(),
+            ..Default::default()
+        })
+    };
+    let message = send("one from today").await.unwrap();
+    let joined = now() - 45 * 24 * HOUR;
+    {
+        // The server also has something from long ago.
+        let mut conn = friday.pool.write().await;
+        let mina = NewUser {
+            id: Id::generate(),
+            username: "mina".into(),
+            display_name: "Mina".into(),
+            kind: UserKind::User,
+        };
+        let mina = users::insert(&mut conn, mina).await.unwrap().id;
+        reactions::insert(&mut conn, message, mina, "👍", joined)
+            .await
+            .unwrap();
+    }
+
+    // Nothing is asked before the notice has been on screen.
+    count(mac, &source(mac), joined).await.unwrap();
+    assert_eq!(counted(mac), []);
+    for dev in [mac, pc] {
+        dev.stats.notice("primary", false).unwrap();
+    }
+    count(mac, &source(mac), joined).await.unwrap();
+    let months = counted(mac);
+    let names = vec![channel.name.clone()];
+    let (first, last) = (months.first().unwrap(), months.last().unwrap());
+    assert_eq!((first.1, first.2), (0, 1));
+    assert_eq!((last.1, last.2, &last.3), (1, 0, &names));
+    assert!(months.len() >= 2);
+
+    // Windows gets the answers from the Mac and has nothing left to ask.
+    for dev in [mac, pc] {
+        poll_stats(dev, vault, &[]).await;
+    }
+    count(pc, &source(pc), joined).await.unwrap();
+    assert_eq!(counted(pc), []);
+
+    // After deleting, only what comes later counts, on both.
+    clear_stats(&mac.profile_path, now()).unwrap();
+    mac.stats.delete("primary").unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let _ = send("a new start").await.unwrap();
+    count(mac, &source(mac), joined).await.unwrap();
+    let months = counted(mac);
+    assert_eq!(months.len(), 1);
+    assert_eq!((months[0].1, months[0].2), (1, 0));
+    for dev in [mac, pc] {
+        poll_stats(dev, vault, &[]).await;
+    }
+    count(pc, &source(pc), joined).await.unwrap();
+    assert_eq!(counted(pc), []);
+
+    // Nothing is asked while recording is off.
+    mac.stats.delete("primary").unwrap();
+    mac.stats.set_recording("primary", false).unwrap();
+    count(mac, &source(mac), joined).await.unwrap();
+    assert_eq!(counted(mac), []);
 }

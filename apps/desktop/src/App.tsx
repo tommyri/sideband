@@ -24,6 +24,8 @@ import { useVoiceStore } from './features/voice/store'
 import { AdminHost } from './features/settings/AdminHost'
 import { useSettings } from './features/settings/navigation'
 import { ResetBar } from './features/settings/ResetNotice'
+import { ReviewScreen } from './features/stats/review/ReviewScreen'
+import { StatsScreen } from './features/stats/StatsScreen'
 import { StatsNotice } from './features/stats/StatsNotice'
 import { SettingsWindow } from './features/settings/SettingsWindow'
 import { ToastRegion } from './components/Toast'
@@ -31,6 +33,8 @@ import { ToastRegion } from './components/Toast'
 export default function App() {
   const server = useAppStore((state) => state.servers.find((s) => s.id === state.selectedServerId))
   const hasServers = useAppStore((s) => !!s.servers.length)
+  const stats = useAppStore((s) => s.statsOpen)
+  const review = useAppStore((s) => s.review)
   const settings = useSettings((s) => !!s.route)
   const startup = useLaunch((s) => s.current)
   const [links, setLinks] = useState<AppLink[]>([])
@@ -95,7 +99,13 @@ export default function App() {
       <div className="app-workspace">
         <ServerRail />
         {!server && (isTauri() || hasServers) ? (
-          <ServerDirectory />
+          review ? (
+            <ReviewScreen open={review} />
+          ) : stats ? (
+            <StatsScreen />
+          ) : (
+            <ServerDirectory />
+          )
         ) : isTauri() ? (
           server && startup?.target.serverId === server.id ? (
             <StartupConnection server={server} current={startup} />

@@ -3,16 +3,27 @@
   display: none;
 }
 
+/* The end says that it can be turned off, so never cut it. */
+.update-return.stats-notice span {
+  white-space: normal;
+}
+
 .stats-privacy {
   margin-top: 20px;
   border-top: 1px solid var(--border);
   padding-top: 20px;
 }
-.stats-privacy > h3 {
+.stats-privacy > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   margin-bottom: 8px;
+}
+.stats-privacy h3 {
   scroll-margin-top: 24px;
 }
-.stats-privacy > h3:focus {
+.stats-privacy h3:focus {
   outline: none;
 }
 .stats-privacy p {

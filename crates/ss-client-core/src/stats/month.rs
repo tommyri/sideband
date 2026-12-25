@@ -3,12 +3,13 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
+    ops::Range,
 };
 
 use serde::{Deserialize, Serialize};
 use ss_core::Id;
 
-use super::{Entry, Names, Record};
+use super::{Entry, Names, Record, TextMonth};
 
 const VERSION: u32 = 1;
 
@@ -23,7 +24,8 @@ pub enum MonthError {
     Newer,
 }
 
-/// The records that started in one month, in the member's local time.
+/// The records that started in one month, in the member's local time, and what
+/// servers counted for that month in UTC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Month {
@@ -35,6 +37,9 @@ pub struct Month {
     /// By ID, so in the order they started.
     #[serde(with = "records")]
     pub records: BTreeMap<Id, Record>,
+    /// Text activity by canonical server address.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub text: BTreeMap<String, TextMonth>,
 }
 
 impl Default for Month {
@@ -44,6 +49,7 @@ impl Default for Month {
             revision: 0,
             names: BTreeMap::new(),
             records: BTreeMap::new(),
+            text: BTreeMap::new(),
         }
     }
 }
@@ -78,14 +84,36 @@ impl Month {
         self.revision += 1;
     }
 
-    /// Forget every record that began before `cleared`, and the names only
-    /// they used. Returns whether anything went. The revision stays: every
-    /// computer that has the same version and clears it gets the same result.
+    /// Keep a server's answer about this month. It replaces the one before.
+    pub fn save_text(&mut self, server: &str, text: TextMonth, names: Names) {
+        self.names
+            .entry(server.to_owned())
+            .or_default()
+            .update(names);
+        self.text.insert(server.to_owned(), text);
+        self.revision += 1;
+    }
+
+    /// There is nothing to keep this month for.
+    pub fn is_blank(&self) -> bool {
+        self.records.is_empty() && self.text.is_empty()
+    }
+
+    /// The member did nothing. Servers can have been asked.
+    pub fn is_idle(&self) -> bool {
+        self.records.is_empty() && self.text.values().all(|text| text.counts.is_empty())
+    }
+
+    /// Forget every record that began before `cleared`, every count that
+    /// includes time before it, and the names only they used. Returns whether
+    /// anything went. The revision stays: every computer that has the same
+    /// version and clears it gets the same result.
     pub fn clear(&mut self, cleared: i64) -> bool {
-        let before = self.records.len();
+        let before = (self.records.len(), self.text.len());
         self.records
             .retain(|_, record| record.span().start >= cleared);
-        if self.records.len() == before {
+        self.text.retain(|_, text| text.from >= cleared);
+        if (self.records.len(), self.text.len()) == before {
             return false;
         }
         let mut used = BTreeMap::<&str, BTreeSet<Id>>::new();
@@ -93,6 +121,11 @@ impl Month {
             let ids = used.entry(&record.span().server).or_default();
             ids.insert(record.span().room);
             ids.extend(record.people());
+        }
+        for (server, text) in &self.text {
+            let ids = used.entry(server).or_default();
+            ids.extend(text.counts.room_ids());
+            ids.extend(text.counts.people());
         }
         self.names.retain(|server, names| {
             let Some(ids) = used.get(server.as_str()) else {
@@ -114,7 +147,13 @@ impl Month {
                 .get(id)
                 .is_some_and(|kept| kept.span().end >= record.span().end)
         };
-        let complete = saved.records.iter().all(|(id, record)| newer(id, record));
+        let latest = |server: &String, text: &TextMonth| {
+            self.text
+                .get(server)
+                .is_some_and(|kept| kept.read >= text.read)
+        };
+        let complete = saved.records.iter().all(|(id, record)| newer(id, record))
+            && saved.text.iter().all(|(server, text)| latest(server, text));
         if *self == saved || (complete && self.revision > saved.revision) {
             return false;
         }
@@ -133,6 +172,12 @@ impl Month {
                 .is_some_and(|kept| kept.span().end >= record.span().end);
             if !newer {
                 self.records.insert(id, record);
+            }
+        }
+        for (server, text) in saved.text {
+            let kept = self.text.get(&server);
+            if kept.is_none_or(|kept| kept.read < text.read) {
+                self.text.insert(server, text);
             }
         }
         true
@@ -190,6 +235,33 @@ impl MonthName {
             month,
         }
     }
+
+    /// From its start until the next month, in UTC Unix milliseconds.
+    pub(super) const fn time(self) -> Range<i64> {
+        let next = if self.month == 12 {
+            Self {
+                year: self.year + 1,
+                month: 1,
+            }
+        } else {
+            Self {
+                year: self.year,
+                month: self.month + 1,
+            }
+        };
+        self.start()..next.start()
+    }
+
+    const fn start(self) -> i64 {
+        // The reverse of `at`.
+        let year = self.year - (self.month <= 2) as i64;
+        let era = year.div_euclid(400);
+        let year = year.rem_euclid(400);
+        let from_march = (self.month + 9) % 12;
+        let day_of_year = (153 * from_march + 2) / 5;
+        let day = 365 * year + year / 4 - year / 100 + day_of_year;
+        (era * 146_097 + day - 719_468) * 86_400_000
+    }
 }
 
 impl fmt::Display for MonthName {
@@ -201,6 +273,7 @@ impl fmt::Display for MonthName {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stats::TextCounts;
 
     #[test]
     fn months_follow_local_time_and_leap_years() {
@@ -220,6 +293,79 @@ mod tests {
         ] {
             assert_eq!(MonthName::at(at, offset).to_string(), month, "{at}");
         }
+    }
+
+    #[test]
+    fn months_follow_each_other_without_a_gap() {
+        // From 1970 past the missing leap day in 2100.
+        let mut at = 0;
+        for n in 0..12 * 140 {
+            let month = MonthName::at(at, 0);
+            assert_eq!(
+                month.to_string(),
+                format!("{}-{:02}", 1970 + n / 12, n % 12 + 1)
+            );
+            let time = month.time();
+            assert_eq!(time.start, at);
+            assert_eq!(MonthName::at(time.end - 1, 0), month);
+            at = time.end;
+        }
+    }
+
+    fn text(from: i64, read: i64, person: u8) -> TextMonth {
+        let counts = TextCounts {
+            replied_to: [(Id::from_bytes([person; 16]), 1)].into(),
+            ..TextCounts::default()
+        };
+        TextMonth { from, read, counts }
+    }
+
+    fn people(ids: &[u8]) -> Names {
+        let people = ids
+            .iter()
+            .map(|&n| (Id::from_bytes([n; 16]), format!("P{n}")));
+        Names {
+            server: "a".into(),
+            people: people.collect(),
+            ..Names::default()
+        }
+    }
+
+    #[test]
+    fn text_counts_go_with_the_time_they_cover() {
+        let mut month = Month::default();
+        month.save(share(5, "a", 1));
+        month.save_text("a", text(0, 9, 7), people(&[7]));
+        month.save_text("b", text(3, 9, 8), people(&[8]));
+        let saved = month.to_bytes().unwrap();
+        assert_eq!(Month::parse(&saved), Ok(month.clone()));
+        // The first answer includes time from before it, so all of it goes.
+        assert!(month.clear(3));
+        assert_eq!(month.text.keys().collect::<Vec<_>>(), ["b"]);
+        assert_eq!(month.names["a"].people, BTreeMap::new());
+        assert_eq!(month.names["b"].people.len(), 1);
+        assert!(!month.is_blank() && !month.is_idle());
+        assert!(month.clear(6));
+        assert!(month.is_blank());
+        let nothing = TextMonth {
+            counts: TextCounts::default(),
+            ..text(6, 9, 1)
+        };
+        month.save_text("a", nothing, people(&[]));
+        assert!(!month.is_blank() && month.is_idle());
+    }
+
+    #[test]
+    fn a_damaged_month_gets_its_latest_text_back() {
+        let mut saved = Month::default();
+        saved.save_text("a", text(0, 5, 1), people(&[1]));
+        saved.save_text("b", text(0, 5, 2), people(&[2]));
+        let mut month = Month::default();
+        month.save_text("a", text(0, 6, 3), people(&[3]));
+        assert!(month.restore(saved.clone()));
+        assert!(!month.restore(saved));
+        assert_eq!((month.text["a"].read, month.text["b"].read), (6, 5));
+        assert_eq!(month.revision, 3);
     }
 
     fn share(at: i64, server: &str, room: u8) -> Entry {
