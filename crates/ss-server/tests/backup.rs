@@ -1,5 +1,9 @@
 //! `ss-server backup` through the real binary on disposable data directories:
 //! what replaces the previous file, what never does, and what is reported.
+//!
+//! The tests wait for the binary without yielding, and the binary waits for
+//! the attachment cleanup that `Store` runs in this process. The cleanup needs
+//! a thread of its own to finish.
 
 use ss_core::{Id, UserKind};
 use ss_server::{connection::Server, db, storage::Store};
@@ -125,7 +129,7 @@ fn succeeded(output: &Output) {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(output));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_failed_run_keeps_the_previous_backup_and_leaves_nothing_behind() {
     let site = Site::open().await;
     site.upload("first.txt", b"first").await;
@@ -142,7 +146,7 @@ async fn a_failed_run_keeps_the_previous_backup_and_leaves_nothing_behind() {
     assert!(stderr(&output).contains(&stored), "{}", stderr(&output));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_backup_replaces_the_previous_one() {
     let site = Site::open().await;
     let stored = site.upload("first.txt", b"first").await;
@@ -162,7 +166,7 @@ async fn a_backup_replaces_the_previous_one() {
     assert_eq!(site.files(), ["socialspeak.tar"]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_missing_attachment_is_reported_and_the_rest_is_saved_and_restores() {
     let site = Site::open().await;
     let kept = site.upload("kept.txt", b"kept").await;
@@ -210,7 +214,7 @@ async fn a_missing_attachment_is_reported_and_the_rest_is_saved_and_restores() {
     assert_eq!(entries(&again)[&lost], b"lost");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn an_attachments_folder_without_any_listed_file_fails_the_run() {
     let site = Site::open().await;
     let stored = [
@@ -253,7 +257,7 @@ async fn an_attachments_folder_without_any_listed_file_fails_the_run() {
     assert_eq!(entries(&site.target())[&later], b"later");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_server_without_attachments_backs_up_with_or_without_the_folder() {
     let site = Site::open().await;
     let folder = site.blob("attachments");
@@ -268,7 +272,7 @@ async fn a_server_without_attachments_backs_up_with_or_without_the_folder() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn runs_at_the_same_time_do_not_share_a_temporary_file() {
     let (one, two) = (Site::open().await, Site::open().await);
     let first = one.upload("one.bin", &vec![1; 2 << 20]).await;
@@ -300,7 +304,7 @@ async fn runs_at_the_same_time_do_not_share_a_temporary_file() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_folder_is_refused_as_the_target() {
     let site = Site::open().await;
     std::fs::create_dir(site.target()).unwrap();
@@ -340,7 +344,11 @@ mod unix {
     // own files stay far below it and the attachment is above it.
     const SMALL_FILES: &str = "ulimit -f 2048";
 
-    #[tokio::test]
+    // Copying this many bytes keeps a run busy long enough to be killed. They
+    // are written out: on Linux the archive takes no time or space for holes.
+    const LARGE: usize = 256 << 20;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn only_the_owner_can_read_the_backup_whatever_the_umask() {
         let site = Site::open().await;
         succeeded(&backup_after(&site, "umask 000"));
@@ -351,7 +359,7 @@ mod unix {
         assert_eq!(mode(&site.target()), 0o600);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_write_error_halfway_keeps_the_previous_backup() {
         let site = Site::open().await;
         site.upload("large.bin", &vec![1; 4 << 20]).await;
@@ -363,16 +371,11 @@ mod unix {
         assert_eq!(site.files(), ["socialspeak.tar"]);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_killed_run_keeps_the_previous_backup_and_the_next_one_cleans_up() {
         let site = Site::open().await;
         let stored = site.upload("large.bin", b"large").await;
-        // A sparse gigabyte keeps the run busy long enough to be killed.
-        let blob = std::fs::File::options()
-            .write(true)
-            .open(site.blob(&stored))
-            .unwrap();
-        blob.set_len(1 << 30).unwrap();
+        std::fs::write(site.blob(&stored), vec![1; LARGE]).unwrap();
         let mut attempts = 0..10;
         loop {
             assert!(attempts.next().is_some(), "every run ended before the kill");
@@ -390,10 +393,10 @@ mod unix {
             }
             // On a busy computer the run can finish first. Then the new
             // backup is in place, and it has to be the whole one.
-            assert!(length > 1 << 30, "{length}");
+            assert!(length > LARGE as u64, "{length}");
         }
         assert_eq!(std::fs::read(site.target()).unwrap(), PREVIOUS);
-        blob.set_len(5).unwrap();
+        std::fs::write(site.blob(&stored), b"large").unwrap();
         let files = site.files();
         assert_eq!(files.len(), 2, "{files:?}");
         let partial = files.iter().find(|name| *name != "socialspeak.tar");
@@ -409,7 +412,7 @@ mod unix {
         assert_eq!(site.files(), [others[0], others[1], "socialspeak.tar"]);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn an_unreadable_attachment_fails_the_run() {
         let site = Site::open().await;
         let stored = site.upload("first.txt", b"first").await;
@@ -426,7 +429,7 @@ mod unix {
         assert!(stderr(&output).contains(&stored), "{}", stderr(&output));
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_link_stays_and_the_file_it_points_at_is_replaced() {
         let site = Site::open().await;
         let real = tempfile::tempdir().unwrap();
@@ -448,7 +451,7 @@ mod unix {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn a_link_that_leads_back_to_itself_is_refused() {
         let site = Site::open().await;
         symlink("socialspeak.tar", site.target()).unwrap();
@@ -456,7 +459,7 @@ mod unix {
         assert_eq!(site.files(), ["socialspeak.tar"]);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     async fn standard_output_and_special_files_are_refused_and_untouched() {
         let site = Site::open().await;
         let log = site.out.path().join("job.log");

@@ -1,7 +1,7 @@
 //! Member-only encrypted profile storage. The authenticated device selects the row.
-use super::audit::bearer;
+use super::member::{HttpError, caller};
 use crate::{
-    auth::Auth,
+    auth::{Auth, Error},
     db::{Pool, settings},
 };
 use axum::{
@@ -46,26 +46,18 @@ pub(super) struct Member {
     pub(super) membership_key: [u8; 32],
 }
 
-pub(super) async fn authenticated(
-    relay: &Relay,
-    headers: &HeaderMap,
-) -> Result<Member, StatusCode> {
-    let token = bearer(headers).ok_or(StatusCode::UNAUTHORIZED)?;
-    let auth = relay
-        .auth
-        .authenticate_bearer(token)
-        .await
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+pub(super) async fn authenticated(relay: &Relay, headers: &HeaderMap) -> Result<Member, HttpError> {
+    let auth = caller(&relay.auth, headers).await?;
     let encoded = headers
         .get("x-sideband-membership")
         .and_then(|v| v.to_str().ok())
         .filter(|v| v.len() == 43)
-        .ok_or(StatusCode::FORBIDDEN)?;
+        .ok_or(HttpError::Forbidden)?;
     let membership_key = URL_SAFE_NO_PAD
         .decode(encoded)
         .ok()
         .and_then(|v| v.try_into().ok())
-        .ok_or(StatusCode::FORBIDDEN)?;
+        .ok_or(HttpError::Forbidden)?;
     Ok(Member {
         user: auth.user.id,
         session: auth.session_id,
@@ -78,16 +70,19 @@ pub(super) async fn authenticated(
 pub(super) async fn authorize(
     conn: &mut SqliteConnection,
     member: &Member,
-) -> Result<(), StatusCode> {
+) -> Result<(), HttpError> {
     if !settings::offers_profile_sync(conn)
         .await
-        .map_err(internal)?
+        .map_err(HttpError::internal)?
     {
-        return Err(StatusCode::NOT_FOUND);
+        return Err(HttpError::NotFound);
     }
     crate::auth::load_person(conn, member.user)
         .await
-        .map_err(|_| StatusCode::FORBIDDEN)?;
+        .map_err(|error| match error {
+            Error::Unauthenticated | Error::Disabled | Error::Banned { .. } => HttpError::Forbidden,
+            error => HttpError::internal(error),
+        })?;
     let active: bool = sqlx::query_scalar(
         "SELECT EXISTS(
         SELECT 1 FROM sessions s JOIN profile_devices d ON s.profile_device_id = d.id
@@ -101,22 +96,18 @@ pub(super) async fn authorize(
     .bind(ss_core::Timestamp::now().as_millis())
     .fetch_one(conn)
     .await
-    .map_err(internal)?;
+    .map_err(HttpError::internal)?;
     if active {
         Ok(())
     } else {
-        Err(StatusCode::FORBIDDEN)
+        Err(HttpError::Forbidden)
     }
 }
 
-fn internal(_: impl std::fmt::Display) -> StatusCode {
-    StatusCode::INTERNAL_SERVER_ERROR
-}
-
-async fn status(State(relay): State<Relay>, headers: HeaderMap) -> Result<Response, StatusCode> {
+async fn status(State(relay): State<Relay>, headers: HeaderMap) -> Result<Response, HttpError> {
     let member = authenticated(&relay, &headers).await?;
-    let mut guard = relay.pool.read().await.map_err(internal)?;
-    let mut tx = guard.begin().await.map_err(internal)?;
+    let mut guard = relay.pool.read().await.map_err(HttpError::internal)?;
+    let mut tx = guard.begin().await.map_err(HttpError::internal)?;
     authorize(&mut tx, &member).await?;
     Ok((
         StatusCode::NO_CONTENT,
@@ -129,18 +120,18 @@ fn etag(bytes: &[u8]) -> String {
     format!("\"{}\"", URL_SAFE_NO_PAD.encode(Sha256::digest(bytes)))
 }
 
-async fn stored(conn: &mut SqliteConnection, user: Id) -> Result<Option<Vec<u8>>, StatusCode> {
+async fn stored(conn: &mut SqliteConnection, user: Id) -> Result<Option<Vec<u8>>, HttpError> {
     sqlx::query_scalar("SELECT ciphertext FROM profile_sync_copies WHERE user_id = ?")
         .bind(user)
         .fetch_optional(conn)
         .await
-        .map_err(internal)
+        .map_err(HttpError::internal)
 }
 
-async fn read(State(relay): State<Relay>, headers: HeaderMap) -> Result<Response, StatusCode> {
+async fn read(State(relay): State<Relay>, headers: HeaderMap) -> Result<Response, HttpError> {
     let member = authenticated(&relay, &headers).await?;
-    let mut guard = relay.pool.read().await.map_err(internal)?;
-    let mut tx = guard.begin().await.map_err(internal)?;
+    let mut guard = relay.pool.read().await.map_err(HttpError::internal)?;
+    let mut tx = guard.begin().await.map_err(HttpError::internal)?;
     authorize(&mut tx, &member).await?;
     let Some(copy) = stored(&mut tx, member.user).await? else {
         return Ok((
@@ -166,26 +157,26 @@ async fn read(State(relay): State<Relay>, headers: HeaderMap) -> Result<Response
 async fn delete_copy(
     State(relay): State<Relay>,
     headers: HeaderMap,
-) -> Result<StatusCode, StatusCode> {
+) -> Result<StatusCode, HttpError> {
     let member = authenticated(&relay, &headers).await?;
     let mut guard = relay.pool.write().await;
-    let mut tx = guard.begin().await.map_err(internal)?;
+    let mut tx = guard.begin().await.map_err(HttpError::internal)?;
     authorize(&mut tx, &member).await?;
     let expected = headers
         .get(header::IF_MATCH)
-        .ok_or(StatusCode::PRECONDITION_REQUIRED)?;
+        .ok_or(HttpError::PreconditionRequired)?;
     let copy = stored(&mut tx, member.user)
         .await?
-        .ok_or(StatusCode::PRECONDITION_FAILED)?;
+        .ok_or(HttpError::PreconditionFailed)?;
     if expected != etag(&copy).as_str() {
-        return Err(StatusCode::PRECONDITION_FAILED);
+        return Err(HttpError::PreconditionFailed);
     }
     sqlx::query("DELETE FROM profile_sync_copies WHERE user_id = ?")
         .bind(member.user)
         .execute(&mut *tx)
         .await
-        .map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
+        .map_err(HttpError::internal)?;
+    tx.commit().await.map_err(HttpError::internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -193,13 +184,13 @@ async fn write(
     State(relay): State<Relay>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<StatusCode, StatusCode> {
+) -> Result<StatusCode, HttpError> {
     let member = authenticated(&relay, &headers).await?;
     if body.len() < 29 || body.first() != Some(&1) {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(HttpError::BadRequest("not an encrypted profile copy"));
     }
     let mut guard = relay.pool.write().await;
-    let mut tx = guard.begin().await.map_err(internal)?;
+    let mut tx = guard.begin().await.map_err(HttpError::internal)?;
     authorize(&mut tx, &member).await?;
     let current = stored(&mut tx, member.user).await?;
     if current.as_deref() == Some(body.as_ref()) {
@@ -213,7 +204,7 @@ async fn write(
             .is_some_and(|v| v == etag(bytes)),
     };
     if !matches {
-        return Err(StatusCode::PRECONDITION_FAILED);
+        return Err(HttpError::PreconditionFailed);
     }
     sqlx::query(
         "INSERT INTO profile_sync_copies(user_id, ciphertext) VALUES (?, ?)
@@ -223,7 +214,48 @@ async fn write(
     .bind(body.as_ref())
     .execute(&mut *tx)
     .await
-    .map_err(internal)?;
-    tx.commit().await.map_err(internal)?;
+    .map_err(HttpError::internal)?;
+    tx.commit().await.map_err(HttpError::internal)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::testing;
+
+    #[tokio::test]
+    async fn only_an_account_that_may_not_sign_in_is_forbidden() {
+        let pool = testing::pool().await;
+        let mut conn = pool.write().await;
+        let user = testing::user(&mut conn, 1).await.id;
+        settings::set(&mut conn, settings::PROFILE_SYNC, "true")
+            .await
+            .unwrap();
+        let member = Member {
+            user,
+            session: testing::id(2),
+            membership_key: [3; 32],
+        };
+        sqlx::query("UPDATE users SET disabled_at = 1")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(
+            authorize(&mut conn, &member).await,
+            Err(HttpError::Forbidden)
+        );
+        sqlx::query("ALTER TABLE bans RENAME TO bans_gone")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE users SET disabled_at = NULL")
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(
+            authorize(&mut conn, &member).await,
+            Err(HttpError::Internal)
+        );
+    }
 }

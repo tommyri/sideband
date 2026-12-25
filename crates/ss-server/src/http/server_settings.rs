@@ -1,5 +1,8 @@
 //! Manager-only server profile with optimistic concurrency and audited updates.
-use super::audit::{AuditState, caller};
+use super::{
+    audit::AuditState,
+    member::{HttpError as Failure, caller},
+};
 use crate::{
     auth::{Auth, server_password},
     db::{self, settings},
@@ -11,7 +14,7 @@ use axum::{
     Json, Router,
     body::Bytes,
     extract::{DefaultBodyLimit, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, header},
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
@@ -93,35 +96,22 @@ struct Snapshot {
     change: Option<v1::SettingsChange>,
     field_changes: Vec<v1::SettingsFieldChange>,
 }
-struct Failure(StatusCode, &'static str);
-impl IntoResponse for Failure {
-    fn into_response(self) -> Response {
-        (self.0, Json(json!({"error":self.1}))).into_response()
-    }
-}
-fn internal(_: impl std::fmt::Display) -> Failure {
-    Failure(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "Could not access server settings",
-    )
+
+fn internal(error: impl std::fmt::Display) -> Failure {
+    Failure::internal(error)
 }
 fn invalid(message: &'static str) -> Failure {
-    Failure(StatusCode::BAD_REQUEST, message)
+    Failure::BadRequest(message)
 }
 async fn manager(state: &SettingsState, headers: &HeaderMap) -> Result<Id, Failure> {
-    let user = caller(&state.access, headers)
-        .await
-        .map_err(|_| Failure(StatusCode::UNAUTHORIZED, "Sign in again"))?;
+    let user = caller(&state.access.auth, headers).await?.user.id;
     require_manager(state, user)?;
     Ok(user)
 }
 fn require_manager(state: &SettingsState, user: Id) -> Result<(), Failure> {
     let perms = &state.access.perms;
     if perms.is_bot(user) || perms.check(user, None, Permissions::MANAGE_SERVER).is_err() {
-        return Err(Failure(
-            StatusCode::FORBIDDEN,
-            "Manage server permission is required",
-        ));
+        return Err(Failure::Denied("Manage server permission is required"));
     }
     Ok(())
 }
@@ -200,10 +190,7 @@ async fn validate_icon(
         .map_err(internal)?
         .ok_or_else(|| invalid("Icon no longer exists"))?;
     if current != Some(icon) && file.uploader_id != user {
-        return Err(Failure(
-            StatusCode::FORBIDDEN,
-            "Upload your own server icon",
-        ));
+        return Err(Failure::Denied("Upload your own server icon"));
     }
     // A custom emoji's image goes with its emoji; it is never the icon.
     let emoji = db::custom_emoji::is_image(conn, id).await;
@@ -230,10 +217,7 @@ async fn update(
     require_manager(&state, user)?;
     let mut current = profile(&mut tx).await?;
     if current.revision != input.revision {
-        return Err(Failure(
-            StatusCode::CONFLICT,
-            "Settings changed. Reload before saving.",
-        ));
+        return Err(Failure::Conflict("Settings changed. Reload before saving."));
     }
     if let Some(hash) = &replacement {
         settings::set(&mut tx, settings::SERVER_PASSWORD, hash)
@@ -325,15 +309,14 @@ async fn public_icon(State(state): State<SettingsState>) -> Result<Response, Fai
         tx.commit().await.map_err(internal)?;
         file
     };
-    let missing = || Failure(StatusCode::NOT_FOUND, "No public server icon");
-    let file = file.ok_or_else(missing)?;
+    let file = file.ok_or(Failure::NotFound)?;
     let (blob, len) = state
         .files
         .open_blob(&file.storage_path)
         .await
-        .map_err(|_| missing())?;
+        .map_err(|_| Failure::NotFound)?;
     if Some(len) != u64::try_from(file.size).ok() {
-        return Err(missing());
+        return Err(Failure::NotFound);
     }
     let mut bytes = Vec::new();
     blob.take(len)
@@ -341,7 +324,7 @@ async fn public_icon(State(state): State<SettingsState>) -> Result<Response, Fai
         .await
         .map_err(internal)?;
     if bytes.len() as u64 != len {
-        return Err(missing());
+        return Err(Failure::NotFound);
     }
     Ok((
         [
@@ -413,9 +396,7 @@ async fn validate_profile(
         .await
         .map(Some)
         .map_err(|error| match error {
-            crate::auth::Error::RateLimited { .. } => {
-                Failure(StatusCode::TOO_MANY_REQUESTS, "Try again later")
-            }
+            crate::auth::Error::RateLimited { retry_after } => Failure::RateLimited(retry_after),
             other => internal(other),
         })
 }

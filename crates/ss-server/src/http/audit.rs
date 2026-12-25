@@ -8,8 +8,7 @@ use std::sync::Arc;
 use axum::{
     Json, Router,
     extract::{Query, State},
-    http::{HeaderMap, StatusCode, header},
-    response::IntoResponse,
+    http::HeaderMap,
     routing::get,
 };
 use base64::Engine;
@@ -17,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use ss_core::{Id, Permissions};
 
+use super::member::{HttpError, caller};
 use crate::{
     auth::Auth,
     db::{self, audit_log},
@@ -79,7 +79,7 @@ async fn page(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<Value>>, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     if state
         .perms
         .check(user, None, Permissions::VIEW_AUDIT_LOG)
@@ -130,27 +130,6 @@ fn entry_json(entry: &db::AuditEntry, perms: &PermissionService, user: Id) -> Va
     })
 }
 
-pub(super) async fn caller(state: &AuditState, headers: &HeaderMap) -> Result<Id, HttpError> {
-    let Some(token) = bearer(headers) else {
-        return Err(HttpError::Unauthorized);
-    };
-    match state.auth.authenticate_bearer(token).await {
-        Ok(authed) => Ok(authed.user.id),
-        Err(
-            crate::auth::Error::Unauthenticated
-            | crate::auth::Error::Disabled
-            | crate::auth::Error::Banned { .. },
-        ) => Err(HttpError::Unauthorized),
-        Err(_) => Err(HttpError::Internal),
-    }
-}
-
-pub(super) fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let token = value.strip_prefix("Bearer ")?;
-    if token.is_empty() { None } else { Some(token) }
-}
-
 fn parse_id(text: &str) -> Result<Id, HttpError> {
     text.parse()
         .map_err(|_| HttpError::BadRequest("id must be a ULID"))
@@ -165,23 +144,4 @@ fn page_limit(limit: Option<u32>) -> Result<u32, HttpError> {
 
 fn b64(id: &Id) -> String {
     base64::engine::general_purpose::STANDARD.encode(id.as_bytes())
-}
-
-pub(super) enum HttpError {
-    Unauthorized,
-    Forbidden,
-    BadRequest(&'static str),
-    Internal,
-}
-
-impl IntoResponse for HttpError {
-    fn into_response(self) -> axum::response::Response {
-        let (status, message) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
-            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
-        };
-        (status, Json(json!({ "error": message }))).into_response()
-    }
 }

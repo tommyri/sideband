@@ -361,7 +361,7 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Handshake, control stream, `Hello` | connection | 10 s each | closed |
 | `Hello`, any credential | address | burst 30, then 1 per 2 s | `RATE_LIMITED` + retry, closed |
 | Profile sign-in, registration and recovery | address | burst 5, then 1 per 12 s | `RATE_LIMITED` + retry, closed |
-| Open server password | process | 2 concurrent hash or verification jobs, outside the database writer | `RATE_LIMITED` or HTTP 429 |
+| Open server password | process | 2 concurrent hash or verification jobs, outside the database writer | `RATE_LIMITED` + retry; `429` + `Retry-After` |
 | Invite brute force | — | 128-bit codes behind the two rows above | — |
 | Control commands except `Ping` | account | burst 100, then 20 per s | `RATE_LIMITED` + retry |
 | `SendMessage` | account | burst 5, then 1 per 5 s | `RATE_LIMITED` + retry |
@@ -373,7 +373,11 @@ rejection is `Error{code: RATE_LIMITED, retry_after_ms}`; HTTP is `429` with
 | Groups that wait or are on their way out | webhook | 20 waiting; one more sends the quietest early; never more than 50 stored | `429` + `Retry-After` |
 | Pictures in a webhook preview | account | burst 30, then 1 per 2 s | `429` + `Retry-After` |
 | Bot requests: QUIC commands and HTTPS calls together | bot account | burst 50, then 5 per s, on top of the account's command budget and each command's quota | `RATE_LIMITED` + retry; `429` + `Retry-After` |
-| Bot event streams | bot token | 2 open; each ends after 9 min, or when 1024 events behind or blocked 10 s on its client | `429`; `serverNotice` and end |
+| GIF searches | account | burst 6, then 2 per s | `429` + `Retry-After` |
+| GIF downloads | account | burst 24, then 5 per s | `429` + `Retry-After` |
+| GIF requests to the provider | server | 16 open | `429` + `Retry-After` |
+| Device pairing invitations | server | 64 open, one per member, 5 min each | `429` + `Retry-After` until the next one expires |
+| Bot event streams | bot token | 2 open; each ends after 9 min, or when 1024 events behind or blocked 10 s on its client | `429` + `Retry-After`; `serverNotice` and end |
 | Uploads | account | burst 10, then 1 per 6 s | `429` + `Retry-After` |
 | Upload bytes | account | 500 MiB per rolling 24 h | `429` + conservative 24 h `Retry-After` |
 | Custom emoji adds | member or bot | a sliding window, not a GCRA bucket, kept in memory: 30 per rolling 10 min by default, set per server from 1 to the operator ceiling (100 unless `config.toml` lowers it); an add that passes every check made before the image (permission, name, hold, count, this add rate, open transfers) also spends the upload rate above, and a refused one spends none of it; a failed add gives its slot back | `429`, code `emoji_rate_limited` (or `upload_rate_limited`), + `Retry-After` |

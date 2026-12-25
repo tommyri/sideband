@@ -669,7 +669,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | POST | `/api/v1/messages/{message_id}/thumbnail` | Session bearer. Body is the exact UTF-8 `LinkPreview.url` of a visible, current message card (16 KiB maximum). The optional `slot` query selects the primary image (0), additional images (1 and 2) or author portrait (3). Returns a static `image/jpeg` up to 256 KiB with `Cache-Control: private, no-store`. Inaccessible messages, suppressed links and unavailable images return `404`. Never request `image_url` directly. |
 | GET | `/api/v1/messages/{message_id}/card/pictures/{index}` | Session bearer. Picture number `index` (from 0, in reading order) of the card on a visible message, as a static `image/jpeg` under the same rules as a thumbnail. `404` when it can't be shown. Never request `CardPart.picture` directly. |
 | POST | `/api/v1/gifs/search` | Session bearer. Plain UTF-8 query up to 100 characters. Blank requests featured GIFs. Returns a JSON array of up to 12 `{id,title}` results. The operator configures the provider with `SIDEBAND_GIFBOX_API_KEY`. |
-| GET | `/api/v1/gifs/{variant}/{id}` | Session bearer. `preview` returns MP4 up to 2 MiB and `media` up to 5 MiB. The `x-sideband-gif-title` header contains the base64-encoded UTF-8 title. A withdrawn GIF returns `410`. |
+| GET | `/api/v1/gifs/{variant}/{id}` | Session bearer. `preview` returns MP4 up to 2 MiB and `media` up to 5 MiB. The `x-sideband-gif-title` header contains the base64-encoded UTF-8 title. A withdrawn GIF returns `410`. When the provider limits this server, the answer is `429` with the provider's `Retry-After` (30 s if it gives none, at most 1 h). |
 | GET | `/api/v1/attachments/{id}/{filename}` | Download (auth required, signed URL variant for previews). Also serves avatars (`User.avatar_attachment_id`) and the active server icon and Welcome cover to signed-in members. Never a custom emoji image (`404`) |
 | POST | `/api/v1/emoji` | Add a custom emoji: multipart `name`, then `file`. A member bearer or a `Bot` token; `CREATE_EMOJI` → `EmojiCreated` JSON (section 7, Custom emoji) |
 | GET | `/api/v1/emoji/images/{attachment_id}` | A custom emoji's image, to a member bearer or a `Bot` token; no signed links, no anonymous access |
@@ -832,11 +832,20 @@ creator, uses, optional maximum uses, creation/expiry/revocation timestamps. Nei
 plaintext codes nor hashes are returned. A plaintext code is available only in the
 successful `CreateInvite` control response; it is not recoverable from history.
 
+Routes for a signed-in member share one sign-in check and one error shape,
+`{"error": "…"}` with fixed text. `401` means no session bearer, an unknown,
+expired or revoked session, or a disabled or banned account. When the server
+cannot check, for example because its database fails, the answer is `500`,
+never `401`: signing in again would not help. The custom emoji routes add a
+`code` and `field` (section 7, Custom emoji). A body or query the route
+cannot parse is a plain-text `4xx`.
+
 Every public response carries `X-Content-Type-Options: nosniff`,
 `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a
 `default-src 'none'; frame-ancestors 'none'; sandbox` CSP, and
 `Cache-Control: no-store` unless the route sets its own. A request over a
-quota is `429` with `Retry-After` (seconds). Bodies are capped at 64 KiB
+quota or a limit on open work is `429`, always with `Retry-After`
+(seconds). Bodies are capped at 64 KiB
 except uploads; webhook posts need `Content-Type: application/json` (`415`
 otherwise). A request has 10 s to send its head and 30 s to finish (300 s for
 attachment transfers, including sending a download body). At most 64
@@ -1346,7 +1355,8 @@ ETag. For the first PUT send `If-None-Match: *`. To replace a copy send
 `If-Match` with the ETag from GET. A conflicting change returns 412 and an
 identical retry succeeds. SQLite commits the full request atomically. Each
 member can store up to 512 KiB. Both status and copy routes return 404 for
-authenticated requests while hosting is off.
+authenticated requests while hosting is off. A session whose device or
+membership does not match gets 403.
 
 The version-1 envelope consists of byte 1, a random 12-byte nonce and a
 ChaCha20-Poly1305 ciphertext with its 16-byte tag. Derive the 32-byte AEAD

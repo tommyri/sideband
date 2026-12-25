@@ -1,5 +1,8 @@
 //! Authenticated, visible guild channel permission overrides.
-use super::audit::{AuditState, HttpError, caller};
+use super::{
+    audit::AuditState,
+    member::{HttpError, caller},
+};
 use crate::{
     auth::Auth,
     db,
@@ -32,7 +35,7 @@ async fn read(
     Path(channel): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<Value>>, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let channel = channel
         .parse::<Id>()
         .map_err(|_| HttpError::BadRequest("invalid channel"))?;
@@ -74,7 +77,7 @@ async fn admins(
     Path(channel): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<String>>, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let channel: Id = channel
         .parse()
         .map_err(|_| HttpError::BadRequest("invalid channel"))?;
@@ -100,7 +103,7 @@ async fn room_access(
     Path(channel): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let channel: Id = channel
         .parse()
         .map_err(|_| HttpError::BadRequest("invalid channel"))?;
@@ -169,7 +172,7 @@ async fn preview(
     headers: HeaderMap,
     Json(draft): Json<AccessDraft>,
 ) -> Result<Json<Value>, HttpError> {
-    let actor = caller(&state, &headers).await?;
+    let actor = caller(&state.auth, &headers).await?.user.id;
     let AccessDraft { roles, proposed } = draft;
     let needed = if proposed.is_some() {
         Permissions::MANAGE_CHANNELS

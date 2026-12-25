@@ -360,6 +360,29 @@ test('thumbnail strip suspends only scrolled-out players', async (t) => {
   await checkStrip(page, 'http://127.0.0.1:' + server.httpServer.address().port, member)
 })
 
+test('each window loads only its own script and stylesheet', async (t) => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  const url = 'http://127.0.0.1:' + server.httpServer.address().port
+  for (const [path, own] of [
+    ['/', 'index'],
+    ['/viewer.html', 'viewer'],
+    ['/diagnostics.html', 'diagnostics'],
+  ]) {
+    const loaded = []
+    const record = (request) => {
+      const file = new URL(request.url()).pathname.match(/([^/]+)-[^/]{8}\.(js|css)$/)
+      if (file) loaded.push(file[1] + '.' + file[2])
+    }
+    page.on('request', record)
+    await page.goto(url + path)
+    page.off('request', record)
+    assert.deepEqual(loaded.sort(), [own + '.css', own + '.js'])
+    // The theme is set while the native window is still hidden.
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark')
+  }
+})
+
 test('pop-out has an independent toolbar and hands the same share back', async (t) => {
   const page = await browser.newPage({ viewport: { width: 960, height: 600 } })
   t.after(() => page.close())

@@ -18,6 +18,14 @@ From the repository root, `just dev-desktop`, `just build-desktop`, and
 The checked-in bridge types live in `src/lib/bindings.ts`. A Rust test verifies
 that they still match the exported Rust command and event types.
 
+### Windows
+
+The main window, the pop-out stream and Diagnostics each have a page
+(`index.html`, `viewer.html`, `diagnostics.html`) and an entry in `src/`.
+`pnpm build` builds them one at a time, so each loads one script and one
+stylesheet with only its own code. A component used in a small window must
+import its own styles: the main window's stylesheet is not there.
+
 ### Compact call browser test
 
 From `apps/desktop`, install the headless browser once and run the test.

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --mode viewer && vite build --mode diagnostics",
     "check": "tsc -b --pretty false && eslint . && prettier --check . && vitest run",
     "format": "prettier --write .",
     "test": "vitest",

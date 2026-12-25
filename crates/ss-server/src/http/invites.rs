@@ -1,5 +1,8 @@
 //! Paginated invite metadata. Plaintext codes and stored hashes are never returned.
-use super::audit::{AuditState, HttpError, caller};
+use super::{
+    audit::AuditState,
+    member::{HttpError, caller},
+};
 use crate::{auth::Auth, db, perms::PermissionService};
 use axum::{
     Json, Router,
@@ -28,7 +31,7 @@ async fn page(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<Value>>, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let manager = state
         .perms
         .check(user, None, Permissions::MANAGE_SERVER)

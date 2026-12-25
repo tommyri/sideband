@@ -482,7 +482,7 @@ export async function checkPopup(page, url) {
       },
     }
   })
-  await page.goto(url + '/#viewer')
+  await page.goto(url + '/viewer.html')
   await page.waitForFunction(() => window.layout?.bounds)
   const layout = await page.evaluate(() => window.layout)
   assert.equal(layout.label, 'viewer-7')
@@ -492,6 +492,11 @@ export async function checkPopup(page, url) {
     window.state = 'reconnecting'
   })
   await page.getByText('Reconnecting to Mina’s stream…').waitFor()
+  // The main window's styles do not load here, so shared pieces bring their own.
+  const css = (selector, property) =>
+    page.locator(selector).evaluate((el, name) => getComputedStyle(el)[name], property)
+  assert.equal(await css('.viewer-waiting .participant-avatar', 'borderRadius'), '50%')
+  assert.equal(await css('.viewer-waiting .participant-avatar', 'width'), '64px')
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.evaluate(() => {
     window.paused = true
@@ -510,6 +515,7 @@ export async function checkPopup(page, url) {
   await button('Fullscreen').click()
   await button('Exit fullscreen').waitFor()
   await openMix(page, button('Volume for Mina’s share'))
+  assert.equal(await css('.share-volume .settings-switch', 'width'), '46px')
   assert.equal(await page.getByRole('slider').inputValue(), '25')
   await page.getByRole('slider').fill('100')
   await page.waitForFunction(() => window.mix.volume === 100)

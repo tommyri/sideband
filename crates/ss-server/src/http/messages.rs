@@ -27,6 +27,7 @@ use sqlx::Connection;
 use ss_core::Id;
 use ss_proto::v1;
 
+use super::member::{HttpError, caller};
 use crate::{
     auth::Auth,
     db::{self, messages},
@@ -102,7 +103,7 @@ async fn thumbnail(
     headers: HeaderMap,
     page: String,
 ) -> Result<Response, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let message = parse_id(&message_id)?;
     let image = authorized_image(&state, user, message, &page, query.slot).await?;
     let jpeg = state
@@ -111,7 +112,7 @@ async fn thumbnail(
         .await
         .ok_or(HttpError::NotFound)?;
     // A fetch can outlive an edit, deletion, sign-out or visibility grant.
-    if caller(&state, &headers).await? != user
+    if caller(&state.auth, &headers).await?.user.id != user
         || authorized_image(&state, user, message, &page, query.slot).await? != image
     {
         return Err(HttpError::NotFound);
@@ -126,7 +127,7 @@ async fn card_picture(
     Path((message_id, index)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let message = parse_id(&message_id)?;
     let index = index
         .parse()
@@ -138,7 +139,7 @@ async fn card_picture(
         .await
         .ok_or(HttpError::NotFound)?;
     // As for a thumbnail: the fetch can outlive what allowed it.
-    if caller(&state, &headers).await? != user
+    if caller(&state.auth, &headers).await?.user.id != user
         || authorized_picture(&state, user, message, index).await? != image
     {
         return Err(HttpError::NotFound);
@@ -232,7 +233,7 @@ async fn page(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Result<Response, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let channel_id = parse_id(&channel_id)?;
     visible(&state, user, channel_id)?;
     let before = query.before.as_deref().map(parse_id).transpose()?;
@@ -272,7 +273,7 @@ async fn around(
     Query(query): Query<LimitQuery>,
     headers: HeaderMap,
 ) -> Result<Response, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let channel_id = parse_id(&channel_id)?;
     let message_id = parse_id(&message_id)?;
     visible(&state, user, channel_id)?;
@@ -390,21 +391,6 @@ fn within_budget(values: Vec<Value>, keep: Keep, budget: usize) -> (Vec<Value>, 
     (kept, true)
 }
 
-async fn caller(state: &HistoryState, headers: &HeaderMap) -> Result<Id, HttpError> {
-    let Some(token) = bearer(headers) else {
-        return Err(HttpError::Unauthorized);
-    };
-    match state.auth.authenticate_bearer(token).await {
-        Ok(authed) => Ok(authed.user.id),
-        Err(
-            crate::auth::Error::Unauthenticated
-            | crate::auth::Error::Disabled
-            | crate::auth::Error::Banned { .. },
-        ) => Err(HttpError::Unauthorized),
-        Err(_) => Err(HttpError::Internal),
-    }
-}
-
 fn visible(state: &HistoryState, user: Id, channel: Id) -> Result<(), HttpError> {
     match state
         .perms
@@ -413,12 +399,6 @@ fn visible(state: &HistoryState, user: Id, channel: Id) -> Result<(), HttpError>
         Ok(()) => Ok(()),
         Err(AccessError::NotFound | AccessError::Forbidden) => Err(HttpError::NotFound),
     }
-}
-
-fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let token = value.strip_prefix("Bearer ")?;
-    if token.is_empty() { None } else { Some(token) }
 }
 
 fn parse_id(text: &str) -> Result<Id, HttpError> {
@@ -547,7 +527,7 @@ async fn more_reactions(
     Query(query): Query<SummaryQuery>,
     headers: HeaderMap,
 ) -> Result<Response, HttpError> {
-    let user = caller(&state, &headers).await?;
+    let user = caller(&state.auth, &headers).await?.user.id;
     let channel = parse_id(&channel)?;
     let message = parse_id(&message)?;
     visible(&state, user, channel)?;
@@ -655,25 +635,6 @@ fn kind_name(kind: i32) -> &'static str {
 
 fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
-enum HttpError {
-    Unauthorized,
-    NotFound,
-    BadRequest(&'static str),
-    Internal,
-}
-
-impl IntoResponse for HttpError {
-    fn into_response(self) -> axum::response::Response {
-        let (status, message) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized"),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not found"),
-            Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
-            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
-        };
-        (status, Json(json!({ "error": message }))).into_response()
-    }
 }
 
 #[cfg(test)]

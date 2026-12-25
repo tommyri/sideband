@@ -31,6 +31,7 @@ import { ToastRegion } from '../../components/Toast'
 import { openAdmin, useAdmin } from './useAdmin'
 import { adminTools } from './adminPermissions'
 import './settings.css'
+import './settings-switch.css'
 
 const groups: Partial<Record<SettingsSection, string>> = {
   profile: 'Account',

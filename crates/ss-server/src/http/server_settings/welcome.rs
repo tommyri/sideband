@@ -6,7 +6,7 @@ use crate::db::{self, settings};
 use axum::{
     Json, Router,
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::HeaderMap,
     routing::{get, put},
 };
 use serde::{Deserialize, Serialize};
@@ -297,11 +297,9 @@ async fn read(
     State(state): State<SettingsState>,
     headers: HeaderMap,
 ) -> Result<Json<Snapshot>, Failure> {
-    let user = caller(&state.access, &headers)
-        .await
-        .map_err(|_| Failure(StatusCode::UNAUTHORIZED, "Sign in again"))?;
+    let user = caller(&state.access.auth, &headers).await?.user.id;
     if state.access.perms.is_bot(user) {
-        return Err(Failure(StatusCode::FORBIDDEN, "Members only"));
+        return Err(Failure::Denied("Members only"));
     }
     let mut conn = state.access.perms.pool().read().await.map_err(internal)?;
     let mut tx = conn.begin().await.map_err(internal)?;
@@ -332,10 +330,7 @@ async fn publish(
     require_manager(&state, user)?;
     let mut current = Publication::load(&mut tx).await?;
     if revision != current.revision {
-        return Err(Failure(
-            StatusCode::CONFLICT,
-            "Review the latest Welcome page",
-        ));
+        return Err(Failure::Conflict("Review the latest Welcome page"));
     }
     if let Some(cover) = &page.cover {
         validate_icon(
