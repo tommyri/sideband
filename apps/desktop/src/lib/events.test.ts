@@ -4,6 +4,8 @@ import type { DeviceRoutePayload } from './generated/DeviceRoutePayload'
 import type { VoiceDevicePayload } from './generated/VoiceDevicePayload'
 import { subscribeToClientEvents } from './events'
 import { useVoiceStore } from '../features/voice/store'
+import { empty, useShortcuts, type Snapshot } from '../features/settings/shortcuts/store'
+import { invokeBridge } from './tauri'
 
 const handlers = vi.hoisted(() => new Map<string, (event: { payload: unknown }) => void>())
 vi.mock('@tauri-apps/api/event', () => ({
@@ -63,4 +65,29 @@ it('keeps a notice about an open microphone when a route changes', () => {
   device({ kind: 'silentInput', permission_denied: false })
   routes('wanted', 'wanted')
   expect(notice()).toContain('sending silence')
+})
+
+it('reads the shortcut state again as soon as a pause begins or ends', async () => {
+  const snapshot: Snapshot = {
+    preferences: { ...empty, ptt: { trigger: { key: 'KeyV' } } },
+    labels: ['V'],
+    running: true,
+    capturing: false,
+    suspended: false,
+    captureSupported: true,
+    mouse: true,
+    systemBinding: false,
+    permission: null,
+    limitations: [],
+    linux: false,
+    error: '',
+    events: [],
+  }
+  useShortcuts.setState({ snapshot })
+  for (const suspended of [true, false]) {
+    vi.mocked(invokeBridge).mockResolvedValueOnce({ ...snapshot, suspended })
+    handlers.get('ss://shortcuts')!({ payload: null })
+    await vi.waitFor(() => expect(useShortcuts.getState().snapshot?.suspended).toBe(suspended))
+    expect(invokeBridge).toHaveBeenLastCalledWith('input_snapshot')
+  }
 })

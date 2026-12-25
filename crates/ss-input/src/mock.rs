@@ -45,6 +45,7 @@ struct MockState {
 struct Running {
     machine: PttStateMachine,
     handler: Callback,
+    secure_input: bool,
 }
 
 struct CaptureQueue {
@@ -101,6 +102,9 @@ impl MockListener {
         let pending = {
             let mut guard = self.inner.state.lock()?;
             if let Some(running) = guard.running.as_mut() {
+                if running.secure_input {
+                    return Ok(());
+                }
                 let events = running.machine.handle(event, at);
                 Some((Arc::clone(&running.handler), events))
             } else {
@@ -112,6 +116,28 @@ impl MockListener {
         if let Some((handler, events)) = pending {
             dispatch(&handler, events);
         }
+        Ok(())
+    }
+
+    /// Pause or resume the running listener, as macOS does while a password
+    /// field is active in another app.
+    ///
+    /// During the pause a held chord is released, injected edges are lost and
+    /// [`Handle::status`] returns [`Error::SecureInput`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotRunning`] when the listener is stopped, and
+    /// [`Error::LockPoisoned`] if the lock was poisoned.
+    pub fn set_secure_input(&self, active: bool) -> Result<(), Error> {
+        let (handler, event) = {
+            let mut guard = self.inner.state.lock()?;
+            let running = guard.running.as_mut().ok_or(Error::NotRunning)?;
+            running.secure_input = active;
+            let event = active.then(|| running.machine.force_release()).flatten();
+            (Arc::clone(&running.handler), event)
+        };
+        dispatch(&handler, event.into_iter().collect());
         Ok(())
     }
 
@@ -165,6 +191,7 @@ impl Listener for MockListener {
         guard.running = Some(Running {
             machine: PttStateMachine::with_release_delay(Vec::new(), guard.release_delay),
             handler: Arc::from(handler),
+            secure_input: false,
         });
         info!(backend = "mock", "push-to-talk listener started");
         drop(guard);
@@ -215,6 +242,14 @@ impl Listener for MockListener {
 }
 
 impl ListenerControl for MockControl {
+    fn status(&self) -> Result<(), Error> {
+        match &self.inner.state.lock()?.running {
+            None => Err(Error::NotRunning),
+            Some(running) if running.secure_input => Err(Error::SecureInput),
+            Some(_) => Ok(()),
+        }
+    }
+
     fn update_bindings(&self, bindings: &[Binding]) -> Result<(), Error> {
         let (handler, events) = {
             let mut guard = self.inner.state.lock()?;
@@ -378,6 +413,35 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), PttEvent::Pressed);
         handle.force_release().unwrap();
         assert_eq!(rx.try_recv().unwrap(), PttEvent::Released);
+    }
+
+    #[test]
+    fn secure_input_releases_a_held_key_and_reports_the_pause_until_it_ends() {
+        let listener = MockListener::with_release_delay(Caps::mock(), Duration::ZERO);
+        let (tx, rx) = mpsc::channel();
+        let handle = listener
+            .start(Box::new(move |event| tx.send(event).unwrap()))
+            .unwrap();
+        handle.update_bindings(&[Binding::key(Code::KeyV)]).unwrap();
+        let press = || listener.inject(InputEvent::key_down(Code::KeyV), Instant::now());
+        let events = || rx.try_iter().collect::<Vec<_>>();
+        press().unwrap();
+        listener.set_secure_input(true).unwrap();
+        assert_eq!(events(), [PttEvent::Pressed, PttEvent::Released]);
+        assert_eq!(handle.status(), Err(Error::SecureInput));
+        listener
+            .inject(InputEvent::key_up(Code::KeyV), Instant::now())
+            .unwrap();
+
+        listener.set_secure_input(false).unwrap();
+        assert_eq!(handle.status(), Ok(()));
+        press().unwrap();
+        assert_eq!(events(), [], "the lost release keeps the key down");
+        listener
+            .inject(InputEvent::key_up(Code::KeyV), Instant::now())
+            .unwrap();
+        press().unwrap();
+        assert_eq!(events(), [PttEvent::Pressed]);
     }
 
     #[test]

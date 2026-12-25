@@ -166,3 +166,23 @@ it('checks the pending push-to-talk key, global actions and reserved keys before
   expect(screen.getByText('Save shortcut')).toBeVisible()
   expect(invokeBridge).toHaveBeenCalledTimes(1)
 })
+
+it('never says that shortcuts listen while macOS withholds keys', async () => {
+  const paused = {
+    ...snapshot,
+    preferences: { ...empty, ptt: { trigger: { key: 'KeyV' } } },
+    labels: ['V', 'Not bound', 'Not bound'],
+    running: true,
+    suspended: true,
+  }
+  vi.mocked(invokeBridge).mockResolvedValue(paused)
+  render(<ShortcutSettings close={() => {}} />)
+  await screen.findByText('V · Paused')
+  expect(screen.getByText('Suspended for private input')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry saved bindings' }))
+  expect(await screen.findByText(/Listening is suspended/)).toBeVisible()
+  expect(screen.queryByText('Listening')).toBeNull()
+  act(() => useShortcuts.setState({ snapshot: { ...paused, suspended: false } }))
+  expect(screen.getByText('Listening')).toBeVisible()
+  expect(screen.getByText(/Global shortcuts are listening/)).toBeVisible()
+})
