@@ -14,6 +14,7 @@ function withWebhooks() {
     createdBy: 'mina',
     createdAt: new Date(new Date().getFullYear(), ...day).getTime(),
     revokedAt,
+    waiting: id === '1' ? window.preview.waiting : [],
   })
   const part = (given) => {
     if (given.text) return { kind: 'text', text: given.text, style: given.as ?? 'body' }
@@ -22,7 +23,19 @@ function withWebhooks() {
   }
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 40
-  window.preview = { tests: [], pictures: [], outcome: 'sent' }
+  window.preview = {
+    tests: [],
+    pictures: [],
+    outcome: 'sent',
+    waiting: [
+      {
+        id: 'ferry',
+        name: 'The Last Ferry',
+        posts: 7,
+        postsAt: new Date().setHours(19, 15, 0, 0) + 24 * 60 * 60 * 1000,
+      },
+    ],
+  }
   const channel = 'general'
   bridge.invoke = async (command, args, options) => {
     if (command === 'webhook_page')
@@ -31,6 +44,7 @@ function withWebhooks() {
         row('2', 'Home server', channel, [11, 3]),
         row('3', 'Old weather bot', channel, [10, 8], Date.now()),
       ]
+    if (command === 'post_waiting_group') return void (window.preview.waiting = [])
     if (command === 'preview_webhook_post') {
       const post = JSON.parse(args.post)
       const at = post.card.findIndex((given) => given.link?.startsWith('http:'))
@@ -44,6 +58,8 @@ function withWebhooks() {
         name: 'Jellyfin',
         content: post.content,
         card: post.card.map(part),
+        topic: post.topic?.name ?? null,
+        group: null,
         changes: [],
       }
     }
@@ -103,6 +119,10 @@ export async function checkCardPreview(page, url, member) {
   await preview.waitFor()
   assert.equal(await dialog.locator('[data-preview]').count(), 2)
   await shot('list')
+  await dialog.getByText('7 posts so far. They go out as one card at 19:15').waitFor()
+  await dialog.getByRole('button', { name: 'Post The Last Ferry now' }).click()
+  await dialog.getByText('The Last Ferry was posted in #general.').waitFor()
+  await dialog.getByText('7 posts so far').waitFor({ state: 'hidden' })
   await preview.click()
   await dialog.getByRole('heading', { name: 'Preview a card' }).waitFor()
   await shot('empty')

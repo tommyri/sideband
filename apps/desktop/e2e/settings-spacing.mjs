@@ -58,10 +58,10 @@ export async function checkSettingsSpacing(page, url, assertReachable) {
     await assertReachable(shortcuts)
     assert.ok(rect.y + rect.height < (await settings.locator('footer').boundingBox()).y)
     await openSection('Notifications')
-    const mute = settings.getByText('Mute this server', { exact: true })
+    const mute = settings.locator('.notification-mute')
     await mute.scrollIntoViewIfNeeded()
-    await gap(settings.getByRole('heading', { name: 'Night Shift' }), mute, 8)
-    await gap(mute, settings.getByText(/^Channels default/), 8)
+    await gap(settings.getByRole('heading', { name: 'Night Shift' }), mute.locator('span'), 16)
+    await gap(mute, settings.locator('.notification-channel').first(), 0)
     assert.equal(
       (await settings.getByLabel('Notifications for Green Room').boundingBox()).height,
       36,

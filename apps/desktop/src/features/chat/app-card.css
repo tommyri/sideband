@@ -99,6 +99,47 @@
   text-decoration: underline;
 }
 
+/* What Sideband adds to a card: the posts in a group, and Follow. */
+.card-group {
+  width: 100%;
+  margin-top: 2px;
+}
+.card-group > strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.card-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card-group li {
+  margin-bottom: 2px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+.card-group li[data-more] {
+  color: var(--muted);
+}
+.card-group > .card-more {
+  display: block;
+  margin-bottom: -4px;
+}
+.app-card > .topic-strip {
+  align-self: stretch;
+  width: auto;
+  max-width: none;
+  margin: 2px -15px -15px;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  background: none;
+}
+
 /* Side by side. Pictures and buttons take the room they need. */
 .card-row {
   display: flex;

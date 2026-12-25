@@ -59,6 +59,9 @@ pub struct State {
     /// (`dm-unread-counts`) and has followed every live message since. Use
     /// [`crate::unread::unread_count`] rather than reading it directly.
     pub unread_counted: BTreeSet<Id>,
+    /// Unread messages about a topic this member followed when they were
+    /// posted, by channel. Each counts as a mention for this member.
+    pub followed: BTreeMap<Id, BTreeSet<Id>>,
     /// Recent messages plus explicitly loaded historical pages.
     pub messages: BTreeMap<Id, MessageCache>,
     /// Invites observed since connect, for authorized users.
@@ -107,6 +110,22 @@ impl State {
         self.own_user
             .as_ref()
             .is_some_and(|own| mentions_user(message, &own.id))
+    }
+
+    /// Whether a current message alerts the signed-in user the way a mention
+    /// does: it mentions them, or it is about a topic they follow.
+    pub fn alerts_me(&self, message: &v1::Message) -> bool {
+        self.mentions_me(message)
+            || id(&message.channel_id)
+                .ok()
+                .zip(id(&message.id).ok())
+                .is_some_and(|(channel, key)| self.follows(channel, key))
+    }
+
+    fn follows(&self, channel: Id, message: Id) -> bool {
+        self.followed
+            .get(&channel)
+            .is_some_and(|messages| messages.contains(&message))
     }
 
     /// Depth-first channel tree, siblings sorted by (position, id). Missing
@@ -313,6 +332,9 @@ impl StateStore {
             next.messages.retain(|channel, _| {
                 next.channels.contains_key(channel) || next.direct_messages.contains_key(channel)
             });
+            next.followed = std::mem::take(&mut state.followed);
+            next.followed
+                .retain(|channel, _| next.messages.contains_key(channel));
             // Messages sent in between are in neither the cache nor the
             // snapshot.
             for cache in next.messages.values_mut() {
@@ -550,6 +572,7 @@ impl State {
         if !self.channels.contains_key(&channel) && !self.direct_messages.contains_key(&channel) {
             return Ok(ClientEvent::MessagesChanged { channel });
         }
+        let followed = self.follows(channel, key);
         let cache = self.messages.entry(channel).or_default();
         // Message events carry no reactions (`Message.reactions`): an edit, a
         // late link preview, or a creation a resync page overtook keeps the
@@ -568,9 +591,10 @@ impl State {
             let previous = cache
                 .get(key)
                 .filter(|_| !(created && cache.unannounced(key)));
-            let before = previous.is_some_and(|m| mentions_user(m, &own.id));
-            let after =
-                !deleted && (created || previous.is_some()) && mentions_user(&message, &own.id);
+            let before = previous.is_some_and(|m| followed || mentions_user(m, &own.id));
+            let after = !deleted
+                && (created || previous.is_some())
+                && (followed || mentions_user(&message, &own.id));
             // DM unread counts: a new message from someone else adds one, and
             // deleting one takes it away. Every message after the cursor
             // that still exists is in the count, cached or not.
@@ -698,6 +722,7 @@ impl State {
                 self.channels.remove(&key);
                 self.direct_messages.remove(&key);
                 self.messages.remove(&key);
+                self.followed.remove(&key);
                 self.read_states.remove(&key);
                 self.unread_counted.remove(&key);
                 self.voice_states.retain(|_, voice| {
@@ -801,7 +826,17 @@ impl State {
                 self.tracks.remove(&event.track_id);
                 E::VoiceChanged
             }
-            Msg::MessageCreated(event) => return self.message(event.message, false, true),
+            Msg::MessageCreated(event) => {
+                if event.followed
+                    && let Some(message) = &event.message
+                {
+                    self.followed
+                        .entry(id(&message.channel_id)?)
+                        .or_default()
+                        .insert(id(&message.id)?);
+                }
+                return self.message(event.message, false, true);
+            }
             Msg::MessageUpdated(event) => return self.message(event.message, false, false),
             Msg::MessageDeleted(event) => return self.message(event.message, true, false),
             Msg::ReadStateUpdated(event) => {
@@ -814,6 +849,11 @@ impl State {
                     .is_some_and(|held| held.last_read_message_id > event.last_read_message_id)
                 {
                     return Ok(E::ReadStatesChanged);
+                }
+                if let Some(followed) = self.followed.get_mut(&key)
+                    && let Ok(read) = id(&event.last_read_message_id)
+                {
+                    followed.retain(|message| *message > read);
                 }
                 self.read_states.insert(
                     key,
@@ -997,6 +1037,79 @@ mod tests {
             message.content = content.into();
             assert!(!mentions_user(&message, &wire(own)));
         }
+    }
+
+    #[test]
+    fn a_post_about_a_followed_topic_counts_once_until_it_is_read_or_deleted() {
+        let (own, channel) = (Id::generate(), Id::generate());
+        let mut state = State {
+            own_user: Some(v1::User {
+                id: wire(own),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        state.channels.insert(
+            channel,
+            v1::Channel {
+                id: wire(channel),
+                ..Default::default()
+            },
+        );
+        // IDs made in one millisecond sort either way.
+        let mut ids = [Id::generate(), Id::generate(), Id::generate()];
+        ids.sort_unstable();
+        let post = |id: Id, mentions: Vec<bytes::Bytes>| v1::Message {
+            id: wire(id),
+            channel_id: wire(channel),
+            webhook_name: Some("Jellyfin".into()),
+            mentions,
+            ..Default::default()
+        };
+        let created = |message: &v1::Message, followed| {
+            Msg::MessageCreated(v1::MessageCreated {
+                message: Some(message.clone()),
+                nonce: None,
+                followed,
+            })
+        };
+        let count = |state: &State| state.read_states[&channel].mention_count;
+        let (first, both, last) = (
+            post(ids[0], vec![]),
+            post(ids[1], vec![wire(own)]),
+            post(ids[2], vec![]),
+        );
+        // An echo adds nothing, and neither does mentioning a follower.
+        state.apply(created(&first, true)).unwrap();
+        state.apply(created(&first, true)).unwrap();
+        state.apply(created(&both, true)).unwrap();
+        state.apply(created(&last, false)).unwrap();
+        assert_eq!(count(&state), 2);
+        assert!(state.alerts_me(&first) && !state.mentions_me(&first));
+        assert!(!state.alerts_me(&last));
+        let edited = v1::MessageUpdated {
+            message: Some(both.clone()),
+            ..Default::default()
+        };
+        state.apply(Msg::MessageUpdated(edited)).unwrap();
+        assert_eq!(count(&state), 2);
+        let deleted = |message: &v1::Message| {
+            Msg::MessageDeleted(v1::MessageDeleted {
+                message: Some(message.clone()),
+                ..Default::default()
+            })
+        };
+        state.apply(deleted(&both)).unwrap();
+        assert_eq!(count(&state), 1);
+        let read = v1::ReadStateUpdated {
+            channel_id: wire(channel),
+            last_read_message_id: both.id.clone(),
+            ..Default::default()
+        };
+        state.apply(Msg::ReadStateUpdated(read)).unwrap();
+        assert_eq!(state.followed[&channel].len(), 0);
+        state.apply(deleted(&first)).unwrap();
+        assert_eq!(count(&state), 0);
     }
 
     fn dm(key: Id, last: Option<Id>) -> v1::Channel {

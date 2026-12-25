@@ -18,6 +18,7 @@ import { errorText } from '../chat/api'
 import { previewImage } from '../chat/attachments'
 import { iconTone } from '../chat/model'
 import { RichMessage } from '../chat/RichMessage'
+import { TopicPreview } from '../topics/TopicStrip'
 import { AdminSurface } from '../settings/AdminSurface'
 import { closeSettings } from '../settings/navigation'
 import { useVoiceStore } from '../voice/store'
@@ -347,7 +348,7 @@ function Message({
   picture: (signal: AbortSignal, index: number) => ReturnType<typeof previewImage>
 }) {
   const members = useMemo(() => new Map(view.members.map((m) => [m.id, m])), [view.members])
-  const { name, content, card } = shown
+  const { name, content, card, topic, group } = shown
   return (
     <article className="chat-message" data-old={old || undefined}>
       <div className="message-content">
@@ -366,11 +367,17 @@ function Message({
             author={name}
             parts={card}
             picture={picture}
-          />
+            group={group}
+          >
+            {topic && <TopicPreview name={topic} />}
+          </AppCard>
         ) : (
-          <div className="chat-body">
-            <RichMessage content={content} members={members} own={view.ownUserId} />
-          </div>
+          <>
+            <div className="chat-body">
+              <RichMessage content={content} members={members} own={view.ownUserId} />
+            </div>
+            {topic && <TopicPreview name={topic} />}
+          </>
         )}
       </div>
     </article>

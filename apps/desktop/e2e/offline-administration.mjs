@@ -113,6 +113,7 @@ export async function checkOfflineAdministration(page, url) {
               createdBy: 'jules',
               createdAt: Date.now(),
               revokedAt: null,
+              waiting: [],
             })
             return { id: webhooks[0].id, url: 'https://nightshift.example/hooks/one-time-secret' }
           case 'get_emoji':

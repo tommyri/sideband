@@ -3,13 +3,20 @@ import { AdminNotice } from '../settings/AdminNotice'
 import { useAdminMemory } from '../settings/adminSection'
 import { CardPreview, type PostDraft } from './CardPreview'
 import { useTime } from '../display/time'
-import { Activity, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, Fragment, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { createStore, useStore } from 'zustand'
 import type { ServerView } from '../../lib/generated/ServerView'
 import type { WebhookView } from '../../lib/generated/WebhookView'
 import type { CreatedWebhook } from '../../lib/generated/CreatedWebhook'
 import { errorText } from '../chat/api'
-import { createWebhook, revokeWebhook, webhookName, webhookPage } from './webhooks'
+import {
+  createWebhook,
+  postWaitingGroup,
+  revokeWebhook,
+  webhookName,
+  webhookPage,
+} from './webhooks'
+import type { WaitingGroupView } from '../../lib/generated/WaitingGroupView'
 import { useAdminChanges } from './useAdminChanges'
 import { usePages } from './usePages'
 import { interrupted, interruption, useOutcome, useWrite } from './useWrite'
@@ -17,9 +24,12 @@ import './admin.css'
 type Props = { server: string; view: ServerView; connected: boolean; close: () => void }
 /** `newest`: the newest webhook known before creating another. */
 type Change =
-  { kind: 'create'; name: string; channel: string; newest: string } | { kind: 'revoke'; id: string }
+  | { kind: 'create'; name: string; channel: string; newest: string }
+  | { kind: 'revoke'; id: string }
+  | { kind: 'post'; group: WaitingGroupView; channel: string }
 type Previews = { open: string | null; drafts: Record<string, PostDraft> }
 type Held = { dirty: boolean; secret: boolean }
+const DUE_CHECK_MS = 5000
 const nothing: Held = { dirty: false, secret: false }
 
 export function WebhookManager(props: Props) {
@@ -123,8 +133,27 @@ function WebhookPanel({
       setHidden('')
     }
   }, [])
+  // Groups come and go without telling this page, so look when one is due.
+  const due = Math.min(...rows.flatMap((row) => row.waiting.map((group) => group.postsAt)))
+  const reread = useEffectEvent(list.refreshInBackground)
+  useEffect(() => {
+    if (!connected || !Number.isFinite(due)) return
+    const timer = setInterval(() => Date.now() > due && reread(), DUE_CHECK_MS)
+    return () => clearInterval(timer)
+  }, [connected, due])
+  const channelName = (id: string) => {
+    const channel = view.channels.find((item) => item.id === id)
+    return channel ? `#${channel.name}` : 'Deleted or unavailable channel'
+  }
+  const posted = (group: WaitingGroupView, channel: string) =>
+    setNotice(`${group.name} was posted in ${channelName(channel)}.`)
   useOutcome(lost, connected && !list.waiting, (change) => {
     settle()
+    if (change.kind === 'post') {
+      const waits = rows.some((row) => row.waiting.some(({ id }) => id === change.group.id))
+      if (waits) return setError(`${change.group.name} wasn’t posted. It’s still waiting.`)
+      return posted(change.group, change.channel)
+    }
     if (change.kind === 'revoke') {
       const row = rows.find(({ id }) => id === change.id)
       if (row?.revokedAt === null) return setError(interrupted.refused)
@@ -193,13 +222,32 @@ function WebhookPanel({
       if (alive.current) setError(errorText(e))
     }
   }
+  const post = async (row: WebhookView, group: WaitingGroupView) => {
+    if (busy || paused || !permitted) return
+    setError('')
+    setNotice('')
+    const { channelId } = row
+    try {
+      const reply = await send({ kind: 'post', group, channel: channelId }, () =>
+        postWaitingGroup(server, row.id, group.id),
+      )
+      if (!alive.current) return
+      if (!reply) return list.recheck()
+      posted(group, channelId)
+    } catch (e) {
+      if (alive.current) setError(errorText(e))
+    }
+    list.refreshInBackground()
+  }
+  const goesOut = ({ posts, postsAt }: WaitingGroupView) => {
+    const at = time.clock.format(postsAt)
+    return posts === 1
+      ? `1 post so far. It goes out at ${at}, or later if more arrive.`
+      : `${posts} posts so far. They go out as one card at ${at}, or later if more arrive.`
+  }
   const creator = (id: string) => {
     const member = view.members.find((item) => item.id === id)
     return member ? member.displayName || member.username : 'someone who left'
-  }
-  const channelName = (id: string) => {
-    const channel = view.channels.find((item) => item.id === id)
-    return channel ? `#${channel.name}` : 'Deleted or unavailable channel'
   }
   const copy = async () => {
     if (!created) return
@@ -348,47 +396,71 @@ function WebhookPanel({
                   </thead>
                   <tbody>
                     {rows.map((row) => (
-                      <tr key={row.id}>
-                        <td>
-                          <strong>{row.name}</strong>
-                          <small>
-                            By {creator(row.createdBy)} · {time.addedOn(row.createdAt, true)}
-                          </small>
-                        </td>
-                        <td>{channelName(row.channelId)}</td>
-                        <td data-active={row.revokedAt === null || undefined}>
-                          {row.revokedAt === null ? (
-                            'Active'
-                          ) : (
-                            <span title={time.dateTime.format(row.revokedAt)}>Revoked</span>
-                          )}
-                        </td>
-                        <td>
-                          {row.revokedAt === null && (
-                            <div>
-                              <button
-                                className="button secondary"
-                                data-preview={row.id}
-                                aria-label={`Preview a card from ${row.name}`}
-                                disabled={busy || paused}
-                                onClick={() => preview(row, { dirty: !!name, secret: !!created })}
-                              >
-                                Preview a card
-                              </button>
-                              <button
-                                className="button secondary"
-                                disabled={busy || paused}
-                                onClick={() => {
-                                  setPending(row)
-                                  requestAnimationFrame(() => confirmation.current?.focus())
-                                }}
-                              >
-                                Revoke
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
+                      <Fragment key={row.id}>
+                        <tr>
+                          <td>
+                            <strong>{row.name}</strong>
+                            <small>
+                              By {creator(row.createdBy)} · {time.addedOn(row.createdAt, true)}
+                            </small>
+                          </td>
+                          <td>{channelName(row.channelId)}</td>
+                          <td data-active={row.revokedAt === null || undefined}>
+                            {row.revokedAt === null ? (
+                              'Active'
+                            ) : (
+                              <span title={time.dateTime.format(row.revokedAt)}>Revoked</span>
+                            )}
+                          </td>
+                          <td>
+                            {row.revokedAt === null && (
+                              <div>
+                                <button
+                                  className="button secondary"
+                                  data-preview={row.id}
+                                  aria-label={`Preview a card from ${row.name}`}
+                                  disabled={busy || paused}
+                                  onClick={() => preview(row, { dirty: !!name, secret: !!created })}
+                                >
+                                  Preview a card
+                                </button>
+                                <button
+                                  className="button secondary"
+                                  disabled={busy || paused}
+                                  onClick={() => {
+                                    setPending(row)
+                                    requestAnimationFrame(() => confirmation.current?.focus())
+                                  }}
+                                >
+                                  Revoke
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                        {row.waiting.length > 0 && (
+                          <tr className="webhook-waiting">
+                            <td colSpan={4}>
+                              {row.waiting.map((group) => (
+                                <div key={group.id}>
+                                  <div>
+                                    <strong dir="auto">{group.name}</strong>
+                                    <small>{goesOut(group)}</small>
+                                  </div>
+                                  <button
+                                    className="button secondary"
+                                    aria-label={`Post ${group.name} now`}
+                                    disabled={busy || paused}
+                                    onClick={() => void post(row, group)}
+                                  >
+                                    Post now
+                                  </button>
+                                </div>
+                              ))}
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -414,6 +486,7 @@ function WebhookPanel({
               <p>
                 Integrations using this URL will stop posting. Existing messages stay in the
                 channel.
+                {pending.waiting.length > 0 && ' Posts that are waiting won’t go out.'}
               </p>
               <button
                 ref={confirmation}

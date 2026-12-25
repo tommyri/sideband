@@ -132,6 +132,12 @@ pub(crate) fn message_view(message: &v1::Message) -> Result<BridgeMessage, ApiEr
             |author| author.kind == i32::from(v1::UserKind::Bot),
         ),
         test: message.test,
+        topic: message
+            .topic
+            .as_ref()
+            .map(crate::topics::topic)
+            .transpose()?,
+        group: message.group.clone().map(Into::into),
         deleted: false,
         id: display(&message.id)?,
         channel_id: display(&message.channel_id)?,

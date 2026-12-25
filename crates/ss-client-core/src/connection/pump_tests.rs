@@ -337,9 +337,11 @@ async fn exchange<T>(
 }
 
 /// Datagrams normally cross loopback within one frame interval. The maximum
-/// allows scheduler noise from tests running in parallel in a debug build;
-/// a paused pump holds 25 frames back by up to the 500 ms Ack delay. Loopback
-/// UDP can still drop a datagram under load, so two may go missing.
+/// allows scheduler noise from tests running in parallel in a debug build, and
+/// as much again as the machine held up the sender's own timer. A paused pump
+/// holds 25 frames back by up to the 500 ms Ack delay, so p95 catches it on any
+/// machine. Loopback UDP can still drop a datagram under load, so two may go
+/// missing.
 fn assert_no_gap(exchange: &Exchange, frames: u32) {
     for (direction, delays) in [
         ("upstream", &exchange.upstream),
@@ -352,7 +354,7 @@ fn assert_no_gap(exchange: &Exchange, frames: u32) {
         );
         let (p95, max) = Exchange::spread(delays);
         assert!(
-            p95 < FRAME && max < FRAME * 3,
+            p95 < FRAME && max < FRAME * 3 + exchange.max_tick_delay,
             "{direction} datagrams were held back: p95 {p95:?}, max {max:?}, \
              maximum sender tick delay {:?}, samples {delays:?}",
             exchange.max_tick_delay
