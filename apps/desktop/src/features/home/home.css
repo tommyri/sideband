@@ -4,7 +4,7 @@
 .app-shell:has(.server-directory):not(:has([data-in-voice])) {
   --dock-height: 56px;
 }
-.app-shell:has(.server-directory) .voice-dock-container:not([data-in-voice]) {
+.app-shell:has(.server-directory) .voice-dock-container {
   width: 48px;
   .voice-dock {
     background: none;
@@ -76,7 +76,7 @@
   --action-height: 40px;
   --action-padding: 16px;
 }
-.app-shell:has(.voice-dock-container[data-in-voice]) .server-directory {
+.app-shell:has(.voice-bar[data-in-voice]) .server-directory {
   margin-bottom: var(--dock-height);
 }
 .server-directory,

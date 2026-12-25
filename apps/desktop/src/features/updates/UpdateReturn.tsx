@@ -5,7 +5,7 @@ import { reconnect } from '../onboarding/reconnect'
 import { stopLaunch, useLaunch } from '../startup/launch'
 import { membership } from '../startup/preference'
 import { getServerView, joinVoice } from '../voice/api'
-import { refreshVoice, runVoice, useVoiceStore } from '../voice/store'
+import { cancelled, joinRoom, refreshVoice, useVoiceStore } from '../voice/store'
 import type { VoiceReturn } from './returnToVoice'
 
 export function UpdateReturn({ target, dismiss }: { target: VoiceReturn; dismiss: () => void }) {
@@ -35,7 +35,7 @@ export function UpdateReturn({ target, dismiss }: { target: VoiceReturn; dismiss
     setFailed(false)
     if (startup) stopLaunch()
     useAppStore.getState().selectServer(serverId)
-    await runVoice(async () => {
+    const action = async (live: () => boolean) => {
       if (!connected) {
         const result = await reconnect(server, {
           profileId,
@@ -45,16 +45,18 @@ export function UpdateReturn({ target, dismiss }: { target: VoiceReturn; dismiss
         useAppStore.getState().applyReconnectResult(result)
         await refreshServers()
       }
+      if (!live()) return
       const current = await getServerView(serverId)
       const app = useAppStore.getState()
-      if (app.selectedServerId !== serverId || app.connectOpen) return
+      if (app.selectedServerId !== serverId || app.connectOpen) throw cancelled
       if (
         current.ownUserId !== userId ||
         !current.channels.find((c) => c.id === channelId)?.canJoin
       ) {
         await refreshVoice(serverId)
-        return
+        throw cancelled
       }
+      if (!live()) return
       await joinVoice(
         serverId,
         channelId,
@@ -62,16 +64,10 @@ export function UpdateReturn({ target, dismiss }: { target: VoiceReturn; dismiss
         { userId, profileId },
       )
       await refreshVoice(serverId)
-      // Select only after the native join succeeded. A cancelled reconnect
-      // or a changed permission must leave the current conversation alone.
-      if (
-        useAppStore.getState().selectedServerId === serverId &&
-        useVoiceStore.getState().views[serverId]?.channels.some((c) => c.id === channelId)
-      )
-        useVoiceStore.getState().select(serverId, channelId)
-      dismiss()
-    })
-    setFailed(!!useVoiceStore.getState().error)
+      if (live()) dismiss()
+    }
+    await joinRoom({ serverId, channelId }, { action, name })
+    setFailed(!!useVoiceStore.getState().failed)
     setJoining(false)
   }
   return (

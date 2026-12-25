@@ -1,9 +1,8 @@
-import type { ApiError } from '../../lib/generated/ApiError'
 import type { ChannelView } from '../../lib/generated/ChannelView'
 import type { MemberView } from '../../lib/generated/MemberView'
 import type { ParticipantView } from '../../lib/generated/ParticipantView'
-import { joinVoice, memberAction } from '../voice/api'
-import { runVoice } from '../voice/store'
+import { memberAction } from '../voice/api'
+import { joinRoom, runVoice, voiceReason } from '../voice/store'
 
 /** The drag type a member row carries; only Sideband reads it. */
 export const MEMBER_DRAG_TYPE = 'application/x-socialspeak-member'
@@ -69,9 +68,8 @@ export function dropVerdict(
 }
 
 /** Why the server refused to move `name` into `room`, as one sentence. */
-export function moveFailure(error: Partial<ApiError> | null, name: string, room: string) {
-  const prefix = `Could not move ${name} to ${room}.`
-  const message = error?.message ?? ''
+export function moveFailure(error: unknown, name: string, room: string, server?: string) {
+  const message = (error as { message?: string } | null)?.message ?? ''
   const reasons: Record<string, string> = {
     'missing move members': 'You need the Move members permission.',
     'cannot move a higher role': `${name} has a higher role than yours. You can move members whose highest role is at your level or below.`,
@@ -84,9 +82,7 @@ export function moveFailure(error: Partial<ApiError> | null, name: string, room:
     'unknown channel': `${room} is no longer available.`,
     'not a voice channel': `${room} is not a voice room.`,
   }
-  if (error?.code === 'disconnected')
-    return `${prefix} The server is disconnected. Reconnect before trying again.`
-  return `${prefix} ${reasons[message] ?? (message ? `${message.charAt(0).toUpperCase()}${message.slice(1)}.` : 'Please try again.')}`
+  return `Couldn’t move ${name} to ${room}. ${reasons[message] ?? voiceReason(error, server)}`
 }
 
 /** Moves another member into `room`, showing the server's reason if it refuses. */
@@ -107,17 +103,12 @@ function moveMember(
         volume: null,
         reason: null,
       }),
-    null,
-    (failure) => moveFailure(failure, name, room.name),
+    (failure) => moveFailure(failure, name, room.name, server),
   )
 }
 
 /** Drops `drag` on `room`: your own row joins the room, anyone else is moved. */
 export function dropMember(drag: MemberDrag, room: Pick<ChannelView, 'id' | 'name'>) {
-  if (drag.self)
-    return runVoice(() => joinVoice(drag.server, room.id), {
-      serverId: drag.server,
-      channelId: room.id,
-    })
+  if (drag.self) return joinRoom({ serverId: drag.server, channelId: room.id })
   return moveMember(drag.server, drag.user, drag.name, room)
 }

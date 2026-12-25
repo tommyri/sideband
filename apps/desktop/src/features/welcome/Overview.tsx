@@ -8,7 +8,7 @@ import { onChatEvent } from '../chat/api'
 import { ParticipantAvatar } from '../channels/ParticipantAvatar'
 import { useTime } from '../display/time'
 import { useStreams, isBroadcasting } from '../stream/store'
-import { useVoiceStore } from '../voice/store'
+import { currentVoice, seated, useVoiceStore } from '../voice/store'
 import { generalChannel } from './model'
 import './overview.css'
 
@@ -168,11 +168,15 @@ function RecentChat({
 export function Overview(props: Props) {
   const { server, view, openChat, returnToRoom } = props
   const hidden = useStreams(isBroadcasting)
-  const active = useVoiceStore((s) => (s.active?.serverId === server ? s.active.channelId : null))
+  const active = useVoiceStore((s) => {
+    const seat = currentVoice(s)
+    return seat?.serverId === server ? seat.channelId : null
+  })
+  const vacated = useVoiceStore((s) => s.vacated)
   const channels = view.channels.filter((c) => c.kind === 3 && c.roomChat)
   const members = new Map(view.members.filter((m) => !m.deleted).map((m) => [m.id, m]))
   const seats = new Map<string, Set<string>>()
-  for (const p of view.participants) {
+  for (const p of seated(view, server, vacated)) {
     if (!members.has(p.userId)) continue
     const ids = seats.get(p.channelId) ?? new Set<string>()
     ids.add(p.userId)

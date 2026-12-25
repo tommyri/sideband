@@ -3,7 +3,7 @@ use crate::{
     commands::api_error,
     state::AppState,
     types::ApiError,
-    voice_view::{self, ActiveVoiceView, MemberAction, ServerView, SpeakingView},
+    voice_view::{self, ActiveVoiceView, MemberAction, ServerView, SpeakingView, VoiceMove},
 };
 use ss_client_core::{
     AudioConfig, Client, ConnectionState, Error, StateStore, VoiceSession, v1, voice::Membership,
@@ -656,15 +656,27 @@ async fn observe<R: tauri::Runtime>(
             };
             // Following waits for the server. Release the locks, so that PTT,
             // mute, leaving and other servers never wait on it.
+            let mut moved = VoiceMove {
+                server_id: active.server.as_str().into(),
+                channel_id: channel.to_string(),
+                ended: false,
+                error: None,
+            };
+            // Before voice ends in the old room, so that the window never
+            // shows the member outside voice in between.
+            let _ = app.emit("ss://voice-move", moved.clone());
             active.store.local_call_changed();
             let previous = voice.take();
             drop((voice, operation));
             if let Some(previous) = previous {
-                if let Err(error) = follow(state, &join, previous, channel).await {
-                    let _ = app.emit("ss://voice-error", error.to_string());
-                }
+                moved.error = follow(state, &join, previous, channel)
+                    .await
+                    .err()
+                    .map(api_error);
                 let _ = app.emit("ss://voice-session", ());
             }
+            moved.ended = true;
+            let _ = app.emit("ss://voice-move", moved);
             drop(turn);
             (String::new(), Vec::new())
         }
