@@ -265,6 +265,66 @@ async fn group_conversation_renames_adds_and_leaves() {
     finish_group(&world, &mut ada, &mut bea, &opened.id, bea_id, cy_id).await;
 }
 
+/// Two sessions race over real connections. Whoever is last deletes the
+/// group, and every session of both people is told that it is gone.
+#[tokio::test]
+async fn the_last_two_leaving_together_delete_the_group() {
+    let world = World::new().await;
+    let (ada_id, ada_login) = register_owner(&world, "ada").await;
+    let (bea_id, bea_login) = member(&world, ada_id, "bea").await;
+    let (cy_id, cy_login) = member(&world, ada_id, "cyd").await;
+    let mut ada = world.connect().await;
+    hello(&mut ada, ada_login).await;
+    let mut bea = world.connect().await;
+    hello(&mut bea, bea_login).await;
+    let mut cy = world.connect().await;
+    hello(&mut cy, cy_login).await;
+    let people = [id_to_bytes(bea_id), id_to_bytes(cy_id)];
+    let group = ack_dm(&command(&mut ada, 2, create_dm(&people)).await).id;
+    let _ = command(&mut ada, 3, send(&group, "bye")).await;
+    let mut laptop = world.connect().await;
+    hello(&mut laptop, login("ada", "laptop")).await;
+
+    let leave = || {
+        Msg::LeaveDm(v1::LeaveDm {
+            channel_id: group.clone(),
+        })
+    };
+    let _ = command(&mut cy, 2, leave()).await;
+    let (first, second) =
+        tokio::join!(command(&mut ada, 4, leave()), command(&mut bea, 2, leave()));
+    for reply in [first, second] {
+        assert!(matches!(
+            reply.msg,
+            Some(Event::Ack(v1::Ack {
+                result: Some(v1::ack::Result::Empty(_)),
+                ..
+            }))
+        ));
+    }
+    for stream in [&mut ada, &mut bea, &mut laptop] {
+        assert_eq!(next_deleted(stream).await.id, group);
+    }
+
+    let id = id_from_bytes(&group).unwrap();
+    let mut conn = world.pool.read().await.unwrap();
+    let channel = db::channels::get(&mut conn, id).await.unwrap().unwrap();
+    assert!(channel.deleted_at.is_some());
+    assert_eq!(db::messages::latest_id(&mut conn, id).await.unwrap(), None);
+    assert_eq!(
+        db::channels::groups_created(&mut conn, ada_id)
+            .await
+            .unwrap(),
+        0
+    );
+    drop(conn);
+    let welcome = hello(&mut world.connect().await, login("ada", "phone")).await;
+    assert_eq!(
+        welcome.snapshot.unwrap().direct_messages,
+        Vec::<v1::Channel>::new()
+    );
+}
+
 /// `dm-unread-counts`: the snapshot, `DmPage` and `ReadStateUpdated` count
 /// the messages after the cursor that someone else wrote, in DMs only.
 #[tokio::test]
@@ -292,13 +352,11 @@ async fn unread_counts_skip_own_messages_and_follow_reads_on_every_device() {
 
     let dm = ack_dm(&command(&mut ada, 2, create_dm(&[id_to_bytes(bea_id)])).await);
     let _ = next_channel(&mut bea, true).await;
-    // Ids generated within one millisecond need not be in order.
     let mut sent = Vec::new();
     for (request, text) in (3..).zip(["one", "two", "three", "four"]) {
         sent.push(ack_message(
             &command(&mut ada, request, send(&dm.id, text)).await,
         ));
-        tokio::time::sleep(Duration::from_millis(2)).await;
     }
     let _ = command(&mut bea, 2, send(&dm.id, "mine")).await;
     let deleted = sent.pop().expect("four sent");
@@ -349,10 +407,71 @@ async fn unread_counts_skip_own_messages_and_follow_reads_on_every_device() {
 
     // Guild channels keep reporting no count.
     let first = ack_message(&command(&mut ada, 8, send(&general, "hi")).await);
-    tokio::time::sleep(Duration::from_millis(2)).await;
     let _ = command(&mut ada, 9, send(&general, "again")).await;
     let (acting, _) = mark_on(&mut bea, &mut bea_desk, 5, &general, &first).await;
     assert_eq!(acting.unread_count, 0);
+}
+
+/// Two sessions of one member mark the same conversation in either order. An
+/// older position arriving last changes nothing: both sessions are told the
+/// stored position and its counts, and the next sign-in agrees.
+#[tokio::test]
+async fn an_older_read_position_never_replaces_a_newer_one() {
+    // Guild channels report mentions only.
+    for direct in [false, true] {
+        let world = World::new().await;
+        let (ada_id, ada_login) = register_owner(&world, "ada").await;
+        let (bea_id, bea_login) = member(&world, ada_id, "bea").await;
+        let mut ada = world.connect().await;
+        let welcome = hello(&mut ada, ada_login).await;
+        let channel = if direct {
+            ack_dm(&command(&mut ada, 2, create_dm(&[id_to_bytes(bea_id)])).await).id
+        } else {
+            let channels = &welcome.snapshot.as_ref().expect("snapshot").channels;
+            channels
+                .iter()
+                .find(|channel| channel.kind == i32::from(v1::ChannelKind::Text))
+                .expect("a text channel")
+                .id
+                .clone()
+        };
+        let mut desk = world.connect().await;
+        hello(&mut desk, bea_login).await;
+        let mut laptop = world.connect().await;
+        hello(&mut laptop, login("bea", "laptop")).await;
+
+        let ping = format!("<@{bea_id}>");
+        let mut sent = Vec::new();
+        for request in 3..7 {
+            sent.push(ack_message(
+                &command(&mut ada, request, send(&channel, &ping)).await,
+            ));
+        }
+        // (from the desk, message marked, position stored, messages after it)
+        for (request, (from_desk, marked, stored, left)) in (2..).zip([
+            (false, 0, 0, 3),
+            (true, 2, 2, 1),
+            (false, 1, 2, 1),
+            (true, 0, 2, 1),
+            (false, 2, 2, 1),
+        ]) {
+            let (acting, other) = if from_desk {
+                mark_on(&mut desk, &mut laptop, request, &channel, &sent[marked]).await
+            } else {
+                mark_on(&mut laptop, &mut desk, request, &channel, &sent[marked]).await
+            };
+            assert_eq!(acting, other);
+            assert_eq!(acting.last_read_message_id, sent[stored]);
+            assert_eq!(acting.mention_count, left);
+            assert_eq!(acting.unread_count, if direct { left } else { 0 });
+        }
+
+        let mut later = world.connect().await;
+        let read = dm_read(&hello(&mut later, login("bea", "later")).await, &channel);
+        assert_eq!(read.last_read_message_id, sent[2]);
+        assert_eq!(read.mention_count, 1);
+        assert_eq!(read.unread_count, u32::from(direct));
+    }
 }
 
 /// Naming only yourself opens one conversation of your own, apart from every
@@ -648,6 +767,19 @@ async fn next_channel(stream: &mut common::Stream, created: bool) -> v1::Channel
             return channel;
         }
     }
+}
+
+async fn next_deleted(stream: &mut common::Stream) -> v1::Channel {
+    timeout(DEADLINE, async {
+        loop {
+            let frame = stream.recv().await.unwrap();
+            if let Some(Event::ChannelDeleted(message)) = frame.msg {
+                return message.channel.unwrap();
+            }
+        }
+    })
+    .await
+    .unwrap()
 }
 
 fn dm_read(welcome: &v1::Welcome, channel: &Bytes) -> v1::ReadState {

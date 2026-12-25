@@ -286,7 +286,7 @@ async fn a_real_voice_room_is_sampled_with_its_names() {
     let person = voice.others.first().unwrap();
     assert_eq!(voice.names.people[person], "guest");
 
-    crate::voice::stop(&guest, None).await.unwrap();
-    crate::voice::stop(&state, None).await.unwrap();
+    crate::voice::stop(&guest, None).await;
+    crate::voice::stop(&state, None).await;
     assert!(collect(&state, &sharing, &viewers).await.voice.is_none());
 }

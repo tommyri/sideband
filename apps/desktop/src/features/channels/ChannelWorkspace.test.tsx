@@ -1214,6 +1214,21 @@ describe('live channels and voice', () => {
     expect(voiceControl).not.toHaveBeenCalledWith('ptt', true)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
+  it('stops showing speech when shortcuts pause while the key is held, then asks for the key', () => {
+    const snapshot = talkKey('F9')
+    useShortcuts.setState({ snapshot })
+    render(<VoiceDock />)
+    act(() => useVoiceStore.setState({ speaking: { [active.serverId]: ['own'] } }))
+    expect(screen.getByText('Transmitting')).toHaveAttribute('role', 'status')
+    act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
+    expect(screen.queryByText('Transmitting')).toBeNull()
+    expect(screen.getByTitle('Your global shortcut is paused.')).toHaveTextContent('Mic off')
+    act(() => {
+      useVoiceStore.setState({ speaking: {} })
+      useShortcuts.setState({ snapshot })
+    })
+    expect(screen.getByText('Hold F9 to speak')).toHaveAttribute('role', 'status')
+  })
   it('never routes an old mouse button through the webview on cancellation or mute', () => {
     useAudioStore.setState({ preferences: { ...defaults, binding: 'Mouse4' } })
     render(<VoiceDock />)

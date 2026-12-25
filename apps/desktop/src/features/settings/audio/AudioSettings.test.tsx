@@ -193,8 +193,8 @@ describe('audio preferences', () => {
     expect(useAudioStore.getState().preferences.threshold).toBe(-40)
     fireEvent.click(button('Stop test'))
     await screen.findByRole('button', { name: 'Test mic' })
-    expect(unlisten).toHaveBeenCalledOnce()
-    // The level resets in effect cleanup after the stop button changes.
+    // Effect cleanup stops listening and resets the level after the button changes.
+    await waitFor(() => expect(unlisten).toHaveBeenCalledOnce())
     await waitFor(() => expect(screen.getByRole('meter')).toHaveAttribute('value', '-96'))
     sample(-20)
     expect(screen.queryByText(/^Mic .*dBFS/)).toBeNull()
@@ -590,6 +590,16 @@ describe('audio preferences', () => {
     fireEvent.click(button('Retry'))
     await screen.findByText('Listening · Hold V to speak')
     expect(useAudioStore.getState().preferences.releaseMs).toBe(280)
+  })
+  it('shows push-to-talk as paused while macOS withholds keys, and listening afterwards', async () => {
+    render(<AudioSettings close={() => {}} />)
+    await screen.findByText('Listening · Hold Space to speak')
+    act(() => useShortcuts.setState({ snapshot: { ...snapshot, suspended: true } }))
+    expect(screen.getByText('Mic off · Shortcuts paused')).toBeVisible()
+    expect(screen.getByText('Listening resumes after you leave the password field.')).toBeVisible()
+    expect(screen.queryByText(/^Listening ·/)).toBeNull()
+    act(() => useShortcuts.setState({ snapshot }))
+    expect(screen.getByText('Listening · Hold Space to speak')).toBeVisible()
   })
   it('ignores a capture result that arrives after cancellation', async () => {
     let finish!: (capture: unknown) => void

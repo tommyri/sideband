@@ -15,7 +15,7 @@ for T-061 against the server at the end of phase 2 (T-020 to T-034).
 |---|---|---|
 | Profile keys | Client only, in the OS credential store. Server stores the public membership and device keys in `profile_memberships` and `profile_devices` | A device key signs in as the member until that device is revoked |
 | Session tokens | Client only. Server stores SHA-256 hex in `sessions.token_hash` | On unprotected servers the token alone permits sign-in and HTTPS. See section 4 for protection, expiry and revocation. |
-| Optional Open server password | Server stores a salted Argon2id verifier in `server_settings.server_password`. A member may opt into device credential storage per server and profile. | Admission to a protected server requires this shared secret as well as the member’s credential. |
+| Optional Open server password | Server stores a salted Argon2id verifier in `server_settings.server_password`. A member may opt into device credential storage per server and profile. Removing the server deletes it, also when a linked device removed the last local membership. A locked store delays that until the next local change or restart. | Admission to a protected server requires this shared secret as well as the member’s credential. |
 | Owner bootstrap code | `server_settings.owner_invite` until the first registration | Grants `Admin` |
 | Invite codes | Client only. Server stores SHA-256 hex in `invites.code_hash` | Registration on an invite-only server |
 | Webhook tokens | Client only. SHA-256 hex in `webhooks.token_hash` | Posting into a channel as a bot |
@@ -454,7 +454,7 @@ channels) closed every other session. Each has a test in
 | Presence activity | ≤ 128 |
 | Kick/ban reason | ≤ 500 |
 | Group DM | caller plus 2–9 others |
-| Group DMs started | ≤ 100 live per account, counted even after the creator leaves |
+| Group DMs started | ≤ 100 live per account, counted even after the creator leaves. A group is deleted, and stops counting, when its last member leaves |
 | Group DMs joined | ≤ 200 live per account; leaving frees a slot. Creating or adding fails with `FORBIDDEN` for anyone at the cap |
 | DMs in `Welcome` | the 100 most recently active, halved further if the frame would pass 1 MiB; `ListDms` pages ≤ 100 load the rest |
 | Voice user limit | 0–99 |

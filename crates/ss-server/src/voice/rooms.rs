@@ -1,10 +1,115 @@
 //! In-memory voice seats, behind one `parking_lot::RwLock` shared with the
 //! datagram forwarder: forwarding and snapshots read, membership edits write.
+//!
+//! One rule keeps every session's picture right: a change is announced
+//! before the lock it was made under is released. The methods here note their
+//! events in [`News`], and [`Edit`], the only way to change the rooms,
+//! publishes them when it is dropped. Publishing never waits: the bus is in
+//! memory and each session writes to its own client later. Never hold an
+//! [`Edit`] across an `await`.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::{Deref, DerefMut},
+    sync::Arc,
+};
 
+use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use ss_core::{Id, VoiceProfile};
-use ss_proto::{v1, validate::id_to_bytes};
+use ss_proto::{
+    v1::{self, server_envelope::Msg as Event},
+    validate::id_to_bytes,
+};
+
+use crate::{
+    events::{Cause, EventBus, VoiceNews},
+    registry::ConnectionRegistry,
+};
+
+/// The rooms, their lock, and the bus their changes are announced on.
+pub(crate) struct Shared {
+    rooms: RwLock<Rooms>,
+    bus: EventBus,
+}
+
+impl Shared {
+    pub(crate) fn new(registry: Arc<ConnectionRegistry>, bus: EventBus) -> Self {
+        Self {
+            rooms: RwLock::new(Rooms::new(registry)),
+            bus,
+        }
+    }
+
+    pub(crate) fn read(&self) -> RwLockReadGuard<'_, Rooms> {
+        self.rooms.read()
+    }
+
+    /// For changes no command asked for: a disconnect, an expired lease.
+    pub(crate) fn write(&self) -> Edit<'_> {
+        self.edit(None)
+    }
+
+    /// For changes made by the command `cause`.
+    pub(crate) fn write_for(&self, cause: Cause) -> Edit<'_> {
+        self.edit(Some(cause))
+    }
+
+    fn edit(&self, cause: Option<Cause>) -> Edit<'_> {
+        Edit {
+            rooms: self.rooms.write(),
+            bus: &self.bus,
+            cause,
+        }
+    }
+}
+
+/// Write access to the rooms. Dropping it publishes what changed, then
+/// releases the lock.
+pub(crate) struct Edit<'a> {
+    rooms: RwLockWriteGuard<'a, Rooms>,
+    bus: &'a EventBus,
+    cause: Option<Cause>,
+}
+
+impl Deref for Edit<'_> {
+    type Target = Rooms;
+
+    fn deref(&self) -> &Rooms {
+        &self.rooms
+    }
+}
+
+impl DerefMut for Edit<'_> {
+    fn deref_mut(&mut self) -> &mut Rooms {
+        &mut self.rooms
+    }
+}
+
+impl Drop for Edit<'_> {
+    fn drop(&mut self) {
+        let News { events, mut direct } = std::mem::take(&mut self.rooms.news);
+        if events.is_empty() {
+            return;
+        }
+        self.rooms.change += 1;
+        let change = self.rooms.change;
+        for msg in events {
+            let news = VoiceNews {
+                change,
+                direct: direct.take(),
+            };
+            self.bus.publish_voice(self.cause, news, msg);
+        }
+    }
+}
+
+/// What the current [`Edit`] has changed so far.
+#[derive(Default)]
+struct News {
+    events: Vec<Event>,
+    /// For the connection that entered a room: who was there already.
+    direct: Option<(Id, Arc<[Event]>)>,
+}
 
 pub(crate) struct Rooms {
     peers: HashMap<Id, Peer>,
@@ -13,6 +118,9 @@ pub(crate) struct Rooms {
     server_mute: HashSet<Id>,
     next_track: u32,
     pub(crate) video: crate::media::streams::State,
+    news: News,
+    /// How many changes have been announced.
+    change: u64,
 }
 
 struct Peer {
@@ -94,7 +202,7 @@ impl Flags {
 }
 
 impl Rooms {
-    pub(crate) fn new(registry: std::sync::Arc<crate::registry::ConnectionRegistry>) -> Self {
+    fn new(registry: Arc<ConnectionRegistry>) -> Self {
         Self {
             peers: HashMap::new(),
             by_user: HashMap::new(),
@@ -102,7 +210,14 @@ impl Rooms {
             server_mute: HashSet::new(),
             next_track: 0,
             video: crate::media::streams::State::new(registry),
+            news: News::default(),
+            change: 0,
         }
+    }
+
+    /// Adds `events` to what this [`Edit`] announces.
+    pub(crate) fn announce(&mut self, events: impl IntoIterator<Item = Event>) {
+        self.news.events.extend(events);
     }
 
     pub(crate) fn allocate_track(&mut self) -> Option<u32> {
@@ -145,10 +260,9 @@ impl Rooms {
             .is_some_and(|peer| peer.seat.is_some())
     }
 
-    pub(crate) fn detach(&mut self, conn: Id) -> Vec<v1::server_envelope::Msg> {
-        let events = self.leave(conn);
+    pub(crate) fn detach(&mut self, conn: Id) {
+        self.leave(conn);
         self.peers.remove(&conn);
-        events
     }
 
     pub(crate) fn member_count(&self) -> usize {
@@ -182,14 +296,14 @@ impl Rooms {
         ))
     }
 
-    pub(crate) fn leave(&mut self, conn: Id) -> Vec<v1::server_envelope::Msg> {
-        let mut events = self.video.depart(conn);
+    pub(crate) fn leave(&mut self, conn: Id) {
+        self.depart_video(conn);
         let (user, seat) = {
             let Some(peer) = self.peers.get_mut(&conn) else {
-                return Vec::new();
+                return;
             };
             let Some(seat) = peer.seat.take() else {
-                return Vec::new();
+                return;
             };
             (peer.user, seat)
         };
@@ -202,18 +316,23 @@ impl Rooms {
                 self.channels.remove(&seat.channel);
             }
         }
-        events.extend([
+        self.announce([
             track_removed(seat.track),
             voice_state(user, conn, None, false, false, seat.flags.server_mute()),
         ]);
-        events
+    }
+
+    /// Ends `conn`'s publication and its subscriptions, not its seat.
+    pub(crate) fn depart_video(&mut self, conn: Id) {
+        let removed = self.video.depart(conn);
+        self.announce(removed);
     }
 
     /// Move `plan.conn` into `plan.channel`, or update mute flags in place.
     /// A second connection for the same user is removed from voice first,
     /// and that seat does not count against the channel's limit. A refused
     /// join (`Full`, `TracksExhausted`) changes no seat.
-    pub(crate) fn join(&mut self, plan: JoinPlan) -> Result<JoinEvents, JoinError> {
+    pub(crate) fn join(&mut self, plan: JoinPlan) -> Result<(), JoinError> {
         let JoinPlan {
             conn,
             channel,
@@ -235,7 +354,7 @@ impl Rooms {
             .filter(|other| *other != conn);
         let staying = self.seat(conn).is_some_and(|seat| seat.channel == channel);
         // Every refusal is decided before any seat moves: a refused join keeps
-        // both of the user's seats, so there is no leave to publish.
+        // both of the user's seats, so there is nothing to announce.
         if !staying {
             if let Some(limit) = limit.filter(|limit| *limit > 0) {
                 let occupied = self.members(channel).map_or(0, |members| {
@@ -252,17 +371,13 @@ impl Rooms {
                 return Err(JoinError::TracksExhausted);
             }
         }
-        let mut broadcast = Vec::new();
         if let Some(other) = other {
-            broadcast.extend(self.leave(other));
+            self.leave(other);
         }
         if staying {
-            let mut events = self.retune(conn, self_mute, self_deaf);
-            broadcast.append(&mut events.broadcast);
-            events.broadcast = broadcast;
-            return Ok(events);
+            return self.set_flags(conn, self_mute, self_deaf);
         }
-        broadcast.extend(self.leave(conn));
+        self.leave(conn);
         let track = self.allocate_track().ok_or(JoinError::TracksExhausted)?;
         let server_mute = self.server_mute.contains(&user);
         let seat = Seat {
@@ -274,7 +389,7 @@ impl Rooms {
             codec_channels,
             max_bitrate_bps,
         };
-        let direct = self.announce_existing(conn, channel);
+        let present = self.present(channel);
         {
             let Some(peer) = self.peers.get_mut(&conn) else {
                 return Err(JoinError::NotAttached);
@@ -283,16 +398,12 @@ impl Rooms {
         }
         self.by_user.insert(user, conn);
         self.channels.entry(channel).or_default().insert(conn);
-        broadcast.push(track_added(user, conn, seat));
-        broadcast.push(voice_state(
-            user,
-            conn,
-            Some(channel),
-            self_mute,
-            self_deaf,
-            server_mute,
-        ));
-        Ok(JoinEvents { broadcast, direct })
+        self.news.direct = Some((conn, present.into()));
+        self.announce([
+            track_added(user, conn, seat),
+            voice_state(user, conn, Some(channel), self_mute, self_deaf, server_mute),
+        ]);
+        Ok(())
     }
 
     pub(crate) fn set_flags(
@@ -300,7 +411,7 @@ impl Rooms {
         conn: Id,
         self_mute: bool,
         self_deaf: bool,
-    ) -> Result<Vec<v1::server_envelope::Msg>, JoinError> {
+    ) -> Result<(), JoinError> {
         let Some(peer) = self.peers.get_mut(&conn) else {
             return Err(JoinError::NotAttached);
         };
@@ -311,58 +422,55 @@ impl Rooms {
         seat.flags = seat.flags.set_local(self_mute, self_deaf);
         let channel = seat.channel;
         let server_mute = seat.flags.server_mute();
-        Ok(vec![voice_state(
+        self.announce([voice_state(
             user,
             conn,
             Some(channel),
             self_mute,
             self_deaf,
             server_mute,
-        )])
+        )]);
+        Ok(())
     }
 
-    pub(crate) fn server_mute(
-        &mut self,
-        user: Id,
-        muted: bool,
-    ) -> Option<v1::server_envelope::Msg> {
+    pub(crate) fn server_mute(&mut self, user: Id, muted: bool) {
         if muted {
             self.server_mute.insert(user);
         } else {
             self.server_mute.remove(&user);
         }
-        let conn = *self.by_user.get(&user)?;
-        let peer = self.peers.get_mut(&conn)?;
-        let seat = peer.seat.as_mut()?;
+        let Some(conn) = self.by_user.get(&user).copied() else {
+            return;
+        };
+        let Some(seat) = self
+            .peers
+            .get_mut(&conn)
+            .and_then(|peer| peer.seat.as_mut())
+        else {
+            return;
+        };
         seat.flags = seat.flags.with_server_mute(muted);
-        let channel = seat.channel;
-        let self_mute = seat.flags.self_mute();
-        let self_deaf = seat.flags.self_deaf();
-        Some(voice_state(
+        let state = voice_state(
             user,
             conn,
-            Some(channel),
-            self_mute,
-            self_deaf,
+            Some(seat.channel),
+            seat.flags.self_mute(),
+            seat.flags.self_deaf(),
             muted,
-        ))
+        );
+        self.announce([state]);
     }
 
     /// Rechecks every seat, including seats held for a resume.
     ///
     /// `access(user, channel, moved)` is `None` when the seat may no longer be
-    /// held, or `Some(can_speak)`. Evicted seats leave like a `LeaveVoice`, and
-    /// their events are returned.
-    pub(crate) fn refresh(
-        &mut self,
-        access: impl Fn(Id, Id, bool) -> Option<bool>,
-    ) -> Vec<v1::server_envelope::Msg> {
+    /// held, or `Some(can_speak)`. Evicted seats leave like a `LeaveVoice`.
+    pub(crate) fn refresh(&mut self, access: impl Fn(Id, Id, bool) -> Option<bool>) {
         let plan: Vec<(Id, Id, Seat)> = self
             .peers
             .iter()
             .filter_map(|(conn, peer)| peer.seat.map(|seat| (*conn, peer.user, seat)))
             .collect();
-        let mut events = Vec::new();
         for (conn, user, seat) in plan {
             match access(user, seat.channel, seat.flags.moved()) {
                 Some(allowed) => {
@@ -374,16 +482,20 @@ impl Rooms {
                         seat.flags = seat.flags.with_speak(allowed);
                     }
                 }
-                None => events.extend(self.leave(conn)),
+                None => self.leave(conn),
             }
         }
-        events
     }
 
     pub(crate) fn channel_conns(&self, channel: Id) -> Vec<Id> {
         self.members(channel)
             .map(|members| members.iter().copied().collect())
             .unwrap_or_default()
+    }
+
+    /// How many changes a [`Self::snapshot`] taken now covers.
+    pub(crate) fn change(&self) -> u64 {
+        self.change
     }
 
     pub(crate) fn snapshot(
@@ -411,25 +523,13 @@ impl Rooms {
         (states, tracks)
     }
 
-    fn retune(&mut self, conn: Id, self_mute: bool, self_deaf: bool) -> JoinEvents {
-        let events = self
-            .set_flags(conn, self_mute, self_deaf)
-            .unwrap_or_default();
-        JoinEvents {
-            broadcast: events,
-            direct: Vec::new(),
-        }
-    }
-
-    fn announce_existing(&self, joiner: Id, channel: Id) -> Vec<v1::server_envelope::Msg> {
+    /// The seats and tracks in `channel`, for a connection about to enter.
+    fn present(&self, channel: Id) -> Vec<Event> {
         let Some(members) = self.members(channel) else {
             return Vec::new();
         };
         let mut events = self.video.channel_events(channel);
         for conn in members {
-            if *conn == joiner {
-                continue;
-            }
             let Some(peer) = self.peers.get(conn) else {
                 continue;
             };
@@ -471,11 +571,6 @@ pub(crate) enum Placement {
     Moved,
 }
 
-pub(crate) struct JoinEvents {
-    pub broadcast: Vec<v1::server_envelope::Msg>,
-    pub direct: Vec<v1::server_envelope::Msg>,
-}
-
 #[derive(Clone, Copy)]
 pub(crate) enum JoinError {
     NotAttached,
@@ -491,8 +586,8 @@ fn voice_state(
     self_mute: bool,
     self_deaf: bool,
     server_mute: bool,
-) -> v1::server_envelope::Msg {
-    v1::server_envelope::Msg::VoiceStateUpdated(v1::VoiceStateUpdated {
+) -> Event {
+    Event::VoiceStateUpdated(v1::VoiceStateUpdated {
         user_id: id_to_bytes(user),
         conn_id: id_to_bytes(conn),
         channel_id: channel.map(id_to_bytes),
@@ -520,8 +615,8 @@ fn state_message(
     }
 }
 
-fn track_added(user: Id, conn: Id, seat: Seat) -> v1::server_envelope::Msg {
-    v1::server_envelope::Msg::TrackAdded(v1::TrackAdded {
+fn track_added(user: Id, conn: Id, seat: Seat) -> Event {
+    Event::TrackAdded(v1::TrackAdded {
         track_id: seat.track,
         user_id: id_to_bytes(user),
         conn_id: id_to_bytes(conn),
@@ -548,8 +643,8 @@ fn track_message(user: Id, conn: Id, seat: Seat) -> v1::Track {
     }
 }
 
-fn track_removed(track: u32) -> v1::server_envelope::Msg {
-    v1::server_envelope::Msg::TrackRemoved(v1::TrackRemoved { track_id: track })
+fn track_removed(track: u32) -> Event {
+    Event::TrackRemoved(v1::TrackRemoved { track_id: track })
 }
 
 fn codec(channels: u8) -> v1::Codec {

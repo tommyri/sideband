@@ -245,7 +245,9 @@ it('forgets a previewed post with the permission', async () => {
   const answers = vi.mocked(invokeBridge).getMockImplementation()!
   const row = { id: 'hook', channelId: 'text', name: 'Jellyfin', createdBy: 'own', createdAt: 1 }
   vi.mocked(invokeBridge).mockImplementation(async (command, args) =>
-    command === 'webhook_page' ? [{ ...row, revokedAt: null }] : answers(command, args),
+    command === 'webhook_page'
+      ? [{ ...row, revokedAt: null, waiting: [] }]
+      : answers(command, args),
   )
   await mount()
   fireEvent.click(section('Webhooks'))

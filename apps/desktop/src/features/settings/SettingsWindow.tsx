@@ -294,7 +294,9 @@ function WindowContents({
             />
           )}
           {section === 'shortcuts' && <ShortcutSettings close={close} />}
-          {section === 'notifications' && <NotificationSettings close={close} />}
+          {section === 'notifications' && (
+            <NotificationSettings close={close} atServer={route.atServer} />
+          )}
           {section === 'display' && <DisplaySettings />}
           {section === 'privacy' && (
             <>

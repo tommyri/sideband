@@ -458,6 +458,7 @@ Two to nine other users always create a new group DM.
 ### `LeaveDm`
 
 Leave a group DM. The caller is removed from the conversation.
+The last member to leave deletes it with its messages and files.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
@@ -1357,7 +1358,7 @@ Typing indicator. Clients should send at most one per 5 seconds.
 
 ### `MarkRead`
 
-Advance the read cursor.
+Advance the read cursor. A cursor already past `message_id` stays there.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
@@ -1414,12 +1415,13 @@ Read cursor for one user in one channel.
 
 ### `ReadStateUpdated`
 
-The connecting user's read cursor changed.
+Answers `MarkRead` on every connection of the user. Updates for two marks
+at once can arrive in either order: ignore one older than the cursor held.
 
 | Field | Number | Type | Label | Description |
 |---|---|---|---|---|
 | `channel_id` | 1 | `bytes` |  | Channel. |
-| `last_read_message_id` | 2 | `bytes` |  | Last message read. |
+| `last_read_message_id` | 2 | `bytes` |  | Last message read, as stored. Can be newer than the one just marked. |
 | `mention_count` | 3 | `uint32` |  | Unread mentions at this cursor. |
 | `unread_count` | 4 | `uint32` |  | As `ReadState.unread_count`: DMs and group DMs only. |
 

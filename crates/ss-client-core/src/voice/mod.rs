@@ -12,6 +12,7 @@ mod worker;
 pub use cue::Cue;
 pub use membership::Membership;
 pub use speech::{Heard, Speech, SpeechTotals};
+pub use worker::released;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -281,21 +282,33 @@ impl SelfState {
 
 impl VoiceSession {
     /// Join a channel, start devices/codecs, and bind them to this client.
+    ///
+    /// Drop the future to cancel. The seat is then released, also when the
+    /// server accepts the join later, and audio that was starting stops.
     pub async fn start(client: &Client, channel: Id, config: AudioConfig) -> Result<Self, Error> {
         // Validate the destination before changing membership.
         channel_profile(&client.store, channel)?;
         let events = client.subscribe();
-        client
+        let seat = Seat(Some(client));
+        let joined = client
             .join_voice(v1::JoinVoice {
                 channel_id: id_to_bytes(channel),
                 self_mute: config.start_muted,
                 self_deaf: config.start_deafened,
             })
-            .await?;
+            .await;
+        if let Err(error) = joined {
+            // Only a refusal says for sure that there is no new seat.
+            if matches!(error, Error::Server { .. }) {
+                seat.keep();
+            }
+            return Err(error);
+        }
         let session = Self::attach(client, channel, config, events, None).await;
         if session.is_err() {
             release_seat(client).await;
         }
+        seat.keep();
         session
     }
 
@@ -368,6 +381,7 @@ impl VoiceSession {
             opening,
             client.media.clone(),
             client.events.clone(),
+            host::system(),
         )
         .await
         .map_err(Error::Voice)?;
@@ -417,16 +431,27 @@ impl VoiceSession {
     /// The previous session is used up either way, so a failed follow leaves
     /// voice, also when the member was moved again meanwhile: no audio is left
     /// for the seat in any room. Leaving covers this connection only. A seat
-    /// that another device took over stays.
-    pub async fn follow(self: Arc<Self>, client: &Client, channel: Id) -> Result<Self, Error> {
-        if !self.commands.same_channel(&client.commands) {
-            return Err(Error::Protocol("follow needs the call's own client"));
+    /// that another device took over stays. Dropping the future leaves too, also
+    /// one that was never polled.
+    pub fn follow(
+        self: Arc<Self>,
+        client: &Client,
+        channel: Id,
+    ) -> impl Future<Output = Result<Self, Error>> + Send {
+        let own = self.commands.same_channel(&client.commands);
+        // Not inside the future, which can be dropped before its first poll.
+        let seat = Seat(own.then_some(client));
+        async move {
+            if !own {
+                return Err(Error::Protocol("follow needs the call's own client"));
+            }
+            let session = self.rebind(client, channel).await;
+            if session.is_err() {
+                release_seat(client).await;
+            }
+            seat.keep();
+            session
         }
-        let session = self.rebind(client, channel).await;
-        if session.is_err() {
-            release_seat(client).await;
-        }
-        session
     }
 
     /// The steps of [`Self::follow`], which releases the seat if one fails.
@@ -451,19 +476,7 @@ impl VoiceSession {
             .worker
             .as_ref()
             .map(|worker| worker.shared.cue_mask.load(Ordering::Relaxed));
-        match Arc::try_unwrap(self) {
-            Ok(mut session) => session.shutdown().await,
-            Err(shared) => {
-                // A host may still hold a snapshot of the previous session.
-                // It must not replay its flags on a later reconnect.
-                for task in &shared.tasks {
-                    task.abort();
-                }
-                if let Some(worker) = &shared.worker {
-                    worker.stop();
-                }
-            }
-        }
+        self.stop().await;
         muted.await?;
         let session = Self::attach(
             client,
@@ -825,6 +838,25 @@ impl VoiceSession {
             .unwrap_or_default()
     }
 
+    /// Stop capture and playback without telling the server; see
+    /// [`Client::defer_voice_leave`]. Waits for the devices to be released
+    /// when no one else holds the session.
+    pub async fn stop(self: Arc<Self>) {
+        match Arc::try_unwrap(self) {
+            Ok(mut session) => session.shutdown().await,
+            Err(shared) => {
+                // A host may still hold a snapshot of the session. It must
+                // not replay its flags on a later reconnect.
+                for task in &shared.tasks {
+                    task.abort();
+                }
+                if let Some(worker) = &shared.worker {
+                    worker.stop();
+                }
+            }
+        }
+    }
+
     /// Leave voice and wait for every worker to release its stream/thread.
     pub async fn leave(mut self) -> Result<(), Error> {
         let result = self
@@ -859,6 +891,24 @@ impl Drop for VoiceSession {
     }
 }
 
+/// Releases the seat when it is dropped, unless [`Self::keep`] came first: the
+/// caller may cancel at any point while the server or a device answers.
+struct Seat<'a>(Option<&'a Client>);
+
+impl Seat<'_> {
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Seat<'_> {
+    fn drop(&mut self) {
+        if let Some(client) = self.0 {
+            client.defer_voice_leave();
+        }
+    }
+}
+
 /// Give up this connection's seat after its audio failed. If the server cannot
 /// be told now, the connection worker releases the seat when it can, and does
 /// not rejoin after a reconnect.
@@ -887,6 +937,7 @@ fn send_command(
             message,
             generation,
             replayable: false,
+            leaves: None,
             reply,
         })
         .map_err(|_| Error::Disconnected)?;

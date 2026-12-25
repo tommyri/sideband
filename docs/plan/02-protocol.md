@@ -198,11 +198,11 @@ message ServerEnvelope { uint32 request_id = 1; oneof msg { /* below */ } }
 | `EditMessage` | `message_id`, `content`, `emoji_bindings?`, `card[]` | Explicit bindings include the base edit timestamp. An empty `card` (tag 4) removes the one the message had |
 | `DeleteMessage` | `message_id` | |
 | `Typing` | `channel_id` | Rate-limited client side (1 per 5 s) |
-| `MarkRead` | `channel_id`, `message_id` | |
+| `MarkRead` | `channel_id`, `message_id` | Only advances the read cursor. A cursor already past `message_id` stays, and `ReadStateUpdated` reports it |
 | `SetTopicFollowed` | `topic_id`, `followed` | Follow or stop following a [topic](#groups-and-topics) (tag 66). Repeating it is fine. At most 500 topics. Bots get `FORBIDDEN` |
 | `ListFollowedTopics` | | The topics this member follows in channels they can see (tag 67). Acked with `FollowedTopics` |
 | `CreateDm` | `user_ids[]` | One other user reuses that pair's DM. Only your own id reuses your own DM, whose one member is you. Two to nine others open a new group DM |
-| `LeaveDm` | `channel_id` | Leave a group DM |
+| `LeaveDm` | `channel_id` | Leave a group DM. The last member to leave deletes it with its messages and files, and their sessions get `ChannelDeleted` |
 | `AddDmMembers` | `channel_id`, `user_ids[]` | Group-DM creator adds members, up to nine others in total |
 | `ListDms` | `cursor?`, `limit` | Older conversations than `Welcome` carried (tag 45). Acked with `DmPage` |
 | `ListWelcomePage` | `generation`, `cursor` | Continue a roster or video page sequence (tag 61). Requires `Welcome.paging`. |
@@ -272,7 +272,7 @@ A mismatch returns `CONFLICT` without saving or broadcasting changes.
 | `TrackRemoved` | `track_id` | |
 | `MessageCreated` / `MessageUpdated` / `MessageDeleted` | `Message`, `nonce?`, `followed` | `Message` includes author, content, `emoji_refs[]` (tag 14, see Custom emoji), reply, attachments, mentions, `link_previews[]` (may arrive later via `MessageUpdated`), `card[]` (tag 16, see [Cards](#cards)), `topic` and `group` (tags 18 and 19, see [Groups and topics](#groups-and-topics)), and for a webhook post `webhook_id` and `webhook_name` instead of an author. `test` (tag 17) marks a post sent from the webhook settings. `Message.reactions` (tag 13) is filled in history and search only, never in these events |
 | `TypingStarted` | `channel_id`, `user_id` | |
-| `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
+| `ReadStateUpdated` | `channel_id`, `last_read_message_id`, `mention_count`, `unread_count` | Sent to every connection of the user with the stored cursor and its counts. Ignore one older than the cursor held: two marks at once can arrive in either order. `unread_count` is for DMs and group DMs ([DM unread counts](#dm-unread-counts)) |
 | `TopicFollowChanged` | `topic_id`, `followed` | To the member's own other connections only, so their devices agree (tag 44) |
 | `RoleCreated` / `RoleUpdated` / `RoleDeleted` | `Role` | |
 | `MemberRolesUpdated` | `user_id`, `role_ids[]` | |
@@ -410,7 +410,9 @@ DM channel events reach only that conversation's members: a member sees
 `ChannelCreated` the first time and `ChannelUpdated` after; a session that
 knew the conversation and is no longer in it sees `ChannelDeleted`. The diff
 after role, grant, override and guild channel changes covers guild channels
-only and runs at most once per 100 ms per session for a burst.
+only and runs at most once per 100 ms per session for a burst. A guild channel
+the session was not sent yet does not wait for that: `ChannelCreated` comes
+before the first event in it.
 
 ### Delivery
 
@@ -429,6 +431,15 @@ is. A client adds the mentions and DM messages it receives to the snapshot's
 counts. The server subscribes
 the session to its event bus at the snapshot's read point, while no message
 is between its commit and its publish.
+
+`VoiceStateUpdated`, `TrackAdded`, `TrackRemoved` and `PresenceUpdated` reach
+every session in the order the changes happened, the session that caused one
+included. That session gets the reply to its command first. A `Welcome` shows
+the voice rooms as of one change, and only later changes follow it.
+`MoveUser` and `ServerMuteUser` write their audit entry first and are refused
+with `INTERNAL`, changing nothing, when it cannot be written. If only the final
+commit of that entry fails, the change stands and is announced, the moderator
+gets `INTERNAL`, and the server log records the action.
 
 ### Limits
 
@@ -680,7 +691,7 @@ rendition 1 only while `SubscriberStats` reports a subscriber on it.
 | GET | `/api/v1/channels/{channel_id}/admins` | A server channel manager who can manage this room can list its appointed administrators by user ID. |
 | GET | `/api/v1/channels/{channel_id}/room-access` | A manager of an invite-only room can list the user IDs in its `invited` and `administrators` groups. |
 | GET | `/api/v1/webhooks?before=&limit=` | Metadata and waiting groups; requires `MANAGE_SERVER` |
-| POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, card?, id?, topic?, group?}`; no bearer needed → `{id, changes?}`, `202` with `{waiting, postsAt, changes?}`, `{repeated: true}`, or `400` with `{error, problems[]{at, problem}}` |
+| POST | `/api/v1/webhooks/{id}/{token}` | Incoming webhook `{content, username?, card?, id?, topic?, group?}`; no bearer needed → `{id, changes?}`, `202` with `{waiting, postsAt, changes?}`, `{id?, repeated: true}`, or `400` with `{error, problems[]{at, problem}}` |
 | POST | `/api/v1/webhooks/{webhook_id}/preview` | Checks a webhook post and posts nothing; requires `MANAGE_SERVER` → `{name, content, card, topic, group, changes}`, or the same `400` as a real post |
 | POST | `/api/v1/webhooks/{webhook_id}/preview/pictures/{index}` | A picture in the post in the body, as a JPEG; requires `MANAGE_SERVER` |
 | POST | `/api/v1/webhooks/{webhook_id}/test` | Posts once, marked as a test; requires `MANAGE_SERVER` → `{id, changes?}` |
@@ -805,6 +816,10 @@ as one that may have been sent.
 - Posts that wait are stored before the `202`. A group goes out and is removed
   in one transaction, so a restart neither loses nor repeats it.
 - Posting a waiting group early is recorded as `webhook.post_now`.
+- A webhook post's `id` is saved in the transaction that posts it or adds it to
+  a group, so a failed post leaves it free. For 30 days a repeat posts nothing
+  and returns the first message's `id`, or none if the first joined a group.
+  This is the webhook's counterpart to `SendMessage.nonce`.
 - A test goes out at once, alerts nobody and doesn't use up its `id`.
 - A server with these commands has the feature `topics`.
 

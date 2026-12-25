@@ -2,8 +2,7 @@
 
 Approved on 25 December 2026 for [#238](https://github.com/tommyri/sideband/issues/238). The
 [screens](../../design/README.md#desktop-prototypes) are approved and show what members see. This page
-says what a sender adds to a post. The server part is built. The app doesn't show the list, **Follow**
-or waiting groups yet.
+says what a sender adds to a post. All of it is built, in the server and in the app.
 
 ## Three things a post can carry
 
@@ -43,7 +42,11 @@ Text, 1 to 100 characters. Use something that is the same if the script runs aga
 the item has where it comes from.
 
 Sideband remembers an ID for 30 days, for that webhook only. A repeated post is not an error. The
-answer is `200` with `"repeated": true`, and nothing is posted or changed.
+answer is `200` with `"repeated": true` and the first message's `id`, and nothing is posted or
+changed. A post that joined a group had no message ID to give, so its repeat has none either.
+
+This is also how a script [tries again safely](../../apps/README.md#try-again-without-posting-twice)
+after a lost answer. A post that was refused or failed doesn't use up its ID.
 
 ### `topic`
 
@@ -85,7 +88,7 @@ too long is shortened. A name that is too long, or an unknown field, is refused.
 |---|---|
 | Posted | `200` `{"id": "MESSAGE-ID"}`, as today |
 | Waiting in a group | `202` `{"waiting": 7, "postsAt": "2026-12-25T19:15:00Z"}` |
-| Already sent | `200` `{"repeated": true}` |
+| Already sent | `200` `{"id": "MESSAGE-ID", "repeated": true}`, without `id` if it joined a group |
 | Something to fix | `400` with `problems`, where `at` is for example `group.wait` |
 
 A waiting post has no message ID yet. A script that needs one shouldn't use a group.
@@ -145,8 +148,11 @@ under today's limit, and waits its turn instead of being dropped.
   **Follow** does nothing. A test alerts nobody, not even those who follow its topic.
 - Groups on their way out can pile up behind today's limit. A webhook never has more than 50 stored. A
   post that would start another gets `429`.
-- An older app shows the card without the list or **Follow**. The number and lines are still in the
-  plain text.
+- **Follow** is at the bottom of a card, or in a box of its own below plain text. When a bot posts
+  several times in a row about one topic, plain text shares the row of the last post.
+- When a followed topic won't alert, the row says why: the server is muted, the channel is set to
+  **None** or **Do not disturb** is on.
+- The number and lines are also in the plain text, for notifications, search and replies.
 
 ## Why it looks like this
 

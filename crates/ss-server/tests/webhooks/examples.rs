@@ -7,7 +7,7 @@ use std::{
 };
 
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::TcpListener,
     sync::mpsc,
 };
@@ -209,12 +209,17 @@ async fn the_script_waits_when_there_are_too_many_posts() {
     assert_eq!(posting.next().await.content, "tock");
 }
 
-#[tokio::test]
-async fn the_script_does_not_repeat_a_post_that_may_have_arrived() {
-    if no_python() {
-        return;
-    }
-    let posting = Posting::new().await;
+trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Wire for T {}
+
+/// Passes posts on to the real server and hangs up instead of answering the
+/// first `lost` of them. Returns its address and the posts it saw. `scheme`
+/// is `http` for examples that need a trusted certificate in real use.
+async fn losing_answers(
+    posting: &Posting,
+    scheme: &str,
+    lost: usize,
+) -> (String, mpsc::UnboundedReceiver<Value>) {
     let identity = tls::generate_self_signed(posting.world.dir.path())
         .await
         .unwrap();
@@ -224,30 +229,113 @@ async fn the_script_does_not_repeat_a_post_that_may_have_arrived() {
         .with_no_client_auth()
         .with_single_cert(identity.certificates, identity.private_key)
         .unwrap();
-    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let acceptor = (scheme == "https").then(|| tokio_rustls::TlsAcceptor::from(Arc::new(config)));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!(
-        "https://{}{}",
-        listener.local_addr().unwrap(),
-        posting.path()
-    );
-    let (sender, mut requests) = mpsc::unbounded_channel();
+    let host = listener.local_addr().unwrap();
+    let address = format!("{scheme}://{host}{}", posting.path());
+    let routes = posting.world.server.public_routes();
+    let path = posting.path();
+    let (sender, requests) = mpsc::unbounded_channel();
     tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            let mut stream = acceptor.accept(stream).await.unwrap();
+        let mut lost = lost;
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream: Box<dyn Wire> = match &acceptor {
+                Some(acceptor) => Box::new(acceptor.accept(stream).await.unwrap()),
+                None => Box::new(stream),
+            };
             let mut seen = Vec::new();
             while !seen.ends_with(b"}") && stream.read_buf(&mut seen).await.unwrap() > 0 {}
-            let _ = sender.send(seen);
-            // Hangs up without an answer.
+            let start = seen.windows(4).position(|end| end == b"\r\n\r\n").unwrap();
+            let body = seen.split_off(start + 4);
+            let _ = sender.send(serde_json::from_slice(&body).unwrap());
+            let post = Request::post(&path)
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            let response = routes.clone().oneshot(post).await.unwrap();
+            if lost > 0 {
+                lost -= 1;
+                continue;
+            }
+            let status = response.status().as_u16();
+            let body = axum::body::to_bytes(response.into_body(), 64 * 1024)
+                .await
+                .unwrap();
+            let head = format!(
+                "HTTP/1.1 {status} Answer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(head.as_bytes()).await.unwrap();
+            stream.write_all(&body).await.unwrap();
+            stream.shutdown().await.unwrap();
         }
     });
+    (address, requests)
+}
+
+#[tokio::test]
+async fn the_script_tries_again_after_a_lost_answer_and_posts_once() {
+    if no_python() {
+        return;
+    }
+    let mut posting = Posting::new().await;
+    let (address, mut requests) = losing_answers(&posting, "https", 1).await;
+    let env = [("SIDEBAND_WEBHOOK", address.as_str())];
+    let output = posting.python(&["sideband.py", "once"], &env).await;
+    assert!(output.status.success(), "{}", said(&output));
+    let message = posting.next().await;
+    assert_eq!(message.content, "once");
+    let id = id_from_bytes(&message.id).unwrap();
+    assert_eq!(said(&output).trim(), format!("posted {id}"));
+
+    // The same post twice, and a new ID for the next one.
+    let first = requests.recv().await.unwrap();
+    assert!(first["id"].is_string());
+    assert_eq!(requests.recv().await.unwrap(), first);
+    let output = posting.python(&["sideband.py", "once"], &env).await;
+    assert!(output.status.success(), "{}", said(&output));
+    // Another copy of the first post would come before this one.
+    assert_ne!(posting.next().await.id, message.id);
+    let next = requests.recv().await.unwrap();
+    assert!(next["id"].is_string() && next["id"] != first["id"]);
+}
+
+#[tokio::test]
+async fn the_script_says_when_it_never_got_an_answer() {
+    if no_python() {
+        return;
+    }
+    let mut posting = Posting::new().await;
+    let (address, mut requests) = losing_answers(&posting, "https", usize::MAX).await;
     let env = [("SIDEBAND_WEBHOOK", address.as_str())];
     let output = posting.python(&["sideband.py", "once"], &env).await;
     assert!(!output.status.success());
     let shown = said(&output);
     assert!(shown.starts_with("may be posted: "), "{shown}");
-    assert!(requests.recv().await.is_some());
-    assert!(requests.try_recv().is_err(), "the post was repeated");
+    for _ in 0..3 {
+        assert!(requests.try_recv().is_ok(), "it gave up early");
+    }
+    assert!(requests.try_recv().is_err(), "it kept trying");
+    assert_eq!(posting.next().await.content, "once");
+    assert!(
+        timeout(Duration::from_millis(200), posting.owner.recv())
+            .await
+            .is_err(),
+        "the post was repeated"
+    );
+
+    // A refusal on a later try doesn't mean the first one failed.
+    let script = "import sideband\n\
+        answers = iter([sideband.MaybePosted('lost'), sideband.NotPosted('down'), (404, 0, {})])\n\
+        def send(url, body):\n\
+        \x20   answer = next(answers)\n\
+        \x20   if isinstance(answer, Exception): raise answer\n\
+        \x20   return answer\n\
+        sideband._send = send\n\
+        sideband.try_post('once')";
+    let output = posting.python(&["-c", script], &[]).await;
+    assert_eq!(said(&output).trim(), "Sideband: may be posted: lost");
 }
 
 #[tokio::test]
@@ -344,6 +432,36 @@ async fn the_javascript_example_posts_and_never_stops_the_script() {
         assert_eq!(shown.is_empty(), expected.is_empty(), "{shown}");
     }
     assert_eq!(posting.next().await.content, "The backup is done");
+}
+
+#[tokio::test]
+async fn the_other_examples_try_again_after_a_lost_answer_and_post_once() {
+    let mut posting = Posting::new().await;
+    let mut examples = Vec::new();
+    if cfg!(unix) {
+        let mut shell = Command::new("sh");
+        shell.args(["-c", &block("sh", "--retry")]);
+        examples.push(shell);
+    }
+    if Command::new("node").arg("--version").output().is_ok() {
+        let mut node = Command::new("node");
+        node.args(["--input-type=module", "-e", &block("js", "fetch")]);
+        examples.push(node);
+    }
+    for mut example in examples {
+        let (address, mut requests) = losing_answers(&posting, "http", 1).await;
+        example.env("SIDEBAND_WEBHOOK", address);
+        let output = run(example).await;
+        assert!(output.status.success(), "{}", said(&output));
+        let first = requests.try_recv().unwrap();
+        assert!(first["id"].is_string(), "{first}");
+        assert_eq!(requests.try_recv().unwrap(), first);
+        assert!(requests.try_recv().is_err(), "it kept trying");
+        assert_eq!(posting.next().await.content, first["content"]);
+        // A second copy would come before this one.
+        post(&posting.world, &posting.hook, &json!({"content": "next"})).await;
+        assert_eq!(posting.next().await.content, "next");
+    }
 }
 
 #[tokio::test]

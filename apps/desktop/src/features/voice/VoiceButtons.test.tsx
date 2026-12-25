@@ -1,11 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invokeBridge } from '../../lib/tauri'
 import { joinVoice } from './api'
 import { useJoinAudio } from './joinAudio'
-import { useVoiceStore } from './store'
-import { MicrophoneButtons } from './VoiceButtons'
+import { runVoice, useVoiceStore } from './store'
+import { LeaveButton, MicrophoneButtons } from './VoiceButtons'
 
 vi.mock('../../lib/tauri', () => ({ invokeBridge: vi.fn() }))
 
@@ -65,5 +65,58 @@ it('locks controls during joins and uses explicit recovery state when rejoining'
     channelId: 'studio',
     startMuted: true,
     startDeafened: true,
+  })
+})
+
+describe('leaving while another voice action waits for its server', () => {
+  // Commands answer when the test says so.
+  const waiting = () => {
+    const answers: Record<string, { ok: () => void; fail: (error: unknown) => void }> = {}
+    vi.mocked(invokeBridge).mockImplementation((command) =>
+      ['leave_voice', 'join_voice', 'member_action'].includes(command)
+        ? new Promise((resolve, reject) => {
+            answers[command] = { ok: () => resolve(undefined), fail: reject }
+          })
+        : Promise.resolve(undefined),
+    )
+    render(<LeaveButton />)
+    return answers
+  }
+
+  it('leaves at once and still reports a moderator action', async () => {
+    const answers = waiting()
+    const moving = runVoice(() => invokeBridge<void>('member_action'))
+    expect(button('Leave voice')).toBeEnabled()
+    fireEvent.click(button('Leave voice'))
+    expect(invokeBridge).toHaveBeenLastCalledWith('leave_voice')
+    await act(async () => answers.leave_voice!.ok())
+    // The other action is not over, so its controls stay locked.
+    expect(useVoiceStore.getState().busy).toBe(true)
+    await act(async () => {
+      answers.member_action!.fail({ code: 'timeout', message: 'The server did not answer.' })
+      await moving
+    })
+    expect(useVoiceStore.getState()).toMatchObject({
+      busy: false,
+      error: 'The server did not answer.',
+    })
+  })
+
+  it('shows no error and stays on the page when a join is cancelled', async () => {
+    const answers = waiting()
+    const select = vi.fn()
+    useVoiceStore.setState({ select })
+    const joining = runVoice(() => joinVoice('club', 'studio'), {
+      serverId: 'club',
+      channelId: 'studio',
+    })
+    fireEvent.click(button('Leave voice'))
+    await act(async () => {
+      answers.leave_voice!.ok()
+      answers.join_voice!.fail({ code: 'voice_cancelled', message: 'You left voice.' })
+      await joining
+    })
+    expect(useVoiceStore.getState()).toMatchObject({ busy: false, joining: null, error: '' })
+    expect(select).not.toHaveBeenCalled()
   })
 })

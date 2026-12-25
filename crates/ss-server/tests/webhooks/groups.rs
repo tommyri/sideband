@@ -28,7 +28,7 @@ use super::{
     register,
 };
 
-fn episode(number: u32) -> Value {
+pub(super) fn episode(number: u32) -> Value {
     json!({
         "content": format!("Episode {number} is ready"),
         "username": "Jellyfin",
@@ -53,8 +53,8 @@ fn ulid(base64: &Value) -> String {
     id_from_bytes(&bytes).unwrap().to_string()
 }
 
-struct Member {
-    stream: common::Stream,
+pub(super) struct Member {
+    pub(super) stream: common::Stream,
     session: String,
     _connection: ss_net::Connection,
 }
@@ -67,10 +67,21 @@ impl Posting {
         session: &str,
         body: &Value,
     ) -> (StatusCode, Value) {
+        self.request(method, path, &format!("Bearer {session}"), body)
+            .await
+    }
+
+    pub(super) async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        authorization: &str,
+        body: &Value,
+    ) -> (StatusCode, Value) {
         let request = Request::builder()
             .method(method)
             .uri(path)
-            .header("authorization", format!("Bearer {session}"))
+            .header("authorization", authorization)
             .header("content-type", "application/json")
             .body(Body::from(body.to_string()))
             .unwrap();
@@ -86,7 +97,7 @@ impl Posting {
         )
     }
 
-    async fn waiting(&self) -> Vec<Value> {
+    pub(super) async fn waiting(&self) -> Vec<Value> {
         let (status, list) = self
             .call("GET", "/api/v1/webhooks", &self.session, &Value::Null)
             .await;
@@ -94,7 +105,7 @@ impl Posting {
         list[0]["waiting"].as_array().unwrap().clone()
     }
 
-    async fn post_now(&self, session: &str, group: &Value) -> (StatusCode, Value) {
+    pub(super) async fn post_now(&self, session: &str, group: &Value) -> (StatusCode, Value) {
         let path = format!(
             "/api/v1/webhooks/{}/groups/{}/post",
             self.hook.id,
@@ -103,7 +114,7 @@ impl Posting {
         self.call("POST", &path, session, &Value::Null).await
     }
 
-    async fn enroll(&mut self, name: &str) {
+    pub(super) async fn enroll(&mut self, name: &str) {
         let invite = Msg::CreateInvite(v1::CreateInvite::default());
         let Some(Event::Ack(ack)) = send(&mut self.owner, invite).await.msg else {
             panic!("no invite");
@@ -115,7 +126,7 @@ impl Posting {
         common::enroll(&self.world.pool, self.world.port, &new).await;
     }
 
-    async fn sign_in(&self, name: &str) -> Member {
+    pub(super) async fn sign_in(&self, name: &str) -> Member {
         let (connection, mut stream) = self.world.connect().await;
         let welcome = hello(&mut stream, login_hello(name)).await;
         Member {
@@ -134,7 +145,7 @@ impl Posting {
 }
 
 /// Request numbers must rise on each connection.
-async fn send(stream: &mut common::Stream, msg: Msg) -> v1::ServerEnvelope {
+pub(super) async fn send(stream: &mut common::Stream, msg: Msg) -> v1::ServerEnvelope {
     static NEXT: AtomicU32 = AtomicU32::new(100);
     command(stream, NEXT.fetch_add(1, Ordering::Relaxed), msg).await
 }
@@ -168,7 +179,7 @@ async fn next<T>(stream: &mut common::Stream, pick: impl Fn(Event) -> Option<T>)
     }
 }
 
-async fn created(stream: &mut common::Stream) -> v1::MessageCreated {
+pub(super) async fn created(stream: &mut common::Stream) -> v1::MessageCreated {
     next(stream, |event| match event {
         Event::MessageCreated(created) => Some(created),
         Event::TopicFollowChanged(_) => panic!("someone else's follow"),
@@ -256,11 +267,14 @@ async fn ten_posts_become_one_message_even_after_a_restart() {
 }
 
 #[tokio::test]
-async fn a_repeated_id_posts_nothing_and_belongs_to_one_webhook() {
+async fn a_repeated_id_posts_nothing_and_returns_the_first_message() {
     let posting = Posting::new().await;
     let body = json!({"content": "The backup is done", "id": "backup-1"});
-    assert!(posting.post(&body).await.1["id"].is_string());
-    assert_eq!(posting.post(&body).await.1, json!({"repeated": true}));
+    let first = posting.post(&body).await.1;
+    assert!(first["id"].is_string());
+    let (status, again) = posting.post(&body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(again, json!({"id": first["id"], "repeated": true}));
     assert_eq!(posting.history().await.len(), 1);
     // A refused post doesn't use up its ID.
     let wrong = json!({"content": "x", "id": "backup-2", "group": {"name": "a", "wait": 99}});
@@ -275,6 +289,67 @@ async fn a_repeated_id_posts_nothing_and_belongs_to_one_webhook() {
         "ref": "refs/heads/main", "repository": {"full_name": "acme/site"}
     });
     assert_eq!(posting.post(&github).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn copies_at_the_same_moment_make_one_message() {
+    let posting = Posting::new().await;
+    let body = json!({"content": "The backup is done", "id": "backup-1"});
+    let copies = (0..8).map(|_| posting.post(&body));
+    let answers = futures::future::join_all(copies).await;
+    assert_eq!(posting.history().await.len(), 1);
+    let mut firsts = 0;
+    for (status, answer) in &answers {
+        assert_eq!(*status, StatusCode::OK);
+        assert_eq!(answer["id"], answers[0].1["id"], "{answers:?}");
+        firsts += usize::from(answer.get("repeated").is_none());
+    }
+    assert!(answers[0].1["id"].is_string());
+    assert_eq!(firsts, 1, "{answers:?}");
+}
+
+#[tokio::test]
+async fn a_post_that_failed_can_be_sent_again() {
+    let posting = Posting::new().await;
+    let sql = async |sql: &'static str| {
+        let mut conn = posting.world.pool.write().await;
+        sqlx::query(sql).execute(&mut *conn).await.unwrap();
+    };
+    let body = json!({"content": "The backup is done", "id": "backup-1"});
+    sql("CREATE TRIGGER broken BEFORE INSERT ON messages
+         BEGIN SELECT RAISE(ABORT, 'broken'); END")
+    .await;
+    let (status, _) = posting.post(&body).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    sql("DROP TRIGGER broken").await;
+
+    let (status, answer) = posting.post(&body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(answer["id"].is_string());
+    assert_eq!(answer.get("repeated"), None);
+    assert_eq!(posting.history().await.len(), 1);
+}
+
+#[tokio::test]
+async fn each_webhook_has_its_own_ids() {
+    let mut posting = Posting::new().await;
+    let create = Msg::CreateWebhook(v1::CreateWebhook {
+        channel_id: posting.webhook.channel_id.clone(),
+        name: "other".into(),
+    });
+    let other = super::ack_webhook(&send(&mut posting.owner, create).await);
+    let other = super::Hook {
+        id: id_from_bytes(&other.id).unwrap().to_string(),
+        token: other.token.unwrap(),
+    };
+    let body = json!({"content": "The backup is done", "id": "backup-1"});
+    let first = posting.post(&body).await.1;
+    let (status, second) = super::post(&posting.world, &other, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(second["id"].is_string());
+    assert_ne!(second["id"], first["id"]);
+    assert_eq!(second.get("repeated"), None);
+    assert_eq!(posting.history().await.len(), 2);
 }
 
 #[tokio::test]

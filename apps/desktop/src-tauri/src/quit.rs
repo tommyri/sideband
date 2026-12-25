@@ -62,8 +62,7 @@ async fn end_share(app: &AppHandle) {
 
 /// Leave voice while `share_ended` completes, then close every client.
 ///
-/// Never takes `operations`: a join can hold it for seconds, and an update
-/// holds it across the restart.
+/// Never takes `operations`: an update holds it across the restart.
 async fn leave_servers(state: &AppState, share_ended: impl Future<Output = ()>) {
     // First, so that no attempt can add a client after they are closed below.
     let connecting = state.attempts.quit();
@@ -111,7 +110,7 @@ mod tests {
         let (first, second) = (World::join(&state).await, World::join(&state).await);
         first.join_voice(&state).await;
 
-        // A join, or an update, still owns the operations lock.
+        // An update still owns the operations lock.
         let _operation = state.operations.lock().await;
         let started = Instant::now();
         leave_servers(&state, async {}).await;
@@ -126,6 +125,33 @@ mod tests {
         let again = Instant::now();
         leave_servers(&state, async {}).await;
         assert!(again.elapsed() < FLUSH);
+    }
+
+    #[tokio::test]
+    async fn quitting_ends_a_join_that_the_server_has_not_answered() {
+        let (_dir, state) = desktop();
+        let world = World::join(&state).await;
+        world.withhold_answers();
+        let joining = crate::voice::join_with_config(
+            &state,
+            world.key.as_str().into(),
+            world.voice.to_string(),
+            ss_client_core::AudioConfig {
+                source: ss_client_core::AudioSource::Test,
+                ..Default::default()
+            },
+            None,
+        );
+        let quit = async {
+            world.voice_members(1).await;
+            let started = Instant::now();
+            leave_servers(&state, async {}).await;
+            assert!(started.elapsed() < LIMIT, "{:?}", started.elapsed());
+        };
+        let (joined, ()) = tokio::join!(joining, quit);
+        assert_eq!(joined.unwrap_err().code, "voice_cancelled");
+        assert!(state.voice.lock().await.is_none());
+        world.seat_is_freed().await;
     }
 
     /// The server has accepted an attempt that waits to be published.

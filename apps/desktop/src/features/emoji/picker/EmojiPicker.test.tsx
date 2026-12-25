@@ -60,7 +60,9 @@ const member = (canCreateEmoji: boolean) => {
     views: {
       s: {
         ownUserId: 'me',
+        channels: [{ id: 'c', kind: 2 }],
         members: [{ id: 'mina', displayName: 'Mina', username: 'mina' }],
+        directMessages: [],
         canCreateEmoji,
       },
     } as never,
@@ -84,7 +86,9 @@ beforeEach(() => {
     changed = listener as never
     return () => {}
   })
-  useAppStore.setState({ servers: [{ id: 's', label: 'Night Shift' }] as never })
+  useAppStore.setState({
+    servers: [{ id: 's', label: 'Night Shift', status: { kind: 'connected' } }] as never,
+  })
   member(true)
 })
 afterEach(() => {

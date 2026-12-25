@@ -17,6 +17,7 @@ const row: WebhookView = {
   createdBy: 'own',
   createdAt: 1000,
   revokedAt: null,
+  waiting: [],
 }
 const view = {
   ownUserId: 'own',
@@ -29,6 +30,8 @@ const card: PostPreview = {
   name: 'Jellyfin',
   content: 'Season 2 is ready',
   card: [{ kind: 'text', text: 'The Last Ferry', style: 'title' }],
+  topic: null,
+  group: null,
   changes: [],
 }
 const bad: PostPreview = {
@@ -341,4 +344,28 @@ it('shows plain text for a post without a card, and what the server changed', as
   type(examplePost)
   await screen.findByText('Season 2 is ready')
   expect(screen.getByRole('status')).toHaveTextContent('Line 5: this is empty, so it’s left out.')
+})
+
+it('shows the line and the topic, with a Follow that does nothing', async () => {
+  check = () => ({
+    ...card,
+    topic: 'The Last Ferry',
+    group: { count: 1, label: 'new episodes', lines: ['1   Low water'] },
+  })
+  await open()
+  type(examplePost)
+  await screen.findByText('1 Low water')
+  expect(screen.queryByText(/new episodes/)).toBeNull()
+  expect(screen.getByText('Get notified about The Last Ferry')).toBeInTheDocument()
+  vi.mocked(invokeBridge).mockClear()
+  fireEvent.click(screen.getByRole('button', { name: 'Follow' }))
+  expect(invokeBridge).not.toHaveBeenCalled()
+})
+
+it('shows Follow below plain text too', async () => {
+  check = () => ({ ...card, card: [], topic: 'Backups' })
+  await open()
+  type(examplePost)
+  await screen.findByText('Get notified about Backups')
+  expect(screen.getByRole('button', { name: 'Follow' })).toBeInTheDocument()
 })

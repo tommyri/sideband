@@ -1,7 +1,8 @@
 //! Text timeouts, posting status, kick, ban, move and invites.
 //!
 //! A server mute is remembered until the process restarts; that flag lives
-//! in the voice rooms. This module records the audit row for the other
+//! in the voice rooms. Moves and server mutes change those rooms, so
+//! [`Voice`] records them. This module records the audit row for the other
 //! moderator commands and closes the target's connections on kick and ban.
 //! A ban also revokes every open invite the banned member created, since
 //! `CREATE_INVITES` is in the default role.
@@ -20,6 +21,7 @@ use crate::{
     db::{
         self, NewAuditEntry, NewBan, NewInvite, audit_log, bans, channels, invites, posting, users,
     },
+    events::Cause,
     perms::PermissionService,
     registry::{self, ConnectionRegistry},
     voice::Voice,
@@ -67,6 +69,7 @@ impl Moderation {
     pub async fn dispatch(
         &self,
         actor: Id,
+        cause: Cause,
         msg: &v1::client_envelope::Msg,
     ) -> Option<Result<CommandReply, Error>> {
         match msg {
@@ -86,7 +89,7 @@ impl Moderation {
             v1::client_envelope::Msg::BanUser(command) => Some(self.ban(actor, command).await),
             v1::client_envelope::Msg::UnbanUser(command) => Some(self.unban(actor, command).await),
             v1::client_envelope::Msg::MoveUser(command) => {
-                Some(self.move_user(actor, command).await)
+                Some(self.move_user(actor, cause, command).await)
             }
             _ => None,
         }
@@ -356,9 +359,8 @@ impl Moderation {
         Ok(empty())
     }
 
-    async fn move_user(&self, actor: Id, command: &v1::MoveUser) -> Result<CommandReply, Error> {
+    fn may_move(&self, actor: Id, target: Id) -> Result<(), Error> {
         self.require(actor, Permissions::MOVE_MEMBERS, "missing move members")?;
-        let target = required_id(&command.user_id, "user id must be 16 bytes")?;
         // Moving yourself is joining: clients send JoinVoice, which checks
         // CONNECT and the user limit that a move bypasses.
         if actor == target {
@@ -371,29 +373,25 @@ impl Moderation {
                 "cannot move a higher role"
             }));
         }
+        Ok(())
+    }
+
+    async fn move_user(
+        &self,
+        actor: Id,
+        cause: Cause,
+        command: &v1::MoveUser,
+    ) -> Result<CommandReply, Error> {
+        let target = required_id(&command.user_id, "user id must be 16 bytes")?;
+        self.may_move(actor, target)?;
         self.known_user(target).await?;
         let channel = required_id(&command.channel_id, "channel id must be 16 bytes")?;
-        let (outcome, conn) = self.voice.move_member(actor, target, channel).await?;
-        self.write_audit(
-            actor,
-            "user.move",
-            target,
-            &serde_json::json!({ "channel": channel.to_string() }).to_string(),
-        )
-        .await?;
-        for event in outcome.direct {
-            self.registry.enqueue(
-                conn,
-                v1::ServerEnvelope {
-                    request_id: 0,
-                    msg: Some(event),
-                },
-            );
-        }
-        Ok(CommandReply {
-            ack: outcome.ack,
-            events: outcome.broadcast,
-        })
+        self.voice
+            .move_member(actor, target, channel, cause, || {
+                self.may_move(actor, target)
+            })
+            .await?;
+        Ok(empty())
     }
 
     /// Stores the ban and revokes the target's open invites in one

@@ -1102,7 +1102,10 @@ When joining, verify the destination before entering a server password.
 keeps it for this profile and server on this computer. If it stops working,
 automatic retries pause. Ask the host for the new password and choose **Update
 and reconnect**, or **Forget password**. You can also forget it from **Manage
-saved server**. Forgetting keeps your membership and profile.
+saved server**. Forgetting keeps your membership and profile. Removing the
+server from this computer also forgets the password, and so does removing it on
+a linked computer unless another profile here still uses the server. If the
+credential store is locked, Sideband deletes the password later.
 
 ### Customize Welcome
 

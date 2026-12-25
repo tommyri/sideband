@@ -17,6 +17,10 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::sync::MutexGuard;
+
+mod joining;
+pub(crate) use joining::{Join, Joins};
 
 pub struct ActiveVoice {
     playback_id: Id,
@@ -134,33 +138,53 @@ fn disconnected() -> ApiError {
     ApiError::new("disconnected", "Connect to the server first.")
 }
 
-/// Called under operations. Release devices before removing/replacing clients.
-pub async fn stop(state: &AppState, only_server: Option<&str>) -> Result<(), ApiError> {
+/// Leave voice, or a join in progress, on `only_server` or anywhere. Returns
+/// once capture and playback have stopped and never waits for a server: the
+/// connection worker tells it as soon as it answers.
+///
+/// Needs no lock but `voice`. Call it before removing or replacing a client.
+pub async fn stop(state: &AppState, only_server: Option<&str>) {
+    // Before the first wait: a room chosen after this stays. A join that is
+    // about to finish sees it, or has published the session that is taken below.
+    state.joins.cancel(only_server);
+    // The next join opens the devices after this has closed them. When a join
+    // has the turn, that one is ending; do not wait for it.
+    let _turn = state.joins.try_turn();
+    let voice = state.voice.lock().await;
+    // Voice can have started to follow a move meanwhile, under this lock.
+    state.joins.cancel_unasked(only_server);
+    end_session(state, voice, only_server).await;
+}
+
+/// The part of [`stop`] that a join uses to leave the room before it.
+async fn end_session(
+    state: &AppState,
+    mut voice: MutexGuard<'_, Option<ActiveVoice>>,
+    only_server: Option<&str>,
+) {
     let active = {
-        let mut voice = state.voice.lock().await;
         if voice
             .as_ref()
             .is_some_and(|v| only_server.is_some_and(|s| s != v.server.as_str()))
         {
-            return Ok(());
+            return;
         }
         let Some(active) = voice.take() else {
-            return Ok(());
+            return;
         };
         active.store.local_call_changed();
+        active.session.release_ptt();
+        // Close the microphone synchronously, without playing an extra Mute cue.
+        active.session.mute_for_leave();
+        // Still under the voice lock: a join that finds voice empty must be
+        // later than this leave, or the client would drop it.
+        if let Some(client) = state.client(&active.server) {
+            client.defer_voice_leave();
+        }
+        drop(voice);
         active
     };
-    active.session.release_ptt();
-    // Close the microphone synchronously, without playing an extra Mute cue.
-    active.session.mute_for_leave();
     state.diagnostics.record(crate::diagnostics::VOICE_LEFT);
-    let client = state.client(&active.server);
-    let connected = client
-        .as_ref()
-        .is_some_and(|c| c.state().read().connection == ConnectionState::Connected);
-    if !connected && let Some(client) = &client {
-        client.defer_voice_leave();
-    }
     let leave = ss_client_core::voice::Cue::Leave;
     if state
         .storage
@@ -170,26 +194,7 @@ pub async fn stop(state: &AppState, only_server: Option<&str>) -> Result<(), Api
         active.session.play_cue(leave);
         tokio::time::sleep(leave.duration() + Duration::from_millis(10)).await;
     }
-    let result = match Arc::try_unwrap(active.session) {
-        Ok(session) => session.leave().await,
-        Err(session) => {
-            drop(session);
-            match &client {
-                Some(client) if connected => client.leave_voice(v1::LeaveVoice {}).await,
-                _ => Ok(()),
-            }
-        }
-    };
-    if let Some(client) = &client
-        && result.is_err()
-    {
-        client.defer_voice_leave();
-    }
-    if connected {
-        result.map_err(api_error)
-    } else {
-        Ok(())
-    }
+    active.session.stop().await;
 }
 
 #[tauri::command]
@@ -265,108 +270,183 @@ pub async fn join_voice(
     start_deafened: Option<bool>,
     rejoin: Option<RejoinMember>,
 ) -> Result<(), ApiError> {
-    // A request to join ends the local check even if loading the selected
-    // devices fails or another operation delays the join.
-    state.audio_test.cancel_and_wait().await;
-    let mut config = crate::audio::load(&app)?.config()?;
-    config.start_muted |= start_muted.unwrap_or(false);
-    config.start_deafened |= start_deafened.unwrap_or(false);
-    join_with_config(&state, server_id, channel_id, config, rejoin).await
+    let load = || {
+        let mut config = crate::audio::load(&app)?.config()?;
+        config.start_muted |= start_muted.unwrap_or(false);
+        config.start_deafened |= start_deafened.unwrap_or(false);
+        Ok(config)
+    };
+    join(&state, &server_id, &channel_id, load, rejoin).await
 }
 
+#[cfg(test)]
 pub(crate) async fn join_with_config(
     state: &AppState,
     server_id: String,
     channel_id: String,
-    mut config: AudioConfig,
+    config: AudioConfig,
     rejoin: Option<RejoinMember>,
 ) -> Result<(), ApiError> {
-    let _operation = state.operations.lock().await;
-    // Catch a check started while we were waiting. The operation lock keeps
-    // further checks from opening hardware until voice has taken ownership.
-    state.audio_test.cancel_and_wait().await;
-    let server = self::server_id(&server_id)?;
-    let channel = id(&channel_id)?;
-    // Revalidate under the same lock as sign-in, join and disconnect. A
-    // delayed post-update rejoin must never replace an intervening call.
-    if let Some(member) = rejoin {
-        if state.voice.lock().await.is_some() {
-            return Err(ApiError::new("busy", "You’re already in voice."));
+    join(state, &server_id, &channel_id, || Ok(config), rejoin).await
+}
+
+/// The client for `server`, if this member may join `channel` there now.
+fn joinable(state: &AppState, server: &ServerId, channel: Id) -> Result<Arc<Client>, ApiError> {
+    let client = state.client(server).ok_or_else(disconnected)?;
+    let store = client.state();
+    let current = store.read();
+    if current.connection != ConnectionState::Connected {
+        return Err(disconnected());
+    }
+    let entry = current
+        .channels
+        .get(&channel)
+        .ok_or_else(|| ApiError::new("invalid", "Unknown channel."))?;
+    if entry.kind != v1::ChannelKind::Voice as i32
+        || !current.permissions(channel).is_some_and(|p| {
+            p.contains(ss_core::Permissions::CONNECT | ss_core::Permissions::VIEW_CHANNEL)
+        })
+    {
+        return Err(ApiError::new("server_2", "You cannot join this channel."));
+    }
+    drop(current);
+    Ok(client)
+}
+
+async fn join(
+    state: &AppState,
+    server_id: &str,
+    channel_id: &str,
+    config: impl FnOnce() -> Result<AudioConfig, ApiError>,
+    rejoin: Option<RejoinMember>,
+) -> Result<(), ApiError> {
+    // A room that cannot be joined must not end a join in progress.
+    let wanted = self::server_id(server_id).and_then(|server| {
+        let channel = id(channel_id)?;
+        joinable(state, &server, channel)?;
+        Ok((server, channel))
+    });
+    let (server, channel) = match wanted {
+        Ok(wanted) => wanted,
+        Err(error) => {
+            // Any request to join ends the local check.
+            state.audio_test.cancel_and_wait().await;
+            return Err(error);
         }
-        let user = id(&member.user_id)?;
-        let clients = state.clients();
-        let session = clients.session(&server).ok_or_else(disconnected)?;
-        let store = session.client.state();
-        if session
-            .profile_id
+    };
+    let busy = || ApiError::new("busy", "You’re already in voice.");
+    let join = if rejoin.is_some() {
+        let join = state.joins.begin_if_idle(&server, channel);
+        join.ok_or_else(busy)?
+    } else {
+        state.joins.begin(&server, channel)
+    };
+    // The session or join before this one has let go of the devices. Holding
+    // the turn keeps a new check from opening them.
+    let _turn = join.run(state.joins.turn()).await?;
+    join.run(state.audio_test.cancel_and_wait()).await?;
+    let mut config = config()?;
+    let client = {
+        // Revalidate under the same lock as sign-in and disconnect. Whatever
+        // changes this client later ends the join.
+        let _operation = join.run(state.operations.lock()).await?;
+        join.check()?;
+        // A delayed post-update rejoin must never replace an intervening call.
+        if let Some(member) = rejoin {
+            if state.voice.lock().await.is_some() {
+                return Err(busy());
+            }
+            check_member(state, &server, &member)?;
+            config.start_muted = true;
+        }
+        let client = joinable(state, &server, channel)?;
+        if state
+            .voice
+            .lock()
+            .await
             .as_ref()
-            .is_some_and(|p| *p != member.profile_id)
-            || store
-                .read()
-                .own_user
-                .as_ref()
-                .is_none_or(|u| u.id.as_ref() != user.as_bytes())
+            .is_some_and(|v| v.server == server && v.session.channel() == channel)
         {
-            return Err(ApiError::new("profile", "Your server membership changed."));
+            return Ok(());
         }
-        config.start_muted = true;
-    }
-    {
-        let client = state.client(&server).ok_or_else(disconnected)?;
-        let store = client.state();
-        let current = store.read();
-        if current.connection != ConnectionState::Connected {
-            return Err(disconnected());
-        }
-        let entry = current
-            .channels
-            .get(&channel)
-            .ok_or_else(|| ApiError::new("invalid", "Unknown channel."))?;
-        if entry.kind != v1::ChannelKind::Voice as i32
-            || !current.permissions(channel).is_some_and(|p| {
-                p.contains(ss_core::Permissions::CONNECT | ss_core::Permissions::VIEW_CHANNEL)
-            })
-        {
-            return Err(ApiError::new("server_2", "You cannot join this channel."));
-        }
-    }
-    if state
-        .voice
-        .lock()
-        .await
-        .as_ref()
-        .is_some_and(|v| v.server == server && v.session.channel() == channel)
-    {
-        return Ok(());
-    }
-    stop(state, None).await?;
-    let client = state.client(&server).ok_or_else(disconnected)?;
-    let session = VoiceSession::start(&client, channel, config)
-        .await
+        end_session(state, state.voice.lock().await, None).await;
+        client
+    };
+    let session = join
+        .run(VoiceSession::start(&client, channel, config))
+        .await?
         .map_err(api_error)?;
-    let preferences = state.storage.notifications();
-    session.set_sounds(&preferences);
-    session.play_cue(ss_client_core::voice::Cue::Join);
-    let mut voice = state.voice.lock().await;
-    *voice = Some(ActiveVoice::new(server, session, &client));
+    let active = ActiveVoice::new(server, session, &client);
+    let cue = Some(ss_client_core::voice::Cue::Join);
+    publish(state, &join, &client, active, cue).await?;
     state.diagnostics.record("Voice connected");
-    client.state().local_call_changed();
+    Ok(())
+}
+
+fn check_member(
+    state: &AppState,
+    server: &ServerId,
+    member: &RejoinMember,
+) -> Result<(), ApiError> {
+    let user = id(&member.user_id)?;
+    let clients = state.clients();
+    let session = clients.session(server).ok_or_else(disconnected)?;
+    let store = session.client.state();
+    if session
+        .profile_id
+        .as_ref()
+        .is_some_and(|p| *p != member.profile_id)
+        || store
+            .read()
+            .own_user
+            .as_ref()
+            .is_none_or(|u| u.id.as_ref() != user.as_bytes())
+    {
+        return Err(ApiError::new("profile", "Your server membership changed."));
+    }
+    Ok(())
+}
+
+/// Make a session that has started the current one, unless its join ended
+/// meanwhile. Then stop it and give the seat back.
+async fn publish(
+    state: &AppState,
+    join: &Join<'_>,
+    client: &Client,
+    active: ActiveVoice,
+    cue: Option<ss_client_core::voice::Cue>,
+) -> Result<(), ApiError> {
+    let mut voice = state.voice.lock().await;
+    if let Err(ended) = join.check() {
+        drop(voice);
+        client.defer_voice_leave();
+        active.session.stop().await;
+        return Err(ended);
+    }
+    // Read here: they can have changed while the server was answering.
+    active.session.set_sounds(&state.storage.notifications());
+    if let Some(cue) = cue {
+        active.session.play_cue(cue);
+    }
+    active.store.local_call_changed();
+    *voice = Some(active);
     Ok(())
 }
 
 #[tauri::command]
 pub async fn leave_voice(state: State<'_, AppState>) -> Result<(), ApiError> {
-    let _operation = state.operations.lock().await;
-    stop(&state, None).await
+    stop(&state, None).await;
+    Ok(())
 }
 
 /// Mute or deafen the call, or toggle it when `enabled` is `None`.
 ///
-/// Never waits for `operations` or the client map: a connect, join or
+/// Never waits for `operations`, a join or the client map: a connect or
 /// network command in flight cannot delay it. Muting and deafening close the
 /// gate before the server is told and count as done when the server cannot
 /// be reached (the core corrects the server after reconnecting). Unmuting
-/// waits for the server and fails if it cannot be told.
+/// waits for the server and fails if it cannot be told, unless the session
+/// ended meanwhile: the server refuses a request that a leave has overtaken.
 pub async fn set_self_state(
     state: &AppState,
     deafen: bool,
@@ -391,14 +471,18 @@ pub async fn set_self_state(
     };
     // Await without holding the voice lock, so PTT is never delayed.
     let result = pending.await;
-    if let Some(active) = state.voice.lock().await.as_mut()
-        && Weak::ptr_eq(&session, &Arc::downgrade(&active.session))
-    {
+    let mut voice = state.voice.lock().await;
+    let current = voice
+        .as_mut()
+        .filter(|active| Weak::ptr_eq(&session, &Arc::downgrade(&active.session)));
+    let ended = current.is_none();
+    if let Some(active) = current {
         active.sync_self_state();
     }
+    drop(voice);
     match result {
         Ok(()) => Ok(()),
-        Err(_) if closing => Ok(()),
+        Err(_) if closing || ended => Ok(()),
         Err(error) => Err(api_error(error)),
     }
 }
@@ -490,10 +574,12 @@ pub async fn member_action(
     if input.action == "previewVolume" {
         return playback_action(&state, &server, user, &input).await;
     }
-    let _operation = state.operations.lock().await;
     if matches!(input.action.as_str(), "volume" | "localMute") {
+        // Saves happen in the order they were made.
+        let _operation = state.operations.lock().await;
         return playback_action(&state, &server, user, &input).await;
     }
+    // The rest is up to the server, which can take its time. Hold no lock.
     let client = state.client(&server).ok_or_else(disconnected)?;
     let user_id = user.as_bytes().to_vec().into();
     let reason = input.reason.unwrap_or_default();
@@ -544,10 +630,10 @@ pub async fn watch(app: AppHandle) {
     loop {
         tick.tick().await;
         let state = app.state::<AppState>();
-        let Ok(_operation) = state.operations.try_lock() else {
+        let Ok(operation) = state.operations.try_lock() else {
             continue;
         };
-        let now = observe(&app, &state).await;
+        let now = observe(&app, &state, operation).await;
         if now != previous {
             if !previous.0.is_empty() && previous.0 != now.0 {
                 let _ = app.emit(
@@ -574,7 +660,11 @@ pub async fn watch(app: AppHandle) {
 
 /// One watch tick, called under operations. Returns the speaking users.
 /// The core decides what the seat is doing; the shell only acts on it.
-async fn observe(app: &AppHandle, state: &AppState) -> (String, Vec<String>) {
+async fn observe<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState,
+    operation: MutexGuard<'_, ()>,
+) -> (String, Vec<String>) {
     let mut voice = state.voice.lock().await;
     let Some(active) = voice.as_mut() else {
         return (String::new(), Vec::new());
@@ -601,17 +691,24 @@ async fn observe(app: &AppHandle, state: &AppState) -> (String, Vec<String>) {
             (String::new(), Vec::new())
         }
         Membership::Follow { channel } => {
-            // The voice lock is released while joining so PTT and mute
-            // never wait on it.
+            // A join in progress is a later choice and ends this session
+            // itself. A device change comes first; look again on the next tick.
+            let join = state.joins.begin_if_idle(&active.server, channel);
+            let (Some(turn), Some(join)) = (state.joins.try_turn(), join) else {
+                return (String::new(), Vec::new());
+            };
+            // Following waits for the server. Release the locks, so that PTT,
+            // mute, leaving and other servers never wait on it.
             active.store.local_call_changed();
             let previous = voice.take();
-            drop(voice);
+            drop((voice, operation));
             if let Some(previous) = previous {
-                if let Err(error) = follow(state, previous, channel).await {
+                if let Err(error) = follow(state, &join, previous, channel).await {
                     let _ = app.emit("ss://voice-error", error.to_string());
                 }
                 let _ = app.emit("ss://voice-session", ());
             }
+            drop(turn);
             (String::new(), Vec::new())
         }
     }
@@ -621,18 +718,27 @@ async fn observe(app: &AppHandle, state: &AppState) -> (String, Vec<String>) {
 /// follow rule (muted, the destination's profile) and keeps the audio
 /// settings in use, so the saved ones are not read here: a saved device can
 /// be missing, and that must not touch any other setting.
-async fn follow(state: &AppState, previous: ActiveVoice, channel: Id) -> Result<(), Error> {
+async fn follow(
+    state: &AppState,
+    join: &Join<'_>,
+    previous: ActiveVoice,
+    channel: Id,
+) -> Result<(), Error> {
     let ActiveVoice {
         server, session, ..
     } = previous;
     let client = state.client(&server).ok_or(Error::Disconnected)?;
-    let session = session.follow(&client, channel).await?;
-    let active = ActiveVoice::new(server, session, &client);
-    let mut voice = state.voice.lock().await;
-    active.store.local_call_changed();
-    *voice = Some(active);
+    // Leaving or choosing another room meanwhile is not an error to report.
+    let Ok(followed) = join.run(session.follow(&client, channel)).await else {
+        return Ok(());
+    };
+    let active = ActiveVoice::new(server, followed?, &client);
+    let _ = publish(state, join, &client, active, None).await;
     Ok(())
 }
+
+#[cfg(test)]
+mod leaving_tests;
 
 #[cfg(test)]
 mod tests {
@@ -717,6 +823,7 @@ mod tests {
             })
             .await
             .unwrap();
+        let join = state.joins.begin(&world.key, other);
         let previous = state.voice.lock().await.take().unwrap();
         tokio::time::timeout(Duration::from_secs(5), async {
             while previous.session.reconcile() != (Membership::Follow { channel: other }) {
@@ -726,7 +833,7 @@ mod tests {
         .await
         .expect("the move never arrived");
 
-        follow(&state, previous, other).await.unwrap();
+        follow(&state, &join, previous, other).await.unwrap();
         let voice = state.voice.lock().await;
         let active = voice.as_ref().unwrap();
         assert_eq!(active.session.channel(), other);
@@ -743,7 +850,7 @@ mod tests {
         assert_eq!(settings["gainControl"], true);
         assert_ne!(settings["noiseSuppression"], "Off");
         drop(voice);
-        stop(&state, None).await.unwrap();
+        stop(&state, None).await;
     }
 
     /// An HTTPS port that accepts connections and never answers, so every
@@ -885,7 +992,7 @@ mod tests {
         drop(operation);
 
         drop(session);
-        stop(&state, None).await.unwrap();
+        stop(&state, None).await;
         https.abort();
         task.abort();
     }
@@ -1168,7 +1275,7 @@ mod tests {
         })
         .await
         .unwrap();
-        stop(&state, None).await.unwrap();
+        stop(&state, None).await;
         assert!(state.voice.lock().await.is_none());
         assert!(
             state.clients().get(&key).is_some(),
